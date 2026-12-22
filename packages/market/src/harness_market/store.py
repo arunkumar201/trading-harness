@@ -197,21 +197,26 @@ class BarStore:
         return dataset.files(dataset.newest())
 
 
-def _wins(new_gap: bool, new_revision: int, old_gap: bool, old_revision: int) -> bool:
-    """A higher or equal revision replaces, except that a bar with a gap never replaces a whole
-    one: after a restart the service has only part of the minutes it came back into."""
+def _wins(new: tuple[bool, bool, int], old: tuple[bool, bool, int]) -> bool:
+    """Each is (derived, gap, revision). The exchange's own bar beats one built from minutes.
+    Otherwise a higher or equal revision replaces, except that a bar with a gap never replaces a
+    whole one: after a restart the service has only part of the minutes it came back into."""
+    (new_derived, new_gap, new_revision), (old_derived, old_gap, old_revision) = new, old
+    if new_derived != old_derived:
+        return old_derived
     if new_gap and not old_gap:
         return False
     return new_revision >= old_revision
 
 
+def _rank(bar: TimeBar) -> tuple[bool, bool, int]:
+    return Flag.DERIVED in bar.flags, Flag.GAP in bar.flags, bar.revision
+
+
 def _merge(rows: dict[_Key, TimeBar], bar: TimeBar) -> bool:
     key = (str(bar.instrument), bar.start.astimezone(UTC))
     old = rows.get(key)
-    if old is not None and (
-        not _wins(Flag.GAP in bar.flags, bar.revision, Flag.GAP in old.flags, old.revision)
-        or _row(bar) == _row(old)
-    ):
+    if old is not None and (not _wins(_rank(bar), _rank(old)) or _row(bar) == _row(old)):
         return False
     rows[key] = bar
     return True
@@ -222,12 +227,15 @@ def _winners(table: pa.Table) -> pa.Table:
     keys = zip(
         table["instrument"].to_pylist(), table["start"].cast(pa.int64()).to_pylist(), strict=True
     )
-    gaps = [Flag.GAP in flags.split(",") for flags in table["flags"].to_pylist()]
-    revisions = table["revision"].to_pylist()
+    flags = [text.split(",") for text in table["flags"].to_pylist()]
+    ranks = [
+        (Flag.DERIVED in held, Flag.GAP in held, revision)
+        for held, revision in zip(flags, table["revision"].to_pylist(), strict=True)
+    ]
     best: dict[tuple[str, int], int] = {}
     for new, key in enumerate(keys):
         old = best.setdefault(key, new)
-        if _wins(gaps[new], revisions[new], gaps[old], revisions[old]):
+        if _wins(ranks[new], ranks[old]):
             best[key] = new
     return table.take(pa.array(best.values(), pa.int64()))
 

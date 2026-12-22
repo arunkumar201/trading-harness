@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
-from statistics import fmean, median
+from statistics import median
 
 from harness_market.ids import InstrumentId
 from harness_market.reference import InstrumentMaster
@@ -58,7 +58,6 @@ class _Recent:
 
 
 # Limits for ``QualityRules``. They are starting points: tune them on real market days.
-MIN_STALE = timedelta(seconds=5)  # below this, ordinary network delay would look stale
 MAX_STALE = timedelta(seconds=60)  # even a thin stock is worth a warning after a minute
 GAP_MULTIPLE = 3  # stale after three times the usual gap between prices
 JUMP_MOVES = 10  # a jump is ten times the usual move
@@ -87,9 +86,17 @@ class QualityRules:
         self._habits: dict[InstrumentId, _Habits] = {}
 
     def observe(
-        self, tick: Tick, *, band_pct: Decimal | None = None, prev_close: Decimal | None = None
+        self,
+        tick: Tick,
+        *,
+        continuous: bool = True,
+        band_pct: Decimal | None = None,
+        prev_close: Decimal | None = None,
     ) -> frozenset[str]:
-        """Why an accepted tick is suspect: empty when it is not. Call once per tick."""
+        """Why an accepted tick is suspect: empty when it is not. Call once per tick.
+
+        Only continuous trading teaches a stock's habits: pre-open prices swing by design.
+        """
         reasons = set()
         if tick.exchange_ts - tick.received_ts > FUTURE_SKEW:
             reasons.add("future_time")
@@ -100,6 +107,8 @@ class QualityRules:
         )
         if outside:
             reasons.add("outside_band")
+        if not continuous:
+            return frozenset(reasons)
         value, day = float(tick.price), tick.exchange_ts.astimezone(IST).date()
         habits = self._habits.get(tick.instrument)
         if habits is None or habits.day != day:
@@ -112,15 +121,18 @@ class QualityRules:
                 deque(maxlen=self._history),
             )
             return frozenset(reasons)
-        if tick.exchange_ts < habits.newest:
-            reasons.add("backwards")
-            return frozenset(reasons)
-        habits.gaps.append((tick.exchange_ts - habits.newest).total_seconds())
-        habits.newest = tick.exchange_ts
         if len(habits.moves) >= _ENOUGH:
-            limit = max(JUMP_MOVES * fmean(habits.moves), habits.reference * MIN_JUMP_PCT / 100)
+            limit = max(JUMP_MOVES * median(habits.moves), habits.reference * MIN_JUMP_PCT / 100)
         else:
             limit = float("inf")
+        if tick.exchange_ts < habits.newest:
+            reasons.add("backwards")  # checked, but a late price teaches nothing
+            if abs(value - habits.reference) > limit:
+                reasons.add("jump")
+            return frozenset(reasons)
+        if gap := (tick.exchange_ts - habits.newest).total_seconds():
+            habits.gaps.append(gap)  # prints of one instant say nothing about the pace
+        habits.newest = tick.exchange_ts
         if abs(value - habits.reference) <= limit:
             habits.moves.append(abs(value - habits.reference))
             habits.reference, habits.pending = value, None
@@ -131,12 +143,15 @@ class QualityRules:
             reasons.add("jump")
         return frozenset(reasons)
 
-    def stale_limit(self, instrument: InstrumentId, default: timedelta) -> timedelta:
+    def stale_limit(
+        self, instrument: InstrumentId, default: timedelta, *, cap: timedelta | None = MAX_STALE
+    ) -> timedelta:
+        """Never below ``default``: a shorter limit would call ordinary pauses stale."""
         habits = self._habits.get(instrument)
         if habits is None or len(habits.gaps) < _ENOUGH:
             return default
-        usual = timedelta(seconds=GAP_MULTIPLE * median(habits.gaps))
-        return min(max(usual, MIN_STALE), MAX_STALE)
+        usual = max(timedelta(seconds=GAP_MULTIPLE * median(habits.gaps)), default)
+        return usual if cap is None else min(usual, max(cap, default))
 
 
 class TickGate:

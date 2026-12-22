@@ -90,23 +90,28 @@ class BarBuilder:
         self._lost: datetime | None = None
         self._day_volume: dict[InstrumentId, tuple[datetime, int]] = {}
 
-    def _volume(self, tick: Tick) -> tuple[int, bool]:
+    def _volume(self, tick: Tick, opened: datetime) -> tuple[int, bool]:
         """Shares this tick adds, and whether the provider's day volume fell."""
         if tick.day_volume is None:
             return tick.quantity, False
         before = self._day_volume.get(tick.instrument)
-        if before is not None and tick.exchange_ts < before[0]:
-            return tick.quantity, False  # a late tick's day volume is naturally older
-        self._day_volume[tick.instrument] = (tick.exchange_ts, tick.day_volume)
-        if before is None or before[0].date() != tick.exchange_ts.date():
-            return tick.quantity, False
+        if before is not None and before[0].date() != tick.exchange_ts.date():
+            before = None
+        if before and tick.exchange_ts <= before[0] and tick.day_volume <= before[1]:
+            return 0, False  # arrived out of order: a newer tick's rise already holds it
+        newest = tick.exchange_ts if before is None else max(before[0], tick.exchange_ts)
+        self._day_volume[tick.instrument] = (newest, tick.day_volume)
+        if before is None:
+            # In the day's first minute the exchange's total is this bar, pre-open trades and
+            # all. Later, what came before belongs to minutes this builder did not see.
+            first_minute = tick.exchange_ts < opened + timedelta(minutes=1)
+            return (tick.day_volume if first_minute else tick.quantity), False
         rise = tick.day_volume - before[1]
         return (tick.quantity, True) if rise < 0 else (rise, False)
 
     def add(self, tick: Tick, accepted: Accepted) -> list[BarEvent]:
         """Pre-open prices move the quote but belong to no bar."""
         events: list[BarEvent] = []
-        volume, reset = self._volume(tick)
         session = accepted.session
         if accepted.phase is Phase.CONTINUOUS:
             # A trade stamped exactly at the close belongs to the last bar.
@@ -126,6 +131,7 @@ class BarBuilder:
             self.too_late += 1
             return self.advance(tick.exchange_ts)
 
+        volume, reset = self._volume(tick, session.open)
         mine = self._bars.setdefault(tick.instrument, {})
         building = mine.get(start)
         late_new = building is None
@@ -283,5 +289,5 @@ def daily_bars(bars: Sequence[TimeBar]) -> list[TimeBar]:
     out = []
     for (_, day), parts in groups.items():
         merged = _merge(parts, "1d", datetime.combine(day, OPEN, IST))
-        out.append(replace(merged, flags=merged.flags - {Flag.AUCTION}))
+        out.append(replace(merged, flags=merged.flags - {Flag.AUCTION} | {Flag.DERIVED}))
     return out

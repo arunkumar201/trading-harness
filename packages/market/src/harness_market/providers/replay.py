@@ -25,6 +25,7 @@ def record(path: Path | str, ticks: Iterable[Tick]) -> None:
                 "source": t.source,
                 "seq": t.seq,
                 "synthetic": t.synthetic,
+                "day_volume": t.day_volume,
             }
             out.write(json.dumps(row) + "\n")
 
@@ -47,6 +48,9 @@ def load(path: Path | str) -> list[Tick]:
                         source=str(row["source"]),
                         seq=None if row.get("seq") is None else int(row["seq"]),
                         synthetic=bool(row.get("synthetic", False)),
+                        day_volume=None
+                        if row.get("day_volume") is None
+                        else int(row["day_volume"]),
                     )
                 )
             except (KeyError, TypeError, ValueError) as error:

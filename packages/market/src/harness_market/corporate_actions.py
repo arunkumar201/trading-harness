@@ -13,13 +13,13 @@ import hashlib
 import json
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
 from fractions import Fraction
 
 from harness_market.ids import InstrumentId
-from harness_market.session import IST
+from harness_market.session import AUCTION_END, CLOSE, CLOSING_AUCTION_FROM, IST
 from harness_market.types import TimeBar
 
 
@@ -300,11 +300,26 @@ def _scaled(bar: TimeBar, factor: Fraction, multiple: Fraction) -> TimeBar:
     )
 
 
+def _finished_at(bar: TimeBar) -> datetime:
+    """When a bar's numbers stop changing: its length after its start, or the day's end."""
+    day = bar.start.astimezone(IST).date()
+    close = AUCTION_END if day >= CLOSING_AUCTION_FROM else CLOSE
+    day_end = datetime.combine(day, close, IST)
+    if bar.interval == "1d":
+        return day_end
+    unit = {"m": 1, "h": 60}.get(bar.interval[-1])
+    if unit is None or not bar.interval[:-1].isdigit():
+        raise ValueError(f"Unknown bar interval {bar.interval!r}.")
+    return min(bar.start + timedelta(minutes=unit * int(bar.interval[:-1])), day_end)
+
+
 def _check_bars(bars: Sequence[TimeBar], as_of: datetime) -> None:
     for bar in bars:
         _need_zone("bar.start", bar.start)
         if bar.start > as_of:
             raise ValueError(f"The bar of {bar.start} is after as_of, {as_of}.")
+        if _finished_at(bar) > as_of:
+            raise ValueError(f"The bar of {bar.start} is not finished at {as_of}.")
     if len({bar.instrument for bar in bars}) > 1:
         raise ValueError("Adjust the bars of one instrument at a time.")
     if len({bar.interval for bar in bars}) > 1:

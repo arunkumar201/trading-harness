@@ -79,12 +79,12 @@ def test_the_stale_limit_follows_the_usual_gap_between_ticks() -> None:
     assert feed.quality(INFY) is Quality.OK, "a fresh price ends the stale time"
 
 
-def test_the_stale_limit_stays_between_five_and_sixty_seconds() -> None:
+def test_the_stale_limit_stays_between_fifteen_and_sixty_seconds() -> None:
     clock = [at("10:00:00")]
     fast, slow = feed_at(clock), feed_at(clock)
     play(fast, clock, *every(1, 20))
-    assert fast.quality(INFY, at("10:00:19") + timedelta(seconds=4)) is Quality.OK
-    assert fast.quality(INFY, at("10:00:19") + timedelta(seconds=6)) is Quality.STALE
+    assert fast.quality(INFY, at("10:00:19") + timedelta(seconds=14)) is Quality.OK
+    assert fast.quality(INFY, at("10:00:19") + timedelta(seconds=16)) is Quality.STALE
     play(slow, clock, *every(50, 20))
     last = at("10:15:50")
     assert slow.quality(INFY, last + timedelta(seconds=59)) is Quality.OK

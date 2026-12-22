@@ -41,6 +41,8 @@ class Flag(StrEnum):
     """Not a multiple of the stock's tick size."""
     SUSPECT = "suspect"
     """Odd enough to check: see ``harness_market.quality.QualityRules``."""
+    DERIVED = "derived"
+    """A daily bar built from minutes. The exchange's daily file always replaces it."""
     FEED_RESET = "feed_reset"
     """The provider's day volume fell, so volume here may be wrong."""
 

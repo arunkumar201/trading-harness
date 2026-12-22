@@ -15,10 +15,11 @@ from datetime import date, datetime, time, timedelta
 from time import perf_counter
 
 from harness_market.bars import BarBuilder, BarEvent
+from harness_market.corporate_actions import CorporateAction, adjust
 from harness_market.ids import InstrumentId
 from harness_market.live import LiveHub
 from harness_market.providers.base import TickSource
-from harness_market.quality import Accepted, QualityRules, Rejected, TickGate
+from harness_market.quality import MAX_STALE, Accepted, QualityRules, Rejected, TickGate
 from harness_market.session import IST, CalendarGap, Phase
 from harness_market.store import BarStore
 from harness_market.types import FeedEvent, Flag, Quality, Quote, Tick, TimeBar
@@ -74,12 +75,19 @@ class MarketFeed:
         self.rules = QualityRules()
         self.events: deque[FeedEvent] = deque(maxlen=100)
         self._feed_stale = False
+        self._health_day: date | None = None
         self._changing_since: datetime | None = None
         self._quote_seq: Counter[InstrumentId] = Counter()
         self._publish_times: deque[float] = deque(maxlen=1000)
 
-    def load_previous_closes(self, daily: Iterable[TimeBar]) -> None:
-        """Give quotes their previous close and switch on the price jump flag."""
+    def load_previous_closes(
+        self, daily: Iterable[TimeBar], *, actions: Sequence[CorporateAction] = ()
+    ) -> None:
+        """Give quotes their previous close and switch on the price jump flag.
+
+        Pass the day's ``actions``, or every price of a stock that split looks far outside
+        its band.
+        """
         today = self.clock().astimezone(IST).date()
         day = today
         try:
@@ -88,9 +96,13 @@ class MarketFeed:
         except CalendarGap:
             pass
         self.gate.prev_close_day = day
+        last: dict[InstrumentId, TimeBar] = {}
         for bar in sorted(daily, key=lambda b: b.start):
             if bar.start.astimezone(IST).date() < today:
-                self.gate.prev_close[bar.instrument] = bar.close
+                last[bar.instrument] = bar
+        for who, bar in last.items():
+            adjusted = adjust([bar], actions, self.clock(), include_dividends=False)
+            self.gate.prev_close[who] = adjusted.bars[0].close
 
     def on_tick(self, tick: Tick) -> None:
         began = perf_counter()
@@ -137,6 +149,7 @@ class MarketFeed:
         record = None if master is None else master.find(tick.instrument, day)
         reasons = self.rules.observe(
             tick,
+            continuous=verdict.phase is Phase.CONTINUOUS,
             band_pct=None if record is None else record.circuit_band_pct,
             prev_close=self.gate.previous_close(tick.instrument, day),
         )
@@ -158,17 +171,21 @@ class MarketFeed:
     def watch_health(self) -> None:
         """Say when most of today's stocks stop updating at once, and when they are back."""
         now = self.clock()
+        today = now.astimezone(IST).date()
+        if today != self._health_day:  # yesterday's state says nothing about today
+            self._health_day, self._feed_stale, self._changing_since = today, False, None
         if not self._trading(now):
             self._changing_since = None
             return
-        today = now.astimezone(IST).date()
         active = [
             who
             for who, quote in self.hub.latest.items()
             if quote.exchange_ts.astimezone(IST).date() == today
         ]
-        stale = sum(self.is_stale(who, now) for who in active)
-        if (stale * 2 > len(active)) == self._feed_stale:
+        # For the whole feed each stock is judged by its own pace, without the one minute cap:
+        # a list of thin stocks is not a broken feed.
+        stale = sum(self.is_stale(who, now, cap=None) for who in active)
+        if not active or (stale * 2 > len(active)) == self._feed_stale:
             self._changing_since = None
             return
         self._changing_since = self._changing_since or now
@@ -222,7 +239,13 @@ class MarketFeed:
         self.recording = False
         self._unwritten[:0] = batch
 
-    def is_stale(self, instrument: InstrumentId, now: datetime | None = None) -> bool:
+    def is_stale(
+        self,
+        instrument: InstrumentId,
+        now: datetime | None = None,
+        *,
+        cap: timedelta | None = MAX_STALE,
+    ) -> bool:
         """During trading: the price is old. Otherwise: it, or the feed, missed the last close."""
         now = (now or self.clock()).astimezone(IST)
         quote = self.hub.latest.get(instrument)
@@ -233,8 +256,11 @@ class MarketFeed:
             for _ in range(15):
                 session = self.gate.session(instrument, day)
                 if session is not None and session.phase(now) is Phase.CONTINUOUS:
-                    limit = self.rules.stale_limit(instrument, self.stale_after)
-                    return now - quote.exchange_ts > limit
+                    if quote.exchange_ts.astimezone(IST).date() < day:
+                        return True
+                    limit = self.rules.stale_limit(instrument, self.stale_after, cap=cap)
+                    # The pause between the pre-open auction and the open is not age.
+                    return now - max(quote.exchange_ts, session.open) > limit
                 if session is not None and session.close <= now:
                     missed_day = quote.exchange_ts.astimezone(IST).date() < day
                     frozen = quote.exchange_ts < session.close - timedelta(minutes=30)
@@ -306,12 +332,13 @@ class MarketFeed:
         return {"p50": times[len(times) // 2], "p99": times[len(times) * 99 // 100]}
 
     def _trading(self, moment: datetime) -> bool:
+        """True when at least one watched stock is in continuous trading."""
         local = moment.astimezone(IST)
         try:
-            session = self.gate.calendar.session(local.date())
+            sessions = [self.gate.session(who, local.date()) for who in self.instruments]
         except CalendarGap:
             return False
-        return session is not None and session.phase(local) is Phase.CONTINUOUS
+        return any(s is not None and s.phase(local) is Phase.CONTINUOUS for s in sessions)
 
     async def run(self, *, reconnect: bool = True, tick_every: float = 1.0) -> None:
         """Run until cancelled. With ``reconnect=False`` (replays) stop when the source ends."""
