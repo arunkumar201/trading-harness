@@ -134,6 +134,27 @@ describe("placing", () => {
     expect(ids[3]).not.toBe(ids[0]);
   });
 
+  it("keeps the id when the login ran out before an unanswered order could be sent again", async () => {
+    let calls = 0;
+    const { user, place } = await setup({}, async (ticket) => {
+      calls += 1;
+      if (calls === 1) throw new ApiError("network", "The backend can't be reached.");
+      if (calls === 2) throw new ApiError("unauthorized", "Sign in again.", 401);
+      return filled(ticket);
+    });
+    await user.click(button("Review order"));
+    await user.keyboard("{Enter}");
+    await screen.findByRole("alert");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(place).toHaveBeenCalledTimes(2));
+    // The first try may have saved the order, so this refusal can't say "Not placed".
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No clear answer.*Sign in again/);
+    await user.keyboard("{Enter}");
+    await screen.findByText("Filled: Buy 1 RELIANCE");
+    const ids = place.mock.calls.map(([ticket]) => ticket.client_order_id);
+    expect(new Set(ids).size).toBe(1);
+  });
+
   it("uses the same id again after the panel was closed without an answer", async () => {
     let calls = 0;
     const answer = async (ticket: OrderTicket) => {

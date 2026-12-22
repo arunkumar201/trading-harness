@@ -66,6 +66,9 @@ export function usePlacement() {
     async (ticket: OrderTicket): Promise<boolean> => {
       if (sending.current) return false;
       sending.current = true;
+      const triedBefore = unanswered().some(
+        (item) => item.client_order_id === ticket.client_order_id,
+      );
       remember(ticket, true);
       setOutcome(null);
       try {
@@ -74,7 +77,8 @@ export function usePlacement() {
         setOutcome({ kind: "answered", order });
         return true;
       } catch (error) {
-        const placed = wasRefused(error) ? "no" : "unknown";
+        // A refusal says nothing about an earlier try that got no answer: the login may have run out.
+        const placed = !triedBefore && wasRefused(error) ? "no" : "unknown";
         if (placed === "no") remember(ticket, false);
         setOutcome({ kind: "failed", ticket, message: errorMessage(error), placed });
         return false;
