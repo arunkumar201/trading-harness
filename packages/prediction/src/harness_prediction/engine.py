@@ -1,0 +1,322 @@
+"""Train, test, save and use a model."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import logging
+import platform
+from collections.abc import Callable, Sequence
+from datetime import UTC, date, datetime, time, timedelta
+from importlib import metadata
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import pandas as pd
+
+from .costs import round_trip_cost
+from .data import MarketData
+from .evaluate import MODEL, TrainSettings, build_report, head_factories, out_of_sample
+from .features import (
+    CONTEXT_COLUMNS,
+    LookaheadError,
+    assert_no_lookahead,
+    build_features,
+    feature_fingerprint,
+    feature_names,
+)
+from .labels import build_labels
+from .models import ForecastModel, fit_model
+from .registry import ModelNotFoundError, ModelRegistry
+from .tracking import NullTracker, RunTracker
+from .types import (
+    PROBABILITY_HEADS,
+    DataKind,
+    Forecast,
+    ForecastSpec,
+    Head,
+    ModelCard,
+    ModelStatus,
+    ReleaseCheck,
+    utc,
+)
+
+log = logging.getLogger(__name__)
+IST = ZoneInfo("Asia/Kolkata")
+MARKET_OPEN = time(9, 15)
+MARKET_CLOSE = time(15, 30)
+_LIBRARIES = ("lightgbm", "numpy", "pandas", "scikit-learn")
+MIN_TEST_SESSIONS = 250
+MAX_CALIBRATION_ERROR = 0.05
+
+
+class ReproductionError(RuntimeError):
+    """A model could not be rebuilt exactly from its saved description."""
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _versions() -> dict[str, str]:
+    return {"python": platform.python_version()} | {n: metadata.version(n) for n in _LIBRARIES}
+
+
+def release_checks(
+    data: MarketData, report: dict[str, object], lookahead: str | None
+) -> tuple[ReleaseCheck, ...]:
+    """All must pass before a model is approved. The limits are strict on purpose."""
+    checks: list[ReleaseCheck] = []
+
+    def add(name: str, passed: bool, detail: str) -> None:
+        checks.append(ReleaseCheck(name=name, passed=bool(passed), detail=detail))
+
+    def number(*path: str) -> float:
+        value: object = report
+        for key in path:
+            value = value[key]  # type: ignore[index]
+        return float("nan") if value is None else float(value)  # type: ignore[arg-type]
+
+    add("real_data", data.kind is DataKind.REAL, f"data kind is {data.kind.value}")
+    bias = data.survivorship_warning()
+    add("no_survivorship_bias", bias is None, bias or "universe includes stocks that left")
+    add("no_lookahead", lookahead is None, lookahead or "features rebuilt from cut data match")
+    sessions = number("test_sessions")
+    add(
+        "enough_test_data",
+        sessions >= MIN_TEST_SESSIONS,
+        f"{sessions:.0f} test sessions, need {MIN_TEST_SESSIONS}",
+    )
+    for head in PROBABILITY_HEADS:
+        for baseline in ("base_rate", "linear"):
+            low = number("heads", head.value, "improvement", baseline, "low")
+            add(
+                f"{head.value}_beats_{baseline}",
+                low > 0,
+                f"low end of the improvement in squared error is {low:.6f}, need above 0",
+            )
+        error = number("heads", head.value, "calibration_error")
+        add(
+            f"{head.value}_calibrated",
+            error <= MAX_CALIBRATION_ERROR,
+            f"average gap between forecast and actual is {error:.3f}, "
+            f"limit {MAX_CALIBRATION_ERROR}",
+        )
+    for baseline in ("base_rate", "linear"):
+        mean = number("heads", Head.EXPECTED_RETURN.value, "improvement", baseline, "mean")
+        add(
+            f"expected_return_beats_{baseline}",
+            mean > 0,
+            f"improvement in squared error is {mean:.8f}, need above 0",
+        )
+    low = number("rank_correlation", "low")
+    add("ranks_stocks", low > 0, f"low end of the rank correlation is {low:.4f}, need above 0")
+    low = number("portfolio", "net_per_period", "low")
+    add("profitable_after_costs", low > 0, f"low end of net return per period is {low:.5f}")
+    low = number("portfolio", "pick_excess_over_universe", "low")
+    add("picks_beat_universe", low > 0, f"low end of net gain over the universe is {low:.5f}")
+    return tuple(checks)
+
+
+def train(
+    data: MarketData,
+    spec: ForecastSpec,
+    settings: TrainSettings,
+    registry: ModelRegistry,
+    *,
+    tracker: RunTracker | None = None,
+    threads: int = 4,
+    code_version: str = "unknown",
+    now: Callable[[], datetime] = _now,
+) -> ModelCard:
+    """Test by walk-forward, then fit on all known outcomes, then save.
+
+    The same data, spec, settings, code and library versions give the same model id.
+    """
+    frame = build_features(data)
+    if frame.empty:
+        raise ValueError("no stock has enough history to build features")
+    names = feature_names(frame)
+    try:
+        assert_no_lookahead(data, frame)
+        lookahead = None
+    except LookaheadError as error:
+        lookahead = str(error).splitlines()[0]
+    calendar = data.sessions.to_numpy()
+    labels = build_labels(data, frame[["instrument_id", "session"]], spec)
+    tested = out_of_sample(frame, labels, names, calendar, settings, threads)
+    report = build_report(tested, spec, settings)
+    checks = release_checks(data, report, lookahead)
+
+    known = labels["ret"].notna().to_numpy()
+    rows, truth = frame[known], labels[known]
+    model = fit_model(
+        head_factories(settings, threads)[MODEL],
+        rows.loc[:, list(names)],
+        truth,
+        rows["session"].to_numpy(),
+        calendar,
+        calibration_blocks=settings.calibration_blocks,
+        embargo=settings.embargo_sessions,
+        method=settings.calibration_method,
+    )
+    artifacts = model.artifacts()
+    identity = {
+        "data": data.fingerprint(),
+        "features": feature_fingerprint(),
+        "spec": spec.model_dump(mode="json"),
+        "settings": settings.model_dump(mode="json"),
+        "libraries": _versions(),
+        "files": {n: hashlib.sha256(b).hexdigest() for n, b in sorted(artifacts.items())},
+    }
+    digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+    model_id = f"lgbm-h{spec.horizon}-{digest[:20]}"
+    try:
+        return registry.card(model_id)
+    except ModelNotFoundError:
+        pass
+    card = ModelCard(
+        model_id=model_id,
+        created_at=utc(now()),
+        spec=spec,
+        status=ModelStatus.APPROVED if all(c.passed for c in checks) else ModelStatus.EXPERIMENTAL,
+        data_kind=data.kind,
+        data_source=data.source,
+        data_fingerprint=identity["data"],  # type: ignore[arg-type]
+        train_start=rows["session"].min().date(),
+        train_end=rows["session"].max().date(),
+        label_end=truth["label_end"].max().date(),
+        instruments=int(rows["instrument_id"].nunique()),
+        rows=len(rows),
+        feature_names=names,
+        feature_fingerprint=identity["features"],  # type: ignore[arg-type]
+        settings=settings.model_dump(mode="json"),
+        library_versions=_versions(),
+        code_version=code_version,
+        checks=checks,
+        report=report,
+    )
+    registry.save(card, artifacts)
+    try:
+        (tracker or NullTracker()).log(card, artifacts)
+    except Exception:
+        log.exception("model %s is saved, but the run tracker failed", model_id)
+    return card
+
+
+def reproduce(
+    data: MarketData, model_id: str, registry: ModelRegistry, *, threads: int = 4
+) -> ModelCard:
+    """Rebuild a saved model from its description and check that it is the same model."""
+    card = registry.card(model_id)
+    if data.fingerprint() != card.data_fingerprint:
+        raise ReproductionError("this is not the data the model was trained on")
+    if _versions() != card.library_versions:
+        raise ReproductionError(f"library versions differ; the model used {card.library_versions}")
+    if feature_fingerprint() != card.feature_fingerprint:
+        raise ReproductionError("the feature code has changed since the model was trained")
+    settings = TrainSettings.model_validate(card.settings)
+    again = train(data, card.spec, settings, registry, threads=threads)
+    if again.model_id != model_id:
+        raise ReproductionError(f"training again gave a different model, {again.model_id}")
+    return again
+
+
+def next_weekday(session: date) -> date:
+    """Earliest possible next session. Used only when the caller has no exchange calendar."""
+    day = session + timedelta(days=1)
+    while day.weekday() >= 5:
+        day += timedelta(days=1)
+    return day
+
+
+def forecast(
+    data: MarketData,
+    model_id: str,
+    registry: ModelRegistry,
+    *,
+    as_of: date | None = None,
+    next_session: date | None = None,
+    threads: int = 4,
+    now: Callable[[], datetime] = _now,
+) -> list[Forecast]:
+    """Forecast every member stock that traded on ``as_of`` (default: the newest session).
+
+    Data after ``as_of`` is cut off before features are built. Pass ``next_session`` from the
+    exchange calendar so that a holiday does not make a live forecast look late.
+    """
+    card, files = registry.load(model_id)
+    if data.kind is not card.data_kind:
+        raise ValueError(f"model was trained on {card.data_kind} data, but got {data.kind} data")
+    if feature_fingerprint() != card.feature_fingerprint:
+        raise ReproductionError("the feature code has changed since the model was trained")
+    created = utc(now())
+    session = as_of or data.sessions[-1].date()
+    if created < datetime.combine(session, MARKET_CLOSE, IST):
+        raise ValueError(f"session {session} has not closed yet, so its bars are not final")
+    if next_session is not None and next_session <= session:
+        raise ValueError("next_session must be after as_of")
+    known = data.truncated(session)
+    frame = build_features(known)
+    rows = frame[frame["session"] == pd.Timestamp(session)].reset_index(drop=True)
+    if rows.empty:
+        return []
+    predicted = ForecastModel.from_artifacts(files, threads).predict(rows)
+    settings = TrainSettings.model_validate(card.settings)
+    costs = round_trip_cost(
+        rows["instrument_id"],
+        rows["session"],
+        rows["median_turnover"],
+        rows["daily_volatility"],
+        settings.costs,
+    )
+    entry_open = datetime.combine(next_session or next_weekday(session), MARKET_OPEN, IST)
+    # Nor is it live if the model has already learned from later sessions.
+    backfill = created >= entry_open or session < card.label_end
+    fingerprint = known.fingerprint()
+    records: list[dict[str, Any]] = rows[["instrument_id", *CONTEXT_COLUMNS]].to_dict("records")  # type: ignore[assignment]
+    return [
+        Forecast(
+            forecast_id=Forecast.make_id(model_id, row["instrument_id"], session, card.spec),
+            instrument_id=row["instrument_id"],
+            as_of_session=session,
+            created_at=created,
+            is_backfill=backfill,
+            spec=card.spec,
+            expected_return=float(predicted[Head.EXPECTED_RETURN][i]),
+            prob_positive=float(predicted[Head.PROB_POSITIVE][i]),
+            prob_target=float(predicted[Head.PROB_TARGET][i]),
+            prob_loss=float(predicted[Head.PROB_LOSS][i]),
+            round_trip_cost=float(costs[i]),
+            reference_close=float(row["close"]),
+            median_turnover=float(row["median_turnover"]),
+            daily_volatility=float(row["daily_volatility"]),
+            regime=str(row["regime"]),
+            model_id=model_id,
+            model_status=card.status,
+            data_kind=data.kind,
+            data_fingerprint=fingerprint,
+        )
+        for i, row in enumerate(records)
+    ]
+
+
+def summary(card: ModelCard) -> str:
+    """A short plain-text result for people."""
+    failed: Sequence[ReleaseCheck] = [c for c in card.checks if not c.passed]
+    lines = [f"{card.model_id}: {card.status.value}, {card.data_kind.value} data"]
+    if card.data_kind is DataKind.SAMPLE:
+        lines.append("SAMPLE DATA: these results say nothing about real stocks.")
+    lines += [f"  failed {c.name}: {c.detail}" for c in failed]
+    return "\n".join(lines)
+
+
+__all__ = [
+    "ReproductionError",
+    "forecast",
+    "next_weekday",
+    "release_checks",
+    "reproduce",
+    "summary",
+    "train",
+]

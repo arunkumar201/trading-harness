@@ -1,0 +1,69 @@
+import numpy as np
+import pandas as pd
+import pytest
+
+from harness_prediction.costs import CostSettings, round_trip_cost
+from harness_prediction.evaluate import block_bootstrap, reliability
+from harness_prediction.models import Calibrator
+from harness_prediction.types import Head
+
+
+@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
+def test_calibration_repairs_overconfident_probabilities(method):
+    rng = np.random.default_rng(0)
+    z = rng.normal(0, 0.5, 40_000)
+    true = 1 / (1 + np.exp(-z))
+    y = (rng.random(z.size) < true).astype(float)
+    raw = 1 / (1 + np.exp(-3 * z - 0.7))
+    fixed = Calibrator.fit(raw[:20_000], y[:20_000], Head.PROB_POSITIVE, method).apply(raw)
+    assert reliability(raw[20_000:], y[20_000:])[0] > 0.1
+    assert reliability(fixed[20_000:], y[20_000:])[0] < 0.02
+
+
+def test_calibration_never_flips_the_order():
+    raw = np.linspace(0.1, 0.9, 1000)
+    y = (raw < 0.5).astype(float)  # the raw score is exactly wrong
+    fixed = Calibrator.fit(raw, y, Head.PROB_POSITIVE, "sigmoid").apply(raw)
+    assert np.allclose(fixed, y.mean())
+
+
+def test_expected_return_is_shrunk_when_the_model_knows_nothing():
+    rng = np.random.default_rng(0)
+    raw, y = rng.normal(0, 0.05, 50_000), rng.normal(0.01, 0.05, 50_000)
+    fixed = Calibrator.fit(raw, y, Head.EXPECTED_RETURN, "sigmoid").apply(raw)
+    assert fixed.std() < 0.002
+    assert fixed.mean() == pytest.approx(0.01, abs=0.002)
+
+
+def test_bootstrap_is_wider_for_autocorrelated_series():
+    rng = np.random.default_rng(1)
+    slow = np.repeat(rng.normal(size=50), 20)
+    _, low1, high1 = block_bootstrap(slow, 1, 1000, 0)
+    _, low40, high40 = block_bootstrap(slow, 40, 1000, 0)
+    assert high40 - low40 > 2 * (high1 - low1)
+
+
+def _cost(instrument, day, turnover=1e12, volatility=0.0, **settings):
+    return round_trip_cost(
+        pd.Series([instrument]),
+        pd.Series([pd.Timestamp(day)]),
+        pd.Series([turnover]),
+        pd.Series([volatility]),
+        CostSettings(half_spread=0, **settings),
+    )[0]
+
+
+def test_charges_match_a_hand_calculation():
+    # 1 lakh: STT 200, stamp 15, NSE 6.14, SEBI 0.2, GST 1.1412, depository 15.34
+    assert _cost("NSE:X", "2026-12-01") * 1e5 == pytest.approx(237.8212)
+    # BSE: exchange fee 7.5 until the end of 2026, then 6.0
+    old, new = _cost("BSE:X", "2026-12-31"), _cost("BSE:X", "2027-01-01")
+    assert (old - new) * 1e5 == pytest.approx(1.5 * 1.18)
+
+
+def test_impact_grows_with_order_size_and_unknown_exchange_fails():
+    small = _cost("NSE:X", "2026-12-01", turnover=1e7, volatility=0.02, depository_charge=0)
+    large = _cost("NSE:X", "2026-12-01", 1e7, 0.02, depository_charge=0, order_value=1_000_000)
+    assert large > small
+    with pytest.raises(ValueError, match="schedule"):
+        _cost("NYSE:X", "2026-12-01")

@@ -1,0 +1,172 @@
+"""End to end on SAMPLE data. These tests check the machinery, never whether a model is good."""
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+
+import numpy as np
+import pandas as pd
+import pytest
+from pydantic import ValidationError
+
+from harness_prediction.engine import ReproductionError, forecast, reproduce, train
+from harness_prediction.evaluate import TrainSettings, build_report, simulate_picks
+from harness_prediction.models import LightGbmSettings
+from harness_prediction.registry import FileModelRegistry
+from harness_prediction.sample import sample_market
+from harness_prediction.store import SqliteForecastStore
+from harness_prediction.tools import PredictionTools
+from harness_prediction.types import DataKind, ForecastSpec, ModelStatus, RankingPolicy
+
+SPEC = ForecastSpec(horizon=5, target=0.03, loss=0.03)
+FAST = TrainSettings(
+    min_train_sessions=150,
+    test_sessions=60,
+    calibration_blocks=2,
+    lightgbm=LightGbmSettings(trees=40, min_data_in_leaf=100, learning_rate=0.08),
+    bootstrap_rounds=200,
+)
+
+
+@pytest.fixture(scope="module")
+def found(tmp_path_factory):
+    """A market with a strong planted pattern."""
+    data = sample_market(stocks=40, sessions=420, signal=0.3)
+    registry = FileModelRegistry(tmp_path_factory.mktemp("found"))
+    return data, registry, train(data, SPEC, FAST, registry, threads=2)
+
+
+@pytest.fixture(scope="module")
+def noise(tmp_path_factory):
+    """A market with nothing to find."""
+    data = sample_market(stocks=40, sessions=420, signal=0.0)
+    registry = FileModelRegistry(tmp_path_factory.mktemp("noise"))
+    return data, registry, train(data, SPEC, FAST, registry, threads=2)
+
+
+def check(card, name):
+    return next(c for c in card.checks if c.name == name)
+
+
+def test_a_planted_pattern_is_found(found):
+    _, _, card = found
+    assert card.report["rank_correlation"]["low"] > 0.05
+    assert check(card, "prob_positive_beats_base_rate").passed
+    assert check(card, "no_lookahead").passed
+    assert check(card, "no_survivorship_bias").passed
+
+
+def test_nothing_is_found_in_noise(noise):
+    _, _, card = noise
+    assert abs(card.report["rank_correlation"]["mean"]) < 0.04
+    assert not check(card, "ranks_stocks").passed
+    assert not check(card, "profitable_after_costs").passed
+
+
+def test_sample_data_can_never_be_approved(found):
+    _, _, card = found
+    assert card.status is ModelStatus.EXPERIMENTAL
+    assert not check(card, "real_data").passed
+    raw = card.model_dump() | {"status": "approved"}
+    with pytest.raises(ValidationError, match="sample data"):
+        type(card).model_validate(raw)
+
+
+def test_a_model_can_be_repeated_exactly(noise):
+    data, registry, card = noise
+    assert reproduce(data, card.model_id, registry, threads=1) == card
+    bars = data.bars.copy()
+    bars.loc[0, "volume"] += 1
+    with pytest.raises(ReproductionError, match="not the data"):
+        reproduce(replace(data, bars=bars), card.model_id, registry)
+
+
+def test_forecast_uses_nothing_after_its_session(found):
+    data, registry, card = found
+    day = data.sessions[300].date()
+    full = forecast(data, card.model_id, registry, as_of=day)
+    cut = forecast(data.truncated(day), card.model_id, registry)
+    drop = {"created_at"}
+    assert [f.model_dump(exclude=drop) for f in full] == [f.model_dump(exclude=drop) for f in cut]
+    assert full
+    assert all(f.is_backfill for f in full)
+
+
+def test_live_and_late_forecasts_are_told_apart(found):
+    data, registry, card = found
+    day = data.sessions[-1].date()
+    close = datetime(day.year, day.month, day.day, 10, 5, tzinfo=UTC)
+    live = forecast(data, card.model_id, registry, now=lambda: close)
+    assert not any(f.is_backfill for f in live)
+    late = forecast(data, card.model_id, registry, now=lambda: close + timedelta(days=4))
+    assert all(f.is_backfill for f in late)
+    holiday = day + timedelta(days=10)
+    waited = forecast(
+        data,
+        card.model_id,
+        registry,
+        next_session=holiday,
+        now=lambda: close + timedelta(days=4),
+    )
+    assert not any(f.is_backfill for f in waited)
+    with pytest.raises(ValueError, match="not closed"):
+        forecast(data, card.model_id, registry, now=lambda: close - timedelta(hours=2))
+
+
+def test_saved_forecasts_reach_the_tools(found, tmp_path):
+    data, registry, card = found
+    with SqliteForecastStore(tmp_path / "f.sqlite") as store:
+        rows = forecast(data, card.model_id, registry)
+        assert store.save(rows) == len(rows)
+        assert store.save(forecast(data, card.model_id, registry)) == 0
+        tools = PredictionTools(store, registry)
+        hidden = tools.call("get_stock_rankings", {"horizon": 5, "data_kind": "sample"})
+        assert hidden.data["bullish"] == []
+        shown = tools.call(
+            "get_stock_rankings",
+            {"horizon": 5, "data_kind": "sample", "allow_experimental": True},
+        )
+        assert shown.data["considered"] == len(rows)
+        assert "SAMPLE DATA" in shown.warning
+        assert not tools.call("get_stock_rankings", {"horizon": 5}).ok
+
+
+def _tested(ret, **changes):
+    n = len(ret)
+    frame = pd.DataFrame(
+        {
+            "instrument_id": [f"NSE:S{i}" for i in range(n)],
+            "session": pd.Timestamp("2024-01-01"),
+            "regime": "up_calm",
+            "median_turnover": 1e9,
+            "daily_volatility": 0.02,
+            "entry_filled": True,
+            "ret": ret,
+            "cost": 0.004,
+            "fold": 0,
+            "lightgbm.expected_return": 0.05,
+            "lightgbm.prob_positive": 0.7,
+            "lightgbm.prob_loss": 0.1,
+        }
+    )
+    return frame.assign(**changes)
+
+
+def test_portfolio_pays_costs_and_leaves_unfilled_orders_in_cash():
+    policy = RankingPolicy(max_names=4)
+    rows = _tested([0.10, 0.02, np.nan], entry_filled=[True, True, False])
+    day = simulate_picks(rows, SPEC, policy).iloc[0]
+    assert day["gross"] == pytest.approx(0.12 / 4)
+    assert day["net"] == pytest.approx((0.12 - 0.008) / 4)
+    assert (day["picks"], day["unfilled"]) == (3, 1)
+    assert day["excess"] == pytest.approx(0.06 - 0.004 - 0.06)
+
+
+def test_report_needs_at_least_one_known_result():
+    with pytest.raises(ValueError, match="known result"):
+        build_report(_tested([np.nan]), SPEC, FAST)
+
+
+def test_model_refuses_data_of_the_other_kind(found):
+    data, registry, card = found
+    with pytest.raises(ValueError, match="trained on"):
+        forecast(replace(data, kind=DataKind.REAL), card.model_id, registry)
