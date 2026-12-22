@@ -6,6 +6,7 @@ Import this only where the ``harness`` package is installed. Nothing else here n
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -112,10 +113,18 @@ class HarnessCalendar:
 
 
 class ProviderHistory:
-    """Daily bars from the app's market data provider."""
+    """Daily bars, splits and bonuses from the app's market data provider."""
 
     def __init__(self, provider: MarketDataProvider) -> None:
         self._provider = provider
+
+    def share_ratio(self, instrument_id: str, after: date, through: date) -> Decimal | None:
+        exchange, _, symbol = instrument_id.partition(":")
+        # Unadjusted prices mean that no actions are loaded, which isn't the same as none.
+        if exchange != "NSE" or not self._provider.meta().adjusted:
+            return None
+        actions = self._provider.share_actions([symbol], after + timedelta(days=1), through)
+        return math.prod((Decimal(str(a.ratio)) for a in actions), start=Decimal(1))
 
     def daily(self, instrument_id: str, start: date, end: date) -> DailyHistory:
         exchange, _, symbol = instrument_id.partition(":")

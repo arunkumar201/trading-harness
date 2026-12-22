@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -148,6 +149,76 @@ def test_a_price_that_looks_like_a_bonus_does_not_break_a_forecast_for_good(
     service.on_quote(quote(service, 960))  # A price on the old scale: the limit is really broken.
     data = tools.call("get_forecast", {"forecast_id": "f1"}, actor="a").data
     assert data["thesis_status"] == "broken"
+
+
+def break_a_bullish_forecast(
+    db_path: Path, calendar: SessionCalendar, clock: ManualClock, ratio: str | None
+) -> Iterator[tuple[MonitoringService, Callable[[int], str]]]:
+    """A forecast from 1000 that breaks 3 percent down. ``ratio`` is what the price source
+    says about splits and bonuses since then: None when it has no record of them."""
+    history = FakeHistory()
+    history.ratio = None if ratio is None else Decimal(ratio)
+    service = MonitoringService(db_path, calendar, history, clock=clock)
+    now = clock.now()
+    service.record_forecast(
+        forecast(
+            made_at=now,
+            data_as_of=now,
+            base_day=DAY,
+            horizon_sessions=2,
+            reference_price="1000",
+            thesis={"summary": "s", "conditions": [{"kind": "adverse_move", "pct": 3}]},
+        ),
+        "prediction",
+    )
+    service.tick()
+
+    def status_at(price: int) -> str:
+        clock.advance(timedelta(seconds=1))
+        service.on_quote(quote(service, price))
+        data = MonitoringTools(service).call("get_forecast", {"forecast_id": "f1"}, actor="a").data
+        return str(data["thesis_status"])
+
+    try:
+        yield service, status_at
+    finally:
+        service.close()
+
+
+breaking = contextmanager(break_a_bullish_forecast)
+
+
+def next_morning(service: MonitoringService, clock: ManualClock) -> None:
+    clock.set(ist(date(2026, 12, 23), 9, 15))
+    service.tick()
+
+
+def test_a_known_bonus_is_taken_out_before_a_forecast_is_judged(
+    db_path: Path, calendar: SessionCalendar, clock: ManualClock
+) -> None:
+    # A 1:4 bonus: four shares become five, so 800 now is 1000 then.
+    with breaking(db_path, calendar, clock, "1.25") as (_, status_at):
+        assert status_at(800) == "intact"
+        assert status_at(775) == "broken", "969 on the old scale"
+
+
+def test_a_real_gap_counts_from_the_next_session(
+    db_path: Path, calendar: SessionCalendar, clock: ManualClock
+) -> None:
+    with breaking(db_path, calendar, clock, "1") as (service, status_at):
+        assert status_at(750) == "weakened", "too sudden to be sure on the day"
+        next_morning(service, clock)
+        assert status_at(745) == "broken"
+
+
+@pytest.mark.parametrize("price", [750, 800], ids=["gap", "bonus"])
+def test_a_jump_stays_a_warning_when_splits_and_bonuses_are_unknown(
+    db_path: Path, calendar: SessionCalendar, clock: ManualClock, price: int
+) -> None:
+    with breaking(db_path, calendar, clock, None) as (service, status_at):
+        assert status_at(price) == "weakened"
+        next_morning(service, clock)
+        assert status_at(price) == "weakened"
 
 
 def test_an_alert_can_be_paused_resumed_and_deleted(

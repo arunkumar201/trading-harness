@@ -16,7 +16,7 @@ from harness_monitoring.service import MonitoringService
 pytest.importorskip("harness")
 
 from harness.calendar import SessionCalendar as HarnessSessions
-from harness.market import SyntheticProvider
+from harness.market import ShareAction, SyntheticProvider
 from harness.tools import Effect, Health, ToolError, ToolRegistry
 
 from harness_monitoring.harness_bridge import (
@@ -91,3 +91,19 @@ def test_a_session_without_a_trade_has_no_price() -> None:
     bars, _ = provider.bars(symbol)
     history = ProviderHistory(provider).daily(f"NSE:{symbol}", bars[-3].date, bars[-1].date)
     assert [b.day for b in history.bars] == [bars[-3].date, bars[-1].date]
+
+
+def test_shares_from_splits_and_bonuses_come_from_the_provider() -> None:
+    class WithActions(SyntheticProvider):
+        def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
+            actions = [
+                ShareAction(symbol=symbols[0], ex_date=date(2026, 12, 22), ratio=2.0),
+                ShareAction(symbol=symbols[0], ex_date=date(2026, 12, 24), ratio=1.25),
+            ]
+            return [a for a in actions if start <= a.ex_date <= end]
+
+    history = ProviderHistory(WithActions())
+    # An action on the first day is already in the price of that day.
+    assert history.share_ratio("NSE:TCS", date(2026, 12, 22), date(2026, 12, 24)) == 1.25
+    assert history.share_ratio("NSE:TCS", date(2026, 12, 21), date(2026, 12, 24)) == 2.5
+    assert history.share_ratio("BSE:TCS", date(2026, 12, 21), date(2026, 12, 24)) is None

@@ -82,3 +82,8 @@ class PriceHistory(Protocol):
     def daily(self, instrument_id: str, start: date, end: date) -> DailyHistory:
         """Finished daily bars from ``start`` to ``end``, both included. Missing days are absent."""
         ...
+
+    def share_ratio(self, instrument_id: str, after: date, through: date) -> Decimal | None:
+        """Shares held on ``through`` for each one held on ``after``, from splits and bonuses with
+        an ex-date later than ``after``. None when the source has no record of them."""
+        ...

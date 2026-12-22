@@ -22,6 +22,7 @@ from harness_monitoring.ops.health import (
     HealthRegistry,
     HealthStatus,
 )
+from harness_monitoring.schema import MIGRATIONS
 from test_notify_support import FakeChannel, enqueue, failing, make_dispatcher
 from test_notify_support import no_network as no_network
 
@@ -119,7 +120,7 @@ def test_liveness_ignores_the_checks(clock: ManualClock) -> None:
 def test_database_check(db: Database, db_path: Path) -> None:
     result = asyncio.run(DatabaseCheck(db).check())
     assert result.status == "ok"
-    assert result.data["schema_version"] == 1
+    assert result.data["schema_version"] == len(MIGRATIONS)
 
     impatient = Database(db_path, busy_timeout_ms=10)
     with db.transaction():

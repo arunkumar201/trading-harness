@@ -33,10 +33,14 @@ class FakeHistory:
         self.data: dict[str, DailyHistory] = {}
         self.broken: set[str] = set()
         self.calls: list[tuple[str, date, date]] = []
+        self.ratio: Decimal | None = None
 
     def put(self, *bars: DailyBar, instrument: str = "NSE:RELIANCE", **flags: Any) -> None:
         options: dict[str, Any] = {"source": "test", "adjusted": True} | flags
         self.data[instrument] = DailyHistory(bars, **options)
+
+    def share_ratio(self, instrument_id: str, after: date, through: date) -> Decimal | None:
+        return self.ratio
 
     def daily(self, instrument_id: str, start: date, end: date) -> DailyHistory:
         self.calls.append((instrument_id, start, end))

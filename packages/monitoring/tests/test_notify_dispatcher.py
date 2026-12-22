@@ -125,6 +125,24 @@ def test_a_rate_limit_also_holds_what_arrives_during_the_pause(
     assert asyncio.run(dispatcher.run_once()) == 2
 
 
+def test_a_shorter_rate_limit_does_not_shorten_the_pause(db: Database, clock: ManualClock) -> None:
+    waits = iter([30 * SECOND, 5 * SECOND])
+
+    async def limited(_: Notification) -> None:
+        raise RateLimited("slow down", retry_after=next(waits))
+
+    channel = FakeChannel(behave=limited)
+    for key in ("a", "b"):
+        enqueue(db, clock, key=key)
+    dispatcher = make_dispatcher(db, clock, channel)
+    assert asyncio.run(dispatcher.run_once()) == 2
+    channel.behave = None
+    clock.advance(29 * SECOND)
+    assert asyncio.run(dispatcher.run_once()) == 0
+    clock.advance(SECOND)
+    assert asyncio.run(dispatcher.run_once()) == 2
+
+
 def test_a_crash_after_the_claim_is_sent_again(
     db: Database, clock: ManualClock, db_path: Path
 ) -> None:

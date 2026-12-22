@@ -47,6 +47,8 @@ class RuleState:
     armed: bool = True
     episode: int = 0
     last_fired_at: datetime | None = None
+    changed_at: datetime | None = None
+    """The market time of the look that last moved this state."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,19 +203,21 @@ class AlertStore:
         )
         if row is None:
             return None
-        fired = row["last_fired_us"]
+        fired, changed = row["last_fired_us"], row["changed_us"]
         return RuleState(
             armed=bool(row["armed"]),
             episode=row["episode"],
             last_fired_at=None if fired is None else from_us(fired),
+            changed_at=None if changed is None else from_us(changed),
         )
 
     def save_state(self, rule_id: str, revision: int, is_sample: bool, state: RuleState) -> None:
-        fired = state.last_fired_at
+        fired, changed = state.last_fired_at, state.changed_at
         self.db.execute(
-            "INSERT INTO alert_state VALUES (?,?,?,?,?,?) ON CONFLICT(rule_id,is_sample) DO UPDATE"
+            "INSERT INTO alert_state(rule_id,is_sample,revision,armed,episode,last_fired_us,"
+            "changed_us) VALUES (?,?,?,?,?,?,?) ON CONFLICT(rule_id,is_sample) DO UPDATE"
             " SET revision=excluded.revision, armed=excluded.armed, episode=excluded.episode,"
-            " last_fired_us=excluded.last_fired_us",
+            " last_fired_us=excluded.last_fired_us, changed_us=excluded.changed_us",
             (
                 rule_id,
                 int(is_sample),
@@ -221,6 +225,7 @@ class AlertStore:
                 int(state.armed),
                 state.episode,
                 None if fired is None else to_us(fired),
+                None if changed is None else to_us(changed),
             ),
         )
 
