@@ -2,7 +2,7 @@
 
 The holiday list and weekend rule come from ``harness.calendar``. This module adds what that
 calendar lacks: the 2026 list, the closing auction that started on 3 August 2026, and the Diwali
-muhurat sessions. A year with no official list raises ``CalendarGap``; nothing is guessed.
+muhurat and Union Budget sessions. A year with no official list raises ``CalendarGap``.
 
 BSE is treated as sharing these dates and hours. Check BSE's own circulars before relying on that.
 
@@ -11,6 +11,7 @@ Sources, read on 22 December 2026:
 * NSE/CMTR/72260 (12 January 2026): 15 January 2026 added.
 * NSE/CMTR/75479 (30 July 2026): closing auction session live from 3 August 2026.
 * NSE/CMTR/76941 (19 October 2026): muhurat session on 8 November 2026.
+* Budget day sessions on 1 February 2025 and 2026: news reports of the NSE circulars.
 NSE had not published a 2027 list that could be found on that date.
 """
 
@@ -40,9 +41,11 @@ _HOLIDAYS_2026 = (
 EXTRA_HOLIDAYS: Mapping[int, frozenset[date]] = {
     2026: frozenset(date.fromisoformat(f"2026-{day}") for day in _HOLIDAYS_2026.split()),
 }
-# (normal market open, normal market close) on days that have only an evening or afternoon session.
-MUHURAT: Mapping[date, tuple[time, time]] = {
+# (open, close) on days outside the weekday calendar: Diwali muhurat and Union Budget days.
+SPECIAL: Mapping[date, tuple[time, time]] = {
     **{m.session_date: (m.open_time, m.close_time) for m in MUHURAT_SESSIONS},
+    date(2025, 2, 1): (OPEN, CLOSE),
+    date(2026, 2, 1): (OPEN, CLOSE),
     date(2026, 11, 8): (time(14, 20), CLOSE),
 }
 
@@ -83,7 +86,7 @@ class MarketCalendar:
         self.base = base or SessionCalendar(EXTRA_HOLIDAYS)
 
     def is_trading_day(self, day: date) -> bool:
-        return day in MUHURAT or self.base.is_session(day)
+        return day in SPECIAL or self.base.is_session(day)
 
     def session(self, day: date, *, closing_auction: bool = False) -> Session | None:
         """Hours on ``day``, or None when the market is shut. Raises ``CalendarGap``."""
@@ -92,10 +95,10 @@ class MarketCalendar:
             return datetime.combine(day, moment, IST)
 
         auction = closing_auction and day >= CLOSING_AUCTION_FROM
-        special = MUHURAT.get(day)
+        special = SPECIAL.get(day)
         if special is not None:
             opens, closes = special
-            pre_open = None
+            pre_open = at(PRE_OPEN) if opens == OPEN else None
         elif self.base.is_session(day):
             opens, closes, pre_open = OPEN, CLOSE, at(PRE_OPEN)
         else:
@@ -121,7 +124,7 @@ __all__ = [
     "CLOSING_AUCTION_FROM",
     "EXTRA_HOLIDAYS",
     "IST",
-    "MUHURAT",
+    "SPECIAL",
     "CalendarGap",
     "MarketCalendar",
     "Phase",

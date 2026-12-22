@@ -9,17 +9,37 @@ from __future__ import annotations
 import asyncio
 import random
 from collections.abc import AsyncIterator, Callable, Sequence
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from harness.market import SyntheticProvider
 from harness.tools import ToolError
 
 from harness_market.ids import InstrumentId
-from harness_market.session import IST, OPEN
+from harness_market.session import IST, OPEN, MarketCalendar, Phase
 from harness_market.types import Tick, TimeBar, price
 
 _TICK_SIZE = Decimal("0.05")
+
+
+def practice_clock(
+    now: Callable[[], datetime] = lambda: datetime.now(IST),
+    calendar: MarketCalendar | None = None,
+) -> Callable[[], datetime]:
+    """For sample data only. While the market is shut it pretends to be 10:00 on the last
+    trading day and runs on from there, so the app has moving prices at any hour."""
+    calendar = calendar or MarketCalendar()
+    started = now().astimezone(IST)
+    today = calendar.session(started.date())
+    if today is not None and today.phase(started) is Phase.CONTINUOUS:
+        return now
+    day = started.date()
+    if today is None or started < today.open:
+        day -= timedelta(days=1)
+    while calendar.session(day) is None:
+        day -= timedelta(days=1)
+    pretend = datetime.combine(day, time(10, 0), IST)
+    return lambda: pretend + (now() - started)
 
 
 class SampleSource:

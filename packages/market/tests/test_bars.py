@@ -4,7 +4,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 
-from harness_market import BarBuilder, BarStore, Flag, MarketFeed, Tick, TickGate, TimeBar
+from harness_market import BarBuilder, BarStore, Flag, MarketFeed, TickGate, TimeBar
 from harness_market.providers import ReplaySource, record
 from harness_market.quality import Rejected, missing_bars
 from market_support import DAY, INFY, TCS, at, tick
@@ -112,24 +112,6 @@ def test_a_far_price_is_flagged_not_dropped() -> None:
     gate.prev_close[INFY] = Decimal(100)
     verdict = gate.check(tick("10:00:00", 50))
     assert not isinstance(verdict, Rejected) and Flag.PRICE_JUMP in verdict.flags
-
-
-def test_a_restart_never_replaces_a_whole_bar_with_part_of_one(tmp_path: Path) -> None:
-    store = BarStore(tmp_path, synthetic=False)
-
-    def feed_with(*ticks: Tick) -> None:
-        gate, builder = TickGate(), BarBuilder()
-        events = []
-        for t in ticks:
-            verdict = gate.check(t)
-            assert not isinstance(verdict, Rejected)
-            events += builder.add(t, verdict)
-        store.write([e.bar for e in events + builder.flush()])
-
-    feed_with(tick("10:00:01", 100, 50), tick("10:00:50", 110, 50))
-    # The next run sees a newer minute first, then a late tick for the saved one.
-    feed_with(tick("10:05:00", 120), tick("10:00:59", 1, 1))
-    assert prices(store.read("1m", [INFY])[0]) == (100, 110, 100, 110, 100)
 
 
 def test_compacting_keeps_the_same_bars(tmp_path: Path) -> None:

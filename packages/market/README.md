@@ -9,6 +9,9 @@ uv run --all-packages python -m harness_market --replay day.jsonl  # replay a re
 uv run --all-packages pytest packages/market
 ```
 
+Outside market hours the sample stream pretends it is 10:00 on the last trading day
+(`practice_clock`). Real feeds never do this.
+
 ## How it fits together
 
 ```
@@ -37,10 +40,14 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
   comes from the exchange's security file, which this package does not download yet.
 - A closed bar only changes through a `correction` event with a higher `revision`.
 - `day_volume` counts what this service saw, so it is short after a late start.
+- A live run never builds a bar for a period that ended before it started.
+- A source that adjusts its own past prices must be re-fetched whole after a split.
+- `load_previous_closes` must be called again each day, or quotes carry no previous close.
 
 ## Joining the API (not wired yet)
 
 ```python
+# sample data: clock = practice_clock(), passed to both SampleSource and MarketFeed
 feed = MarketFeed(source, instruments, store=BarStore(data_dir, synthetic=source.synthetic))
 asyncio.create_task(feed.run())
 registry.register(LiveMarketConnector(feed))
@@ -58,3 +65,5 @@ provider = StoredHistory(BarStore(data_dir, synthetic=False))
 - No Redis publish between processes and no PostgreSQL table for recent bars.
 - The feed keeps today's bars in memory; after a restart, today's live view starts empty.
 - The corporate action list has no `available_at`, only the ex-date.
+- Stores of adjusted prices are not point in time, so don't backtest on them.
+- Muhurat and budget sessions are listed only up to November 2026.

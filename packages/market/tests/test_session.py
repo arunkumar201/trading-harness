@@ -23,8 +23,9 @@ def test_ids_convert_between_forms() -> None:
 def test_2026_holidays_come_from_the_exchange_circulars() -> None:
     calendar = MarketCalendar()
     days = list(calendar.sessions(date(2026, 1, 1), date(2026, 12, 31)))
-    # 261 weekdays, less 16 holidays, plus the Sunday muhurat session.
-    assert len(days) == 261 - 16 + 1
+    # 261 weekdays, less 16 holidays, plus the Sunday budget and muhurat sessions.
+    assert len(days) == 261 - 16 + 2
+    assert date(2026, 2, 1) in days
     assert calendar.session(date(2026, 1, 15)) is None
     assert calendar.session(date(2026, 12, 25)) is None
 

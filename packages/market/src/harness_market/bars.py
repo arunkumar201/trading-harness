@@ -78,13 +78,12 @@ class BarBuilder:
         self._open: list[tuple[datetime, int, _Building]] = []
         self._order = itertools.count()
         self._gaps: list[tuple[datetime, datetime]] = []
+        self._lost: datetime | None = None
 
     def add(self, tick: Tick, accepted: Accepted) -> list[BarEvent]:
         """Pre-open prices move the quote but belong to no bar."""
         events: list[BarEvent] = []
         session = accepted.session
-        if self._since is None:
-            self._since = tick.exchange_ts
         if accepted.phase is Phase.CONTINUOUS:
             # A trade stamped exactly at the close belongs to the last bar.
             steps = (tick.exchange_ts - session.open) // self.interval
@@ -97,15 +96,16 @@ class BarBuilder:
         else:
             return self.advance(tick.exchange_ts)
 
+        if self._since is not None and end <= self._since:
+            # A period this builder never watched. A bar made of one stray tick (a broker's
+            # "last trade" on connecting) would replace the whole one already saved.
+            self.too_late += 1
+            return self.advance(tick.exchange_ts)
+
         mine = self._bars.setdefault(tick.instrument, {})
         building = mine.get(start)
         if building is None:
             late = self.watermark is not None and end + self.lateness <= self.watermark
-            if late and start < self._since:
-                # A period from before this builder started. A bar made of the late tick alone
-                # would replace the whole one that an earlier run saved.
-                self.too_late += 1
-                return self.advance(tick.exchange_ts)
             building = _Building(
                 instrument=tick.instrument,
                 start=start,
@@ -154,6 +154,19 @@ class BarBuilder:
             events.append(BarEvent("closed", self._publish(building)))
         return events
 
+    def watch_from(self, moment: datetime) -> None:
+        """A live run calls this at its start. Periods that ended earlier are never built."""
+        self._since = moment if self._since is None else max(self._since, moment)
+
+    def lose(self, moment: datetime) -> None:
+        """The feed is down from now on: bars closed before ``recover`` are flagged."""
+        self._lost = self._lost or moment
+
+    def recover(self, moment: datetime) -> None:
+        if self._lost is not None:
+            self.mark_gap(self._lost, max(self._lost, moment))
+            self._lost = None
+
     def mark_gap(self, start: datetime, end: datetime) -> None:
         """Bars that overlap this period are flagged, because trades may be missing."""
         self._gaps.append((start, end))
@@ -165,7 +178,8 @@ class BarBuilder:
 
     def _publish(self, b: _Building) -> TimeBar:
         flags = set(b.flags)
-        if any(start < b.end and end > b.start for start, end in self._gaps):
+        lost = self._lost is not None and self._lost < b.end
+        if lost or any(start < b.end and end > b.start for start, end in self._gaps):
             flags.add(Flag.GAP)
         return TimeBar(
             instrument=b.instrument,
@@ -182,6 +196,7 @@ class BarBuilder:
         )
 
     def _forget(self, before: datetime) -> None:
+        self.watch_from(before)
         self._bars = {
             who: {s: b for s, b in mine.items() if b.end >= before or not b.closed}
             for who, mine in self._bars.items()

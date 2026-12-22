@@ -14,7 +14,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from harness_market.feed import MarketFeed
-from harness_market.providers import ReplaySource, SampleSource
+from harness_market.providers import ReplaySource, SampleSource, practice_clock
 from harness_market.store import BarStore
 
 
@@ -25,9 +25,10 @@ async def _run(args: argparse.Namespace) -> None:
         feed = MarketFeed(replay, sorted({t.instrument for t in replay.ticks}), store=store)
         await feed.run(reconnect=False)
     else:
-        sample = SampleSource(ticks_per_second=args.rate)
+        clock = practice_clock()
+        sample = SampleSource(ticks_per_second=args.rate, clock=clock)
         store = BarStore(args.out, synthetic=True)
-        feed = MarketFeed(sample, sample.instruments(), store=store)
+        feed = MarketFeed(sample, sample.instruments(), store=store, clock=clock)
         day = sample.provider.last_session()
         feed.load_previous_closes(sample.daily(sample.instruments(), day - timedelta(days=10), day))
         running = asyncio.create_task(feed.run())

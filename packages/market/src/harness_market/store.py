@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 
+import pandas as pd
 import pyarrow as pa  # type: ignore[import-untyped]  # ships no types
 import pyarrow.parquet as pq  # type: ignore[import-untyped]  # ships no types
 
@@ -80,6 +81,27 @@ class BarStore:
         end: date | None = None,
     ) -> list[TimeBar]:
         """Oldest first, by instrument. ``start`` and ``end`` are IST dates, both included."""
+        for attempt in itertools.count(1):
+            try:
+                rows = self._merged(interval, instruments, start, end)
+                break
+            except FileNotFoundError:  # another process compacted while we read: list again
+                if attempt == 5:
+                    raise
+        out = []
+        for bar in rows.values():
+            day = bar.start.astimezone(IST).date()
+            if not (start and day < start) and not (end and day > end):
+                out.append(bar)
+        return sorted(out, key=lambda b: (b.instrument, b.start))
+
+    def _merged(
+        self,
+        interval: str,
+        instruments: Collection[InstrumentId] | None,
+        start: date | None,
+        end: date | None,
+    ) -> dict[_Key, TimeBar]:
         rows: dict[_Key, TimeBar] = {}
         with self._lock:
             for path in self._files(interval):
@@ -89,12 +111,21 @@ class BarStore:
                         continue
                 for bar in _load(path, interval, instruments):
                     _merge(rows, bar)
-        out = []
-        for bar in rows.values():
-            day = bar.start.astimezone(IST).date()
-            if not (start and day < start) and not (end and day > end):
-                out.append(bar)
-        return sorted(out, key=lambda b: (b.instrument, b.start))
+        return rows
+
+    def daily_frame(self) -> pd.DataFrame:
+        """Every daily bar as one frame with float prices, read without building objects."""
+        with self._lock:
+            tables = [pq.read_table(p, partitioning=None) for p in self._files("1d")]
+        table = pa.concat_tables(tables) if tables else _SCHEMA.empty_table()
+        for name in ("open", "high", "low", "close"):
+            column = table.column(name).cast(pa.float64())
+            table = table.set_column(table.schema.get_field_index(name), name, column)
+        frame: pd.DataFrame = table.to_pandas()
+        parts = frame["instrument"].str.partition(":")
+        frame["exchange"], frame["symbol"] = parts[0], parts[2]
+        frame["date"] = frame["start"].dt.tz_convert(IST).dt.tz_localize(None).dt.normalize()
+        return frame
 
     def compact(self, interval: str, day: date) -> None:
         """Merge one day's small files into one. Run it after the market closes."""
@@ -134,7 +165,7 @@ class BarStore:
     def _update_year(self, year: int, new: list[TimeBar]) -> int:
         path = self.root / "1d" / f"{year}.parquet"
         rows: dict[_Key, TimeBar] = {}
-        for bar in _load(path, "1d"):
+        for bar in _load(path, "1d") if path.exists() else []:
             _merge(rows, bar)
         changed = sum(_merge(rows, bar) for bar in new)
         if changed:
@@ -162,8 +193,6 @@ def _merge(rows: dict[_Key, TimeBar], bar: TimeBar) -> bool:
 def _load(
     path: Path, interval: str, instruments: Collection[InstrumentId] | None = None
 ) -> list[TimeBar]:
-    if not path.exists():
-        return []
     filters = None
     if instruments is not None:
         filters = [("instrument", "in", [str(i) for i in instruments])]

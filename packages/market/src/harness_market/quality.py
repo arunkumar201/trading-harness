@@ -16,6 +16,9 @@ from harness_market.ids import InstrumentId
 from harness_market.session import IST, CalendarGap, MarketCalendar, Phase, Session
 from harness_market.types import Flag, Tick, TimeBar
 
+MAX_PRICE = Decimal(10**9)
+MAX_QUANTITY = 10**12
+
 
 class Rejected(StrEnum):
     BAD_PRICE = "bad_price"
@@ -71,6 +74,8 @@ class TickGate:
         self._dedupe_size = dedupe_size
         self._recent: dict[InstrumentId, _Recent] = {}
         self.prev_close: dict[InstrumentId, Decimal] = {}
+        self.prev_close_day: date | None = None
+        """The one day ``prev_close`` belongs to. None means the caller keeps it current."""
         self._sessions: dict[tuple[date, bool], Session | None] = {}
         self._newest_day: date | None = None
 
@@ -80,10 +85,16 @@ class TickGate:
             self._sessions[key] = self.calendar.session(day, closing_auction=key[1])
         return self._sessions[key]
 
+    def previous_close(self, instrument: InstrumentId, day: date) -> Decimal | None:
+        if self.prev_close_day is not None and day != self.prev_close_day:
+            return None  # an out of date figure is worse than none
+        return self.prev_close.get(instrument)
+
     def check(self, tick: Tick) -> Accepted | Rejected:
-        if tick.price <= 0:
+        value = tick.price
+        if not value.is_finite() or not 0 < value < MAX_PRICE or value != round(value, 4):
             return Rejected.BAD_PRICE
-        if tick.quantity < 0:
+        if not 0 <= tick.quantity < MAX_QUANTITY:
             return Rejected.BAD_QUANTITY
         if tick.exchange_ts - tick.received_ts > self._skew:
             return Rejected.FUTURE
@@ -116,7 +127,7 @@ class TickGate:
             flags.add(Flag.SYNTHETIC)
         if phase is Phase.CLOSING_AUCTION:
             flags.add(Flag.AUCTION)
-        previous = self.prev_close.get(tick.instrument)
+        previous = self.previous_close(tick.instrument, day)
         if previous and abs(tick.price - previous) * 100 > previous * self._jump:
             flags.add(Flag.PRICE_JUMP)
         return Accepted(session, phase, frozenset(flags))

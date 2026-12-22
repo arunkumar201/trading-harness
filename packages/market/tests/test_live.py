@@ -21,7 +21,7 @@ from harness_market import (
     serve,
 )
 from harness_market.live import Closed
-from harness_market.providers import ReplaySource, SampleSource
+from harness_market.providers import ReplaySource, SampleSource, practice_clock
 from harness_market.session import Phase
 from market_support import INFY, TCS, at, tick
 
@@ -150,6 +150,8 @@ def test_stale_means_old_during_market_hours() -> None:
     assert not feed.is_stale(INFY)
     now[0] += timedelta(seconds=16)
     assert feed.is_stale(INFY)
+    # A last trade from just before the close is still good in the evening.
+    feed.on_tick(tick("15:29:50", 100))
     now[0] = at("18:00:00")
     assert not feed.is_stale(INFY)
 
@@ -172,3 +174,13 @@ async def test_chat_tools_report_stale_and_sample() -> None:
     assert result.data["stale"] is True and "stale" in result.summary
     bars = await registry.run("get_intraday_bars", {"symbol": "INFY"})
     assert bars.data["bars"][0]["close"] == "100.0000"
+
+
+def test_sample_prices_move_even_when_the_market_is_shut() -> None:
+    evening = [at("20:00:00")]
+    clock = practice_clock(lambda: evening[0])
+    assert clock() == at("10:00:00")
+    evening[0] += timedelta(seconds=5)
+    assert clock() == at("10:00:05")
+    open_hours = practice_clock(lambda: at("11:00:00"))
+    assert open_hours() == at("11:00:00")

@@ -10,6 +10,7 @@ from __future__ import annotations
 import difflib
 import hashlib
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import date
 
 import pandas as pd
@@ -25,6 +26,13 @@ from harness_market.store import BarStore
 from harness_market.types import TimeBar
 
 
+@dataclass(frozen=True)
+class _Cached:
+    by_symbol: dict[str, pd.DataFrame]
+    newest: date | None
+    sources: list[str]
+
+
 def backfill(
     source: HistorySource,
     store: BarStore,
@@ -35,11 +43,36 @@ def backfill(
     """Copy daily bars from a source into the store. Safe to repeat."""
     if (source.synthetic, source.adjusted) != (store.synthetic, store.adjusted):
         raise ValueError("The source and the store disagree on sample/real or raw/adjusted.")
-    return store.write(source.daily(instruments, start, end))
+    bars = source.daily(instruments, start, end)
+    if store.adjusted:
+        _refuse_half_restated(store, bars, start, end)
+    return store.write(bars)
+
+
+def _refuse_half_restated(store: BarStore, bars: list[TimeBar], start: date, end: date) -> None:
+    """An adjusted source rewrites its past after a split or dividend. Replacing only some days
+    would leave two price bases side by side, which looks like a crash that never happened."""
+    stored: dict[InstrumentId, dict[date, TimeBar]] = {}
+    for old in store.read("1d", [b.instrument for b in bars]):
+        stored.setdefault(old.instrument, {})[old.start.astimezone(IST).date()] = old
+    for bar in bars:
+        days = stored.get(bar.instrument, {})
+        previous = days.get(bar.start.astimezone(IST).date())
+        if previous is None or abs(bar.close - previous.close) * 1000 <= previous.close:
+            continue
+        first, last = min(days), max(days)
+        if start > first or end < last:
+            raise ValueError(
+                f"The source has restated past prices of {bar.instrument}. "
+                f"Backfill it from {first} to {last} or wider in one go."
+            )
 
 
 class StoredHistory:
-    """One exchange's daily bars as wide or per-stock frames, keyed by bare symbol."""
+    """One exchange's daily bars as wide or per-stock frames, keyed by bare symbol.
+
+    ``actions`` must use this exchange's own symbols.
+    """
 
     name = "market_store"
 
@@ -58,34 +91,44 @@ class StoredHistory:
         self._details = instruments or {}
         self._exchange = exchange
         self._calendar = calendar or MarketCalendar()
-        self._cache: tuple[object, list[TimeBar]] | None = None
+        self._cache: tuple[object, _Cached] | None = None
 
     def adjustment_version(self) -> str:
         rows = self._actions.sort_values(list(self._actions.columns)).to_csv(index=False)
         return hashlib.sha256(rows.encode()).hexdigest()[:16]
 
     def instruments(self) -> list[Instrument]:
-        symbols = sorted({b.instrument.symbol for b in self._bars()})
         return [
             self._details.get(s)
             or Instrument(symbol=s, name="", sector="", exchange=self._exchange)
-            for s in symbols
+            for s in self._load().by_symbol
         ]
 
     def last_session(self) -> date:
-        bars = self._bars()
-        if not bars:
+        newest = self._load().newest
+        if newest is None:
             raise ToolError("No daily prices are stored yet. Run a backfill first.")
-        return max(b.start.astimezone(IST).date() for b in bars)
+        return newest
 
     def meta(self) -> DataMeta:
-        adjusted = self._store.adjusted or not self._actions.empty
-        issues = [] if adjusted else ["No corporate actions are loaded, so splits show as jumps."]
+        cached = self._load()
+        issues = []
+        if self._store.adjusted:
+            adjusted = True
+            issues.append(
+                "The source adjusted these prices when they were fetched, so a view of a past "
+                "day includes later splits and dividends."
+            )
+        else:
+            adjusted = bool(set(self._actions["symbol"]) & set(cached.by_symbol))
+            if self._actions.empty:
+                issues.append("No corporate actions are loaded, so splits show as jumps.")
+            elif not adjusted:
+                issues.append("No loaded corporate action matches these stocks.")
         if self.synthetic:
             issues.append("These are sample prices.")
-        sources = sorted({b.source for b in self._bars()})
         return DataMeta(
-            source=f"Stored daily bars ({', '.join(sources) or 'none'})",
+            source=f"Stored daily bars ({', '.join(cached.sources) or 'none'})",
             as_of=self.last_session(),
             adjusted=adjusted,
             synthetic=self.synthetic,
@@ -122,36 +165,31 @@ class StoredHistory:
             for f in FIELDS
         }
 
-    def _bars(self, instruments: list[InstrumentId] | None = None) -> list[TimeBar]:
+    def _load(self) -> _Cached:
         # Paper trading asks for the newest session on every order, so read only after a change.
         stamp = self._store.stamp("1d")
         if self._cache is None or self._cache[0] != stamp:
-            bars = self._store.read("1d")
-            self._cache = (stamp, [b for b in bars if b.instrument.exchange == self._exchange])
-        if instruments is None:
-            return self._cache[1]
-        wanted = set(instruments)
-        return [b for b in self._cache[1] if b.instrument in wanted]
+            frame = self._store.daily_frame()
+            frame = frame[frame["exchange"] == self._exchange]
+            frame = frame.sort_values(["symbol", "date"]).reset_index(drop=True)
+            columns = frame[["date", "symbol", *FIELDS]]
+            by_symbol = {
+                str(symbol): columns.iloc[rows[0] : rows[-1] + 1]
+                for symbol, rows in frame.groupby("symbol").indices.items()
+            }
+            newest = None if frame.empty else frame["date"].max().date()
+            cached = _Cached(by_symbol, newest, sorted(frame["source"].unique()))
+            self._cache = (stamp, cached)
+        return self._cache[1]
 
     def _frame(self, symbols: list[str], end: date | None) -> pd.DataFrame:
-        try:
-            ids = [InstrumentId.of(s, self._exchange) for s in symbols]
-        except ValueError as error:
-            raise UnknownSymbol(str(error)) from None
-        bars = self._bars(ids)
-        unknown = sorted(set(symbols) - {b.instrument.symbol for b in bars})
+        by_symbol = self._load().by_symbol
+        unknown = sorted(set(symbols) - set(by_symbol))
         if unknown:
-            known = [i.symbol for i in self.instruments()]
-            near = difflib.get_close_matches(unknown[0], known, n=3)
+            near = difflib.get_close_matches(unknown[0], list(by_symbol), n=3)
             hint = f" Did you mean {', '.join(near)}?" if near else ""
             raise UnknownSymbol(f"There are no prices for {', '.join(unknown)}.{hint}")
-        frame = pd.DataFrame(
-            {
-                "date": pd.to_datetime([b.start.astimezone(IST).date() for b in bars]),
-                "symbol": [b.instrument.symbol for b in bars],
-                **{f: [float(getattr(b, f)) for b in bars] for f in FIELDS},
-            }
-        )
+        frame = pd.concat([by_symbol[s] for s in symbols])
         if end:
             frame = frame[frame["date"] <= pd.Timestamp(end)]
         frame = frame.reset_index(drop=True)

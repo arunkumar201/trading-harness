@@ -9,6 +9,7 @@ from pydantic import Field
 
 from harness_market.feed import MarketFeed
 from harness_market.ids import InstrumentId
+from harness_market.session import IST
 
 
 class LiveQuoteInput(ToolInput):
@@ -65,8 +66,10 @@ class LiveMarketConnector:
         if quote is None:
             raise ToolError(f"No live price has arrived for {instrument}.")
         stale = self._feed.is_stale(instrument)
+        when = quote.exchange_ts.astimezone(IST)
         summary = (
-            f"{instrument.symbol} is at ₹{quote.price:,.2f} as of {quote.exchange_ts:%H:%M:%S}."
+            f"{instrument.symbol} is at ₹{quote.price:,.2f} "
+            f"as of {when:%H:%M:%S} IST, {when:%d %b %Y}."
         )
         if stale:
             summary += " This price is stale."

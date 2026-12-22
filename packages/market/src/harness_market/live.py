@@ -64,8 +64,8 @@ class Subscription:
             self._hub._remove(self)
             self._ready.set()
 
-    async def get(self) -> Frame:
-        """The next frame: everything that arrived since the last one."""
+    async def take(self) -> tuple[str, int, list[Quote], list[BarEvent]]:
+        """Waits, then gives everything that arrived since the last call."""
         if not self._snapshot_due:
             while not (self._quotes or self._bars or self.closed_reason):
                 self._ready.clear()
@@ -81,12 +81,23 @@ class Subscription:
         quotes, self._quotes = self._quotes, {}
         bars, self._bars = self._bars, deque()
         self._seq += 1
+        return kind, self._seq, list(quotes.values()), list(bars)
+
+    async def get(self) -> Frame:
+        kind, seq, quotes, bars = await self.take()
         return {
             "type": kind,
-            "seq": self._seq,
-            "quotes": [q.as_json() for q in quotes.values()],
+            "seq": seq,
+            "quotes": [q.as_json() for q in quotes],
             "bars": [{"kind": e.kind, **e.bar.as_json()} for e in bars],
         }
+
+    async def get_text(self) -> str:
+        """The same frame as JSON. Each quote is encoded once for all listeners."""
+        kind, seq, quotes, bars = await self.take()
+        encoded = ",".join(self._hub.encode(q) for q in quotes)
+        events = json.dumps([{"kind": e.kind, **e.bar.as_json()} for e in bars])
+        return f'{{"type":"{kind}","seq":{seq},"quotes":[{encoded}],"bars":{events}}}'
 
 
 class LiveHub:
@@ -97,6 +108,7 @@ class LiveHub:
         self.slow_disconnects = 0
         self._max_bars = max_bar_events
         self._subscribers: set[Subscription] = set()
+        self._encoded: dict[InstrumentId, tuple[Quote, str]] = {}
 
     @property
     def subscribers(self) -> int:
@@ -111,6 +123,12 @@ class LiveHub:
         self._subscribers.discard(sub)
         if sub.closed_reason == "too_slow":
             self.slow_disconnects += 1
+
+    def encode(self, quote: Quote) -> str:
+        cached = self._encoded.get(quote.instrument)
+        if cached is None or cached[0] is not quote:
+            cached = self._encoded[quote.instrument] = (quote, json.dumps(quote.as_json()))
+        return cached[1]
 
     def publish_quote(self, quote: Quote) -> None:
         # Exchange time wins: a late tick must not replace a newer price.
@@ -129,14 +147,21 @@ class LiveHub:
 
 
 async def serve(
-    subscription: Subscription, send: Callable[[str], Awaitable[None]], send_timeout: float = 5.0
+    subscription: Subscription,
+    send: Callable[[str], Awaitable[None]],
+    send_timeout: float = 5.0,
+    min_interval: float = 0.05,
 ) -> str:
-    """Push frames into ``send`` (a WebSocket's ``send_text``). Returns why it stopped."""
+    """Push frames into ``send`` (a WebSocket's ``send_text``). Returns why it stopped.
+
+    ``min_interval`` groups updates, so that fast markets don't use up the event loop.
+    """
     try:
         while True:
-            frame = await subscription.get()
+            text = await subscription.get_text()
             async with asyncio.timeout(send_timeout):
-                await send(json.dumps(frame, separators=(",", ":")))
+                await send(text)
+            await asyncio.sleep(min_interval)
     except Closed as ended:
         return str(ended)
     except TimeoutError:

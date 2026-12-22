@@ -10,7 +10,7 @@ import asyncio
 import logging
 from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from harness_market.bars import BarBuilder, BarEvent
 from harness_market.ids import InstrumentId
@@ -37,6 +37,8 @@ class MarketFeed:
         clock: Callable[[], datetime] = lambda: datetime.now(IST),
         stale_after: timedelta = timedelta(seconds=15),
         max_unwritten: int = 100_000,
+        close_delay: timedelta = timedelta(seconds=3),
+        compact_after: time = time(15, 45),
     ) -> None:
         if store is not None and store.synthetic != source.synthetic:
             raise ValueError("Sample prices and real prices must use different stores.")
@@ -48,6 +50,9 @@ class MarketFeed:
         self.store = store
         self.clock = clock
         self.stale_after = stale_after
+        self.close_delay = close_delay
+        self.compact_after = compact_after
+        self._compacted: date | None = None
         self.counts: Counter[str] = Counter()
         self.recording = store is not None
         self.connected = False
@@ -59,6 +64,13 @@ class MarketFeed:
     def load_previous_closes(self, daily: Iterable[TimeBar]) -> None:
         """Give quotes their previous close and switch on the price jump flag."""
         today = self.clock().astimezone(IST).date()
+        day = today
+        try:
+            while not self.gate.calendar.is_trading_day(day):
+                day += timedelta(days=1)
+        except CalendarGap:
+            pass
+        self.gate.prev_close_day = day
         for bar in sorted(daily, key=lambda b: b.start):
             if bar.start.astimezone(IST).date() < today:
                 self.gate.prev_close[bar.instrument] = bar.close
@@ -83,7 +95,7 @@ class MarketFeed:
                 phase=verdict.phase,
                 source=tick.source,
                 day_volume=volume,
-                prev_close=self.gate.prev_close.get(tick.instrument),
+                prev_close=self.gate.previous_close(tick.instrument, day),
                 flags=verdict.flags,
             )
         )
@@ -106,25 +118,50 @@ class MarketFeed:
         batch, self._unwritten = self._unwritten, []
         try:
             await asyncio.to_thread(self.store.write, batch)
+        except OSError:
+            self._keep_for_later(batch)
         except Exception:
+            # Something in the batch can't be stored. Save the rest and drop only that.
             log.exception("market_store_write_failed bars=%d", len(batch))
             self.counts["write_failures"] += 1
-            self.recording = False
-            self._unwritten[:0] = batch
+            for number, bar in enumerate(batch):
+                try:
+                    await asyncio.to_thread(self.store.write, [bar])
+                except OSError:
+                    self._keep_for_later(batch[number:])
+                    return
+                except Exception:
+                    log.exception("market_bar_dropped instrument=%s", bar.instrument)
+                    self.counts["bars_lost"] += 1
+            self.recording = True
         else:
             self.recording = True
 
+    def _keep_for_later(self, batch: list[TimeBar]) -> None:
+        log.warning("market_store_unavailable bars=%d", len(batch))
+        self.counts["write_failures"] += 1
+        self.recording = False
+        self._unwritten[:0] = batch
+
     def is_stale(self, instrument: InstrumentId, now: datetime | None = None) -> bool:
-        """True when the market is open for it and its price is old or missing."""
-        now = now or self.clock()
+        """During trading: the price is old. Otherwise: it, or the feed, missed the last close."""
+        now = (now or self.clock()).astimezone(IST)
+        quote = self.hub.latest.get(instrument)
+        if quote is None or self.last_received is None:
+            return True
+        day = now.date()
         try:
-            session = self.gate.session(instrument, now.astimezone(IST).date())
+            for _ in range(15):
+                session = self.gate.session(instrument, day)
+                if session is not None and session.phase(now) is Phase.CONTINUOUS:
+                    return now - quote.exchange_ts > self.stale_after
+                if session is not None and session.close <= now:
+                    missed_day = quote.exchange_ts.astimezone(IST).date() < day
+                    return missed_day or self.last_received < session.close - self.stale_after
+                day -= timedelta(days=1)
         except CalendarGap:
             return True
-        quote = self.hub.latest.get(instrument)
-        if session is None or session.phase(now) is not Phase.CONTINUOUS:
-            return quote is None
-        return quote is None or now - quote.exchange_ts > self.stale_after
+        return True
 
     def health(self) -> dict[str, object]:
         now = self.clock()
@@ -142,19 +179,30 @@ class MarketFeed:
             "counts": {**self.counts, "too_late": self.builder.too_late},
         }
 
+    def _trading(self, moment: datetime) -> bool:
+        local = moment.astimezone(IST)
+        try:
+            session = self.gate.calendar.session(local.date())
+        except CalendarGap:
+            return False
+        return session is not None and session.phase(local) is Phase.CONTINUOUS
+
     async def run(self, *, reconnect: bool = True, tick_every: float = 1.0) -> None:
         """Run until cancelled. With ``reconnect=False`` (replays) stop when the source ends."""
         keeper = asyncio.create_task(self._keep(tick_every, live=reconnect))
         delay = 1.0
         # A live run starts part way through a minute, so that minute's bar has a gap.
-        lost_at = self.clock() if reconnect else None
+        if reconnect:
+            started = self.clock()
+            self.builder.watch_from(started)
+            if self._trading(started):
+                # Started part way through the day, so the first bars are incomplete.
+                self.builder.lose(started)
         try:
             while True:
                 try:
                     async for tick in self.source.stream(self.instruments):
-                        if lost_at is not None:
-                            self.builder.mark_gap(lost_at, tick.exchange_ts)
-                            lost_at = None
+                        self.builder.recover(tick.exchange_ts)
                         self.connected, delay = True, 1.0
                         self.on_tick(tick)
                 except Exception:  # whatever the provider did, keep the feed alive
@@ -163,20 +211,35 @@ class MarketFeed:
                 self.connected = False
                 if not reconnect:
                     break
-                lost_at = lost_at or self.clock()
+                self.builder.lose(self.clock())
                 await asyncio.sleep(delay)
                 delay = min(delay * 2, 30.0)
         finally:
             keeper.cancel()
             await asyncio.gather(keeper, return_exceptions=True)
-            if not reconnect:
+            if reconnect:
+                self._emit(self.builder.advance(self.clock()))
+            else:
                 self._emit(self.builder.flush())
             await self.write_pending()
 
     async def _keep(self, every: float, *, live: bool) -> None:
-        """Writes bars out, and in a live run closes bars of stocks that have gone quiet."""
+        """Writes bars out. In a live run, also closes bars when no tick does it: a quiet
+        stock, a feed that is down, or the end of the day."""
         while True:
             await asyncio.sleep(every)
-            if live and self.connected:
-                self._emit(self.builder.advance(self.clock()))
+            if live:
+                self._emit(self.builder.advance(self.clock() - self.close_delay))
             await self.write_pending()
+            if live:
+                await self._compact_after_close()
+
+    async def _compact_after_close(self) -> None:
+        now = self.clock().astimezone(IST)
+        if self.store is None or self._compacted == now.date() or now.time() < self.compact_after:
+            return
+        try:
+            await asyncio.to_thread(self.store.compact, self.builder.name, now.date())
+        except OSError:
+            log.exception("market_compact_failed")
+        self._compacted = now.date()
