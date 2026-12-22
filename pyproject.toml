@@ -12,6 +12,7 @@ members = ["apps/api", "packages/*", "vendor/openquant/oq-*", "vendor/vibe-facto
 
 [tool.uv.sources]
 harness = { workspace = true }
+harness-market = { workspace = true }
 harness-api = { workspace = true }
 oq-core = { workspace = true }
 oq-data = { workspace = true }

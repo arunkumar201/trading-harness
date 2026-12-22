@@ -447,7 +447,7 @@ class BhavcopyProvider(_FrameProvider):
         traded = traded.assign(date=pd.to_datetime(traded["date"]).dt.normalize())
         traded = traded.drop_duplicates(["date", "symbol"], keep="last")
         raw = traded.pivot(index="date", columns="symbol", values="close").sort_index()
-        return panel, isins, adjusted, raw.astype(float), _share_actions(actions)
+        return panel, isins, adjusted, raw.astype(float), splits_and_bonuses(actions)
 
 
 _Stamp = tuple[tuple[str, int, int], ...]
@@ -455,7 +455,8 @@ _Stamp = tuple[tuple[str, int, int], ...]
 _Loaded = tuple[_Stamp, Panel, dict[str, str], bool, pd.DataFrame, list[ShareAction]]
 
 
-def _share_actions(actions: pd.DataFrame) -> list[ShareAction]:
+def splits_and_bonuses(actions: pd.DataFrame) -> list[ShareAction]:
+    """The rows of an ``oq_data`` corporate action frame that change how many shares are held."""
     rows = actions[actions["action_type"].isin(["split", "bonus"]) & (actions["ratio"] > 0)]
     return [
         ShareAction(symbol=symbol, ex_date=pd.Timestamp(day).date(), ratio=ratio)
@@ -580,4 +581,5 @@ __all__ = [
     "SyntheticProvider",
     "UnknownSymbol",
     "market_overview",
+    "splits_and_bonuses",
 ]
