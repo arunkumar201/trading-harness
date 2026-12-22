@@ -78,7 +78,7 @@ async def run_command(turn: Turn) -> None:
 
 
 async def _order(turn: Turn, side: str) -> None:
-    orders = turn.gate.requests.orders
+    orders = turn.gate.orders
     if len(orders) != 1 or orders[0].words & {"stop", "sl", "trigger"} or len(orders[0].prices) > 1:
         turn.say(f"Write it as `/{side} SYMBOL 10`, or `/{side} SYMBOL 10 limit 1500`.")
         return

@@ -314,3 +314,16 @@ async def test_chat_and_backtests_have_a_limit_per_client(connect: Connect) -> N
         assert events[-1][0] == "done"
         again = await other.post("/api/v1/research/backtests", json={})
         assert (again.status_code, again.json()["error"]["code"]) == (429, "too_many_requests")
+
+
+async def test_a_sub_path_does_not_skip_the_login(connect: Connect) -> None:
+    """``uvicorn --root-path`` puts the prefix in front of every path the app sees."""
+    async with connect(harness_password=PASSWORD) as client:
+        app = client._transport.app  # type: ignore[attr-defined]
+        transport = httpx.ASGITransport(app, root_path="/trading")
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as behind:
+            assert (await behind.get("/trading" + ACCOUNT)).status_code == 401
+            halt = {"engaged": True, "reason": "x"}
+            reply = await behind.post("/trading/api/v1/paper/kill-switch", json=halt)
+            assert reply.status_code == 401
+            assert (await behind.get("/trading" + SESSION)).status_code == 200

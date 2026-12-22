@@ -5,8 +5,8 @@ How it behaves:
 * Prices are daily closes, as traded. An order never fills at a price that was known when it was
   placed: it is tried at the close of each later session until it fills or is cancelled. Placed
   from 15:00 IST on, that session's close doesn't count.
-* A split or bonus changes the shares held, pays cash for any part of a share, and cancels orders
-  placed before it. It must be loaded by the time its ``ex_date`` is processed.
+* A split or bonus changes the shares held, pays cash for any part of a share, and cancels the
+  stock's waiting orders. It must be loaded by the time its ``ex_date`` is processed.
 * Market orders pay slippage, rounded to the next tick against you. Limits never fill worse than
   the limit. An order fills in full or not at all. A stock that closed at its circuit limit doesn't
   fill on the side that would have had nobody to trade with.
@@ -515,15 +515,12 @@ class PaperAccount:
         """Turn the shares held into the new number, and drop orders priced before the change."""
         book, symbol = self._book, action.symbol
         ratio = Fraction(action.ratio).limit_denominator(1000)  # 1.3333333 means 4 for 3
-        for order in [o for o in self._working() if o.symbol == symbol]:
-            if order.placed_at.astimezone(IST).date() < action.ex_date:
-                self._cancel(
-                    order,
-                    ReasonCode.CORPORATE_ACTION,
-                    f"Cancelled because {symbol} had a split or bonus. Place it again.",
-                )
-            else:
-                order.last_price = money(order.last_price * ratio.denominator / ratio.numerator)
+        # Every waiting order, however recent: it was priced and sized against the old shares.
+        self._cancel_all(
+            [o for o in self._working() if o.symbol == symbol],
+            ReasonCode.CORPORATE_ACTION,
+            f"Cancelled because {symbol} had a split or bonus. Place it again.",
+        )
         position = book.positions.get(symbol)
         if position is None:
             return
