@@ -7,14 +7,21 @@ from pathlib import Path
 import pytest
 from harness.connectors import MarketConnector, PaperConnector, ResearchConnector
 from harness.market import BhavcopyProvider, SyntheticProvider
-from harness.paper import PaperAccount
+from harness.paper import OrderRefused, OrderTicket, PaperAccount
+from harness.testing import SessionClock
 from harness.tools import Effect, Health, ToolError, ToolRegistry
+
+TICKET = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1)
+
+
+def _account(provider: SyntheticProvider) -> PaperAccount:
+    return PaperAccount(provider, clock=SessionClock(provider))
 
 
 @pytest.fixture
 def registry(demo: SyntheticProvider) -> ToolRegistry:
     return ToolRegistry(
-        [MarketConnector(demo), ResearchConnector(demo), PaperConnector(PaperAccount(demo))]
+        [MarketConnector(demo), ResearchConnector(demo), PaperConnector(_account(demo))]
     )
 
 
@@ -27,7 +34,7 @@ def test_names_effects_and_schemas(registry: ToolRegistry) -> None:
         "run_backtest": Effect.READ,
         "get_factor_ic": Effect.READ,
         "get_paper_account": Effect.READ,
-        "place_paper_order": Effect.SIMULATE,
+        "draft_paper_order": Effect.SIMULATE,
         "cancel_paper_order": Effect.SIMULATE,
     }
     for tool in registry.tools():
@@ -45,9 +52,9 @@ def test_names_effects_and_schemas(registry: ToolRegistry) -> None:
         ("get_factor_ic", {"factor": "roc20"}, {"ic_mean", "t_stat_non_overlapping"}),
         ("get_paper_account", {}, {"cash", "equity", "positions", "orders", "limits"}),
         (
-            "place_paper_order",
+            "draft_paper_order",
             {"symbol": "ZELQORA", "side": "BUY", "quantity": 1},
-            {"order"},
+            {"draft"},
         ),
     ],
 )
@@ -62,16 +69,31 @@ async def test_every_tool_returns_labelled_json(
     assert result.summary
 
 
-async def test_refusal_is_a_result_and_mistakes_are_errors(registry: ToolRegistry) -> None:
-    result = await registry.run(
-        "place_paper_order", {"symbol": "ZELQORA", "side": "SELL", "quantity": 1}
+async def test_draft_places_nothing(demo: SyntheticProvider) -> None:
+    connector = PaperConnector(_account(demo))
+    before = connector.account.to_state()
+    result = await ToolRegistry([connector]).run(
+        "draft_paper_order", {"symbol": "zelqora", "side": "BUY", "quantity": 2}
     )
-    assert result.data["order"]["status"] == "REJECTED"
-    assert "refused" in result.summary
+    draft = result.data["draft"]
+    assert draft.keys() == {"ticket", "estimated_value", "estimated_charges"}
+    assert OrderTicket.model_validate(draft["ticket"]).quantity == 2
+    assert draft["estimated_value"] > draft["estimated_charges"] > 0
+    assert connector.account.to_state() == before
+    assert connector.account.pending_events == ()
+
+
+async def test_mistakes_and_refusals_are_errors(registry: ToolRegistry) -> None:
+    with pytest.raises(OrderRefused, match="don't hold") as refused:
+        await registry.run(
+            "draft_paper_order", {"symbol": "ZELQORA", "side": "SELL", "quantity": 1}
+        )
+    assert refused.value.code == "NO_POSITION"
     for tool, arguments in [
         ("get_price_history", {"symbol": "RELIANCE"}),
         ("cancel_paper_order", {"order_id": "nope"}),
-        ("place_paper_order", {"symbol": "ZELQORA", "side": "HOLD", "quantity": 1}),
+        ("draft_paper_order", {"symbol": "ZELQORA", "side": "HOLD", "quantity": 1}),
+        ("place_paper_order", {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}),
         ("get_factor_ic", {"factor": "nope"}),
     ]:
         with pytest.raises(ToolError):
@@ -94,26 +116,29 @@ async def test_failed_save_undoes_the_order(demo: SyntheticProvider) -> None:
     async def fail(account: PaperAccount) -> None:
         raise OSError("disk full")
 
-    connector = PaperConnector(PaperAccount(demo), on_change=fail)
+    connector = PaperConnector(_account(demo), on_change=fail)
     before = connector.account.to_state()
     with pytest.raises(OSError, match="disk full"):
-        await ToolRegistry([connector]).run(
-            "place_paper_order", {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
-        )
+        await connector.change(lambda account: account.place_order(TICKET))
     assert connector.account.to_state() == before
+    assert connector.account.pending_events == ()
 
 
 async def test_many_orders_at_once_stay_consistent(demo: SyntheticProvider) -> None:
+    events = []
+
     async def save(account: PaperAccount) -> None:
+        events.extend(account.drain_events())
         await asyncio.sleep(0)
 
-    connector = PaperConnector(PaperAccount(demo), on_change=save)
-    registry = ToolRegistry([connector])
-    ticket = {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
-    await asyncio.gather(*(registry.run("place_paper_order", ticket) for _ in range(50)))
+    connector = PaperConnector(_account(demo), on_change=save)
+    await asyncio.gather(
+        *(connector.change(lambda account: account.place_order(TICKET)) for _ in range(50))
+    )
     snapshot = connector.account.snapshot()
     assert snapshot.positions[0].quantity == 50
     assert len({o.id for o in snapshot.orders}) == 50
+    assert [e.sequence for e in events] == list(range(1, 101))
 
 
 async def test_status(tmp_path: Path) -> None:
