@@ -18,7 +18,7 @@ HELP = """Commands you can use:
   Add `limit 1500` for a limit order
 - `/cancel ORDER_ID` cancel an open paper order
 - `/news` world events
-- `/research SYMBOL` research a stock, then `/report ID` reads it
+- `/research SYMBOL` research a stock, `/report ID` reads it, `/stop ID` stops it
 - `/services` what is connected
 - `/help` this list"""
 
@@ -34,6 +34,7 @@ COMMANDS = frozenset(
         "backtest",
         "research",
         "report",
+        "stop",
         "buy",
         "sell",
         "cancel",
@@ -78,6 +79,11 @@ async def run_command(turn: Turn) -> None:
             await _report(turn, rest.split()[0])
         else:
             turn.say("Which run? For example `/report ID`.")
+    elif name == "stop":
+        if rest:
+            await _call(turn, "cancel_research", {"run_id": rest.split()[0]})
+        else:
+            turn.say("Which run? For example `/stop ID`.")
     elif name == "backtest":
         strategy = rest.split()[0].lower().replace("-", "_") if rest else "momentum"
         await _call(turn, "run_backtest", {"strategy": strategy})

@@ -519,6 +519,9 @@ async def test_live_news_comes_from_the_world_events_tool(tmp_path: Path) -> Non
         "It fell 3% this week.",
         "It rose 4.0% this week.",
         "On 3 November it closed at ₹1,500.",
+        "It closed at ₹5.",
+        "It closed at $9.",
+        "A 4% rise over the week.",
     ],
 )
 async def test_figures_need_the_same_unit_direction_and_date(claim: str) -> None:
@@ -623,3 +626,48 @@ async def test_a_resumed_run_asks_again_where_the_model_failed(store: SqlRunStor
     done = await store.get(record.id)
     assert done and done.report
     assert {c.agent for c in done.report.claims} == {"price", "market", "news"}
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "It closed at Rs. 1,500 on 22 Dec.",
+        "INR 1500 was the close on Dec 22nd, 2026.",
+        "The 5.2% drop over the past year outweighs the 2.2% rise this week.",
+        "A 5.2% fall over the year followed by a 2.2% rise in the past week.",
+        "It is down over the year but its past-week change is 2.2%.",
+        "It rebounded this week after a down year, rising 2.2%.",
+        "While most stocks rose, the sector dipped 0.42%.",
+        "Over 52 weeks it fell 5.2%.",
+        "Since the start of 2026 it fell 5.2%.",
+    ],
+)
+async def test_true_sentences_are_not_removed(claim: str) -> None:
+    source = Source(
+        id="price-1",
+        title="Daily prices",
+        text="Closed at ₹1,500.00 on 2026-12-22. Changed +2.2% over the past week. Changed -5.2% "
+        "over the past year, since 2026-01-02. The sector moved -0.42%.",
+        provider="test",
+        fetched_at="2026-12-22T00:00:00Z",
+    )
+    assert unsupported_figure(claim, [source]) is None
+
+
+async def test_a_failed_last_write_leaves_the_run_to_be_finished(store: SqlRunStore) -> None:
+    research = service(store, FakeModel(), lease_seconds=0.3)
+    record, _ = await research.start(SYMBOL)
+    finish = store.finish
+    failures = iter([True])
+
+    async def flaky(*args: Any, **kwargs: Any) -> bool:
+        if next(failures, False):
+            raise ConnectionError("database away")
+        return await finish(*args, **kwargs)
+
+    store.finish = flaky  # type: ignore[method-assign]
+    assert await research.run_one("worker-1")
+    await asyncio.sleep(0.4)
+    assert await research.run_one("worker-2")
+    done = await store.get(record.id)
+    assert done and done.status is RunStatus.DONE

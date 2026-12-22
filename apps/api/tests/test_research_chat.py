@@ -43,3 +43,20 @@ async def test_the_agent_starts_research_only_when_asked(connect: Connect) -> No
         assert refused["ok"] is False and "Ask for it" in str(refused["error"])
         both = ended(await client.ask("Please research ZELQORA"))
         assert sorted(end["ok"] for end in both) == [False, True]  # one start per message
+
+
+async def test_the_agent_may_retry_a_start_that_failed(connect: Connect) -> None:
+    by_name = ("start_research", {"symbol": "Zelqora Systems"})
+    by_symbol = ("start_research", {"symbol": "ZELQORA"})
+    model = ScriptedModel(steps=[Step("", by_name), Step("", by_symbol), Step("Started.")])
+    async with connect(model, research_in_api=False) as client:
+        first, second = ended(await client.ask("Please research Zelqora Systems"))
+    assert first["ok"] is False and second["ok"] is True, (first, second)
+
+
+async def test_stop_command(connect: Connect) -> None:
+    async with connect(research_in_api=False) as client:
+        (started,) = ended(await client.ask("/research ZELQORA"))
+        run_id = started["result"]["data"]["run_id"]  # type: ignore[index]
+        (stopped,) = ended(await client.ask(f"/stop {run_id}"))
+    assert stopped["result"]["data"]["status"] == "cancelled"  # type: ignore[index]

@@ -13,11 +13,12 @@ command allows one order, once.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from harness.tools import Effect, Tool, ToolError
+from harness_research.asked import read_permission
 from pydantic import ValidationError
 
 Side = Literal["BUY", "SELL"]
@@ -47,14 +48,6 @@ _TAIL_WORDS = set("share shares unit units stock stocks qty paper account nse".s
 _TAIL_WORDS |= set("at a an the on in for with my now today please thanks rs inr".split())  # noqa: SIM905
 _TAIL_WORDS |= set("market limit order price stop loss sl trigger".split())  # noqa: SIM905
 _ORDER_WORDS = set("my the that this it one last latest open pending paper order please".split())  # noqa: SIM905
-# What a message must say before chat may start or stop research.
-_ASKS = {
-    "start_research": re.compile(r"\b(research|analy[sz]e|analysis|investigate|deep[- ]?dive)\b"),
-    "cancel_research": re.compile(r"\b(cancel|stop)\b.*\b(research|analysis|run)\b"),
-}
-_REFUSED = re.compile(
-    r"\b(?:don'?t|do not|never|no need to)\s+(?:\w+\s+)?(?:research|analy|investigate)"
-)
 _NAME_NOISE = re.compile(r"\((?:demo)\)|\b(?:ltd|limited)\b\.?")
 
 
@@ -165,24 +158,15 @@ class TurnGate:
         self._symbols = Symbols(names)
         self.open_orders: dict[str, str] = {}  # order id to symbol
         self.requests = read_requests(message, self._symbols)
-        own = _MATERIAL.sub("", _QUOTED.sub(" ", _QUOTED_LINE.sub("", message))).lower()
-        own = own.replace("\u2019", "'")
-        self._asked = {
-            name
-            for name, pattern in _ASKS.items()
-            if pattern.search(own) and not _REFUSED.search(own)
-        }
+        self._research = read_permission(message, names)
 
-    def check(self, tool: Tool, arguments: Mapping[str, Any]) -> None:
-        """Raise ToolError unless the person's message asks for exactly this."""
+    def check(self, tool: Tool, arguments: Mapping[str, Any]) -> Callable[[], None] | None:
+        """Raise ToolError unless the person's message asks for exactly this.
+
+        For research, returns how to give the permission back if the call then fails.
+        """
         if tool.effect is Effect.ACT:
-            if tool.name not in self._asked:
-                raise ToolError(
-                    "Nothing was started or stopped. Ask for it in your own words, "
-                    'for example "research SYMBOL".'
-                )
-            self._asked.remove(tool.name)  # one per message
-            return
+            return self._research.take(tool.name, arguments)
         fields = tool.input_model.model_fields
         try:
             parsed = tool.input_model.model_validate(dict(arguments)).model_dump()
@@ -195,6 +179,7 @@ class TurnGate:
             self._check_cancel(str(parsed["order_id"]))
         else:
             raise ToolError(f"{tool.name} can't be used from the chat.")
+        return None
 
     def _check_order(self, ticket: dict[str, Any]) -> None:
         symbol = str(ticket["symbol"]).strip().upper()

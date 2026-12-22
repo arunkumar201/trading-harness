@@ -29,7 +29,7 @@ _WRITTEN_DATE = re.compile(
     re.IGNORECASE,
 )
 _NUMBER = re.compile(
-    r"(?P<money>₹|\$|\b(?:rs\.?|inr|usd)\s?)?"
+    r"(?P<money>(?:₹|\$|\b(?:rs\.?|inr|usd))\s?)?"
     r"(?<![A-Za-z0-9])(?P<sign>[+\-\u2212])?(?P<digits>\d[\d,]*(?:\.\d+)?)"
     r"(?P<unit>\s?(?:%|per\s?cent\b|crores?\b|cr\b|lakhs?\b|million\b|billion\b|bn\b|x\b|"
     r"times\b))?",
@@ -37,9 +37,22 @@ _NUMBER = re.compile(
 )
 # A glued prefix such as "Rs2500" or "₹2,500" hides the digits from the lookbehind above.
 _GLUED = re.compile(r"(₹|\$|\b(?:rs\.?|inr|usd))(?=\d)", re.IGNORECASE)
-_FALL = r"fell|falls?|down|dropp?(?:ed|s)|drops?|lost|loses?|declin\w+|slid|slipp?ed|sank|shed"
-_RISE = r"rose|rises?|up|gain\w*|climb\w*|advanc\w+|jump\w*|surg\w+|added"
-_DIRECTION = re.compile(rf"\b(?:(?P<fall>{_FALL})|(?P<rise>{_RISE}))\b", re.IGNORECASE)
+_FALL = (
+    r"fell|falls?|falling|down|dropp?(?:ed|s)|drops?|lost|loses?|declin\w+|slid|slipp?ed|sank|shed|"
+    r"dipp?ed|eased"
+)
+_RISE = r"rose|rises?|rising|up|gain\w*|climb\w*|advanc\w+|jump\w*|surg\w+|added"
+# A direction belongs to a figure only when it sits right beside it; anything looser reads one
+# figure's "fell" as another's.
+_BEFORE = re.compile(
+    rf"\b(?:(?P<fall>{_FALL})|(?P<rise>{_RISE}))"
+    r"(?:\s+(?:by|about|around|nearly|roughly|almost|over|just|a|an|some|more|than|only))*\s*$",
+    re.IGNORECASE,
+)
+_AFTER = re.compile(
+    r"\s*(?:(?P<fall>drop|fall|decline|loss)|(?P<rise>rise|gain|increase))\b", re.IGNORECASE
+)
+_WEEKS = re.compile(r"\b52[- ]weeks?\b", re.IGNORECASE)  # a name for a year, not a figure
 # Counts such as "3 months" or "two of 5" need no source. A price or a percentage always does.
 _SMALL = 12
 
@@ -54,7 +67,8 @@ class Figure:
 
 def figures(text: str) -> list[Figure]:
     """Each number in ``text`` that isn't part of a date, with its unit and direction."""
-    text = _WRITTEN_DATE.sub(" ", _ISO_DATE.sub(" ", _GLUED.sub(r"\1 ", text)))
+    text = _WEEKS.sub(" ", _GLUED.sub(r"\1 ", text))
+    text = _WRITTEN_DATE.sub(" ", _ISO_DATE.sub(" ", text))
     out = []
     last_end = 0
     for found in _NUMBER.finditer(text):
@@ -71,9 +85,9 @@ def figures(text: str) -> list[Figure]:
         if found["sign"]:
             sign = 1 if found["sign"] == "+" else -1
         elif kind == "percent":
-            words = list(_DIRECTION.finditer(text, last_end, found.start()))
-            if words:
-                sign = -1 if words[-1]["fall"] else 1
+            word = _BEFORE.search(text, last_end, found.start()) or _AFTER.match(text, found.end())
+            if word:
+                sign = -1 if word["fall"] else 1
         last_end = found.end()
         out.append(Figure(float(plain), len(plain.partition(".")[2]), kind, sign))
     return out
@@ -100,8 +114,10 @@ def unsupported_figure(claim: str, sources: Sequence[Source]) -> str | None:
         if not any(m == month and d == day and year in (None, y) for y, m, d in dated):
             return date(year or 2000, month, min(day, 28)).strftime(f"{day} %B")
     known = [f for text in texts for f in figures(text)]
+    years = {year for year, _, _ in dated if year}
     for wanted in figures(claim):
-        if wanted.kind == "plain" and wanted.decimals == 0 and wanted.value <= _SMALL:
+        whole = wanted.kind == "plain" and wanted.decimals == 0
+        if whole and (wanted.value <= _SMALL or wanted.value in years):
             continue
         if not any(_shows(seen, wanted) for seen in known):
             return f"{'-' if wanted.sign < 0 else ''}{wanted.value:g}"

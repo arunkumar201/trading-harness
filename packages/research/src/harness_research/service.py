@@ -19,7 +19,7 @@ from harness_research.news import NewsSource
 from harness_research.orchestrator import Orchestrator, build_report
 from harness_research.specialists import SPECIALISTS, Specialist
 from harness_research.store_interface import RunStore
-from harness_research.types import Limits, RunRecord, RunRequest, RunStatus
+from harness_research.types import Limits, Report, RunRecord, RunRequest, RunStatus
 
 log = logging.getLogger("harness_research")
 
@@ -79,15 +79,19 @@ class ResearchService:
 
         async def loop() -> None:
             owner = f"{socket.gethostname()}-{uuid.uuid4().hex}"
+            failing = False
             while not stop.is_set():
+                pause = idle
                 try:
                     busy = await self.run_one(owner)
+                    failing = False
                 except Exception:  # the database may be away; try again rather than die
-                    log.exception("research_worker_failed")
-                    busy = False
+                    if not failing:  # once per outage, not once a second
+                        log.exception("research_worker_failed")
+                    failing, busy, pause = True, False, max(idle, 5.0)
                 if not busy:
                     with contextlib.suppress(TimeoutError):
-                        await asyncio.wait_for(stop.wait(), idle)
+                        await asyncio.wait_for(stop.wait(), pause)
 
         async with asyncio.TaskGroup() as group:
             for _ in range(concurrency):
@@ -152,7 +156,7 @@ class ResearchService:
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
                 if beat == "cancel":
-                    await self.store.finish(record.id, owner, RunStatus.CANCELLED)
+                    await self._end(record, owner, RunStatus.CANCELLED)
                 return False
         return True
 
@@ -175,12 +179,25 @@ class ResearchService:
                 f"Stopped at the time limit of {self.limits.max_seconds:g} seconds."
             )
         if report.claims:
-            await self.store.finish(record.id, owner, RunStatus.DONE, report=report)
+            await self._end(record, owner, RunStatus.DONE, report=report)
         else:
             reason = " ".join(report.warnings) or "No claim had a source."
-            await self.store.finish(
-                record.id, owner, RunStatus.FAILED, report=report, error=reason[:1000]
-            )
+            await self._end(record, owner, RunStatus.FAILED, report=report, error=reason[:1000])
+
+    async def _end(
+        self,
+        record: RunRecord,
+        owner: str,
+        status: RunStatus,
+        *,
+        report: Report | None = None,
+        error: str | None = None,
+    ) -> None:
+        """Finish a run. If that can't be written, the run stays as it is and resumes later."""
+        try:
+            await self.store.finish(record.id, owner, status, report=report, error=error)
+        except Exception as failure:
+            raise _StoreDown from failure
 
     async def _fail(self, record: RunRecord, owner: str, error: BaseException) -> None:
         log.error("research_failed", exc_info=error, extra={"run": record.id})
