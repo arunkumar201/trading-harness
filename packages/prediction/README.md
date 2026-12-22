@@ -38,6 +38,9 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
 ```
 
 - `MarketData` (`data.py`) is the only input: daily bars, the point-in-time universe, delistings.
+  Real data also needs the exchange calendar. It refuses overnight moves that look like an
+  unadjusted split or bonus unless you list them in `real_moves`. Smaller unadjusted corporate
+  actions cannot be seen from prices, so adjust them at the source.
 - `adapters.market_data_from_panel` builds it from a `packages/harness` price panel. Pass
   `point_in_time_universe=True` only with a members table that includes stocks that left.
 - `connector.PredictionConnector(store, registry)` plugs into the app's `ToolRegistry`. It adds
@@ -65,7 +68,8 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
 | `model_id`, `model_status` | `approved` or `experimental` |
 | `data_kind`, `data_fingerprint` | `real` or `sample`, and a hash of the exact input |
 
-How to score it. Let `t` be `as_of_session`. A bar with no volume is not a trade: ignore its prices.
+How to score it. Let `t` be `as_of_session`, and sessions be exchange sessions. A bar with no volume is not a
+trade: ignore its prices.
 
 - **Locked:** a bar whose high equals its low and whose close moved 1.9% or more from the last
   traded close. Up is the upper limit, down is the lower limit.

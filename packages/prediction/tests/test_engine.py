@@ -177,7 +177,7 @@ def test_report_needs_at_least_one_known_result():
 def test_model_refuses_data_of_the_other_kind(found):
     data, registry, card = found
     with pytest.raises(ValueError, match="trained on"):
-        forecast(replace(data, kind=DataKind.REAL), card.model_id, registry)
+        forecast(replace(data, kind=DataKind.REAL, calendar=data.sessions), card.model_id, registry)
 
 
 def test_a_long_horizon_needs_more_test_sessions(found):
@@ -306,3 +306,19 @@ def test_the_bearish_list_is_tested_too():
     rows.loc[losers, "lightgbm.prob_positive"] = 0.3
     report = build_report(rows, SPEC, FAST)
     assert report["portfolio"]["bearish_lag_universe"]["low"] > 0
+
+
+def test_the_calendar_says_when_the_next_session_opens(noise):
+    data, registry, card = noise
+    day = data.sessions[-1].date()
+    reopens = day + timedelta(days=7)
+    calendar = [*data.sessions.date, reopens]
+    close = datetime(day.year, day.month, day.day, 10, 5, tzinfo=UTC)
+    rows = forecast(
+        replace(data, calendar=calendar),
+        card.model_id,
+        registry,
+        now=lambda: close + timedelta(days=4),
+    )
+    assert rows
+    assert not any(f.is_backfill for f in rows)

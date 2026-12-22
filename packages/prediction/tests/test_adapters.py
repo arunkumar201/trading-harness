@@ -13,7 +13,9 @@ def panel(index=DAYS):
 
 
 def build(frames, **kwargs):
-    return market_data_from_panel(frames, source="x", synthetic=False, adjusted=True, **kwargs)
+    return market_data_from_panel(
+        frames, source="x", synthetic=False, adjusted=True, calendar=DAYS, **kwargs
+    )
 
 
 def test_frames_must_have_the_same_sessions_and_symbols():

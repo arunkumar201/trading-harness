@@ -298,8 +298,9 @@ def forecast(
 ) -> list[Forecast]:
     """Forecast every member stock that traded on ``as_of`` (default: the newest session).
 
-    Data after ``as_of`` is cut off before features are built. Pass ``next_session`` from the
-    exchange calendar so that a holiday does not make a live forecast look late.
+    Data after ``as_of`` is cut off before features are built. The next session comes from
+    ``next_session`` or from the data's calendar, so that a holiday does not make a live
+    forecast look late.
     """
     card, files = registry.load(model_id)
     if data.kind is not card.data_kind:
@@ -308,6 +309,7 @@ def forecast(
         raise ReproductionError("the feature code has changed since the model was trained")
     created = utc(now())
     session = as_of or data.sessions[-1].date()
+    next_session = next_session or data.next_session(session)
     if created < datetime.combine(session, MARKET_CLOSE, IST):
         raise ValueError(f"session {session} has not closed yet, so its bars are not final")
     if next_session is not None and next_session <= session:

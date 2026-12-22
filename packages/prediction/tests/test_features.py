@@ -57,7 +57,7 @@ def test_changing_the_future_does_not_change_the_past(market, frame):
     cut = market.sessions[150]
     bars = market.bars.copy()
     later = bars["session"] > cut
-    bars.loc[later, ["open", "high", "low", "close"]] *= 3
+    bars.loc[later, ["open", "high", "low", "close"]] *= 1.3  # not so much that it looks unadjusted
     bars.loc[later, "volume"] *= 9
     changed = build_features(replace(market, bars=bars))
     pd.testing.assert_frame_equal(

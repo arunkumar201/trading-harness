@@ -72,6 +72,7 @@ def test_biased_universes_are_reported():
         kind=DataKind.REAL,
         source="test",
         point_in_time_universe=True,
+        calendar=data.sessions,
     )
     assert "looks biased" in winners.survivorship_warning()
     assert replace(data, point_in_time_universe=False).survivorship_warning()
@@ -141,3 +142,59 @@ def test_a_universe_that_hardly_ever_loses_a_member_is_reported():
         point_in_time_universe=True,
     )
     assert "looks biased" in data.survivorship_warning()
+
+
+def _two_stocks(days, **changes):
+    """Two flat stocks with a bar on every day of ``days``."""
+    bars = pd.concat(
+        pd.DataFrame(
+            {"instrument_id": n, "session": days, "open": 100.0, "high": 101.0, "low": 99.0}
+        ).assign(close=100.0, volume=1000.0)
+        for n in ("NSE:X", "NSE:Y")
+    ).reset_index(drop=True)
+    members = pd.DataFrame({"instrument_id": ["NSE:X", "NSE:Y"], "start": days[0], "end": pd.NaT})
+    values = {"bars": bars, "members": members, "kind": DataKind.SAMPLE, "source": "t"}
+    return MarketData(**values | {"point_in_time_universe": True} | changes)
+
+
+WEEKDAYS = pd.bdate_range("2024-01-22", periods=10)
+HOLIDAY = pd.Timestamp("2024-01-26")
+OPEN_DAYS = WEEKDAYS[WEEKDAYS != HOLIDAY]
+
+
+def test_a_placeholder_row_on_a_holiday_does_not_make_it_a_session():
+    data = _two_stocks(OPEN_DAYS)
+    placeholder = data.bars.head(1).assign(session=HOLIDAY, volume=0.0)
+    padded = replace(data, bars=pd.concat([data.bars, placeholder]))
+    assert list(padded.sessions) == list(OPEN_DAYS)
+
+
+def test_real_data_needs_the_exchange_calendar():
+    with pytest.raises(DataQualityError, match="calendar"):
+        _two_stocks(OPEN_DAYS, kind=DataKind.REAL)
+    data = _two_stocks(OPEN_DAYS, kind=DataKind.REAL, calendar=OPEN_DAYS)
+    assert list(data.sessions) == list(OPEN_DAYS)
+
+
+def test_bars_and_calendar_must_agree():
+    with pytest.raises(DataQualityError, match="not in the calendar"):
+        _two_stocks(WEEKDAYS, calendar=OPEN_DAYS)
+    with pytest.raises(DataQualityError, match="no bars at all"):
+        _two_stocks(OPEN_DAYS, calendar=WEEKDAYS)
+    # Days after the newest bar are fine: they are only used to know the next session.
+    data = _two_stocks(OPEN_DAYS[:5], calendar=OPEN_DAYS)
+    assert data.sessions[-1] == OPEN_DAYS[4]
+    assert data.next_session(OPEN_DAYS[3].date()) == OPEN_DAYS[4].date()
+    assert data.next_session(OPEN_DAYS[-1].date()) is None
+
+
+@pytest.mark.parametrize("factor", [0.5, 2.0])
+def test_an_overnight_halving_or_doubling_is_treated_as_unadjusted(factor):
+    data = _two_stocks(OPEN_DAYS)
+    bars = data.bars.copy()
+    after = (bars["instrument_id"] == "NSE:X") & (bars["session"] >= OPEN_DAYS[5])
+    bars.loc[after, ["open", "high", "low", "close"]] *= factor
+    with pytest.raises(DataQualityError, match="unadjusted"):
+        replace(data, bars=bars)
+    real = frozenset({("NSE:X", OPEN_DAYS[5].date())})
+    assert len(replace(data, bars=bars, real_moves=real).bars) == len(bars)

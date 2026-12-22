@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
+from datetime import date
 
 import numpy as np
 import pandas as pd
@@ -30,6 +31,7 @@ def market_data_from_panel(
     members: pd.DataFrame | None = None,
     delistings: pd.DataFrame | None = None,
     point_in_time_universe: bool = False,
+    calendar: Iterable[date] | None = None,
 ) -> MarketData:
     """``panel`` holds one frame per field, with sessions down and symbols across.
 
@@ -38,7 +40,8 @@ def market_data_from_panel(
 
     Without ``members`` every stock counts as a member while it has prices. Set
     ``point_in_time_universe`` only when ``members`` includes the stocks that later left.
-    A model trained without it is never approved.
+    A model trained without it is never approved. Real data also needs ``calendar``, for
+    example ``harness.calendar.SessionCalendar().sessions(start, end)``.
     """
     if not adjusted:
         raise ValueError("prices must be adjusted for splits and bonuses before training")
@@ -78,4 +81,5 @@ def market_data_from_panel(
         kind=DataKind.SAMPLE if synthetic else DataKind.REAL,
         source=source,
         point_in_time_universe=point_in_time_universe,
+        calendar=None if calendar is None else pd.DatetimeIndex(pd.to_datetime(list(calendar))),
     )
