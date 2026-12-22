@@ -102,6 +102,20 @@ A saved model holds its data hash, date range, features, settings, seed, library
 report. `reproduce(data, model_id, registry)` trains again and fails if the result differs. Files
 are text and JSON with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
 
+## Known defects, not fixed yet
+
+Do not train on real data until these are fixed. A review on 22 December 2026 proved each one.
+
+- Calibration can flatten a real signal when the market drifts between time blocks (`models.py`).
+- Universe members with no price rows are accepted, which hides survivorship bias (`data.py`).
+- Bars with zero volume count as trades (`labels.py`).
+- A stock suspended first and delisted later gets its result too early, which is lookahead (`labels.py`).
+- `picks_beat_universe` can pass by luck when there are very few picks (`evaluate.py`).
+- `train` can return an old approval after the cost or test code changed, and `reproduce` does not
+  compare the test report (`engine.py`).
+- Release checks do not compare against the baselines after costs, and expected return is compared
+  on the average only (`engine.py`).
+
 ## Limits
 
 - No real price data has been through it yet, so **nothing here shows that it can predict stocks**.
