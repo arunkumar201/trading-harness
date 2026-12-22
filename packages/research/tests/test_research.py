@@ -153,11 +153,17 @@ async def test_without_a_model_the_report_lists_cited_facts(store: SqlRunStore) 
 async def test_researchers_run_side_by_side_and_the_reviewer_comes_last(
     store: SqlRunStore,
 ) -> None:
-    model = FakeModel(wait=0.3)
-    loop = asyncio.get_running_loop()
-    started = loop.time()
+    all_three = asyncio.Barrier(3)
+
+    class Together(FakeModel):
+        async def complete(self, system: str, prompt: str) -> Reply:
+            if "You are the reviewer" not in system:
+                async with asyncio.timeout(5):
+                    await all_three.wait()  # only opens if the three are waiting at once
+            return await super().complete(system, prompt)
+
+    model = Together()
     record = await finished(service(store, model))
-    assert loop.time() - started < 1.0  # three researchers at once, then one reviewer
     assert record.report and len(record.report.claims) == 3
     assert "You are the reviewer" in model.prompts[-1][0]
     assert record.report.usage.model_calls == 4
