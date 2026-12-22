@@ -2,7 +2,6 @@ import type { AccountSnapshot, OrderDraft, OrderTicket, OrderView } from "../../
 import { ApiError } from "../../client";
 import { formatInrWhole } from "@/lib/format";
 import { toPaise, toRupees } from "../money";
-import { chargesInPaise } from "../charges";
 import type { JsonStore } from "../storage";
 import { fillPrice } from "./fills";
 import { applyFill, costToBuy, equityAt, freeCash, isWaiting, type PriceSource } from "./ledger";
@@ -68,8 +67,14 @@ export class PaperAccount {
   estimate(order: OrderDraft["ticket"]): { value: number; charges: number } {
     const reason = refusal(this.state, order, this.prices);
     if (reason !== null) throw new ApiError("order_refused", reason, 400);
-    const value = referencePrice(order, this.prices) * order.quantity;
-    return { value: toRupees(value), charges: toRupees(chargesInPaise(order.side, value)) };
+    const price = referencePrice(order, this.prices);
+    // Filled on a copy, so the estimate charges exactly what the order would.
+    const charges = applyFill(
+      structuredClone(this.state),
+      { ...order, price },
+      this.prices.session,
+    );
+    return { value: toRupees(price * order.quantity), charges: toRupees(charges) };
   }
 
   cancel(id: string): OrderView {

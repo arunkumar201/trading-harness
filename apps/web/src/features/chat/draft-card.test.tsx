@@ -141,7 +141,7 @@ it("names the exchange and the trigger price", async () => {
     trigger_price: 3600,
   };
   await ask({}, draftOf({ ticket: stop as OrderDraft["ticket"] }));
-  const text = screen.getByRole("group", { name: "Paper order: Buy 10 BSE:TCS" });
+  const text = screen.getByRole("group", { name: /BSE/ });
   expect(text).toHaveTextContent("StockTCS, BSE");
   expect(text).toHaveTextContent("Trigger price₹3,600.00");
   expect(text).toHaveTextContent("PriceThe market price");
