@@ -483,6 +483,25 @@ def test_alerts_match_a_simple_model_with_restarts_anywhere(
     assert fired == expected
 
 
+@pytest.mark.parametrize("read", ["require", "state"])
+def test_a_reload_that_fails_partway_keeps_the_rules_and_is_tried_again(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch, read: str
+) -> None:
+    desk.add(ABOVE_100, repeat="every")
+    desk.twin().add(BELOW_100, repeat="every")
+
+    def fail(*args: object) -> None:
+        raise sqlite3.OperationalError("disk I/O error")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(desk.store, read, fail)
+        with pytest.raises(sqlite3.OperationalError):
+            desk.engine.tick()
+    assert len(desk.send(101)) == 1, "the rule that was loaded still works"
+    desk.engine.tick()
+    assert len(desk.send(99)) == 1, "the new rule is loaded"
+
+
 # --- speed
 
 

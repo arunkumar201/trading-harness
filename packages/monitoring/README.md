@@ -83,7 +83,8 @@ service.metrics.render()  # for /metrics, Prometheus text
   the target close. A stock locked at its limit can't be traded that day.
 - The scorecard gives the hit rate with a 95% range, Brier score, calibration, drawdown, results by
   market regime, and accepted against rejected. It says when there are too few forecasts to judge.
-- Missing prices are never guessed. Those forecasts wait, then count as unresolved.
+- Missing prices are never guessed. Those forecasts wait, then count as unresolved. They are tried
+  again once a day, and the scorecard warns while any is left out.
 
 ## Limits
 
@@ -94,5 +95,7 @@ service.metrics.render()  # for /metrics, Prometheus text
   corporate actions yet: update them on the ex-date.
 - Outside channels deliver at least once: a send that timed out may arrive twice.
 - A delisted stock stays unresolved, because nothing here knows what its holders received.
+- On unadjusted history, a real overnight move above 20 percent looks like a split, so it stays
+  unresolved. Use adjusted history to score it.
 - The web push channel has no sender yet. It needs a tested encryption library.
 - Real Telegram, mail and push servers, a real price feed and real NSE holidays haven't been tried.

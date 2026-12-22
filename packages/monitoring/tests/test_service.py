@@ -20,7 +20,7 @@ from harness_monitoring.service import MonitoringService
 from harness_monitoring.tools import MonitoringToolError, MonitoringTools
 from harness_monitoring.types import Quote
 from test_forecast_ledger import forecast
-from test_forecast_outcomes import FakeHistory
+from test_forecast_outcomes import FakeHistory, bar
 
 LEVEL = {"kind": "price_level", "side": "above", "level": "1500.50"}
 
@@ -226,3 +226,38 @@ def test_metrics_hold_no_symbols(service: MonitoringService, tools: MonitoringTo
     text = service.metrics.render().decode()
     assert 'monitoring_alert_firings_total{kind="price_level"} 1.0' in text
     assert "RELIANCE" not in text
+
+
+def test_a_stock_that_could_not_be_sold_is_scored_once_it_trades_again(
+    db_path: Path, calendar: SessionCalendar, clock: ManualClock
+) -> None:
+    history = FakeHistory()
+    service = MonitoringService(db_path, calendar, history, clock=clock)
+    try:
+        now = clock.now()
+        service.record_forecast(
+            forecast(
+                made_at=now,
+                data_as_of=now,
+                base_day=DAY,
+                reference_price="100",
+                entry="next_open",
+            ),
+            "prediction",
+        )
+        # Locked at the lower limit for the target day and the five sessions after it.
+        locked = {23: 90, 24: 81, 28: 73, 29: 66, 30: 59, 31: 53}
+        bars = [bar(DAY, 99, 101, 98, 100)]
+        bars += [bar(date(2026, 12, d), p, p, p, p) for d, p in locked.items()]
+        history.put(*bars)
+        clock.set(ist(date(2026, 12, 31), 16, 30))
+        assert service.score_forecasts().unresolved == 1
+
+        history.put(*bars, bar(date(2027, 1, 1), 50, 52, 48, 50))
+        clock.set(ist(date(2027, 1, 1), 16, 30))
+        service.score_forecasts()
+        outcome = service.latest_outcome("f1")
+        assert outcome is not None and outcome.measurement is not None
+        assert outcome.measurement.actual_return == pytest.approx(50 / 90 - 1)
+    finally:
+        service.close()

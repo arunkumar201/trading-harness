@@ -228,6 +228,7 @@ def summarise(pairs: Sequence[Pair], *, min_sample: int = DEFAULT_MIN_SAMPLE) ->
     ]
     pending = sum(p.outcome is None for p in on_time)
     n = len(scored)
+    unresolved = len(on_time) - n - pending
     hits = sum(s.result.hit for s in scored)
     probabilities = [s.stored.forecast.probability for s in scored]
     events = [s.result.event_happened for s in scored]
@@ -244,14 +245,14 @@ def summarise(pairs: Sequence[Pair], *, min_sample: int = DEFAULT_MIN_SAMPLE) ->
     return ScoreSummary(
         total=len(pairs),
         n=n,
-        unresolved=len(on_time) - n - pending,
+        unresolved=unresolved,
         pending=pending,
         late=len(pairs) - len(on_time),
         n_target_days=n_days,
         overlapping=overlapping,
         approximate_entries=approximate,
         enough_data=n >= min_sample,
-        warnings=_warnings(n, n_days, overlapping, approximate, min_sample),
+        warnings=_warnings(n, n_days, unresolved, overlapping, approximate, min_sample),
         hit_rate=hits / n if n else None,
         hit_rate_ci95=wilson_interval(hits, n),
         base_rate=_mean(events),
@@ -365,9 +366,14 @@ def _overlap(scored: Sequence[_Scored]) -> bool:
 
 
 def _warnings(
-    n: int, n_days: int, overlapping: bool, approximate: int, min_sample: int
+    n: int, n_days: int, unresolved: int, overlapping: bool, approximate: int, min_sample: int
 ) -> tuple[str, ...]:
     found = []
+    if unresolved:
+        found.append(
+            f"{unresolved} forecasts have no result and are left out. If they are the ones that"
+            " fell, these numbers look better than they were."
+        )
     if n < min_sample:
         found.append(f"Only {n} scored forecasts; at least {min_sample} are needed.")
     elif n_days < min_sample:

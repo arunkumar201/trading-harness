@@ -61,6 +61,7 @@ class MonitoringService:
         self.calendar = calendar
         self.metrics = Metrics()
         self._score_every = score_every
+        self._retried_on: date | None = None
         self._thesis_channels = tuple(thesis_channels)
 
         self._live_db = Database(path)
@@ -176,8 +177,15 @@ class MonitoringService:
         return self.forecasts.record(forecast, actor)
 
     def score_forecasts(self) -> EvaluationSummary:
-        """Compare every forecast whose horizon has ended with the real result."""
-        return self._evaluator.run()
+        """Compare every forecast whose horizon has ended with the real result.
+
+        The first run of each day also retries the unresolved ones: a stock that was locked or
+        suspended trades again, and leaving it out would flatter the scores.
+        """
+        today = self.calendar.local_date(self.clock.now())
+        summary = self._evaluator.run(retry_unresolved=today != self._retried_on)
+        self._retried_on = today
+        return summary
 
     def latest_outcome(self, forecast_id: str) -> Outcome | None:
         return self._evaluator.latest(forecast_id)

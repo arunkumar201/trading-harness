@@ -185,7 +185,7 @@ class AlertEngine:
         fired: list[Firing] = []
         with self._lock:
             now = self._clock.now()
-            if self._changed_elsewhere():
+            if self._read_data_version() != self._data_version:
                 self.refresh()
             for book in list(self._books.values()):
                 due: list[_Runtime] = []
@@ -216,57 +216,58 @@ class AlertEngine:
         with self._lock:
             self._store.save_bars(instrument_id, interval, is_sample, bars)
             self._books.pop((instrument_id, is_sample), None)
-            self._warm(instrument_id)
+            self._book(instrument_id, False)
 
     # --- rules
 
     def refresh(self) -> None:
-        """Read the active rules again. Rules that didn't change keep their state."""
+        """Read the active rules again. Rules that didn't change keep their state.
+
+        All or nothing: after a read error the engine still holds what it had, and the next call
+        tries again.
+        """
         with self._lock:
-            self._data_version = self._read_data_version()
+            version = self._read_data_version()
             current = self._store.active_revisions()
             known = {rule_id: rule.revision for rule_id, rule in self._rules.items()}
-            if current == known:
-                return
-            changed = {i for i in known.keys() | current.keys() if known.get(i) != current.get(i)}
-            touched: set[str | None] = {
-                self._rules[i].spec.instrument_id for i in changed if i in self._rules
-            }
-            for rule_id in changed:
-                self._rules.pop(rule_id, None)
-                if rule_id in current:
-                    rule = self._store.require(rule_id)
-                    self._rules[rule_id] = rule
-                    touched.add(rule.spec.instrument_id)
-            self._rebuild(touched, changed)
+            if current != known:
+                changed = {
+                    i for i in known.keys() | current.keys() if known.get(i) != current.get(i)
+                }
+                rules = dict(self._rules)
+                touched: set[str] = set()
+                for rule_id in changed:
+                    before = rules.pop(rule_id, None)
+                    if rule_id in current:
+                        rules[rule_id] = self._store.require(rule_id)
+                    for rule in (before, rules.get(rule_id)):
+                        if rule is not None and rule.spec.instrument_id is not None:
+                            touched.add(rule.spec.instrument_id)
+                self._rebuild(rules, touched, changed)
+            self._data_version = version
 
-    def _rebuild(self, touched: set[str | None], changed: set[str]) -> None:
+    def _rebuild(self, rules: dict[str, StoredRule], touched: set[str], changed: set[str]) -> None:
         grouped: defaultdict[str, list[StoredRule]] = defaultdict(list)
         events: list[StoredRule] = []
-        for rule in self._rules.values():
+        for rule in rules.values():
             if isinstance(rule.spec.trigger, EventMatch):
                 events.append(rule)
             elif rule.spec.instrument_id is not None:
                 grouped[rule.spec.instrument_id].append(rule)
-        self._by_instrument = dict(grouped)
         kept = {e.rule.rule_id: e for e in self._event_rules if e.rule.rule_id not in changed}
-        self._event_rules = [kept.get(r.rule_id) or self._event_rule(r) for r in events]
+        event_rules = [kept.get(r.rule_id) or self._event_rule(r) for r in events]
+        books = dict(self._books)
         for instrument_id in touched:
-            if instrument_id is None:
-                continue
             for is_sample in (False, True):
-                old = self._books.pop((instrument_id, is_sample), None)
-                if old is not None:
-                    self._book(instrument_id, is_sample, old, changed)
-            self._warm(instrument_id)
-        self._metrics.active_rules.set(len(self._rules))
-
-    def _warm(self, instrument_id: str) -> None:
-        """Build the book for real data now, so that the first quote doesn't pay for it."""
-        self._book(instrument_id, False)
-
-    def _changed_elsewhere(self) -> bool:
-        return self._read_data_version() != self._data_version
+                old = books.pop((instrument_id, is_sample), None)
+                # The book for real data is built now, so that the first quote doesn't pay for it.
+                if instrument_id in grouped and (old is not None or not is_sample):
+                    books[instrument_id, is_sample] = self._build(
+                        grouped[instrument_id], is_sample, old, changed
+                    )
+        self._rules, self._books, self._event_rules = rules, books, event_rules
+        self._by_instrument = dict(grouped)
+        self._metrics.active_rules.set(len(rules))
 
     def _read_data_version(self) -> int:
         """SQLite changes this number when another connection writes to the file."""
@@ -286,24 +287,23 @@ class AlertEngine:
         }
         return _EventRule(rule, pattern, states)
 
-    def _book(
+    def _book(self, instrument_id: str, is_sample: bool) -> _Book | None:
+        """The book for an instrument, built on first use. None when no rule needs one."""
+        key = (instrument_id, is_sample)
+        found = self._books.get(key)
+        rules = self._by_instrument.get(instrument_id)
+        if found is None and rules:
+            found = self._books[key] = self._build(rules, is_sample)
+        return found
+
+    def _build(
         self,
-        instrument_id: str,
+        rules: Sequence[StoredRule],
         is_sample: bool,
         old: _Book | None = None,
         changed: Iterable[str] = (),
-    ) -> _Book | None:
-        """The book for an instrument, built on first use. None when no rule needs one.
-
-        With ``old``, what is unchanged moves over, so that adding a rule doesn't reset others.
-        """
-        key = (instrument_id, is_sample)
-        found = self._books.get(key)
-        if found is not None:
-            return found
-        rules = self._by_instrument.get(instrument_id)
-        if not rules:
-            return None
+    ) -> _Book:
+        """With ``old``, what is unchanged moves over: adding a rule doesn't reset the others."""
         book = _Book()
         keep = {r.rule.rule_id: r for r in old.runtimes} if old else {}
         for rule_id in changed:
@@ -317,7 +317,6 @@ class AlertEngine:
             elif isinstance(rule.spec.trigger, VolumeJump | IndicatorCondition):
                 self._listen(runtime, runtime.check, rule.spec.trigger.interval, book, old)
             book.runtimes.append(runtime)
-        self._books[key] = book
         return book
 
     def _runtime(
@@ -684,15 +683,6 @@ class AlertEngine:
     def watched_instruments(self) -> tuple[str, ...]:
         """Instruments whose rules need prices."""
         return tuple(self._by_instrument)
-
-    def reload(self) -> None:
-        """Drop everything held in memory and read it from the database again."""
-        with self._lock:
-            self._rules.clear()
-            self._books.clear()
-            self._event_rules.clear()
-            self._by_instrument.clear()
-            self.refresh()
 
 
 def _ist(at: datetime) -> str:

@@ -159,6 +159,11 @@ def test_summary_by_hand() -> None:
     assert not summarise([pair()], min_sample=2).enough_data
 
 
+def test_forecasts_without_a_result_are_said_out_loud() -> None:
+    assert any("no result" in w for w in summarise([pair(), pair(unresolved=True)]).warnings)
+    assert not any("no result" in w for w in summarise([pair(), pair(None)]).warnings)
+
+
 def test_back_to_back_windows_do_not_overlap() -> None:
     first = pair(base_day=TUE, target=WED)
     second = pair(base_day=WED, target=THU)
