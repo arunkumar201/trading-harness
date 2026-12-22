@@ -109,6 +109,11 @@ def _replay(body: bytes, receive: Receive) -> Receive:
     return replay
 
 
+def route_path(scope: Scope) -> str:
+    """The path the router matches: without the prefix a proxy or ``--root-path`` adds."""
+    return str(scope["path"]).removeprefix(str(scope.get("root_path", "")))
+
+
 class RequestMiddleware:
     """One pure ASGI layer, so the per-request cost stays in microseconds."""
 
@@ -119,7 +124,8 @@ class RequestMiddleware:
 
     async def _refusal(self, scope: Scope, headers: Headers, trace_id: str) -> Response | None:
         who = Caller("anonymous", trace_id=trace_id)
-        if scope["path"].startswith("/api/"):
+        checked = route_path(scope).startswith("/api/")
+        if checked:
             try:
                 who = replace(await self._check(scope, headers), trace_id=trace_id)
             except ApiError as error:
@@ -130,7 +136,8 @@ class RequestMiddleware:
                 return error_response(503, "unavailable", DATABASE_DOWN)
         set_caller(who)
         # Read by the router too, so that a route can't be reached past this check.
-        scope.setdefault("state", {})["caller"] = who
+        if checked:
+            scope.setdefault("state", {})["caller"] = who
         length = headers.get("content-length")
         if length is not None and (not length.isdigit() or int(length) > self._max_body):
             return self._too_large()

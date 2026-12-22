@@ -6,7 +6,7 @@ import ast
 import json
 import random
 from collections.abc import Callable
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from itertools import product
 from pathlib import Path
@@ -797,4 +797,29 @@ def test_a_split_is_applied_once_when_catching_up() -> None:
     assert acc.snapshot().positions[0].quantity == 10
     provider.advance(3)
     assert acc.snapshot().positions[0].quantity == 20
+    assert acc.reconcile() == []
+
+
+def test_a_split_cancels_every_waiting_order_even_one_placed_on_the_day() -> None:
+    # A 1 for 10 consolidation. The sell is placed on the ex-date, before that day's data arrives,
+    # so it still counts the old shares.
+    prices = frame({"A": [10.0, 10.0, 10.0, 100.0]})
+    ex_date = prices.index[3].date()
+    provider = FrameProvider(prices, 1, [ShareAction(symbol="A", ex_date=ex_date, ratio=0.1)])
+    morning = datetime.combine(ex_date, time(10), tzinfo=IST)
+    late = [False]
+    clock = SessionClock(provider)
+    acc = PaperAccount(provider, clock=lambda: morning if late[0] else clock())
+    acc.place_order(ticket(quantity=1500))
+    provider.advance(2)
+    acc.refresh()
+    late[0] = True
+    sell = acc.place_order(ticket(side="SELL", quantity=1500))
+    stop = acc.place_order(ticket(side="SELL", quantity=1, order_type="SL-M", trigger_price=9))
+    assert stop.status == "REJECTED"  # all shares are already promised to the sell
+    provider.advance()
+    after = acc.snapshot()
+    order = next(o for o in after.orders if o.id == sell.id)
+    assert (order.status, order.reason_code) == ("CANCELLED", "CORPORATE_ACTION")
+    assert after.positions[0].quantity == 150
     assert acc.reconcile() == []

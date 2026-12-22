@@ -1,14 +1,12 @@
 """When NSE's cash market is open, and what each moment of the day is.
 
-The holiday list and weekend rule come from ``harness.calendar``. This module adds what that
-calendar lacks: the 2026 list, the closing auction that started on 3 August 2026, and the Diwali
-muhurat and Union Budget sessions. A year with no official list raises ``CalendarGap``.
+The holiday lists and weekend rule come from ``harness.calendar``. This module adds what that
+calendar lacks: the closing auction that started on 3 August 2026, and the Diwali muhurat and
+Union Budget sessions. A year with no official list raises ``CalendarGap``.
 
 BSE is treated as sharing these dates and hours. Check BSE's own circulars before relying on that.
 
 Sources, read on 22 December 2026:
-* NSE/CMTR/71775 (12 December 2025): holidays for 2026.
-* NSE/CMTR/72260 (12 January 2026): 15 January 2026 added.
 * NSE/CMTR/75479 (30 July 2026): closing auction session live from 3 August 2026.
 * NSE/CMTR/76941 (19 October 2026): muhurat session on 8 November 2026.
 * Budget day sessions on 1 February 2025 and 2026: news reports of the NSE circulars.
@@ -34,13 +32,6 @@ CLOSE = time(15, 30)
 AUCTION_CONTINUOUS_CLOSE = time(15, 15)
 AUCTION_END = time(15, 35)
 
-_HOLIDAYS_2026 = (
-    "01-15 01-26 03-03 03-26 03-31 04-03 04-14 05-01 05-28 06-26 09-14 10-02 10-20 11-10 "
-    "11-24 12-25"
-)
-EXTRA_HOLIDAYS: Mapping[int, frozenset[date]] = {
-    2026: frozenset(date.fromisoformat(f"2026-{day}") for day in _HOLIDAYS_2026.split()),
-}
 # (open, close) on days outside the weekday calendar: Diwali muhurat and Union Budget days.
 SPECIAL: Mapping[date, tuple[time, time]] = {
     **{m.session_date: (m.open_time, m.close_time) for m in MUHURAT_SESSIONS},
@@ -83,7 +74,7 @@ class MarketCalendar:
     """``closing_auction`` differs by instrument: only stocks in the auction stop at 15:15."""
 
     def __init__(self, base: SessionCalendar | None = None) -> None:
-        self.base = base or SessionCalendar(EXTRA_HOLIDAYS)
+        self.base = base or SessionCalendar()
 
     def is_trading_day(self, day: date) -> bool:
         return day in SPECIAL or self.base.is_session(day)
@@ -130,7 +121,6 @@ class MarketCalendar:
 __all__ = [
     "CALENDAR_VERSION",
     "CLOSING_AUCTION_FROM",
-    "EXTRA_HOLIDAYS",
     "IST",
     "SPECIAL",
     "CalendarGap",
