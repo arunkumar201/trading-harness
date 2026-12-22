@@ -21,6 +21,10 @@ DELISTING_COLUMNS = ("instrument_id", "last_session", "terminal_price")
 _PRICES = ["open", "high", "low", "close"]
 _ID = re.compile(r"(NSE|BSE):[A-Z0-9&_-]{1,32}")
 
+# Indian indexes and universes lose more members than this every year, so a long history that
+# loses fewer was probably built from today's list.
+MIN_YEARLY_LEAVERS = 0.02
+
 # A listed stock may be missing for this many sessions at the end of the data (a suspension)
 # before we demand a delisting record for it.
 MAX_TRAILING_GAP = 10
@@ -213,8 +217,11 @@ class MarketData:
         if not self.point_in_time_universe:
             return "the source does not provide a point-in-time universe"
         years = len(self.sessions) / 250
-        ended = int(self.members["end"].notna().sum()) + len(self.delistings)
+        left = set(self.members.loc[self.members["end"].notna(), "instrument_id"])
+        left |= set(self.delistings["instrument_id"])
         names = int(self.members["instrument_id"].nunique())
-        if years >= 2 and names >= 50 and ended == 0:
-            return f"{names} stocks over {years:.1f} years and none ever left; this looks biased"
+        if years >= 2 and names >= 50 and len(left) < MIN_YEARLY_LEAVERS * names * years:
+            return (
+                f"only {len(left)} of {names} stocks left over {years:.1f} years; this looks biased"
+            )
         return None

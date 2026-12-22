@@ -73,7 +73,7 @@ def test_biased_universes_are_reported():
         source="test",
         point_in_time_universe=True,
     )
-    assert "none ever left" in winners.survivorship_warning()
+    assert "looks biased" in winners.survivorship_warning()
     assert replace(data, point_in_time_universe=False).survivorship_warning()
 
 
@@ -120,3 +120,24 @@ def test_a_member_without_any_prices_is_refused(market):
     later = {"instrument_id": "NSE:LATER", "start": days[-1] + pd.Timedelta(days=1), "end": pd.NaT}
     early = {"instrument_id": "NSE:EARLY", "start": "2000-01-03", "end": "2001-01-01"}
     replace(market, members=pd.concat([market.members, pd.DataFrame([later, early])]))
+
+
+def test_a_universe_that_hardly_ever_loses_a_member_is_reported():
+    days = pd.bdate_range("2021-01-01", periods=520)
+    names = [f"NSE:A{i:02d}" for i in range(50)]
+    bars = pd.concat(
+        pd.DataFrame(
+            {"instrument_id": n, "session": days, "open": 1.0, "high": 1.0, "low": 1.0}
+        ).assign(close=1.0, volume=1.0)
+        for n in names
+    )
+    members = pd.DataFrame({"instrument_id": names, "start": days[0], "end": pd.NaT})
+    members.loc[0, "end"] = days[-1]
+    data = MarketData(
+        bars=bars,
+        members=members,
+        kind=DataKind.SAMPLE,
+        source="test",
+        point_in_time_universe=True,
+    )
+    assert "looks biased" in data.survivorship_warning()
