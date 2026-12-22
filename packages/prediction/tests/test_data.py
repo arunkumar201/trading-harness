@@ -198,3 +198,40 @@ def test_an_overnight_halving_or_doubling_is_treated_as_unadjusted(factor):
         replace(data, bars=bars)
     real = frozenset({("NSE:X", OPEN_DAYS[5].date())})
     assert len(replace(data, bars=bars, real_moves=real).bars) == len(bars)
+
+
+def test_an_end_date_after_the_data_is_not_a_leaver():
+    """Today's list with far-future end dates is still a list of survivors."""
+    days = pd.bdate_range("2021-01-01", periods=520)
+    names = [f"NSE:A{i:02d}" for i in range(50)]
+    bars = pd.concat(
+        pd.DataFrame(
+            {"instrument_id": n, "session": days, "open": 1.0, "high": 1.0, "low": 1.0}
+        ).assign(close=1.0, volume=1.0)
+        for n in names
+    )
+    members = pd.DataFrame(
+        {"instrument_id": names, "start": days[0], "end": pd.Timestamp("2099-01-01")}
+    )
+    gone = pd.DataFrame(
+        {"instrument_id": names[:5], "last_session": "2099-01-01", "terminal_price": 1.0}
+    )
+    data = MarketData(
+        bars=bars,
+        members=members,
+        delistings=gone,
+        kind=DataKind.SAMPLE,
+        source="test",
+        point_in_time_universe=True,
+    )
+    assert "looks biased" in data.survivorship_warning()
+
+
+def test_cutting_the_data_keeps_a_suspended_member_without_bars():
+    data = _two_stocks(OPEN_DAYS)
+    extra = {"instrument_id": "NSE:HALT", "start": OPEN_DAYS[0], "end": pd.NaT}
+    members = pd.concat([data.members, pd.DataFrame([extra])])
+    held = replace(data, members=members, suspended=frozenset({"NSE:HALT"}))
+    cut = held.truncated(OPEN_DAYS[4].date())
+    assert "NSE:HALT" in set(cut.members["instrument_id"])
+    assert cut.sessions[-1] == OPEN_DAYS[4]

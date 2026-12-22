@@ -145,14 +145,14 @@ class MarketData:
         self._check_disappearances()
         self._check_members_have_prices()
 
-    def _check_members_have_prices(self) -> None:
+    def _members_in_data(self) -> pd.DataFrame:
+        """Memberships that overlap the bars. Others need no prices and say nothing about bias."""
         first, last = self.sessions[0], self.sessions[-1]
-        # Members who join after the data ends, or left before it starts, need no prices.
-        in_window = (self.members["start"] <= last) & ~(self.members["end"] < first)
+        return self.members[(self.members["start"] <= last) & ~(self.members["end"] < first)]
+
+    def _check_members_have_prices(self) -> None:
         priced = set(self.bars["instrument_id"])
-        missing = sorted(
-            set(self.members.loc[in_window, "instrument_id"]) - priced - self.suspended
-        )
+        missing = sorted(set(self._members_in_data()["instrument_id"]) - priced - self.suspended)
         if missing:
             raise SurvivorshipError(
                 f"{len(missing)} universe members have no price rows, for example "
@@ -244,7 +244,7 @@ class MarketData:
             source=self.source,
             point_in_time_universe=self.point_in_time_universe,
             # The full data already passed the check, so a gap at the cut is a known suspension.
-            suspended=frozenset(self.bars["instrument_id"].unique()),
+            suspended=self.suspended | frozenset(self.bars["instrument_id"].unique()),
             calendar=self.calendar,
             real_moves=self.real_moves,
         )
@@ -287,9 +287,13 @@ class MarketData:
         if not self.point_in_time_universe:
             return "the source does not provide a point-in-time universe"
         years = len(self.sessions) / 250
-        left = set(self.members.loc[self.members["end"].notna(), "instrument_id"])
-        left |= set(self.delistings["instrument_id"])
-        names = int(self.members["instrument_id"].nunique())
+        first, last = self.sessions[0], self.sessions[-1]
+        members = self._members_in_data()
+        names = int(members["instrument_id"].nunique())
+        # Only leaving inside the data counts. A future end date is how some sources say "still in".
+        delisted = self.delistings[self.delistings["last_session"].between(first, last)]
+        left = set(members.loc[members["end"] < last, "instrument_id"])
+        left |= set(delisted["instrument_id"]) & set(members["instrument_id"])
         if years >= 2 and names >= 50 and len(left) < MIN_YEARLY_LEAVERS * names * years:
             return (
                 f"only {len(left)} of {names} stocks left over {years:.1f} years; this looks biased"
