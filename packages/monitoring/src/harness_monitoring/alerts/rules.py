@@ -1,0 +1,148 @@
+"""Alert rules: what a person can ask to be told about."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated, Literal, Self
+
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    model_validator,
+)
+
+from ..notify.base import Severity
+from ..notify.inapp import IN_APP
+
+InstrumentId = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2,10}:[A-Z0-9&_.\-]{1,40}$")]
+Word = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Percent = Annotated[Decimal, Field(gt=0, le=100, max_digits=8)]
+
+
+class Interval(StrEnum):
+    M1 = "1m"
+    M5 = "5m"
+    M15 = "15m"
+    H1 = "1h"
+    D1 = "1d"
+
+    @property
+    def seconds(self) -> int | None:
+        """None for a daily bar, which is as long as its session."""
+        return {"1m": 60, "5m": 300, "15m": 900, "1h": 3600, "1d": None}[self.value]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+
+class PriceLevel(_Model):
+    """The price is at or beyond a level."""
+
+    kind: Literal["price_level"] = "price_level"
+    side: Literal["above", "below"]
+    level: Decimal = Field(gt=0, max_digits=18)
+    rearm_pct: Annotated[Decimal, Field(ge=0, le=20)] = Decimal("0.1")
+    """For a repeating alert: how far back past the level, in percent, before it can fire again."""
+
+
+class PercentMove(_Model):
+    """The price moved by a percentage, from the previous close or inside a short window."""
+
+    kind: Literal["percent_move"] = "percent_move"
+    direction: Literal["up", "down", "either"] = "either"
+    pct: Percent
+    window_seconds: int | None = Field(default=None, ge=10, le=3600)
+    """None compares with the previous close."""
+
+
+class VolumeJump(_Model):
+    """The current bar's volume is a multiple of this session's recent average."""
+
+    kind: Literal["volume_jump"] = "volume_jump"
+    multiple: float = Field(gt=1, le=1000)
+    interval: Literal[Interval.M1, Interval.M5, Interval.M15] = Interval.M5
+    lookback_bars: int = Field(default=20, ge=2, le=200)
+    min_bars: int = Field(default=5, ge=2, le=200)
+    """Stay quiet until this many finished bars of the session are known."""
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.min_bars > self.lookback_bars:
+            raise ValueError("min_bars can't be more than lookback_bars")
+        return self
+
+
+class IndicatorCondition(_Model):
+    """A technical indicator, judged only when a bar closes, so that it never repaints.
+
+    ``rsi`` and ``macd_histogram`` are compared with ``level``. For ``sma`` and ``ema`` the bar's
+    close is compared with the average itself.
+    """
+
+    kind: Literal["indicator"] = "indicator"
+    indicator: Literal["rsi", "sma", "ema", "macd_histogram"]
+    side: Literal["above", "below"]
+    period: int = Field(default=14, ge=2, le=400)
+    """Not used by ``macd_histogram``, which is always 12, 26, 9."""
+    level: float | None = None
+    interval: Interval = Interval.M5
+
+    @model_validator(mode="after")
+    def _level_fits(self) -> Self:
+        needs_level = self.indicator in ("rsi", "macd_histogram")
+        if needs_level and self.level is None:
+            raise ValueError(f"{self.indicator} needs a level")
+        if not needs_level and self.level is not None:
+            raise ValueError(f"{self.indicator} compares the price with the average, not a level")
+        if self.indicator == "rsi" and self.level is not None and not 0 < self.level < 100:
+            raise ValueError("an rsi level is between 0 and 100")
+        return self
+
+
+class EventMatch(_Model):
+    """News, a filing or a macro event. Every filter that is set must match."""
+
+    kind: Literal["event"] = "event"
+    kinds: tuple[Word, ...] = Field(default=(), max_length=20)
+    tags: tuple[Word, ...] = Field(default=(), max_length=20)
+    """Any one of these tags."""
+    keywords: tuple[Word, ...] = Field(default=(), max_length=20)
+    """Any one of these whole words or phrases in the headline."""
+    min_severity: float = Field(default=0, ge=0, le=1)
+    verified_only: bool = False
+
+
+Trigger = Annotated[
+    PriceLevel | PercentMove | VolumeJump | IndicatorCondition | EventMatch,
+    Field(discriminator="kind"),
+]
+
+
+class AlertSpec(_Model):
+    name: Word
+    instrument_id: InstrumentId | None = None
+    """Needed by every rule but an event rule, where None means any instrument."""
+    trigger: Trigger
+    severity: Severity = "info"
+    channels: tuple[Word, ...] = Field(default=(IN_APP,), min_length=1, max_length=8)
+    repeat: Literal["once", "every"] = "once"
+    """``once`` ends the rule after it fires. ``every`` fires again for each new occurrence."""
+    cooldown_seconds: int = Field(default=0, ge=0, le=86_400)
+    fire_if_already_true: bool = True
+    """False waits for the condition to become true after the rule was made."""
+    expires_at: AwareDatetime | None = None
+
+    @model_validator(mode="after")
+    def _has_instrument(self) -> Self:
+        if self.instrument_id is None:
+            if not isinstance(self.trigger, EventMatch):
+                raise ValueError("this trigger needs an instrument_id")
+            t = self.trigger
+            if not (t.kinds or t.tags or t.keywords or t.min_severity):
+                raise ValueError("an event rule for any instrument needs at least one filter")
+        return self
