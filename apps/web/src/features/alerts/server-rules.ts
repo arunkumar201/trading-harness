@@ -1,7 +1,7 @@
 import type { NewAlert, Quote, ServerAlert } from "@/api/types";
 import { isTriggerMet, triggerText } from "@/lib/alert-trigger";
 import { formatInr, formatPercent } from "@/lib/format";
-import { tickerOf, toInstrumentId } from "@/lib/instrument";
+import { toInstrumentId, toKey } from "@/lib/instrument";
 import { selectChangePct } from "@/live/hooks";
 
 import type { AlertChoice } from "./alert-form";
@@ -58,7 +58,7 @@ export function readAlert(
 }
 
 const nameOf = (instrumentId: string, trigger: ServerAlert["trigger"] | NewAlert["trigger"]) =>
-  `${tickerOf(instrumentId)}: ${triggerText(trigger)}`.slice(0, MAX_NAME);
+  `${toKey(instrumentId)}, ${triggerText(trigger)}`.slice(0, MAX_NAME);
 
 /** The name somebody gave an alert, or null when it only repeats the rule. */
 export const ownName = ({ name, instrument_id, trigger }: ServerAlert): string | null =>

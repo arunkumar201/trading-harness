@@ -91,7 +91,7 @@ it("sets, pauses, resumes and deletes an alert on the backend", async () => {
   await user.clear(level);
   await user.type(level, "99,999.5{Enter}");
   expect(runTool).toHaveBeenCalledWith("create_alert", {
-    name: "TCS: Price at or above ₹99,999.50",
+    name: "TCS, Price at or above ₹99,999.50",
     instrument_id: "NSE:TCS",
     trigger: { kind: "price_level", side: "above", level: 99999.5 },
   });
