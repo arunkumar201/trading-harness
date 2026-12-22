@@ -62,7 +62,11 @@ def purged_blocks(
     for part in np.array_split(np.unique(at), blocks):
         if len(part) == 0:
             continue
-        test = (at >= part[0]) & (at <= part[-1])
+        # A row stuck in a long suspension has a label that runs far past the block. Purging up
+        # to its end would empty the training set, so leave that row out of this block instead.
+        test = (at >= part[0]) & (at <= part[-1]) & (end <= part[-1] + 2 * max(embargo, 1))
+        if not test.any():
+            continue
         last = int(end[test].max())
         train = (end < part[0] - embargo) | (at > last + embargo)
         if train.any():

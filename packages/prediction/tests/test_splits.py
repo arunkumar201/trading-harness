@@ -45,3 +45,15 @@ def test_purged_blocks_leave_a_gap_on_both_sides(rows):
         after = at[fold.train][at[fold.train] > last]
         assert before.size == 0 or before.max() + HORIZON + 4 < first
         assert after.size == 0 or after.min() > last + HORIZON + 4
+
+
+def test_one_long_suspension_does_not_purge_the_whole_training_set(rows):
+    at, session, end = rows
+    keep = ~np.isnat(end)
+    at, session, end = at[keep], session[keep], end[keep].copy()
+    stuck = 3 * 10  # one row early in the first block, sold only at the very end
+    end[stuck] = CALENDAR[-1]
+    first = next(purged_blocks(session, end, CALENDAR, blocks=3, embargo=4))
+    assert at[first.test].min() == 0  # the first block is still held out
+    assert len(first.train) > len(at) // 2
+    assert stuck not in first.test  # it cannot be predicted without using overlapping rows
