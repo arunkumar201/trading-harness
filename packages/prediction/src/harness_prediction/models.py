@@ -175,6 +175,19 @@ def _sigmoid(z: Any) -> Any:
     return 1 / (1 + np.exp(-z))
 
 
+def _level_blocks(raw: np.ndarray, block: np.ndarray, head: Head) -> np.ndarray:
+    """Give every held-out block the same average raw prediction.
+
+    Each block is predicted by a model that did not see it, so a block with a high base rate gets
+    low predictions and the other way round. Pooled as they are, that hides a real signal. This
+    keeps the order inside each block and drops the differences between blocks.
+    """
+    logit = head is not Head.EXPECTED_RETURN
+    value = _logit(raw) if logit else raw
+    level = value - pd.Series(value).groupby(block).transform("mean").to_numpy() + value.mean()
+    return np.asarray(_sigmoid(level) if logit else level)
+
+
 @dataclass(frozen=True)
 class Calibrator:
     """Maps raw head output to an honest number.
@@ -289,13 +302,14 @@ def fit_model(
         y = labels[LABEL_OF[head]].to_numpy(dtype="float64")
         heads[head] = make_head().fit(x, y, head)
         if folds:
-            raw = np.full(len(y), np.nan)
-            for fold in folds:
+            raw, block = np.full(len(y), np.nan), np.zeros(len(y), dtype=int)
+            for number, fold in enumerate(folds):
                 part = make_head().fit(x.iloc[fold.train], y[fold.train], head)
-                raw[fold.test] = part.predict(x.iloc[fold.test])
+                raw[fold.test], block[fold.test] = part.predict(x.iloc[fold.test]), number
             done = np.isfinite(raw)
             if done.any():
-                calibrators[head] = Calibrator.fit(raw[done], y[done], head, method)
+                level = _level_blocks(raw[done], block[done], head)
+                calibrators[head] = Calibrator.fit(level, y[done], head, method)
     return ForecastModel(heads, calibrators, tuple(x.columns))
 
 

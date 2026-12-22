@@ -106,7 +106,6 @@ are text and JSON with hashes, never pickle. MLflow is optional: pass `tracking.
 
 Do not train on real data until these are fixed. A review on 22 December 2026 proved each one.
 
-- Calibration can flatten a real signal when the market drifts between time blocks (`models.py`).
 - Universe members with no price rows are accepted, which hides survivorship bias (`data.py`).
 - Bars with zero volume count as trades (`labels.py`).
 - A stock suspended first and delisted later gets its result too early, which is lookahead (`labels.py`).

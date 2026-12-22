@@ -4,7 +4,7 @@ import pytest
 
 from harness_prediction.costs import CostSettings, round_trip_cost
 from harness_prediction.evaluate import block_bootstrap, reliability
-from harness_prediction.models import Calibrator
+from harness_prediction.models import _FEW, Calibrator, LinearHead, fit_model
 from harness_prediction.types import Head
 
 
@@ -67,3 +67,39 @@ def test_impact_grows_with_order_size_and_unknown_exchange_fails():
     assert large > small
     with pytest.raises(ValueError, match="schedule"):
         _cost("NYSE:X", "2026-12-01")
+
+
+@pytest.mark.parametrize("method", ["sigmoid", "isotonic"])
+def test_calibration_keeps_a_real_signal_when_the_market_drifts(method):
+    """Time blocks with different base rates must not hide the order within a session."""
+    rng = np.random.default_rng(0)
+    sessions, stocks = 600, 40
+    calendar = pd.bdate_range("2020-01-01", periods=sessions).to_numpy()
+    at = np.repeat(np.arange(sessions), stocks)
+    x = pd.DataFrame(rng.normal(size=(len(at), len(_FEW))), columns=list(_FEW))
+    good = x["ret_5"].to_numpy() > 0
+    drift = 0.1 * np.array([1, -1, 0])[at // 200]
+    y = (rng.random(len(at)) < 0.5 + drift + np.where(good, 0.05, -0.05)).astype(float)
+    labels = pd.DataFrame(
+        {
+            "ret": np.where(y > 0, 0.02, -0.02),
+            "positive": y,
+            "target_hit": y,
+            "loss_hit": 1 - y,
+            "label_end": calendar[np.minimum(at + 5, sessions - 1)],
+        }
+    )
+    model = fit_model(
+        LinearHead,
+        x,
+        labels,
+        calendar[at],
+        calendar,
+        calibration_blocks=3,
+        embargo=5,
+        method=method,
+    )
+    got = model.predict(x)
+    for head, true_gap in ((Head.PROB_POSITIVE, 0.1), (Head.EXPECTED_RETURN, 0.004)):
+        gap = got[head][good].mean() - got[head][~good].mean()
+        assert gap > 0.4 * true_gap, head  # a linear model can find 0.64 of a step
