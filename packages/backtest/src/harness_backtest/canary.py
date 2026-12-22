@@ -2,12 +2,14 @@
 
 The check builds the strategy twice: on the real prices, and on prices where everything after a
 day is scrambled. Up to that day both must decide the same. A strategy that differs has read a
-price it could not have known, whether through its own data source or anything it precomputed.
+price it could not have known, whether through its own data source, the original source or anything
+it computed when it was built. Data it took before the check started is not caught.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from typing import cast
@@ -27,6 +29,7 @@ class ScrambledFuture:
 
     def __init__(self, source: MarketDataProvider, after: date, seed: int = 0) -> None:
         self._source = source
+        self._share_actions = source.share_actions  # kept, as the source is stood in for later
         self.after = after
         self.name = source.name
         self.synthetic = source.synthetic
@@ -64,7 +67,7 @@ class ScrambledFuture:
 
     def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
         # A later split is news from the future too.
-        return self._source.share_actions(symbols, start, min(end, self.after))
+        return self._share_actions(symbols, start, min(end, self.after))
 
     def panel(
         self, symbols: list[str], start: date | None = None, end: date | None = None
@@ -87,6 +90,21 @@ class ScrambledFuture:
             )
         ]
         return bars, self.meta()
+
+
+@contextmanager
+def _standing_in(source: MarketDataProvider, future: ScrambledFuture) -> Iterator[None]:
+    """Make ``source`` itself answer with ``future``, for a strategy that holds on to it."""
+    names = ("panel", "raw_closes", "bars", "share_actions")
+    own = {name: vars(source)[name] for name in names if name in vars(source)}
+    try:
+        for name in names:
+            setattr(source, name, getattr(future, name))
+        yield
+    finally:
+        for name in names:
+            vars(source).pop(name, None)
+        vars(source).update(own)
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,7 +136,8 @@ def check_lookahead(
     for day in picked:
         for seed in seeds:
             future = ScrambledFuture(source, day, seed)
-            again = run_backtest(source, make_strategy(future), start=start, end=day)
+            with _standing_in(source, future):
+                again = run_backtest(future, make_strategy(future), start=start, end=day)
             expected = {d: w for d, w in real.decisions.items() if d <= day}
             changed = [
                 d

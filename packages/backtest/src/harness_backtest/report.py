@@ -15,7 +15,7 @@ from backtest.models import TradeRecord
 from backtest.validation import bootstrap_sharpe_ci
 
 from harness_backtest.charges import earliest_day
-from harness_backtest.engine import RunResult
+from harness_backtest.engine import Filled, RunResult, Split
 
 SHORT = 252
 FEW_TRADES = 30
@@ -41,7 +41,16 @@ def trades(result: RunResult) -> list[TradeRecord]:
     held: dict[str, tuple[int, float, float, pd.Timestamp]] = {}  # qty, price, charges, since
     out = []
     days = list(cast("pd.DatetimeIndex", result.equity.index).date)
-    for fill in result.fills:
+    # A session's splits happen before its fills.
+    events: list[Split | Filled] = [*result.splits, *result.fills]
+    for fill in sorted(events, key=lambda e: e.day):
+        if isinstance(fill, Split):
+            if fill.symbol in held:
+                have, cost, charges, since = held.pop(fill.symbol)
+                after = have * fill.ratio.numerator // fill.ratio.denominator
+                if after:  # the cash paid for a part share is not counted as a trade
+                    held[fill.symbol] = (after, cost / float(fill.ratio), charges, since)
+            continue
         symbol, quantity, price = fill.symbol, fill.quantity, fill.price
         day = pd.Timestamp(fill.day)
         have, cost, charges, since = held.get(symbol, (0, 0.0, 0.0, day))
@@ -149,13 +158,19 @@ def _warnings(result: RunResult, filled: int, refused: Counter[str]) -> list[str
     first = result.equity.index[0].date()
     if first < earliest_day():
         out.append(f"Charges before {earliest_day()} use that day's rates, the oldest listed.")
-    traded = {s.ticket.symbol for s in result.sent}
-    last = result.equity.index[-1].date()
-    assumed = sum(not result.bands.known(s, last) for s in traded)
+    used = [(s.ticket.symbol, s.day) for s in result.sent]
+    used += [(f.symbol, f.day) for f in result.fills]
+    assumed = len({symbol for symbol, day in used if not result.bands.known(symbol, day)})
     if assumed:
         default = result.bands.default
         band = "no" if default is None else f"a {float(default):.0%}"
         out.append(f"{assumed} stocks have no price band listed, so {band} band was assumed.")
+    most = result.account.limits.max_auto_fills_per_strategy
+    if filled >= most:
+        out.append(
+            f"In paper trading a person has to resume the strategy after {most} automatic fills. "
+            f"This backtest filled {filled} without stopping."
+        )
     if filled < FEW_TRADES:
         out.append(f"Only {filled} orders filled, too few to tell skill from luck.")
     if len(result.equity) < SHORT:

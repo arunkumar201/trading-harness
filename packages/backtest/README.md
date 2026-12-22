@@ -16,10 +16,18 @@ report = build_report(result)  # JSON-ready, with warnings
 
 - A strategy is asked after a session closes. The paper account fills an order only at a later
   close, so nothing trades on the price that produced the signal.
-- When something has to be sold, the buys go a session later, once the sales have brought in cash.
+- A new decision replaces the run's orders that are still waiting. Sales go first. A buy the account
+  can take now goes with them; the others wait until no sale is waiting.
 - `TradingRun.step()` is the one code path. A paper trading job calls it once per new session.
+- A paper job that restarts saves `account.to_state()` and `run.to_state()` together after each step
+  and loads both before the next one (`DatedPaperAccount.from_state`, then `run.restore`). Set the
+  price bands again after loading.
+- A run's orders are marked with a strategy id and sent no faster than the account's limit per
+  second. In paper trading the account pauses the strategy after its limit of automatic fills, until
+  a person calls `resume_strategy`. A backtest doesn't apply that limit and says so in its report.
 - `check_lookahead()` scrambles future prices and volumes and fails a strategy whose past decisions
-  change.
+  change, including one that reads the original source. Data a strategy took before the check
+  started is not caught.
 - Charges are the NSE rates of the day, and dated price bands hold back fills at a circuit limit
   (`DatedPaperAccount`). Load the exchange's list with `PriceBands.from_csv`; without it every stock
   is assumed to have a 20% band.
