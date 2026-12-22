@@ -17,7 +17,8 @@ const mean = (values: readonly number[]): number =>
 
 /**
  * Market-wide views. What depends on finished days is worked out once a session, and what depends on
- * live prices is a small sum per symbol, kept for a second.
+ * live prices is a small sum per symbol, kept for a second. The overview counts companies, so a stock
+ * on two exchanges counts once. The screener has a row for each listing.
  */
 export class MarketViews {
   private readonly market: SampleMarket;
@@ -54,11 +55,11 @@ export class MarketViews {
 
   overview(): MarketOverview {
     return this.live("overview", () => {
-      const movers = this.market.instruments.map((instrument) => this.mover(instrument));
+      const movers = this.market.companies.map((instrument) => this.mover(instrument));
       const ranked = [...movers].sort((a, b) => b.change_pct - a.change_pct);
       const sectors = new Map<string, number[]>();
       movers.forEach((mover, i) => {
-        const sector = this.market.instruments[i]?.sector ?? "Other";
+        const sector = this.market.companies[i]?.sector ?? "Other";
         sectors.set(sector, [...(sectors.get(sector) ?? []), mover.change_pct]);
       });
       return {
@@ -101,14 +102,14 @@ export class MarketViews {
   /** Every symbol counts the same, and the index stands at 1000 a year ago. */
   private index(): { date: string; value: number }[] {
     const past = this.daily("index", () => {
-      const all = this.market.instruments.map(({ symbol }) => this.yearOf(symbol).closes);
+      const all = this.market.companies.map(({ symbol }) => this.yearOf(symbol).closes);
       return Array.from(this.market.days.slice(-YEAR), (day, i) => ({
         date: isoDate(day),
         value: 1000 * mean(all.map((closes) => (closes[i] ?? 0) / (closes[0] ?? 1))),
       }));
     });
     const now = mean(
-      this.market.instruments.map(
+      this.market.companies.map(
         ({ symbol }) =>
           this.market.quote(symbol).last / (this.yearOf(symbol).closes[0] ?? Number.NaN),
       ),

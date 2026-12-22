@@ -19,6 +19,8 @@ const merge = (bars: Bar[]) => ({
   volume: bars.reduce((sum, bar) => sum + bar.volume, 0),
 });
 
+const gap = (nse = 0, bse = 0) => Math.abs(bse / nse - 1);
+
 const barsOf = async (options: SampleApiOptions, timeframe: Timeframe = "1d") =>
   (await testApi(options).getBars("SBIN", timeframe)).bars;
 const barsAt = (now: number, timeframe: Timeframe) => barsOf({ now: () => now }, timeframe);
@@ -26,9 +28,11 @@ const barsAt = (now: number, timeframe: Timeframe) => barsOf({ now: () => now },
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
-it("has about 60 known large caps, all marked as simulated", async () => {
+it("has about 60 known large caps on NSE, all marked as simulated", async () => {
   const { instruments, meta } = await testApi().listInstruments();
-  const symbols = instruments.map(({ symbol }) => symbol);
+  const symbols = instruments
+    .filter(({ exchange }) => exchange === "NSE")
+    .map(({ symbol }) => symbol);
   expect(new Set(symbols).size).toBe(symbols.length);
   expect(symbols.length).toBeGreaterThanOrEqual(58);
   expect(symbols).toEqual(
@@ -47,6 +51,51 @@ it("has about 60 known large caps, all marked as simulated", async () => {
     synthetic: true,
     source: "Sample market (simulated in your browser)",
   });
+});
+
+it("lists every company on BSE too, after all the NSE listings", async () => {
+  const { instruments } = await testApi().listInstruments();
+  const half = instruments.length / 2;
+  expect(instruments.slice(half)).toEqual(
+    instruments
+      .slice(0, half)
+      .map((nse) => ({ ...nse, symbol: `BSE:${nse.symbol}`, exchange: "BSE" })),
+  );
+});
+
+it("keeps a BSE price close to the NSE one, on far fewer shares, but not the same", async () => {
+  const clock = testClock();
+  const api = testApi({ now: clock.now });
+  const names = ["RELIANCE", "MARUTI", "IOC"];
+  const latest = new Map<string, Quote>();
+  const stop = api.streamQuotes(
+    names.flatMap((name) => [name, `BSE:${name}`]),
+    {
+      onQuotes: ({ quotes }) => quotes.forEach((quote) => latest.set(quote.symbol, quote)),
+      onState: () => {},
+    },
+  );
+  let different = 0;
+  for (let i = 0; i < 2000; i++) {
+    clock.forward(250);
+    vi.advanceTimersByTime(250);
+    for (const name of names) {
+      const [nse, bse] = [latest.get(name)?.last, latest.get(`BSE:${name}`)?.last];
+      expect(gap(nse, bse)).toBeLessThan(0.006);
+      if (nse !== bse) different++;
+    }
+  }
+  stop();
+  expect(different).toBeGreaterThan(1000);
+  for (const name of names) {
+    expect(latest.get(`BSE:${name}`)?.volume).toBeLessThan((latest.get(name)?.volume ?? 0) / 4);
+    for (const frame of ["1d", "5m"] as const) {
+      const nse = (await api.getBars(name, frame)).bars;
+      const bse = (await api.getBars(`BSE:${name}`, frame)).bars;
+      expect(bse.map(({ time }) => time)).toEqual(nse.map(({ time }) => time));
+      nse.forEach(({ close }, i) => expect(gap(close, bse[i]?.close)).toBeLessThan(0.006));
+    }
+  }
 });
 
 it("makes the same history from the same seed and another from another seed", async () => {
@@ -84,27 +133,30 @@ it("has three years of plausible daily bars, weekdays only", async () => {
   }
 });
 
-it.each(["RELIANCE", "IOC", "MARUTI"])("adds up %s the same in every timeframe", async (symbol) => {
-  const api = testApi();
-  const series = Object.fromEntries(
-    await Promise.all(
-      TIMEFRAMES.map(async (frame) => [frame, (await api.getBars(symbol, frame)).bars] as const),
-    ),
-  );
-  const daily = series["1d"] ?? [];
-  for (const day of daily.slice(-5)) {
-    const { time, ...whole } = day;
-    for (const frame of ["1m", "5m", "15m", "1h"]) {
-      expect(merge(sessionOf(series[frame] ?? [], time / 86_400))).toEqual(whole);
+it.each(["RELIANCE", "IOC", "BSE:MARUTI"])(
+  "adds up %s the same in every timeframe",
+  async (symbol) => {
+    const api = testApi();
+    const series = Object.fromEntries(
+      await Promise.all(
+        TIMEFRAMES.map(async (frame) => [frame, (await api.getBars(symbol, frame)).bars] as const),
+      ),
+    );
+    const daily = series["1d"] ?? [];
+    for (const day of daily.slice(-5)) {
+      const { time, ...whole } = day;
+      for (const frame of ["1m", "5m", "15m", "1h"]) {
+        expect(merge(sessionOf(series[frame] ?? [], time / 86_400))).toEqual(whole);
+      }
     }
-  }
-  const week = series["1w"]?.at(-2);
-  const days = daily.filter(
-    (bar) => week && bar.time >= week.time && bar.time < week.time + 604_800,
-  );
-  expect(days).toHaveLength(5);
-  expect(week).toEqual({ time: days[0]?.time, ...merge(days) });
-});
+    const week = series["1w"]?.at(-2);
+    const days = daily.filter(
+      (bar) => week && bar.time >= week.time && bar.time < week.time + 604_800,
+    );
+    expect(days).toHaveLength(5);
+    expect(week).toEqual({ time: days[0]?.time, ...merge(days) });
+  },
+);
 
 it("keeps past sessions between 09:15 and 15:30 and never shows the future", async () => {
   const { bars } = await testApi().getBars("LT", "1m");

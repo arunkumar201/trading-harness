@@ -34,10 +34,19 @@ it("finds a stock from the keyboard", async () => {
   const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());
   await user.keyboard("{Control>}k{/Control}");
   const palette = await screen.findByRole("dialog", { name: "Search or run" });
-  await within(palette).findByRole("option", { name: /TCS/ });
+  await within(palette).findByRole("option", { name: /TCS NSE/ });
   await user.keyboard("Tata Consultancy{Enter}");
   expect(usePreferences.getState().symbol).toBe("TCS");
   expect(screen.queryByRole("dialog")).toBeNull();
+  await user.keyboard("{Control>}k{/Control}reliance");
+  const stocks = within(screen.getByRole("group", { name: "Stocks" })).getAllByRole("option");
+  expect(stocks.map((option) => option.textContent)).toEqual([
+    "RELIANCE NSEReliance Industries",
+    "RELIANCE BSEReliance Industries",
+  ]);
+  await user.clear(screen.getByRole("combobox"));
+  await user.keyboard("bse tcs{Enter}");
+  expect(usePreferences.getState().symbol).toBe("BSE:TCS");
 });
 
 it("shows one panel at a time on a phone and follows a Buy press to the ticket", async () => {

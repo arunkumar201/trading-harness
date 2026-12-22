@@ -1,8 +1,15 @@
+import { exchangeOf, tickerOf } from "@/lib/instrument";
 import type { Quote } from "../../types";
 import { at } from "../money";
-import { buildHistory, type DailySeries, type DayPlan, type MarketHistory } from "./history";
-import { INSTRUMENTS, type SampleInstrument } from "./instruments";
-import { LiveSymbol } from "./live-symbol";
+import {
+  BSE_VOLUME,
+  buildHistory,
+  type DailySeries,
+  type DayPlan,
+  type MarketHistory,
+} from "./history";
+import { COMPANIES, INSTRUMENTS, type SampleInstrument } from "./instruments";
+import { LiveSymbol, MAX_LOT } from "./live-symbol";
 import { buildMinutes, type MinuteBars } from "./minutes";
 import { createRandom, type Random } from "./random";
 import { clockAt, LIVE_MINUTES, sessionAt } from "./session";
@@ -22,6 +29,7 @@ const SHARE_PER_TICK = 0.25;
 /** The simulated exchange. Everyone who asks sees the same prices, because there is one of these. */
 export class SampleMarket {
   readonly instruments: readonly SampleInstrument[] = INSTRUMENTS;
+  readonly companies: readonly SampleInstrument[] = COMPANIES;
   private readonly options: MarketOptions;
   private readonly random: Random;
   private readonly listeners = new Set<MoveListener>();
@@ -149,7 +157,12 @@ export class SampleMarket {
     for (const [symbol, plan] of history.plans) {
       const closes = history.series.get(symbol)?.close ?? [];
       const bars = buildMinutes(plan, this.minuteRandom(symbol, session), LIVE_MINUTES);
-      const live = new LiveSymbol(symbol, at(closes, closes.length - 1), bars);
+      const live = new LiveSymbol(
+        symbol,
+        at(closes, closes.length - 1),
+        bars,
+        exchangeOf(symbol) === "BSE" ? MAX_LOT * BSE_VOLUME : MAX_LOT,
+      );
       live.advance(clock);
       this.live.set(symbol, live);
     }
@@ -163,7 +176,8 @@ export class SampleMarket {
     return live;
   }
 
+  /** Both listings of a company take the same path through a day. */
   private minuteRandom(symbol: string, day: number): Random {
-    return createRandom(this.options.seed, "minutes", symbol, day);
+    return createRandom(this.options.seed, "minutes", tickerOf(symbol), day);
   }
 }

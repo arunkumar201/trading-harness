@@ -4,9 +4,10 @@ import { chargesInPaise, deliveryCharges } from "./charges";
 
 const trade = { side: "SELL", value: 100_000, date: "2026-12-31" } as const;
 
+const fee = (exchange: "NSE" | "BSE", date: string) =>
+  deliveryCharges({ ...trade, exchange, date }).exchange;
+
 it("takes each exchange's own fee, and BSE's lower one from 2027", () => {
-  const fee = (exchange: "NSE" | "BSE", date: string) =>
-    deliveryCharges({ ...trade, exchange, date }).exchange;
   expect(fee("NSE", "2026-12-31")).toBeCloseTo(3.07, 8);
   expect(fee("NSE", "2027-01-01")).toBeCloseTo(3.07, 8);
   expect(fee("BSE", "2026-12-31")).toBeCloseTo(3.75, 8);

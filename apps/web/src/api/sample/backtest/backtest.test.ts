@@ -93,6 +93,19 @@ it.each(STRATEGIES)("runs %s with costs, a benchmark and four folds", async (str
   expect(equity.at(-1)?.date).toBe("2026-12-21");
 });
 
+it("tests each company once, and charges a BSE listing BSE's fee", async () => {
+  const api = testApi();
+  const nse = (await api.listInstruments()).instruments
+    .filter(({ exchange }) => exchange === "NSE")
+    .map(({ symbol }) => symbol);
+  const run = async (symbols: string[] | null) =>
+    (await api.runBacktest(spec({ strategy: "equal_weight", symbols }))).report;
+  expect((await run(null)).equity).toEqual((await run(nse)).equity);
+  const { costs } = await run(["BSE:TCS"]);
+  // STT is 0.1% on both sides, so the two costs are in the ratio of their rates.
+  expect(costs.exchange / costs.stt).toBeCloseTo(0.0375, 8);
+});
+
 it("gives the same answer twice, and lets other work run in between", async () => {
   const api = testApi();
   let turns = 0;

@@ -34,6 +34,19 @@ it("lets a first visitor sell, but not shares they just bought", async () => {
   expect(booksTotal(await api.getAccount())).toBe(STARTING_CASH);
 });
 
+it("keeps the NSE and BSE shares of a company apart", async () => {
+  const api = testApi();
+  await api.placeOrder(ticket({ symbol: "SBIN", quantity: 4 }));
+  await api.placeOrder(ticket({ symbol: "BSE:SBIN", quantity: 3 }));
+  const { positions } = await api.getAccount();
+  expect(positions.slice(-2)).toMatchObject([
+    { symbol: "SBIN", quantity: 4 },
+    { symbol: "BSE:SBIN", quantity: 3 },
+  ]);
+  const refused = await api.placeOrder(ticket({ symbol: "BSE:TCS", side: "SELL", quantity: 1 }));
+  expect(refused.reason).toMatch(/You hold no TCS BSE/);
+});
+
 it("comes back after a reload with the same account and sensible prices", async () => {
   const api = open();
   await api.placeOrder(ticket());
