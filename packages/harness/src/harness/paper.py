@@ -298,13 +298,17 @@ class PaperAccount:
         )
 
     def cancel_order(self, order_id: str) -> OrderView:
-        """Cancel a waiting order, in any trading state. A finished order is an error."""
+        """Cancel a waiting order, in any trading state. A finished or unproven one is refused."""
         # A price source that is down must never stop a cancel.
         self._refresh_if_possible()
         order = self._book.orders.get(order_id)
         if order is None:
             raise ToolError(f"There is no paper order with the id {order_id}.")
-        if not order.working and order.state is not OrderState.UNKNOWN:
+        if not order.working:
+            if TRANSITIONS[order.state]:  # not finished: SUBMITTED or UNKNOWN
+                raise ToolError(
+                    "That order's outcome isn't confirmed yet, so it can't be cancelled."
+                )
             raise ToolError(f"That order is already {order.view().status.lower()}.")
         self._cancel(order, ReasonCode.CANCELED_BY_USER, "Cancelled by you.")
         return order.view()
