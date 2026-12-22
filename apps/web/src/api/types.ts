@@ -14,6 +14,12 @@ export interface DataMeta {
   issues: string[];
 }
 
+/** Whether this backend asks for a password, and whether this browser has given it. */
+export interface Session {
+  required: boolean;
+  authenticated: boolean;
+}
+
 // Market -----------------------------------------------------------------------------------------
 
 export interface Instrument {
@@ -380,6 +386,15 @@ export interface OrderView {
   charges: number;
   reason: string | null;
   placed_at: string;
+}
+
+/** An order that the chat prepared. It is placed only when a person confirms it, and only once. */
+export interface OrderDraft {
+  id: string;
+  ticket: Omit<OrderTicket, "client_order_id">;
+  estimated_value: number | null;
+  estimated_charges: number | null;
+  expires_at: string;
 }
 
 export interface Position {

@@ -1,3 +1,6 @@
+import { readDraft } from "@/api/order-draft";
+import type { OrderDraft } from "@/api/types";
+
 import type { ToolCallView } from "./store";
 
 /** Tool names are in docs/contract.md. A tool added later still gets a readable name below. */
@@ -8,6 +11,7 @@ const NAMES: Record<string, string> = {
   run_backtest: "Backtest",
   get_factor_ic: "Factor test",
   get_paper_account: "Paper account",
+  draft_paper_order: "Paper order draft",
   place_paper_order: "Paper order",
   cancel_paper_order: "Cancel paper order",
   get_world_events: "News and events",
@@ -23,8 +27,11 @@ export function toolTitle(name: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Tool";
 }
 
+/** A draft is only a proposal. The person places it from its card. */
+export const isDraftTool = (name: string): boolean => /(^|[._/])draft_/i.test(name);
+
 export const changesAccount = (name: string): boolean =>
-  /order|buy|sell|trade|cancel|paper|kill/i.test(name);
+  !isDraftTool(name) && /order|buy|sell|trade|cancel|paper|kill/i.test(name);
 
 export const changesBacktests = (name: string): boolean => /backtest/i.test(name);
 
@@ -34,9 +41,6 @@ const placesOrder = (name: string): boolean =>
 /** Sending the question again could trade again. A step that timed out may have gone through too. */
 export const mayHaveTraded = (tools: readonly ToolCallView[]): boolean =>
   tools.some((tool) => placesOrder(tool.name));
-
-export const asksForOrder = (question: string): boolean =>
-  /\b(buy|purchase|sell)\b/i.test(question);
 
 const SYMBOL = /^[A-Z0-9][A-Z0-9&-]{0,19}$/;
 
@@ -61,6 +65,9 @@ export function resultSymbol(tool: ToolCallView): string | null {
   const symbol = found.toUpperCase();
   return SYMBOL.test(symbol) ? symbol : null;
 }
+
+export const resultDraft = (tool: ToolCallView): OrderDraft | null =>
+  isDraftTool(tool.name) ? readDraft(tool.result?.data["draft"]) : null;
 
 export function resultBacktestId(tool: ToolCallView): string | null {
   if (!tool.result) return null;

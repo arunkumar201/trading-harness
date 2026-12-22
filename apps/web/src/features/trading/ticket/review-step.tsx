@@ -3,8 +3,8 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import type { AccountSnapshot, OrderTicket } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { formatInr, formatQuantity } from "@/lib/format";
+import { orderName, SIDE_WORD } from "@/lib/order-words";
 
-import { orderName, SIDE_WORD } from "../order-words";
 import { ValueLines } from "./value-lines";
 
 interface Props {

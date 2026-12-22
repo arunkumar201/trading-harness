@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
 
 import { isAbort, type HarnessApi } from "../../client";
+import { readDraft } from "../../order-draft";
 import type { ChatEvent } from "../../types";
-import { testApi } from "../testing";
+import { DRAFT_LIFE_MS } from "../account/drafts";
+import { testApi, testClock, TUESDAY } from "../testing";
 import { parseCommand } from "./parse";
 
 async function ask(api: HarnessApi, message: string, conversation_id: string | null = null) {
@@ -19,7 +21,7 @@ it.each([
   ["/price tcs", "get_price_history"],
   ["/backtest momentum", "run_backtest"],
   ["/portfolio", "get_paper_account"],
-  ["/buy RELIANCE 5", "place_paper_order"],
+  ["/buy RELIANCE 5", "draft_paper_order"],
   ["/news", "get_world_events"],
 ])("answers %s with %s and streams the words", async (message, tool) => {
   const { events, end, text } = await ask(testApi(), message);
@@ -31,15 +33,67 @@ it.each([
   expect(text.length).toBeGreaterThan(20);
 });
 
-it("trades on the same paper account as the ticket", async () => {
+async function draft(api: HarnessApi, message: string) {
+  const { end } = await ask(api, message);
+  const made = end?.type === "tool_end" && end.ok ? readDraft(end.result.data["draft"]) : null;
+  return made ?? expect.fail("no draft");
+}
+
+it("drafts an order and changes nothing until it is confirmed, then places it once", async () => {
   const api = testApi();
-  const { text } = await ask(api, "/buy LT 3 limit 100");
-  const [order] = (await api.getAccount()).orders;
-  expect(order).toMatchObject({ symbol: "LT", quantity: 3, price: 100, status: "OPEN" });
-  expect(text).toContain(order?.id);
-  expect((await ask(api, `/cancel ${order?.id.toLowerCase()}`)).text).toMatch(/cancelled/);
+  const before = await api.getAccount();
+  const made = await draft(api, "/buy LT 3 limit 100");
+  expect(made).toMatchObject({
+    ticket: { symbol: "LT", side: "BUY", quantity: 3, order_type: "LIMIT", price: 100 },
+    estimated_value: 300,
+    expires_at: new Date(TUESDAY + DRAFT_LIFE_MS).toISOString(),
+  });
+  expect(made.estimated_charges).toBeCloseTo(0.36);
+  expect(await api.getAccount()).toEqual(before);
+
+  const [first, again] = await Promise.all([api.confirmDraft(made.id), api.confirmDraft(made.id)]);
+  expect(first).toMatchObject({ symbol: "LT", quantity: 3, price: 100, status: "OPEN" });
+  expect(again).toEqual(first);
+  expect((await api.getAccount()).orders).toHaveLength(before.orders.length + 1);
+
+  expect((await ask(api, `/cancel ${first.id.toLowerCase()}`)).text).toMatch(/cancelled/);
   expect((await api.getAccount()).orders[0]?.status).toBe("CANCELLED");
-  expect((await ask(api, "/sell LT 3")).text).toMatch(/refused.*You hold no LT/);
+});
+
+it("makes no draft of an order that would be refused, and says why", async () => {
+  const { end, text } = await ask(testApi(), "/sell LT 3");
+  expect(end).toMatchObject({ ok: false });
+  expect(text).toMatch(/You hold no LT/);
+});
+
+it("refuses a confirmed draft while the kill switch is on", async () => {
+  const api = testApi();
+  const { id } = await draft(api, "/buy LT 3");
+  await api.setKillSwitch(true, "Stop");
+  expect(await api.confirmDraft(id)).toMatchObject({
+    status: "REJECTED",
+    reason: expect.stringMatching(/kill switch is on/),
+  });
+});
+
+it("lets a draft expire, but still gives back an order that was placed in time", async () => {
+  const clock = testClock();
+  const api = testApi({ now: clock.now });
+  const late = await draft(api, "/buy LT 3");
+  const inTime = await draft(api, "/buy LT 2");
+  const order = await api.confirmDraft(inTime.id);
+  clock.forward(DRAFT_LIFE_MS);
+  await expect(api.confirmDraft(late.id)).rejects.toMatchObject({ status: 410 });
+  expect((await api.confirmDraft(inTime.id)).id).toBe(order.id);
+  await expect(api.confirmDraft("gone")).rejects.toMatchObject({ status: 404 });
+});
+
+const reload = () => testApi({ storage: localStorage });
+
+it("keeps drafts over a reload, still for one order each", async () => {
+  const { id } = await draft(reload(), "/buy LT 3");
+  const order = await reload().confirmDraft(id);
+  expect((await reload().confirmDraft(id)).id).toBe(order.id);
 });
 
 it("says what went wrong when a tool fails", async () => {
@@ -107,5 +161,5 @@ it("stops in the middle and keeps what was done", async () => {
   };
   await expect(run()).rejects.toSatisfy(isAbort);
   const { messages } = await api.getConversation(id);
-  expect(messages[1]?.tool_calls[0]?.name).toBe("place_paper_order");
+  expect(messages[1]?.tool_calls[0]?.name).toBe("draft_paper_order");
 });

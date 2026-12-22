@@ -16,6 +16,7 @@ import type {
   QuoteBatch,
   ScreenerData,
   ServicesData,
+  Session,
   Timeframe,
   ToolResult,
 } from "./types";
@@ -61,6 +62,11 @@ export interface HarnessApi {
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
   /** A refused order resolves with status REJECTED and a reason. It does not reject. */
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
+  /**
+   * Places an order that the chat drafted. Confirming it again gives back the first order. Rejects with
+   * status 404 when the draft is not known and 410 when it has expired.
+   */
+  confirmDraft(id: string): Promise<OrderView>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
 
@@ -71,8 +77,9 @@ export interface HarnessApi {
   listConversations(options?: CallOptions): Promise<ConversationSummary[]>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
 
-  /** Trades the access token for an httpOnly session cookie. The token is not kept in the browser. */
-  signIn(token: string): Promise<void>;
+  getSession(options?: CallOptions): Promise<Session>;
+  /** Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it. */
+  signIn(password: string): Promise<void>;
   signOut(): Promise<void>;
 }
 

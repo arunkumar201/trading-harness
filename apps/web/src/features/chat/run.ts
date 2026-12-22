@@ -1,14 +1,14 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { ApiError, errorMessage, isAbort, type HarnessApi } from "@/api/client";
+import { errorMessage, isAbort, type HarnessApi } from "@/api/client";
 import { keys } from "@/api/queries";
 import type { ChatEvent } from "@/api/types";
 
 import { EMPTY_CHAT, fromSaved, localId, updateMessage, useChatStore } from "./store";
 import type { MessageView, ToolCallView } from "./store";
-import { asksForOrder, changesAccount, changesBacktests, mayHaveTraded } from "./tool-info";
+import { changesAccount, changesBacktests, mayHaveTraded, resultDraft } from "./tool-info";
 
-interface Backend {
+export interface Backend {
   api: HarnessApi;
   queries: QueryClient;
 }
@@ -16,8 +16,6 @@ interface Backend {
 interface Run {
   controller: AbortController;
   answerId: string;
-  /** The question could place an order, and nothing says that the backend refused it. */
-  mayTrade: boolean;
   queries: QueryClient;
   /** Text that has arrived and is not drawn yet. */
   buffer: string;
@@ -39,7 +37,6 @@ export function sendMessage(backend: Backend, input: string): boolean {
   const run: Run = {
     controller: new AbortController(),
     answerId: answer.id,
-    mayTrade: asksForOrder(text),
     queries: backend.queries,
     buffer: "",
     cancelFlush: null,
@@ -123,12 +120,7 @@ async function consume(run: Run, api: HarnessApi, message: string): Promise<void
     finish(run, "failed", ENDED_EARLY);
   } catch (error) {
     if (isAbort(error)) finish(run, "stopped", null);
-    else {
-      if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
-        run.mayTrade = false;
-      }
-      finish(run, "failed", errorMessage(error));
-    }
+    else finish(run, "failed", errorMessage(error));
   }
 }
 
@@ -198,7 +190,7 @@ function finish(run: Run, state: "done" | "stopped" | "failed", error: string | 
     ...message,
     state,
     error,
-    mayHaveTraded: state === "failed" && (run.mayTrade || mayHaveTraded(message.tools)),
+    mayHaveTraded: state === "failed" && mayHaveTraded(message.tools),
     tools: message.tools.map((tool) =>
       tool.state === "running" ? { ...tool, state: "stopped" } : tool,
     ),
@@ -217,7 +209,8 @@ function announce(answer: MessageView | undefined): string {
   if (answer.state === "failed") return `The answer failed. ${answer.error ?? ""}`;
   if (answer.state === "stopped") return "Answer stopped.";
   const summaries = answer.tools.map((tool) => tool.result?.summary ?? tool.error ?? "");
-  return `Answer: ${answer.content || summaries.join(" ")}`.replace(/[*`#|]/g, "");
+  const drafted = answer.tools.some(resultDraft) ? " An order draft waits for you to confirm." : "";
+  return `Answer: ${answer.content || summaries.join(" ")}${drafted}`.replace(/[*`#|]/g, "");
 }
 
 function refresh(queries: QueryClient, toolName: string): void {

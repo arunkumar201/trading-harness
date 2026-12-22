@@ -8,8 +8,9 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
+import { DraftCard } from "./draft-card";
 import type { ToolCallView } from "./store";
-import { resultBacktestId, resultSymbol, toolTitle } from "./tool-info";
+import { isDraftTool, resultBacktestId, resultDraft, resultSymbol, toolTitle } from "./tool-info";
 
 const MAX_RAW = 4000;
 const STATE_WORDS = {
@@ -21,6 +22,7 @@ const STATE_WORDS = {
 
 export function ToolRow({ tool }: { tool: ToolCallView }) {
   const { result } = tool;
+  const draft = resultDraft(tool);
   const input = Object.values(tool.arguments)
     .filter((value) => typeof value === "string" || typeof value === "number")
     .join(" ");
@@ -36,10 +38,16 @@ export function ToolRow({ tool }: { tool: ToolCallView }) {
             tool.state === "running" && "animate-pulse",
           )}
         >
-          {STATE_WORDS[tool.state]}
+          {draft ? "Drafted" : STATE_WORDS[tool.state]}
         </span>
       </div>
       {result && <p className="break-words">{result.summary}</p>}
+      {draft && <DraftCard draft={draft} />}
+      {result && !draft && isDraftTool(tool.name) && (
+        <p className="text-destructive">
+          This draft can't be read here, so there is nothing to confirm. Use the Trade panel.
+        </p>
+      )}
       {tool.error && <p className="break-words text-destructive">{tool.error}</p>}
       {tool.state === "stopped" && (
         <p className="text-muted-foreground">You stopped waiting. It may still have finished.</p>

@@ -7,6 +7,7 @@ import { createSampleApi } from "@/api/sample";
 import { useChatStore } from "@/features/chat/store";
 import { makeQuote, renderPanel } from "@/test/render";
 
+import { closePalette } from "./palette-store";
 import { useIntents, usePreferences } from "./preferences";
 import { Workspace } from "./workspace";
 
@@ -27,7 +28,10 @@ const sample = () => createSampleApi({ storage: null, latencyMs: 0, tickMs: 60_0
 
 const openTab = () => screen.getByRole("tab", { selected: true });
 
-beforeEach(() => usePreferences.setState(usePreferences.getInitialState(), true));
+beforeEach(() => {
+  usePreferences.setState(usePreferences.getInitialState(), true);
+  closePalette();
+});
 
 it("finds a stock from the keyboard", async () => {
   wide(true);
@@ -67,6 +71,15 @@ it("follows every tap on a phone, also for the stock or backtest that is open", 
   }
 });
 
+it("offers to sign out only where a sign-in is needed", async () => {
+  wide(true);
+  const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());
+  await user.keyboard("{Control>}k{/Control}");
+  await screen.findByRole("option", { name: "Theme: dark" });
+  await user.keyboard("Sign out");
+  expect(await screen.findByText(/Nothing matches/)).toBeVisible();
+});
+
 it("doesn't look signed out when signing out failed", async () => {
   wide(true);
   const onSignedOut = vi.fn();
@@ -79,10 +92,16 @@ it("doesn't look signed out when signing out failed", async () => {
       <Workspace onSignedOut={onSignedOut} />
       <Toaster />
     </>,
-    { ...sample(), kind: "api", signOut },
+    {
+      ...sample(),
+      getSession: async () => ({ required: true, authenticated: true }),
+      signOut,
+    },
   );
   useChatStore.setState({ draft: "", conversationId: "c1" });
-  await user.keyboard("{Control>}k{/Control}Sign out{Enter}");
+  await user.keyboard("{Control>}k{/Control}");
+  await screen.findByRole("option", { name: "Sign out" });
+  await user.keyboard("Sign out{Enter}");
   expect(await screen.findByText("The backend isn't answering.")).toBeVisible();
   expect(onSignedOut).not.toHaveBeenCalled();
   await user.keyboard("{Control>}k{/Control}Sign out{Enter}");

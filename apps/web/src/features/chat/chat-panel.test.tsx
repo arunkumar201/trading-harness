@@ -155,30 +155,31 @@ it("warns before a retry that could place an order twice", async () => {
   expect(screen.getByRole("button", { name: "Try again anyway" })).toBeVisible();
 });
 
-it.each(["place_paper_order took longer than 20 seconds.", null])(
-  "warns before a retry when nobody knows if the order went through (%s)",
-  async (error) => {
-    const chat = manualChat();
-    const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
-    await user.type(box(), "/buy TCS 10{Enter}");
-    const call = { call_id: "1", name: "place_paper_order" };
-    if (error) {
-      await chat.emit(
-        { type: "tool_start", ...call, arguments: {} },
-        { type: "tool_end", ...call, ok: false, error },
-      );
-    }
-    await chat.emit({ type: "error", message: "The answer stopped." });
-    expect(screen.getByRole("button", { name: "Try again anyway" })).toBeVisible();
-  },
-);
+it("warns before a retry when nobody knows if a tool that places orders finished", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "Buy ten{Enter}");
+  const call = { call_id: "1", name: "place_paper_order" };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: {} },
+    { type: "tool_end", ...call, ok: false, error: "It took longer than 20 seconds." },
+    { type: "error", message: "The answer stopped." },
+  );
+  expect(screen.getByRole("button", { name: "Try again anyway" })).toBeVisible();
+});
 
-it("has no order warning when the backend refused the message", async () => {
+it("has no order warning after a draft, which places nothing", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
   await user.type(box(), "/buy TCS 10{Enter}");
-  await chat.emit(new ApiError("not_found", "There is no conversation with that id.", 404));
+  const call = { call_id: "1", name: "draft_paper_order" };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: {} },
+    { type: "tool_end", ...call, ok: false, error: "You have too little cash." },
+    { type: "error", message: "The answer stopped." },
+  );
   expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(screen.queryByText(/An order may have gone through/)).toBeNull();
 });
 
 it("keeps the keyboard focus when the pressed button goes away", async () => {

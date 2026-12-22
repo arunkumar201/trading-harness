@@ -1,5 +1,5 @@
 import type { HarnessApi } from "../../client";
-import type { AccountSnapshot, BacktestSpec, OrderView, ToolResult } from "../../types";
+import type { AccountSnapshot, BacktestSpec, OrderDraft, ToolResult } from "../../types";
 import {
   formatDateTime,
   formatInr,
@@ -8,7 +8,7 @@ import {
   formatQuantity,
   formatSignedInr,
 } from "@/lib/format";
-import { newId } from "../ids";
+import { orderName } from "@/lib/order-words";
 import { SAMPLE_SOURCE } from "../meta";
 import { changePct } from "../market/views";
 import { HELP, type Command } from "./parse";
@@ -30,9 +30,8 @@ export type ChatBackend = Pick<
   | "getEvents"
   | "runBacktest"
   | "getAccount"
-  | "placeOrder"
   | "cancelOrder"
->;
+> & { draftOrder: (order: OrderDraft["ticket"]) => Promise<OrderDraft> };
 
 const FREE_CHAT = `Free chat needs the backend with a Gemini key. Here I answer commands only:\n\n${HELP}`;
 
@@ -188,47 +187,35 @@ const newsTool = (api: ChatBackend): ToolAnswer => ({
   },
 });
 
-function orderText(order: OrderView): string {
-  const what = `${order.side === "BUY" ? "Buy" : "Sell"} ${formatQuantity(order.quantity)} ${order.symbol}`;
-  switch (order.status) {
-    case "REJECTED":
-      return `${what} was refused. ${order.reason ?? ""}`.trim();
-    case "COMPLETE":
-      return `${what} filled at ${formatInr(order.average_price)}, with ${formatInr(order.charges)} in charges.`;
-    case "CANCELLED":
-      return `${what} (${order.id}) is cancelled.`;
-    default:
-      return `${what} is waiting at ${formatInr(order.price ?? order.trigger_price)}. Its id is ${order.id}.`;
-  }
-}
-
-const orderResult = (order: OrderView) => ({
-  result: result(orderText(order), { order }, order.placed_at),
-  text: orderText(order),
-});
-
+/** Drafts the order and places nothing. The person confirms it on the card that shows the draft. */
 const orderTool = (
   api: ChatBackend,
   { side, symbol, quantity, limit }: Extract<Command, { kind: "order" }>,
 ): ToolAnswer => ({
-  name: "place_paper_order",
+  name: "draft_paper_order",
   arguments: { side, symbol, quantity, ...(limit === null ? {} : { limit }) },
-  run: async () =>
-    orderResult(
-      await api.placeOrder({
-        symbol,
-        side,
-        quantity,
-        order_type: limit === null ? "MARKET" : "LIMIT",
-        price: limit,
-        trigger_price: null,
-        client_order_id: newId("chat"),
-      }),
-    ),
+  run: async () => {
+    const draft = await api.draftOrder({
+      symbol,
+      side,
+      quantity,
+      order_type: limit === null ? "MARKET" : "LIMIT",
+      price: limit,
+      trigger_price: null,
+    });
+    return {
+      result: result(`Draft of ${orderName(draft.ticket)}.`, { draft }, null),
+      text: "Check the draft above. The order is placed only when you press Confirm.",
+    };
+  },
 });
 
 const cancelTool = (api: ChatBackend, id: string): ToolAnswer => ({
   name: "cancel_paper_order",
   arguments: { id },
-  run: async () => orderResult(await api.cancelOrder(id)),
+  run: async () => {
+    const order = await api.cancelOrder(id);
+    const text = `${orderName(order)} (${order.id}) is cancelled.`;
+    return { result: result(text, { order }, order.placed_at), text };
+  },
 });

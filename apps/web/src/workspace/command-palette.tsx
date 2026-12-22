@@ -3,7 +3,7 @@ import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
-import { useInstruments } from "@/api/queries";
+import { useInstruments, useSession } from "@/api/queries";
 import { TIMEFRAMES } from "@/api/types";
 import {
   CommandDialog,
@@ -65,6 +65,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const setTimeframe = usePreferences((state) => state.setTimeframe);
   const setTheme = usePreferences((state) => state.setTheme);
   const { openPanel, openTicket } = useIntents();
+  const canSignOut = useSession().data?.required;
   const actions: [string, () => void][] = [
     [`Buy ${symbol}`, () => openTicket({ symbol, side: "BUY" })],
     [`Sell ${symbol}`, () => openTicket({ symbol, side: "SELL" })],
@@ -77,7 +78,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
     ["Theme: dark", () => setTheme("dark")],
     ["Theme: same as this device", () => setTheme("system")],
   ];
-  if (api.kind === "api") {
+  if (canSignOut) {
     actions.push([
       "Sign out",
       () => {

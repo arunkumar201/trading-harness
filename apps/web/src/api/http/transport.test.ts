@@ -110,7 +110,24 @@ describe("requests", () => {
     expect(placed).not.toHaveProperty("extra");
     expect(calls[0]).toMatchObject({ method: "POST", path: "/api/v1/paper/orders", body: ticket });
     expect(calls[0]?.body).not.toHaveProperty("note");
-    expect(calls[0]?.init.credentials).toBe("same-origin");
+    expect(calls[0]?.init.credentials).toBe("include");
+  });
+
+  it("confirms a draft by its id alone and passes on why it can't", async () => {
+    const expired = { error: { code: "draft_expired", message: "This draft has expired." } };
+    const replies = [json(order), json(expired, 410)];
+    const { api, calls } = apiWith(() => replies.shift() ?? json({}, 404));
+    expect(await api.confirmDraft("a/b")).toMatchObject({ id: "o1", status: "REJECTED" });
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/paper/drafts/a%2Fb/confirm",
+      body: undefined,
+    });
+    expect(await failure(api.confirmDraft("d"))).toMatchObject({
+      code: "draft_expired",
+      status: 410,
+    });
+    expect(await failure(api.confirmDraft("d"))).toMatchObject({ status: 404 });
   });
 
   it("escapes ids and keeps the event limit in range", async () => {
@@ -148,31 +165,45 @@ describe("requests", () => {
 });
 
 describe("session", () => {
-  it("sends the token once and explains a refusal or a backend with no sign-in", async () => {
-    const replies = [new Response(null, { status: 204 }), json({}, 401), json({}, 404)];
-    const { api, calls } = apiWith(() => replies.shift() ?? json({}));
-    await api.signIn("secret");
+  it("sends the password once, exactly as typed, and keeps it nowhere", async () => {
+    const { api, calls } = apiWith(() => new Response(null, { status: 204 }));
+    await api.signIn(" pass word ");
+    expect(calls).toHaveLength(1);
     expect(calls[0]).toMatchObject({
       method: "POST",
       path: "/api/v1/session",
-      body: { token: "secret" },
+      body: { password: " pass word " },
     });
-    expect((await failure(api.signIn("wrong"))).message).toMatch(/wasn't accepted/);
-    expect((await failure(api.signIn("secret"))).message).toMatch(/HARNESS_API_TOKEN/);
-    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("secret");
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("pass word");
+  });
+
+  it("explains a wrong password and too many tries", async () => {
+    const wait = { error: { code: "too_many_requests", message: "Wait 5 minutes." } };
+    const replies = [json({}, 401), json(wait, 429), json({}, 429)];
+    const { api } = apiWith(() => replies.shift() ?? json({}));
+    expect((await failure(api.signIn("wrong"))).message).toMatch(/password wasn't accepted/);
+    expect((await failure(api.signIn("wrong"))).message).toBe("Wait 5 minutes.");
+    expect((await failure(api.signIn("wrong"))).message).toMatch(/Too many.*Wait a moment/);
+  });
+
+  it("reads whether a sign-in is needed", async () => {
+    const session = { required: true, authenticated: false };
+    const { api, paths } = apiWith(() => json(session));
+    expect(await api.getSession()).toEqual(session);
+    expect(paths()).toEqual(["/api/v1/session"]);
+  });
+
+  // The endpoint is always open, so a backend that answers 401 is an older one that wants a token.
+  it.each([404, 401])("needs no sign-in from a backend that has none (%i)", async (status) => {
+    const { api } = apiWith(() => json({}, status));
+    expect(await api.getSession()).toMatchObject({ required: false });
   });
 
   it("signs out, also when the session is over, and says when it did not", async () => {
-    const replies = [
-      new Response(null, { status: 204 }),
-      json({}, 401),
-      json({}, 404),
-      json({}, 500),
-    ];
+    const replies = [new Response(null, { status: 204 }), json({}, 401), json({}, 500)];
     const { api } = apiWith(() => replies.shift() ?? json({}));
     await api.signOut();
     await api.signOut();
-    expect(await failure(api.signOut())).toMatchObject({ code: "sign_in_unavailable" });
     expect(await failure(api.signOut())).toMatchObject({ status: 500 });
   });
 });
