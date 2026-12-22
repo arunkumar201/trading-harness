@@ -114,3 +114,49 @@ def test_exchange_files_fill_the_store(tmp_path: Path) -> None:
     store = BarStore(tmp_path, synthetic=False)
     assert backfill(nse(udiff(GOOD)), store, [INFY], DAY, DAY) == 1
     assert store.read("1d")[0].close == Decimal("1238.55")
+
+
+LATER = datetime(2026, 12, 28, 18, 0, tzinfo=IST)
+LEGACY = "SYMBOL,SERIES,OPEN,HIGH,LOW,CLOSE,TOTTRDQTY,TIMESTAMP,ISIN"
+OLD_ROW = "INFY,EQ,700,710,690,705,1000,01-JUL-2020,INE009A01021"
+
+
+def test_an_old_layout_file_for_another_day_is_refused() -> None:
+    source = nse(udiff(OLD_ROW, header=LEGACY))
+    assert source.day(date(2020, 7, 1)).status == "ok"
+    with pytest.raises(FileFormatError, match="2020-07-02"):
+        source.day(date(2020, 7, 2))
+
+
+def test_a_file_that_exists_beats_the_holiday_list(tmp_path: Path) -> None:
+    christmas = date(2026, 12, 25)
+    blob = udiff(GOOD.replace("2026-12-21", "2026-12-25"))
+    source = NseDailySource(lambda _: blob, delay=0, clock=lambda: LATER)
+    store = BarStore(tmp_path, synthetic=False)
+    assert backfill(source, store, [INFY], christmas, christmas) == 1
+
+
+def test_one_bad_day_does_not_lose_the_others() -> None:
+    def fetch(url: str) -> bytes:
+        if "20261222" in url:
+            return b"<html>blocked</html>"
+        day = "2026-12-23" if "20261223" in url else "2026-12-21"
+        return udiff(GOOD.replace("2026-12-21", day))
+
+    source = NseDailySource(fetch, delay=0, clock=lambda: LATER)
+    bars = source.daily([INFY], DAY, date(2026, 12, 23))
+    assert [b.start.date() for b in bars] == [DAY, date(2026, 12, 23)]
+    assert [r.status for r in source.reports] == ["ok", "failed", "ok"]
+    assert "web page" in source.reports[1].error
+
+
+def test_every_day_failing_is_an_error() -> None:
+    with pytest.raises(FileFormatError, match="web page"):
+        nse(b"<html>blocked</html>").daily([INFY], DAY, DAY)
+
+
+def test_a_stock_the_file_does_not_hold_is_named() -> None:
+    source = nse(udiff(GOOD))
+    tcs = InstrumentId("NSE:TCS")
+    source.daily([INFY, tcs], DAY, DAY)
+    assert source.reports[0].absent == [tcs]

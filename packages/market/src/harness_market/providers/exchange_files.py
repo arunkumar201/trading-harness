@@ -14,6 +14,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import logging
 import re
 import time
 import zipfile
@@ -27,6 +28,8 @@ import httpx
 from harness_market.ids import InstrumentId
 from harness_market.session import IST, OPEN, CalendarGap, MarketCalendar
 from harness_market.types import TimeBar, price
+
+log = logging.getLogger(__name__)
 
 UDIFF_FROM = date(2024, 7, 8)
 _ISIN = re.compile(r"IN[A-Z0-9]{9}[0-9]")
@@ -55,6 +58,7 @@ _LEGACY = {
     "low": "LOW",
     "close": "CLOSE",
     "volume": "TOTTRDQTY",
+    "day": "TIMESTAMP",
 }
 
 Fetch = Callable[[str], bytes]
@@ -78,7 +82,7 @@ class DailyFile:
 
     exchange: str
     day: date
-    status: Literal["ok", "closed", "missing"]
+    status: Literal["ok", "closed", "missing", "failed"]
     url: str = ""
     sha256: str | None = None
     available_at: datetime | None = None
@@ -86,6 +90,10 @@ class DailyFile:
     bars: list[TimeBar] = field(default_factory=list)
     isins: dict[InstrumentId, str] = field(default_factory=dict)
     rejected: list[RejectedRow] = field(default_factory=list)
+    error: str = ""
+    """Why a ``failed`` day could not be read."""
+    absent: list[InstrumentId] = field(default_factory=list)
+    """Wanted stocks an ``ok`` file gave no price for."""
 
 
 def http_fetch(timeout: float = 30.0) -> Fetch:
@@ -107,6 +115,8 @@ class _ExchangeFiles:
     name: ClassVar[str]
     synthetic = False
     adjusted = False
+    dated_rows = True
+    """Each file names its day, so its rows are proof of a session even if our list disagrees."""
 
     def __init__(
         self,
@@ -141,8 +151,9 @@ class _ExchangeFiles:
             shut = not self._calendar.is_trading_day(day)
         except CalendarGap:  # no holiday list for that year: only the file can tell
             shut = day.weekday() >= 5
-        if shut:
-            return DailyFile(self.exchange, day, "closed")
+        # A weekday the list calls a holiday is still asked for, because lists can be wrong.
+        if day > self._clock().astimezone(IST).date() or (shut and day.weekday() >= 5):
+            return DailyFile(self.exchange, day, "closed" if shut else "missing")
         url = self.url(day)
         if self._fetched:
             self._sleep(self._delay)
@@ -150,7 +161,7 @@ class _ExchangeFiles:
         try:
             blob = self._fetch(url)
         except FileNotFoundError:
-            return DailyFile(self.exchange, day, "missing", url)
+            return DailyFile(self.exchange, day, "closed" if shut else "missing", url)
         bars, isins, rejected = self._parse(_text(blob), day)
         return DailyFile(
             self.exchange,
@@ -168,12 +179,23 @@ class _ExchangeFiles:
         wanted = {i for i in instruments if i.exchange == self.exchange}
         self.reports = []
         out: list[TimeBar] = []
+        errors: list[Exception] = []
         day = start
         while wanted and day <= end:
-            report = self.day(day)
+            try:
+                report = self.day(day)
+            except (FileFormatError, httpx.HTTPError, OSError) as error:
+                log.warning("market_day_failed source=%s day=%s reason=%s", self.name, day, error)
+                errors.append(error)
+                report = DailyFile(self.exchange, day, "failed", error=str(error))
+            if report.status == "ok":
+                found = [bar for bar in report.bars if bar.instrument in wanted]
+                report.absent.extend(sorted(wanted - {bar.instrument for bar in found}))
+                out += found
             self.reports.append(report)
-            out += [bar for bar in report.bars if bar.instrument in wanted]
             day += timedelta(days=1)
+        if errors and not any(r.status == "ok" for r in self.reports):
+            raise errors[0]
         return sorted(out, key=lambda b: (b.instrument, b.start))
 
     def _parse(
@@ -200,7 +222,7 @@ class _ExchangeFiles:
                 continue
             if self._series is not None and row["series"] not in self._series:
                 continue
-            if "day" in row and row["day"] != day.isoformat():
+            if _file_day(row["day"]) != day:
                 raise FileFormatError(f"Asked for {day} but the file is for {row['day']}.")
             try:
                 bar = self._bar(row, day)
@@ -243,6 +265,16 @@ class _ExchangeFiles:
             volume=volume,
             source=self.name,
         )
+
+
+def _file_day(text: str) -> date | None:
+    """The day a row names: ``2024-07-08`` in the new layout, ``05-JUL-2024`` in the old."""
+    for layout in ("%Y-%m-%d", "%d-%b-%Y"):
+        try:
+            return datetime.strptime(text, layout).date()
+        except ValueError:
+            pass
+    return None
 
 
 def _text(blob: bytes) -> str:

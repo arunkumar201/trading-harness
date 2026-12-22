@@ -50,7 +50,8 @@ def backfill(
     if (source.synthetic, source.adjusted) != (store.synthetic, store.adjusted):
         raise ValueError("The source and the store disagree on sample/real or raw/adjusted.")
     bars = source.daily(instruments, start, end)
-    if not source.synthetic:
+    # Exchange files name their own day, so their rows are not second-guessed.
+    if not source.synthetic and not getattr(source, "dated_rows", False):
         calendar, now = calendar or MarketCalendar(), clock()
         bars = [b for b in bars if calendar.finished(b.start.astimezone(IST).date(), now)]
     if store.adjusted:

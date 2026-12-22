@@ -58,6 +58,9 @@ backfill(source, BarStore(data_dir, synthetic=False), instruments, start, end)
 source.reports  # per day: ok, closed or missing, and the rejected rows
 ```
 
+A day that can't be read is reported as `failed` and the other days go on (if every day fails,
+the error is raised). `absent` on a day's report names the wanted stocks its file did not hold.
+
 ## Joining the API (not wired yet)
 
 ```python
