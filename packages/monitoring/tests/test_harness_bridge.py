@@ -77,3 +77,17 @@ def test_a_bse_forecast_is_not_scored_on_nse_prices() -> None:
     bars, _ = provider.bars(symbol)
     history = ProviderHistory(provider).daily(f"BSE:{symbol}", bars[-3].date, bars[-1].date)
     assert history.bars == () and history.is_sample
+
+
+def test_a_session_without_a_trade_has_no_price() -> None:
+    class Suspended(SyntheticProvider):
+        def bars(self, symbol: str, start: date | None = None, end: date | None = None):  # type: ignore[no-untyped-def]
+            bars, meta = super().bars(symbol, start, end)
+            bars[-2] = bars[-2].model_copy(update={"volume": 0})
+            return bars, meta
+
+    provider = Suspended()
+    symbol = provider.instruments()[0].symbol
+    bars, _ = provider.bars(symbol)
+    history = ProviderHistory(provider).daily(f"NSE:{symbol}", bars[-3].date, bars[-1].date)
+    assert [b.day for b in history.bars] == [bars[-3].date, bars[-1].date]
