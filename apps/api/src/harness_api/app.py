@@ -1,0 +1,97 @@
+"""Puts the app together."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import structlog
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
+from prometheus_client import CONTENT_TYPE_LATEST
+from starlette.datastructures import Headers
+from starlette.responses import Response
+from starlette.types import Scope
+
+from harness_api import routes
+from harness_api.auth import Access
+from harness_api.context import Caller
+from harness_api.http import RequestMiddleware, install_error_handlers
+from harness_api.logs import configure_logging
+from harness_api.metrics import MetricsMiddleware, RequestMetrics
+from harness_api.services import Overrides, build_services
+from harness_api.settings import Settings
+from harness_api.web import WebApp
+
+log = structlog.get_logger("harness_api")
+
+
+def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAPI:
+    configure_logging(settings.log_level, settings.secret_values())
+    access = Access(settings)
+
+    async def check(scope: Scope, headers: Headers) -> Caller:
+        return await access.check(scope, headers, app.state.services.logins)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        services = await build_services(settings, overrides or Overrides())
+        app.state.services = services
+        if not access.login_required:
+            log.warning(
+                "no_login",
+                detail="Anyone who can reach this port can use the API."
+                if settings.allow_open_api
+                else "No password or token is set. Only this machine can use the API.",
+            )
+        log.info(
+            "started",
+            market=services.provider.name,
+            chat="gemini" if services.chat_model_name else "commands",
+        )
+        try:
+            yield
+        finally:
+            await services.close()
+
+    app = FastAPI(
+        title="Trading harness API",
+        version="0.1.0",
+        description="Research, paper trading and chat over Indian market data. No live trading.",
+        lifespan=lifespan,
+        # Under /api, so it needs a login. The docs page needs scripts from other sites.
+        openapi_url="/api/openapi.json",
+        docs_url=None,
+        redoc_url=None,
+    )
+    app.state.access = access
+    metrics = RequestMetrics()
+    # The last one added runs first: metrics, then CORS, the request layer and gzip.
+    app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
+    app.add_middleware(
+        RequestMiddleware,
+        check=check,
+        max_body_bytes=settings.max_body_bytes,
+    )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "DELETE"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        expose_headers=["Server-Timing", "X-Request-ID"],
+    )
+    app.add_middleware(MetricsMiddleware, metrics=metrics)
+
+    # No token: Prometheus reads this inside the Docker network, and nginx hides it outside.
+    @app.get("/metrics", include_in_schema=False)
+    async def read_metrics() -> Response:
+        return Response(metrics.render(), media_type=CONTENT_TYPE_LATEST)
+
+    install_error_handlers(app)
+    app.include_router(routes.health)
+    app.include_router(routes.api)
+    if settings.web_dist_dir is not None:
+        app.router.default = WebApp(settings.web_dist_dir)
+    return app

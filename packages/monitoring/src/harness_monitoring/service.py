@@ -1,0 +1,320 @@
+"""Puts the parts together. An app creates one ``MonitoringService`` and feeds it.
+
+Threads and connections: quotes and events use one database connection and one lock. Sending,
+scoring and API reads each have their own connection, so none of them can hold up a quote for
+longer than one short write.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import sqlite3
+from collections.abc import Awaitable, Callable, Sequence
+from contextlib import suppress
+from datetime import date, datetime, timedelta
+from pathlib import Path
+
+from .alerts.engine import AlertEngine, QuoteResult
+from .alerts.store import AlertStore, Firing
+from .calendar import CalendarError, TradingCalendar
+from .clock import Clock, SystemClock
+from .db import Database
+from .forecasts.ledger import ForecastLedger, StoredForecast
+from .forecasts.models import ForecastRecord, Outcome
+from .forecasts.outcomes import EvaluationSummary, OutcomeEvaluator
+from .forecasts.scorecard import ScorecardService
+from .forecasts.thesis import ThesisChange, ThesisMonitor
+from .notify.base import Channel
+from .notify.dispatcher import Dispatcher
+from .notify.inapp import IN_APP, InAppChannel
+from .notify.outbox import Outbox
+from .ops.audit import AuditLog
+from .ops.health import (
+    AuditChainCheck,
+    CheckResult,
+    DatabaseCheck,
+    DeliveryBacklogCheck,
+    HealthRegistry,
+)
+from .ops.metrics import Metrics
+from .types import MarketEvent, PriceHistory, Quote
+
+logger = logging.getLogger(__name__)
+
+_TICK_SECONDS = 1.0
+_KEEP_INTRADAY_BARS = timedelta(days=60)
+
+
+class MonitoringService:
+    def __init__(
+        self,
+        path: Path | str,
+        calendar: TradingCalendar,
+        history: PriceHistory,
+        *,
+        clock: Clock | None = None,
+        channels: Sequence[Channel] = (),
+        thesis_channels: Sequence[str] = (IN_APP,),
+        score_every: timedelta = timedelta(minutes=10),
+    ) -> None:
+        self.clock = clock or SystemClock()
+        self.calendar = calendar
+        self.metrics = Metrics()
+        self._score_every = score_every
+        self._retried_on: date | None = None
+        self._thesis_channels = tuple(thesis_channels)
+
+        self._live_db = Database(path)
+        self._send_db = Database(path)
+        self._work_db = Database(path)
+        self._api_db = Database(path)
+        self._health_db = Database(path, busy_timeout_ms=1_000)
+
+        # Live path.
+        live_audit = AuditLog(self._live_db, self.clock)
+        self._outbox = Outbox(self._live_db, self.clock)
+        self.engine = AlertEngine(
+            AlertStore(self._live_db, self.clock, live_audit),
+            self._outbox,
+            live_audit,
+            calendar,
+            self.clock,
+            self.metrics,
+            on_fired=self._wake,
+        )
+        self._live_ledger = ForecastLedger(
+            self._live_db, calendar, self.clock, live_audit, self.metrics
+        )
+        self._thesis = ThesisMonitor(
+            self._live_db,
+            self._live_ledger,
+            calendar,
+            self.clock,
+            live_audit,
+            self.metrics,
+            on_change=self._thesis_changed,
+        )
+        self._thesis_seen = self._newest_forecast()
+        self._thesis_day: date | None = None
+
+        # Sending.
+        self.inbox = InAppChannel(self._send_db, self.clock)
+        self.channels: tuple[Channel, ...] = (self.inbox, *channels)
+        self._dispatcher = Dispatcher(
+            self._send_db,
+            self.clock,
+            self.channels,
+            self.metrics,
+            AuditLog(self._send_db, self.clock),
+        )
+
+        # Scoring.
+        self._evaluator = OutcomeEvaluator(
+            self._work_db,
+            ForecastLedger(
+                self._work_db,
+                calendar,
+                self.clock,
+                AuditLog(self._work_db, self.clock),
+                self.metrics,
+            ),
+            calendar,
+            history,
+            self.clock,
+            self.metrics,
+        )
+
+        # API and chat.
+        self.audit = AuditLog(self._api_db, self.clock)
+        self.alerts = AlertStore(self._api_db, self.clock, self.audit)
+        self.forecasts = ForecastLedger(
+            self._api_db, calendar, self.clock, self.audit, self.metrics
+        )
+        self.scorecards = ScorecardService(self._api_db, self.forecasts)
+        self.theses = ThesisMonitor(
+            self._api_db, self.forecasts, calendar, self.clock, self.audit, self.metrics
+        )
+        """For reading a thesis's status and history. The live one is separate."""
+
+        self.health = HealthRegistry(self.clock)
+        self.health.add(DatabaseCheck(self._health_db))
+        self.health.add(AlertEngineCheck(self))
+        self.health.add(PriceFeedCheck(self), critical=False)
+        self.health.add(DeliveryBacklogCheck(self._health_db, self.clock), critical=False)
+        self.health.add(
+            AuditChainCheck(AuditLog(self._health_db, self.clock), self.clock), critical=False
+        )
+
+    # --- live data. Call these from one thread.
+
+    def on_quote(self, quote: Quote) -> QuoteResult:
+        result = self.engine.on_quote(quote)
+        if result.gate != "accepted":
+            return result
+        try:
+            if self._thesis.on_quote(quote):
+                self._wake()
+        except sqlite3.Error:
+            # Nothing was saved, so the next quote tries again. The price feed must go on.
+            self.metrics.storage_errors.inc()
+            logger.exception("thesis_storage_error")
+        return result
+
+    def on_event(self, event: MarketEvent) -> tuple[Firing, ...]:
+        """A database error is raised. Send the event again then: a repeat is harmless."""
+        firings = self.engine.on_event(event)
+        if self._thesis.on_event(event):
+            self._wake()
+        return firings
+
+    def tick(self) -> tuple[Firing, ...]:
+        """Housekeeping, about once a second. ``run`` calls it."""
+        fired = self.engine.tick()
+        newest = self._newest_forecast()
+        today = self.calendar.local_date(self.clock.now())
+        if newest != self._thesis_seen or today != self._thesis_day:
+            self._thesis.refresh()
+            self._thesis_seen, self._thesis_day = newest, today
+        return fired
+
+    # --- forecasts
+
+    def record_forecast(self, forecast: ForecastRecord, actor: str) -> StoredForecast:
+        """Save a forecast before its outcome is known. The live thesis check picks it up."""
+        return self.forecasts.record(forecast, actor)
+
+    def score_forecasts(self) -> EvaluationSummary:
+        """Compare every forecast whose horizon has ended with the real result.
+
+        The first run of each day also retries the unresolved ones: a stock that was locked or
+        suspended trades again, and leaving it out would flatter the scores.
+        """
+        today = self.calendar.local_date(self.clock.now())
+        summary = self._evaluator.run(retry_unresolved=today != self._retried_on)
+        self._retried_on = today
+        return summary
+
+    def latest_outcome(self, forecast_id: str) -> Outcome | None:
+        return self._evaluator.latest(forecast_id)
+
+    # --- lifecycle
+
+    async def run(self, stop: asyncio.Event) -> None:
+        """Run the background work until ``stop`` is set.
+
+        Run it on the event loop that calls ``on_quote``, so that both use one thread.
+        """
+        sending = asyncio.create_task(self._dispatcher.run(stop))
+        jobs = [
+            asyncio.create_task(self._every(_TICK_SECONDS, stop, self._tick_job)),
+            asyncio.create_task(
+                self._every(self._score_every.total_seconds(), stop, self._score_job)
+            ),
+            asyncio.create_task(self._every(86_400, stop, self._prune_job)),
+        ]
+        await asyncio.gather(sending, *jobs)
+
+    async def _every(
+        self, seconds: float, stop: asyncio.Event, job: Callable[[], Awaitable[None]]
+    ) -> None:
+        while not stop.is_set():
+            try:
+                await job()
+            except Exception:  # One bad round must not end the loop.
+                logger.exception("monitoring_job_failed", extra={"job": job.__name__})
+            with suppress(TimeoutError):
+                await asyncio.wait_for(stop.wait(), seconds)
+
+    async def _tick_job(self) -> None:
+        self.tick()
+
+    async def _score_job(self) -> None:
+        await asyncio.to_thread(self.score_forecasts)
+
+    async def _prune_job(self) -> None:
+        before = self.clock.now() - _KEEP_INTRADAY_BARS
+        await asyncio.to_thread(self.alerts.prune_bars, before)
+
+    def close(self) -> None:
+        for db in (self._live_db, self._send_db, self._work_db, self._api_db, self._health_db):
+            db.close()
+
+    def _wake(self) -> None:
+        self._dispatcher.wake()
+
+    def _newest_forecast(self) -> int:
+        row = self._live_db.one("SELECT MAX(seq) AS seq FROM forecasts")
+        return 0 if row is None else row["seq"] or 0
+
+    def _thesis_changed(self, change: ThesisChange) -> None:
+        """Runs inside the change's transaction, so both are saved or neither."""
+        symbol = change.instrument_id.partition(":")[2]
+        broken = change.status == "broken"
+        self._outbox.enqueue(
+            dedupe_key=f"thesis:{change.dedupe_key}",
+            kind="thesis",
+            title=f"{symbol}: the reason behind a forecast "
+            + ("no longer holds" if broken else "got weaker"),
+            body=change.reason,
+            severity="warning" if broken else "info",
+            channels=self._thesis_channels,
+            instrument_id=change.instrument_id,
+            ref_id=change.forecast_id,
+            is_sample=change.is_sample,
+        )
+
+
+class AlertEngineCheck:
+    """Down while alerts can't be saved."""
+
+    name = "alert_engine"
+
+    def __init__(self, service: MonitoringService) -> None:
+        self._service = service
+
+    async def check(self) -> CheckResult:
+        if self._service.engine.storage_ok:
+            return CheckResult(status="ok")
+        return CheckResult(status="down", detail="Alerts could not be saved at the last try.")
+
+
+class PriceFeedCheck:
+    """Says when alerts are quiet because prices stopped, and not because nothing happened."""
+
+    name = "price_feed"
+    MAX_QUIET = timedelta(seconds=60)
+
+    def __init__(self, service: MonitoringService) -> None:
+        self._service = service
+
+    async def check(self) -> CheckResult:
+        now = self._service.clock.now()
+        calendar = self._service.calendar
+        today = calendar.local_date(now)
+        try:
+            session = calendar.session(today)
+        except CalendarError:
+            session = None
+        if not calendar.covers(today):
+            return CheckResult(
+                status="degraded",
+                detail=f"No holiday list is loaded for {today.year}, so market days may be wrong.",
+            )
+        if session is None or not session.contains(now):
+            return CheckResult(status="ok", detail="The market is closed.")
+        if now - session.open < self.MAX_QUIET:
+            return CheckResult(status="ok", detail="The market has just opened.")
+        watched = self._service.engine.watched_instruments()
+        quiet = [i for i in watched if self._is_quiet(i, now)]
+        if not quiet:
+            return CheckResult(status="ok", data={"watched": len(watched)})
+        return CheckResult(
+            status="down" if len(quiet) == len(watched) else "degraded",
+            detail=f"No fresh price for {len(quiet)} of {len(watched)} watched instruments.",
+            data={"watched": len(watched), "quiet": len(quiet), "examples": [*quiet[:5]]},
+        )
+
+    def _is_quiet(self, instrument_id: str, now: datetime) -> bool:
+        last = self._service.engine.gate.last_accepted(instrument_id)
+        return last is None or now - last > self.MAX_QUIET

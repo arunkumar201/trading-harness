@@ -1,0 +1,309 @@
+"""Builds every long-lived object once, at startup, and closes them at shutdown."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Coroutine, Mapping
+from dataclasses import dataclass, field
+from functools import partial
+from typing import Any
+
+import httpx
+import structlog
+from harness.connectors import MarketConnector
+from harness.market import (
+    BhavcopyProvider,
+    MarketDataProvider,
+    SyntheticProvider,
+    market_overview,
+)
+from harness.paper import Clock, utc_now
+from harness.research import BacktestReport
+from harness.tools import ToolError, ToolRegistry
+from langchain_core.language_models import BaseChatModel
+from redis.asyncio import Redis
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from harness_api.audit import Audit
+from harness_api.auth import Logins
+from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
+from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
+from harness_api.chat.agent import Agent
+from harness_api.chat.gate import names_of
+from harness_api.chat.service import ChatService
+from harness_api.context import Caller, set_caller
+from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
+from harness_api.http import dumps
+from harness_api.limits import RateLimits
+from harness_api.outbox import OutboxRelay
+from harness_api.paper import PaperService, StoredPaperConnector
+from harness_api.runner import ToolRunner
+from harness_api.settings import Settings
+from harness_api.store import BacktestStore, ConversationStore
+from harness_api.worldmonitor.client import McpClient
+from harness_api.worldmonitor.connector import WorldMonitorConnector
+
+log = structlog.get_logger("harness_api.services")
+
+_RETRY_SECONDS = 5.0
+
+
+@dataclass(slots=True)
+class Overrides:
+    """Stand-ins for outside services, used by tests."""
+
+    provider: MarketDataProvider | None = None
+    provider_factory: ProviderFactory | None = None  # the same provider, for backtest workers
+    clock: Clock = utc_now
+    warm_up: bool = True
+    chat_model: BaseChatModel | None = None
+    worldmonitor_transport: httpx.AsyncBaseTransport | None = None
+
+
+@dataclass(slots=True)
+class Services:
+    settings: Settings
+    engine: AsyncEngine
+    sessions: Sessions
+    audit: Audit
+    logins: Logins
+    limits: RateLimits
+    relay: OutboxRelay | None
+    pool: BacktestPool
+    cache: Cache
+    market_cache: ComputedCache
+    provider: MarketDataProvider
+    registry: ToolRegistry
+    runner: ToolRunner
+    worldmonitor: WorldMonitorConnector
+    paper: PaperService
+    backtests: BacktestStore
+    conversations: ConversationStore
+    chat: ChatService
+    chat_model_name: str | None
+    background: set[asyncio.Task[None]] = field(default_factory=set)
+
+    def overview_json(self) -> bytes:
+        return dumps(market_overview(self.provider))
+
+    async def close(self) -> None:
+        for task in self.background:
+            task.cancel()
+        await asyncio.gather(*self.background, return_exceptions=True)
+        await self.pool.close()
+        if self.relay is not None:
+            await self.relay.close()
+        await self.worldmonitor.close()
+        await self.cache.close()
+        await self.engine.dispose()
+
+
+def _provider(kind: str) -> MarketDataProvider:
+    return BhavcopyProvider() if kind == "bhavcopy" else SyntheticProvider()
+
+
+def _gemini(settings: Settings) -> BaseChatModel | None:
+    if settings.gemini_api_key is None:
+        return None
+    # Imported late: the Google client takes about a second to load and may not be needed.
+    from langchain_google_genai import ChatGoogleGenerativeAI
+
+    return ChatGoogleGenerativeAI(
+        model=settings.gemini_model,
+        api_key=settings.gemini_api_key,
+        timeout=60,
+        max_retries=2,
+    )
+
+
+async def build_services(settings: Settings, overrides: Overrides) -> Services:
+    engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
+    sessions = create_sessions(engine)
+    audit = Audit(settings.code_version)
+    cache: Cache = (
+        RedisCache.from_url(settings.redis_url.get_secret_value())
+        if settings.redis_url
+        else MemoryCache()
+    )
+    limits = RateLimits(
+        cache, chat=settings.chat_per_minute, backtests=settings.backtests_per_minute
+    )
+    provider = overrides.provider or _provider(settings.market_provider)
+    market_cache = ComputedCache(settings.market_cache_seconds)
+
+    client = None
+    if settings.worldmonitor_url:
+        key = settings.worldmonitor_api_key
+        client = McpClient(
+            settings.worldmonitor_url,
+            key.get_secret_value() if key else None,
+            timeout=settings.worldmonitor_timeout_seconds,
+            transport=overrides.worldmonitor_transport,
+        )
+    worldmonitor = WorldMonitorConnector(
+        client,
+        cache,
+        ttl=settings.worldmonitor_cache_seconds,
+        page_wait=settings.worldmonitor_page_wait_seconds,
+    )
+
+    relay = (
+        OutboxRelay(
+            sessions,
+            Redis.from_url(
+                settings.redis_url.get_secret_value(), socket_timeout=5, socket_connect_timeout=5
+            ),
+        )
+        if settings.redis_url
+        else None
+    )
+    paper = PaperService(
+        sessions,
+        provider,
+        audit,
+        clock=overrides.clock,
+        draft_minutes=settings.draft_minutes,
+        on_commit=relay.wake if relay is not None else lambda: None,
+    )
+    pool = BacktestPool(
+        overrides.provider_factory or partial(_provider, settings.market_provider),
+        workers=settings.backtest_workers,
+        timeout=settings.backtest_timeout_seconds,
+    )
+    backtests = BacktestStore(sessions)
+
+    async def save_run(report: BacktestReport) -> str:
+        return str((await backtests.save(report))["id"])
+
+    registry = ToolRegistry()
+    # To add a service, write its connector and register it here. Nothing else changes.
+    registry.register(MarketConnector(provider))
+    registry.register(PooledResearchConnector(provider, pool, limits.backtest, save_run))
+    registry.register(StoredPaperConnector(paper))
+    registry.register(worldmonitor)
+
+    runner = ToolRunner(registry, settings.chat_tool_timeout_seconds)
+    model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
+    agent = (
+        Agent(
+            model,
+            registry.tools(),
+            max_steps=settings.chat_max_steps,
+            result_chars=settings.chat_tool_result_chars,
+        )
+        if model is not None
+        else None
+    )
+    conversations = ConversationStore(sessions)
+
+    async def names() -> Mapping[str, str]:
+        try:
+            return names_of(await asyncio.to_thread(provider.instruments))
+        except ToolError:  # no prices loaded yet; the order itself will say so
+            return {}
+
+    async def open_orders() -> Mapping[str, str]:
+        try:
+            snapshot = await paper.snapshot()
+        except ToolError:
+            return {}
+        return {
+            order.id: order.symbol
+            for order in snapshot.orders
+            if order.status in ("OPEN", "PARTIAL")
+        }
+
+    chat = ChatService(
+        conversations,
+        runner,
+        agent,
+        total_timeout=settings.chat_total_timeout_seconds,
+        history_messages=settings.chat_history_messages,
+        names=names,
+        open_orders=open_orders,
+    )
+    services = Services(
+        settings=settings,
+        engine=engine,
+        sessions=sessions,
+        audit=audit,
+        logins=Logins(sessions, audit, settings),
+        limits=limits,
+        relay=relay,
+        pool=pool,
+        cache=cache,
+        market_cache=market_cache,
+        provider=provider,
+        registry=registry,
+        runner=runner,
+        worldmonitor=worldmonitor,
+        paper=paper,
+        backtests=backtests,
+        conversations=conversations,
+        chat=chat,
+        chat_model_name=settings.gemini_model if model is not None else None,
+    )
+    await _start(services)
+    if overrides.warm_up:
+        _warm_up(services)
+    return services
+
+
+async def _start(services: Services) -> None:
+    """Migrate, then check the paper account's books. Nothing trades before that is done.
+
+    If the database is down, prices are served anyway and this is tried again until it works.
+    """
+
+    async def prepare() -> None:
+        set_caller(Caller())  # the app itself, whoever ran in this task before
+        if services.settings.auto_migrate:
+            await migrate(services.engine)
+        await services.paper.recover()
+        if services.relay is not None:
+            _in_background(services, services.relay.run())
+
+    async def keep_trying() -> None:
+        while True:
+            await asyncio.sleep(_RETRY_SECONDS)
+            try:
+                await prepare()
+            except SQLAlchemyError as error:
+                if not is_database_down(error):
+                    log.exception("start_failed")
+            except Exception:
+                log.exception("start_failed")
+            else:
+                log.info("database_back")
+                return
+
+    try:
+        await prepare()
+    except SQLAlchemyError as error:
+        if not is_database_down(error):
+            raise
+        log.error("database_down_at_start", error=type(error).__name__)
+        _in_background(services, keep_trying())
+
+
+def _in_background(services: Services, work: Coroutine[Any, Any, None]) -> None:
+    task = asyncio.create_task(work)
+    services.background.add(task)
+    task.add_done_callback(services.background.discard)
+
+
+def _warm_up(services: Services) -> None:
+    """Fill the caches behind the first page, without holding up the start."""
+
+    async def warm() -> None:
+        try:
+            await services.market_cache.get("overview", services.overview_json)
+            await services.pool.warm_up()
+            await services.worldmonitor.events()
+        except ToolError as error:
+            log.info("warm_up_skipped", reason=str(error))
+        except Exception:
+            log.exception("warm_up_failed")
+
+    _in_background(services, warm())
