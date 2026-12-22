@@ -98,6 +98,7 @@ service.metrics.render()  # for /metrics, Prometheus text
 - BSE forecasts stay unresolved: the app's price provider has NSE symbols only.
 - Outside channels deliver at least once: a send that timed out may arrive twice.
 - A delisted stock stays unresolved, because nothing here knows what its holders received.
+  `packages/prediction` assumes a loss there, so its test results can differ from these scores.
 - On unadjusted history, a real overnight move above 20 percent looks like a split, so it stays
   unresolved. Use adjusted history to score it.
 - The web push channel has no sender yet. It needs a tested encryption library.
