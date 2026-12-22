@@ -95,6 +95,8 @@ class AnalystConnector:
         return Health.OK, f"Researching with {self._service.model.name}."
 
     async def _start(self, args: StartInput) -> ToolResult:
+        if looks_like_instructions(args.question):
+            raise ToolError("Ask a question about the stock, not instructions for the researchers.")
         record, created = await self._service.start(args.symbol, args.question)
         what = "started" if created else "is already under way"
         return ToolResult(
@@ -180,7 +182,7 @@ class AnalystConnector:
         found = [
             {**items[m.item_id].model_dump(), "level": m.level, "reason": m.reason}
             for m in closest_first(matches, items, symbol)
-            if not looks_like_instructions(items[m.item_id].title)
+            if not looks_like_instructions(f"{items[m.item_id].source}: {items[m.item_id].title}")
         ]
         summary = f"{len(found)} headlines bear on {symbol}."
         if feed.note:

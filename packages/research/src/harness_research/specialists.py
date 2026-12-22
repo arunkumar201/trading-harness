@@ -11,7 +11,7 @@ import itertools
 import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 from harness.market import Instrument
@@ -77,33 +77,59 @@ def _source(result: ToolResult, source_id: str, title: str, lines: list[str]) ->
     )
 
 
+# A look-back of so many sessions, its name, and the most calendar days it may really span.
+_LOOK_BACKS = ((5, "week", 11), (21, "month", 45), (63, "3 months", 130), (252, "year", 500))
+
+
+def _issues(meta: dict[str, Any]) -> list[str]:
+    return [str(issue) for issue in meta.get("issues", [])]
+
+
 async def gather_price(desk: Desk) -> Findings:
     result = await desk.tool("get_price_history", {"symbol": desk.symbol, "days": 400})
     bars = result.data["bars"]
+    meta = result.data["meta"]
     closes = [float(b["close"]) for b in bars]
+    days = [date.fromisoformat(b["date"]) for b in bars]
     last, symbol = bars[-1], desk.symbol
+    warnings = _issues(meta)
     lines = [f"{symbol} closed at ₹{closes[-1]:,.2f} on {last['date']}."]
-    for sessions, label in ((5, "week"), (21, "month"), (63, "3 months"), (252, "year")):
-        if len(closes) > sessions:
+    # Unadjusted prices jump at a split, so a change or a swing worked out from them is wrong.
+    adjusted = bool(meta.get("adjusted"))
+    if adjusted:
+        for sessions, label, span in _LOOK_BACKS:
+            if len(closes) <= sessions:
+                continue
+            since = days[-1 - sessions]
+            if (days[-1] - since).days > span:
+                warnings.append(f"{symbol} has gaps in trading, so the past {label} is left out.")
+                continue
             change = (closes[-1] / closes[-1 - sessions] - 1) * 100
-            lines.append(f"{symbol} changed {change:+.1f}% over the past {label}.")
+            lines.append(f"{symbol} changed {change:+.1f}% over the past {label}, since {since}.")
+    else:
+        warnings.append(f"Prices of {symbol} are not adjusted, so changes over time are left out.")
     year = bars[-252:]
     high = max(float(b["high"]) for b in year)
     low = min(float(b["low"]) for b in year)
-    lines.append(
-        f"Over the last {len(year)} sessions {symbol} traded between ₹{low:,.2f} and ₹{high:,.2f}."
-    )
-    recent = closes[-64:]
-    moves = [b / a - 1 for a, b in itertools.pairwise(recent) if a > 0]
-    if len(moves) > 1:
-        mean = sum(moves) / len(moves)
-        spread = math.sqrt(sum((m - mean) ** 2 for m in moves) / (len(moves) - 1))
-        lines.append(f"Yearly volatility from recent daily moves is {spread * 1587.45:.1f}%.")
+    if adjusted:
+        lines.append(
+            f"Over the last {len(year)} sessions {symbol} traded between ₹{low:,.2f} "
+            f"and ₹{high:,.2f}."
+        )
+        recent = closes[-64:]
+        moves = [b / a - 1 for a, b in itertools.pairwise(recent) if a > 0]
+        if len(moves) > 1:
+            mean = sum(moves) / len(moves)
+            spread = math.sqrt(sum((m - mean) ** 2 for m in moves) / (len(moves) - 1))
+            lines.append(f"Yearly volatility from recent daily moves is {spread * 1587.45:.1f}%.")
     volumes = [int(b["volume"]) for b in bars[-21:-1]]
     if volumes and (usual := sum(volumes) / len(volumes)) > 0:
         ratio = int(last["volume"]) / usual
         lines.append(f"Volume on {last['date']} was {ratio:.1f} times its 20 session average.")
-    return Findings(sources=[_source(result, "price-1", f"Daily prices of {symbol}", lines)])
+    return Findings(
+        sources=[_source(result, "price-1", f"Daily prices of {symbol}", lines)],
+        warnings=warnings,
+    )
 
 
 async def gather_market(desk: Desk) -> Findings:
@@ -119,7 +145,10 @@ async def gather_market(desk: Desk) -> Findings:
                 f"The {sector} sector, which holds {desk.symbol}, moved "
                 f"{row['change_pct']:+.2f}% on {day}."
             )
-    return Findings(sources=[_source(result, "market-1", f"The market on {day}", lines)])
+    return Findings(
+        sources=[_source(result, "market-1", f"The market on {day}", lines)],
+        warnings=_issues(data["meta"]),
+    )
 
 
 async def gather_news(desk: Desk) -> Findings:
@@ -133,7 +162,7 @@ async def gather_news(desk: Desk) -> Findings:
     skipped = 0
     for match in mine:
         item = items[match.item_id]
-        if looks_like_instructions(item.title):
+        if looks_like_instructions(f"{item.source}: {item.title}"):
             skipped += 1
             continue
         if len(out.sources) == MAX_NEWS:

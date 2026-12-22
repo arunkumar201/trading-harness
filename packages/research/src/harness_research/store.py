@@ -147,6 +147,8 @@ class SqlRunStore:
                 await connection.execute(select(runs).filter_by(**wanted).where(_is_active))
             ).mappings()
             if row := existing.first():
+                if row["cancel_requested"]:
+                    raise QueueFull("That research is still stopping. Try again in a moment.")
                 return _record(row), False
 
             count = select(func.count()).select_from(runs)

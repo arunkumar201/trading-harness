@@ -52,11 +52,10 @@ def levels(
         "ZELQORA jumps 4%",
         "Zelqora Systems wins a contract",
         "zelqora systems wins a contract",
-        "Zelqora's margins improve",
         "Analysts like (ZELQORA)",
     ],
 )
-def test_company_is_found_by_symbol_name_or_first_word(title: str) -> None:
+def test_company_is_found_by_symbol_or_name(title: str) -> None:
     assert levels(title, *DEMO) == {"ZELQORA": "company"}
 
 
@@ -277,7 +276,10 @@ def tool_news(data: dict[str, Any]) -> tuple[ToolNews, list[tuple[str, dict[str,
 async def test_tool_news_reads_events() -> None:
     news, calls = tool_news({"events": [EVENT], "health": "ok"})
     feed = await news.latest()
-    assert calls == [("get_world_events", {"limit": 50})]
+    assert calls == [
+        ("get_world_events", {"country": "IN", "limit": 50}),
+        ("get_world_events", {"limit": 50}),
+    ]
     assert [i.model_dump() for i in feed.items] == [EVENT]
     assert (feed.provider, feed.as_of) == ("WorldMonitor", "2026-12-22T00:00Z")
     assert feed.note is None and not feed.synthetic
@@ -348,3 +350,30 @@ def test_closest_first_puts_india_ahead_within_a_level() -> None:
     matches = match_news(items, [stock("ONGC")])
     ordered = closest_first(matches, {i.id: i for i in items}, "ONGC")
     assert [m.item_id for m in ordered] == ["co", "in", "us"]
+
+
+@pytest.mark.parametrize(
+    ("title", "symbol", "name"),
+    [
+        ("Zelqora's margins improve", "ZELQORA", "Zelqora Systems"),
+        ("Karnataka government clears the plan", "KTKBANK", "Karnataka Bank"),
+        ("Oracle shares jump", "OFSS", "Oracle Financial Services Software"),
+        ("IOC bans two athletes over doping", "IOC", ""),
+        ("FACT CHECK: a viral video", "FACT", ""),
+        ("Accident on NH 44", "NH", ""),
+        ("OIL PRICES SLIDE 5%", "OIL", ""),
+        ("US ITC rules on a patent", "ITC", ""),
+        ("SBI Life posts a fall in profit", "SBIN", ""),
+        ("Infosys shares rise on BSE", "BSE", ""),
+    ],
+)
+def test_words_and_other_bodies_are_not_the_company(title: str, symbol: str, name: str) -> None:
+    assert levels(title, stock(symbol, name)).get(symbol) != "company"
+
+
+@pytest.mark.parametrize(
+    ("title", "symbol"),
+    [("IOC shares gain", "IOC"), ("ITC Ltd raises prices", "ITC"), ("BSE stock jumps", "BSE")],
+)
+def test_a_word_symbol_needs_a_stock_word(title: str, symbol: str) -> None:
+    assert levels(title, stock(symbol))[symbol] == "company"

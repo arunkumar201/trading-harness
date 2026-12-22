@@ -16,6 +16,7 @@ from pydantic import BaseModel
 from harness_research.budget import Budget, LimitReached
 from harness_research.checkpoint import Findings, Journal, Review, RunTool
 from harness_research.claims import check_claims
+from harness_research.guard import strip_links
 from harness_research.model import Model
 from harness_research.news import NewsSource
 from harness_research.prompts import research_prompt, review_prompt
@@ -114,7 +115,9 @@ class Orchestrator:
 
     async def _research(self, specialist: Specialist, request: RunRequest, desk: Desk) -> None:
         done = desk.journal.checkpoint.findings
-        if specialist.name in done:
+        # A restarted run asks again where the model failed, unless the review is already in.
+        before = done.get(specialist.name)
+        if before and (not before.failed or desk.journal.checkpoint.review is not None):
             return
         try:
             findings = await specialist.gather(desk)
@@ -171,9 +174,6 @@ class Orchestrator:
         if checkpoint.review is not None:
             return
         claims, sources, removed = gathered(checkpoint.findings)
-        if self._model is None:
-            headline = {"opinion": True, "note": "A headline, not a checked fact."}
-            claims = [c.model_copy(update=headline) if c.agent == "news" else c for c in claims]
         review = Review(claims=claims, removed=removed)
         if claims and self._model is not None:
             system, prompt = review_prompt(claims, list(sources.values()))
@@ -215,7 +215,10 @@ def gathered(
 
 def _judge(claims: list[ReportClaim], verdicts: _Verdicts) -> tuple[list[ReportClaim], list[str]]:
     """The reviewer can lower or drop a claim. It can't add or reword one."""
-    by_number = {v.claim: v for v in verdicts.verdicts}
+    strictness = {"supported": 0, "opinion": 1, "unsupported": 2}
+    by_number: dict[int, _Verdict] = {}
+    for given in sorted(verdicts.verdicts, key=lambda v: strictness[v.verdict]):
+        by_number[given.claim] = given  # the strictest verdict on a claim is the one that stands
     kept, removed = [], []
     for number, claim in enumerate(claims, 1):
         verdict = by_number.get(number)
@@ -225,7 +228,7 @@ def _judge(claims: list[ReportClaim], verdicts: _Verdicts) -> tuple[list[ReportC
             removed.append(f"The reviewer rejected it: {claim.text}")
         else:
             opinion = verdict.verdict == "opinion"
-            note = " ".join(verdict.reason.split())[:200] if opinion else None
+            note = strip_links(verdict.reason)[:200] if opinion else None
             kept.append(claim.model_copy(update={"opinion": opinion, "note": note}))
     return kept, removed
 
@@ -256,6 +259,15 @@ def build_report(
         warnings.insert(
             0, "No AI model is connected, so this lists what was found without analysing it."
         )
+    # A headline is what a publisher said. No reviewer can turn it into a fact.
+    headline = {"opinion": True, "note": "Rests on headlines only, which are not checked facts."}
+    claims = [
+        # A reviewer's own note says more, so it stays.
+        c.model_copy(update=headline)
+        if c.note is None and all(i.startswith("news-") for i in c.sources)
+        else c
+        for c in claims
+    ]
     cited = {i for c in claims for i in c.sources}
     used = [s for i, s in sources.items() if i in cited]
     synthetic = any(s.synthetic for s in used)
@@ -270,7 +282,7 @@ def build_report(
         claims=claims,
         sources=used,
         removed=removed,
-        warnings=warnings,
+        warnings=list(dict.fromkeys(warnings)),
         synthetic=synthetic,
         usage=checkpoint.usage,
     )

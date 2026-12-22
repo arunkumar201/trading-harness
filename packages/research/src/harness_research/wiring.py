@@ -40,10 +40,13 @@ def build_research(
     limits = limits or Limits()
     model = None
     if chat_model is not None:
-        if "max_output_tokens" in type(chat_model).model_fields:
-            cap = {"max_output_tokens": limits.max_output_tokens}
-            chat_model = chat_model.model_copy(update=cap)
-        model = LangChainModel(chat_model, model_name)
+        # Without a cap on each reply, one call could pass the run's token and cost limits.
+        fields = type(chat_model).model_fields
+        cap = next((f for f in ("max_output_tokens", "max_tokens") if f in fields), None)
+        if cap is None:
+            raise ValueError(f"{type(chat_model).__name__} has no setting that caps a reply")
+        capped = chat_model.model_copy(update={cap: limits.max_output_tokens})
+        model = LangChainModel(capped, model_name)
     news: NewsSource = ToolNews(run_tool) if live_news else SampleNews()
     store = SqlRunStore(engine)
     service = ResearchService(store, run_tool, news, model, limits=limits)

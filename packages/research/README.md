@@ -30,8 +30,9 @@ The engine's PostgreSQL database must be UTF-8.
 - Researchers gather their data in code, from four read-only tools. The model picks no tool and
   sends nothing, so web text it reads can't make it act.
 - Headlines that read like instructions never reach the model.
-- A claim with no real source, or with a figure its source doesn't hold, is removed. The sign of
-  a figure isn't checked in code; that is the reviewer's job.
+- A claim with no real source is removed. So is one with a figure or date its source doesn't
+  hold, with the same unit and direction. Words such as "doubled" are the reviewer's job.
+- A claim that rests only on headlines is always marked opinion.
 - The reviewer can lower or drop a claim, never add one. If it fails, every claim is an opinion.
 - Each run has limits on tokens, cost, steps and time (`Limits`). The default prices per token
   are assumed ceilings: set the real ones for your model.

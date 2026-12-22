@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import socket
+import time
 import uuid
 from collections.abc import Sequence
 from typing import Any
@@ -23,6 +24,14 @@ from harness_research.types import Limits, RunRecord, RunRequest, RunStatus
 log = logging.getLogger("harness_research")
 
 
+class _StoreDown(Exception):
+    """The database could not be written. The run is still good."""
+
+
+def _is(error: BaseException, group: BaseExceptionGroup[Any] | None, kind: type) -> bool:
+    return isinstance(error, kind) or bool(group and group.subgroup(lambda e: isinstance(e, kind)))
+
+
 class ResearchService:
     def __init__(
         self,
@@ -33,8 +42,8 @@ class ResearchService:
         *,
         limits: Limits | None = None,
         specialists: Sequence[Specialist] = SPECIALISTS,
-        max_active: int = 5,
-        max_per_day: int = 50,
+        max_active: int = 3,
+        max_per_day: int = 20,
         lease_seconds: float = 30.0,
         heartbeat_seconds: float = 2.0,
     ) -> None:
@@ -91,47 +100,72 @@ class ResearchService:
             return False
 
         async def save(state: dict[str, Any]) -> None:
-            if not await self.store.save_state(record.id, owner, state):
+            try:
+                held = await self.store.save_state(record.id, owner, state)
+            except Exception as error:
+                raise _StoreDown from error
+            if not held:
                 raise LostRun
 
         journal = Journal(Checkpoint.model_validate(record.state), save)
         task = asyncio.create_task(self._research(record, journal))
         try:
-            while not task.done():
-                await asyncio.wait({task}, timeout=self._heartbeat)
-                if task.done():
-                    break
-                beat = await self.store.heartbeat(record.id, owner, lease_seconds=self._lease)
-                if beat != "ok":
-                    task.cancel()
-                    await asyncio.gather(task, return_exceptions=True)
-                    if beat == "cancel":
-                        await self.store.finish(record.id, owner, RunStatus.CANCELLED)
-                    return True
-            await task
-        except LostRun:
-            return True
-        except BaseExceptionGroup as group:
-            if group.subgroup(LostRun) is None:
-                await self._fail(record, owner, group)
-            return True
-        except Exception as error:
-            await self._fail(record, owner, error)
-            return True
+            if await self._watch(record, owner, task):
+                await task
+                await self._finish(record, owner, journal)
+        except BaseException as error:
+            if isinstance(error, asyncio.CancelledError):
+                raise
+            group = error if isinstance(error, BaseExceptionGroup) else None
+            if _is(error, group, LostRun):
+                pass
+            elif _is(error, group, _StoreDown):
+                # Leave the run as it is: its lease lapses and it resumes from the checkpoint.
+                log.warning("research_store_unavailable", extra={"run": record.id})
+            else:
+                await self._fail(record, owner, error)
         finally:
             if not task.done():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-        await self._finish(record, owner, journal)
+        return True
+
+    async def _watch(self, record: RunRecord, owner: str, task: asyncio.Task[None]) -> bool:
+        """Keep the lease while ``task`` runs. False when the run was cancelled or taken over.
+
+        A heartbeat that can't be written is retried until the lease would have lapsed.
+        """
+        held_at = time.monotonic()
+        while not task.done():
+            await asyncio.wait({task}, timeout=self._heartbeat)
+            if task.done():
+                break
+            try:
+                beat = await self.store.heartbeat(record.id, owner, lease_seconds=self._lease)
+            except Exception:
+                log.warning("research_heartbeat_failed", extra={"run": record.id})
+                if time.monotonic() - held_at < self._lease:
+                    continue
+                beat = "lost"
+            held_at = time.monotonic()
+            if beat != "ok":
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                if beat == "cancel":
+                    await self.store.finish(record.id, owner, RunStatus.CANCELLED)
+                return False
         return True
 
     async def _research(self, record: RunRecord, journal: Journal) -> None:
         """Run the graph in the time the run has left, counting time across restarts."""
         remaining = self.limits.max_seconds - journal.checkpoint.elapsed_seconds
+        limit = asyncio.timeout(max(remaining, 0))
         try:
-            async with asyncio.timeout(max(remaining, 0)):
+            async with limit:
                 await self._orchestrator.run(record.request, journal)
         except TimeoutError:
+            if not limit.expired():  # something else timed out; it is not the run's time limit
+                raise
             log.warning("research_time_limit", extra={"run": record.id})
 
     async def _finish(self, record: RunRecord, owner: str, journal: Journal) -> None:

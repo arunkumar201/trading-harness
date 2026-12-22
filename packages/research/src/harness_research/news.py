@@ -104,22 +104,33 @@ class ToolNews:
         self._run_tool = run_tool
 
     async def latest(self) -> NewsFeed:
+        # India is asked for by itself: in one list, world events would push its news off the end.
+        indian = await self._run_tool("get_world_events", {"country": "IN", "limit": 50})
         result = await self._run_tool("get_world_events", {"limit": 50})
-        rows = result.data.get("events")
-        if not isinstance(rows, list):
-            raise ToolError(f"{result.source} sent news in a form this app can't read.")
+        rows: list[Any] = []
+        for reply in (indian, result):
+            found = reply.data.get("events")
+            if not isinstance(found, list):
+                raise ToolError(f"{reply.source} sent news in a form this app can't read.")
+            rows += found
         items: list[NewsItem] = []
+        read: set[str] = set()
+        unread: set[str] = set()
         for row in rows:
             try:
-                items.append(NewsItem.model_validate(row))
+                item = NewsItem.model_validate(row)
             except ValidationError:
+                unread.add(repr(row))  # one bad row may come in both replies
                 continue
+            if item.id not in read:
+                read.add(item.id)
+                items.append(item)
         notes = []
         if result.data.get("health") != "ok":
             notes.append(
                 f"{result.source} is only partly working, so news may be missing or out of date."
             )
-        if skipped := len(rows) - len(items):
+        if skipped := len(unread):
             notes.append(f"News items left out because they could not be read: {skipped}.")
         return NewsFeed(
             items=items,
@@ -245,7 +256,27 @@ _GENERIC = frozenset(
     """.split()  # noqa: SIM905 (a list with one word per line would be 180 lines)
 )
 # Longer names that contain a company's name but are not that company.
-_NOT_A_COMPANY = ("Reserve Bank of India", "BSE Sensex", "BSE Midcap", "BSE Smallcap")
+_NOT_A_COMPANY = (
+    "Reserve Bank of India",
+    "BSE Sensex",
+    "BSE Midcap",
+    "BSE Smallcap",
+    "on BSE",
+    "at BSE",
+    "SBI Life",
+    "SBI Card",
+    "SBI Cards",
+    "SBI Mutual Fund",
+    "HDFC Life",
+    "HDFC AMC",
+    "ICICI Prudential",
+    "ICICI Lombard",
+    "US ITC",
+    "ITC Hotels",
+)
+# Symbols that are also everyday words or other bodies' initials. Each needs a stock word.
+_WORD_SYMBOLS = frozenset("BSE FACT IDEA INDIA IOC ITC LT NH OIL PAGE TITAN TRENT".split())  # noqa: SIM905
+_STOCK_WORDS = ("shares", "stock", "Ltd", "Limited")
 _NAME_NOISE = re.compile(r"\(demo\)|\b(?:ltd|limited)\b", re.IGNORECASE)
 _TOKEN = re.compile(r"[\w&]+")
 
@@ -265,26 +296,27 @@ class _Companies:
         # Symbols keep their case, so SAIL the company is not "sail" the word.
         self._symbols: dict[_Phrase, str] = {}
         self._names: defaultdict[_Phrase, set[str]] = defaultdict(set)
-        # A lone word from a name must also be capitalised in the title.
+        # A one-word name must also be capitalised in the title.
         self._capitalised: defaultdict[_Phrase, set[str]] = defaultdict(set)
-        first_words: defaultdict[str, set[str]] = defaultdict(set)
 
         for phrase in _NOT_A_COMPANY:
             self._names[_fold(phrase)] = set()
         for stock in instruments:
-            self._symbols[tuple(_TOKEN.findall(stock.symbol))] = stock.symbol
-            first_words[stock.symbol.casefold()].add(stock.symbol)
+            if stock.symbol in _WORD_SYMBOLS:
+                for word in _STOCK_WORDS:
+                    self._names[_fold(f"{stock.symbol} {word}")].add(stock.symbol)
+            else:
+                self._symbols[tuple(_TOKEN.findall(stock.symbol))] = stock.symbol
+            # A company is named by its whole name or a known alias, never by part of it:
+            # "Karnataka" is not Karnataka Bank.
             name = _fold(_NAME_NOISE.sub(" ", stock.name))
-            if name:
-                first_words[name[0]].add(stock.symbol)
             if len(name) > 1:
                 self._names[name].add(stock.symbol)
+            elif name and len(name[0]) >= 4 and name[0] not in _GENERIC:
+                self._capitalised[name].add(stock.symbol)
             for alias in aliases.get(stock.symbol, ()):
                 if other := _fold(alias):
                     self._names[other].add(stock.symbol)
-        for word, owners in first_words.items():
-            if len(owners) == 1 and len(word) >= 4 and word.isalpha() and word not in _GENERIC:
-                self._capitalised[(word,)] = owners
         self._longest = max(len(p) for table in (self._symbols, self._names) for p in table)
 
     def find(self, title: str) -> dict[str, str]:
@@ -293,12 +325,13 @@ class _Companies:
         raw = tuple(t.group() for t in tokens)
         folded = tuple(w.casefold() for w in raw)
         found: dict[str, str] = {}
+        shouting = title.isupper()  # in capitals a symbol can't be told from a word
         covered = 0  # words before this one belong to a longer name that is already counted
         for start in range(len(raw)):
             for end in range(min(len(raw), start + self._longest), max(start, covered), -1):
                 owners = set(self._names.get(folded[start:end], ()))
                 known = folded[start:end] in self._names
-                if symbol := self._symbols.get(raw[start:end]):
+                if not shouting and (symbol := self._symbols.get(raw[start:end])):
                     owners.add(symbol)
                 if raw[start][0].isupper():
                     owners |= self._capitalised.get(folded[start:end], set())
