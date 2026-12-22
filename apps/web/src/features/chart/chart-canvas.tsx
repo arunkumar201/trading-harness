@@ -11,6 +11,7 @@ import { createStore } from "zustand/vanilla";
 
 import type { BarSeries } from "@/api/types";
 import { formatPrice } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { useFeed } from "@/live/hooks";
 
@@ -151,6 +152,6 @@ function describe(
   const price = formatPrice(chart?.lastBar()?.close);
   element?.setAttribute(
     "aria-label",
-    `${series.symbol} ${TIMEFRAME_NAME[series.timeframe]} chart, last price ${price}`,
+    `${labelOf(series.symbol)} ${TIMEFRAME_NAME[series.timeframe]} chart, last price ${price}`,
   );
 }

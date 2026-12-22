@@ -1,7 +1,9 @@
 import { CheckIcon, PlusIcon } from "lucide-react";
 import { memo, type KeyboardEvent } from "react";
 
+import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
+import { labelOf, tickerOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 
 import { columnClass, COLUMNS } from "./columns";
@@ -14,6 +16,7 @@ interface Props {
   /** Place in the whole result, from 0. */
   index: number;
   sortedBy: SortKey;
+  showExchange: boolean;
   selected: boolean;
   watched: boolean;
   tabbable: boolean;
@@ -27,6 +30,7 @@ export const ScreenerTableRow = memo(function ScreenerTableRow({
   item,
   index,
   sortedBy,
+  showExchange,
   selected,
   watched,
   tabbable,
@@ -59,7 +63,7 @@ export const ScreenerTableRow = memo(function ScreenerTableRow({
           onKeyDown={(event) => onKeyDown(event, index)}
           className="block w-full truncate text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-ring"
         >
-          {symbol}
+          {showExchange ? <SymbolName symbol={symbol} /> : tickerOf(symbol)}
         </button>
       </td>
       {COLUMNS.map((column) => (
@@ -72,7 +76,11 @@ export const ScreenerTableRow = memo(function ScreenerTableRow({
           variant="ghost"
           size="icon-xs"
           tabIndex={tabIndex}
-          aria-label={watched ? `Remove ${symbol} from watchlist` : `Add ${symbol} to watchlist`}
+          aria-label={
+            watched
+              ? `Remove ${labelOf(symbol)} from watchlist`
+              : `Add ${labelOf(symbol)} to watchlist`
+          }
           title={watched ? "Remove from watchlist" : "Add to watchlist"}
           onClick={() => onToggleWatch(symbol)}
           className={cn("relative z-10", watched ? "text-primary" : "text-muted-foreground")}

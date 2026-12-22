@@ -1,6 +1,7 @@
 import { memo, type KeyboardEvent } from "react";
 
 import { LiveChangePct, LivePrice } from "@/components/live-price";
+import { SymbolName } from "@/components/symbol-name";
 import { cn } from "@/lib/utils";
 
 import { RowMenu, type RowAction } from "./row-menu";
@@ -46,7 +47,7 @@ export const WatchlistRow = memo(function WatchlistRow({
         onKeyDown={(event) => onKeyDown(event, symbol)}
         className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-2 py-1 pr-1 pl-3 text-left outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
       >
-        <span className="truncate font-semibold">{symbol}</span>
+        <SymbolName symbol={symbol} className="font-semibold" />
         <LivePrice symbol={symbol} className="text-right" />
         <span className="truncate text-xs text-muted-foreground">{name}</span>
         <LiveChangePct symbol={symbol} className="text-right text-xs" />

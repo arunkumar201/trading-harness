@@ -37,6 +37,16 @@ describe("daily bars", () => {
     ]);
   });
 
+  it("keeps the exchange in the address, and knows an NSE stock by either name", async () => {
+    const asked = setup(() => json(dailyBars("BSE:M&M", [10])));
+    expect((await asked.api.getBars("BSE:M&M", "1d")).symbol).toBe("BSE:M&M");
+    expect(asked.paths()).toEqual(["/api/v1/market/bars/BSE%3AM%26M?days=1100"]);
+    const prefixed = setup(() => json(dailyBars("NSE:TCS", [10])));
+    expect((await prefixed.api.getBars("TCS", "1d")).bars).toHaveLength(1);
+    // The same company on the other exchange is another stock.
+    await expect(prefixed.api.getBars("BSE:TCS", "1d")).rejects.toThrow();
+  });
+
   it("refuses another stock's bars and a broken date", async () => {
     const wrong = setup(() => json(dailyBars("INFY", [1, 2])));
     await expect(wrong.api.getBars("TCS", "1d")).rejects.toMatchObject({ code: "bad_response" });

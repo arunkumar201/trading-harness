@@ -1,5 +1,6 @@
 import type { OrderStatus, OrderView, Side } from "@/api/types";
 import { formatInr, formatQuantity } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 
 export const SIDE_WORD: Record<Side, string> = { BUY: "Buy", SELL: "Sell" };
 
@@ -14,9 +15,9 @@ export const STATUS_WORD: Record<OrderStatus, string> = {
 export const isWaiting = (status: OrderStatus): boolean =>
   status === "OPEN" || status === "PARTIAL";
 
-/** Buy 10 RELIANCE */
+/** Buy 10 RELIANCE, or Buy 10 RELIANCE BSE */
 export function orderName(order: { side: Side; quantity: number; symbol: string }): string {
-  return `${SIDE_WORD[order.side]} ${formatQuantity(order.quantity)} ${order.symbol}`;
+  return `${SIDE_WORD[order.side]} ${formatQuantity(order.quantity)} ${labelOf(order.symbol)}`;
 }
 
 export function outcomeText(order: OrderView): string {

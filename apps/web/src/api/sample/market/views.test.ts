@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import { rsi, sma } from "@/lib/indicators";
+import { exchangeOf } from "@/lib/instrument";
 
 import { isAbort } from "../../client";
 import { testApi } from "../testing";
@@ -20,10 +21,13 @@ it("works out the screener from the same bars the chart shows", async () => {
   expect(row?.low_52w).toBe(Math.min(...year.map((bar) => bar.low)));
 });
 
-it("sums up the market from the same quotes", async () => {
+it("sums up the market from the same quotes, each company once", async () => {
   const api = testApi();
   const overview = await api.getOverview();
-  const { rows } = await api.getScreener();
+  const all = (await api.getScreener()).rows;
+  const rows = all.filter(({ symbol }) => exchangeOf(symbol) === "NSE");
+  expect(all).toHaveLength(2 * rows.length);
+  expect(overview.index.name).toBe(`Sample ${rows.length} index`);
   const { advances, declines, unchanged } = overview.breadth;
   expect(advances).toBe(rows.filter((row) => row.change_pct > 0).length);
   expect(advances + declines + unchanged).toBe(rows.length);

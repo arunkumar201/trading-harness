@@ -147,15 +147,19 @@ export class PaperAccount {
   /** True when the order changed in any way. */
   private tryFill(order: StoredOrder): boolean {
     const wasTriggered = order.triggered;
+    const { session } = this.prices;
     const price = fillPrice(order, this.prices.last(order.symbol));
     if (price === null) return order.triggered !== wasTriggered;
     // An SL-M order can fill above its trigger, so what was set aside for it may be too little.
-    if (order.side === "BUY" && costToBuy(price, order.quantity) > freeCash(this.state, order)) {
+    if (
+      order.side === "BUY" &&
+      costToBuy(order.symbol, price, order.quantity, session) > freeCash(this.state, session, order)
+    ) {
       order.status = "REJECTED";
       order.reason = "The price moved past the trigger and there was not enough free cash.";
       return true;
     }
-    order.charges = applyFill(this.state, { ...order, price }, this.prices.session);
+    order.charges = applyFill(this.state, { ...order, price }, session);
     order.averagePrice = price;
     order.filled = order.quantity;
     order.status = "COMPLETE";

@@ -1,5 +1,6 @@
 import type { OrderDraft } from "../../types";
 import { formatInr, formatInrWhole, formatQuantity } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 import { isOnTick, toPaise, toRupees, withSlippage } from "../money";
 import {
   costToBuy,
@@ -28,7 +29,7 @@ export function refusal(state: AccountState, ticket: Order, prices: PriceSource)
 
 function malformed(ticket: Order, prices: PriceSource): string | null {
   const { symbol, side, quantity, order_type: type, price, trigger_price: trigger } = ticket;
-  if (!prices.has(symbol)) return `${symbol} is not in the sample market.`;
+  if (!prices.has(symbol)) return `${labelOf(symbol)} is not in the sample market.`;
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
     return "Quantity must be a whole number of 1 or more.";
   }
@@ -71,14 +72,14 @@ function cannotSell(state: AccountState, ticket: Order, prices: PriceSource): st
   const { symbol, quantity } = ticket;
   const holding = holdingOf(state, symbol);
   if (!holding) {
-    return `You hold no ${symbol}. Delivery orders can't sell shares you don't have.`;
+    return `You hold no ${labelOf(symbol)}. Delivery orders can't sell shares you don't have.`;
   }
   const free = sellable(state, symbol, prices.session);
   if (quantity > holding.quantity) {
-    return `You hold ${formatQuantity(holding.quantity)} ${symbol}, so you can't sell ${formatQuantity(quantity)}.`;
+    return `You hold ${formatQuantity(holding.quantity)} ${labelOf(symbol)}, so you can't sell ${formatQuantity(quantity)}.`;
   }
   if (quantity > free) {
-    return `Only ${formatQuantity(free)} ${symbol} can be sold now. The rest were bought today and settle in the next session, or are held for another sell order.`;
+    return `Only ${formatQuantity(free)} ${labelOf(symbol)} can be sold now. The rest were bought today and settle in the next session, or are held for another sell order.`;
   }
   return tooLarge(referencePrice(ticket, prices) * quantity);
 }
@@ -105,11 +106,11 @@ function cannotBuy(state: AccountState, ticket: Order, prices: PriceSource): str
     .reduce((sum, order) => sum + waitingPrice(order) * order.quantity, 0);
   const equity = equityAt(state, (name) => prices.last(name));
   if ((held + waiting + value) * 100 > equity * LIMITS.max_position_pct) {
-    return `This would put more than ${LIMITS.max_position_pct}% of the account in ${symbol}.`;
+    return `This would put more than ${LIMITS.max_position_pct}% of the account in ${labelOf(symbol)}.`;
   }
 
-  const free = freeCash(state);
-  const needed = costToBuy(price, quantity);
+  const free = freeCash(state, prices.session);
+  const needed = costToBuy(symbol, price, quantity, prices.session);
   if (needed > free) {
     return `This needs ${formatInr(toRupees(needed))} with charges. You have ${formatInr(toRupees(Math.max(0, free)))} free.`;
   }

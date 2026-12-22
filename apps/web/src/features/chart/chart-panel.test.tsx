@@ -66,11 +66,20 @@ describe("ChartPanel", () => {
     renderPanel(<ChartPanel />, backend());
     expect(screen.getByRole("status")).toHaveTextContent("Loading the TCS chart");
     await ready();
-    expect(screen.getByRole("heading", { name: "TCS" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "TCS NSE" })).toBeVisible();
     expect(await screen.findByText("Tata Consultancy Services")).toBeVisible();
     expect(screen.getByText("Sample")).toBeVisible();
     expect(canvas()).toHaveAccessibleName("TCS daily chart, last price 399.00");
     expect(seriesOf("Candlestick")[0]?.data).toHaveLength(300);
+  });
+
+  it("says which exchange the prices come from", async () => {
+    usePreferences.setState({ symbol: "BSE:TCS" });
+    renderPanel(<ChartPanel />, backend());
+    expect(screen.getByRole("heading", { name: "TCS BSE" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Buy TCS BSE" })).toBeVisible();
+    await ready();
+    expect(canvas()).toHaveAccessibleName("TCS BSE daily chart, last price 399.00");
   });
 
   it("puts live prices on the last bar without loading the data again", async () => {

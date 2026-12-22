@@ -28,6 +28,21 @@ export function tickerOf(key: string): string {
   return id.startsWith(BSE_PREFIX) ? id.slice(BSE_PREFIX.length) : id;
 }
 
+/** A stock's name in a sentence or on a button. Like the key, it says the exchange only for BSE. */
+export function labelOf(key: string): string {
+  return exchangeOf(key) === DEFAULT_EXCHANGE
+    ? tickerOf(key)
+    : `${tickerOf(key)} ${exchangeOf(key)}`;
+}
+
+/** From A to Z by ticker, with a company's NSE listing before its BSE one. */
+export function compareKeys(a: string, b: string): number {
+  return (
+    tickerOf(a).localeCompare(tickerOf(b)) ||
+    EXCHANGES.indexOf(exchangeOf(a)) - EXCHANGES.indexOf(exchangeOf(b))
+  );
+}
+
 /** The "EXCHANGE:SYMBOL" form that the other services use. */
 export function toInstrumentId(key: string): string {
   return `${exchangeOf(toKey(key))}:${tickerOf(key)}`;

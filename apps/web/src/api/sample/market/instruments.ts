@@ -1,3 +1,4 @@
+import { toKey } from "@/lib/instrument";
 import type { Instrument } from "../../types";
 
 /** Real companies, invented prices. `price` is where a symbol's made-up history starts, in rupees. */
@@ -100,7 +101,8 @@ const BY_SECTOR: Record<string, readonly Row[]> = {
 
 const DEFAULT_VOLATILITY = 0.011;
 
-export const INSTRUMENTS: readonly SampleInstrument[] = Object.entries(BY_SECTOR).flatMap(
+/** One listing for each company, the NSE one. What counts the whole market counts these. */
+export const COMPANIES: readonly SampleInstrument[] = Object.entries(BY_SECTOR).flatMap(
   ([sector, rows]) =>
     rows.map(([symbol, name, price, volatility = DEFAULT_VOLATILITY]) => ({
       symbol,
@@ -112,3 +114,13 @@ export const INSTRUMENTS: readonly SampleInstrument[] = Object.entries(BY_SECTOR
       volatility,
     })),
 );
+
+/** Every company trades on both exchanges, NSE first. The history builder relies on that order. */
+export const INSTRUMENTS: readonly SampleInstrument[] = [
+  ...COMPANIES,
+  ...COMPANIES.map((company) => ({
+    ...company,
+    symbol: toKey(`BSE:${company.symbol}`),
+    exchange: "BSE",
+  })),
+];

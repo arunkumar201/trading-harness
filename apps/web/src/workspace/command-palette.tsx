@@ -5,6 +5,7 @@ import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useInstruments, useSession } from "@/api/queries";
 import { TIMEFRAMES } from "@/api/types";
+import { SymbolName } from "@/components/symbol-name";
 import {
   CommandDialog,
   CommandEmpty,
@@ -14,6 +15,7 @@ import {
   CommandList,
 } from "@/components/ui/command";
 import { resetChat } from "@/features/chat";
+import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
 import { closePalette, usePalette } from "./palette-store";
 import { useIntents, usePreferences, type DockTab, type LeftTab } from "./preferences";
@@ -67,8 +69,8 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const { openPanel, openTicket } = useIntents();
   const canSignOut = useSession().data?.required;
   const actions: [string, () => void][] = [
-    [`Buy ${symbol}`, () => openTicket({ symbol, side: "BUY" })],
-    [`Sell ${symbol}`, () => openTicket({ symbol, side: "SELL" })],
+    [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
+    [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
     ...PANELS.map(([id, title]): [string, () => void] => [`Open ${title}`, () => openPanel(id)]),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,
@@ -118,13 +120,13 @@ function Stocks() {
       {data?.instruments.map(({ symbol, name }) => (
         <CommandItem
           key={symbol}
-          value={`${symbol} ${name}`}
+          value={`${tickerOf(symbol)} ${exchangeOf(symbol)} ${name}`}
           onSelect={() => {
             closePalette();
             setSymbol(symbol);
           }}
         >
-          <span className="w-28 font-medium">{symbol}</span>
+          <SymbolName symbol={symbol} className="w-36 shrink-0 font-medium" />
           <span className="truncate text-muted-foreground">{name}</span>
         </CommandItem>
       ))}

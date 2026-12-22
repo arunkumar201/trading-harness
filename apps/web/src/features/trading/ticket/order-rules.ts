@@ -1,5 +1,6 @@
 import type { AccountSnapshot } from "@/api/types";
 import { formatInr, formatQuantity } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 
 import { isOnTick, needsPrice, needsTrigger, type Draft, type OrderFields, toOrder } from "./draft";
 
@@ -106,7 +107,7 @@ function quantityProblem(
 function sellProblem(order: OrderFields, account: AccountSnapshot): string | null {
   const position = account.positions.find((item) => item.symbol === order.symbol);
   if (!position?.quantity) {
-    return `You hold no ${order.symbol}. You can only sell shares you own (no short selling).`;
+    return `You hold no ${labelOf(order.symbol)}. You can only sell shares you own (no short selling).`;
   }
   const { quantity, sellable_quantity: sellable } = position;
   if (order.quantity > quantity) {

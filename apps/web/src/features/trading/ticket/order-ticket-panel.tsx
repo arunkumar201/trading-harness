@@ -4,6 +4,7 @@ import { useAccount } from "@/api/queries";
 import { LiveChangePct, LivePrice } from "@/components/live-price";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
+import { SymbolName } from "@/components/symbol-name";
 import { useWatchSymbols } from "@/live/hooks";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
@@ -55,7 +56,9 @@ export function OrderTicketPanel() {
           <SampleBadge label="Paper money" />
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <h2 className="min-w-0 truncate text-base font-semibold">{session.symbol}</h2>
+          <h2 className="min-w-0 text-base font-semibold">
+            <SymbolName symbol={session.symbol} />
+          </h2>
           <LivePrice symbol={session.symbol} className="ml-auto text-base font-semibold" />
           <LiveChangePct symbol={session.symbol} />
         </div>

@@ -10,6 +10,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { labelOf } from "@/lib/instrument";
 
 export type RowAction = "buy" | "sell" | "up" | "down" | "remove";
 
@@ -34,7 +35,7 @@ export function RowMenu({ symbol, tabbable, onAction }: Props) {
           variant="ghost"
           size="icon-xs"
           tabIndex={tabbable ? 0 : -1}
-          aria-label={`Actions for ${symbol}`}
+          aria-label={`Actions for ${labelOf(symbol)}`}
           className="mr-1 text-muted-foreground"
         >
           <EllipsisVerticalIcon />

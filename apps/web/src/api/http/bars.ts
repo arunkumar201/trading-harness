@@ -1,8 +1,9 @@
+import { toKey } from "@/lib/instrument";
 import { ApiError, type CallOptions } from "../client";
 import type { Bar, BarSeries, DataMeta, Timeframe } from "../types";
-import { calendarDay, type Decode, isoInstant, list, number, object, record, text } from "./decode";
+import { calendarDay, type Decode, isoInstant, list, number, object, record } from "./decode";
 import { badResponse } from "./errors";
-import { dataMeta } from "./market-shapes";
+import { dataMeta, stockKey } from "./market-shapes";
 import type { Transport } from "./transport";
 
 type Intraday = Exclude<Timeframe, "1d" | "1w">;
@@ -44,7 +45,7 @@ interface RawSeries {
 }
 
 const series = (bar: Decode<Bar>) =>
-  object<RawSeries>({ symbol: text, bars: list(bar), meta: dataMeta });
+  object<RawSeries>({ symbol: stockKey, bars: list(bar), meta: dataMeta });
 const dailySeries = series(dailyBar);
 const intradaySeries = series(intradayBar);
 
@@ -59,7 +60,7 @@ function inOrder(bars: Bar[]): Bar[] {
 
 function checked(raw: RawSeries, symbol: string): RawSeries {
   // One stock's prices under another's name is worse than no chart.
-  if (raw.symbol.toUpperCase() !== symbol.toUpperCase()) throw badResponse(200, "symbol");
+  if (raw.symbol !== toKey(symbol)) throw badResponse(200, "symbol");
   return { symbol, bars: inOrder(raw.bars), meta: raw.meta };
 }
 

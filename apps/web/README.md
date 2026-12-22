@@ -41,6 +41,12 @@ src/
 tests/            browser tests against the production build
 ```
 
+## NSE and BSE
+
+The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock
+is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows that. Show a stock with
+`<SymbolName>`, and use `labelOf` in sentences and labels. In sample mode every company is on both.
+
 ## Rules for changes
 
 1. A panel gets data from `api/queries.ts`, or `api/tool-queries.ts` for what the backend offers only
@@ -72,6 +78,7 @@ The adapter in `api/http` uses these when they exist and falls back until then. 
 | `GET /api/v1/market/screener`                  | built in the browser from daily bars, at most 250 stocks  |
 | `/api/v1/session`                              | no sign-in screen, see Run it                             |
 | `POST /api/v1/paper/drafts/{id}/confirm`       | nothing to confirm: older backends place orders from chat |
+| `BSE:` in a symbol                             | only NSE stocks work with the backend                     |
 | alerts                                         | kept in this browser, checked only while the page is open |
 
 Predictions and alerts are tools without endpoints of their own. They run through

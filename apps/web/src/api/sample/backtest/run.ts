@@ -39,7 +39,7 @@ export async function runBacktest(
   checkSpec(spec, (symbol) => market.has(symbol));
   const symbols = spec.symbols
     ? [...new Set(spec.symbols)]
-    : market.instruments.map(({ symbol }) => symbol);
+    : market.companies.map(({ symbol }) => symbol);
   const panel = pricePanel(market, symbols);
   const range = testRange(panel.dates, spec);
   const capital = spec.initial_capital;

@@ -8,7 +8,7 @@ import { formatDate, formatQuantity, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { FilterBar } from "./filter-bar";
-import { filterItems, NO_FILTERS, sortItems, type Filters, type Sort } from "./screen";
+import { filterItems, listedOn, NO_FILTERS, sortItems, type Filters, type Sort } from "./screen";
 import { ScreenerTable } from "./screener-table";
 import { useSnapshot } from "./use-snapshot";
 
@@ -21,6 +21,7 @@ export function ScreenerPanel() {
     () => [...new Set(items?.map(({ sector }) => sector).filter(Boolean))].sort(),
     [items],
   );
+  const listed = useMemo(() => listedOn(items ?? [], filters.exchange), [items, filters.exchange]);
   const matches = useMemo(
     () => sortItems(filterItems(items ?? [], filters), sort),
     [items, filters, sort],
@@ -46,27 +47,44 @@ export function ScreenerPanel() {
       />
       <div className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-2 border-b px-3 py-0.5 text-xs">
         <span role="status" className="font-medium">
-          {formatQuantity(matches.length)} of {formatQuantity(items.length)} match
+          {formatQuantity(matches.length)} of {formatQuantity(listed.length)} match
         </span>
         {meta?.synthetic && <SampleBadge />}
       </div>
       {matches.length ? (
-        <ScreenerTable items={matches} sort={sort} onSort={setSort} />
+        <ScreenerTable
+          items={matches}
+          sort={sort}
+          showExchange={filters.exchange === null}
+          onSort={setSort}
+        />
       ) : (
         <div className="min-h-0 flex-1">
           <EmptyState
             title={
-              items.length ? "No stock matches these filters" : "The screener has no stocks yet"
+              listed.length
+                ? "No stock matches these filters"
+                : items.length
+                  ? `The screener has no ${filters.exchange} stocks`
+                  : "The screener has no stocks yet"
             }
             action={
-              items.length > 0 && (
-                <Button size="sm" variant="outline" onClick={() => setFilters(NO_FILTERS)}>
+              listed.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setFilters({ ...NO_FILTERS, exchange: filters.exchange })}
+                >
                   Clear filters
                 </Button>
               )
             }
           >
-            {items.length ? "Turn one off or change the text." : "Refresh once prices have loaded."}
+            {listed.length
+              ? "Turn one off or change the text."
+              : items.length
+                ? "Choose another exchange above."
+                : "Refresh once prices have loaded."}
           </EmptyState>
         </div>
       )}

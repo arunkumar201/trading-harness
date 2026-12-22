@@ -6,7 +6,8 @@ import type { SessionClock } from "./session";
 
 const PULL = 0.15;
 const NOISE = 0.00025;
-const MAX_LOT = 50;
+/** The most shares in one trade, for a stock on NSE. */
+export const MAX_LOT = 50;
 
 /**
  * One symbol in the current session. `bars` starts as the plan for the whole day. As time passes,
@@ -23,13 +24,15 @@ export class LiveSymbol {
   private low = Infinity;
   private volume = 0;
   private time = 0;
+  private readonly maxLot: number;
   private plan = { open: 0, close: 0, volume: 0 };
 
-  constructor(symbol: string, previousClose: number, bars: MinuteBars) {
+  constructor(symbol: string, previousClose: number, bars: MinuteBars, maxLot: number) {
     this.symbol = symbol;
     this.previousClose = previousClose;
     this.bars = bars;
     this.last = previousClose;
+    this.maxLot = maxLot;
   }
 
   /**
@@ -64,7 +67,7 @@ export class LiveSymbol {
     const noise = random.gauss() * Math.max(this.last * NOISE, 2.5);
     const price = this.last + PULL * (this.target(fraction) - this.last) + noise;
     const due = Math.round(this.plan.volume * fraction) - at(this.bars.volume, this.minute);
-    this.trade(nearestTick(price), Math.max(1 + Math.floor(random.next() * MAX_LOT), due));
+    this.trade(nearestTick(price), Math.max(1 + Math.floor(random.next() * this.maxLot), due));
   }
 
   quote(): Quote {

@@ -1,3 +1,4 @@
+import { tickerOf } from "@/lib/instrument";
 import { TICK, at, nearestTick } from "../money";
 import type { SampleInstrument } from "./instruments";
 import { createRandom, type Random } from "./random";
@@ -43,6 +44,11 @@ const MAX_DAILY_MOVE = 0.09;
 /** Eight hundred crore rupees a day. */
 const TYPICAL_TURNOVER_PAISE = 800_000_000_000;
 
+/** How far a BSE price usually is from the NSE one, as a fraction of it. */
+const BSE_SPREAD = 0.0002;
+/** What BSE trades of a stock, as a share of the volume on NSE. */
+export const BSE_VOLUME = 0.05;
+
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value));
 
 function factor(random: Random, volatility: number, length: number): Float64Array {
@@ -57,12 +63,13 @@ function sessionsUpTo(last: number): number[] {
   return days;
 }
 
+/** Every session up to the current one, which is the last. */
 function buildSymbol(
   instrument: SampleInstrument,
   shared: (index: number) => number,
   sessions: number,
   seed: number,
-): { series: DailySeries; plan: DayPlan } {
+): DailySeries {
   const random = createRandom(seed, "daily", instrument.symbol);
   const series: DailySeries = {
     open: new Int32Array(sessions),
@@ -95,8 +102,31 @@ function buildSymbol(
     series.volume[i] = Math.round(usualVolume * busy);
     previous = close;
   }
+  return series;
+}
 
-  const last = sessions - 1;
+/**
+ * The same company on BSE. A whole day moves up or down by a few ticks, so its bars keep their shape
+ * and still add up in every timeframe.
+ */
+function onBse(nse: DailySeries, random: Random): DailySeries {
+  const shifts = nse.close.map(
+    (close) => Math.round((random.gauss() * BSE_SPREAD * close) / TICK) * TICK,
+  );
+  const shifted = (prices: Int32Array) => prices.map((price, i) => price + at(shifts, i));
+  return {
+    open: shifted(nse.open),
+    high: shifted(nse.high),
+    low: shifted(nse.low),
+    close: shifted(nse.close),
+    volume: nse.volume.map((shares) =>
+      Math.ceil(shares * BSE_VOLUME * Math.exp(random.gauss() * 0.3)),
+    ),
+  };
+}
+
+function split(series: DailySeries): { series: DailySeries; plan: DayPlan } {
+  const last = series.close.length - 1;
   const plan = {
     open: at(series.open, last),
     high: at(series.high, last),
@@ -129,7 +159,14 @@ export function buildHistory(
   const series = new Map<string, DailySeries>();
   const plans = new Map<string, DayPlan>();
 
+  const all = new Map<string, DailySeries>();
   for (const instrument of instruments) {
+    const { symbol, exchange } = instrument;
+    const nse = all.get(tickerOf(symbol));
+    if (exchange === "BSE" && nse) {
+      all.set(symbol, onBse(nse, createRandom(seed, "daily", symbol)));
+      continue;
+    }
     let sector = sectors.get(instrument.sector);
     if (!sector) {
       sector = factor(
@@ -140,9 +177,15 @@ export function buildHistory(
       sectors.set(instrument.sector, sector);
     }
     const moves = sector;
-    const built = buildSymbol(instrument, (i) => at(market, i) + at(moves, i), days.length, seed);
-    series.set(instrument.symbol, built.series);
-    plans.set(instrument.symbol, built.plan);
+    all.set(
+      symbol,
+      buildSymbol(instrument, (i) => at(market, i) + at(moves, i), days.length, seed),
+    );
+  }
+  for (const [symbol, whole] of all) {
+    const built = split(whole);
+    series.set(symbol, built.series);
+    plans.set(symbol, built.plan);
   }
   const completed = days.filter((day) => day <= previousTradingDay(session));
   return { days: Int32Array.from(completed.slice(-HISTORY_SESSIONS)), series, plans };

@@ -1,10 +1,10 @@
+import type { Exchange } from "@/lib/instrument";
 import type { Side } from "../types";
 
-/** Charges on delivery trades (CNC) on NSE, as fractions of the value traded. Brokerage is zero. */
+/** Charges on delivery trades (CNC), as fractions of the value traded. Brokerage is zero. */
 export const DELIVERY_RATES = {
   /** Securities transaction tax, on both sides. */
   stt: 0.001,
-  exchange: 0.0000297,
   sebi: 0.000001,
   /** On buys only. */
   stampDuty: 0.00015,
@@ -20,9 +20,26 @@ export interface Charges {
   stamp_duty: number;
 }
 
+/**
+ * What the exchange takes on each side. The prediction package read these from Zerodha's charges page
+ * on 2026-12-22, with BSE's lower fee from 2027.
+ */
+function exchangeRate(exchange: Exchange, date: string): number {
+  if (exchange === "NSE") return 0.0000307;
+  return date < "2027-01-01" ? 0.0000375 : 0.00003;
+}
+
+export interface TradeValue {
+  side: Side;
+  value: number;
+  exchange: Exchange;
+  /** The day of the trade, as YYYY-MM-DD. */
+  date: string;
+}
+
 /** Not rounded, in the unit `value` is in. */
-export function deliveryCharges(side: Side, value: number): Charges {
-  const exchange = value * DELIVERY_RATES.exchange;
+export function deliveryCharges({ side, value, exchange: where, date }: TradeValue): Charges {
+  const exchange = value * exchangeRate(where, date);
   const sebi = value * DELIVERY_RATES.sebi;
   return {
     stt: value * DELIVERY_RATES.stt,
@@ -34,9 +51,6 @@ export function deliveryCharges(side: Side, value: number): Charges {
 }
 
 /** What a trade costs, each charge rounded to whole paise as a contract note shows it. */
-export function chargesInPaise(side: Side, value: number): number {
-  return Object.values(deliveryCharges(side, value)).reduce(
-    (sum, charge) => sum + Math.round(charge),
-    0,
-  );
+export function chargesInPaise(trade: TradeValue): number {
+  return Object.values(deliveryCharges(trade)).reduce((sum, charge) => sum + Math.round(charge), 0);
 }

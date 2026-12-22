@@ -1,9 +1,10 @@
 import { type AccountSnapshot, ORDER_TYPES, type OrderView } from "../types";
 import { flag, list, nullable, number, object, oneOf, text } from "./decode";
+import { stockKey } from "./market-shapes";
 
 export const orderView = object<OrderView>({
   id: text,
-  symbol: text,
+  symbol: stockKey,
   side: oneOf(["BUY", "SELL"]),
   quantity: number,
   filled_quantity: number,
@@ -27,7 +28,7 @@ export const accountSnapshot = object<AccountSnapshot>({
   charges_paid: number,
   positions: list(
     object({
-      symbol: text,
+      symbol: stockKey,
       quantity: number,
       average_price: number,
       last_price: number,
