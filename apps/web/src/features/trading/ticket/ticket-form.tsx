@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useApi } from "@/api/context";
 import {
   ORDER_TYPES,
   type AccountSnapshot,
@@ -18,7 +19,7 @@ import {
   needsTrigger,
   parsePrice,
   parseQuantity,
-  TYPE_HELP,
+  typeHelp,
   toOrder,
   toTickText,
   withType,
@@ -48,6 +49,7 @@ interface Props {
 
 export function TicketForm({ symbol, seed, account, placement }: Props) {
   const { quotes } = useFeed();
+  const { kind } = useApi();
   const exchange = exchangeOf(symbol);
   const [draft, setDraft] = useState(() => draftFrom(seed, exchange));
   // Changes only when the price moves into another band, so ticks don't redraw the form.
@@ -166,7 +168,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
               className="text-xs"
               onChange={(type) => change(withType(draft, type, readLast(), exchange))}
             />
-            <p className="text-xs text-muted-foreground">{TYPE_HELP[draft.type]}</p>
+            <p className="text-xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
           </div>
           <NumberField
             label="Quantity"

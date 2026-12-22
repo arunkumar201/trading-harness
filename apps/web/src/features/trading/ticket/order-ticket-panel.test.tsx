@@ -323,3 +323,10 @@ it("offers to try again when the account did not load", async () => {
   renderPanel(<OrderTicketPanel />);
   expect(await screen.findByRole("button", { name: "Try again" })).toBeVisible();
 });
+
+it("says an order waits for a close when the backend fills it", async () => {
+  renderPanel(<OrderTicketPanel />, { kind: "api", getAccount: async () => makeAccount() });
+  expect(
+    await screen.findByText("Waits for the next session's close, then fills there."),
+  ).toBeVisible();
+});

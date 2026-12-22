@@ -1,3 +1,4 @@
+import type { HarnessApi } from "@/api/client";
 import type { OrderTicket, OrderType, Side } from "@/api/types";
 import { nearestPrice, tickSize } from "@/lib/tick";
 import type { Exchange } from "@/lib/instrument";
@@ -20,12 +21,23 @@ export interface TicketSeed {
 /** The order without its id. */
 export type OrderFields = Omit<OrderTicket, "client_order_id">;
 
-export const TYPE_HELP: Record<OrderType, string> = {
+const LIVE_HELP: Record<OrderType, string> = {
   MARKET: "Fills now at the current market price.",
   LIMIT: "Fills only at your price or better.",
   SL: "Waits for the trigger price, then becomes a limit order.",
   "SL-M": "Waits for the trigger price, then fills at the market price.",
 };
+
+/** The backend fills paper orders at daily closes, and never at the moment they are placed. */
+const CLOSE_HELP: Record<OrderType, string> = {
+  MARKET: "Waits for the next session's close, then fills there.",
+  LIMIT: "Waits for the next session's close. Fills only at your price or better.",
+  SL: "Waits for a close past the trigger price, then becomes a limit order.",
+  "SL-M": "Waits for a close past the trigger price, then fills there.",
+};
+
+export const typeHelp = (type: OrderType, kind: HarnessApi["kind"]): string =>
+  (kind === "api" ? CLOSE_HELP : LIVE_HELP)[type];
 
 export const needsPrice = (type: OrderType): boolean => type === "LIMIT" || type === "SL";
 export const needsTrigger = (type: OrderType): boolean => type === "SL" || type === "SL-M";

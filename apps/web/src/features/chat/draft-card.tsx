@@ -66,7 +66,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
             <p className="min-w-0 font-semibold break-words">{orderName(ticket)}</p>
             <SampleBadge label="Paper money" />
           </div>
-          <Details draft={draft} />
+          <Details draft={draft} atClose={api.kind === "api"} />
         </>
       )}
       <p role="status" className={cn("break-words", bad && "text-destructive")}>
@@ -112,7 +112,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
   );
 }
 
-function Details({ draft }: { draft: OrderDraft }) {
+function Details({ draft, atClose }: { draft: OrderDraft; atClose: boolean }) {
   const { ticket } = draft;
   const lines: [string, string][] = [
     ["Stock", `${tickerOf(ticket.symbol)}, ${exchangeOf(ticket.symbol)}`],
@@ -130,6 +130,8 @@ function Details({ draft }: { draft: OrderDraft }) {
     ["Value, about", formatInr(draft.estimated_value)],
     ["Charges, about", formatInr(draft.estimated_charges)],
   );
+  // The backend never fills at the moment an order is placed. The sample market does.
+  if (atClose) lines.push(["Fills", "At the next session's close or later"]);
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
       {lines.map(([name, value]) => (

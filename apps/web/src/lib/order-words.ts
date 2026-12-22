@@ -31,6 +31,6 @@ export function outcomeText(order: OrderView): string {
     case "CANCELLED":
       return order.reason ?? "The order was cancelled.";
     default:
-      return "Waiting for its price. You can cancel it under Orders.";
+      return "It fills when its price comes. You can cancel it under Orders.";
   }
 }
