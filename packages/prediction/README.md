@@ -53,7 +53,7 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
 | `instrument_id` | `NSE:RELIANCE` style |
 | `as_of_session` | Last session whose data was used. The forecast is made after its close |
 | `created_at` | UTC time it was made |
-| `is_backfill` | Made after the next open, or by a model that already saw later sessions. **Never score it as live** |
+| `is_backfill` | Made after the next open, or when the model or the data already had a later session. **Never score it as live** |
 | `spec.horizon`, `.target`, `.loss` | Sessions, gain level, loss level (positive number) |
 | `expected_return` | From entry to exit, before costs |
 | `prob_positive`, `prob_target`, `prob_loss` | Three separate chances. Target and loss can both happen |

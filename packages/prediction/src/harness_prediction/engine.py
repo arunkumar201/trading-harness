@@ -327,8 +327,10 @@ def forecast(
         settings.costs,
     )
     entry_open = datetime.combine(next_session or next_weekday(session), MARKET_OPEN, IST)
-    # Nor is it live if the model has already learned from later sessions.
-    backfill = created >= entry_open or session < card.label_end
+    # Nor is it live if the model or the data already has a later session, for example a special
+    # Saturday session before the next weekday.
+    later_known = session < card.label_end or session < data.sessions[-1].date()
+    backfill = created >= entry_open or later_known
     fingerprint = known.fingerprint()
     records: list[dict[str, Any]] = rows[["instrument_id", *CONTEXT_COLUMNS]].to_dict("records")  # type: ignore[assignment]
     return [

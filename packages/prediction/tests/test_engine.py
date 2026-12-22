@@ -283,3 +283,16 @@ def test_release_checks_compare_against_the_baselines_after_costs():
         "high": 0.02,
     }
     assert not passed(worse)["expected_return_beats_linear"]
+
+
+def test_a_forecast_is_backfill_when_the_data_has_later_sessions(noise, tmp_path):
+    """A Saturday session makes a Friday forecast late, although the next weekday is Monday."""
+    data, _, _ = noise
+    day = data.sessions[-2].date()
+    registry = FileModelRegistry(tmp_path)
+    card = train(data.truncated(day), SPEC, FAST, registry, threads=2)
+    close = datetime(day.year, day.month, day.day, 10, 5, tzinfo=UTC)
+    before = forecast(data.truncated(day), card.model_id, registry, now=lambda: close)
+    assert not any(f.is_backfill for f in before)
+    after = forecast(data, card.model_id, registry, as_of=day, now=lambda: close)
+    assert all(f.is_backfill for f in after)
