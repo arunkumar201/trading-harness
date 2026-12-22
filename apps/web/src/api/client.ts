@@ -17,6 +17,7 @@ import type {
   ScreenerData,
   ServicesData,
   Timeframe,
+  ToolResult,
 } from "./types";
 
 /** Each call can be stopped. A stopped call rejects with an AbortError. */
@@ -39,6 +40,8 @@ export interface HarnessApi {
   readonly kind: "api" | "sample";
 
   getServices(options?: CallOptions): Promise<ServicesData>;
+  /** Runs one of the tools that `getServices` lists. Status 404 means the backend doesn't have it. */
+  runTool(name: string, args: object, options?: CallOptions): Promise<ToolResult>;
 
   listInstruments(options?: CallOptions): Promise<InstrumentList>;
   getOverview(options?: CallOptions): Promise<MarketOverview>;

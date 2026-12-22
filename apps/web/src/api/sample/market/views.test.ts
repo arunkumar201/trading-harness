@@ -49,7 +49,14 @@ it("marks every event as a sample, newest first, none in the future", async () =
 
 it("reports its services and that nothing trades live", async () => {
   const { services, chat, live_trading } = await testApi().getServices();
-  expect(services.map(({ name }) => name)).toEqual(["market", "research", "paper", "news"]);
+  expect(services.map(({ name }) => name)).toEqual([
+    "market",
+    "research",
+    "paper",
+    "news",
+    "prediction",
+    "monitoring",
+  ]);
   expect(chat).toEqual({ mode: "commands", model: null });
   expect(live_trading).toBe(false);
 });

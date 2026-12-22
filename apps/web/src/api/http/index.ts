@@ -2,7 +2,7 @@ import type { HarnessApi } from "../client";
 import type { OrderTicket } from "../types";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
-import { conversation, conversationList } from "./chat-shapes";
+import { conversation, conversationList, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { eventsData, instrumentList, marketOverview, servicesData } from "./market-shapes";
 import { accountSnapshot, orderView } from "./paper-shapes";
@@ -45,6 +45,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     kind: "api",
 
     getServices: ({ signal } = {}) => http.json("/api/v1/services", servicesData, { signal }),
+    runTool: (name, args, { signal } = {}) =>
+      http.json(`/api/v1/tools/${id(name)}`, toolResult, {
+        method: "POST",
+        body: { arguments: args },
+        signal,
+      }),
 
     listInstruments: ({ signal } = {}) =>
       http.json("/api/v1/market/instruments", instrumentList, { signal }),

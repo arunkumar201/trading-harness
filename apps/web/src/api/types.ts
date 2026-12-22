@@ -148,6 +148,124 @@ export interface ToolResult {
   synthetic: boolean;
 }
 
+// Predictions ------------------------------------------------------------------------------------
+
+/** All rates and chances are fractions: 0.05 is 5%. Instrument ids look like NSE:RELIANCE. */
+export interface StockForecast {
+  forecast_id: string;
+  instrument_id: string;
+  /** The last session whose prices were used. */
+  as_of_session: string;
+  /** Made after the fact, so it must not pass for a live forecast. */
+  is_backfill: boolean;
+  /** `target` and `loss` are both positive: the gain and the fall that count as touched. */
+  spec: { horizon: number; target: number; loss: number };
+  expected_return: number;
+  net_expected_return: number;
+  prob_positive: number;
+  prob_target: number;
+  prob_loss: number;
+  round_trip_cost: number;
+  model_id: string;
+  model_status: "approved" | "experimental";
+  data_kind: "real" | "sample";
+}
+
+export interface StockForecasts {
+  instrument_id: string;
+  forecasts: StockForecast[];
+}
+
+export interface RankedStock {
+  rank: number;
+  score: number;
+  forecast: StockForecast;
+}
+
+/** Either list can be empty. That is a normal answer. */
+export interface StockRankings {
+  as_of_session: string | null;
+  bullish: RankedStock[];
+  bearish: RankedStock[];
+  considered: number;
+  /** How many stocks each limit removed. */
+  rejected: Record<string, number>;
+  note: string;
+  model_status: "approved" | "experimental" | null;
+}
+
+// Alerts kept by the backend ---------------------------------------------------------------------
+
+export type AlertTrigger =
+  | { kind: "price_level"; side: "above" | "below"; level: number }
+  /** `pct` is in percent. No window compares with the close of the day before. */
+  | {
+      kind: "percent_move";
+      direction: "up" | "down" | "either";
+      pct: number;
+      window_seconds: number | null;
+    }
+  | { kind: "volume_jump"; multiple: number; interval: string }
+  | {
+      kind: "indicator";
+      indicator: string;
+      side: "above" | "below";
+      period: number;
+      level: number | null;
+      interval: string;
+    }
+  | {
+      kind: "event";
+      kinds: string[];
+      tags: string[];
+      keywords: string[];
+      min_severity: number;
+      verified_only: boolean;
+    };
+
+export interface ServerAlert {
+  id: string;
+  /** `done` is an alert that fired and has ended. `archived` is a deleted one. */
+  status: "active" | "paused" | "done" | "archived";
+  created_at: string;
+  name: string;
+  /** Null for a news alert about any stock. */
+  instrument_id: string | null;
+  trigger: AlertTrigger;
+  repeat: "once" | "every";
+  expires_at: string | null;
+}
+
+/** What this app sends to make an alert. The backend fills in the rest and refuses other fields. */
+export interface NewAlert {
+  name: string;
+  instrument_id: string;
+  trigger:
+    | { kind: "price_level"; side: "above" | "below"; level: number }
+    | { kind: "percent_move"; direction: "up" | "down" | "either"; pct: number };
+}
+
+export interface AlertNotification {
+  /** Grows with every notification. */
+  seq: number;
+  id: string;
+  /** `title` and `body` can quote outside text, such as a headline. Show them as plain text only. */
+  title: string;
+  body: string;
+  severity: "info" | "warning" | "critical";
+  instrument_id: string | null;
+  is_sample: boolean;
+  created_at: string;
+  read_at: string | null;
+}
+
+export interface AlertNotifications {
+  /** Newest first. */
+  notifications: AlertNotification[];
+  /** All unread ones, also those that are not in the list. */
+  unread: number;
+}
+
 // Research ---------------------------------------------------------------------------------------
 
 export const STRATEGIES = ["momentum", "mean_reversion", "equal_weight"] as const;

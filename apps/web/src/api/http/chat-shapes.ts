@@ -11,7 +11,7 @@ import {
   withDefault,
 } from "./decode";
 
-const toolResult = object<ToolResult>({
+export const toolResult = object<ToolResult>({
   summary: text,
   data: withDefault(record, {}),
   source: text,

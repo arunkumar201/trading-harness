@@ -14,6 +14,8 @@ import { MarketViews } from "./market/views";
 import { sampleMeta } from "./meta";
 import { SAMPLE_SERVICES } from "./services";
 import { browserStorage, JsonStore } from "./storage";
+import { sampleTools } from "./tools";
+import { SampleMonitoring } from "./tools/monitoring";
 
 export interface SampleApiOptions {
   /** The same seed always gives the same price history. */
@@ -56,6 +58,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
   const api: HarnessApi = {
     kind: "sample",
     getServices: read(() => structuredClone(SAMPLE_SERVICES)),
+    runTool: (name, args, { signal } = {}) => respond(({ runTool }) => runTool(name, args), signal),
 
     listInstruments: read(({ market }) => ({
       instruments: market.instruments.map(({ symbol, name, sector, exchange, isin }) => ({
@@ -149,10 +152,13 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
   const account = new PaperAccount(market, store, now, state);
   // First in line, so an order that a price fills is filled before anyone sees that price.
   market.onMove(() => account.onPrices());
+  const monitoring = new SampleMonitoring(market, storage, now);
+  market.onMove(() => monitoring.onPrices());
   return {
     market,
     account,
     views: new MarketViews(market, now),
+    runTool: sampleTools(market, seed, monitoring),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
   };
