@@ -1,0 +1,31 @@
+[project]
+name = "vibe-trading-vendored"
+version = "0.1.21"
+description = "The India equity engine, metrics and validation from HKUDS/Vibe-Trading (MIT). See UPSTREAM.md."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "defusedxml>=0.7.1",
+    "exchange-calendars>=4.13.2,<5",
+    "httpx>=0.28.0",
+    "numpy>=1.24.0",
+    "pandas>=2.0.0,<3.0.0",
+    "pydantic>=2.0.0",
+    "requests>=2.31.0",
+    "scipy>=1.10.0",
+    "yfinance>=0.2.30",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "agent"}
+
+[tool.setuptools.packages.find]
+where = ["agent"]
+include = ["src*", "backtest*"]
+
+[tool.setuptools.package-data]
+"src" = ["data_gateway/*.json"]
