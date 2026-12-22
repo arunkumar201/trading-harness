@@ -70,6 +70,8 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       `Chart in ${timeframe} bars`,
       () => setTimeframe(timeframe),
     ]),
+    ["Theme: light", () => setTheme("light")],
+    ["Theme: dark", () => setTheme("dark")],
     ["Theme: same as this device", () => setTheme("system")],
   ];
   if (api.kind === "api") {

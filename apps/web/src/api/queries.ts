@@ -24,6 +24,7 @@ export const keys = {
   account: ["paper", "account"],
   backtests: ["backtests"],
   backtest: (id: string) => ["backtests", id],
+  runBacktest: ["run-backtest"],
   conversations: ["conversations"],
   conversation: (id: string) => ["conversations", id],
 } as const;
@@ -149,6 +150,7 @@ export const useRunBacktest = () => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
+    mutationKey: keys.runBacktest,
     mutationFn: (spec: BacktestSpec) => api.runBacktest(spec),
     onSuccess: (run) => {
       client.setQueryData(keys.backtest(run.id), run);

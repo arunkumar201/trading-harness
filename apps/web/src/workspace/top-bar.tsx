@@ -34,6 +34,7 @@ export function TopBar() {
       <Button
         variant="ghost"
         size="icon-sm"
+        className="hidden sm:inline-flex"
         onClick={() => setTheme(dark ? "light" : "dark")}
         aria-label={dark ? "Use the light theme" : "Use the dark theme"}
       >

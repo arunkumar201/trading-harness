@@ -64,7 +64,9 @@ export function StatusMenu() {
           </ul>
         </PopoverContent>
       </Popover>
-      {(sample || synthetic) && <SampleBadge label="Sample market" />}
+      {(sample || synthetic) && (
+        <SampleBadge label="Sample market" className="hidden sm:inline-flex" />
+      )}
     </>
   );
 }

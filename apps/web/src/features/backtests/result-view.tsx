@@ -8,6 +8,7 @@ import { compare } from "./comparison";
 import { EquityChart } from "./equity-chart";
 import { Metrics } from "./metrics";
 import { STRATEGY_INFO } from "./strategies";
+import { FallsTable, MonthlyTable } from "./returns-tables";
 import { CostsTable, FoldsTable } from "./tables";
 
 export function ResultView({ run }: { run: BacktestRun }) {
@@ -38,6 +39,10 @@ export function ResultView({ run }: { run: BacktestRun }) {
       <div className="grid border-t @3xl:grid-cols-[3fr_2fr] @3xl:divide-x">
         <FoldsTable folds={report.folds} />
         <CostsTable costs={report.costs} />
+      </div>
+      <div className="grid border-t @3xl:grid-cols-[3fr_2fr] @3xl:divide-x">
+        <MonthlyTable equity={versus.equity} capital={spec.initial_capital} />
+        <FallsTable equity={versus.equity} capital={spec.initial_capital} />
       </div>
       <p className="px-3 py-2 text-xs text-muted-foreground">{sourceLine(meta)}</p>
     </div>

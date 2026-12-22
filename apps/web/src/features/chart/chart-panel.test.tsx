@@ -68,7 +68,7 @@ describe("ChartPanel", () => {
     await ready();
     expect(screen.getByRole("heading", { name: "TCS" })).toBeVisible();
     expect(await screen.findByText("Tata Consultancy Services")).toBeVisible();
-    expect(screen.getByText("Sample data")).toBeVisible();
+    expect(screen.getByText("Sample")).toBeVisible();
     expect(canvas()).toHaveAccessibleName("TCS daily chart, last price 399.00");
     expect(seriesOf("Candlestick")[0]?.data).toHaveLength(300);
   });

@@ -1,0 +1,90 @@
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect, test, type Page } from "@playwright/test";
+
+const open = async (page: Page) => {
+  await page.goto("/");
+  await expect(page.getByRole("banner")).toContainText("Prices live");
+  await expect(page.locator("canvas").first()).toBeVisible();
+};
+
+test("places a paper order from the ticket and shows it in orders and positions", async ({
+  page,
+}) => {
+  await open(page);
+  const ticket = page.getByRole("region", { name: "Trade" });
+  await ticket.getByRole("textbox", { name: /Quantity/ }).fill("5");
+  await ticket.getByRole("button", { name: "Review order" }).click();
+  await ticket.getByRole("button", { name: "Buy 5 RELIANCE" }).click();
+  await expect(page.getByRole("row", { name: /RELIANCE/ }).first()).toContainText("5");
+  await page.getByRole("tab", { name: "Orders" }).click();
+  const order = page.getByRole("row", { name: /RELIANCE/ }).first();
+  await expect(order).toContainText(/Buy/i);
+  await expect(order).toContainText(/Done|Complete|Filled/i);
+  await page.reload();
+  await expect(page.getByRole("row", { name: /RELIANCE/ }).first()).toBeVisible();
+});
+
+test("trades and tests a strategy from the chat", async ({ page }) => {
+  await open(page);
+  const chat = page.getByRole("region", { name: "Chat" });
+  const box = chat.getByRole("combobox").or(chat.getByRole("textbox")).first();
+  await box.fill("/buy TCS 2");
+  await box.press("Escape");
+  await box.press("Enter");
+  await expect(chat.getByRole("log")).toContainText("Paper order");
+  await page.getByRole("tab", { name: "Orders" }).click();
+  await expect(page.getByRole("row", { name: /TCS/ }).first()).toBeVisible();
+  await box.fill("/backtest momentum");
+  await box.press("Escape");
+  await box.press("Enter");
+  await chat.getByRole("button", { name: "Open backtest" }).click();
+  const result = page.getByRole("region", { name: "Result" });
+  await expect(result).toContainText("Largest fall");
+  await expect(result).toContainText("Return each month");
+});
+
+test("draws every timeframe and keeps the choice after a reload", async ({ page }) => {
+  await open(page);
+  for (const name of ["1m", "5m", "15m", "1h", "1W"]) {
+    await page.getByRole("radio").filter({ hasText: name }).first().click();
+    await expect(page.getByRole("region", { name: "Chart" }).getByRole("alert")).toHaveCount(0);
+  }
+  await page.reload();
+  await expect(page.getByRole("radio").filter({ hasText: "1W" }).first()).toBeChecked();
+});
+
+test("stops trading and refuses orders until it is allowed again", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Stop trading" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Stop trading" }).click();
+  await expect(page.getByRole("banner")).toContainText("Trading stopped");
+  await expect(page.getByRole("button", { name: "Review order" })).toBeDisabled();
+});
+
+for (const theme of ["dark", "light"] as const) {
+  test(`has no accessibility faults that a checker can find, ${theme}`, async ({ page }) => {
+    test.setTimeout(60_000);
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await open(page);
+    for (const tab of ["Positions", "Orders", "Alerts", "Backtests", "News", "Screener"]) {
+      await page.getByRole("tab", { name: tab }).click();
+      await page.waitForTimeout(300);
+      const { violations } = await new AxeBuilder({ page }).analyze();
+      expect(violations.map(({ id, nodes }) => [tab, id, nodes[0]?.html])).toEqual([]);
+    }
+  });
+}
+
+test("fits a phone without scrolling sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await open(page);
+  for (const tab of ["Watchlist", "Trade", "Positions", "Chat", "Screener", "Backtests"]) {
+    await page.getByRole("tab", { name: tab }).click();
+    const extra = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(extra, tab).toBe(0);
+  }
+  const stop = await page.getByRole("button", { name: /Stop/ }).boundingBox();
+  expect((stop?.x ?? 0) + (stop?.width ?? 0)).toBeLessThanOrEqual(360);
+});

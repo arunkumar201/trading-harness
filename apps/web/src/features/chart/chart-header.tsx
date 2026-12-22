@@ -20,23 +20,29 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHead
   const name = useInstruments().data?.instruments.find((item) => item.symbol === symbol)?.name;
 
   return (
-    <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-2 py-1">
-      <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-        <h2 className="text-base font-semibold">{symbol}</h2>
-        {name && <span className="max-w-56 truncate text-muted-foreground">{name}</span>}
-        <LivePrice symbol={symbol} className="text-base font-semibold" />
-        <span className="flex gap-1.5">
-          <LiveChange symbol={symbol} />
-          <LiveChangePct symbol={symbol} />
-        </span>
-        {synthetic && <SampleBadge className="self-center" />}
-      </div>
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-        <TimeframeToggle timeframe={timeframe} />
-        <ViewControls onReset={onReset} />
-        <div className="ml-auto flex gap-1">
-          <TradeButton symbol={symbol} side="BUY" />
-          <TradeButton symbol={symbol} side="SELL" />
+    <header className="@container shrink-0 border-b">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-1">
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+          <h2 className="text-base font-semibold">{symbol}</h2>
+          {name && (
+            <span className="max-w-56 truncate text-muted-foreground @3xl:hidden @5xl:inline">
+              {name}
+            </span>
+          )}
+          <LivePrice symbol={symbol} className="text-base font-semibold" />
+          <span className="flex gap-1.5">
+            <LiveChange symbol={symbol} />
+            <LiveChangePct symbol={symbol} />
+          </span>
+          {synthetic && <SampleBadge label="Sample" className="self-center" />}
+        </div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+          <TimeframeToggle timeframe={timeframe} />
+          <ViewControls onReset={onReset} />
+          <div className="ml-auto flex gap-1">
+            <TradeButton symbol={symbol} side="BUY" />
+            <TradeButton symbol={symbol} side="SELL" />
+          </div>
         </div>
       </div>
     </header>

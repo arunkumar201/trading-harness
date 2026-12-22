@@ -1,6 +1,7 @@
+import { useIsMutating } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { useBacktest, useBacktests, useRunBacktest } from "@/api/queries";
+import { keys, useBacktest, useBacktests, useRunBacktest } from "@/api/queries";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { useIntents } from "@/workspace/preferences";
 
@@ -15,7 +16,9 @@ export function BacktestsPanel() {
   const wanted = useIntents((state) => state.backtestId);
   const newest = useBacktests().data?.[0]?.id ?? null;
   const selectedId = wanted ?? newest;
-  const { mutate, isPending, error } = useRunBacktest();
+  const { mutate, error } = useRunBacktest();
+  // Not `isPending`: that is lost when the person looks at another tab during a run.
+  const isPending = useIsMutating({ mutationKey: keys.runBacktest }) > 0;
   const page = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLElement>(null);
 

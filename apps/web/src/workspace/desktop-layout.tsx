@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
@@ -25,7 +24,7 @@ export function DesktopLayout() {
       <ResizablePanel id="centre" minSize={380}>
         <ResizablePanelGroup {...centre} orientation="vertical">
           <ResizablePanel id="chart" minSize={220}>
-            <Region id="chart" />
+            <PanelView id="chart" />
           </ResizablePanel>
           <Handle label="Resize the chart" />
           <ResizablePanel id="dock" defaultSize="34" minSize={120}>
@@ -41,12 +40,12 @@ export function DesktopLayout() {
       <Handle label="Resize trade and chat" />
       <ResizablePanel id="right" defaultSize="23" minSize={300} maxSize="45">
         <ResizablePanelGroup {...right} orientation="vertical">
-          <ResizablePanel id="trade" defaultSize="50" minSize={160}>
-            <Region id="trade" header />
+          <ResizablePanel id="trade" defaultSize="57" minSize={160}>
+            <Region id="trade" />
           </ResizablePanel>
           <Handle label="Resize the chat" />
           <ResizablePanel id="chat" minSize={200}>
-            <Region id="chat" header />
+            <Region id="chat" />
           </ResizablePanel>
         </ResizablePanelGroup>
       </ResizablePanel>
@@ -63,15 +62,11 @@ function Handle({ label }: { label: string }) {
   );
 }
 
-function Region({ id, header = false }: { id: PanelId; header?: boolean }): ReactNode {
+function Region({ id }: { id: PanelId }) {
   const title = panelTitle(id);
   return (
     <section aria-label={title} className="flex h-full min-h-0 flex-col bg-card">
-      {header && (
-        <h2 className="flex h-8 shrink-0 items-center border-b px-3 text-sm font-medium">
-          {title}
-        </h2>
-      )}
+      <h2 className="flex h-8 shrink-0 items-center border-b px-3 text-sm font-medium">{title}</h2>
       <div className="min-h-0 flex-1">
         <PanelView id={id} />
       </div>
