@@ -35,6 +35,12 @@ src/
 tests/            browser tests against the production build
 ```
 
+## NSE and BSE
+
+The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock
+is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows that. Show a stock with
+`<SymbolName>`, and use `labelOf` in sentences and labels. In sample mode every company is on both.
+
 ## Rules for changes
 
 1. A panel gets data from `api/queries.ts` and live prices from `live/hooks.ts`. It never calls `fetch`.
@@ -62,6 +68,7 @@ The adapter in `api/http` uses these when they exist and falls back until then. 
 | `GET /api/v1/market/bars/{symbol}?interval=5m` | intraday charts say they aren't available                 |
 | `GET /api/v1/market/screener`                  | built in the browser from daily bars, at most 250 stocks  |
 | `POST` and `DELETE /api/v1/session`            | set `HARNESS_API_TOKEN` for the Vite server               |
+| `BSE:` in a symbol                             | only NSE stocks work with the backend                     |
 | alerts                                         | kept in this browser, checked only while the page is open |
 
 ## Copied code

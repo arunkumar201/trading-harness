@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { ScreenerRow } from "@/api/types";
 
-import { filterItems, NO_FILTERS, sortItems, toItem, togglePreset } from "./screen";
+import { filterItems, NO_FILTERS, sortItems, toItem, togglePreset, type Filters } from "./screen";
 
 const item = (symbol: string, extra: Partial<ScreenerRow> = {}) =>
   toItem({
@@ -58,7 +58,27 @@ describe("filterItems", () => {
   });
 });
 
+it("starts with NSE, so no company is there twice, and searches tickers only", () => {
+  const items = ["INFY", "BSE:INFY", "BSE:TCS"].map((symbol) => item(symbol, { name: "Any" }));
+  const on = (exchange: Filters["exchange"], text = "") =>
+    symbols(filterItems(items, { ...NO_FILTERS, exchange, text }));
+  expect(symbols(filterItems(items, NO_FILTERS))).toEqual(["INFY"]);
+  expect(on("BSE")).toEqual(["BSE:INFY", "BSE:TCS"]);
+  expect(on(null)).toEqual(["INFY", "BSE:INFY", "BSE:TCS"]);
+  expect(on(null, "bse:")).toEqual([]);
+});
+
 describe("sortItems", () => {
+  it("puts the two listings of a company next to each other, NSE first", () => {
+    const items = [item("BSE:B"), item("BSE:A"), item("B"), item("A")];
+    expect(symbols(sortItems(items, { key: "symbol", descending: false }))).toEqual([
+      "A",
+      "BSE:A",
+      "B",
+      "BSE:B",
+    ]);
+  });
+
   it("keeps rows with no value last in both directions", () => {
     const items = [
       item("NONE", { rsi_14: null }),

@@ -1,4 +1,5 @@
 import type { ScreenerRow } from "@/api/types";
+import { compareKeys, exchangeOf, tickerOf, type Exchange } from "@/lib/instrument";
 
 /** A row with the two distances traders read, worked out once per snapshot. */
 export interface ScreenerItem extends ScreenerRow {
@@ -72,12 +73,14 @@ export const PRESETS: readonly Preset[] = [
 ];
 
 export interface Filters {
+  /** Null shows both exchanges, so most companies twice. */
+  exchange: Exchange | null;
   text: string;
   sector: string | null;
   presets: readonly PresetId[];
 }
 
-export const NO_FILTERS: Filters = { text: "", sector: null, presets: [] };
+export const NO_FILTERS: Filters = { exchange: "NSE", text: "", sector: null, presets: [] };
 
 export function toItem(row: ScreenerRow): ScreenerItem {
   return {
@@ -94,33 +97,37 @@ export function togglePreset(active: readonly PresetId[], id: PresetId): PresetI
   return [...active.filter((other) => other !== opposite), id];
 }
 
+/** The stocks a search starts from. */
+export const listedOn = (items: readonly ScreenerItem[], exchange: Exchange | null) =>
+  exchange ? items.filter(({ symbol }) => exchangeOf(symbol) === exchange) : items;
+
 export function filterItems(items: readonly ScreenerItem[], filters: Filters): ScreenerItem[] {
   const text = filters.text.trim().toLowerCase();
   const presets = PRESETS.filter((preset) => filters.presets.includes(preset.id));
-  return items.filter(
+  return listedOn(items, filters.exchange).filter(
     (item) =>
       (!text ||
-        item.symbol.toLowerCase().includes(text) ||
+        tickerOf(item.symbol).toLowerCase().includes(text) ||
         item.name.toLowerCase().includes(text)) &&
       (filters.sector === null || item.sector === filters.sector) &&
       presets.every((preset) => preset.matches(item)),
   );
 }
 
-/** Rows with no value go last in both directions, and ties keep the order of the alphabet. */
+/** Rows with no value go last in both directions, and ties go from A to Z. */
 export function sortItems(items: readonly ScreenerItem[], { key, descending }: Sort) {
   const direction = descending ? -1 : 1;
   return items.toSorted((a, b) => {
     const left = a[key];
     const right = b[key];
     if (typeof left === "string" || typeof right === "string") {
-      return direction * a.symbol.localeCompare(b.symbol);
+      return direction * compareKeys(a.symbol, b.symbol);
     }
     if (left === null || right === null) {
       if (left !== right) return left === null ? 1 : -1;
     } else if (left !== right) {
       return direction * (left - right);
     }
-    return a.symbol.localeCompare(b.symbol);
+    return compareKeys(a.symbol, b.symbol);
   });
 }

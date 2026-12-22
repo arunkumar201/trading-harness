@@ -15,6 +15,8 @@ const SETTLE_MS = 200;
 interface Props {
   items: readonly ScreenerItem[];
   sort: Sort;
+  /** Set when the list has more than one exchange. */
+  showExchange: boolean;
   onSort: (sort: Sort) => void;
 }
 
@@ -24,7 +26,7 @@ function toggleWatch(symbol: string): void {
   else addToWatchlist(symbol);
 }
 
-export function ScreenerTable({ items, sort, onSort }: Props) {
+export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
   const scroller = useRef<HTMLDivElement>(null);
   const pendingFocus = useRef<string | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
@@ -116,6 +118,7 @@ export function ScreenerTable({ items, sort, onSort }: Props) {
                   item={item}
                   index={index}
                   sortedBy={sort.key}
+                  showExchange={showExchange}
                   selected={item.symbol === selected}
                   watched={watched.has(item.symbol)}
                   tabbable={item.symbol === tabbable}

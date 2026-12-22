@@ -81,6 +81,36 @@ it("filters by preset, sector and text, and can clear them", async () => {
   expect(order()).toEqual(["BBB"]);
 });
 
+it("shows one exchange at a time, or both with the exchange beside each name", async () => {
+  const both = [...rows, make("BSE:AAA", { change_pct: 1 }), make("BSE:BBB", { change_pct: -1 })];
+  const { user } = renderPanel(<ScreenerPanel />, backend(both));
+  await table();
+  const choose = async (name: string) => {
+    await user.click(screen.getByRole("combobox", { name: "Exchange" }));
+    await user.click(await screen.findByRole("option", { name }));
+  };
+  expect(order()).toEqual(["BBB", "AAA", "CCC"]);
+  expect(screen.getByText("3 of 3 match")).toBeVisible();
+  await choose("BSE");
+  expect(order()).toEqual(["BSE:AAA", "BSE:BBB"]);
+  expect(screen.getByText("2 of 2 match")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Add BBB BSE to watchlist" }));
+  expect(usePreferences.getState().watchlist).toEqual(["AAA", "BSE:BBB"]);
+  await choose("All");
+  expect(screen.getByText("5 of 5 match")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "AAA BSE" }));
+  expect(usePreferences.getState().symbol).toBe("BSE:AAA");
+  expect(screen.getByRole("button", { name: "AAA NSE" })).not.toHaveAttribute("aria-current");
+});
+
+it("says so when the data has nothing from the chosen exchange", async () => {
+  const { user } = renderPanel(<ScreenerPanel />, backend());
+  await table();
+  await user.click(screen.getByRole("combobox", { name: "Exchange" }));
+  await user.click(await screen.findByRole("option", { name: "BSE" }));
+  expect(screen.getByText("The screener has no BSE stocks")).toBeVisible();
+});
+
 it("shows live prices without moving the rows", async () => {
   const { tick } = renderPanel(<ScreenerPanel />, backend());
   await table();

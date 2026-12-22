@@ -6,6 +6,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
+import { EXCHANGES } from "@/lib/instrument";
 
 import { PRESETS, togglePreset, type Filters, type PresetId, type Sort } from "./screen";
 
@@ -40,26 +41,20 @@ export function FilterBar({ filters, sectors, onChange }: Props) {
           onChange={(event) => onChange({ ...filters, text: event.target.value })}
           className="min-w-0 flex-1 bg-transparent px-3 outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
         />
-        <Select
-          value={filters.sector ?? ALL}
-          onValueChange={(value) => onChange({ ...filters, sector: value === ALL ? null : value })}
-        >
-          <SelectTrigger
-            size="sm"
-            aria-label="Sector"
-            className="max-w-[45%] rounded-none border-0 border-l border-border px-2.5 shadow-none focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-ring data-[size=sm]:h-full dark:bg-transparent"
-          >
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent position="popper" align="end">
-            <SelectItem value={ALL}>All sectors</SelectItem>
-            {sectors.map((sector) => (
-              <SelectItem key={sector} value={sector}>
-                {sector}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        <FilterSelect
+          label="Exchange"
+          all="All"
+          options={EXCHANGES}
+          value={filters.exchange}
+          onChange={(exchange) => onChange({ ...filters, exchange })}
+        />
+        <FilterSelect
+          label="Sector"
+          all="All sectors"
+          options={sectors}
+          value={filters.sector}
+          onChange={(sector) => onChange({ ...filters, sector })}
+        />
       </div>
       <div role="group" aria-label="Quick filters" className="flex flex-wrap gap-1 px-2 py-1.5">
         {PRESETS.map(({ id, label }) => (
@@ -76,5 +71,43 @@ export function FilterBar({ filters, sectors, onChange }: Props) {
         ))}
       </div>
     </div>
+  );
+}
+
+/** One of the options, or null for all of them. */
+function FilterSelect<T extends string>({
+  label,
+  all,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  all: string;
+  options: readonly T[];
+  value: T | null;
+  onChange: (value: T | null) => void;
+}) {
+  return (
+    <Select
+      value={value ?? ALL}
+      onValueChange={(next) => onChange(options.find((option) => option === next) ?? null)}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label={label}
+        className="max-w-[45%] rounded-none border-0 border-l border-border px-2.5 shadow-none focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-ring data-[size=sm]:h-full dark:bg-transparent"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent position="popper" align="end">
+        <SelectItem value={ALL}>{all}</SelectItem>
+        {options.map((option) => (
+          <SelectItem key={option} value={option}>
+            {option}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
