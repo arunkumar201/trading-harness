@@ -3,6 +3,7 @@
 root_packages =
     harness
     harness_api
+    harness_market
     harness_monitoring
     harness_prediction
 include_external_packages = True
@@ -12,7 +13,7 @@ name = Apps use packages, packages use the core, never the other way round
 type = layers
 layers =
     harness_api
-    harness_monitoring | harness_prediction
+    harness_market | harness_monitoring | harness_prediction
     harness
 
 [importlinter:contract:core]
