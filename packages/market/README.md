@@ -67,3 +67,19 @@ provider = StoredHistory(BarStore(data_dir, synthetic=False))
 - The corporate action list has no `available_at`, only the ex-date.
 - Stores of adjusted prices are not point in time, so don't backtest on them.
 - Muhurat and budget sessions are listed only up to November 2026.
+
+## GitHub issues reserved for this branch
+
+None is complete. The issues name `packages/reference` and `packages/marketdata`; the code here is
+all in `packages/market`.
+
+| Issue | Covered | What it does | What is missing |
+|---|---|---|---|
+| #61 Calendar | Part | 2026 holidays and special sessions with sources, closing auction, unknown years refused | A data file per exchange and year, checked 2020 to 2025 lists, 2027, BSE's own circulars, settlement holidays, `add_sessions`, the list of differences from the copied calendar |
+| #62 Instrument master | No | Only the `NSE:SYMBOL` id | Dated records, ISIN, sector, tick, lot, circuit band, renames |
+| #63 Corporate actions | Small part | Applies the copied float adjustment up to the newest day asked for, with an actions hash | Event types, `available_at`, exact fractions, holdings |
+| #64 Daily file adapters | No | A `HistorySource` interface and a loader adapter for Vibe-Trading | NSE and BSE file adapters, row checks with reasons, contract tests |
+| #65 History store | Part | Parquet with `decimal(18,4)`, UTC, atomic writes, a dataset hash | Manifest, reading an old version, `verify`, the read timing for 10 years |
+| #67 Live prices | Part | Latest prices, newest wins for a slow reader, reconnect, sample and replay | Redis between processes, a sequence on each quote, drop and timing metrics, a property test |
+| #68 Bars | Part | Bars by exchange time, one interval at a time, late ticks make corrections, replay test | 15m and 1h built from 1m, 1d, old values in a correction, volume from day volume |
+| #69 Price quality | Part | Stale after 15 s, jump over 20%, future ticks, sample flag | Stale limit per stock, circuit band, `OK`/`SUSPECT` values, feed health events |
