@@ -37,7 +37,8 @@ tests/            browser tests against the production build
 
 ## Rules for changes
 
-1. A panel gets data from `api/queries.ts` and live prices from `live/hooks.ts`. It never calls `fetch`.
+1. A panel gets data from `api/queries.ts`, or `api/tool-queries.ts` for what the backend offers only
+   as a tool, and live prices from `live/hooks.ts`. It never calls `fetch`.
    A change of the backend contract stays inside `api/http`.
 2. Live prices never go into React state, context or the query cache. Show one with `<LivePrice>` or
    `useQuoteValue(symbol, select)` in the smallest component that needs it, so a tick redraws one cell
@@ -63,6 +64,14 @@ The adapter in `api/http` uses these when they exist and falls back until then. 
 | `GET /api/v1/market/screener`                  | built in the browser from daily bars, at most 250 stocks  |
 | `POST` and `DELETE /api/v1/session`            | set `HARNESS_API_TOKEN` for the Vite server               |
 | alerts                                         | kept in this browser, checked only while the page is open |
+
+Predictions and alerts are tools without endpoints of their own. They run through
+`POST /api/v1/tools/{name}`, and their shapes are in `api/http/tool-shapes.ts`.
+
+- Without `get_stock_rankings` and `get_stock_forecast` the predictions panel says they are missing.
+- When `GET /api/v1/services` lists `list_alerts`, the backend keeps the alerts. The panel then also
+  uses `create_alert`, `set_alert_enabled`, `delete_alert`, `list_notifications` and
+  `mark_notifications_read`. Until then alerts stay in this browser.
 
 ## Copied code
 

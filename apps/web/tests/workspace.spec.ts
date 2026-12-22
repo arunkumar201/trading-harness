@@ -66,7 +66,15 @@ for (const theme of ["dark", "light"] as const) {
     test.setTimeout(60_000);
     await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
     await open(page);
-    for (const tab of ["Positions", "Orders", "Alerts", "Backtests", "News", "Screener"]) {
+    for (const tab of [
+      "Positions",
+      "Orders",
+      "Alerts",
+      "Predictions",
+      "Backtests",
+      "News",
+      "Screener",
+    ]) {
       await page.getByRole("tab", { name: tab }).click();
       await page.waitForTimeout(300);
       const { violations } = await new AxeBuilder({ page }).analyze();
@@ -78,7 +86,16 @@ for (const theme of ["dark", "light"] as const) {
 test("fits a phone without scrolling sideways", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await open(page);
-  for (const tab of ["Watchlist", "Trade", "Positions", "Chat", "Screener", "Backtests"]) {
+  for (const tab of [
+    "Watchlist",
+    "Trade",
+    "Positions",
+    "Chat",
+    "Screener",
+    "Alerts",
+    "Predictions",
+    "Backtests",
+  ]) {
     await page.getByRole("tab", { name: tab }).click();
     const extra = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
