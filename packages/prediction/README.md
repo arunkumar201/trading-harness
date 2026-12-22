@@ -102,16 +102,16 @@ caller asks for experimental ones. Sample data can never be approved.
 
 ## Repeat a model
 
-A saved model holds its data hash, date range, features, settings, seed, library versions and test
-report. `reproduce(data, model_id, registry)` trains again and fails if the result differs. Files
-are text and JSON with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
+A saved model holds its data hash, date range, features, settings, seed, library versions, a hash
+of this package's source, and the test report. Its id covers all of them, so changed test or cost
+code gives a new model and never reuses an old approval. `reproduce(data, model_id, registry)`
+trains again, saves nothing, and fails if the model or the report differs. Files are text and JSON
+with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
 
 ## Known defects, not fixed yet
 
 Do not train on real data until these are fixed. A review on 22 December 2026 proved each one.
 
-- `train` can return an old approval after the cost or test code changed, and `reproduce` does not
-  compare the test report (`engine.py`).
 - Release checks do not compare against the baselines after costs, and expected return is compared
   on the average only (`engine.py`).
 

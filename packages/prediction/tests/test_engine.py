@@ -8,6 +8,7 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
+from harness_prediction import engine
 from harness_prediction.engine import (
     ReproductionError,
     forecast,
@@ -17,7 +18,7 @@ from harness_prediction.engine import (
 )
 from harness_prediction.evaluate import TrainSettings, build_report, simulate_picks
 from harness_prediction.models import LightGbmSettings
-from harness_prediction.registry import FileModelRegistry
+from harness_prediction.registry import FileModelRegistry, ModelNotFoundError
 from harness_prediction.sample import sample_market
 from harness_prediction.store import SqliteForecastStore
 from harness_prediction.tools import PredictionTools
@@ -188,3 +189,42 @@ def test_a_long_horizon_needs_more_test_sessions(found):
 
     assert enough(5)
     assert not enough(20)
+
+
+def test_a_changed_report_is_a_new_model_and_cannot_be_reproduced(noise, monkeypatch):
+    """Cost or test code can change the report while the model files stay the same."""
+    data, registry, card = noise
+    real = engine.build_report
+    monkeypatch.setattr(engine, "build_report", lambda *a: real(*a) | {"folds": 99})
+    before = {c.model_id for c in registry.list()}
+    with pytest.raises(ReproductionError, match="different"):
+        reproduce(data, card.model_id, registry, threads=2)
+    assert {c.model_id for c in registry.list()} == before  # reproducing never saves
+    assert train(data, SPEC, FAST, registry, threads=2).model_id != card.model_id
+
+
+def test_changed_package_code_is_a_new_model(noise, monkeypatch):
+    data, registry, card = noise
+    assert card.code_version == engine.source_fingerprint()
+    monkeypatch.setattr(engine, "source_fingerprint", lambda: "0" * 64)
+    with pytest.raises(ReproductionError, match="code has changed"):
+        reproduce(data, card.model_id, registry)
+    assert train(data, SPEC, FAST, registry, threads=2).model_id != card.model_id
+
+
+def test_two_workers_training_the_same_model_both_succeed(noise, tmp_path):
+    data, _, _ = noise
+
+    class Racing(FileModelRegistry):
+        """The other worker saves between our look-up and our save."""
+
+        lookups = 0
+
+        def card(self, model_id):
+            self.lookups += 1
+            if self.lookups == 1:
+                raise ModelNotFoundError(model_id)
+            return super().card(model_id)
+
+    first = train(data, SPEC, FAST, FileModelRegistry(tmp_path), threads=2)
+    assert train(data, SPEC, FAST, Racing(tmp_path), threads=2) == first

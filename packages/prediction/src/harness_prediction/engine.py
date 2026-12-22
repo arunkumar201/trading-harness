@@ -9,6 +9,7 @@ import platform
 from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, time, timedelta
 from importlib import metadata
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -35,7 +36,7 @@ from .features import (
 )
 from .labels import build_labels
 from .models import ForecastModel, fit_model
-from .registry import ModelNotFoundError, ModelRegistry
+from .registry import ModelExistsError, ModelNotFoundError, ModelRegistry
 from .tracking import NullTracker, RunTracker
 from .types import (
     PROBABILITY_HEADS,
@@ -68,6 +69,23 @@ def _now() -> datetime:
 
 def _versions() -> dict[str, str]:
     return {"python": platform.python_version()} | {n: metadata.version(n) for n in _LIBRARIES}
+
+
+def source_fingerprint() -> str:
+    """Changes whenever any file of this package changes."""
+    digest = hashlib.sha256()
+    for path in sorted(Path(__file__).parent.glob("*.py")):
+        digest.update(f"{path.name}|".encode() + path.read_bytes())
+    return digest.hexdigest()
+
+
+def _stable(value: Any) -> Any:
+    """Drop the last float digits, which can differ between machines."""
+    if isinstance(value, dict):
+        return {k: _stable(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_stable(v) for v in value]
+    return float(f"{value:.9g}") if isinstance(value, float) else value
 
 
 def release_checks(
@@ -127,21 +145,14 @@ def release_checks(
     return tuple(checks)
 
 
-def train(
+def _build(
     data: MarketData,
     spec: ForecastSpec,
     settings: TrainSettings,
-    registry: ModelRegistry,
-    *,
-    tracker: RunTracker | None = None,
-    threads: int = 4,
-    code_version: str = "unknown",
-    now: Callable[[], datetime] = _now,
-) -> ModelCard:
-    """Test by walk-forward, then fit on all known outcomes, then save.
-
-    The same data, spec, settings, code and library versions give the same model id.
-    """
+    threads: int,
+    now: Callable[[], datetime],
+) -> tuple[ModelCard, dict[str, bytes]]:
+    """Test by walk-forward, then fit on all known outcomes. Saves nothing."""
     frame = build_features(data)
     if frame.empty:
         raise ValueError("no stock has enough history to build features")
@@ -171,46 +182,73 @@ def train(
         method=settings.calibration_method,
     )
     artifacts = model.artifacts()
+    code = source_fingerprint()
+    fingerprint = data.fingerprint()
+    features = feature_fingerprint()
     identity = {
-        "data": data.fingerprint(),
-        "features": feature_fingerprint(),
+        "data": fingerprint,
+        "features": features,
+        "code": code,
         "spec": spec.model_dump(mode="json"),
         "settings": settings.model_dump(mode="json"),
         "libraries": _versions(),
         "files": {n: hashlib.sha256(b).hexdigest() for n, b in sorted(artifacts.items())},
+        "report": _stable(report),
+        "checks": [c.model_dump(mode="json") for c in checks],
     }
     digest = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
-    model_id = f"lgbm-h{spec.horizon}-{digest[:20]}"
-    try:
-        return registry.card(model_id)
-    except ModelNotFoundError:
-        pass
     card = ModelCard(
-        model_id=model_id,
+        model_id=f"lgbm-h{spec.horizon}-{digest[:20]}",
         created_at=utc(now()),
         spec=spec,
         status=ModelStatus.APPROVED if all(c.passed for c in checks) else ModelStatus.EXPERIMENTAL,
         data_kind=data.kind,
         data_source=data.source,
-        data_fingerprint=identity["data"],  # type: ignore[arg-type]
+        data_fingerprint=fingerprint,
         train_start=rows["session"].min().date(),
         train_end=rows["session"].max().date(),
         label_end=truth["label_end"].max().date(),
         instruments=int(rows["instrument_id"].nunique()),
         rows=len(rows),
         feature_names=names,
-        feature_fingerprint=identity["features"],  # type: ignore[arg-type]
+        feature_fingerprint=features,
         settings=settings.model_dump(mode="json"),
         library_versions=_versions(),
-        code_version=code_version,
+        code_version=code,
         checks=checks,
         report=report,
     )
-    registry.save(card, artifacts)
+    return card, artifacts
+
+
+def train(
+    data: MarketData,
+    spec: ForecastSpec,
+    settings: TrainSettings,
+    registry: ModelRegistry,
+    *,
+    tracker: RunTracker | None = None,
+    threads: int = 4,
+    now: Callable[[], datetime] = _now,
+) -> ModelCard:
+    """Build a model and save it once.
+
+    The same data, spec, settings, package code and library versions give the same model id.
+    """
+    card, artifacts = _build(data, spec, settings, threads, now)
+    try:
+        return registry.card(card.model_id)
+    except ModelNotFoundError:
+        pass
+    try:
+        registry.save(card, artifacts)
+    except ModelExistsError:
+        # Another worker saved the same model first. Only the creation time can differ.
+        return registry.card(card.model_id)
     try:
         (tracker or NullTracker()).log(card, artifacts)
     except Exception:
-        log.exception("model %s is saved, but the run tracker failed", model_id)
+        log.exception("model %s is saved, but the run tracker failed", card.model_id)
     return card
 
 
@@ -223,13 +261,14 @@ def reproduce(
         raise ReproductionError("this is not the data the model was trained on")
     if _versions() != card.library_versions:
         raise ReproductionError(f"library versions differ; the model used {card.library_versions}")
-    if feature_fingerprint() != card.feature_fingerprint:
-        raise ReproductionError("the feature code has changed since the model was trained")
+    if source_fingerprint() != card.code_version:
+        raise ReproductionError("the package code has changed since the model was trained")
     settings = TrainSettings.model_validate(card.settings)
-    again = train(data, card.spec, settings, registry, threads=threads)
+    again, _ = _build(data, card.spec, settings, threads, _now)
     if again.model_id != model_id:
-        raise ReproductionError(f"training again gave a different model, {again.model_id}")
-    return again
+        differs = "report" if _stable(again.report) != _stable(card.report) else "model"
+        raise ReproductionError(f"training again gave a different {differs}, {again.model_id}")
+    return card
 
 
 def next_weekday(session: date) -> date:
