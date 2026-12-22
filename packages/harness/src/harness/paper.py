@@ -2,8 +2,11 @@
 
 How it behaves:
 
-* Prices are daily closes. An order is tried against the latest close when placed. If it doesn't
-  fill, it is tried again at the close of each later session, until it fills or is cancelled.
+* Prices are daily closes, as traded. An order never fills at a price that was known when it was
+  placed: it is tried at the close of each later session until it fills or is cancelled. Placed
+  from 15:00 IST on, that session's close doesn't count.
+* A split or bonus changes the shares held, pays cash for any part of a share, and cancels orders
+  placed before it. It must be loaded by the time its ``ex_date`` is processed.
 * Market orders pay slippage, rounded to the next tick against you. Limits never fill worse than
   the limit. An order fills in full or not at all. A stock that closed at its circuit limit doesn't
   fill on the side that would have had nobody to trade with.
@@ -32,15 +35,16 @@ from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from fractions import Fraction
 from typing import Any
 
 from oq_backtest.costs import compute_costs, resolve_config
 from pydantic import BaseModel
 
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings
-from harness.market import MarketDataProvider
+from harness.market import MarketDataProvider, ShareAction
 from harness.money import PAISE, ZERO, exact, money, to_tick
 from harness.orders import (
     IllegalTransition,
@@ -68,8 +72,6 @@ KEEP_ORDERS = 1000
 SHOW_ORDERS = 100
 STATE_VERSION = 2
 SYSTEM = "system"
-LOOK_BACK = timedelta(days=15)
-"""Far enough to find the close before the newest one across any NSE holiday."""
 
 Clock = Callable[[], datetime]
 
@@ -142,14 +144,6 @@ class OrderRefused(ToolError):
     def __init__(self, code: str, reason: str) -> None:
         super().__init__(reason)
         self.code = code
-
-
-@dataclass(frozen=True, slots=True)
-class _Quote:
-    """``last`` is the close in the newest session, or None if the stock didn't trade then."""
-
-    last: Decimal | None
-    previous: Decimal | None
 
 
 @dataclass(slots=True)
@@ -252,17 +246,17 @@ class PaperAccount:
         return self._ledger.entries
 
     def place_order(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderView:
-        """Place an order. A refused order comes back as REJECTED with a code and a reason.
+        """Place an order. It waits for a later close, or comes back REJECTED with the reason.
 
         ``strategy_id`` marks an order that no person asked for one by one.
         """
         self.refresh()
         if ticket.client_order_id in self._by_client_id:
             return self._book.orders[self._by_client_id[ticket.client_order_id]].view()
-        quote = self._quote(_symbol(ticket))
+        last = self._quote(_symbol(ticket))
         now = self._now()
-        order = self._build(ticket, quote, strategy_id, now)
-        context = self._context(order, quote, now)
+        order = self._build(ticket, last, strategy_id, now)
+        context = self._context(order, last, now)
         denial = decide(context)
         self._orders_made += 1
         order.id = f"paper-{stable_id(self.account_id, 'order', self._orders_made)[-12:]}"
@@ -276,9 +270,6 @@ class PaperAccount:
             order.move(OrderState.ACCEPTED)
             self._emit("OrderAccepted", {"order": order.to_state()})
         self._remember(order)
-        if order.working:
-            self._try_fill(order, order.last_price, quote.previous)
-            self._stop_on_loss()
         return order.view()
 
     def preview(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderPreview:
@@ -289,10 +280,10 @@ class PaperAccount:
                 self.to_state(), self._provider, clock=self._clock, calendar=self._calendar
             )
             account.refresh()
-        quote = account._quote(_symbol(ticket))
+        last = account._quote(_symbol(ticket))
         now = account._now()
-        order = account._build(ticket, quote, strategy_id, now)
-        context = account._context(order, quote, now)
+        order = account._build(ticket, last, strategy_id, now)
+        context = account._context(order, last, now)
         denial = decide(context)
         return OrderPreview(
             ticket=ticket,
@@ -465,25 +456,37 @@ class PaperAccount:
         symbols = sorted({o.symbol for o in self._working()} | set(book.positions))
         if symbols:
             after = book.session + timedelta(days=1)
-            closes = self._provider.panel(symbols, start=after, end=newest)["close"]
+            closes = self._provider.raw_closes(symbols, start=after, end=newest)
+            actions = self._provider.share_actions(symbols, after, newest)
             for day, row in zip(closes.index, closes.to_numpy(dtype=float), strict=True):
                 prices = {
-                    s: money(p) for s, p in zip(symbols, row, strict=True) if _is_price(float(p))
+                    s: money(p)
+                    for s, p in zip(closes.columns, row, strict=True)
+                    if _is_price(float(p))
                 }
-                self._start_session(day.date(), prices)
+                self._start_session(day.date(), prices, actions)
+        else:
+            actions = []
         if book.session < newest:
-            self._start_session(newest, {})
+            self._start_session(newest, {}, actions)
 
     def _refresh_if_possible(self) -> None:
         with suppress(ToolError, OSError):
             self.refresh()
 
-    def _start_session(self, day: date, prices: Mapping[str, Decimal]) -> None:
+    def _start_session(
+        self, day: date, prices: Mapping[str, Decimal], actions: Iterable[ShareAction]
+    ) -> None:
         book = self._book
+        before = book.session
         book.day_start_equity = self._equity()
         book.session = day
-        for symbol, position in book.positions.items():
+        for position in book.positions.values():
             position.bought_this_session = 0
+        for action in actions:
+            if before < action.ex_date <= day:
+                self._split(action)
+        for symbol, position in book.positions.items():
             position.last_price = prices.get(symbol, position.last_price)
         self._ledger.fold(day)
         equity = self._equity()
@@ -499,26 +502,66 @@ class PaperAccount:
         )
         # Before the orders are tried: a crash that breaks a limit must stop them filling.
         self._stop_on_loss()
+        known_from = datetime.combine(day, CLOSE_PRICE_FROM, tzinfo=IST)
         for order in self._working():
             price = prices.get(order.symbol)
             if price is not None and order.working:
                 previous, order.last_price = order.last_price, price
-                self._try_fill(order, price, previous)
+                if order.placed_at < known_from:
+                    self._try_fill(order, price, previous)
         self._stop_on_loss()
+
+    def _split(self, action: ShareAction) -> None:
+        """Turn the shares held into the new number, and drop orders priced before the change."""
+        book, symbol = self._book, action.symbol
+        ratio = Fraction(action.ratio).limit_denominator(1000)  # 1.3333333 means 4 for 3
+        for order in [o for o in self._working() if o.symbol == symbol]:
+            if order.placed_at.astimezone(IST).date() < action.ex_date:
+                self._cancel(
+                    order,
+                    ReasonCode.CORPORATE_ACTION,
+                    f"Cancelled because {symbol} had a split or bonus. Place it again.",
+                )
+            else:
+                order.last_price = money(order.last_price * ratio.denominator / ratio.numerator)
+        position = book.positions.get(symbol)
+        if position is None:
+            return
+        due = position.quantity * ratio
+        quantity = due.numerator // due.denominator
+        part = due - quantity
+        price = money(position.last_price * ratio.denominator / ratio.numerator)
+        postings: Postings = {}
+        if part:  # part of a share is paid out in cash
+            released = money(position.cost * part.numerator / part.denominator / _decimal(due))
+            cash = money(price * part.numerator / part.denominator)
+            postings = {POSITION + symbol: -released, "cash": cash, "realised": released - cash}
+        entry = Entry(
+            sequence=self._ledger.next_sequence,
+            at=self._now(),
+            session=book.session,
+            postings=postings,
+            kind="SPLIT",
+            symbol=symbol,
+            shares=quantity - position.quantity,
+        )
+        self._ledger.post(entry)
+        self._apply(entry.postings)
+        position.quantity, position.last_price = quantity, price
+        if quantity == 0:
+            del book.positions[symbol]
+        self._emit("SharesSplit", {"ratio": str(ratio), "entry": entry.to_state()})
 
     # --- prices and fills -----------------------------------------------------------------------
 
-    def _quote(self, symbol: str) -> _Quote:
+    def _quote(self, symbol: str) -> Decimal | None:
+        """The close in the newest session, or None if the stock didn't trade then."""
         session = self._book.session
-        closes = self._provider.panel([symbol], start=session - LOOK_BACK, end=session)["close"]
-        found = [
-            (day.date(), money(float(p)))
-            for day, p in zip(closes.index, closes.to_numpy(dtype=float)[:, 0], strict=True)
-            if _is_price(float(p))
-        ]
-        if not found or found[-1][0] != session:
-            return _Quote(None, None)
-        return _Quote(found[-1][1], found[-2][1] if len(found) > 1 else None)
+        closes = self._provider.raw_closes([symbol], start=session, end=session)
+        for price in closes.to_numpy(dtype=float)[:, 0]:
+            if _is_price(float(price)):
+                return money(float(price))
+        return None
 
     def _is_fresh(self, now: datetime) -> bool:
         """Whether the newest session is recent enough by the clock."""
@@ -581,7 +624,7 @@ class PaperAccount:
         book, quantity = self._book, order.remaining
         now = self._now()
         # Prices, holdings and limits may have moved since the order was accepted.
-        context = self._context(order, _Quote(last, previous), now, price=price)
+        context = self._context(order, last, now, price=price)
         denial = decide(context, (strategy_denial, buy_denial))
         if denial is not None:
             self._cancel(order, denial.code, f"Not filled when it was due. {denial.reason}")
@@ -644,7 +687,7 @@ class PaperAccount:
     # --- the facts behind the checks ------------------------------------------------------------
 
     def _build(
-        self, ticket: OrderTicket, quote: _Quote, strategy_id: str | None, now: datetime
+        self, ticket: OrderTicket, last: Decimal | None, strategy_id: str | None, now: datetime
     ) -> Order:
         symbol = _symbol(ticket)
         return Order(
@@ -660,11 +703,11 @@ class PaperAccount:
             sector=self._sector_of().get(symbol, ""),
             limits_version=self._limits.version,
             placed_at=now,
-            last_price=quote.last or ZERO,
+            last_price=last or ZERO,
         )
 
     def _context(
-        self, order: Order, quote: _Quote, now: datetime, price: Decimal | None = None
+        self, order: Order, last: Decimal | None, now: datetime, price: Decimal | None = None
     ) -> RiskContext:
         """The facts for ``order``, leaving the order itself out of what is already committed."""
         book, symbol = self._book, order.symbol
@@ -693,7 +736,7 @@ class PaperAccount:
             trigger_price=order.trigger_price,
             value=value,
             charges=self._charges(order.side, value),
-            last=quote.last,
+            last=last,
             session=book.session,
             listed=symbol in self._sector_of(),
             simulated_ok=self._provider.synthetic == self._synthetic,
@@ -1124,6 +1167,10 @@ def _symbol(ticket: OrderTicket) -> str:
 
 def _exact(price: float | None) -> Decimal | None:
     return None if price is None else exact(price)
+
+
+def _decimal(value: Fraction) -> Decimal:
+    return Decimal(value.numerator) / Decimal(value.denominator)
 
 
 def _is_price(value: float) -> bool:

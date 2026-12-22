@@ -24,10 +24,23 @@ from pydantic import Field
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 
+LAST_SESSION = date(2026, 12, 18)
+
+
+class DemoProvider(SyntheticProvider):
+    """Ends on ``LAST_SESSION`` until a test moves it on, so that waiting orders can fill."""
+
+    def next_session(self) -> None:
+        assert self._end is not None
+        self._end = self._calendar.next_session(self._end)
+
+    def reset(self) -> None:
+        self._end = LAST_SESSION
+
 
 # One provider for the whole run: building three years of prices takes a moment.
-def make_provider() -> SyntheticProvider:
-    return SyntheticProvider(end=date(2026, 12, 18))
+def make_provider() -> DemoProvider:
+    return DemoProvider(end=LAST_SESSION)
 
 
 PROVIDER = make_provider()
@@ -91,6 +104,11 @@ def read_events(body: str) -> list[tuple[str, dict[str, Any]]]:
 
 class Client(httpx.AsyncClient):
     services: Services
+
+    async def next_session(self) -> dict[str, Any]:
+        """A day passes. Returns the account, with what filled at the new close."""
+        PROVIDER.next_session()
+        return (await self.get("/api/v1/paper/account")).json()
 
     async def ask(
         self, message: str, conversation_id: str | None = None

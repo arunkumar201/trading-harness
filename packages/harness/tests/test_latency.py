@@ -12,7 +12,7 @@ import pytest
 from harness.connectors import MarketConnector, PaperConnector, ResearchConnector
 from harness.market import SyntheticProvider
 from harness.paper import OrderTicket, PaperAccount
-from harness.testing import SessionClock
+from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolRegistry
 
 
@@ -55,10 +55,11 @@ def test_first_read_is_quick() -> None:
     assert took < 500
 
 
-def test_order_and_reload_with_a_full_history(demo: SyntheticProvider) -> None:
+def test_order_and_reload_with_a_full_history() -> None:
     """The API loads, changes and saves the account for every request."""
-    account = _account(demo)
-    ticket = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1)
+    provider = FrameProvider(frame({"A": [100.0] * 1001}), 1)
+    account = PaperAccount(provider, clock=SessionClock(provider))
+    ticket = OrderTicket(symbol="A", side="BUY", quantity=1)
     times: dict[str, list[float]] = {"place": [], "save": [], "load": []}
 
     def timed(name: str, begin: float) -> None:
@@ -68,12 +69,13 @@ def test_order_and_reload_with_a_full_history(demo: SyntheticProvider) -> None:
         begin = time.perf_counter()
         assert account.place_order(ticket).reason is None
         timed("place", begin)
+        provider.advance()
     for _ in range(30):
         begin = time.perf_counter()
         state = account.to_state()
         timed("save", begin)
         begin = time.perf_counter()
-        PaperAccount.from_state(state, demo)
+        PaperAccount.from_state(state, provider)
         timed("load", begin)
     for name, budget_ms in (("place", 10), ("save", 100), ("load", 200)):
         p50, p95 = np.percentile(times[name], [50, 95])

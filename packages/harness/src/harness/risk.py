@@ -48,6 +48,7 @@ class ReasonCode(StrEnum):
     MAX_SECTOR = "MAX_SECTOR"
     MAX_GROSS = "MAX_GROSS"
     CANCELED_BY_USER = "CANCELED_BY_USER"
+    CORPORATE_ACTION = "CORPORATE_ACTION"
 
 
 def _whole_paise(tick: float) -> float:

@@ -152,8 +152,9 @@ async def test_a_backtest_from_a_tool_is_saved_too(client: Client) -> None:
 
 async def test_paper_orders(client: Client) -> None:
     placed = (await client.post("/api/v1/paper/orders", json=ORDER)).json()
-    assert placed["status"] == "COMPLETE" and placed["filled_quantity"] == 2
-    account = (await client.get("/api/v1/paper/account")).json()
+    assert placed["status"] == "OPEN" and placed["filled_quantity"] == 0  # no known close
+    account = await client.next_session()
+    assert account["orders"][0]["status"] == "COMPLETE"
     assert account["positions"][0]["symbol"] == "ZELQORA"
     assert account["orders"][0]["id"] == placed["id"]
     assert account["synthetic"] is True

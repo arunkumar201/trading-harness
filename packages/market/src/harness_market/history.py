@@ -14,7 +14,16 @@ from dataclasses import dataclass
 from datetime import date, datetime
 
 import pandas as pd
-from harness.market import FIELDS, Bar, DataMeta, Instrument, Panel, UnknownSymbol
+from harness.market import (
+    FIELDS,
+    Bar,
+    DataMeta,
+    Instrument,
+    Panel,
+    ShareAction,
+    UnknownSymbol,
+    splits_and_bonuses,
+)
 from harness.quality import check_bars
 from harness.tools import ToolError
 from oq_data.corporate_actions import adjust_prices, empty_actions
@@ -190,6 +199,21 @@ class StoredHistory:
             for f in FIELDS
         }
 
+    def raw_closes(
+        self, symbols: list[str], start: date | None = None, end: date | None = None
+    ) -> pd.DataFrame:
+        """Closes as stored. A source that adjusts its own prices has already restated them."""
+        wanted = list(dict.fromkeys(s.strip().upper() for s in symbols))
+        frame = self._stored(wanted, end)
+        if start:
+            frame = frame[frame["date"] >= pd.Timestamp(start)]
+        return frame.pivot(index="date", columns="symbol", values="close").reindex(columns=wanted)
+
+    def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
+        mine = self._actions[self._actions["symbol"].isin(symbols)]
+        found = [a for a in splits_and_bonuses(mine) if start <= a.ex_date <= end]
+        return sorted(found, key=lambda a: a.ex_date)
+
     def _load(self) -> _Cached:
         # Paper trading asks for the newest session on every order, so read only after a change.
         stamp = self._store.stamp("1d")
@@ -207,7 +231,7 @@ class StoredHistory:
             self._cache = (stamp, cached)
         return self._cache[1]
 
-    def _frame(self, symbols: list[str], end: date | None) -> pd.DataFrame:
+    def _stored(self, symbols: list[str], end: date | None) -> pd.DataFrame:
         by_symbol = self._load().by_symbol
         unknown = sorted(set(symbols) - set(by_symbol))
         if unknown:
@@ -217,7 +241,11 @@ class StoredHistory:
         frame = pd.concat([by_symbol[s] for s in symbols])
         if end:
             frame = frame[frame["date"] <= pd.Timestamp(end)]
-        frame = frame.reset_index(drop=True)
+        return frame.reset_index(drop=True)
+
+    def _frame(self, symbols: list[str], end: date | None) -> pd.DataFrame:
+        """The stored rows with the actions known by then applied."""
+        frame = self._stored(symbols, end)
         if self._store.adjusted or self._actions.empty or frame.empty:
             return frame
         known = self._actions[pd.to_datetime(self._actions["ex_date"]) <= frame["date"].max()]

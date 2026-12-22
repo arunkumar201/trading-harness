@@ -42,6 +42,14 @@ class Instrument(BaseModel):
     isin: str | None = None
 
 
+class ShareAction(BaseModel):
+    """A split or bonus: from ``ex_date``, one share held before is ``ratio`` shares."""
+
+    symbol: str
+    ex_date: date
+    ratio: float = Field(gt=0)
+
+
 class DataMeta(BaseModel):
     """Where prices came from. ``issues`` holds plain sentences about anything doubtful."""
 
@@ -77,6 +85,16 @@ class MarketDataProvider(Protocol):
         self, symbols: list[str], start: date | None = None, end: date | None = None
     ) -> Panel:
         """Wide frames keyed open/high/low/close/volume: sessions down, symbols across."""
+        ...
+
+    def raw_closes(
+        self, symbols: list[str], start: date | None = None, end: date | None = None
+    ) -> pd.DataFrame:
+        """Closes as traded, not adjusted for later splits or dividends."""
+        ...
+
+    def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
+        """Splits and bonuses with an ``ex_date`` from ``start`` to ``end``, oldest first."""
         ...
 
 
@@ -122,6 +140,14 @@ class _FrameProvider:
         if not bars:
             raise ToolError(f"There are no prices for {known} in that date range.")
         return bars, self.meta()
+
+    def raw_closes(
+        self, symbols: list[str], start: date | None = None, end: date | None = None
+    ) -> pd.DataFrame:
+        return self.panel(symbols, start, end)["close"]
+
+    def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
+        return []
 
     def panel(
         self, symbols: list[str], start: date | None = None, end: date | None = None
@@ -310,9 +336,10 @@ def _to_tick(prices: np.ndarray) -> np.ndarray:
 class BhavcopyProvider(_FrameProvider):
     """Reads NSE end-of-day files already loaded into the ``oq_data`` Parquet store.
 
-    Prices are back-adjusted for the corporate actions in the store. If none are loaded, the meta
-    says the prices are not adjusted. NSE's file has no company name or sector, so both are blank
-    unless ``details`` supplies them. Only the EQ series is read.
+    Prices are back-adjusted for the corporate actions in the store, apart from ``raw_closes``,
+    which paper trading uses. If none are loaded, the meta says the prices are not adjusted. NSE's
+    file has no company name or sector, so both are blank unless ``details`` supplies them. Only
+    the EQ series is read.
     """
 
     name = "bhavcopy"
@@ -328,7 +355,7 @@ class BhavcopyProvider(_FrameProvider):
         self._calendar = calendar or SessionCalendar()
         self._details = details or {}
         self._lock = threading.Lock()
-        self._cached: tuple[_Stamp, Panel, dict[str, str], bool] | None = None
+        self._cached: _Loaded | None = None
 
     def instruments(self) -> list[Instrument]:
         """Stocks that traded in the newest session. Older bars of others can still be read."""
@@ -341,6 +368,18 @@ class BhavcopyProvider(_FrameProvider):
                 Instrument(symbol=symbol, name=name, sector=sector, isin=isins.get(symbol) or None)
             )
         return out
+
+    def raw_closes(
+        self, symbols: list[str], start: date | None = None, end: date | None = None
+    ) -> pd.DataFrame:
+        raw = self._load()[4]
+        known = self._known(symbols, raw)
+        return raw.iloc[_between(raw.index, start, end)][known]
+
+    def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
+        wanted = set(symbols)
+        found = [a for a in self._load()[5] if a.symbol in wanted and start <= a.ex_date <= end]
+        return sorted(found, key=lambda a: a.ex_date)
 
     def meta(self) -> DataMeta:
         adjusted = self._load()[3]
@@ -377,7 +416,7 @@ class BhavcopyProvider(_FrameProvider):
         stats = [(str(f), f.stat()) for f in files]
         return tuple((name, s.st_mtime_ns, s.st_size) for name, s in stats)
 
-    def _load(self) -> tuple[_Stamp, Panel, dict[str, str], bool]:
+    def _load(self) -> _Loaded:
         stamp = self._stamp()
         cached = self._cached
         if cached is None or cached[0] != stamp:
@@ -387,10 +426,11 @@ class BhavcopyProvider(_FrameProvider):
                     cached = self._cached = (stamp, *self._read())
         return cached
 
-    def _read(self) -> tuple[Panel, dict[str, str], bool]:
+    def _read(self) -> tuple[Panel, dict[str, str], bool, pd.DataFrame, list[ShareAction]]:
         long = storage.read_prices(paths=self._paths)
         actions = corporate_actions.load_actions(paths=self._paths)
         adjusted = not actions.empty
+        traded = long
         if adjusted:
             long = corporate_actions.adjust_prices(long, actions)
         long = long.dropna(subset=["open", "high", "low", "close"])
@@ -403,10 +443,25 @@ class BhavcopyProvider(_FrameProvider):
         panel = {f: wide[f].astype(float) for f in FIELDS}
         newest = long.sort_values("date").drop_duplicates("symbol", keep="last")
         isins = dict(zip(newest["symbol"], newest["isin"].fillna(""), strict=True))
-        return panel, isins, adjusted
+        traded = traded.dropna(subset=["open", "high", "low", "close"])
+        traded = traded.assign(date=pd.to_datetime(traded["date"]).dt.normalize())
+        traded = traded.drop_duplicates(["date", "symbol"], keep="last")
+        raw = traded.pivot(index="date", columns="symbol", values="close").sort_index()
+        return panel, isins, adjusted, raw.astype(float), splits_and_bonuses(actions)
 
 
 _Stamp = tuple[tuple[str, int, int], ...]
+# Stamp, adjusted panel, ISINs, whether it is adjusted, traded closes, splits and bonuses.
+_Loaded = tuple[_Stamp, Panel, dict[str, str], bool, pd.DataFrame, list[ShareAction]]
+
+
+def splits_and_bonuses(actions: pd.DataFrame) -> list[ShareAction]:
+    """The rows of an ``oq_data`` corporate action frame that change how many shares are held."""
+    rows = actions[actions["action_type"].isin(["split", "bonus"]) & (actions["ratio"] > 0)]
+    return [
+        ShareAction(symbol=symbol, ex_date=pd.Timestamp(day).date(), ratio=ratio)
+        for symbol, day, ratio in zip(rows["symbol"], rows["ex_date"], rows["ratio"], strict=True)
+    ]
 
 
 class Mover(BaseModel):
@@ -522,7 +577,9 @@ __all__ = [
     "Instrument",
     "MarketDataProvider",
     "OverviewData",
+    "ShareAction",
     "SyntheticProvider",
     "UnknownSymbol",
     "market_overview",
+    "splits_and_bonuses",
 ]

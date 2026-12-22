@@ -10,7 +10,6 @@ dependencies = [
     "oq-core",
     "oq-data",
     "oq-backtest",
-    "oq-broker",
     "vibe-factors",
 ]
 
