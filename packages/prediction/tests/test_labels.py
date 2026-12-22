@@ -136,3 +136,21 @@ def test_a_bar_without_volume_is_not_a_trade():
 def test_bars_without_volume_do_not_hide_a_vanished_stock():
     with pytest.raises(SurvivorshipError):
         _without_volume(market(flat(range(30))), "NSE:X", range(10, 30))
+
+
+def test_a_delisting_result_is_known_only_after_the_delisting():
+    """Suspended on day 10, delisted on day 20: nobody could know the result before day 21."""
+    data = market(flat(range(11)), [("NSE:X", DAYS[20], 0.0)])
+    got = label(data, 9)
+    assert got["ret"] == pytest.approx(-1.0)
+    assert got["label_end"] == DAYS[21]
+    assert np.isnan(label(data.truncated(DAYS[15].date()), 9)["ret"])
+    assert label(data.truncated(DAYS[21].date()), 9)["label_end"] == DAYS[21]
+
+
+@pytest.mark.parametrize("last_session", [DAYS[29], DAYS[29] + pd.Timedelta(days=30)])
+def test_a_delisting_that_is_not_over_yet_has_no_result(last_session):
+    got = label(market(flat(range(11)), [("NSE:X", last_session, 0.0)]), 9)
+    assert np.isnan(got["ret"])
+    assert pd.isna(got["label_end"])
+    assert got["entry_filled"]

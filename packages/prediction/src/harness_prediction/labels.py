@@ -87,7 +87,14 @@ def build_labels(data: MarketData, keys: pd.DataFrame, spec: ForecastSpec) -> pd
     terminal = gone.reindex(names).to_numpy(dtype="float64")
     terminal = np.where(np.isnan(terminal), last_close * (1 - UNKNOWN_DELISTING_LOSS), terminal)
     is_gone = np.isin(names.to_numpy(), gone.index.to_numpy())
-    settled = filled & due & ~sold & is_gone[column]
+    # What holders got is known one session after the later of the last trade and the delisting.
+    last_row = np.where(traded.any(axis=0), count - 1 - traded[::-1].argmax(axis=0), count - 1)
+    off = data.delistings.set_index("instrument_id")["last_session"].reindex(names)
+    off_row = sessions.searchsorted(off.fillna(sessions[0]), side="right") - 1
+    past_end = (off > sessions[-1]).to_numpy()
+    known_row = np.where(past_end, count, np.maximum(last_row, off_row) + 1)
+    settled_row = np.maximum(planned, known_row[column])
+    settled = filled & due & ~sold & is_gone[column] & (settled_row < count)
     exit_price[settled] = terminal[column[settled]]
 
     known = sold | settled
@@ -96,10 +103,9 @@ def build_labels(data: MarketData, keys: pd.DataFrame, spec: ForecastSpec) -> pd
     lowest = _forward_extreme(low, horizon, largest=False)[row, column]
     target_hit = highest >= entry * (1 + spec.target)
     loss_hit = (lowest <= entry * (1 - spec.loss)) | (settled & (ret <= -spec.loss))
-    # A delisting settlement is known one session after the last trade.
-    last_row = np.where(traded.any(axis=0), count - 1 - traded[::-1].argmax(axis=0), count - 1)
-    settled_row = np.minimum(np.maximum(planned, last_row[column] + 1), count - 1)
+    waiting = filled & due & ~sold & is_gone[column] & ~settled
     end_row = np.where(sold, exit_row, np.where(settled, settled_row, planned))
+    end_row = np.where(waiting, count, end_row)
     end = np.full(n, np.datetime64("NaT", "ns"), dtype="datetime64[ns]")
     inside = end_row < count
     end[inside] = sessions.to_numpy()[end_row[inside]]

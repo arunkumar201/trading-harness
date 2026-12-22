@@ -73,7 +73,9 @@ How to score it. Let `t` be `as_of_session`. A bar with no volume is not a trade
 - **Target hit:** any high from `t+1` to `t+horizon` is at or above entry × (1 + target).
 - **Loss hit:** any low in the same sessions is at or below entry × (1 - loss).
 - **Delisted before exit:** use what holders received. If unknown, assume a 50% loss from the last
-  close. Never drop the stock.
+  close. The result is known one session after the later of its last trade and its delisting date;
+  until then there is no result. A settlement that loses at least `loss` also counts as a loss hit.
+  Never drop the stock.
 
 `labels.build_labels` does exactly this.
 
@@ -107,7 +109,6 @@ are text and JSON with hashes, never pickle. MLflow is optional: pass `tracking.
 
 Do not train on real data until these are fixed. A review on 22 December 2026 proved each one.
 
-- A stock suspended first and delisted later gets its result too early, which is lookahead (`labels.py`).
 - `picks_beat_universe` can pass by luck when there are very few picks (`evaluate.py`).
 - `train` can return an old approval after the cost or test code changed, and `reproduce` does not
   compare the test report (`engine.py`).
