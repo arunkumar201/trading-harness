@@ -375,7 +375,8 @@ def match_news(
             for key, pattern in _SECTORS.items()
             if not (abroad and key in _LOCAL_SECTORS) and (hit := pattern.search(item.title))
         }
-        market = _market_reason(item)
+        # Another sector's economic news is not news for the whole market. Rate news is.
+        market = _market_reason(item, one_sector=bool(set(sectors) - {"banks"}))
         for symbol, stock in stocks.items():
             sector = stock.sector.strip() or NSE_LARGE_CAPS.get(symbol, ("",))[0]
             level: Literal["company", "sector", "market"]
@@ -404,9 +405,9 @@ def closest_first(
     return mine
 
 
-def _market_reason(item: NewsItem) -> str | None:
+def _market_reason(item: NewsItem, *, one_sector: bool) -> str | None:
     if hit := _MARKET.search(item.title):
         return f'The title is about the Indian market or economy: "{hit.group()}".'
-    if item.country == "IN" and item.category == "economic":
+    if item.country == "IN" and item.category == "economic" and not one_sector:
         return "This is economic news about India."
     return None

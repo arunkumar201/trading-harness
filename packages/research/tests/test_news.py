@@ -377,3 +377,12 @@ def test_words_and_other_bodies_are_not_the_company(title: str, symbol: str, nam
 )
 def test_a_word_symbol_needs_a_stock_word(title: str, symbol: str) -> None:
     assert levels(title, stock(symbol))[symbol] == "company"
+
+
+def test_another_sectors_economic_news_is_not_market_news() -> None:
+    steel = NewsItem(
+        id="s", title="Steel prices ease", source="w", country="IN", category="economic"
+    )
+    assert match_news([steel], [stock("INFY")]) == []
+    rates = steel.model_copy(update={"title": "RBI keeps the repo rate unchanged"})
+    assert [m.level for m in match_news([rates], [stock("INFY")])] == ["market"]
