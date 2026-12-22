@@ -1,0 +1,99 @@
+# Trading workspace (web)
+
+React, Vite, TypeScript, Tailwind and shadcn/ui. One screen with a watchlist, a chart, a screener,
+paper trading, alerts, news, backtests and a chat beside them. Paper trading only: nothing here can
+reach a broker.
+
+## Run it
+
+```bash
+pnpm install
+cp .env.example .env.local
+pnpm dev            # http://localhost:3100
+```
+
+With `VITE_DATA_SOURCE=sample` it needs no backend: a simulated market runs in the browser and every
+panel says so. With `VITE_DATA_SOURCE=api` it uses the FastAPI backend at `HARNESS_API_URL`. It never
+switches from one to the other by itself, so sample prices can't pass for real ones. A built app with
+`VITE_DATA_SOURCE` unset uses the API. The Docker image and `scripts/dev.sh` use the API too.
+
+When the backend has `HARNESS_PASSWORD` set, the page asks for the password first. The backend answers
+with an httpOnly cookie, so neither the password nor a token is ever kept where the page can read it.
+Calls send that cookie, which needs the page and the API on one origin: Vite's proxy does that in
+development. For a backend that has only `HARNESS_API_TOKEN`, set the same variable for the Vite server,
+which then adds it to each call.
+
+`pnpm check` runs the format check, lint, types, unit tests and the build. `pnpm test:e2e` runs the
+browser tests (`CHROMIUM_PATH` points it at a browser you already have).
+
+## Where things are
+
+```
+src/
+  api/            types, the HarnessApi interface, query hooks
+    http/         the adapter that talks to FastAPI
+    sample/       the simulated market and paper account
+  live/           live prices outside React: one stream, one store, a hook per value
+  workspace/      layout, top bar, command palette, saved preferences
+  features/       one folder per panel; panels never import each other
+  components/     shared pieces; components/ui is shadcn/ui, copied in
+  lib/            formatting, order words and indicators, no React
+  vendor/         code copied from other projects, each with its license and commit
+tests/            browser tests against the production build
+```
+
+## NSE and BSE
+
+The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock
+is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows that. Show a stock with
+`<SymbolName>`, and use `labelOf` in sentences and labels. In sample mode every company is on both.
+
+## Rules for changes
+
+1. A panel gets data from `api/queries.ts`, or `api/tool-queries.ts` for what the backend offers only
+   as a tool, and live prices from `live/hooks.ts`. It never calls `fetch`.
+   A change of the backend contract stays inside `api/http`.
+2. Live prices never go into React state, context or the query cache. Show one with `<LivePrice>` or
+   `useQuoteValue(symbol, select)` in the smallest component that needs it, so a tick redraws one cell
+   and not the table. Call `useWatchSymbols` for the symbols a panel shows.
+3. Panels talk through `workspace/preferences.ts` (what is selected) and `useIntents` (fill the ticket,
+   ask the chat, open a backtest).
+4. Anything with `synthetic: true` shows a `<SampleBadge>`.
+5. Every panel has a loading, an empty and an error state, and fills the space it is given
+   (`h-full min-h-0`, its own scrolling). It must work from 280px wide.
+6. Numbers and dates go through `lib/format.ts`. Colour is never the only sign of gain or loss.
+7. Everything works from the keyboard and has a name a screen reader can say.
+8. Tests check what a person sees and does. `src/test/render.tsx` has `renderPanel` with a fake backend.
+9. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
+   `confirmDraft`. Nothing else may call it.
+
+## What the backend doesn't have yet
+
+The adapter in `api/http` uses these when they exist and falls back until then. The shapes are in
+`api/http` and its tests.
+
+| Endpoint                                       | Until it exists                                           |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| `GET /api/v1/market/stream`                    | prices are the last daily close, marked as delayed        |
+| `GET /api/v1/market/bars/{symbol}?interval=5m` | intraday charts say they aren't available                 |
+| `GET /api/v1/market/screener`                  | built in the browser from daily bars, at most 250 stocks  |
+| `/api/v1/session`                              | no sign-in screen, see Run it                             |
+| `POST /api/v1/paper/drafts/{id}/confirm`       | nothing to confirm: older backends place orders from chat |
+| `BSE:` in a symbol                             | only NSE stocks work with the backend                     |
+| alerts                                         | kept in this browser, checked only while the page is open |
+
+Predictions and alerts are tools without endpoints of their own. They run through
+`POST /api/v1/tools/{name}`, and their shapes are in `api/http/tool-shapes.ts`.
+
+- Without `get_stock_rankings` and `get_stock_forecast` the predictions panel says they are missing.
+- When `GET /api/v1/services` lists `list_alerts`, the backend keeps the alerts. The panel then also
+  uses `create_alert`, `set_alert_enabled`, `delete_alert`, `list_notifications` and
+  `mark_notifications_read`. Until then alerts stay in this browser.
+
+## Copied code
+
+- `src/components/ui`: [shadcn/ui](https://github.com/shadcn-ui/ui), MIT.
+- `src/vendor/vibe-trading`: monthly returns and drawdowns from
+  [Vibe-Trading](https://github.com/HKUDS/Vibe-Trading), MIT.
+- The chart is TradingView's [Lightweight Charts](https://github.com/tradingview/lightweight-charts),
+  Apache-2.0. Its license asks for a link to TradingView on the page, so keep `attributionLogo` on.

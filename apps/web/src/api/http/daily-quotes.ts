@@ -1,0 +1,87 @@
+import { ApiError, isAbort } from "../client";
+import type { Bar, DataMeta, Quote, QuoteBatch } from "../types";
+import { mapLimit, SYMBOL_CONCURRENCY } from "./async";
+import { fetchDaily } from "./bars";
+import { mergeMeta } from "./meta";
+import type { Transport } from "./transport";
+
+/** Long enough to hold two trading days across any run of holidays. */
+const HISTORY_DAYS = 30;
+/** 15:30 in India is 10:00 UTC, all year. */
+const CLOSE_AFTER_MIDNIGHT_MS = 10 * 60 * 60 * 1000;
+const FRESH_MS = 55_000;
+
+interface Entry {
+  quote: Quote | null;
+  meta: DataMeta;
+  fetchedAt: number;
+}
+
+/** Null with fewer than two days: the previous close would have to be made up. */
+export function quoteFromDaily(symbol: string, bars: readonly Bar[]): Quote | null {
+  const last = bars.at(-1);
+  const previous = bars.at(-2);
+  if (!last || !previous) return null;
+  return {
+    symbol,
+    last: last.close,
+    open: last.open,
+    high: last.high,
+    low: last.low,
+    prev_close: previous.close,
+    volume: last.volume,
+    time: last.time * 1000 + CLOSE_AFTER_MIDNIGHT_MS,
+    is_close: true,
+  };
+}
+
+/** Quotes made from daily closes, for a backend with no quotes of its own. */
+export class DailyQuotes {
+  private readonly transport: Transport;
+  /** The feed subscribes afresh when a list scrolls. Without this each scroll would load every symbol. */
+  private readonly entries = new Map<string, Entry>();
+  /** Symbols the backend doesn't have. They stay on a saved watchlist, so don't ask each time. */
+  private readonly unknown = new Map<string, ApiError>();
+
+  constructor(transport: Transport) {
+    this.transport = transport;
+  }
+
+  /** Leaves out symbols that fail. Rejects only when none could be read. */
+  async load(symbols: readonly string[], signal: AbortSignal): Promise<QuoteBatch> {
+    let failure: ApiError | null = null;
+    const results = await mapLimit(
+      symbols,
+      SYMBOL_CONCURRENCY,
+      async (symbol) => {
+        try {
+          return await this.entry(symbol, signal);
+        } catch (error) {
+          if (isAbort(error) || !(error instanceof ApiError)) throw error;
+          if (error.code === "unauthorized") throw error;
+          if (error.status === 404) this.unknown.set(symbol, error);
+          failure ??= error;
+          return null;
+        }
+      },
+      signal,
+    );
+    const entries = results.filter((entry) => entry !== null);
+    if (!entries.length && failure) throw failure;
+    return {
+      quotes: entries.flatMap(({ quote }) => (quote ? [quote] : [])),
+      meta: mergeMeta(entries.map(({ meta }) => meta)),
+    };
+  }
+
+  private async entry(symbol: string, signal: AbortSignal): Promise<Entry> {
+    const missing = this.unknown.get(symbol);
+    if (missing) throw missing;
+    const known = this.entries.get(symbol);
+    if (known && Date.now() - known.fetchedAt < FRESH_MS) return known;
+    const { bars, meta } = await fetchDaily(this.transport, symbol, HISTORY_DAYS, { signal });
+    const entry = { quote: quoteFromDaily(symbol, bars), meta, fetchedAt: Date.now() };
+    this.entries.set(symbol, entry);
+    return entry;
+  }
+}

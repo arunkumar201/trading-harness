@@ -1,0 +1,234 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useApi } from "@/api/context";
+import {
+  ORDER_TYPES,
+  type AccountSnapshot,
+  type OrderTicket,
+  type Quote,
+  type Side,
+} from "@/api/types";
+import { Button } from "@/components/ui/button";
+import { exchangeOf } from "@/lib/instrument";
+import { tickSize } from "@/lib/tick";
+import { selectLast, useFeed, useQuoteValue } from "@/live/hooks";
+
+import {
+  draftFrom,
+  needsPrice,
+  needsTrigger,
+  parsePrice,
+  parseQuantity,
+  typeHelp,
+  toOrder,
+  toTickText,
+  withType,
+  type Draft,
+  type TicketSeed,
+} from "./draft";
+import { NumberField, SegmentedControl } from "./fields";
+import { maxBuyQuantity, referencePrice, validate, type FieldErrors } from "./order-rules";
+import { ReviewStep } from "./review-step";
+import type { Placement } from "./use-placement";
+import { ValueLines } from "./value-lines";
+
+const SIDES = [
+  { value: "BUY", label: "Buy" },
+  { value: "SELL", label: "Sell" },
+] as const satisfies readonly { value: Side; label: string }[];
+const TYPES = ORDER_TYPES.map((value) => ({ value, label: value }));
+const PICKS = [25, 50, 100] as const;
+
+interface Props {
+  symbol: string;
+  /** Set when another panel asked for this order. */
+  seed: TicketSeed | null;
+  account: AccountSnapshot;
+  placement: Placement;
+}
+
+export function TicketForm({ symbol, seed, account, placement }: Props) {
+  const { quotes } = useFeed();
+  const { kind } = useApi();
+  const exchange = exchangeOf(symbol);
+  const [draft, setDraft] = useState(() => draftFrom(seed, exchange));
+  // Changes only when the price moves into another band, so ticks don't redraw the form.
+  const selectStep = useCallback(
+    (quote: Quote | undefined) => tickSize(quote?.last, exchange),
+    [exchange],
+  );
+  const step = useQuoteValue(symbol, selectStep);
+  const [errors, setErrors] = useState<FieldErrors | null>(null);
+  const [reviewing, setReviewing] = useState<OrderTicket | null>(null);
+  const [focusRequest, setFocusRequest] = useState(seed ? 1 : 0);
+  const form = useRef<HTMLFormElement>(null);
+  const quantity = useRef<HTMLInputElement>(null);
+  const stopped = account.kill_switch.engaged;
+
+  useEffect(() => {
+    if (focusRequest) quantity.current?.focus();
+  }, [focusRequest]);
+
+  // The price is read when it is needed. Subscribing here would redraw the form on every tick.
+  const readLast = () => selectLast(quotes.get(symbol));
+
+  const change = (next: Draft) => {
+    setDraft(next);
+    // Messages first show on review. From then on they follow the typing.
+    if (errors) setErrors(validate(symbol, next, account, readLast()));
+  };
+
+  const review = () => {
+    const problems = validate(symbol, draft, account, readLast());
+    setErrors(problems);
+    if (Object.keys(problems).length) {
+      // After the messages are drawn, so the first marked field is the right one.
+      requestAnimationFrame(() =>
+        form.current?.querySelector<HTMLInputElement>("[aria-invalid=true]")?.focus(),
+      );
+      return;
+    }
+    setErrors(null);
+    setReviewing(placement.prepare(toOrder(symbol, draft)));
+  };
+
+  const backToForm = () => {
+    setReviewing(null);
+    setFocusRequest((count) => count + 1);
+  };
+
+  const pick = (percent: number) => {
+    const order = toOrder(symbol, draft);
+    const price = referencePrice(order, readLast());
+    const position = account.positions.find((item) => item.symbol === symbol);
+    const most =
+      draft.side === "SELL"
+        ? (position?.sellable_quantity ?? 0)
+        : price
+          ? maxBuyQuantity(account, symbol, price)
+          : 0;
+    if (most > 0) {
+      change({ ...draft, quantity: String(Math.max(1, Math.floor((most * percent) / 100))) });
+      return;
+    }
+    const problem =
+      draft.side === "SELL"
+        ? validate(symbol, { ...draft, quantity: "1" }, account, null).quantity
+        : price
+          ? "Your cash and limits don't allow one share at this price."
+          : "There is no price yet to work this out from.";
+    setErrors({ ...errors, ...(problem ? { quantity: problem } : {}) });
+  };
+
+  const stepPrice = (field: "price" | "trigger", direction: 1 | -1) => {
+    const current = parsePrice(draft[field]);
+    const next = current === null ? readLast() : current + direction * step;
+    change({ ...draft, [field]: toTickText(Math.max(step, next ?? step), exchange) });
+  };
+
+  if (reviewing) {
+    return (
+      <ReviewStep
+        ticket={reviewing}
+        account={account}
+        isPending={placement.isPending}
+        blocked={stopped}
+        onBack={backToForm}
+        onPlace={() => {
+          void placement.send(reviewing).then((answered) => answered && backToForm());
+        }}
+      />
+    );
+  }
+
+  return (
+    <form
+      ref={form}
+      noValidate
+      aria-label="Paper order"
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={(event) => {
+        event.preventDefault();
+        review();
+      }}
+    >
+      <fieldset disabled={stopped} className="min-h-0 flex-1 overflow-y-auto">
+        <div className="flex flex-col gap-3 p-3">
+          <SegmentedControl
+            legend="Side"
+            value={draft.side}
+            options={SIDES}
+            onChange={(side) => change({ ...draft, side })}
+          />
+          <div className="flex flex-col gap-1.5">
+            <SegmentedControl
+              legend="Order type"
+              value={draft.type}
+              options={TYPES}
+              className="text-xs"
+              onChange={(type) => change(withType(draft, type, readLast(), exchange))}
+            />
+            <p className="text-xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
+          </div>
+          <NumberField
+            label="Quantity"
+            unit="shares"
+            inputMode="numeric"
+            inputRef={quantity}
+            value={draft.quantity}
+            error={errors?.quantity}
+            onChange={(text) => change({ ...draft, quantity: text })}
+            onStep={(direction) => {
+              const next = (parseQuantity(draft.quantity) ?? 0) + direction;
+              change({ ...draft, quantity: String(Math.max(1, next)) });
+            }}
+          >
+            <div className="flex gap-1.5">
+              {PICKS.map((percent) => (
+                <Button
+                  key={percent}
+                  type="button"
+                  variant="secondary"
+                  size="xs"
+                  className="flex-1"
+                  aria-label={`${percent}% of what you can ${draft.side === "BUY" ? "buy" : "sell"}`}
+                  onClick={() => pick(percent)}
+                >
+                  {percent}%
+                </Button>
+              ))}
+            </div>
+          </NumberField>
+          {needsTrigger(draft.type) && (
+            <NumberField
+              label="Trigger price"
+              unit={`₹, steps of ${step.toFixed(2)}`}
+              inputMode="decimal"
+              value={draft.trigger}
+              error={errors?.trigger}
+              onChange={(trigger) => change({ ...draft, trigger })}
+              onStep={(direction) => stepPrice("trigger", direction)}
+            />
+          )}
+          {needsPrice(draft.type) && (
+            <NumberField
+              label="Limit price"
+              unit={`₹, steps of ${step.toFixed(2)}`}
+              inputMode="decimal"
+              value={draft.price}
+              error={errors?.price}
+              onChange={(price) => change({ ...draft, price })}
+              onStep={(direction) => stepPrice("price", direction)}
+            />
+          )}
+        </div>
+      </fieldset>
+      <div className="flex flex-col gap-3 border-t p-3">
+        <ValueLines order={toOrder(symbol, draft)} account={account} />
+        <Button type="submit" disabled={stopped || placement.isPending}>
+          Review order
+        </Button>
+      </div>
+    </form>
+  );
+}

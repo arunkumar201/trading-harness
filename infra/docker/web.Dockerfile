@@ -9,6 +9,8 @@ COPY apps/web/package.json apps/web/pnpm-*.yaml ./
 RUN --mount=type=cache,target=/pnpm-store \
     pnpm install --frozen-lockfile --store-dir /pnpm-store
 COPY apps/web ./
+# The app talks to the API that nginx passes to. Without this it could show a simulated market.
+ENV VITE_DATA_SOURCE=api
 RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6

@@ -1,0 +1,56 @@
+# Bakri Id moved from 28 to 29 June by NSE/CMTR/57285 (27 June 2023). That circular could not be
+# opened; NCL/CMPT/57291 of the same day cites it and states the change.
+# Left out because they fall on a weekend: 18 Feb, 22 Apr, 29 Jul, 12 Nov.
+# Muhurat hours: NSE/CMTR/59124 (27 October 2023).
+# Settlement: NSE Clearing's page "Capital Market Segment Settlement Holidays" for 2023.
+
+exchange = "NSE"
+year = 2023
+source_title = "NSE circular: Trading holidays for the calendar year 2023"
+circular_no = "NSE/CMTR/54757"
+circular_date = 2022-12-08
+checked_on = 2026-12-22
+
+holidays = [
+    { date = 2023-01-26, name = "Republic Day" },
+    { date = 2023-03-07, name = "Holi" },
+    { date = 2023-03-30, name = "Ram Navami" },
+    { date = 2023-04-04, name = "Mahavir Jayanti" },
+    { date = 2023-04-07, name = "Good Friday" },
+    { date = 2023-04-14, name = "Dr. Baba Saheb Ambedkar Jayanti" },
+    { date = 2023-05-01, name = "Maharashtra Day" },
+    { date = 2023-06-29, name = "Bakri Id" },
+    { date = 2023-08-15, name = "Independence Day" },
+    { date = 2023-09-19, name = "Ganesh Chaturthi" },
+    { date = 2023-10-02, name = "Mahatma Gandhi Jayanti" },
+    { date = 2023-10-24, name = "Dussehra" },
+    { date = 2023-11-14, name = "Diwali Balipratipada" },
+    { date = 2023-11-27, name = "Gurunanak Jayanti" },
+    { date = 2023-12-25, name = "Christmas" },
+]
+
+special_sessions = [
+    { date = 2023-11-12, open = 18:15:00, close = 19:15:00, name = "Muhurat" },
+]
+
+settlement_holidays = [
+    { date = 2023-01-26, name = "Republic Day" },
+    { date = 2023-03-07, name = "Holi" },
+    { date = 2023-03-22, name = "Gudi Padwa" },
+    { date = 2023-03-30, name = "Ram Navami" },
+    { date = 2023-04-04, name = "Mahavir Jayanti" },
+    { date = 2023-04-07, name = "Good Friday" },
+    { date = 2023-04-14, name = "Dr. Baba Saheb Ambedkar Jayanti" },
+    { date = 2023-05-01, name = "Maharashtra Day" },
+    { date = 2023-05-05, name = "Buddha Pournima" },
+    { date = 2023-06-29, name = "Bakri Id" },
+    { date = 2023-08-15, name = "Independence Day" },
+    { date = 2023-08-16, name = "Parsi New Year" },
+    { date = 2023-09-19, name = "Ganesh Chaturthi" },
+    { date = 2023-09-28, name = "Eid-e-Milad" },
+    { date = 2023-10-02, name = "Mahatma Gandhi Jayanti" },
+    { date = 2023-10-24, name = "Dussehra" },
+    { date = 2023-11-14, name = "Diwali Balipratipada" },
+    { date = 2023-11-27, name = "Gurunanak Jayanti" },
+    { date = 2023-12-25, name = "Christmas" },
+]

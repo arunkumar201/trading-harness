@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+from harness_market import InstrumentId, Tick
+from harness_market.session import IST
+from harness_market.types import price
+
+DAY = date(2026, 12, 21)  # a Monday session
+INFY = InstrumentId("NSE:INFY")
+TCS = InstrumentId("NSE:TCS")
+
+
+def at(clock: str, day: date = DAY) -> datetime:
+    return datetime.combine(day, datetime.strptime(clock, "%H:%M:%S").time(), IST)
+
+
+def tick(
+    clock: str,
+    value: float,
+    quantity: int = 10,
+    *,
+    instrument: InstrumentId = INFY,
+    seq: int | None = None,
+    day: date = DAY,
+    delay: float = 0.1,
+) -> Tick:
+    exchange = at(clock, day)
+    return Tick(
+        instrument=instrument,
+        price=price(value),
+        quantity=quantity,
+        exchange_ts=exchange,
+        received_ts=exchange + timedelta(seconds=delay),
+        source="test",
+        seq=seq,
+    )

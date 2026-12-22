@@ -20,9 +20,15 @@ if [ "$(env_get "$ENV_FILE" WORLDMONITOR_URL)" = http://worldmonitor:8080 ]; the
   export WORLDMONITOR_URL="http://localhost:${WM_PORT:-3000}"
 fi
 
-# Vite adds the token to API calls on the server side, so it never reaches the browser.
-HARNESS_API_TOKEN="${HARNESS_API_TOKEN:-$(env_get "$ENV_FILE" HARNESS_API_TOKEN)}"
-export HARNESS_API_TOKEN
+if [ -n "$(setting HARNESS_PASSWORD "")" ]; then
+  # Sign in on the page. A token would make every call a script's, and a script can't allow trading
+  # again after a stop. The API still reads the token from .env.
+  unset HARNESS_API_TOKEN
+else
+  # Vite adds the token to API calls on the server side, so it never reaches the browser.
+  HARNESS_API_TOKEN="${HARNESS_API_TOKEN:-$(env_get "$ENV_FILE" HARNESS_API_TOKEN)}"
+  export HARNESS_API_TOKEN
+fi
 
 api=""
 web=""
@@ -34,6 +40,9 @@ finish() {
   wait 2>/dev/null || true
 }
 trap finish EXIT INT TERM
+
+# The web app talks to the API started below, whatever apps/web/.env.local says.
+export VITE_DATA_SOURCE="${VITE_DATA_SOURCE:-api}"
 
 uv run --all-packages uvicorn harness_api.main:app --port 8000 --reload \
   --reload-dir apps/api --reload-dir packages &

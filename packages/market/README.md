@@ -1,0 +1,111 @@
+# harness-market
+
+NSE and BSE market data: providers, exchange calendar, bars, quality flags, history and the live
+stream. It runs with no keys on sample data.
+
+```bash
+uv run --all-packages python -m harness_market --seconds 10        # sample stream
+uv run --all-packages python -m harness_market --replay day.jsonl  # replay a recorded day
+uv run --all-packages pytest packages/market
+```
+
+Outside market hours the sample stream pretends it is 10:00 on the last trading day
+(`practice_clock`). Real feeds never do this.
+
+## How it fits together
+
+```
+provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API, backtests
+                  \-> LiveHub -> WebSocket, chat tools
+```
+
+| File | Job |
+|---|---|
+| `ids.py` | `NSE:RELIANCE` everywhere |
+| `session.py` | Trading days and hours, closing auction, muhurat, settlement days |
+| `data/calendar/` | One file per exchange and year, naming the circulars it came from |
+| `quality.py` | Rejects or flags each tick; lists missing bars |
+| `bars.py` | Bars that close by exchange time; late ticks make corrections |
+| `live.py` | Snapshot and deltas with bounded queues |
+| `feed.py` | Runs a provider, reconnects, saves bars, reports health |
+| `store.py` | Raw and adjusted, sample and real kept apart; every write is a new dataset version |
+| `manifest.py` | Lists each version's files with their hashes, for `BarStore.verify()` |
+| `corporate_actions.py` | Splits, bonuses and dividends as events; prices adjusted for what was known |
+| `reference.py` | Instrument master with dates: tick, lot, band, sector, renames |
+| `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
+| `testing.py` | The checks every daily source must pass |
+| `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
+| `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
+| `connector.py` | `get_live_quote`, `get_intraday_bars` |
+
+## Rules
+
+- A tick outside a known session is rejected. A year with no holiday list is rejected too.
+- From 3 August 2026, stocks in the closing auction stop continuous trading at 15:15 and get their
+  closing price from the auction. Pass their ids as `TickGate(closing_auction=...)`. The list
+  comes from the exchange's security file, which this package does not download yet.
+- A closed bar only changes through a `correction` event with a higher `revision`.
+- `day_volume` is the provider's figure where it sends one, else what this service saw.
+- A quote is `ok`, `stale`, `suspect` or `simulated`. The stale limit is three times the stock's
+  usual gap, from 15 to 60 seconds. Suspect means outside the circuit band, a jump of ten usual
+  moves (at least 1%) that no second price confirms, or a time ahead of ours.
+- A daily bar built from minutes is marked `derived`; the exchange's daily file replaces it.
+- Read a fixed `store.dataset_version("1d")` (or `StoredHistory(version=...)`) to repeat a result.
+- A live run never builds a bar for a period that ended before it started.
+- A source that adjusts its own past prices must be re-fetched whole after a split, and new days
+  are only added when they overlap the stored ones.
+- The feed reports itself degraded when it is silent for 30 seconds in market hours, when recent
+  prices are all refused, or when the year has no holiday list.
+- `load_previous_closes` must be called again each day, or quotes carry no previous close. Pass
+  the day's corporate `actions` with it, or a split stock looks outside its circuit band.
+
+## Daily files
+
+```python
+source = NseDailySource(http_fetch())  # check the exchange's terms of use first
+backfill(source, BarStore(data_dir, synthetic=False), instruments, start, end)
+source.reports  # per day: ok, closed or missing, and the rejected rows
+```
+
+A day that can't be read is reported as `failed` and the other days go on (if every day fails,
+the error is raised). `absent` on a day's report names the wanted stocks its file did not hold.
+
+## Joining the API (not wired yet)
+
+```python
+# sample data: clock = practice_clock(), passed to both SampleSource and MarketFeed
+feed = MarketFeed(source, instruments, store=BarStore(data_dir, synthetic=source.synthetic))
+asyncio.create_task(feed.run())
+registry.register(LiveMarketConnector(feed))
+
+# in a WebSocket route
+await serve(feed.hub.subscribe(), websocket.send_text)
+
+# daily history from stored bars
+provider = StoredHistory(BarStore(data_dir, synthetic=False))
+```
+
+## Not built yet
+
+- No provider for live ticks except sample and replay. A broker feed needs a chosen provider and keys.
+- No Redis publish between processes and no PostgreSQL table for recent bars.
+- The feed keeps today's bars in memory; after a restart, today's live view starts empty.
+- `StoredHistory` still adjusts with the older float code, not `corporate_actions.py`.
+- Stores of adjusted prices are not point in time, so don't backtest on them.
+- The calendar has no file for 2027, so every tick is refused from 1 January 2027.
+
+## GitHub issues reserved for this branch
+
+None is complete. The issues name `packages/reference` and `packages/marketdata`; the code here is
+all in `packages/market`.
+
+| Issue | Covered | What it does | What is missing |
+|---|---|---|---|
+| #61 Calendar | Most | NSE files for 2022 to 2026 with circular numbers, special sessions, settlement days (not 2022), `add_sessions` | 2027, 2020 and 2021, any BSE file (BSE pages did not open); a person should compare the circulars once |
+| #62 Instrument master | Most | Dated records, lookup by symbol, ISIN and day, renames, delisting, list import, CSV, used by the tick gate | A real instrument list, Parquet |
+| #63 Corporate actions | Most | Split, bonus and cash dividend as events, exact fractions, known-at time, holdings | Rights, merger and symbol change raise an error; not yet used by `StoredHistory` |
+| #64 Daily file adapters | Most | NSE (both layouts) and BSE readers, row checks, missing or closed, file hash, contract checks | Never run against the exchanges, terms of use unchecked, BSE address unverified, no schedule |
+| #65 History store | Most | Versions, old versions readable, `verify`, crash safety | `read()` of 10 years for 500 stocks takes about 15 s (`read_table` under 1 s); old versions are never cleaned up |
+| #67 Live prices | Most | Numbered quotes with quality, newest wins for a slow reader, drop and timing figures | Redis between processes (needs the four processes of #39) |
+| #68 Bars | Most | 1m live; 5m, 15m, 1h and daily from them; corrections with old values; volume from day volume | A recorded day from #36 to compare with |
+| #69 Price quality | Most | Stale limit per stock, circuit band, jump and time checks, `feed.stale` and `feed.recovered` | Limits are untested on real market days |

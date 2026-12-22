@@ -1,0 +1,22 @@
+[project]
+name = "harness-research"
+version = "0.1.0"
+description = "Research agents and news matching: parallel researchers, a reviewer, and reports whose claims link to stored sources."
+requires-python = ">=3.12"
+dependencies = [
+    "harness",
+    "langchain-core>=0.3",
+    "langgraph>=0.3",
+    "pydantic>=2.10",
+    "sqlalchemy[asyncio]>=2.0.36",
+]
+
+[dependency-groups]
+dev = ["aiosqlite>=0.20", "pytest>=8", "pytest-asyncio>=0.25"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/harness_research"]

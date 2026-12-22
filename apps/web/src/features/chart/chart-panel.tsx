@@ -1,0 +1,89 @@
+import type { UseQueryResult } from "@tanstack/react-query";
+import { useCallback, useRef } from "react";
+
+import { ApiError } from "@/api/client";
+import { useAccount, useBars } from "@/api/queries";
+import type { AccountSnapshot, BarSeries } from "@/api/types";
+import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { Button } from "@/components/ui/button";
+import { labelOf } from "@/lib/instrument";
+import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
+import { usePreferences } from "@/workspace/preferences";
+
+import { ChartCanvas, type ChartHandle } from "./chart-canvas";
+import { ChartHeader } from "./chart-header";
+import { paperActivity } from "./trades";
+
+/** Candles, indicators and paper orders for the selected symbol, moving with live prices. */
+export function ChartPanel() {
+  const symbol = usePreferences((state) => state.symbol);
+  const timeframe = usePreferences((state) => state.timeframe);
+  const chart = useRef<ChartHandle>(null);
+  const bars = useBars(symbol, timeframe);
+  const { data: activity } = useAccount(
+    useCallback((account: AccountSnapshot) => paperActivity(account, symbol), [symbol]),
+  );
+  const syntheticFeed = useFeedStatus((status) => status.meta?.synthetic ?? false);
+  useWatchSymbols([symbol]);
+
+  const ready = Boolean(bars.data?.bars.length);
+  return (
+    <section aria-label="Chart" className="flex h-full min-h-0 min-w-0 flex-col bg-card">
+      <ChartHeader
+        symbol={symbol}
+        timeframe={timeframe}
+        synthetic={syntheticFeed || (bars.data?.meta.synthetic ?? false)}
+        onReset={() => chart.current?.reset()}
+      />
+      {ready && bars.isError && <RefreshFailed onRetry={() => void bars.refetch()} />}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        <ChartCanvas ref={chart} series={bars.data} activity={activity} hidden={!ready} />
+        {!ready && (
+          <div className="absolute inset-0 overflow-auto">
+            <ChartStatus query={bars} />
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** What stands in place of the chart while there are no bars to draw. */
+function ChartStatus({ query }: { query: UseQueryResult<BarSeries> }) {
+  const symbol = usePreferences((state) => state.symbol);
+  const setTimeframe = usePreferences((state) => state.setTimeframe);
+  const { error } = query;
+  if (error instanceof ApiError && error.code === "unsupported_timeframe") {
+    return (
+      <EmptyState
+        title="This timeframe is not available"
+        action={
+          <Button size="sm" variant="outline" onClick={() => setTimeframe("1d")}>
+            Back to 1D
+          </Button>
+        }
+      >
+        {error.message}
+      </EmptyState>
+    );
+  }
+  if (error) return <ErrorState error={error} onRetry={() => void query.refetch()} />;
+  if (query.isPending)
+    return <LoadingState label={`Loading the ${labelOf(symbol)} chart`} rows={8} />;
+  return (
+    <EmptyState title={`No prices for ${labelOf(symbol)} yet`}>
+      The data source has no bars for this timeframe. Try another timeframe or symbol.
+    </EmptyState>
+  );
+}
+
+function RefreshFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div role="status" className="flex shrink-0 items-center gap-2 border-b px-2 py-0.5 text-xs">
+      <span>Could not refresh the chart. These bars are from earlier.</span>
+      <Button size="xs" variant="ghost" onClick={onRetry}>
+        Try again
+      </Button>
+    </div>
+  );
+}

@@ -1,0 +1,209 @@
+"""Queues research, runs it in a worker, and stops it when asked or when time is up."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import socket
+import time
+import uuid
+from collections.abc import Sequence
+from typing import Any
+
+from harness.tools import ToolError
+
+from harness_research.checkpoint import Checkpoint, Journal, LostRun, RunTool
+from harness_research.model import Model
+from harness_research.news import NewsSource
+from harness_research.orchestrator import Orchestrator, build_report
+from harness_research.specialists import SPECIALISTS, Specialist
+from harness_research.store_interface import RunStore
+from harness_research.types import Limits, Report, RunRecord, RunRequest, RunStatus
+
+log = logging.getLogger("harness_research")
+
+
+class _StoreDown(Exception):
+    """The database could not be written. The run is still good."""
+
+
+def _is(error: BaseException, group: BaseExceptionGroup[Any] | None, kind: type) -> bool:
+    return isinstance(error, kind) or bool(group and group.subgroup(lambda e: isinstance(e, kind)))
+
+
+class ResearchService:
+    def __init__(
+        self,
+        store: RunStore,
+        run_tool: RunTool,
+        news: NewsSource,
+        model: Model | None,
+        *,
+        limits: Limits | None = None,
+        specialists: Sequence[Specialist] = SPECIALISTS,
+        max_active: int = 3,
+        max_per_day: int = 20,
+        lease_seconds: float = 30.0,
+        heartbeat_seconds: float = 2.0,
+    ) -> None:
+        self.store = store
+        self.news = news
+        self.model = model
+        self.limits = limits or Limits()
+        self._run_tool = run_tool
+        self._names = tuple(s.name for s in specialists)
+        self._orchestrator = Orchestrator(run_tool, news, model, self.limits, specialists)
+        self._max_active = max_active
+        self._max_per_day = max_per_day
+        self._lease = lease_seconds
+        self._heartbeat = heartbeat_seconds
+
+    async def start(self, symbol: str, question: str = "") -> tuple[RunRecord, bool]:
+        """Queue research on one stock. ``(run, False)`` if the same request is already waiting."""
+        symbol = symbol.strip().upper()
+        found = await self._run_tool("list_instruments", {"query": symbol, "limit": 5000})
+        if not any(row["symbol"] == symbol for row in found.data["instruments"]):
+            raise ToolError(f"There is no stock called {symbol} here. list_instruments lists them.")
+        return await self.store.create(
+            RunRequest(symbol=symbol, question=" ".join(question.split())),
+            max_active=self._max_active,
+            max_per_day=self._max_per_day,
+        )
+
+    async def work(self, stop: asyncio.Event, *, concurrency: int = 2, idle: float = 1.0) -> None:
+        """Run queued research until ``stop`` is set. The app's worker process calls this.
+
+        Cancelling it leaves runs in progress to be claimed again when their lease lapses.
+        """
+
+        async def loop() -> None:
+            owner = f"{socket.gethostname()}-{uuid.uuid4().hex}"
+            failing = False
+            while not stop.is_set():
+                pause = idle
+                try:
+                    busy = await self.run_one(owner)
+                    failing = False
+                except Exception:  # the database may be away; try again rather than die
+                    if not failing:  # once per outage, not once a second
+                        log.exception("research_worker_failed")
+                    failing, busy, pause = True, False, max(idle, 5.0)
+                if not busy:
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(stop.wait(), pause)
+
+        async with asyncio.TaskGroup() as group:
+            for _ in range(concurrency):
+                group.create_task(loop())
+
+    async def run_one(self, owner: str) -> bool:
+        """Claim and finish one run. False when nothing is waiting."""
+        record = await self.store.claim(owner, lease_seconds=self._lease)
+        if record is None:
+            return False
+
+        async def save(state: dict[str, Any]) -> None:
+            try:
+                held = await self.store.save_state(record.id, owner, state)
+            except Exception as error:
+                raise _StoreDown from error
+            if not held:
+                raise LostRun
+
+        journal = Journal(Checkpoint.model_validate(record.state), save)
+        task = asyncio.create_task(self._research(record, journal))
+        try:
+            if await self._watch(record, owner, task):
+                await task
+                await self._finish(record, owner, journal)
+        except BaseException as error:
+            if isinstance(error, asyncio.CancelledError):
+                raise
+            group = error if isinstance(error, BaseExceptionGroup) else None
+            if _is(error, group, LostRun):
+                pass
+            elif _is(error, group, _StoreDown):
+                # Leave the run as it is: its lease lapses and it resumes from the checkpoint.
+                log.warning("research_store_unavailable", extra={"run": record.id})
+            else:
+                await self._fail(record, owner, error)
+        finally:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        return True
+
+    async def _watch(self, record: RunRecord, owner: str, task: asyncio.Task[None]) -> bool:
+        """Keep the lease while ``task`` runs. False when the run was cancelled or taken over.
+
+        A heartbeat that can't be written is retried until the lease would have lapsed.
+        """
+        held_at = time.monotonic()
+        while not task.done():
+            await asyncio.wait({task}, timeout=self._heartbeat)
+            if task.done():
+                break
+            try:
+                beat = await self.store.heartbeat(record.id, owner, lease_seconds=self._lease)
+            except Exception:
+                log.warning("research_heartbeat_failed", extra={"run": record.id})
+                if time.monotonic() - held_at < self._lease:
+                    continue
+                beat = "lost"
+            held_at = time.monotonic()
+            if beat != "ok":
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                if beat == "cancel":
+                    await self._end(record, owner, RunStatus.CANCELLED)
+                return False
+        return True
+
+    async def _research(self, record: RunRecord, journal: Journal) -> None:
+        """Run the graph in the time the run has left, counting time across restarts."""
+        remaining = self.limits.max_seconds - journal.checkpoint.elapsed_seconds
+        limit = asyncio.timeout(max(remaining, 0))
+        try:
+            async with limit:
+                await self._orchestrator.run(record.request, journal)
+        except TimeoutError:
+            if not limit.expired():  # something else timed out; it is not the run's time limit
+                raise
+            log.warning("research_time_limit", extra={"run": record.id})
+
+    async def _finish(self, record: RunRecord, owner: str, journal: Journal) -> None:
+        report = build_report(record.id, record.request, journal, self._names)
+        if journal.checkpoint.review is None:
+            report.warnings.append(
+                f"Stopped at the time limit of {self.limits.max_seconds:g} seconds."
+            )
+        if report.claims:
+            await self._end(record, owner, RunStatus.DONE, report=report)
+        else:
+            reason = " ".join(report.warnings) or "No claim had a source."
+            await self._end(record, owner, RunStatus.FAILED, report=report, error=reason[:1000])
+
+    async def _end(
+        self,
+        record: RunRecord,
+        owner: str,
+        status: RunStatus,
+        *,
+        report: Report | None = None,
+        error: str | None = None,
+    ) -> None:
+        """Finish a run. If that can't be written, the run stays as it is and resumes later."""
+        try:
+            await self.store.finish(record.id, owner, status, report=report, error=error)
+        except Exception as failure:
+            raise _StoreDown from failure
+
+    async def _fail(self, record: RunRecord, owner: str, error: BaseException) -> None:
+        log.error("research_failed", exc_info=error, extra={"run": record.id})
+        await self.store.finish(
+            record.id,
+            owner,
+            RunStatus.FAILED,
+            error="The research failed because of a problem on our side.",
+        )

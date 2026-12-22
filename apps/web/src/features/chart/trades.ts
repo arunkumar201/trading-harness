@@ -1,0 +1,104 @@
+import type { AccountSnapshot, Bar, Side, Timeframe } from "@/api/types";
+import { formatQuantity } from "@/lib/format";
+
+import { barTimeAt } from "./time";
+
+export interface Trade {
+  side: Side;
+  quantity: number;
+  placedAt: string;
+}
+
+export interface PriceLevel {
+  id: string;
+  kind: "position" | Side;
+  price: number;
+  title: string;
+}
+
+export interface PaperActivity {
+  trades: Trade[];
+  levels: PriceLevel[];
+}
+
+export interface TradeMarker {
+  time: number;
+  side: Side;
+  text: string;
+}
+
+/** What the paper account holds that belongs on this symbol's chart. */
+export function paperActivity(account: AccountSnapshot, symbol: string): PaperActivity {
+  const orders = account.orders.filter((order) => order.symbol === symbol);
+  const trades = orders
+    .filter((order) => order.status === "COMPLETE")
+    .map((order) => ({
+      side: order.side,
+      quantity: order.filled_quantity,
+      placedAt: order.placed_at,
+    }));
+
+  const levels: PriceLevel[] = [];
+  const position = account.positions.find((item) => item.symbol === symbol);
+  if (position && position.quantity !== 0) {
+    levels.push({
+      id: "position",
+      kind: "position",
+      price: position.average_price,
+      title: `Avg ${formatQuantity(position.quantity)}`,
+    });
+  }
+  for (const order of orders) {
+    if (order.status !== "OPEN" && order.status !== "PARTIAL") continue;
+    const left = formatQuantity(order.quantity - order.filled_quantity);
+    const name = `${order.side === "BUY" ? "Buy" : "Sell"} ${left}`;
+    const add = (part: string, price: number | null) => {
+      if (price === null) return;
+      levels.push({ id: `${order.id}-${part}`, kind: order.side, price, title: `${name} ${part}` });
+    };
+    add("limit", order.price);
+    add("trigger", order.trigger_price);
+  }
+  return { trades, levels };
+}
+
+/**
+ * The bar an order belongs to. An order placed while the market was shut goes to the next bar, when
+ * it could first trade. Null when that bar is not on the chart.
+ */
+export function barForTrade(
+  placedAt: string,
+  bars: readonly Bar[],
+  timeframe: Timeframe,
+): number | null {
+  const ms = Date.parse(placedAt);
+  const first = bars[0];
+  if (!first || Number.isNaN(ms)) return null;
+  const time = barTimeAt(ms, first.time, timeframe);
+  if (time < first.time) return null;
+  return bars.find((bar) => bar.time >= time)?.time ?? null;
+}
+
+/** One marker per bar and side, oldest first, as the chart library needs them. */
+export function tradeMarkers(
+  trades: readonly Trade[],
+  bars: readonly Bar[],
+  timeframe: Timeframe,
+): TradeMarker[] {
+  const totals = new Map<string, { time: number; side: Side; quantity: number }>();
+  for (const { side, quantity, placedAt } of trades) {
+    const time = barForTrade(placedAt, bars, timeframe);
+    if (time === null) continue;
+    const key = `${time}-${side}`;
+    const total = totals.get(key) ?? { time, side, quantity: 0 };
+    total.quantity += quantity;
+    totals.set(key, total);
+  }
+  return [...totals.values()]
+    .sort((a, b) => a.time - b.time)
+    .map(({ time, side, quantity }) => ({
+      time,
+      side,
+      text: `${side === "BUY" ? "B" : "S"} ${formatQuantity(quantity)}`,
+    }));
+}

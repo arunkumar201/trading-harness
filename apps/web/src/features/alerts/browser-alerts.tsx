@@ -1,0 +1,72 @@
+import { EmptyState } from "@/components/panel-states";
+import { useWatchSymbols } from "@/live/hooks";
+import { usePreferences } from "@/workspace/preferences";
+
+import { AlertForm } from "./alert-form";
+import { AlertList } from "./alert-list";
+import { useAlerts } from "./alert-store";
+import {
+  CONDITION_LABEL,
+  isPriceCondition,
+  measure,
+  parseLevel,
+  whyNotNow,
+  type Condition,
+} from "./conditions";
+import { NotifyToggle } from "./notify-toggle";
+
+const choice = (id: Condition) => ({
+  id,
+  label: CONDITION_LABEL[id],
+  isPrice: isPriceCondition(id),
+});
+const CHOICES = [
+  choice("price_above"),
+  choice("price_below"),
+  choice("change_above"),
+  choice("change_below"),
+] as const;
+
+/** Alerts for a backend that can't keep them. */
+export function BrowserAlerts() {
+  const symbol = usePreferences((state) => state.symbol);
+  const { alerts, add } = useAlerts();
+  useWatchSymbols([symbol]);
+
+  return (
+    <div className="@container flex h-full min-h-0 flex-col">
+      <AlertForm
+        // A new key fills the form in again for another symbol.
+        key={symbol}
+        symbol={symbol}
+        choices={CHOICES}
+        startLevel={(condition, quote) => measure(condition, quote)?.toFixed(2) ?? ""}
+        onAdd={(condition, text, quote) => {
+          const level = parseLevel(condition, text);
+          if (level === null) {
+            return isPriceCondition(condition)
+              ? "Enter a price above 0."
+              : "Enter a percentage, for example 2 or -1.5.";
+          }
+          const rule = { symbol, condition, level };
+          const problem = whyNotNow(rule, quote);
+          if (!problem) add(rule);
+          return problem;
+        }}
+      />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {alerts.length ? (
+          <AlertList alerts={alerts} />
+        ) : (
+          <EmptyState title="No alerts yet">
+            Choose a condition above. You get a message when the price crosses it.
+          </EmptyState>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t px-2.5 py-1.5 text-xs text-muted-foreground">
+        <p>Alerts are kept in this browser and checked only while this page is open.</p>
+        <NotifyToggle />
+      </div>
+    </div>
+  );
+}
