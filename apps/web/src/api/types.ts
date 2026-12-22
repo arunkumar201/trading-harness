@@ -270,6 +270,15 @@ export interface OrderView {
   placed_at: string;
 }
 
+/** An order that the chat prepared. It is placed only when a person confirms it, and only once. */
+export interface OrderDraft {
+  id: string;
+  ticket: Omit<OrderTicket, "client_order_id">;
+  estimated_value: number | null;
+  estimated_charges: number | null;
+  expires_at: string;
+}
+
 export interface Position {
   symbol: string;
   quantity: number;

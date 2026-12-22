@@ -28,7 +28,7 @@ export async function* streamChat(
   let written = "";
   let finished = false;
 
-  // Also runs when the reader stops early. An order may have been placed by then, so it is kept.
+  // Also runs when the reader stops early. A tool may have run by then, so it is kept.
   const keep = () =>
     conversations.add(id, { role: "assistant", content: written, tool_calls: toolCalls });
 

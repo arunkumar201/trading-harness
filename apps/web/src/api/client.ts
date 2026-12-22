@@ -59,6 +59,11 @@ export interface HarnessApi {
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
   /** A refused order resolves with status REJECTED and a reason. It does not reject. */
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
+  /**
+   * Places an order that the chat drafted. Confirming it again gives back the first order. Rejects with
+   * status 404 when the draft is not known and 410 when it has expired.
+   */
+  confirmDraft(id: string): Promise<OrderView>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
 

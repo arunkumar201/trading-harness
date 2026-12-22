@@ -1,11 +1,12 @@
-import type { AccountSnapshot, OrderTicket, OrderView } from "../../types";
+import type { AccountSnapshot, OrderDraft, OrderTicket, OrderView } from "../../types";
 import { ApiError } from "../../client";
 import { formatInrWhole } from "@/lib/format";
-import { toPaise } from "../money";
+import { toPaise, toRupees } from "../money";
+import { chargesInPaise } from "../charges";
 import type { JsonStore } from "../storage";
 import { fillPrice } from "./fills";
 import { applyFill, costToBuy, equityAt, freeCash, isWaiting, type PriceSource } from "./ledger";
-import { refusal } from "./rules";
+import { referencePrice, refusal } from "./rules";
 import { LIMITS, type AccountState, type StoredOrder } from "./state";
 import { accountView, orderView } from "./view";
 
@@ -44,10 +45,8 @@ export class PaperAccount {
 
   /** The same `client_order_id` gives back the first order, so a retry can't buy twice. */
   place(ticket: OrderTicket): OrderView {
-    const known = ticket.client_order_id
-      ? this.state.orders.find((order) => order.clientOrderId === ticket.client_order_id)
-      : undefined;
-    if (known) return orderView(known);
+    const known = ticket.client_order_id ? this.placedAs(ticket.client_order_id) : null;
+    if (known) return known;
 
     const reason = refusal(this.state, ticket, this.prices);
     const order = this.record(ticket, reason);
@@ -57,6 +56,20 @@ export class PaperAccount {
     }
     this.save();
     return orderView(order);
+  }
+
+  /** The order that was placed with this `client_order_id`. */
+  placedAs(clientOrderId: string): OrderView | null {
+    const order = this.state.orders.find((item) => item.clientOrderId === clientOrderId);
+    return order ? orderView(order) : null;
+  }
+
+  /** What an order would come to now, in rupees. Throws the reason when it would be refused. */
+  estimate(order: OrderDraft["ticket"]): { value: number; charges: number } {
+    const reason = refusal(this.state, order, this.prices);
+    if (reason !== null) throw new ApiError("order_refused", reason, 400);
+    const value = referencePrice(order, this.prices) * order.quantity;
+    return { value: toRupees(value), charges: toRupees(chargesInPaise(order.side, value)) };
   }
 
   cancel(id: string): OrderView {

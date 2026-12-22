@@ -1,4 +1,5 @@
 import { ApiError, type CallOptions, type HarnessApi } from "../client";
+import { OrderDrafts } from "./account/drafts";
 import { openAccount } from "./account/opening";
 import { PaperAccount } from "./account/paper-account";
 import { isAccountState, type AccountState } from "./account/state";
@@ -105,6 +106,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
 
     getAccount: read(({ account }) => account.snapshot()),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
+    confirmDraft: (id) => respond(({ drafts }) => drafts.confirm(id)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
       respond(({ account }) => account.setKillSwitch(engaged, reason)),
@@ -112,7 +114,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     streamChat: (request, { signal } = {}) =>
       streamChat(
         {
-          api,
+          api: { ...api, draftOrder: (order) => respond(({ drafts }) => drafts.create(order)) },
           conversations: world().conversations,
           pieceMs: Math.min(latencyMs, MAX_PIECE_MS),
         },
@@ -154,6 +156,7 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
   return {
     market,
     account,
+    drafts: new OrderDrafts(account, storage, now),
     views: new MarketViews(market, now),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),

@@ -1,4 +1,4 @@
-import type { OrderTicket } from "../../types";
+import type { OrderDraft } from "../../types";
 import { formatInr, formatInrWhole, formatQuantity } from "@/lib/format";
 import { isOnTick, toPaise, toRupees, withSlippage } from "../money";
 import {
@@ -13,12 +13,10 @@ import {
 } from "./ledger";
 import { LIMITS, type AccountState } from "./state";
 
+type Order = OrderDraft["ticket"];
+
 /** Why an order is refused, in words for the person who placed it. Null when it is fine. */
-export function refusal(
-  state: AccountState,
-  ticket: OrderTicket,
-  prices: PriceSource,
-): string | null {
+export function refusal(state: AccountState, ticket: Order, prices: PriceSource): string | null {
   return (
     malformed(ticket, prices) ??
     (state.kill.engaged
@@ -28,7 +26,7 @@ export function refusal(
   );
 }
 
-function malformed(ticket: OrderTicket, prices: PriceSource): string | null {
+function malformed(ticket: Order, prices: PriceSource): string | null {
   const { symbol, side, quantity, order_type: type, price, trigger_price: trigger } = ticket;
   if (!prices.has(symbol)) return `${symbol} is not in the sample market.`;
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
@@ -59,7 +57,7 @@ function malformed(ticket: OrderTicket, prices: PriceSource): string | null {
 }
 
 /** The price used for the checks: the limit or trigger, or what a market order would get now. */
-function referencePrice(ticket: OrderTicket, prices: PriceSource): number {
+export function referencePrice(ticket: Order, prices: PriceSource): number {
   const own = ticket.price ?? ticket.trigger_price;
   return own === null ? withSlippage(prices.last(ticket.symbol), ticket.side) : toPaise(own);
 }
@@ -69,7 +67,7 @@ function tooLarge(value: number): string | null {
   return `This order is worth ${formatInrWhole(toRupees(value))}. The limit for one order is ${formatInrWhole(LIMITS.max_order_value)}.`;
 }
 
-function cannotSell(state: AccountState, ticket: OrderTicket, prices: PriceSource): string | null {
+function cannotSell(state: AccountState, ticket: Order, prices: PriceSource): string | null {
   const { symbol, quantity } = ticket;
   const holding = holdingOf(state, symbol);
   if (!holding) {
@@ -85,7 +83,7 @@ function cannotSell(state: AccountState, ticket: OrderTicket, prices: PriceSourc
   return tooLarge(referencePrice(ticket, prices) * quantity);
 }
 
-function cannotBuy(state: AccountState, ticket: OrderTicket, prices: PriceSource): string | null {
+function cannotBuy(state: AccountState, ticket: Order, prices: PriceSource): string | null {
   const { symbol, quantity } = ticket;
   const price = referencePrice(ticket, prices);
   const value = price * quantity;

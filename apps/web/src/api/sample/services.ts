@@ -21,7 +21,7 @@ export const SAMPLE_SERVICES: ServicesData = {
       title: "Paper trading",
       health: "ok",
       detail: "A practice account kept in this browser. No order reaches a broker.",
-      tools: ["get_paper_account", "place_paper_order", "cancel_paper_order"],
+      tools: ["get_paper_account", "draft_paper_order", "cancel_paper_order"],
     },
     {
       name: "news",

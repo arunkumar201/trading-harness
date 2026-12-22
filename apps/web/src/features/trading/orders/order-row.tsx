@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime, formatInr, formatPrice, formatQuantity, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { isWaiting, orderName, SIDE_WORD, STATUS_WORD } from "../order-words";
+import { isWaiting, orderName, SIDE_WORD, STATUS_WORD } from "@/lib/order-words";
 
 export const OrderRow = memo(function OrderRow({ order }: { order: OrderView }) {
   return (

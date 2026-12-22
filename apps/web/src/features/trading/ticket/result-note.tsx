@@ -2,7 +2,7 @@ import { XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 
-import { orderName, outcomeText, STATUS_WORD } from "../order-words";
+import { orderName, outcomeText, STATUS_WORD } from "@/lib/order-words";
 import type { Outcome } from "./use-placement";
 
 /** What became of the last order. Stays until it is closed or the next order is sent. */
