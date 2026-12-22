@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from datetime import date, datetime, timedelta
@@ -149,8 +150,15 @@ class MonitoringService:
 
     def on_quote(self, quote: Quote) -> QuoteResult:
         result = self.engine.on_quote(quote)
-        if result.gate == "accepted" and self._thesis.on_quote(quote):
-            self._wake()
+        if result.gate != "accepted":
+            return result
+        try:
+            if self._thesis.on_quote(quote):
+                self._wake()
+        except sqlite3.Error:
+            # Nothing was saved, so the next quote tries again. The price feed must go on.
+            self.metrics.storage_errors.inc()
+            logger.exception("thesis_storage_error")
         return result
 
     def on_event(self, event: MarketEvent) -> tuple[Firing, ...]:

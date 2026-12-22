@@ -123,6 +123,16 @@ def test_a_failed_save_is_tried_again(desk: Desk) -> None:
     assert desk.engine.storage_ok
 
 
+def test_health_recovers_once_the_database_takes_writes_again(desk: Desk) -> None:
+    desk.add(ABOVE_100)
+    with writes_fail(desk):
+        desk.send(101)
+        desk.engine.tick()
+        assert not desk.engine.storage_ok
+    desk.engine.tick()
+    assert desk.engine.storage_ok
+
+
 def test_a_rule_changed_by_another_process_never_fires_the_old_way(desk: Desk) -> None:
     rule_id = desk.add(ABOVE_100)
     desk.twin().store.pause(rule_id, "arun")
@@ -146,6 +156,29 @@ def test_a_finished_rule_can_be_switched_on_again(desk: Desk) -> None:
     desk.store.resume(rule_id, "arun")
     desk.engine.refresh()
     assert desk.fired([101]) == [0]
+
+
+def test_a_gap_through_the_level_at_the_open_is_a_new_crossing(desk: Desk) -> None:
+    desk.clock.set(ist(DAY, 16))
+    desk.add(ABOVE_100, fire_if_already_true=False)
+    desk.clock.set(ist(date(2026, 12, 23), 9, 15))
+    assert len(desk.send(105, prev_close=Decimal(90))) == 1
+
+
+def test_a_level_held_since_the_previous_close_is_not_a_new_crossing(desk: Desk) -> None:
+    desk.clock.set(ist(DAY, 16))
+    desk.add(ABOVE_100, fire_if_already_true=False)
+    desk.clock.set(ist(date(2026, 12, 23), 9, 15))
+    assert desk.send(105, prev_close=Decimal(101)) == ()
+
+
+@pytest.mark.parametrize("repeat", ["once", "every"])
+def test_a_move_already_made_today_does_not_hide_tomorrows(desk: Desk, repeat: str) -> None:
+    move = {"kind": "percent_move", "pct": "3", "direction": "up"}
+    desk.add(move, repeat=repeat, fire_if_already_true=False)
+    assert desk.fired([104, 105], prev_close=Decimal(100)) == []
+    desk.clock.set(ist(date(2026, 12, 23), 9, 20))
+    assert desk.fired([109, 109.5], prev_close=Decimal(105)) == [0]
 
 
 def test_an_expired_rule_is_quiet(desk: Desk) -> None:
@@ -329,6 +362,57 @@ def test_an_indicator_survives_a_restart(desk: Desk) -> None:
     assert minute_closes(desk, [100, 99, 98], ist(DAY, 9, 15)) == []
     desk.restart()
     assert minute_closes(desk, [101], ist(DAY, 9, 18)) == [0]
+
+
+@pytest.mark.parametrize(
+    ("history", "fires"), [((100, 90, 80), [0]), ((80, 90, 120), [])], ids=["clear", "active"]
+)
+def test_saved_bars_say_whether_an_indicator_was_already_true(
+    desk: Desk, history: tuple[int, ...], fires: list[int]
+) -> None:
+    past = [Bar(ist(DAY, 9, 15 + i), Decimal(c), None) for i, c in enumerate(history)]
+    desk.engine.seed_bars(STOCK, Interval.M1, past)
+    desk.clock.set(ist(DAY, 9, 18))
+    desk.add(SMA3, fire_if_already_true=False)
+    assert minute_closes(desk, [130], ist(DAY, 9, 18)) == fires
+
+
+def test_a_cooldown_counts_from_when_the_bar_was_judged(desk: Desk) -> None:
+    desk.add({**SMA3, "period": 2}, repeat="every", cooldown_seconds=100)
+    closes = [100, 110, 90, 110, 90, 110]
+    assert minute_closes(desk, closes, ist(DAY, 9, 15)) == [1, 3, 5], "two minutes apart"
+
+
+def test_an_indicator_alert_that_could_not_be_saved_is_not_lost(desk: Desk) -> None:
+    desk.add(SMA3, repeat="every")
+    minute_closes(desk, [100, 99, 98], ist(DAY, 9, 15))
+    with writes_fail(desk):
+        # The bar at 9:18 fires, and the one at 9:19 says that it is over again.
+        assert minute_closes(desk, [101, 50], ist(DAY, 9, 18)) == []
+    assert len(desk.engine.tick()) == 1
+    assert desk.engine.tick() == ()
+    assert minute_closes(desk, [200], ist(DAY, 9, 20)) == [0], "armed again"
+
+
+def test_reseeding_replaces_prices_from_before_a_split(desk: Desk) -> None:
+    days = [date(2026, 12, d) for d in (14, 15, 16, 17, 18, 21)]
+
+    def closes(price: int, on: list[date]) -> list[Bar]:
+        return [Bar(ist(d, 9, 15), Decimal(price), None) for d in on]
+
+    desk.engine.seed_bars(STOCK, Interval.D1, closes(1000, days))
+    desk.engine.seed_bars(STOCK, Interval.D1, closes(500, days[2:]))
+    stored = desk.store.bars(STOCK, Interval.D1, False, 100)
+    assert [b.close for b in stored] == [Decimal(500)] * 4
+
+
+def test_pruning_keeps_the_bars_that_long_averages_need(desk: Desk) -> None:
+    old = [Bar(ist(date(2026, 9, 1), 9, 15), Decimal(100), None)]
+    for interval in (Interval.M5, Interval.M15, Interval.H1, Interval.D1):
+        desk.engine.seed_bars(STOCK, interval, old)
+    desk.store.prune_bars(desk.clock.now() - timedelta(days=60))
+    left = [i for i in Interval if desk.store.bars(STOCK, i, False, 1)]
+    assert left == [Interval.H1, Interval.D1]
 
 
 def test_an_indicator_starts_over_after_a_hole_in_the_data(desk: Desk) -> None:

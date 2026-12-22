@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import time
 from collections.abc import Iterator
 from datetime import date, timedelta
@@ -136,6 +137,47 @@ def test_an_alert_can_be_paused_resumed_and_deleted(
     assert {e["actor"] for e in log} == {"chat", "alert-engine"}
 
 
+def test_an_expired_alert_can_not_be_switched_on_again(
+    service: MonitoringService, tools: MonitoringTools
+) -> None:
+    alert_id = create(tools, expires_at="2026-12-22T05:00:00Z")["id"]
+    service.clock.advance(timedelta(hours=1))  # type: ignore[attr-defined]
+    service.tick()
+    with pytest.raises(MonitoringToolError, match="end time"):
+        tools.call("set_alert_enabled", {"alert_id": alert_id, "enabled": True}, actor="chat")
+
+
+def test_a_locked_database_does_not_break_the_price_feed(
+    service: MonitoringService, tools: MonitoringTools, db_path: Path
+) -> None:
+    now = service.clock.now()
+    condition = {"kind": "adverse_move", "pct": 3}
+    service.record_forecast(
+        forecast(
+            made_at=now,
+            data_as_of=now,
+            base_day=DAY,
+            horizon_sessions=2,
+            reference_price="100",
+            thesis={"summary": "s", "conditions": [condition]},
+        ),
+        "prediction",
+    )
+    service.tick()
+    service._live_db.execute("PRAGMA busy_timeout=1")
+    other = sqlite3.connect(db_path, isolation_level=None)
+    other.execute("BEGIN IMMEDIATE")
+    try:
+        assert service.on_quote(quote(service, 97)).gate == "accepted"
+    finally:
+        other.execute("ROLLBACK")
+        other.close()
+    service.clock.advance(timedelta(seconds=1))  # type: ignore[attr-defined]
+    service.on_quote(quote(service, 96))
+    data = tools.call("get_forecast", {"forecast_id": "f1"}, actor="a").data
+    assert data["thesis_status"] == "broken"
+
+
 def test_a_channel_without_keys_is_said_out_loud(tools: MonitoringTools) -> None:
     arguments = {
         "name": "x",
@@ -159,6 +201,9 @@ def test_a_channel_without_keys_is_said_out_loud(tools: MonitoringTools) -> None
         ("delete_alert", {"alert_id": "nope"}),
         ("list_alerts", {"limit": 10_000}),
         ("list_alerts", {"extra": 1}),
+        ("list_audit_log", {"before_seq": 10**30}),
+        ("list_forecasts", {"before_seq": 10**30}),
+        ("list_notifications", {"before_seq": 10**30}),
     ],
 )
 def test_bad_calls_get_a_plain_error(

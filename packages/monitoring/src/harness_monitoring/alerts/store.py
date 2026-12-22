@@ -28,6 +28,10 @@ class AlertLimitError(ValueError):
     """Too many rules. The limit keeps the time spent on each quote bounded."""
 
 
+class AlertExpiredError(ValueError):
+    """The rule's end time has passed."""
+
+
 @dataclass(frozen=True, slots=True)
 class StoredRule:
     rule_id: str
@@ -97,17 +101,6 @@ class AlertStore:
             self._audit.record(actor, "alert.created", rule_id, {"spec": body})
             return self.require(rule_id)
 
-    def update(self, rule_id: str, spec: AlertSpec, actor: str) -> StoredRule:
-        """Replace a rule's content. It starts again as a fresh, active rule."""
-        body = canonical_json(spec.model_dump(mode="json"))
-        with self.db.transaction(durable=True):
-            before = self._open(rule_id)
-            self._check_limits(spec, besides=rule_id)
-            self._set(rule_id, "active", spec=body, bump=True)
-            old = canonical_json(before.spec.model_dump(mode="json"))
-            self._audit.record(actor, "alert.updated", rule_id, {"before": old, "after": body})
-            return self.require(rule_id)
-
     def pause(self, rule_id: str, actor: str) -> StoredRule:
         with self.db.transaction(durable=True):
             if self._open(rule_id).status == "active":
@@ -120,6 +113,9 @@ class AlertStore:
         with self.db.transaction(durable=True):
             rule = self._open(rule_id)
             if rule.status != "active":
+                expires = rule.spec.expires_at
+                if expires is not None and expires <= self._clock.now():
+                    raise AlertExpiredError("that alert's end time has passed; create a new one")
                 self._check_limits(rule.spec)
                 self._set(rule_id, "active", bump=rule.status == "done")
                 self._audit.record(actor, "alert.resumed", rule_id)
@@ -173,20 +169,17 @@ class AlertStore:
             raise UnknownAlertError(f"alert {rule_id} was deleted")
         return rule
 
-    def _set(
-        self, rule_id: str, status: RuleStatus, *, spec: str | None = None, bump: bool = False
-    ) -> None:
+    def _set(self, rule_id: str, status: RuleStatus, *, bump: bool = False) -> None:
         self.db.execute(
-            "UPDATE alert_rules SET status=?, spec=COALESCE(?,spec), revision=revision+?,"
-            " updated_us=? WHERE rule_id=?",
-            (status, spec, int(bump), to_us(self._clock.now()), rule_id),
+            "UPDATE alert_rules SET status=?, revision=revision+?, updated_us=? WHERE rule_id=?",
+            (status, int(bump), to_us(self._clock.now()), rule_id),
         )
 
-    def _check_limits(self, spec: AlertSpec, *, besides: str = "") -> None:
+    def _check_limits(self, spec: AlertSpec) -> None:
         row = self.db.one(
             "SELECT COUNT(*) AS n, COALESCE(SUM(spec->>'instrument_id' IS ?1),0) AS same"
-            " FROM alert_rules WHERE status='active' AND rule_id!=?2",
-            (spec.instrument_id, besides),
+            " FROM alert_rules WHERE status='active'",
+            (spec.instrument_id,),
         )
         if row is None:
             return
@@ -280,6 +273,21 @@ class AlertStore:
         with self.db.transaction():
             self.db.executemany("INSERT OR IGNORE INTO bars VALUES (?,?,?,?,?,?)", rows)
 
+    def replace_bars(
+        self, instrument_id: str, interval: Interval, is_sample: bool, bars: Sequence[Bar]
+    ) -> None:
+        """Replace everything saved up to the last of ``bars``. After a split or a bonus, older
+        prices are on another scale, so none of them may stay."""
+        if not bars:
+            return
+        with self.db.transaction():
+            self.db.execute(
+                "DELETE FROM bars WHERE instrument_id=? AND interval=? AND is_sample=?"
+                " AND start_us<=?",
+                (instrument_id, interval.value, int(is_sample), to_us(max(b.start for b in bars))),
+            )
+            self.save_bars(instrument_id, interval, is_sample, bars)
+
     def bars(
         self, instrument_id: str, interval: Interval, is_sample: bool, limit: int
     ) -> tuple[Bar, ...]:
@@ -294,9 +302,9 @@ class AlertStore:
         )
 
     def prune_bars(self, before: datetime) -> int:
-        """Drop old intraday bars. Daily bars are few, so they stay."""
+        """Drop old short bars. Hourly and daily ones are few, and long averages need them."""
         return self.db.execute(
-            "DELETE FROM bars WHERE interval!='1d' AND start_us<?", (to_us(before),)
+            "DELETE FROM bars WHERE interval NOT IN ('1h','1d') AND start_us<?", (to_us(before),)
         )
 
 

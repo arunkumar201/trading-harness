@@ -23,7 +23,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from ..calendar import CalendarError, Session, TradingCalendar
 from ..chain import canonical_json
@@ -109,6 +109,20 @@ class _EventRule:
     states: dict[bool, RuleState]
 
 
+class _Due(NamedTuple):
+    """A rule that should fire, with what was seen at that moment."""
+
+    runtime: _Runtime
+    market_at: datetime
+    source: str
+    phrase: str
+    figures: dict[str, Any]
+
+
+def _due(runtime: _Runtime, market_at: datetime, source: str) -> _Due:
+    return _Due(runtime, market_at, source, *runtime.check.describe())
+
+
 _BookKey = tuple[str, bool]
 
 
@@ -143,6 +157,11 @@ class AlertEngine:
         self._books: dict[_BookKey, _Book] = {}
         self._event_rules: list[_EventRule] = []
         self._data_version = -1
+        self._unsaved: dict[_Runtime, _Due] = {}
+        """Bar alerts that the database refused. No later quote would raise them again.
+        shortcut: held in memory, so a restart during a database outage loses them."""
+        self._ended: set[_Runtime] = set()
+        """Those of them whose condition has ended since."""
         self.storage_ok = True
         self.refresh()
 
@@ -158,7 +177,8 @@ class AlertEngine:
                 return QuoteResult(result)
             book = self._book(quote.instrument_id, quote.is_sample)
             due = self._evaluate(book, quote, session) if book is not None else []
-            firings = self._fire(due, quote.exchange_ts, quote.source) if due else ()
+            found = [_due(r, quote.exchange_ts, quote.source) for r in due]
+            firings = self._fire(found) if found else ()
         self._metrics.quote_seconds.observe(time.perf_counter() - started)
         if firings and self._on_fired:
             self._on_fired()
@@ -187,15 +207,18 @@ class AlertEngine:
             now = self._clock.now()
             if self._read_data_version() != self._data_version:
                 self.refresh()
+            if not self.storage_ok:
+                self._probe_storage()
+            if self._unsaved:
+                fired += self._fire(list(self._unsaved.values()))
             for book in list(self._books.values()):
                 due: list[_Runtime] = []
-                ended = now
                 for series in book.series.values():
                     bar = series.builder.close_if_over(now, _BAR_GRACE)
                     if bar is not None:
-                        due += self._on_bar(series, bar)
+                        due += self._on_bar(series, bar, now)
                 if due:
-                    fired += self._fire(due, ended, "bar close")
+                    fired += self._fire([_due(r, now, "bar close") for r in due])
             self._expire(now)
         if fired and self._on_fired:
             self._on_fired()
@@ -211,10 +234,11 @@ class AlertEngine:
     ) -> None:
         """Load past closed bars, so that an indicator needn't wait to collect its own.
 
-        Prices must be adjusted for corporate actions up to today.
+        Prices must be adjusted for corporate actions up to today. What is saved up to the last
+        of these bars is replaced, so pass all the history that is wanted.
         """
         with self._lock:
-            self._store.save_bars(instrument_id, interval, is_sample, bars)
+            self._store.replace_bars(instrument_id, interval, is_sample, bars)
             self._books.pop((instrument_id, is_sample), None)
             self._book(instrument_id, False)
 
@@ -376,11 +400,16 @@ class AlertEngine:
             return
         series = book.series[interval]
         previous: datetime | None = None
+        verdict = Verdict.UNKNOWN
         instrument_id = runtime.spec.instrument_id or ""
         for bar in self._store.bars(instrument_id, interval, runtime.is_sample, count):
             missing = self._missing(interval, previous, bar.start)
-            check.on_bar(bar, missing, self._calendar.local_date(bar.start))
+            verdict = check.on_bar(bar, missing, self._calendar.local_date(bar.start))
             previous = bar.start
+        if verdict is not Verdict.UNKNOWN and not runtime.judged:
+            runtime.judged = True
+            if not runtime.spec.fire_if_already_true:
+                self._save_state(runtime, RuleState(armed=verdict is not Verdict.ACTIVE))
         if previous is not None and (series.last_start is None or previous > series.last_start):
             series.last_start = previous
 
@@ -391,16 +420,20 @@ class AlertEngine:
         for series in book.series.values():
             bar = series.builder.add(quote, session)
             if bar is not None:
-                due += self._on_bar(series, bar)
+                due += self._on_bar(series, bar, quote.exchange_ts)
         for runtime in book.runtimes:
             verdict = runtime.check.on_quote(quote, session)
             if verdict is not Verdict.UNKNOWN and self._is_due(
-                runtime, verdict, quote.exchange_ts, session.day
+                runtime,
+                verdict,
+                quote.exchange_ts,
+                session.day,
+                new=not runtime.judged and self._new_today(runtime, quote, session),
             ):
                 due.append(runtime)
         return due
 
-    def _on_bar(self, series: _Series, bar: Bar) -> list[_Runtime]:
+    def _on_bar(self, series: _Series, bar: Bar, now: datetime) -> list[_Runtime]:
         if not series.listeners or (
             series.last_start is not None and bar.start <= series.last_start
         ):
@@ -418,35 +451,52 @@ class AlertEngine:
         due = []
         for runtime, check in series.listeners:
             verdict = check.on_bar(bar, missing, day)
-            if verdict is not Verdict.UNKNOWN and self._is_due(runtime, verdict, bar.start, day):
+            if verdict is Verdict.CLEAR and runtime in self._unsaved:
+                self._ended.add(runtime)
+            if verdict is not Verdict.UNKNOWN and self._is_due(runtime, verdict, now, day):
                 due.append(runtime)
         return due
 
-    def _is_due(self, runtime: _Runtime, verdict: Verdict, at: datetime, day: date) -> bool:
-        """Move the rule's state on, and say whether it should fire."""
+    @staticmethod
+    def _new_today(runtime: _Runtime, quote: Quote, session: Session) -> bool:
+        """Whether what this first look shows began after the rule was made. Only a rule made
+        before today's open can tell: a day's move and volume are new each day, and a price level
+        is new unless the previous close was already past it."""
+        if runtime.rule.updated_at >= session.open:
+            return False
+        check = runtime.check
+        if isinstance(check, PriceLevelCheck):
+            return not check.holds(quote.prev_close)
+        return check.daily
+
+    def _is_due(
+        self,
+        runtime: _Runtime,
+        verdict: Verdict,
+        at: datetime,
+        day: date,
+        *,
+        new: bool = False,
+    ) -> bool:
+        """Move the rule's state on, and say whether it should fire. ``at`` is the time of this
+        judgement, which the cooldown counts from."""
         state = runtime.state
         if not runtime.judged:
             runtime.judged = True
-            if not runtime.spec.fire_if_already_true:
+            if not runtime.spec.fire_if_already_true and not (new and verdict is Verdict.ACTIVE):
                 self._save_state(runtime, RuleState(armed=verdict is not Verdict.ACTIVE))
                 return False
         if state.armed:
             return verdict is Verdict.ACTIVE and not self._cooling(runtime.spec, state, at)
-        if runtime.spec.repeat == "once":
-            return False if state.episode else self._rearm_first(runtime, verdict)
+        if runtime.spec.repeat == "once" and state.episode:
+            return False
         fired = state.last_fired_at
-        new_day = (
-            runtime.check.daily and fired is not None and self._calendar.local_date(fired) != day
-        )
+        # With no firing, the rule was already true when made. For a day's condition, that was then.
+        since = fired or runtime.rule.updated_at
+        new_day = runtime.check.daily and self._calendar.local_date(since) != day
         if verdict is Verdict.CLEAR or new_day:
             self._save_state(runtime, RuleState(True, state.episode, fired))
             return verdict is Verdict.ACTIVE and not self._cooling(runtime.spec, state, at)
-        return False
-
-    def _rearm_first(self, runtime: _Runtime, verdict: Verdict) -> bool:
-        """A one-time rule that was already true when it was made waits for the condition to end."""
-        if verdict is Verdict.CLEAR:
-            self._save_state(runtime, RuleState())
         return False
 
     @staticmethod
@@ -489,19 +539,21 @@ class AlertEngine:
 
     # --- firing
 
-    def _fire(
-        self, due: Sequence[_Runtime], market_at: datetime, source: str
-    ) -> tuple[Firing, ...]:
+    def _fire(self, due: Sequence[_Due]) -> tuple[Firing, ...]:
         now = self._clock.now()
         saved: list[tuple[_Runtime, Firing | None, RuleState]] = []
         try:
             with self._store.db.transaction(durable=True):
-                for runtime in due:
-                    outcome = self._fire_one(runtime, now, market_at, source)
+                for item in due:
+                    outcome = self._fire_one(item, now)
                     if outcome is not None:
-                        saved.append((runtime, *outcome))
+                        saved.append((item.runtime, *outcome))
         except sqlite3.Error:
-            # Nothing was saved and the rules stay armed, so the next quote tries again.
+            # Nothing was saved and the rules stay armed, so the next quote tries again. An
+            # indicator is judged once a bar, so its alert is kept for ``tick``.
+            for item in due:
+                if isinstance(item.runtime.check, IndicatorCheck):
+                    self._unsaved.setdefault(item.runtime, item)
             self._storage_failed("firing")
             return ()
         self.storage_ok = True
@@ -511,12 +563,18 @@ class AlertEngine:
             if firing is not None:
                 firings.append(firing)
                 self._metrics.firings.labels(runtime.spec.trigger.kind).inc()
+        for item in due:
+            self._unsaved.pop(item.runtime, None)
+            if item.runtime in self._ended:
+                # The condition ended while the alert waited to be saved.
+                self._ended.discard(item.runtime)
+                state = item.runtime.state
+                self._save_state(item.runtime, RuleState(True, state.episode, state.last_fired_at))
         return tuple(firings)
 
-    def _fire_one(
-        self, runtime: _Runtime, now: datetime, market_at: datetime, source: str
-    ) -> tuple[Firing | None, RuleState] | None:
+    def _fire_one(self, item: _Due, now: datetime) -> tuple[Firing | None, RuleState] | None:
         """Save one firing. None when the rule was changed or ended since it was loaded."""
+        runtime, market_at, source, phrase, figures = item
         rule, sample = runtime.rule, runtime.is_sample
         if not self._store.is_current(rule.rule_id, rule.revision) or self._expired(rule, now):
             return None
@@ -524,7 +582,6 @@ class AlertEngine:
         if saved is not None and saved.episode > runtime.state.episode:
             return None, saved  # Another engine on this file was first.
         state = RuleState(False, runtime.state.episode + 1, market_at)
-        phrase, figures = runtime.check.describe()
         symbol = (rule.spec.instrument_id or "").partition(":")[2]
         firing = self._save(
             rule,
@@ -672,6 +729,15 @@ class AlertEngine:
             self._storage_failed("expiry")
             return
         self.refresh()
+
+    def _probe_storage(self) -> None:
+        """One harmless write, so that health recovers without waiting for the next alert."""
+        try:
+            with self._store.db.transaction():
+                self._store.db.execute("UPDATE schema_version SET version=version")
+        except sqlite3.Error:
+            return
+        self.storage_ok = True
 
     def _storage_failed(self, what: str) -> None:
         self.storage_ok = False

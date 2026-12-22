@@ -64,15 +64,17 @@ class PriceLevelCheck:
         self._clear = trigger.level - distance if self._above else trigger.level + distance
         self._price = Decimal(0)
 
+    def holds(self, price: Decimal | None) -> bool:
+        if price is None:
+            return False
+        return price >= self._level if self._above else price <= self._level
+
     def on_quote(self, quote: Quote, session: Session) -> Verdict:
         price = self._price = quote.price
-        if self._above:
-            if price >= self._level:
-                return Verdict.ACTIVE
-            return Verdict.CLEAR if price <= self._clear else Verdict.NEAR
-        if price <= self._level:
+        if self.holds(price):
             return Verdict.ACTIVE
-        return Verdict.CLEAR if price >= self._clear else Verdict.NEAR
+        cleared = price <= self._clear if self._above else price >= self._clear
+        return Verdict.CLEAR if cleared else Verdict.NEAR
 
     def describe(self) -> tuple[str, dict[str, Any]]:
         side = "at or above" if self._above else "at or below"

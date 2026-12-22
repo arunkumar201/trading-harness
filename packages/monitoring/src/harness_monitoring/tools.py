@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .alerts.rules import AlertSpec, InstrumentId
-from .alerts.store import AlertLimitError, StoredRule, UnknownAlertError
+from .alerts.store import AlertExpiredError, AlertLimitError, StoredRule, UnknownAlertError
 from .forecasts.ledger import StoredForecast, UnknownForecastError
 from .forecasts.models import Decision
 from .forecasts.scorecard import ScorecardFilter
@@ -26,6 +26,8 @@ from .service import MonitoringService
 
 Id = Annotated[str, Field(min_length=1, max_length=200)]
 Limit = Annotated[int, Field(ge=1, le=200)]
+Seq = Annotated[int, Field(ge=0, le=2**63 - 1)]
+"""A row number. The bound is SQLite's largest integer."""
 
 
 class MonitoringToolError(Exception):
@@ -56,7 +58,7 @@ class SetAlertInput(AlertIdInput):
 
 class ListNotificationsInput(Input):
     unread_only: bool = False
-    before_seq: int | None = None
+    before_seq: Seq | None = None
     limit: Limit = 50
 
 
@@ -70,7 +72,7 @@ class ListForecastsInput(Input):
     model_version: Id | None = None
     is_open: bool | None = Field(default=None, description="true: the horizon hasn't ended")
     is_sample: bool | None = None
-    before_seq: int | None = None
+    before_seq: Seq | None = None
     limit: Limit = 50
 
 
@@ -80,7 +82,7 @@ class ForecastIdInput(Input):
 
 class AuditInput(Input):
     object_id: Id | None = None
-    before_seq: int | None = None
+    before_seq: Seq | None = None
     limit: Limit = 50
 
 
@@ -192,7 +194,12 @@ class MonitoringTools:
         """Run a tool on input that is already checked."""
         try:
             return tool.handler(parsed, actor)
-        except (UnknownAlertError, UnknownForecastError, AlertLimitError) as error:
+        except (
+            UnknownAlertError,
+            UnknownForecastError,
+            AlertLimitError,
+            AlertExpiredError,
+        ) as error:
             text = str(error)
             raise MonitoringToolError(f"{text[0].upper()}{text[1:]}.") from error
 
