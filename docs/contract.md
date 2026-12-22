@@ -54,6 +54,7 @@ If `HARNESS_API_TOKEN` is set, `/api/v1/*` needs `Authorization: Bearer <token>`
 | `POST /api/v1/paper/orders` body `OrderTicket` | `OrderView` (a refused order is 200 with `status:"REJECTED"` and `reason`) |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
+| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}` |
 
@@ -111,6 +112,13 @@ sends a `: still working` comment line every 15 seconds.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409,
   bad input 422, `/readyz` 503 when the database is down.
+
+## Real-time analysis (`packages/analysis`)
+
+Tools: `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
+The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
+A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
+`LIVE_SAMPLE_TICKS_PER_SECOND` (default 40) sets the made-up price feed; 0 turns it off.
 
 ## Login (being built, status: agreed, not merged)
 

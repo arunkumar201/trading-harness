@@ -9,6 +9,8 @@ dependencies = [
     "aiosqlite>=0.20",
     "fastapi>=0.115",
     "harness",
+    "harness-analysis",
+    "harness-market",
     "httpx>=0.28",
     "langchain-core>=0.3",
     "langchain-google-genai>=2.1",
@@ -20,6 +22,10 @@ dependencies = [
     "structlog>=24.4",
     "uvicorn[standard]>=0.34",
 ]
+
+[tool.uv.sources]
+harness-analysis = { workspace = true }
+harness-market = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -19,6 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from harness_api import schemas
+from harness_api.analysis_stream import events as analysis_events
 from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
 from harness_api.context import Caller
 from harness_api.db import is_database_down
@@ -368,3 +369,26 @@ async def conversation(app: App, conversation_id: Id) -> Response:
     if found is None:
         raise ApiError(404, "not_found", "There is no conversation with that id.")
     return json_response(found)
+
+
+@api.get(
+    "/analysis/stream",
+    tags=["analysis"],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"}},
+)
+async def analysis_stream(
+    app: App, symbols: Annotated[str | None, Query(max_length=2000)] = None
+) -> Response:
+    """Live analysis as it changes. ``symbols`` is a comma list; leave it out for all."""
+    names = None
+    if symbols:
+        try:
+            names = [await app.analysis.ensure(s) for s in symbols.split(",")[:100] if s.strip()]
+        except UnknownSymbol as error:
+            raise ApiError(404, "not_found", str(error)) from None
+    return StreamingResponse(
+        analysis_events(app.analysis.updates(names)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )

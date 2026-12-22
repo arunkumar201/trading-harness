@@ -1,0 +1,192 @@
+"""Runs the engine: loads history, reads the live feed and pushes changes to listeners.
+
+The feed is anything with ``quotes()``. Listeners get the newest analysis of each instrument that
+changed, at most once per ``interval``, so a slow listener never builds up a queue.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Collection
+from datetime import date, datetime, timedelta
+from typing import Protocol
+
+from harness.calendar import IST
+from harness.market import Instrument, MarketDataProvider, UnknownSymbol
+from harness.tools import ToolError
+from oq_core.calendar import NSE_CLOSE
+from pydantic import BaseModel
+
+from harness_analysis.engine import LiveAnalysisEngine
+from harness_analysis.types import Analysis, Event, LiveQuote
+
+log = logging.getLogger(__name__)
+
+HISTORY_DAYS = 600
+VIEWS_PER_TURN = 20  # then let prices and other requests run
+
+
+class QuoteFeed(Protocol):
+    def quotes(self) -> AsyncIterator[LiveQuote]: ...
+
+
+def _name(instrument: Instrument) -> str:
+    return f"{instrument.exchange}:{instrument.symbol}"
+
+
+class Update(BaseModel):
+    analyses: list[Analysis]
+    events: list[Event]
+
+
+class _Listener:
+    def __init__(self, wanted: Collection[str] | None) -> None:
+        self.wanted = wanted
+        self.changed: set[str] = set()
+        self.wake = asyncio.Event()
+
+
+Profile = Callable[[str, date], "list[float] | None"]
+"""The usual volume by minute of one instrument, from days before the given date."""
+
+
+class AnalysisService:
+    """``clock`` is the price feed's clock. Give it when a feed runs, so that today's bar is
+    built from the feed and not also taken from history. ``profile`` is optional."""
+
+    def __init__(
+        self,
+        provider: MarketDataProvider,
+        engine: LiveAnalysisEngine,
+        *,
+        interval: float = 0.02,
+        clock: Callable[[], datetime] | None = None,
+        profile: Profile | None = None,
+    ) -> None:
+        self.provider = provider
+        self.engine = engine
+        self._interval = interval
+        self._clock = clock
+        self._profile = profile
+        self._listeners: set[_Listener] = set()
+        self.feed_error: str | None = None
+        self.feed_running = False
+
+    # --- history ----------------------------------------------------------------------------
+
+    def _trading_day(self) -> date | None:
+        """The day the feed is still adding to, if any."""
+        if self._clock is None:
+            return None
+        now = self._clock().astimezone(IST)
+        return now.date() if now.time() < NSE_CLOSE else None
+
+    def _load(self, name: str, symbol: str) -> None:
+        since = self.provider.last_session() - timedelta(days=HISTORY_DAYS)
+        bars, meta = self.provider.bars(symbol, start=since)
+        today = self._trading_day()
+        if today is not None:
+            bars = [bar for bar in bars if bar.date < today]
+        if not bars or self.engine.is_live(name):
+            return
+        usual = None
+        if self._profile is not None:
+            usual = self._profile(name, today or self.provider.last_session() + timedelta(days=1))
+        self.engine.load(
+            name, bars, profile=usual, synthetic=meta.synthetic, adjusted=meta.adjusted
+        )
+
+    async def ensure(self, symbol: str) -> str:
+        """Load ``SYMBOL`` or ``EXCHANGE:SYMBOL`` if needed and return its full name."""
+        exchange, _, bare = symbol.strip().upper().rpartition(":")
+        found = [
+            i
+            for i in await asyncio.to_thread(self.provider.instruments)
+            if i.symbol == bare and exchange in ("", i.exchange)
+        ]
+        if not found:
+            raise UnknownSymbol(f"There is no stock named {symbol.strip().upper()}.")
+        chosen = min(found, key=lambda i: i.exchange != "NSE")
+        name = _name(chosen)
+        session = self.engine.session_of(name)
+        # A live instrument rolls over by itself. Others reload when a new day's prices arrive.
+        if session is None or (
+            not self.engine.is_live(name) and session < self.provider.last_session()
+        ):
+            await asyncio.to_thread(self._load, name, chosen.symbol)
+        if name not in self.engine:
+            raise ToolError(f"There is no price history for {name} yet.")
+        return name
+
+    def watch_all(self) -> list[str]:
+        """Load every instrument, so that the feed's prices have somewhere to go and a scan
+        covers the whole market."""
+        names = []
+        for instrument in self.provider.instruments():
+            name = _name(instrument)
+            try:
+                self._load(name, instrument.symbol)
+            except ToolError:
+                log.warning("analysis_no_history instrument=%s", name)
+                continue
+            names.append(name)
+        return names
+
+    # --- live -------------------------------------------------------------------------------
+
+    def ingest(self, quote: LiveQuote) -> bool:
+        if not self.engine.on_quote(quote):
+            return False
+        for listener in self._listeners:
+            if listener.wanted is None or quote.instrument in listener.wanted:
+                listener.changed.add(quote.instrument)
+                listener.wake.set()
+        return True
+
+    async def run(self, feed: QuoteFeed) -> None:
+        """Read the feed until it ends. Reconnecting is the feed's job."""
+        self.feed_running, self.feed_error = True, None
+        try:
+            async for quote in feed.quotes():
+                self.ingest(quote)
+        except asyncio.CancelledError:
+            raise
+        except Exception as error:
+            self.feed_error = f"The live feed stopped ({type(error).__name__})."
+            log.exception("analysis_feed_failed")
+        finally:
+            self.feed_running = False
+
+    async def _views(self, names: list[str]) -> list[Analysis]:
+        views = []
+        for start in range(0, len(names), VIEWS_PER_TURN):
+            views += [self.engine.view(n) for n in names[start : start + VIEWS_PER_TURN]]
+            await asyncio.sleep(0)
+        return views
+
+    async def updates(self, wanted: Collection[str] | None = None) -> AsyncGenerator[Update, None]:
+        """A snapshot first, then what changed."""
+        listener = _Listener(wanted)
+        self._listeners.add(listener)
+        try:
+            names = [n for n in self.engine.instruments() if wanted is None or n in wanted]
+            recent = self.engine.events(limit=50)
+            seen = recent[-1].seq if recent else 0
+            yield Update(
+                analyses=await self._views(names),
+                events=[e for e in recent if wanted is None or e.instrument in wanted],
+            )
+            while True:
+                await listener.wake.wait()
+                await asyncio.sleep(self._interval)  # gather a burst into one message
+                listener.wake.clear()
+                changed, listener.changed = listener.changed, set()
+                new = self.engine.events(after=seen, limit=500)
+                seen = new[-1].seq if new else seen
+                yield Update(
+                    analyses=await self._views(sorted(changed)),
+                    events=[e for e in new if wanted is None or e.instrument in wanted],
+                )
+        finally:
+            self._listeners.discard(listener)

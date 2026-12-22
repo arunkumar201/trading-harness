@@ -20,6 +20,7 @@ from harness.market import (
 from harness.paper import Clock, utc_now
 from harness.research import BacktestReport
 from harness.tools import ToolError, ToolRegistry
+from harness_analysis import AnalysisConnector, AnalysisService
 from langchain_core.language_models import BaseChatModel
 from redis.asyncio import Redis
 from sqlalchemy.exc import SQLAlchemyError
@@ -36,6 +37,7 @@ from harness_api.context import Caller, set_caller
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
+from harness_api.live import build_analysis
 from harness_api.outbox import OutboxRelay
 from harness_api.paper import PaperService, StoredPaperConnector
 from harness_api.runner import ToolRunner
@@ -74,6 +76,7 @@ class Services:
     cache: Cache
     market_cache: ComputedCache
     provider: MarketDataProvider
+    analysis: AnalysisService
     registry: ToolRegistry
     runner: ToolRunner
     worldmonitor: WorldMonitorConnector
@@ -182,6 +185,8 @@ async def build_services(settings: Settings, overrides: Overrides) -> Services:
     registry.register(PooledResearchConnector(provider, pool, limits.backtest, save_run))
     registry.register(StoredPaperConnector(paper))
     registry.register(worldmonitor)
+    analysis, live = await build_analysis(provider, settings.live_sample_ticks_per_second)
+    registry.register(AnalysisConnector(analysis))
 
     runner = ToolRunner(registry, settings.chat_tool_timeout_seconds)
     model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
@@ -235,6 +240,7 @@ async def build_services(settings: Settings, overrides: Overrides) -> Services:
         cache=cache,
         market_cache=market_cache,
         provider=provider,
+        analysis=analysis,
         registry=registry,
         runner=runner,
         worldmonitor=worldmonitor,
@@ -247,6 +253,8 @@ async def build_services(settings: Settings, overrides: Overrides) -> Services:
     await _start(services)
     if overrides.warm_up:
         _warm_up(services)
+    if live is not None:
+        _in_background(services, live)
     return services
 
 
