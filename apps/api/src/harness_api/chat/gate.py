@@ -5,16 +5,18 @@ can't even put a draft in front of them.
 
 The model may be wrong, or may be talked into something by text it read in a tool result. So the
 decision never uses the model's words. It reads only what the person typed in this turn, with a
-deliberately narrow grammar: plain commands such as "buy 10 INFY", "sell 5 TCS at 3500" or
-"cancel my INFY order". A question, a condition, a quote or a negation gives no permission. Each
-command allows one order, once.
+deliberately narrow grammar: plain commands such as "buy 10 INFY" or "sell 5 TCS at 3500". A
+question, a condition, a quote or a negation gives no permission. Each command allows one order,
+once.
+
+A cancel has no Confirm step, so words never allow it: only the typed command ``/cancel ORDER_ID``.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Literal
 
 from harness.tools import Tool, ToolError
@@ -40,13 +42,12 @@ _LEAD = re.compile(
     r"would you))\s+)*"
 )
 _VERB = re.compile(r"^(buy|purchase|sell)\s+(.+)$")
-_CANCEL = re.compile(r"^(?:cancel|withdraw)\s+(.+)$")
+_CANCEL_COMMAND = re.compile(r"/cancel\s+(\S+)")
 _COUNT_FIRST = re.compile(r"^(\d+)\s*(?:shares?|units?|stocks?|qty|x)?\s*(?:of\s+)?(?<=\s)(.+)$")
 _NUMBER = re.compile(r"^\d+(?:\.\d+)?$")
 _TAIL_WORDS = set("share shares unit units stock stocks qty paper account nse".split())  # noqa: SIM905
 _TAIL_WORDS |= set("at a an the on in for with my now today please thanks rs inr".split())  # noqa: SIM905
 _TAIL_WORDS |= set("market limit order price stop loss sl trigger".split())  # noqa: SIM905
-_ORDER_WORDS = set("my the that this it one last latest open pending paper order please".split())  # noqa: SIM905
 _NAME_NOISE = re.compile(r"\((?:demo)\)|\b(?:ltd|limited)\b\.?")
 
 
@@ -57,12 +58,6 @@ class OrderRequest:
     quantity: int
     prices: tuple[float, ...] = ()
     words: frozenset[str] = frozenset()
-
-
-@dataclass(slots=True)
-class Requests:
-    orders: list[OrderRequest] = field(default_factory=list)
-    cancels: list[str] = field(default_factory=list)
 
 
 class Symbols:
@@ -113,9 +108,9 @@ def _order(side: Side, rest: str, symbols: Symbols) -> OrderRequest | None:
     return OrderRequest(side, symbol, quantity, prices, words)
 
 
-def read_requests(message: str, symbols: Symbols) -> Requests:
-    """The orders and cancellations that the person asks for outright."""
-    found = Requests()
+def read_orders(message: str, symbols: Symbols) -> list[OrderRequest]:
+    """The orders that the person asks for outright."""
+    found: list[OrderRequest] = []
     text = _QUOTED.sub(" … ", _QUOTED_LINE.sub("", message))
     text = _MATERIAL.sub("", text).lower().replace("\u2019", "'").strip()
     text = text.removeprefix("/").replace("₹", " ").replace("rs.", "rs ")
@@ -133,10 +128,6 @@ def read_requests(message: str, symbols: Symbols) -> Requests:
         if end == "?" and not polite:  # "buy 10 INFY?" asks for an opinion
             side = None
             continue
-        if cancel := _CANCEL.match(body):
-            found.cancels.append(cancel[1])
-            side = None
-            continue
         if verb := _VERB.match(body):
             side = "SELL" if verb[1] == "sell" else "BUY"
             body = verb[2]
@@ -144,7 +135,7 @@ def read_requests(message: str, symbols: Symbols) -> Requests:
             side = None
             continue
         if (order := _order(side, body, symbols)) is not None:
-            found.orders.append(order)
+            found.append(order)
         else:
             side = None
     return found
@@ -154,9 +145,9 @@ class TurnGate:
     """Permissions for one chat turn. Each one is used up by the first call that matches it."""
 
     def __init__(self, message: str, names: Mapping[str, str]) -> None:
-        self._symbols = Symbols(names)
-        self.open_orders: dict[str, str] = {}  # order id to symbol
-        self.requests = read_requests(message, self._symbols)
+        self.orders = read_orders(message, Symbols(names))
+        command = _CANCEL_COMMAND.fullmatch(message.strip())
+        self._cancel = command[1] if command else None
 
     def check(self, tool: Tool, arguments: Mapping[str, Any]) -> None:
         """Raise ToolError unless the person's message asks for exactly this."""
@@ -179,7 +170,7 @@ class TurnGate:
         kind = str(ticket.get("order_type") or "MARKET").upper()
         prices = sorted(float(p) for p in (ticket.get("price"), ticket.get("trigger_price")) if p)
         wanted = (side, symbol, ticket["quantity"])
-        for request in self.requests.orders:
+        for request in self.orders:
             stop = bool(request.words & {"stop", "sl", "trigger"})
             if (
                 (request.side, request.symbol, request.quantity) == wanted
@@ -187,7 +178,7 @@ class TurnGate:
                 and (kind == "MARKET") == (not prices)
                 and kind.startswith("SL") == (stop and bool(prices))
             ):
-                self.requests.orders.remove(request)
+                self.orders.remove(request)
                 return
         raise ToolError(
             "Nothing was drafted. A paper order needs your own words in this message. "
@@ -196,25 +187,12 @@ class TurnGate:
         )
 
     def _check_cancel(self, order_id: str) -> None:
-        for request in self.requests.cancels:
-            if self._means(request, order_id):
-                self.requests.cancels.remove(request)
-                return
-        raise ToolError(
-            "Nothing was cancelled. Cancelling needs your own words in this message. "
-            f'To do it, write "cancel order {order_id}".'
-        )
-
-    def _means(self, request: str, order_id: str) -> bool:
-        words = [w for w in request.split() if w not in _ORDER_WORDS]
-        if not words:
-            return list(self.open_orders) == [order_id]
-        if words == [order_id.lower()]:
-            return True
-        taken = self._symbols.take(words)
-        if taken is None or taken[1]:
-            return False
-        return [i for i, symbol in self.open_orders.items() if symbol == taken[0]] == [order_id]
+        if order_id != self._cancel:
+            raise ToolError(
+                "Nothing was cancelled. To cancel it, type "
+                f'"/cancel {order_id}", or press Cancel on the order.'
+            )
+        self._cancel = None
 
 
 def names_of(instruments: Iterable[Any]) -> dict[str, str]:

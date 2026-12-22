@@ -48,7 +48,6 @@ class ChatService:
         total_timeout: float,
         history_messages: int,
         names: Facts = _nothing,
-        open_orders: Facts = _nothing,
     ) -> None:
         self._store = store
         self._runner = runner
@@ -56,7 +55,6 @@ class ChatService:
         self._timeout = total_timeout
         self._history = history_messages
         self._names = names
-        self._open_orders = open_orders
 
     async def stream(self, conversation_id: str | None, message: str) -> AsyncIterator[bytes]:
         """One turn as server-sent events. Closing the stream early stops the turn."""
@@ -141,10 +139,7 @@ class ChatService:
     async def _gate(self, message: str) -> TurnGate:
         if not any(tool.effect is not Effect.READ for tool in self._runner.tools()):
             return TurnGate("", {})
-        gate = TurnGate(message, await self._names())
-        if gate.requests.cancels:
-            gate.open_orders = dict(await self._open_orders())
-        return gate
+        return TurnGate(message, await self._names())
 
 
 def _title(message: str) -> str:
