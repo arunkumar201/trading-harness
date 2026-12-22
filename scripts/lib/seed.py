@@ -39,12 +39,14 @@ def main():
         print("==> Ran one backtest")
 
     symbols = [item["symbol"] for item in call("GET", "/market/instruments")["instruments"][:3]]
-    placed = {order.get("client_order_id") for order in call("GET", "/paper/account")["orders"]}
     for symbol in symbols:
-        name = f"sample-{symbol}"
-        if name in placed:
-            continue
-        order = {"symbol": symbol, "side": "BUY", "quantity": 1, "client_order_id": name}
+        # The API returns the first order again when it sees the same client_order_id.
+        order = {
+            "symbol": symbol,
+            "side": "BUY",
+            "quantity": 1,
+            "client_order_id": f"sample-{symbol}",
+        }
         print(f"==> Paper order: 1 {symbol}, {call('POST', '/paper/orders', order)['status']}")
     print("==> Sample data is in")
 

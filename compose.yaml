@@ -147,7 +147,7 @@ services:
   postgres-exporter:
     <<: *hardened
     profiles: [metrics]
-    image: prometheuscommunity/postgres-exporter:v0.18.1
+    image: prometheuscommunity/postgres-exporter:v0.18.1@sha256:fb96c4413985d4b23ab02b19022b3d70a86c8e0a62f41ab15ebb6f4673781a5d
     environment:
       DATA_SOURCE_URI: postgres:5432/harness?sslmode=disable
       DATA_SOURCE_USER: harness
@@ -157,7 +157,7 @@ services:
   redis-exporter:
     <<: *hardened
     profiles: [metrics]
-    image: oliver006/redis_exporter:v1.80.0
+    image: oliver006/redis_exporter:v1.80.0@sha256:cd5fad1591e585db5b58beec7fca427027c61a4349f50109af67cf2f07964d02
     environment:
       REDIS_ADDR: redis://redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/setup.sh first}
