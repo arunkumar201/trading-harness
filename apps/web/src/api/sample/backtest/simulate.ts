@@ -1,3 +1,4 @@
+import { exchangeOf } from "@/lib/instrument";
 import type { CostBreakdown, Side } from "../../types";
 import { deliveryCharges } from "../charges";
 import { at } from "../money";
@@ -42,14 +43,22 @@ export function simulate(
   let traded = 0;
 
   const price = (side: Side, open: number) => open * (side === "BUY" ? 1 + slip : 1 - slip);
-  const feesOn = (side: Side, value: number) =>
-    friction.charges ? sum(Object.values(deliveryCharges(side, value))) : 0;
+  const exchanges = panel.symbols.map(exchangeOf);
+  const chargesOn = (index: number, day: number, side: Side, value: number) =>
+    deliveryCharges({
+      side,
+      value,
+      exchange: exchanges[index] ?? "NSE",
+      date: panel.dates[day] ?? "",
+    });
+  const feesOn = (index: number, day: number, side: Side, value: number) =>
+    friction.charges ? sum(Object.values(chargesOn(index, day, side, value))) : 0;
 
-  const trade = (index: number, side: Side, quantity: number, open: number) => {
+  const trade = (index: number, day: number, side: Side, quantity: number, open: number) => {
     if (quantity <= 0) return;
     const value = quantity * price(side, open);
     if (friction.charges) {
-      const charges = deliveryCharges(side, value);
+      const charges = chargesOn(index, day, side, value);
       costs.stt += charges.stt;
       costs.exchange += charges.exchange;
       costs.sebi += charges.sebi;
@@ -58,7 +67,7 @@ export function simulate(
     }
     costs.slippage += quantity * open * slip;
     traded += value;
-    cash += (side === "BUY" ? -value : value) - feesOn(side, value);
+    cash += (side === "BUY" ? -value : value) - feesOn(index, day, side, value);
     shares[index] = at(shares, index) + (side === "BUY" ? quantity : -quantity);
   };
 
@@ -68,11 +77,11 @@ export function simulate(
     const each = chosen.size ? worth / chosen.size : 0;
     const wanted = opens.map((open, i) => (chosen.has(i) ? Math.floor(each / open) : 0));
     // Sells first: what they bring in pays for the buys.
-    opens.forEach((open, i) => trade(i, "SELL", at(shares, i) - at(wanted, i), open));
+    opens.forEach((open, i) => trade(i, day, "SELL", at(shares, i) - at(wanted, i), open));
     opens.forEach((open, i) => {
       const unit = price("BUY", open);
-      const affordable = Math.floor(cash / (unit + feesOn("BUY", unit)));
-      trade(i, "BUY", Math.min(at(wanted, i) - at(shares, i), affordable), open);
+      const affordable = Math.floor(cash / (unit + feesOn(i, day, "BUY", unit)));
+      trade(i, day, "BUY", Math.min(at(wanted, i) - at(shares, i), affordable), open);
     });
   };
 

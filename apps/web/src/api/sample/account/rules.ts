@@ -110,8 +110,8 @@ function cannotBuy(state: AccountState, ticket: OrderTicket, prices: PriceSource
     return `This would put more than ${LIMITS.max_position_pct}% of the account in ${symbol}.`;
   }
 
-  const free = freeCash(state);
-  const needed = costToBuy(price, quantity);
+  const free = freeCash(state, prices.session);
+  const needed = costToBuy(symbol, price, quantity, prices.session);
   if (needed > free) {
     return `This needs ${formatInr(toRupees(needed))} with charges. You have ${formatInr(toRupees(Math.max(0, free)))} free.`;
   }

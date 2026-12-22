@@ -49,9 +49,9 @@ beforeEach(() => {
 it("fills a market order at once, 5 bps worse, with delivery charges", () => {
   const done = order({ quantity: 100 });
   expect(done).toMatchObject({ status: "COMPLETE", filled_quantity: 100, average_price: 1000.5 });
-  // On ₹1,00,050: STT 100.05, exchange 2.97, SEBI 0.10, stamp duty 15.01, GST 0.55.
-  expect(done.charges).toBeCloseTo(118.68, 2);
-  expect(account.snapshot().cash).toBeCloseTo(1_000_000 - 100_050 - 118.68, 2);
+  // On ₹1,00,050: STT 100.05, exchange 3.07, SEBI 0.10, stamp duty 15.01, GST 0.57.
+  expect(done.charges).toBeCloseTo(118.8, 2);
+  expect(account.snapshot().cash).toBeCloseTo(1_000_000 - 100_050 - 118.8, 2);
 });
 
 it("rounds slippage against the trader", () => {

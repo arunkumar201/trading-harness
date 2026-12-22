@@ -1,5 +1,7 @@
+import { exchangeOf } from "@/lib/instrument";
 import type { Side } from "../../types";
 import { chargesInPaise } from "../charges";
+import { isoDate } from "../market/session";
 import type { AccountState, StoredOrder } from "./state";
 
 /** What the account needs to know about the market. Prices in paise. */
@@ -15,18 +17,25 @@ export const isWaiting = (order: StoredOrder): boolean => order.status === "OPEN
 export const holdingOf = (state: AccountState, symbol: string) =>
   state.holdings.find((holding) => holding.symbol === symbol);
 
-export const costToBuy = (price: number, quantity: number): number =>
-  price * quantity + chargesInPaise("BUY", price * quantity);
+const chargesOn = (symbol: string, side: Side, value: number, session: number): number =>
+  chargesInPaise({ side, value, exchange: exchangeOf(symbol), date: isoDate(session) });
+
+export const costToBuy = (
+  symbol: string,
+  price: number,
+  quantity: number,
+  session: number,
+): number => price * quantity + chargesOn(symbol, "BUY", price * quantity, session);
 
 /** The most a waiting order is expected to trade at. */
 export const waitingPrice = (order: StoredOrder): number => order.price ?? order.trigger ?? 0;
 
 /** Cash that no other waiting buy order has a claim on. */
-export function freeCash(state: AccountState, except?: StoredOrder): number {
+export function freeCash(state: AccountState, session: number, except?: StoredOrder): number {
   return state.orders.reduce(
     (cash, order) =>
       isWaiting(order) && order.side === "BUY" && order !== except
-        ? cash - costToBuy(waitingPrice(order), order.quantity)
+        ? cash - costToBuy(order.symbol, waitingPrice(order), order.quantity, session)
         : cash,
     state.cash,
   );
@@ -62,7 +71,7 @@ export function applyFill(
 ): number {
   const { symbol, side, quantity, price } = fill;
   const value = quantity * price;
-  const charges = chargesInPaise(side, value);
+  const charges = chargesOn(symbol, side, value, session);
   const holding = holdingOf(state, symbol);
   state.charges += charges;
 
