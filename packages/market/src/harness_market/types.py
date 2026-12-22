@@ -37,6 +37,8 @@ class Flag(StrEnum):
     """Far from the previous close. Real, a split, or a bad tick."""
     AUCTION = "auction"
     """From the closing auction, not continuous trading."""
+    OFF_TICK = "off_tick"
+    """Not a multiple of the stock's tick size."""
 
 
 @dataclass(frozen=True, slots=True)

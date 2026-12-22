@@ -28,8 +28,11 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `live.py` | Snapshot and deltas with bounded queues |
 | `feed.py` | Runs a provider, reconnects, saves bars, reports health |
 | `store.py` | Raw and adjusted, sample and real kept apart |
+| `reference.py` | Instrument master with dates: tick, lot, band, sector, renames |
+| `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
+| `testing.py` | The checks every daily source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
-| `providers/` | Sample, replay, and Vibe-Trading loaders |
+| `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
 | `connector.py` | `get_live_quote`, `get_intraday_bars` |
 
 ## Rules
@@ -43,6 +46,14 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 - A live run never builds a bar for a period that ended before it started.
 - A source that adjusts its own past prices must be re-fetched whole after a split.
 - `load_previous_closes` must be called again each day, or quotes carry no previous close.
+
+## Daily files
+
+```python
+source = NseDailySource(http_fetch())  # check the exchange's terms of use first
+backfill(source, BarStore(data_dir, synthetic=False), instruments, start, end)
+source.reports  # per day: ok, closed or missing, and the rejected rows
+```
 
 ## Joining the API (not wired yet)
 
@@ -76,9 +87,9 @@ all in `packages/market`.
 | Issue | Covered | What it does | What is missing |
 |---|---|---|---|
 | #61 Calendar | Part | 2026 holidays and special sessions with sources, closing auction, unknown years refused | A data file per exchange and year, checked 2020 to 2025 lists, 2027, BSE's own circulars, settlement holidays, `add_sessions`, the list of differences from the copied calendar |
-| #62 Instrument master | No | Only the `NSE:SYMBOL` id | Dated records, ISIN, sector, tick, lot, circuit band, renames |
+| #62 Instrument master | Most | Dated records, lookup by symbol, ISIN and day, renames, delisting, list import, CSV, used by the tick gate | A real instrument list, the separate package the issue names, Parquet |
 | #63 Corporate actions | Small part | Applies the copied float adjustment up to the newest day asked for, with an actions hash | Event types, `available_at`, exact fractions, holdings |
-| #64 Daily file adapters | No | A `HistorySource` interface and a loader adapter for Vibe-Trading | NSE and BSE file adapters, row checks with reasons, contract tests |
+| #64 Daily file adapters | Most | NSE (both layouts) and BSE readers, row checks, missing or closed, file hash, contract checks | Never run against the exchanges, terms of use unchecked, BSE address unverified, no schedule |
 | #65 History store | Part | Parquet with `decimal(18,4)`, UTC, atomic writes, a dataset hash | Manifest, reading an old version, `verify`, the read timing for 10 years |
 | #67 Live prices | Part | Latest prices, newest wins for a slow reader, reconnect, sample and replay | Redis between processes, a sequence on each quote, drop and timing metrics, a property test |
 | #68 Bars | Part | Bars by exchange time, one interval at a time, late ticks make corrections, replay test | 15m and 1h built from 1m, 1d, old values in a correction, volume from day volume |

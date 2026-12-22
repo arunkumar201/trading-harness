@@ -6,6 +6,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "harness",
+    "httpx>=0.28",
     "oq-core",
     "oq-data",
     "pandas>=2.2",

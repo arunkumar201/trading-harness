@@ -19,7 +19,7 @@ from harness_market.quality import Accepted
 from harness_market.session import Phase
 from harness_market.types import Flag, Tick, TimeBar
 
-_INHERITED = frozenset({Flag.SYNTHETIC, Flag.PRICE_JUMP, Flag.AUCTION})
+_INHERITED = frozenset({Flag.SYNTHETIC, Flag.PRICE_JUMP, Flag.AUCTION, Flag.OFF_TICK})
 
 
 @dataclass(frozen=True, slots=True)

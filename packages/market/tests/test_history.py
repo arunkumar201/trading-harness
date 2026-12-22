@@ -103,7 +103,7 @@ class FakeLoader:
             },
             index=pd.to_datetime(["2026-12-17", "2026-12-18", "2026-12-21"]),
         )
-        return {codes[0]: frame}
+        return {code: frame for code in codes if code == "INFY.NS"}
 
 
 def test_vibe_loader_rows_are_checked_before_use() -> None:

@@ -537,6 +537,7 @@ version = "0.1.0"
 source = { editable = "packages/market" }
 dependencies = [
     { name = "harness" },
+    { name = "httpx" },
     { name = "oq-core" },
     { name = "oq-data" },
     { name = "pandas" },
@@ -547,6 +548,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "harness", editable = "packages/harness" },
+    { name = "httpx", specifier = ">=0.28" },
     { name = "oq-core", editable = "vendor/openquant/oq-core" },
     { name = "oq-data", editable = "vendor/openquant/oq-data" },
     { name = "pandas", specifier = ">=2.2" },

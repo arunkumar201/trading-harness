@@ -13,6 +13,7 @@ from decimal import Decimal
 from enum import StrEnum
 
 from harness_market.ids import InstrumentId
+from harness_market.reference import InstrumentMaster
 from harness_market.session import IST, CalendarGap, MarketCalendar, Phase, Session
 from harness_market.types import Flag, Tick, TimeBar
 
@@ -66,7 +67,10 @@ class TickGate:
         max_clock_skew: timedelta = timedelta(seconds=5),
         jump_pct: Decimal = Decimal(20),
         dedupe_size: int = 2048,
+        instruments: InstrumentMaster | None = None,
     ) -> None:
+        self.instruments = instruments
+        """With it, tick size, circuit band and the auction list follow each day's records."""
         self.calendar = calendar or MarketCalendar()
         self.closing_auction = frozenset(closing_auction)
         self._skew = max_clock_skew
@@ -80,7 +84,9 @@ class TickGate:
         self._newest_day: date | None = None
 
     def session(self, instrument: InstrumentId, day: date) -> Session | None:
-        key = (day, instrument in self.closing_auction)
+        record = None if self.instruments is None else self.instruments.find(instrument, day)
+        auction = instrument in self.closing_auction or bool(record and record.closing_auction)
+        key = (day, auction)
         if key not in self._sessions:
             self._sessions[key] = self.calendar.session(day, closing_auction=key[1])
         return self._sessions[key]
@@ -127,8 +133,12 @@ class TickGate:
             flags.add(Flag.SYNTHETIC)
         if phase is Phase.CLOSING_AUCTION:
             flags.add(Flag.AUCTION)
+        record = None if self.instruments is None else self.instruments.find(tick.instrument, day)
+        if record and tick.price % record.tick_size:
+            flags.add(Flag.OFF_TICK)
+        limit = record.circuit_band_pct if record and record.circuit_band_pct else self._jump
         previous = self.previous_close(tick.instrument, day)
-        if previous and abs(tick.price - previous) * 100 > previous * self._jump:
+        if previous and abs(tick.price - previous) * 100 > previous * limit:
             flags.add(Flag.PRICE_JUMP)
         return Accepted(session, phase, frozenset(flags))
 
