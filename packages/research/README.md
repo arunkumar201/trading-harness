@@ -23,7 +23,8 @@ The engine's PostgreSQL database must be UTF-8.
 ## Tools it adds
 
 `start_research`, `get_research_report`, `list_research_runs`, `cancel_research`,
-`get_stock_news`. All are `read`: none touches the paper account.
+`get_stock_news`. None touches the paper account. Starting and cancelling are `act` tools: chat
+allows them only when the person's own message asks.
 
 ## What keeps it honest and safe
 

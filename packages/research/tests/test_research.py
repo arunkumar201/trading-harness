@@ -452,7 +452,9 @@ async def test_research_tools_through_the_registry(store: SqlRunStore) -> None:
         await tools.run("get_research_report", {"run_id": "missing"})
     with pytest.raises(ToolError):
         await tools.run("get_stock_news", {"symbol": "NOPE"})
-    assert all(t.effect.value == "read" for t in tools.registry.tools())
+    effects = {t.name: t.effect.value for t in tools.registry.tools()}
+    assert {n for n, e in effects.items() if e == "act"} == {"start_research", "cancel_research"}
+    assert "simulate" not in effects.values()
 
 
 # --- how the app joins it ---------------------------------------------------------------------

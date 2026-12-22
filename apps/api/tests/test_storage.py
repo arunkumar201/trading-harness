@@ -22,6 +22,7 @@ from harness_api.db import (
     migrate,
 )
 from harness_api.paper import PaperService
+from harness_research import metadata as research_metadata
 from sqlalchemy import Connection, func, inspect, select
 
 TICKET = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1)
@@ -34,7 +35,7 @@ async def test_migrations_match_the_models(database_url: str) -> None:
 
     def differences(connection: Connection) -> list[Any]:
         context = MigrationContext.configure(connection, opts={"compare_type": True})
-        return list(compare_metadata(context, Base.metadata))
+        return list(compare_metadata(context, [Base.metadata, research_metadata]))
 
     async with engine.connect() as connection:
         assert await connection.run_sync(differences) == []

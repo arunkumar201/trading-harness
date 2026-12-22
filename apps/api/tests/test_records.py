@@ -28,6 +28,7 @@ from harness_api.db import (
 )
 from harness_api.outbox import STREAM, OutboxRelay
 from harness_api.paper import PaperService
+from harness_research import metadata as research_metadata
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisDown
 from sqlalchemy import Connection, func, select, text, update
@@ -364,7 +365,7 @@ async def test_migration_from_0001_keeps_the_data(connect: Connect, database_url
 
     def differences(connection: Connection) -> list[Any]:
         context = MigrationContext.configure(connection, opts={"compare_type": True})
-        return list(compare_metadata(context, Base.metadata))
+        return list(compare_metadata(context, [Base.metadata, research_metadata]))
 
     async with engine.connect() as connection:
         assert await connection.run_sync(differences) == []

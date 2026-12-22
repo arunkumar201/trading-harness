@@ -9,6 +9,8 @@ Every tool declares its ``effect``:
 
 * ``read`` looks something up or computes something.
 * ``simulate`` changes paper-trading state only.
+* ``act`` starts or stops work that costs money or time, such as research. It never touches the
+  paper account, and chat allows it only when the person's own message asks.
 
 There is deliberately no effect for a real order.
 """
@@ -26,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 class Effect(StrEnum):
     READ = "read"
     SIMULATE = "simulate"
+    ACT = "act"
 
 
 class Health(StrEnum):

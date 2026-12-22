@@ -9,6 +9,7 @@ dependencies = [
     "aiosqlite>=0.20",
     "fastapi>=0.115",
     "harness",
+    "harness-research",
     "httpx>=0.28",
     "langchain-core>=0.3",
     "langchain-google-genai>=2.1",

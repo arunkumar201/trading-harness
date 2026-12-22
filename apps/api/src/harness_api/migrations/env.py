@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 
 from alembic import context
+from harness_research import metadata as research_metadata
 from sqlalchemy import Connection
 
 from harness_api.db import Base, create_engine
@@ -14,7 +15,7 @@ from harness_api.settings import Settings
 def run(connection: Connection) -> None:
     context.configure(
         connection=connection,
-        target_metadata=Base.metadata,
+        target_metadata=[Base.metadata, research_metadata],
         compare_type=True,
         render_as_batch=connection.dialect.name == "sqlite",
     )

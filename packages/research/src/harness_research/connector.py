@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from harness.market import Instrument
-from harness.tools import Health, Tool, ToolError, ToolInput, ToolResult
+from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
 from pydantic import Field
 
 from harness_research.checkpoint import RunTool
@@ -40,8 +40,8 @@ class StockNewsInput(ToolInput):
 class AnalystConnector:
     """Starts and reads research, and matches news to a stock.
 
-    All of it is ``read``: nothing here touches the paper account. A run costs model tokens, so
-    the service limits how many may wait and how many run in a day.
+    Nothing here touches the paper account. A run costs model tokens, so starting and stopping
+    are ``act`` tools, and the service limits how many may wait and how many run in a day.
     """
 
     name = "analyst"
@@ -60,6 +60,7 @@ class AnalystConnector:
                 "the result with get_research_report. Only use it when the person asked.",
                 input_model=StartInput,
                 handler=self._start,
+                effect=Effect.ACT,
             ),
             Tool(
                 name="get_research_report",
@@ -79,6 +80,7 @@ class AnalystConnector:
                 description="Stop a research run that is waiting or running.",
                 input_model=RunInput,
                 handler=self._cancel,
+                effect=Effect.ACT,
             ),
             Tool(
                 name="get_stock_news",

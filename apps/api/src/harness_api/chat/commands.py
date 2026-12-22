@@ -18,6 +18,7 @@ HELP = """Commands you can use:
   Add `limit 1500` for a limit order
 - `/cancel ORDER_ID` cancel an open paper order
 - `/news` world events
+- `/research SYMBOL` research a stock, then `/report ID` reads it
 - `/services` what is connected
 - `/help` this list"""
 
@@ -27,7 +28,18 @@ _NO_ARGUMENT = {
     "news": "get_world_events",
 }
 COMMANDS = frozenset(
-    [*_NO_ARGUMENT, "price", "backtest", "buy", "sell", "cancel", "services", "help"]
+    [
+        *_NO_ARGUMENT,
+        "price",
+        "backtest",
+        "research",
+        "report",
+        "buy",
+        "sell",
+        "cancel",
+        "services",
+        "help",
+    ]
 )
 
 
@@ -55,6 +67,17 @@ async def run_command(turn: Turn) -> None:
             await _call(turn, "get_price_history", {"symbol": rest.split()[0].upper()})
         else:
             turn.say("Which stock? For example `/price SYMBOL`.")
+    elif name == "research":
+        if rest:
+            symbol, _, question = rest.partition(" ")
+            await _call(turn, "start_research", {"symbol": symbol, "question": question})
+        else:
+            turn.say("Which stock? For example `/research SYMBOL`.")
+    elif name == "report":
+        if rest:
+            await _report(turn, rest.split()[0])
+        else:
+            turn.say("Which run? For example `/report ID`.")
     elif name == "backtest":
         strategy = rest.split()[0].lower().replace("-", "_") if rest else "momentum"
         await _call(turn, "run_backtest", {"strategy": strategy})
@@ -67,6 +90,21 @@ async def run_command(turn: Turn) -> None:
             turn.say("Which order? For example `/cancel ORDER_ID`. `/portfolio` lists them.")
     else:
         turn.say(f"There is no `/{name[:30]}` command.\n\n{HELP}")
+
+
+async def _report(turn: Turn, run_id: str) -> None:
+    (outcome,) = await turn.run_all(
+        [Call(uuid.uuid4().hex, "get_research_report", {"run_id": run_id})]
+    )
+    if not isinstance(outcome, ToolResult):
+        turn.say(str(outcome))
+        return
+    lines = [
+        f"- {claim['text']} [{', '.join(claim['sources'])}]"
+        + (" (opinion)" if claim["opinion"] else "")
+        for claim in outcome.data.get("claims", [])
+    ]
+    turn.say("\n\n".join(filter(None, [describe(outcome), "\n".join(lines)])))
 
 
 async def _order(turn: Turn, side: str) -> None:
