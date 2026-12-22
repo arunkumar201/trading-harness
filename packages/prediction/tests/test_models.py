@@ -103,3 +103,14 @@ def test_calibration_keeps_a_real_signal_when_the_market_drifts(method):
     for head, true_gap in ((Head.PROB_POSITIVE, 0.1), (Head.EXPECTED_RETURN, 0.004)):
         gap = got[head][good].mean() - got[head][~good].mean()
         assert gap > 0.4 * true_gap, head  # a linear model can find 0.64 of a step
+
+
+@pytest.mark.parametrize(("sessions", "block"), [(5, 10), (40, 40), (99, 10)])
+def test_bootstrap_gives_no_range_with_too_little_data(sessions, block):
+    """With only a few blocks the range is far too narrow, so luck would pass the checks."""
+    values = np.random.default_rng(0).normal(0.01, 0.05, sessions)
+    mean, low, high = block_bootstrap(values, block, 500, 0)
+    assert mean == pytest.approx(values.mean())
+    assert np.isnan(low)
+    assert np.isnan(high)
+    assert np.isfinite(block_bootstrap(np.tile(values, 21), block, 500, 0)[1:]).all()

@@ -16,7 +16,15 @@ import pandas as pd
 
 from .costs import round_trip_cost
 from .data import MarketData
-from .evaluate import MODEL, TrainSettings, build_report, head_factories, out_of_sample
+from .evaluate import (
+    MIN_BLOCKS,
+    MODEL,
+    TrainSettings,
+    block_length,
+    build_report,
+    head_factories,
+    out_of_sample,
+)
 from .features import (
     CONTEXT_COLUMNS,
     LookaheadError,
@@ -63,7 +71,7 @@ def _versions() -> dict[str, str]:
 
 
 def release_checks(
-    data: MarketData, report: dict[str, object], lookahead: str | None
+    data: MarketData, report: dict[str, object], lookahead: str | None, *, horizon: int
 ) -> tuple[ReleaseCheck, ...]:
     """All must pass before a model is approved. The limits are strict on purpose."""
     checks: list[ReleaseCheck] = []
@@ -82,10 +90,11 @@ def release_checks(
     add("no_survivorship_bias", bias is None, bias or "universe includes stocks that left")
     add("no_lookahead", lookahead is None, lookahead or "features rebuilt from cut data match")
     sessions = number("test_sessions")
+    needed = max(MIN_TEST_SESSIONS, MIN_BLOCKS * block_length(horizon))
     add(
         "enough_test_data",
-        sessions >= MIN_TEST_SESSIONS,
-        f"{sessions:.0f} test sessions, need {MIN_TEST_SESSIONS}",
+        sessions >= needed,
+        f"{sessions:.0f} test sessions, need {needed}",
     )
     for head in PROBABILITY_HEADS:
         for baseline in ("base_rate", "linear"):
@@ -147,7 +156,7 @@ def train(
     labels = build_labels(data, frame[["instrument_id", "session"]], spec)
     tested = out_of_sample(frame, labels, names, calendar, embargo, settings, threads)
     report = build_report(tested, spec, settings)
-    checks = release_checks(data, report, lookahead)
+    checks = release_checks(data, report, lookahead, horizon=spec.horizon)
 
     known = labels["ret"].notna().to_numpy()
     rows, truth = frame[known], labels[known]

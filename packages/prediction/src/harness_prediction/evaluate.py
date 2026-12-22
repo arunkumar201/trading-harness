@@ -29,6 +29,8 @@ from .types import PROBABILITY_HEADS, ForecastSpec, Head, RankingPolicy, Record
 
 MODEL = "lightgbm"
 BASELINES = ("base_rate", "linear")
+# A block bootstrap over fewer blocks than this gives ranges that are far too narrow.
+MIN_BLOCKS = 10
 
 
 class TrainSettings(Record):
@@ -112,15 +114,23 @@ def out_of_sample(
     return tested.drop(columns="row")
 
 
+def block_length(horizon: int) -> int:
+    """Long enough to keep the overlap between neighbouring labels together."""
+    return 2 * horizon
+
+
 def block_bootstrap(
     daily: np.ndarray, block: int, rounds: int, seed: int, level: float = 0.9
 ) -> tuple[float, float, float]:
-    """Mean of a daily series with a confidence range that respects its autocorrelation."""
+    """Mean of a daily series with a confidence range that respects its autocorrelation.
+
+    The range is NaN below ``MIN_BLOCKS`` blocks, so that every check built on it fails.
+    """
     values = daily[np.isfinite(daily)]
     n = len(values)
-    if n == 0:
-        return float("nan"), float("nan"), float("nan")
-    block = min(max(block, 1), n)
+    block = max(block, 1)
+    if n < MIN_BLOCKS * block:
+        return float(values.mean()) if n else float("nan"), float("nan"), float("nan")
     rng = np.random.default_rng(seed)
     starts = rng.integers(0, n, size=(rounds, -(-n // block)))
     index = (starts[:, :, None] + np.arange(block)).reshape(rounds, -1)[:, :n] % n
@@ -241,7 +251,7 @@ def build_report(
     rows = tested[tested["ret"].notna()].reset_index(drop=True)
     if rows.empty:
         raise ValueError("no test forecast has a known result yet")
-    block = 2 * spec.horizon
+    block = block_length(spec.horizon)
     session = rows["session"]
     heads: dict[str, Any] = {}
     for head in Head:

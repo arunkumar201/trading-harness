@@ -8,7 +8,13 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from harness_prediction.engine import ReproductionError, forecast, reproduce, train
+from harness_prediction.engine import (
+    ReproductionError,
+    forecast,
+    release_checks,
+    reproduce,
+    train,
+)
 from harness_prediction.evaluate import TrainSettings, build_report, simulate_picks
 from harness_prediction.models import LightGbmSettings
 from harness_prediction.registry import FileModelRegistry
@@ -170,3 +176,15 @@ def test_model_refuses_data_of_the_other_kind(found):
     data, registry, card = found
     with pytest.raises(ValueError, match="trained on"):
         forecast(replace(data, kind=DataKind.REAL), card.model_id, registry)
+
+
+def test_a_long_horizon_needs_more_test_sessions(found):
+    data, _, card = found
+    report = card.report | {"test_sessions": 300}
+
+    def enough(horizon):
+        checks = release_checks(data, report, None, horizon=horizon)
+        return next(c for c in checks if c.name == "enough_test_data").passed
+
+    assert enough(5)
+    assert not enough(20)
