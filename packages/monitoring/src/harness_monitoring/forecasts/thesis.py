@@ -8,11 +8,12 @@ a second process or a restart can't record the same change twice.
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 
@@ -22,12 +23,20 @@ from ..clock import Clock, from_us, to_us
 from ..db import Database
 from ..ops.audit import AuditLog
 from ..ops.metrics import Metrics
-from ..types import MAX_ONE_DAY_GAP, MarketEvent, Quote
+from ..types import MarketEvent, Quote
 from .ledger import ForecastLedger, StoredForecast
 from .models import AdverseMove, ContraryEvent, Decision, Direction, ForecastRecord, PriceBreak
 
 ACTOR = "thesis-monitor"
 _HEADLINE_LIMIT = 300
+_SUDDEN = Decimal("0.15")
+"""A price first seen this far past a limit jumped there. A 1:4 bonus lands about 17 percent past
+a 3 percent limit, and nothing but the record of splits and bonuses tells it from a fall."""
+
+ShareRatio = Callable[[str, date, date], Decimal | None]
+"""``PriceHistory.share_ratio``."""
+
+log = logging.getLogger(__name__)
 
 ChangeStatus = Literal["weakened", "broken"]
 ThesisStatus = Literal["intact", "weakened", "broken", "not_tracked"]
@@ -64,8 +73,8 @@ class _Trigger:
         return (price < self.level) is self.below
 
     def far_past(self, price: Decimal) -> bool:
-        """Further past the level than one day's trading can go."""
-        return abs(price / self.level - 1) > MAX_ONE_DAY_GAP
+        """Too far past the level to have traded there step by step."""
+        return abs(price / self.level - 1) > _SUDDEN
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,14 +85,16 @@ class _State:
     weakened: bool = False
     contrary_events: frozenset[str] = frozenset()
     retracted: frozenset[str] = frozenset()
-    jumped: bool = False
-    """A price too far past a limit to trust was already reported."""
+    jumped_on: date | None = None
+    """The day a price too far past a limit to trust was reported."""
 
 
 @dataclass(slots=True, eq=False)
 class _Watch:
     stored: StoredForecast
     state: _State
+    ratio: Decimal | None = None
+    """Shares now for each one when the forecast was made. None when nobody knows."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -147,6 +158,7 @@ class ThesisMonitor:
         metrics: Metrics,
         *,
         on_change: Callable[[ThesisChange], None] | None = None,
+        share_ratio: ShareRatio | None = None,
     ) -> None:
         self._db = db
         self._ledger = ledger
@@ -155,17 +167,29 @@ class ThesisMonitor:
         self._audit = audit
         self._metrics = metrics
         self._on_change = on_change
+        self._share_ratio = share_ratio
         self._index = _Index()
         self.refresh()
 
     def refresh(self) -> None:
         """Load the open forecasts again. Call it after a new forecast and once a session."""
         index = _Index()
+        today = self._calendar.local_date(self._clock.now())
         for stored in self._ledger.list(decision=Decision.ACCEPTED, is_open=True, limit=None):
             state = self._load_state(stored.forecast.forecast_id)
             if not state.broken:
-                index.add(_Watch(stored, state))
+                index.add(_Watch(stored, state, self._ratio(stored, today)))
         self._index = index
+
+    def _ratio(self, stored: StoredForecast, today: date) -> Decimal | None:
+        if self._share_ratio is None:
+            return None
+        forecast = stored.forecast
+        try:
+            return self._share_ratio(forecast.instrument_id, forecast.base_day, today)
+        except Exception as error:  # A source that is down must not stop the check.
+            log.warning("no share actions for %s: %s", forecast.instrument_id, type(error).__name__)
+            return None
 
     def on_quote(self, quote: Quote) -> list[ThesisChange]:
         """Check one fresh quote. No database access unless a condition trips."""
@@ -182,11 +206,12 @@ class ThesisMonitor:
         for trigger in sorted(tripped, key=lambda t: not t.far_past(price)):
             first.setdefault(trigger.watch.stored.forecast.forecast_id, trigger)
         at = quote.exchange_ts
+        day = self._calendar.local_date(at)
 
         return self._apply(
             [(t.watch, at) for t in first.values() if at >= t.watch.stored.forecast.made_at],
             lambda watch, state: _price_verdict(
-                first[watch.stored.forecast.forecast_id], quote, state
+                first[watch.stored.forecast.forecast_id], quote, state, day
             ),
         )
 
@@ -305,33 +330,41 @@ class ThesisMonitor:
             weakened=bool(rows),
             contrary_events=frozenset(d["event_id"] for d in details if d.get("contrary")),
             retracted=frozenset(e for d in details for e in d.get("retracted", ())),
-            jumped=any(d.get("jumped") for d in details),
+            jumped_on=next(
+                (
+                    self._calendar.local_date(from_us(row["at_us"]))
+                    for row, detail in zip(rows, details, strict=True)
+                    if detail.get("jumped")
+                ),
+                None,
+            ),
         )
 
 
 def _triggers(watch: _Watch) -> Iterable[_Trigger]:
     forecast = watch.stored.forecast
+    scale = watch.ratio or Decimal(1)  # Limits are moved onto the scale that prices have today.
+    reference = forecast.reference_price / scale
     for condition in forecast.thesis.conditions:
         if isinstance(condition, PriceBreak):
             below = condition.side == "below"
-            yield _Trigger(below, False, condition.level, watch, condition)
+            yield _Trigger(below, False, condition.level / scale, watch, condition)
         elif isinstance(condition, AdverseMove):
-            distance = forecast.reference_price * Decimal(str(condition.pct)) / 100
+            distance = reference * Decimal(str(condition.pct)) / 100
             if forecast.direction is not Direction.BEARISH:
-                level = forecast.reference_price - distance
-                yield _Trigger(True, True, level, watch, condition)
+                yield _Trigger(True, True, reference - distance, watch, condition)
             if forecast.direction is not Direction.BULLISH:
-                level = forecast.reference_price + distance
-                yield _Trigger(False, True, level, watch, condition)
+                yield _Trigger(False, True, reference + distance, watch, condition)
 
 
-def _price_verdict(trigger: _Trigger, quote: Quote, state: _State) -> _Verdict | None:
+def _price_verdict(trigger: _Trigger, quote: Quote, state: _State, day: date) -> _Verdict | None:
     forecast = trigger.watch.stored.forecast
     condition = trigger.condition
+    ratio = trigger.watch.ratio or Decimal(1)
     if isinstance(condition, PriceBreak):
         reason = f"The price {quote.price} is {condition.side} the limit of {condition.level}."
     else:
-        move = float(quote.price / forecast.reference_price - 1) * 100
+        move = float(quote.price * ratio / forecast.reference_price - 1) * 100
         reason = (
             f"The price {quote.price} is {move:+.2f}% from the reference price"
             f" {forecast.reference_price}, against the {forecast.direction.value} view"
@@ -343,13 +376,18 @@ def _price_verdict(trigger: _Trigger, quote: Quote, state: _State) -> _Verdict |
         "source": quote.source,
         "evidence": [],
     }
+    if ratio != 1:
+        reason += f" Each share of then is {ratio.normalize():f} now, which is allowed for."
     if not trigger.far_past(quote.price):
         return _Verdict("broken", reason, detail, ())
-    if state.jumped:
+    # "broken" can't be taken back, and a bonus or a split not yet on record looks just like this.
+    if state.jumped_on is None:
+        reason += " It got there in one jump, which may be a split or a bonus, so check it."
+        return _Verdict("weakened", reason, detail | {"jumped": True}, ("jumped",))
+    if trigger.watch.ratio is None or day <= state.jumped_on:
         return None
-    # "broken" can't be taken back, and a bonus or a split looks just like this.
-    reason += " It is so far past that it may be a split or a bonus, so check it."
-    return _Verdict("weakened", reason, detail | {"jumped": True}, ("jumped",))
+    reason += " A session later it is still there, and no split or bonus is on record."
+    return _Verdict("broken", reason, detail, ())
 
 
 def _event_verdict(watch: _Watch, state: _State, event: MarketEvent) -> _Verdict | None:

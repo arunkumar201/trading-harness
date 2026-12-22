@@ -143,4 +143,9 @@ _V1: tuple[str, ...] = (
     *_append_only("audit_log"),
 )
 
-MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1,)
+_V2: tuple[str, ...] = (
+    # When a rule's state last moved. A quote from before it was already judged.
+    "ALTER TABLE alert_state ADD COLUMN changed_us INTEGER",
+)
+
+MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2)

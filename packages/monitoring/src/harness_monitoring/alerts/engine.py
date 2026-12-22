@@ -21,7 +21,7 @@ import time
 import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
 from typing import Any, NamedTuple
 
@@ -423,8 +423,8 @@ class AlertEngine:
                 due += self._on_bar(series, bar, quote.exchange_ts)
         for runtime in book.runtimes:
             verdict = runtime.check.on_quote(quote, session)
-            fired = runtime.state.last_fired_at
-            if fired is not None and quote.exchange_ts <= fired:
+            seen = runtime.state.changed_at or runtime.state.last_fired_at
+            if seen is not None and quote.exchange_ts <= seen:
                 continue  # Delivered again after a restart: this moment was already judged.
             if verdict is not Verdict.UNKNOWN and self._is_due(
                 runtime,
@@ -464,12 +464,12 @@ class AlertEngine:
     def _new_today(runtime: _Runtime, quote: Quote, session: Session) -> bool:
         """Whether what this first look shows began after the rule was made. Only a rule made
         before today's open can tell: a day's move and volume are new each day, and a price level
-        is new unless the previous close was already past it."""
+        is new when the previous close hadn't reached it. Without that close, nobody can say."""
         if runtime.rule.updated_at >= session.open:
             return False
         check = runtime.check
         if isinstance(check, PriceLevelCheck):
-            return not check.holds(quote.prev_close)
+            return quote.prev_close is not None and not check.holds(quote.prev_close)
         return check.daily
 
     def _is_due(
@@ -487,7 +487,8 @@ class AlertEngine:
         if not runtime.judged:
             runtime.judged = True
             if not runtime.spec.fire_if_already_true and not (new and verdict is Verdict.ACTIVE):
-                self._save_state(runtime, RuleState(armed=verdict is not Verdict.ACTIVE))
+                armed = verdict is not Verdict.ACTIVE
+                self._save_state(runtime, RuleState(armed=armed, changed_at=at))
                 return False
         if state.armed:
             return verdict is Verdict.ACTIVE and not self._cooling(runtime.spec, state, at)
@@ -498,7 +499,7 @@ class AlertEngine:
         since = fired or runtime.rule.updated_at
         new_day = runtime.check.daily and self._calendar.local_date(since) != day
         if verdict is Verdict.CLEAR or new_day:
-            self._save_state(runtime, RuleState(True, state.episode, fired))
+            self._save_state(runtime, RuleState(True, state.episode, fired, at))
             return verdict is Verdict.ACTIVE and not self._cooling(runtime.spec, state, at)
         return False
 
@@ -571,8 +572,7 @@ class AlertEngine:
             if item.runtime in self._ended:
                 # The condition ended while the alert waited to be saved.
                 self._ended.discard(item.runtime)
-                state = item.runtime.state
-                self._save_state(item.runtime, RuleState(True, state.episode, state.last_fired_at))
+                self._save_state(item.runtime, replace(item.runtime.state, armed=True))
         return tuple(firings)
 
     def _fire_one(self, item: _Due, now: datetime) -> tuple[Firing | None, RuleState] | None:
@@ -584,7 +584,7 @@ class AlertEngine:
         saved = self._store.state(rule.rule_id, rule.revision, sample)
         if saved is not None and saved.episode > runtime.state.episode:
             return None, saved  # Another engine on this file was first.
-        state = RuleState(False, runtime.state.episode + 1, market_at)
+        state = RuleState(False, runtime.state.episode + 1, market_at, market_at)
         symbol = (rule.spec.instrument_id or "").partition(":")[2]
         firing = self._save(
             rule,

@@ -96,6 +96,17 @@ def test_quotes_delivered_again_after_a_restart_do_not_fire_again(desk: Desk) ->
     assert len(desk.send(101)) == 1
 
 
+def test_quotes_from_before_a_rearm_do_not_fire_again_after_a_restart(desk: Desk) -> None:
+    desk.add(ABOVE_100, repeat="every")
+    assert desk.send(104)
+    desk.send(104)
+    held_at = desk.clock.now()  # Still above the level: nothing new to say.
+    desk.send(95)
+    desk.restart()
+    assert desk.engine.on_quote(desk.quote(104, at=held_at)).firings == ()
+    assert len(desk.send(101)) == 1
+
+
 def test_a_rearmed_rule_stays_rearmed_over_a_restart(desk: Desk) -> None:
     desk.add(ABOVE_100, repeat="every")
     assert desk.fired([101, 99]) == [0]
@@ -180,6 +191,15 @@ def test_a_level_held_since_the_previous_close_is_not_a_new_crossing(desk: Desk)
     desk.add(ABOVE_100, fire_if_already_true=False)
     desk.clock.set(ist(date(2026, 12, 23), 9, 15))
     assert desk.send(105, prev_close=Decimal(101)) == ()
+
+
+def test_without_a_previous_close_a_waiting_rule_waits_for_a_crossing(desk: Desk) -> None:
+    desk.clock.set(ist(DAY, 16))
+    desk.add(ABOVE_100, fire_if_already_true=False)
+    desk.clock.set(ist(date(2026, 12, 23), 9, 15))
+    assert desk.send(105) == (), "it may have been there since yesterday"
+    desk.send(99)
+    assert len(desk.send(101)) == 1
 
 
 @pytest.mark.parametrize("repeat", ["once", "every"])

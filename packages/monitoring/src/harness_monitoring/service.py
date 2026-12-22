@@ -94,6 +94,7 @@ class MonitoringService:
             live_audit,
             self.metrics,
             on_change=self._thesis_changed,
+            share_ratio=history.share_ratio,
         )
         self._thesis_seen = self._newest_forecast()
         self._thesis_day: date | None = None

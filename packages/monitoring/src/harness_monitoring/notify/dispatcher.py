@@ -339,7 +339,9 @@ class Dispatcher:
         return "retry" if changed else "lease_lost"
 
     def _pause(self, channel: str, pause: timedelta) -> None:
-        until = self._paused_until[channel] = self._clock.now() + pause
+        now = self._clock.now()
+        # A later, shorter "wait" must not end an earlier, longer one.
+        until = self._paused_until[channel] = max(now + pause, self._paused_until.get(channel, now))
         until_us = to_us(until)
         self._db.execute(
             "UPDATE deliveries SET next_attempt_us=? WHERE channel=? AND status='pending'"
