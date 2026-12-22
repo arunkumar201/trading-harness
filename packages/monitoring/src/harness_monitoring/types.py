@@ -1,0 +1,81 @@
+"""Input types this package reads. Other packages convert their own types into these.
+
+``Quote`` and ``MarketEvent`` are the only way market data gets in, so nothing here depends on a
+data vendor or on another package in the repo.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Protocol
+
+
+@dataclass(frozen=True, slots=True)
+class Quote:
+    """One price update. ``instrument_id`` looks like ``NSE:RELIANCE``."""
+
+    instrument_id: str
+    price: Decimal
+    exchange_ts: datetime
+    """When the exchange says the trade happened. Timezone-aware."""
+    received_ts: datetime
+    """When our feed handler got it. Timezone-aware."""
+    source: str
+    day_volume: int | None = None
+    """Shares traded so far today, as the feed reports it."""
+    prev_close: Decimal | None = None
+    """Previous close, adjusted by the exchange for corporate actions."""
+    is_sample: bool = False
+    """True for made-up or replayed data. Anything produced from it carries the same label."""
+
+
+@dataclass(frozen=True, slots=True)
+class MarketEvent:
+    """News, a corporate action or a macro event. The text is untrusted outside content."""
+
+    event_id: str
+    kind: str
+    """For example ``news``, ``corporate_action``, ``macro``."""
+    headline: str
+    source: str
+    occurred_at: datetime
+    received_at: datetime
+    instruments: tuple[str, ...] = ()
+    tags: frozenset[str] = field(default_factory=frozenset)
+    severity: float = 0.0
+    """0 (minor) to 1 (major)."""
+    impact: float | None = None
+    """Expected effect on the listed instruments: -1 (bad) to 1 (good). None when unknown."""
+    verified: bool = False
+    """True once a second source or an official filing confirms it."""
+    retracts: tuple[str, ...] = ()
+    """Ids of earlier events or evidence that this one withdraws."""
+    is_sample: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class DailyBar:
+    """One finished daily bar. Every bar in one reply must use the same adjustment basis."""
+
+    day: date
+    open: Decimal
+    high: Decimal
+    low: Decimal
+    close: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class DailyHistory:
+    bars: tuple[DailyBar, ...]
+    source: str
+    adjusted: bool
+    """True when splits, bonuses and dividends are already in the prices."""
+    is_sample: bool = False
+
+
+class PriceHistory(Protocol):
+    def daily(self, instrument_id: str, start: date, end: date) -> DailyHistory:
+        """Finished daily bars from ``start`` to ``end``, both included. Missing days are absent."""
+        ...
