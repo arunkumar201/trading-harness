@@ -44,7 +44,10 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 - A closed bar only changes through a `correction` event with a higher `revision`.
 - `day_volume` counts what this service saw, so it is short after a late start.
 - A live run never builds a bar for a period that ended before it started.
-- A source that adjusts its own past prices must be re-fetched whole after a split.
+- A source that adjusts its own past prices must be re-fetched whole after a split, and new days
+  are only added when they overlap the stored ones.
+- The feed reports itself degraded when it is silent for 30 seconds in market hours, when recent
+  prices are all refused, or when the year has no holiday list.
 - `load_previous_closes` must be called again each day, or quotes carry no previous close.
 
 ## Daily files

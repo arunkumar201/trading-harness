@@ -9,9 +9,9 @@ from __future__ import annotations
 
 import difflib
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 from harness.market import FIELDS, Bar, DataMeta, Instrument, Panel, UnknownSymbol
@@ -39,11 +39,20 @@ def backfill(
     instruments: Sequence[InstrumentId],
     start: date,
     end: date,
+    *,
+    calendar: MarketCalendar | None = None,
+    clock: Callable[[], datetime] = lambda: datetime.now(IST),
 ) -> int:
-    """Copy daily bars from a source into the store. Safe to repeat."""
+    """Copy daily bars from a source into the store. Safe to repeat.
+
+    Rows of a real source for a holiday, a weekend or a day still trading are left out.
+    """
     if (source.synthetic, source.adjusted) != (store.synthetic, store.adjusted):
         raise ValueError("The source and the store disagree on sample/real or raw/adjusted.")
     bars = source.daily(instruments, start, end)
+    if not source.synthetic:
+        calendar, now = calendar or MarketCalendar(), clock()
+        bars = [b for b in bars if calendar.finished(b.start.astimezone(IST).date(), now)]
     if store.adjusted:
         _refuse_half_restated(store, bars, start, end)
     return store.write(bars)
@@ -55,17 +64,32 @@ def _refuse_half_restated(store: BarStore, bars: list[TimeBar], start: date, end
     stored: dict[InstrumentId, dict[date, TimeBar]] = {}
     for old in store.read("1d", [b.instrument for b in bars]):
         stored.setdefault(old.instrument, {})[old.start.astimezone(IST).date()] = old
+    fetched: dict[InstrumentId, dict[date, TimeBar]] = {}
     for bar in bars:
-        days = stored.get(bar.instrument, {})
-        previous = days.get(bar.start.astimezone(IST).date())
-        if previous is None or abs(bar.close - previous.close) * 1000 <= previous.close:
+        fetched.setdefault(bar.instrument, {})[bar.start.astimezone(IST).date()] = bar
+    for instrument, new in fetched.items():
+        have = stored.get(instrument)
+        if not have:
             continue
-        first, last = min(days), max(days)
-        if start > first or end < last:
-            raise ValueError(
-                f"The source has restated past prices of {bar.instrument}. "
-                f"Backfill it from {first} to {last} or wider in one go."
-            )
+        first, last = min(have), max(have)
+        if start <= first and end >= last:
+            continue  # the whole stored range is replaced
+        if new.keys() - have.keys() and not new.keys() & have.keys():
+            raise ValueError(f"{instrument}: the new days must overlap some stored days.")
+        # Adding days outside it is only safe if a shared day shows the same price basis.
+        for edge, outside in ((last, max(new) > last), (first, min(new) < first)):
+            if outside and edge not in new:
+                raise ValueError(
+                    f"{instrument}: the new days must overlap the stored {edge}, to show "
+                    "that the source has not restated its past prices."
+                )
+        for day, bar in new.items():
+            previous = have.get(day)
+            if previous and abs(bar.close - previous.close) * 1000 > previous.close:
+                raise ValueError(
+                    f"The source has restated past prices of {instrument}. "
+                    f"Backfill it from {first} to {last} or wider in one go."
+                )
 
 
 class StoredHistory:

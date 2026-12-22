@@ -39,6 +39,8 @@ class MarketFeed:
         max_unwritten: int = 100_000,
         close_delay: timedelta = timedelta(seconds=3),
         compact_after: time = time(15, 45),
+        silent_after: timedelta = timedelta(seconds=30),
+        refused_after: int = 20,
     ) -> None:
         if store is not None and store.synthetic != source.synthetic:
             raise ValueError("Sample prices and real prices must use different stores.")
@@ -52,6 +54,10 @@ class MarketFeed:
         self.stale_after = stale_after
         self.close_delay = close_delay
         self.compact_after = compact_after
+        self.silent_after = silent_after
+        self.refused_after = refused_after
+        self._refused_in_a_row = 0
+        self._last_refusal: Rejected | None = None
         self._compacted: date | None = None
         self.counts: Counter[str] = Counter()
         self.recording = store is not None
@@ -80,8 +86,13 @@ class MarketFeed:
         verdict = self.gate.check(tick)
         if isinstance(verdict, Rejected):
             self.counts[f"rejected_{verdict.value}"] += 1
+            self._refused_in_a_row += 1
+            self._last_refusal = verdict
             return
         self.counts["accepted"] += 1
+        self._refused_in_a_row = 0
+        # Only now is the feed known to be back: a stale tick would end the gap too early.
+        self.builder.recover(tick.received_ts)
         day = verdict.session.day
         seen_day, volume = self._volume.get(tick.instrument, (day, 0))
         volume = tick.quantity + (volume if seen_day == day else 0)
@@ -157,11 +168,45 @@ class MarketFeed:
                     return now - quote.exchange_ts > self.stale_after
                 if session is not None and session.close <= now:
                     missed_day = quote.exchange_ts.astimezone(IST).date() < day
-                    return missed_day or self.last_received < session.close - self.stale_after
+                    frozen = quote.exchange_ts < session.close - timedelta(minutes=30)
+                    died = self.last_received < session.close - self.stale_after
+                    return missed_day or frozen or died
                 day -= timedelta(days=1)
         except CalendarGap:
             return True
         return True
+
+    def silent(self, now: datetime | None = None) -> bool:
+        """The market is open and the connection is up, but nothing has arrived for a while."""
+        now = now or self.clock()
+        since = self._quiet_since(now)
+        return self.connected and since is not None and now - since > self.silent_after
+
+    def _quiet_since(self, now: datetime) -> datetime | None:
+        """When the current silence began, counting only time the market has been open."""
+        if self.last_received is None or not self._trading(now):
+            return None
+        session = self.gate.calendar.session(now.astimezone(IST).date())
+        return None if session is None else max(self.last_received, session.open)
+
+    def problem(self) -> str | None:
+        """Why prices can't be trusted although the connection looks fine, as a sentence."""
+        now = self.clock()
+        day = now.astimezone(IST).date()
+        try:
+            self.gate.calendar.session(day)
+        except CalendarGap:
+            return f"There is no NSE holiday list for {day.year}, so every price is refused."
+        since = self._quiet_since(now)
+        if self.silent(now) and since is not None:
+            seconds = int((now - since).total_seconds())
+            return f"No price has arrived for {seconds} seconds."
+        refused = self._last_refusal
+        if refused is None or self._refused_in_a_row < self.refused_after:
+            return None
+        if refused is Rejected.OUTSIDE_SESSION and not self._trading(now):
+            return None  # the market is shut, so refusing is right
+        return f"Every recent price was refused: {refused.value}."
 
     def health(self) -> dict[str, object]:
         now = self.clock()
@@ -172,6 +217,7 @@ class MarketFeed:
             "connected": self.connected,
             "recording": self.recording,
             "feed_age_seconds": age,
+            "problem": self.problem(),
             "instruments": len(self.instruments),
             "stale_instruments": sum(self.is_stale(i, now) for i in self.instruments),
             "listeners": self.hub.subscribers,
@@ -202,7 +248,6 @@ class MarketFeed:
             while True:
                 try:
                     async for tick in self.source.stream(self.instruments):
-                        self.builder.recover(tick.exchange_ts)
                         self.connected, delay = True, 1.0
                         self.on_tick(tick)
                 except Exception:  # whatever the provider did, keep the feed alive
@@ -229,10 +274,25 @@ class MarketFeed:
         while True:
             await asyncio.sleep(every)
             if live:
-                self._emit(self.builder.advance(self.clock() - self.close_delay))
+                self._close_quiet_bars()
             await self.write_pending()
             if live:
                 await self._compact_after_close()
+
+    def _close_quiet_bars(self) -> None:
+        now = self.clock()
+        upto = now - self.close_delay
+        heard, since = self.last_received, self._quiet_since(now)
+        if self.silent(now) and since is not None:
+            self.builder.lose(since)  # the bars closed from here on say that trades are missing
+        elif (
+            self.connected
+            and heard is not None
+            and self._trading(now)
+            and now - heard > self.close_delay
+        ):
+            upto = heard  # a short pause: don't close past what we heard until it speaks again
+        self._emit(self.builder.advance(upto))
 
     async def _compact_after_close(self) -> None:
         now = self.clock().astimezone(IST)

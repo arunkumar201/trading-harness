@@ -111,6 +111,14 @@ class MarketCalendar:
             pre_open=pre_open,
         )
 
+    def finished(self, day: date, now: datetime) -> bool:
+        """True when ``day`` had trading and it is over, so its daily bar is final."""
+        try:
+            session = self.session(day, closing_auction=True)
+        except CalendarGap:  # no list for that year: a past weekday is the best we know
+            return day.weekday() < 5 and day < now.astimezone(IST).date()
+        return session is not None and now >= (session.auction_end or session.close)
+
     def sessions(self, start: date, end: date) -> Iterator[date]:
         day = start
         while day <= end:

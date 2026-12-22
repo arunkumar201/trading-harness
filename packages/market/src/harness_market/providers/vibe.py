@@ -8,14 +8,14 @@ unofficial feed with no key; check its terms before showing its data to anyone e
 from __future__ import annotations
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import date, datetime
 from typing import Any, Protocol
 
 import pandas as pd
 
 from harness_market.ids import InstrumentId
-from harness_market.session import IST, OPEN
+from harness_market.session import IST, OPEN, MarketCalendar
 from harness_market.types import TimeBar, price
 
 log = logging.getLogger(__name__)
@@ -32,12 +32,21 @@ class Loader(Protocol):
 class VibeSource:
     synthetic = False
 
-    def __init__(self, loader: Loader, *, adjusted: bool) -> None:
+    def __init__(
+        self,
+        loader: Loader,
+        *,
+        adjusted: bool,
+        calendar: MarketCalendar | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(IST),
+    ) -> None:
         """``adjusted``: whether this loader's prices already include splits and dividends."""
         self.loader = loader
         self.adjusted = adjusted
         self.name = f"vibe_{loader.name}"
         self.dropped_rows = 0
+        self.calendar = calendar or MarketCalendar()
+        self.clock = clock
 
     @classmethod
     def yahoo(cls) -> VibeSource:
@@ -63,7 +72,9 @@ class VibeSource:
                 bar = self._bar(instrument, pd.Timestamp(str(stamp)), row)
                 if bar is None:
                     self.dropped_rows += 1
-                elif start <= bar.start.date() <= end:
+                elif start <= bar.start.date() <= end and self.calendar.finished(
+                    bar.start.date(), self.clock()
+                ):
                     out.append(bar)
         if self.dropped_rows:
             log.warning("market_rows_dropped source=%s total=%d", self.name, self.dropped_rows)

@@ -16,7 +16,7 @@ from harness.market import SyntheticProvider
 from harness.tools import ToolError
 
 from harness_market.ids import InstrumentId
-from harness_market.session import IST, OPEN, MarketCalendar, Phase
+from harness_market.session import IST, OPEN, CalendarGap, MarketCalendar, Phase, Session
 from harness_market.types import Tick, TimeBar, price
 
 _TICK_SIZE = Decimal("0.05")
@@ -30,13 +30,20 @@ def practice_clock(
     trading day and runs on from there, so the app has moving prices at any hour."""
     calendar = calendar or MarketCalendar()
     started = now().astimezone(IST)
-    today = calendar.session(started.date())
+
+    def session(day: date) -> Session | None:
+        try:
+            return calendar.session(day)
+        except CalendarGap:
+            return None
+
+    today = session(started.date())
     if today is not None and today.phase(started) is Phase.CONTINUOUS:
         return now
     day = started.date()
     if today is None or started < today.open:
         day -= timedelta(days=1)
-    while calendar.session(day) is None:
+    while session(day) is None:
         day -= timedelta(days=1)
     pretend = datetime.combine(day, time(10, 0), IST)
     return lambda: pretend + (now() - started)

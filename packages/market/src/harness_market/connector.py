@@ -49,6 +49,8 @@ class LiveMarketConnector:
         health = self._feed.health()
         if not health["connected"]:
             return Health.DEGRADED, "The price feed is not connected."
+        if problem := self._feed.problem():
+            return Health.DEGRADED, problem
         if not health["recording"] and self._feed.store is not None:
             return Health.DEGRADED, "Prices are streaming but not being saved."
         kind = "Sample prices" if health["synthetic"] else "Live prices"
