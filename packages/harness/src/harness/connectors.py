@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import inspect
 from collections.abc import Awaitable, Callable, Iterable
+from contextlib import suppress
 from datetime import date, timedelta
 from typing import Any
 
@@ -16,7 +17,7 @@ from harness.market import (
     OverviewData,
     market_overview,
 )
-from harness.paper import OrderTicket, OrderView, PaperAccount
+from harness.paper import AccountSnapshot, OrderRefused, OrderTicket, PaperAccount
 from harness.research import BacktestReport, BacktestSpec, factor_ic, run_backtest
 from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
 
@@ -279,8 +280,12 @@ class CancelOrderInput(ToolInput):
 class PaperConnector:
     """The paper account. It has no way to place a real order.
 
-    ``on_change`` is called after every change, for example to save the account. It may be async.
-    If it fails, the change is undone, so memory and storage can't drift apart.
+    Its tools can draft and cancel, but none can place an order, change a limit or start trading
+    again. Those belong to a logged-in person.
+
+    ``on_change`` is called after every change, for example to save the account and the events it
+    takes from ``account.drain_events()``. It may be async. If it fails, the change is undone, so
+    memory and storage can't drift apart. Without it nothing is saved and the events are dropped.
     """
 
     name = "paper"
@@ -301,11 +306,12 @@ class PaperConnector:
                 handler=self._get_account,
             ),
             Tool(
-                name="place_paper_order",
-                description="Place a simulated order in the paper account. No real money. Only "
-                "use it when the person asked for this exact order.",
+                name="draft_paper_order",
+                description="Check a simulated order and draft it for the person to confirm. "
+                "It places nothing. No real money. Only use it when the person asked for this "
+                "exact order.",
                 input_model=OrderTicket,
-                handler=self._place,
+                handler=self._draft,
                 effect=Effect.SIMULATE,
             ),
             Tool(
@@ -320,9 +326,9 @@ class PaperConnector:
     async def status(self) -> tuple[Health, str]:
         health, detail = await _provider_status(self.account.provider)
         if health in (Health.OK, Health.DEGRADED):
-            stopped = (await self.read(lambda account: account.snapshot())).kill_switch
-            if stopped.engaged:
-                return Health.DEGRADED, f"Trading is stopped: {stopped.reason}"
+            snapshot = await self.read(lambda account: account.snapshot())
+            if snapshot.trading_state != "ACTIVE":
+                return Health.DEGRADED, _state_sentence(snapshot)
             detail = f"Simulated orders only. Prices: {detail}"
         return health, detail
 
@@ -336,17 +342,22 @@ class PaperConnector:
     async def change[T](self, action: Callable[[PaperAccount], T]) -> T:
         """Like :meth:`read`, for actions that change the account. Calls ``on_change``."""
         async with self._lock:
-            await asyncio.to_thread(self.account.provider.last_session)
+            # A price source that is down must not stop a cancel or the kill switch. Anything
+            # that does need prices will ask again and fail.
+            with suppress(ToolError, OSError):
+                await asyncio.to_thread(self.account.provider.last_session)
             if self._on_change is None:
-                return action(self.account)
-            before = self.account.to_state()
+                result = action(self.account)
+                self.account.drain_events()
+                return result
+            before, pending = self.account.to_state(), self.account.pending_events
             try:
                 result = action(self.account)
                 saved = self._on_change(self.account)
                 if inspect.isawaitable(saved):
                     await saved
             except BaseException:  # including a cancelled request
-                self.account.restore(before)
+                self.account.restore(before, pending)
                 raise
             return result
 
@@ -357,17 +368,33 @@ class PaperConnector:
             f"The paper account is worth ₹{snapshot.equity:,.2f} ({profit:+,.2f} since the start), "
             f"with ₹{snapshot.cash:,.2f} in cash and {len(snapshot.positions)} positions."
         )
-        if snapshot.kill_switch.engaged:
-            summary += f" Trading is stopped: {snapshot.kill_switch.reason}"
+        if snapshot.trading_state != "ACTIVE":
+            summary += f" {_state_sentence(snapshot)}"
         return self._paper_result(summary, _json(snapshot))
 
-    async def _place(self, ticket: OrderTicket) -> ToolResult:
-        order = await self.change(lambda account: account.place_order(ticket))
-        return self._paper_result(_order_summary(order), {"order": _json(order)})
+    async def _draft(self, ticket: OrderTicket) -> ToolResult:
+        preview = await self.read(lambda account: account.preview(ticket))
+        if not preview.allowed:
+            raise OrderRefused(preview.reason_code or "", preview.reason or "")
+        draft = {
+            "ticket": _json(ticket),
+            "estimated_value": preview.estimated_value,
+            "estimated_charges": preview.estimated_charges,
+        }
+        summary = (
+            f"Draft paper order, not placed: {ticket.side.lower()} {ticket.quantity} "
+            f"{ticket.symbol.strip().upper()}, about ₹{preview.estimated_value:,.2f} plus "
+            f"₹{preview.estimated_charges:,.2f} in charges. The person must confirm it."
+        )
+        return self._paper_result(summary, {"draft": draft})
 
     async def _cancel(self, args: CancelOrderInput) -> ToolResult:
         order = await self.change(lambda account: account.cancel_order(args.order_id))
-        return self._paper_result(_order_summary(order), {"order": _json(order)})
+        summary = (
+            f"Paper order cancelled ({order.side.lower()} {order.quantity} {order.symbol}). "
+            f"{order.reason}"
+        )
+        return self._paper_result(summary, {"order": _json(order)})
 
     def _paper_result(self, summary: str, data: dict[str, Any]) -> ToolResult:
         result = _result(summary, data, self.account.provider.meta())
@@ -375,18 +402,9 @@ class PaperConnector:
         return result
 
 
-def _order_summary(order: OrderView) -> str:
-    what = f"{order.side.lower()} {order.quantity} {order.symbol}"
-    if order.status == "COMPLETE":
-        return (
-            f"Paper order filled: {what} at ₹{order.average_price or 0:,.2f}, "
-            f"charges ₹{order.charges:,.2f}. Order id {order.id}."
-        )
-    if order.status == "REJECTED":
-        return f"Paper order refused ({what}). {order.reason}"
-    if order.status == "CANCELLED":
-        return f"Paper order cancelled ({what}). {order.reason}"
-    return f"Paper order waiting: {what}. Order id {order.id}."
+def _state_sentence(snapshot: AccountSnapshot) -> str:
+    what = "Trading is stopped" if snapshot.trading_state == "HALTED" else "Only sells are allowed"
+    return f"{what}: {snapshot.trading_state_reason}"
 
 
 __all__ = ["MarketConnector", "PaperConnector", "ResearchConnector"]

@@ -16,7 +16,8 @@ async def test_health(client: Client) -> None:
     assert (await client.get("/healthz")).json() == {"status": "ok"}
     assert (await client.get("/readyz")).json() == {
         "status": "ok",
-        "checks": {"database": "ok", "redis": "not_configured"},
+        "checks": {"database": "ok", "redis": "not_configured", "books": "ok"},
+        "detail": None,
     }
 
 
@@ -33,6 +34,7 @@ async def test_services_and_tools(client: Client) -> None:
     body = (await client.get("/api/v1/services")).json()
     assert body["chat"] == {"mode": "commands", "model": None}
     assert body["live_trading"] is False
+    assert body["trading"] == {"state": "ACTIVE", "reason": None, "books": "ok", "differences": []}
     by_name = {s["name"]: s for s in body["services"]}
     assert set(by_name) == {"market", "research", "paper", "worldmonitor"}
     assert by_name["worldmonitor"]["health"] == "not_configured"
@@ -45,13 +47,13 @@ async def test_services_and_tools(client: Client) -> None:
         "run_backtest",
         "get_factor_ic",
         "get_paper_account",
-        "place_paper_order",
+        "draft_paper_order",
         "cancel_paper_order",
         "get_world_events",
         "get_world_market_data",
     }
-    assert tools["place_paper_order"]["effect"] == "simulate"
-    assert tools["place_paper_order"]["connector"] == "paper"
+    assert tools["draft_paper_order"]["effect"] == "simulate"
+    assert tools["draft_paper_order"]["connector"] == "paper"
     assert tools["get_price_history"]["input_schema"]["type"] == "object"
 
 
@@ -163,7 +165,7 @@ async def test_paper_orders(client: Client) -> None:
 
 
 async def test_cancel_and_kill_switch(client: Client) -> None:
-    limit = {**ORDER, "order_type": "LIMIT", "price": 1}
+    limit = {**ORDER, "order_type": "LIMIT", "price": 105}
     first = (await client.post("/api/v1/paper/orders", json=limit)).json()
     assert first["status"] == "OPEN"
     path = f"/api/v1/paper/orders/{first['id']}"
@@ -178,7 +180,9 @@ async def test_cancel_and_kill_switch(client: Client) -> None:
     assert stopped["kill_switch"] == {"engaged": True, "reason": "Lunch"}
     assert all(order["status"] == "CANCELLED" for order in stopped["orders"])
     assert (await client.post("/api/v1/paper/orders", json=ORDER)).json()["status"] == "REJECTED"
-    go = {"engaged": False, "reason": ""}
+    silent = await client.post("/api/v1/paper/kill-switch", json={"engaged": False})
+    assert silent.status_code == 422
+    go = {"engaged": False, "reason": "Back from lunch"}
     assert not (await client.post("/api/v1/paper/kill-switch", json=go)).json()["kill_switch"][
         "engaged"
     ]
@@ -228,12 +232,12 @@ async def test_body_limit(client: Client) -> None:
 async def test_headers(client: Client) -> None:
     reply = await client.get(
         "/api/v1/market/overview",
-        headers={"X-Request-ID": "my-request-1", "Origin": "http://localhost:3100"},
+        headers={"X-Request-ID": "my-request-1", "Origin": "http://localhost:5173"},
     )
     assert reply.headers["x-request-id"] == "my-request-1"
     assert reply.headers["server-timing"].startswith("app;dur=")
     assert reply.headers["content-encoding"] == "gzip"
-    assert reply.headers["access-control-allow-origin"] == "http://localhost:3100"
+    assert reply.headers["access-control-allow-origin"] == "http://localhost:5173"
     other = await client.get(
         "/healthz", headers={"X-Request-ID": "bad id\t", "Origin": "http://evil.example"}
     )
@@ -253,7 +257,7 @@ async def test_an_unexpected_failure_hides_the_cause(
     assert reply.json()["error"]["code"] == "internal_error" and "hunter2" not in reply.text
     lines = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
     failure = next(line for line in lines if line["event"] == "request_failed")
-    assert failure["request_id"] == reply.headers["x-request-id"]
+    assert failure["trace_id"] == reply.headers["x-request-id"]
 
 
 async def test_secrets_stay_out_of_logs(
@@ -274,11 +278,14 @@ async def test_empty_price_store_is_explained(database_url: str, tmp_path: Path)
     from harness_api.services import Overrides
 
     app = create_app(
-        Settings(database_url=database_url), Overrides(provider=BhavcopyProvider(tmp_path / "none"))
+        Settings(database_url=database_url),
+        Overrides(provider=BhavcopyProvider(tmp_path / "none"), warm_up=False),
     )
     async with (
         app.router.lifespan_context(app),
-        httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://t") as client,
+        httpx.AsyncClient(
+            transport=httpx.ASGITransport(app), base_url="http://localhost"
+        ) as client,
     ):
         for path in ("market/overview", "market/instruments", "paper/account"):
             reply = await client.get(f"/api/v1/{path}")
@@ -293,6 +300,9 @@ def test_openapi_covers_the_contract() -> None:
     assert {f"{m.upper()} {p}" for p, item in schema["paths"].items() for m in item} == {
         "GET /healthz",
         "GET /readyz",
+        "GET /api/v1/session",
+        "POST /api/v1/session",
+        "DELETE /api/v1/session",
         "GET /api/v1/services",
         "GET /api/v1/tools",
         "POST /api/v1/tools/{name}",
@@ -307,6 +317,9 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/paper/orders",
         "DELETE /api/v1/paper/orders/{order_id}",
         "POST /api/v1/paper/kill-switch",
+        "POST /api/v1/paper/trading-state",
+        "POST /api/v1/paper/drafts/{draft_id}/confirm",
+        "DELETE /api/v1/paper/drafts/{draft_id}",
         "POST /api/v1/chat",
         "GET /api/v1/chat/conversations",
         "GET /api/v1/chat/conversations/{conversation_id}",

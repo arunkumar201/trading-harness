@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Annotated, Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -19,8 +20,27 @@ class Settings(BaseSettings):
     auto_migrate: bool = True
     redis_url: SecretStr | None = None
 
+    harness_password: SecretStr | None = None
     harness_api_token: SecretStr | None = None
-    cors_origins: Annotated[list[str], NoDecode] = ["http://localhost:3100"]
+    # With neither a password nor a token, only this machine may call, unless this is true.
+    allow_open_api: bool = False
+    session_hours: float = Field(default=12, gt=0, le=24 * 30)
+    session_idle_minutes: float = Field(default=60, gt=0)
+    # Turning trading back on needs a login younger than this.
+    fresh_login_minutes: float = Field(default=15, gt=0)
+    login_attempts_per_client: int = Field(default=5, ge=1)  # in 15 minutes
+    login_attempts_total: int = Field(default=100, ge=1)
+    cors_origins: Annotated[list[str], NoDecode] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+    web_dist_dir: Path | None = None
+    code_version: str = Field(default="dev", max_length=64)
+    chat_per_minute: int = Field(default=20, ge=1)
+    backtests_per_minute: int = Field(default=10, ge=1)
+    backtest_workers: int = Field(default=2, ge=1, le=16)
+    backtest_timeout_seconds: float = Field(default=120.0, gt=0)
+    draft_minutes: float = Field(default=5, gt=0, le=60)
     max_body_bytes: int = Field(default=64 * 1024, ge=1024)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
@@ -60,6 +80,20 @@ class Settings(BaseSettings):
                 return "sqlite+aiosqlite://" + value.removeprefix("sqlite://")
         return value
 
+    @field_validator("harness_password")
+    @classmethod
+    def _long_enough(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < 12:
+            raise ValueError("HARNESS_PASSWORD must have at least 12 characters")
+        return value
+
+    @field_validator("web_dist_dir")
+    @classmethod
+    def _built(cls, value: Path | None) -> Path | None:
+        if value is not None and not (value / "index.html").is_file():
+            raise ValueError("WEB_DIST_DIR has no index.html. Build the web app first.")
+        return None if value is None else value.resolve()
+
     @field_validator("worldmonitor_url")
     @classmethod
     def _http_only(cls, value: str | None) -> str | None:
@@ -70,7 +104,7 @@ class Settings(BaseSettings):
         return value.rstrip("/")
 
     @model_validator(mode="after")
-    def _no_wildcard_with_token(self) -> Self:
+    def _no_wildcard(self) -> Self:
         if "*" in self.cors_origins:
             raise ValueError("CORS_ORIGINS must list exact origins, not *")
         return self
@@ -78,6 +112,7 @@ class Settings(BaseSettings):
     def secret_values(self) -> list[str]:
         """Strings the logger must never print."""
         secrets = [
+            self.harness_password,
             self.harness_api_token,
             self.gemini_api_key,
             self.worldmonitor_api_key,

@@ -1,134 +1,81 @@
 """A paper trading account for delivery (CNC) equity. Nothing here can reach a real broker.
 
-It uses the copied ``oq_broker`` audit log and kill switch, and the ``oq_backtest`` charges. The
-order book is our own, because the copied one ignores cash, charges, holdings and triggers.
-
 How it behaves:
 
 * Prices are daily closes. An order is tried against the latest close when placed. If it doesn't
   fill, it is tried again at the close of each later session, until it fills or is cancelled.
 * Market orders pay slippage, rounded to the next tick against you. Limits never fill worse than
-  the limit. An order fills in full or not at all.
+  the limit. An order fills in full or not at all. A stock that closed at its circuit limit doesn't
+  fill on the side that would have had nobody to trade with.
 * Shares bought in a session can't be sold until the next session (T+1). Shares and cash promised
   to waiting orders can't be used twice.
-* Money is ``Decimal`` rupees rounded to paise. Floats appear only in what callers see.
-* At every moment ``cash + cost of holdings + charges paid - realised profit = starting cash``.
+* Every order passes the checks in :mod:`harness.risk`, and a waiting buy passes the cash and
+  exposure ones again before it fills.
+* Every fill is a balanced entry in :mod:`harness.ledger`. :meth:`PaperAccount.reconcile` works the
+  books out again from those entries and compares.
 
-The kill switch blocks every new order, including sells that would lower risk, and cancels the
-waiting ones. A stop that lets some orders through is hard to trust, and a person who wants to exit
-can release it first. While the day's loss is over the limit, the next order engages it again.
+Trading states:
+
+* ``ACTIVE`` takes orders.
+* ``REDUCING`` takes only sells, which always shrink a position here, and cancels.
+* ``HALTED`` takes cancels and questions. The kill switch, a loss limit or books that don't match
+  lead here, and waiting orders are cancelled. Only a named person can leave it.
+
+A saved account always starts ``HALTED`` and goes back to its earlier state only if the books agree.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_CEILING, ROUND_FLOOR, ROUND_HALF_UP, Decimal
-from typing import Any, Literal, cast
-from uuid import uuid4
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from typing import Any
 
 from oq_backtest.costs import compute_costs, resolve_config
-from oq_broker.compliance import AuditLog, KillSwitch
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel
 
+from harness.calendar import IST, SessionCalendar
+from harness.events import DomainEvent, EventType, stable_id
+from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings
 from harness.market import MarketDataProvider
-from harness.tools import ToolError, ToolInput
+from harness.money import PAISE, ZERO, exact, money, to_tick
+from harness.orders import (
+    IllegalTransition,
+    Order,
+    OrderState,
+    OrderTicket,
+    OrderView,
+    Side,
+)
+from harness.risk import (
+    Denial,
+    InstrumentRule,
+    ReasonCode,
+    RiskContext,
+    RiskLimits,
+    TradingState,
+    buy_denial,
+    decide,
+    loss_denial,
+    strategy_denial,
+)
+from harness.tools import ToolError
 
-Side = Literal["BUY", "SELL"]
-OrderType = Literal["MARKET", "LIMIT", "SL", "SL-M"]
-Status = Literal["OPEN", "PARTIAL", "COMPLETE", "CANCELLED", "REJECTED"]
-
-PAISE = Decimal("0.01")
-TICK = Decimal("0.05")
-ZERO = Decimal("0.00")
 KEEP_ORDERS = 1000
 SHOW_ORDERS = 100
-STATE_VERSION = 1
+STATE_VERSION = 2
+SYSTEM = "system"
+LOOK_BACK = timedelta(days=15)
+"""Far enough to find the close before the newest one across any NSE holiday."""
+
+Clock = Callable[[], datetime]
 
 
-class RiskLimits(BaseModel):
-    """Checked before every order. The defaults suit an account of 10 lakh rupees."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    max_order_value: float = Field(default=200_000, gt=0, description="INR in one order.")
-    max_position_pct: float = Field(
-        default=25, gt=0, le=100, description="Largest share of equity in one stock, in percent."
-    )
-    max_open_positions: int = Field(default=10, ge=1, description="Stocks held at once.")
-    max_daily_loss: float = Field(
-        default=30_000, gt=0, description="INR lost in one session before trading stops."
-    )
-
-
-class OrderTicket(ToolInput):
-    """An order to simulate."""
-
-    symbol: str = Field(min_length=1, max_length=32, description="Stock symbol.")
-    side: Side = Field(description="BUY or SELL. Only shares already held can be sold.")
-    quantity: int = Field(ge=1, le=10_000_000, description="Number of shares.")
-    order_type: OrderType = Field(
-        default="MARKET",
-        description="MARKET fills at the latest close. LIMIT waits for price. SL waits for "
-        "trigger_price, then acts as LIMIT. SL-M waits for trigger_price, then acts as MARKET.",
-    )
-    price: float | None = Field(
-        default=None,
-        gt=0,
-        le=10_000_000,
-        allow_inf_nan=False,
-        description="Limit price in INR. Needed for LIMIT and SL, left out otherwise.",
-    )
-    trigger_price: float | None = Field(
-        default=None,
-        gt=0,
-        le=10_000_000,
-        allow_inf_nan=False,
-        description="Trigger price in INR. Needed for SL and SL-M, left out otherwise.",
-    )
-    client_order_id: str | None = Field(
-        default=None,
-        min_length=1,
-        max_length=64,
-        description="Optional id of your own. Sending the same id again returns the first order "
-        "instead of placing another.",
-    )
-
-    @model_validator(mode="after")
-    def _prices_match_type(self) -> OrderTicket:
-        for name, needed_by in (("price", ("LIMIT", "SL")), ("trigger_price", ("SL", "SL-M"))):
-            given = getattr(self, name) is not None
-            if given != (self.order_type in needed_by):
-                verb = "doesn't take" if given else "needs"
-                raise ValueError(f"a {self.order_type} order {verb} {name}")
-        if self.price is not None and self.trigger_price is not None:
-            wrong = (
-                self.price < self.trigger_price
-                if self.side == "BUY"
-                else self.price > self.trigger_price
-            )
-            if wrong:
-                word = "below" if self.side == "BUY" else "above"
-                raise ValueError(f"a {self.side} SL order can't have price {word} trigger_price")
-        return self
-
-
-class OrderView(BaseModel):
-    id: str
-    symbol: str
-    side: Side
-    quantity: int
-    filled_quantity: int
-    order_type: OrderType
-    price: float | None
-    trigger_price: float | None
-    status: Status
-    average_price: float | None
-    charges: float
-    reason: str | None
-    placed_at: datetime
+def utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 class PositionView(BaseModel):
@@ -158,44 +105,51 @@ class AccountSnapshot(BaseModel):
     positions: list[PositionView]
     orders: list[OrderView]
     limits: RiskLimits
+    trading_state: TradingState
+    trading_state_reason: str | None
     kill_switch: KillSwitchView
     synthetic: bool
     as_of: date
 
 
-@dataclass(slots=True)
-class _Order:
-    id: str
-    symbol: str
-    side: Side
-    quantity: int
-    order_type: OrderType
-    price: Decimal | None
-    trigger_price: Decimal | None
-    client_order_id: str | None
-    placed_at: datetime
-    status: Status = "OPEN"
-    triggered: bool = False
-    average_price: Decimal | None = None
-    charges: Decimal = ZERO
-    reason: str | None = None
+class OrderPreview(BaseModel):
+    """What would happen to an order placed now. Nothing was changed to find out."""
 
-    def view(self) -> OrderView:
-        return OrderView(
-            id=self.id,
-            symbol=self.symbol,
-            side=self.side,
-            quantity=self.quantity,
-            filled_quantity=self.quantity if self.status == "COMPLETE" else 0,
-            order_type=self.order_type,
-            price=_float(self.price),
-            trigger_price=_float(self.trigger_price),
-            status=self.status,
-            average_price=_float(self.average_price),
-            charges=float(self.charges),
-            reason=self.reason,
-            placed_at=self.placed_at,
-        )
+    ticket: OrderTicket
+    allowed: bool
+    reason_code: str | None
+    reason: str | None
+    estimated_price: float
+    estimated_value: float
+    estimated_charges: float
+    limits_version: int
+
+
+class Difference(BaseModel):
+    """One place where the stored account and its ledger disagree."""
+
+    field: str
+    expected: str
+    actual: str
+
+    def __str__(self) -> str:
+        return f"{self.field} should be {self.expected}, but is {self.actual}"
+
+
+class OrderRefused(ToolError):
+    """The checks refused an order. ``code`` is one of :class:`harness.risk.ReasonCode`."""
+
+    def __init__(self, code: str, reason: str) -> None:
+        super().__init__(reason)
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class _Quote:
+    """``last`` is the close in the newest session, or None if the stock didn't trade then."""
+
+    last: Decimal | None
+    previous: Decimal | None
 
 
 @dataclass(slots=True)
@@ -204,14 +158,11 @@ class _Position:
     cost: Decimal = ZERO
     last_price: Decimal = ZERO
     bought_this_session: int = 0
+    sector: str = ""
 
     @property
     def value(self) -> Decimal:
         return self.last_price * self.quantity
-
-
-class _Refused(Exception):
-    """An order the account won't take. The message is shown to the user."""
 
 
 @dataclass(slots=True)
@@ -219,10 +170,12 @@ class _Book:
     cash: Decimal
     session: date
     day_start_equity: Decimal
+    peak_equity: Decimal
     realised: Decimal = ZERO
     charges: Decimal = ZERO
     positions: dict[str, _Position] = field(default_factory=dict)
-    orders: dict[str, _Order] = field(default_factory=dict)
+    orders: dict[str, Order] = field(default_factory=dict)
+    auto_fills: dict[str, int] = field(default_factory=dict)
 
 
 class PaperAccount:
@@ -230,6 +183,10 @@ class PaperAccount:
 
     Methods never await, so calls from one event loop can't interleave. Don't share an account
     between threads without a lock.
+
+    ``account_id`` seeds every order and event id, so it must be unique among accounts whose events
+    are stored together. ``clock`` returns the current time with a zone. ``session`` is the one the
+    account starts in, by default the provider's newest.
     """
 
     def __init__(
@@ -240,28 +197,42 @@ class PaperAccount:
         *,
         costs: str = "zerodha",
         slippage_bps: float = 5.0,
-        audit: AuditLog | None = None,
+        account_id: str = "paper",
+        clock: Clock = utc_now,
+        calendar: SessionCalendar | None = None,
+        session: date | None = None,
     ) -> None:
-        if not math.isfinite(starting_cash) or starting_cash <= 0:
+        if not math.isfinite(starting_cash) or money(starting_cash) <= 0:
             raise ValueError("starting_cash must be above 0")
         if not 0 <= slippage_bps < 10_000:
             raise ValueError("slippage_bps must be between 0 and 10000")
         self._provider = provider
+        self._synthetic = provider.synthetic
         self._limits = limits or RiskLimits()
         self._cost_name = costs
         self._costs = resolve_config(costs)
-        self._slippage = Decimal(str(slippage_bps)) / 10_000
-        self.starting_cash = _money(starting_cash)
-        self.audit = audit if audit is not None else AuditLog()
-        self._kill = KillSwitch(audit=self.audit)
+        self._slippage_bps = exact(slippage_bps)
+        self._clock = clock
+        # Counting every weekday can only make prices look older than they are, never newer.
+        self._calendar = calendar or SessionCalendar(assume_weekdays=True)
+        self.account_id = account_id
+        self.starting_cash = money(starting_cash)
+        self._state: TradingState = "ACTIVE"
+        self._state_reason: str | None = None
+        self._ledger = Ledger.start(self.starting_cash)
         self._book = _Book(
             cash=self.starting_cash,
-            session=provider.last_session(),
+            session=session or provider.last_session(),
             day_start_equity=self.starting_cash,
+            peak_equity=self.starting_cash,
         )
         self._by_client_id: dict[str, str] = {}
+        self._orders_made = 0
+        self._events_made = 0
+        self._events: list[DomainEvent] = []
+        self._sectors: tuple[date, dict[str, str]] | None = None
 
-    # --- what callers use -----------------------------------------------------------------------
+    # --- orders ---------------------------------------------------------------------------------
 
     @property
     def provider(self) -> MarketDataProvider:
@@ -271,63 +242,177 @@ class PaperAccount:
     def limits(self) -> RiskLimits:
         return self._limits
 
-    def place_order(self, ticket: OrderTicket) -> OrderView:
-        """Place an order. A refused order comes back as REJECTED with a reason."""
+    @property
+    def trading_state(self) -> TradingState:
+        return self._state
+
+    @property
+    def ledger(self) -> tuple[Entry, ...]:
+        """The newest ledger entries. Older ones are in the opening balances and in past events."""
+        return self._ledger.entries
+
+    def place_order(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderView:
+        """Place an order. A refused order comes back as REJECTED with a code and a reason.
+
+        ``strategy_id`` marks an order that no person asked for one by one.
+        """
         self.refresh()
         if ticket.client_order_id in self._by_client_id:
             return self._book.orders[self._by_client_id[ticket.client_order_id]].view()
-        symbol = ticket.symbol.strip().upper()
-        last = self._last_price(symbol)
-        order = _Order(
-            id=f"paper-{uuid4().hex[:12]}",
-            symbol=symbol,
-            side=ticket.side,
-            quantity=ticket.quantity,
-            order_type=ticket.order_type,
-            price=None if ticket.price is None else _money(ticket.price),
-            trigger_price=None if ticket.trigger_price is None else _money(ticket.trigger_price),
-            client_order_id=ticket.client_order_id,
-            placed_at=datetime.now(UTC),
-        )
-        try:
-            self._check(order, last)
-        except _Refused as exc:
-            order.status, order.reason = "REJECTED", str(exc)
+        quote = self._quote(_symbol(ticket))
+        now = self._now()
+        order = self._build(ticket, quote, strategy_id, now)
+        context = self._context(order, quote, now)
+        denial = decide(context)
+        self._orders_made += 1
+        order.id = f"paper-{stable_id(self.account_id, 'order', self._orders_made)[-12:]}"
+        if denial is not None:
+            if denial.code in (ReasonCode.DAILY_LOSS, ReasonCode.DRAWDOWN):
+                self._halt(denial.reason, SYSTEM)
+            order.move(OrderState.DENIED)
+            order.reason, order.reason_code = denial.reason, denial.code.value
+            self._emit("OrderDenied", {"order": order.to_state()})
+        else:
+            order.move(OrderState.ACCEPTED)
+            self._emit("OrderAccepted", {"order": order.to_state()})
         self._remember(order)
-        self._record("order.rejected" if order.reason else "order.placed", order)
-        if order.status == "OPEN":
-            self._try_fill(order, last)
-            self._check_daily_loss()
+        if order.working:
+            self._try_fill(order, order.last_price, quote.previous)
+            self._stop_on_loss()
         return order.view()
 
+    def preview(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderPreview:
+        """Run every check on an order and estimate its cost, without changing anything."""
+        account = self
+        if self._provider.last_session() > self._book.session:
+            account = type(self).from_state(
+                self.to_state(), self._provider, clock=self._clock, calendar=self._calendar
+            )
+            account.refresh()
+        quote = account._quote(_symbol(ticket))
+        now = account._now()
+        order = account._build(ticket, quote, strategy_id, now)
+        context = account._context(order, quote, now)
+        denial = decide(context)
+        return OrderPreview(
+            ticket=ticket,
+            allowed=denial is None,
+            reason_code=denial.code.value if denial else None,
+            reason=denial.reason if denial else None,
+            estimated_price=float(account._expected_price(order)),
+            estimated_value=float(context.value),
+            estimated_charges=float(context.charges),
+            limits_version=account._limits.version,
+        )
+
     def cancel_order(self, order_id: str) -> OrderView:
-        """Cancel a waiting order. An order that is already finished is an error."""
-        self.refresh()
+        """Cancel a waiting order, in any trading state. A finished order is an error."""
+        # A price source that is down must never stop a cancel.
+        self._refresh_if_possible()
         order = self._book.orders.get(order_id)
         if order is None:
             raise ToolError(f"There is no paper order with the id {order_id}.")
-        if order.status != "OPEN":
-            raise ToolError(f"That order is already {order.status.lower()}.")
-        self._cancel(order, "Cancelled by you.")
+        if not order.working and order.state is not OrderState.UNKNOWN:
+            raise ToolError(f"That order is already {order.view().status.lower()}.")
+        self._cancel(order, ReasonCode.CANCELED_BY_USER, "Cancelled by you.")
         return order.view()
 
-    def set_kill_switch(self, engaged: bool, reason: str | None = None) -> AccountSnapshot:
-        """Stop all paper trading, or allow it again."""
-        self.refresh()
+    # --- controls: for a logged-in person, never for a tool ---------------------------------------
+
+    def set_kill_switch(
+        self, engaged: bool, reason: str | None = None, *, operator: str | None = None
+    ) -> AccountSnapshot:
+        """Stop all paper trading, or allow it again. Releasing needs an operator and a reason."""
         if engaged:
-            self._engage(reason or "Stopped by you.")
-        else:
-            self._kill.reset(operator=reason or "user")
-        return self.snapshot()
+            return self.set_trading_state(
+                "HALTED", operator=operator or "user", reason=reason or "Stopped by you."
+            )
+        return self.set_trading_state("ACTIVE", operator=operator, reason=reason)
+
+    def set_trading_state(
+        self, state: TradingState, *, operator: str | None, reason: str | None
+    ) -> AccountSnapshot:
+        """Change the trading state. Stopping always works; allowing more has conditions.
+
+        Going to ACTIVE is refused while the books don't match or the session's loss is over its
+        limit. If the fall from the peak is over its limit, going to ACTIVE accepts today's equity
+        as the new peak.
+        """
+        who, why = _signed(operator, reason)
+        if state == "HALTED":
+            # No prices are read here, so the switch works when the price source is down.
+            self._halt(why, who)
+            return self._snapshot()
+        before = self._state
+        self.refresh()
+        if self._state != before:
+            raise ToolError(f"Trading has just been stopped: {self._state_reason}")
+        if self._state == state:
+            return self._snapshot()
+        differences = self.reconcile()
+        if differences:
+            raise ToolError(f"The books don't match, so trading stays stopped: {differences[0]}.")
+        if state == "ACTIVE":
+            breach = self._loss_breach()
+            if breach is not None and breach.code is ReasonCode.DAILY_LOSS:
+                raise ToolError(
+                    f"{breach.reason} It can go to REDUCING now, or to ACTIVE next session."
+                )
+            if breach is not None:
+                self._book.peak_equity = self._equity()
+        self._move_state(state, None if state == "ACTIVE" else why, why, who)
+        if state == "REDUCING":
+            self._cancel_all(
+                (o for o in self._working() if o.side == "BUY"),
+                ReasonCode.TRADING_REDUCING,
+                "Cancelled because only sells are allowed now.",
+            )
+        return self._snapshot()
+
+    def set_limits(
+        self, limits: RiskLimits, *, operator: str | None, reason: str | None
+    ) -> RiskLimits:
+        """Use new limits from now on. They get the next version number, whatever they carry."""
+        who, why = _signed(operator, reason)
+        before = self._limits
+        self._limits = limits.model_copy(update={"version": before.version + 1})
+        self._emit(
+            "LimitsChanged",
+            {
+                "from": before.to_state(),
+                "to": self._limits.to_state(),
+                "operator": who,
+                "reason": why,
+            },
+        )
+        return self._limits
+
+    def resume_strategy(
+        self, strategy_id: str, *, operator: str | None, reason: str | None
+    ) -> None:
+        """Let a strategy trade again after it used up its automatic fills."""
+        who, why = _signed(operator, reason)
+        fills = self._book.auto_fills.pop(strategy_id, None)
+        if fills is None:
+            raise ToolError(f"Strategy {strategy_id} has had no automatic fills.")
+        self._emit(
+            "StrategyResumed",
+            {"strategy_id": strategy_id, "fills": fills, "operator": who, "reason": why},
+        )
+
+    # --- reading --------------------------------------------------------------------------------
 
     def snapshot(self) -> AccountSnapshot:
         self.refresh()
+        return self._snapshot()
+
+    def _snapshot(self) -> AccountSnapshot:
         book = self._book
         positions = [
             PositionView(
                 symbol=symbol,
                 quantity=p.quantity,
-                average_price=float(_money(p.cost / p.quantity)),
+                average_price=float(money(p.cost / p.quantity)) if p.quantity else 0.0,
                 last_price=float(p.last_price),
                 market_value=float(p.value),
                 unrealised_pnl=float(p.value - p.cost),
@@ -336,7 +421,8 @@ class PaperAccount:
             for symbol, p in sorted(book.positions.items())
         ]
         newest = list(book.orders.values())[::-1]
-        shown = [o for i, o in enumerate(newest) if i < SHOW_ORDERS or o.status == "OPEN"]
+        shown = [o for i, o in enumerate(newest) if i < SHOW_ORDERS or o.working]
+        halted = self._state == "HALTED"
         return AccountSnapshot(
             cash=float(book.cash),
             equity=float(self._equity()),
@@ -347,36 +433,50 @@ class PaperAccount:
             positions=positions,
             orders=[o.view() for o in shown],
             limits=self._limits,
-            kill_switch=KillSwitchView(engaged=self._kill.engaged, reason=self._kill.reason),
-            synthetic=self._provider.synthetic,
+            trading_state=self._state,
+            trading_state_reason=self._state_reason,
+            kill_switch=KillSwitchView(
+                engaged=halted, reason=self._state_reason if halted else None
+            ),
+            synthetic=self._synthetic,
             as_of=book.session,
         )
+
+    def drain_events(self) -> list[DomainEvent]:
+        """The events since the last call, oldest first. Each is handed out once."""
+        events, self._events = self._events, []
+        return events
+
+    @property
+    def pending_events(self) -> tuple[DomainEvent, ...]:
+        return tuple(self._events)
+
+    # --- sessions -------------------------------------------------------------------------------
 
     def refresh(self) -> None:
         """Move to the provider's newest session, one session at a time.
 
-        Each step settles shares, marks prices, tries waiting orders and checks the day's loss.
+        Each step settles shares, marks prices, tries waiting orders and checks the losses.
         """
         book = self._book
         newest = self._provider.last_session()
         if newest <= book.session:
             return
-        waiting = {o.symbol for o in book.orders.values() if o.status == "OPEN"}
-        symbols = sorted(waiting | set(book.positions))
+        symbols = sorted({o.symbol for o in self._working()} | set(book.positions))
         if symbols:
             after = book.session + timedelta(days=1)
             closes = self._provider.panel(symbols, start=after, end=newest)["close"]
             for day, row in zip(closes.index, closes.to_numpy(dtype=float), strict=True):
                 prices = {
-                    s: _money(p)
-                    for s, p in zip(symbols, row, strict=True)
-                    if math.isfinite(p) and p > 0
+                    s: money(p) for s, p in zip(symbols, row, strict=True) if _is_price(float(p))
                 }
                 self._start_session(day.date(), prices)
         if book.session < newest:
             self._start_session(newest, {})
 
-    # --- sessions and fills ---------------------------------------------------------------------
+    def _refresh_if_possible(self) -> None:
+        with suppress(ToolError, OSError):
+            self.refresh()
 
     def _start_session(self, day: date, prices: Mapping[str, Decimal]) -> None:
         book = self._book
@@ -385,267 +485,480 @@ class PaperAccount:
         for symbol, position in book.positions.items():
             position.bought_this_session = 0
             position.last_price = prices.get(symbol, position.last_price)
-        # Before the orders are tried: a crash that breaks the limit must stop them filling.
-        self._check_daily_loss()
-        for order in list(book.orders.values()):
-            if order.status == "OPEN" and order.symbol in prices:
-                self._try_fill(order, prices[order.symbol])
-        self._check_daily_loss()
+        self._ledger.fold(day)
+        equity = self._equity()
+        book.peak_equity = max(book.peak_equity, equity)
+        self._emit(
+            "SessionStarted",
+            {
+                "session": day.isoformat(),
+                "day_start_equity": str(book.day_start_equity),
+                "equity": str(equity),
+                "peak_equity": str(book.peak_equity),
+            },
+        )
+        # Before the orders are tried: a crash that breaks a limit must stop them filling.
+        self._stop_on_loss()
+        for order in self._working():
+            price = prices.get(order.symbol)
+            if price is not None and order.working:
+                previous, order.last_price = order.last_price, price
+                self._try_fill(order, price, previous)
+        self._stop_on_loss()
 
-    def _last_price(self, symbol: str) -> Decimal:
+    # --- prices and fills -----------------------------------------------------------------------
+
+    def _quote(self, symbol: str) -> _Quote:
         session = self._book.session
-        close = self._provider.panel([symbol], start=session, end=session)["close"].to_numpy()
-        # A stock that didn't trade in this session has no price to fill against.
-        if close.size and math.isfinite(close[-1, 0]) and close[-1, 0] > 0:
-            return _money(close[-1, 0])
-        raise ToolError(f"{symbol} has no price for {session}, so it can't be traded.")
+        closes = self._provider.panel([symbol], start=session - LOOK_BACK, end=session)["close"]
+        found = [
+            (day.date(), money(float(p)))
+            for day, p in zip(closes.index, closes.to_numpy(dtype=float)[:, 0], strict=True)
+            if _is_price(float(p))
+        ]
+        if not found or found[-1][0] != session:
+            return _Quote(None, None)
+        return _Quote(found[-1][1], found[-2][1] if len(found) > 1 else None)
 
-    def _market_price(self, last: Decimal, side: Side) -> Decimal:
+    def _is_fresh(self, now: datetime) -> bool:
+        """Whether the newest session is recent enough by the clock."""
+        day, allowed = self._book.session, self._limits.max_price_age_sessions
+        if day > now.astimezone(IST).date():
+            return False
+        latest = self._calendar.last_completed_session(now)
+        for _ in range(allowed):
+            if day >= latest:
+                return True
+            day = self._calendar.next_session(day)
+        return day >= latest
+
+    def _sector_of(self) -> dict[str, str]:
+        """Sector by symbol, for every stock the provider lists in this session."""
+        if self._sectors is None or self._sectors[0] != self._book.session:
+            found = {i.symbol: i.sector for i in self._provider.instruments()}
+            self._sectors = (self._book.session, found)
+        return self._sectors[1]
+
+    def _market_price(self, symbol: str, last: Decimal, side: Side) -> Decimal:
+        tick, slippage = self._limits.tick(symbol), self._slippage_bps / 10_000
         if side == "BUY":
-            return _to_tick(last * (1 + self._slippage), ROUND_CEILING)
-        return max(_to_tick(last * (1 - self._slippage), ROUND_FLOOR), PAISE)
+            return to_tick(last * (1 + slippage), tick, ROUND_CEILING)
+        return max(to_tick(last * (1 - slippage), tick, ROUND_FLOOR), PAISE)
 
-    def _fill_price(self, order: _Order, last: Decimal) -> Decimal | None:
+    def _expected_price(self, order: Order) -> Decimal:
+        """The price used for limits and cash. For buys it is the most the order should pay."""
+        if order.price is not None:
+            return order.price
+        waiting = None if order.triggered else order.trigger_price
+        return self._market_price(order.symbol, waiting or order.last_price, order.side)
+
+    def _fill_price(self, order: Order, last: Decimal, previous: Decimal | None) -> Decimal | None:
         """The price this order fills at when the stock is at ``last``, or None to keep waiting."""
         buying = order.side == "BUY"
         if order.trigger_price is not None and not order.triggered:
-            order.triggered = last >= order.trigger_price if buying else last <= order.trigger_price
-            if not order.triggered:
+            if last < order.trigger_price if buying else last > order.trigger_price:
+                return None
+            order.triggered = True
+            self._emit("OrderTriggered", {"order": order.to_state()})
+        if previous is not None:
+            # Closed at the circuit limit: only sellers are left at the bottom, buyers at the top.
+            room = previous * self._limits.band(order.symbol)
+            if last >= previous + room if buying else last <= previous - room:
                 return None
         if order.price is None:
-            return self._market_price(last, order.side)
+            return self._market_price(order.symbol, last, order.side)
         crossed = last <= order.price if buying else last >= order.price
         return last if crossed else None
 
     def _charges(self, side: Side, value: Decimal) -> Decimal:
         buy, sell = (float(value), 0.0) if side == "BUY" else (0.0, float(value))
-        return _money(compute_costs(buy, sell, self._costs).total)
+        return money(compute_costs(buy, sell, self._costs).total)
 
-    def _try_fill(self, order: _Order, last: Decimal) -> None:
-        price = self._fill_price(order, last)
+    def _try_fill(self, order: Order, last: Decimal, previous: Decimal | None) -> None:
+        price = self._fill_price(order, last, previous)
         if price is None:
             return
-        book = self._book
-        value = price * order.quantity
-        charges = self._charges(order.side, value)
-        if order.side == "BUY":
-            # A stop order can fill above the price its cash was set aside at.
-            if value + charges > book.cash - self._reserved_cash(skip=order):
-                self._cancel(order, "Not enough cash when the order was due to fill.")
-                return
-            position = book.positions.setdefault(order.symbol, _Position())
-            position.quantity += order.quantity
-            position.bought_this_session += order.quantity
-            position.cost += value
-            position.last_price = last
-            book.cash -= value + charges
-        else:
-            position = book.positions[order.symbol]
-            sold_cost = _money(position.cost * order.quantity / position.quantity)
-            position.quantity -= order.quantity
-            position.cost -= sold_cost
-            position.last_price = last
-            book.realised += value - sold_cost
-            book.cash += value - charges
-            if position.quantity == 0:
-                del book.positions[order.symbol]
-        book.charges += charges
-        order.status, order.average_price, order.charges = "COMPLETE", price, charges
-        self._record("order.filled", order)
-
-    def _cancel(self, order: _Order, reason: str) -> None:
-        order.status, order.reason = "CANCELLED", reason
-        self._record("order.cancelled", order)
-
-    # --- checks ---------------------------------------------------------------------------------
-
-    def _check(self, order: _Order, last: Decimal) -> None:
-        """Raise :class:`_Refused` if the account can't or mustn't take this order."""
-        self._check_daily_loss()
-        if self._kill.engaged:
-            raise _Refused(f"Paper trading is stopped: {self._kill.reason}")
-        if order.trigger_price is not None:
-            passed = (
-                last >= order.trigger_price if order.side == "BUY" else last <= order.trigger_price
-            )
-            if passed:
-                word = "above" if order.side == "BUY" else "below"
-                raise _Refused(f"The trigger price must be {word} the last price of {last}.")
-
-        value = self._expected_price(order, last) * order.quantity
-        limits = self._limits
-        if value > Decimal(str(limits.max_order_value)):
-            raise _Refused(
-                f"The order is worth about {_inr(value)}, over the {_inr(limits.max_order_value)} "
-                "limit for one order."
-            )
-        if order.side == "SELL":
-            self._check_shares(order)
-        else:
-            self._check_buy(order, value)
-
-    def _check_shares(self, order: _Order) -> None:
-        position = self._book.positions.get(order.symbol)
-        if position is None:
-            raise _Refused(f"You don't hold any {order.symbol}.")
-        free = self._sellable(order.symbol)
-        if order.quantity > free:
-            why = ""
-            if position.bought_this_session:
-                why = f" {position.bought_this_session} bought this session settle next session."
-            raise _Refused(
-                f"You can sell {free} of your {position.quantity} {order.symbol} shares now.{why}"
-            )
-
-    def _check_buy(self, order: _Order, value: Decimal) -> None:
-        book, limits = self._book, self._limits
-        needed = value + self._charges("BUY", value)
-        free = book.cash - self._reserved_cash()
-        if needed > free:
-            raise _Refused(
-                f"This needs {_inr(needed)} with charges, and {_inr(free)} is available."
-            )
-        waiting = [o for o in book.orders.values() if o.status == "OPEN" and o.side == "BUY"]
-        names = set(book.positions) | {o.symbol for o in waiting}
-        if order.symbol not in names and len(names) >= limits.max_open_positions:
-            raise _Refused(f"You already have {len(names)} stocks, which is the limit.")
-        held = book.positions.get(order.symbol)
-        total = value + (held.value if held else ZERO)
-        total += sum((self._reserve(o) for o in waiting if o.symbol == order.symbol), ZERO)
-        share = total / self._equity() * 100
-        if share > Decimal(str(limits.max_position_pct)):
-            raise _Refused(
-                f"{order.symbol} would be {share:.1f}% of the account, over the "
-                f"{limits.max_position_pct:g}% limit for one stock."
-            )
-
-    def _expected_price(self, order: _Order, last: Decimal) -> Decimal:
-        """The price used for limits and cash. For buys it is the most the order should pay."""
-        if order.price is not None:
-            return order.price
-        return self._market_price(order.trigger_price or last, order.side)
-
-    def _reserve(self, order: _Order) -> Decimal:
-        value = self._expected_price(order, ZERO) * order.quantity
-        return value + self._charges("BUY", value)
-
-    def _reserved_cash(self, skip: _Order | None = None) -> Decimal:
-        """Cash promised to waiting buys. They always have a price or a trigger."""
-        return sum(
-            (
-                self._reserve(o)
-                for o in self._book.orders.values()
-                if o.status == "OPEN" and o.side == "BUY" and o is not skip
-            ),
-            ZERO,
+        book, quantity = self._book, order.remaining
+        now = self._now()
+        # Prices, holdings and limits may have moved since the order was accepted.
+        context = self._context(order, _Quote(last, previous), now, price=price)
+        denial = decide(context, (strategy_denial, buy_denial))
+        if denial is not None:
+            self._cancel(order, denial.code, f"Not filled when it was due. {denial.reason}")
+            return
+        fill = Fill(order.id, order.symbol, order.side, quantity, price, context.charges)
+        position = book.positions.get(order.symbol) or _Position(sector=order.sector)
+        entry = Entry(
+            sequence=self._ledger.next_sequence,
+            at=now,
+            session=book.session,
+            postings=fill.postings(position.quantity, position.cost),
+            kind="FILL",
+            fill=fill,
         )
+        order.move(OrderState.FILLED)
+        self._ledger.post(entry)
+        position.quantity += quantity if order.side == "BUY" else -quantity
+        position.bought_this_session += quantity if order.side == "BUY" else 0
+        position.last_price = last
+        book.positions[order.symbol] = position
+        self._apply(entry.postings)
+        if position.quantity == 0:
+            del book.positions[order.symbol]
+        order.filled_quantity += quantity
+        order.average_price = price
+        order.charges += fill.charges
+        order.last_fill = entry.sequence
+        self._emit("OrderFilled", {"order": order.to_state(), "entry": entry.to_state()})
+        self._count_auto_fill(order.strategy_id)
+
+    def _apply(self, postings: Postings) -> None:
+        book = self._book
+        for account, amount in postings.items():
+            if account == "cash":
+                book.cash += amount
+            elif account == "charges":
+                book.charges += amount
+            elif account == "realised":
+                book.realised -= amount  # a profit is a credit
+            else:
+                book.positions[account.removeprefix(POSITION)].cost += amount
+
+    def _count_auto_fill(self, strategy_id: str | None) -> None:
+        if strategy_id is None:
+            return
+        fills = self._book.auto_fills.get(strategy_id, 0) + 1
+        self._book.auto_fills[strategy_id] = fills
+        if fills == self._limits.max_auto_fills_per_strategy:
+            self._emit("StrategyPaused", {"strategy_id": strategy_id, "fills": fills})
+
+    def _cancel(self, order: Order, code: ReasonCode, reason: str) -> None:
+        order.move(OrderState.CANCELED)
+        order.reason, order.reason_code = reason, code.value
+        self._emit("OrderCanceled", {"order": order.to_state()})
+
+    def _cancel_all(self, orders: Iterable[Order], code: ReasonCode, reason: str) -> None:
+        for order in list(orders):
+            self._cancel(order, code, reason)
+
+    # --- the facts behind the checks ------------------------------------------------------------
+
+    def _build(
+        self, ticket: OrderTicket, quote: _Quote, strategy_id: str | None, now: datetime
+    ) -> Order:
+        symbol = _symbol(ticket)
+        return Order(
+            id="",
+            symbol=symbol,
+            side=ticket.side,
+            quantity=ticket.quantity,
+            order_type=ticket.order_type,
+            price=_exact(ticket.price),
+            trigger_price=_exact(ticket.trigger_price),
+            client_order_id=ticket.client_order_id,
+            strategy_id=strategy_id,
+            sector=self._sector_of().get(symbol, ""),
+            limits_version=self._limits.version,
+            placed_at=now,
+            last_price=quote.last or ZERO,
+        )
+
+    def _context(
+        self, order: Order, quote: _Quote, now: datetime, price: Decimal | None = None
+    ) -> RiskContext:
+        """The facts for ``order``, leaving the order itself out of what is already committed."""
+        book, symbol = self._book, order.symbol
+        value = (price or self._expected_price(order)) * order.remaining
+        exposure: dict[str, Decimal] = {}
+        sectors: dict[str, str] = {}
+        reserved = ZERO
+        for name, p in book.positions.items():
+            exposure[name], sectors[name] = p.value, p.sector
+        for other in self._working():
+            if other.side == "BUY" and other is not order:
+                worth = self._expected_price(other) * other.remaining
+                reserved += worth + self._charges("BUY", worth)
+                exposure[other.symbol] = exposure.get(other.symbol, ZERO) + worth
+                sectors.setdefault(other.symbol, other.sector)
+        held = book.positions.get(symbol)
+        second = now - timedelta(seconds=1)
+        return RiskContext(
+            limits=self._limits,
+            trading_state=self._state,
+            trading_state_reason=self._state_reason,
+            symbol=symbol,
+            side=order.side,
+            quantity=order.remaining,
+            price=order.price,
+            trigger_price=order.trigger_price,
+            value=value,
+            charges=self._charges(order.side, value),
+            last=quote.last,
+            session=book.session,
+            listed=symbol in self._sector_of(),
+            simulated_ok=self._provider.synthetic == self._synthetic,
+            fresh=self._is_fresh(now),
+            equity=self._equity(),
+            day_start_equity=book.day_start_equity,
+            peak_equity=book.peak_equity,
+            free_cash=book.cash - reserved,
+            held=held.quantity if held else 0,
+            sellable=self._sellable(symbol) if held else 0,
+            bought_this_session=held.bought_this_session if held else 0,
+            sector=order.sector,
+            symbol_exposure=exposure.get(symbol, ZERO),
+            sector_exposure=sum(
+                (v for name, v in exposure.items() if sectors[name] == order.sector), ZERO
+            ),
+            gross_exposure=sum(exposure.values(), ZERO),
+            # Orders refused for being too fast don't count, or a retry loop would never end.
+            recent_orders=sum(
+                o.placed_at > second and o.reason_code != ReasonCode.ORDER_RATE
+                for o in book.orders.values()
+            ),
+            strategy_id=order.strategy_id,
+            strategy_fills=book.auto_fills.get(order.strategy_id or "", 0),
+            names=frozenset(exposure),
+        )
+
+    def _working(self) -> list[Order]:
+        return [o for o in self._book.orders.values() if o.working]
 
     def _sellable(self, symbol: str) -> int:
         """Settled shares not already promised to a waiting sell."""
         position = self._book.positions[symbol]
         promised = sum(
-            o.quantity
-            for o in self._book.orders.values()
-            if o.status == "OPEN" and o.side == "SELL" and o.symbol == symbol
+            o.remaining for o in self._working() if o.side == "SELL" and o.symbol == symbol
         )
         return position.quantity - position.bought_this_session - promised
 
     def _equity(self) -> Decimal:
         return self._book.cash + sum((p.value for p in self._book.positions.values()), ZERO)
 
-    def _check_daily_loss(self) -> None:
-        loss = self._book.day_start_equity - self._equity()
-        limit = _money(self._limits.max_daily_loss)
-        if loss >= limit and not self._kill.engaged:
-            self._engage(
-                f"The account lost {_inr(loss)} in the session of {self._book.session}, "
-                f"at or over the {_inr(limit)} limit."
-            )
+    # --- trading state --------------------------------------------------------------------------
 
-    def _engage(self, reason: str) -> None:
-        self._kill.engage(reason)
+    def _loss_breach(self) -> Denial | None:
+        book = self._book
+        return loss_denial(
+            self._limits, self._equity(), book.day_start_equity, book.peak_equity, book.session
+        )
+
+    def _stop_on_loss(self) -> None:
+        if self._state == "ACTIVE" and (breach := self._loss_breach()) is not None:
+            self._halt(breach.reason, SYSTEM)
+
+    def _halt(self, reason: str, operator: str) -> None:
+        if self._state != "HALTED" or self._state_reason != reason:
+            self._move_state("HALTED", reason, reason, operator)
+        self._cancel_all(
+            self._working(),
+            ReasonCode.TRADING_HALTED,
+            "Cancelled because paper trading was stopped.",
+        )
+
+    def _move_state(self, to: TradingState, shown: str | None, reason: str, operator: str) -> None:
+        before, self._state, self._state_reason = self._state, to, shown
+        self._emit(
+            "TradingStateChanged",
+            {
+                "from": before,
+                "to": to,
+                "reason": reason,
+                "operator": operator,
+                "equity": str(self._equity()),
+                "peak_equity": str(self._book.peak_equity),
+            },
+        )
+
+    # --- books ----------------------------------------------------------------------------------
+
+    def reconcile(self) -> list[Difference]:
+        """Work out cash and holdings again from the ledger's fills, and list what differs.
+
+        An empty list means the books agree. Nothing is changed.
+        """
+        book = self._book
+        balances, problems = self._ledger.replay()
+        found = [Difference(field="ledger", expected="consistent", actual=p) for p in problems]
+
+        def compare(name: str, expected: object, actual: object) -> None:
+            if expected != actual:
+                found.append(Difference(field=name, expected=str(expected), actual=str(actual)))
+
+        compare("starting_cash", -balances.get("capital"), self.starting_cash)
+        compare("cash", balances.get("cash"), book.cash)
+        compare("charges", balances.get("charges"), book.charges)
+        compare("realised", -balances.get("realised"), book.realised)
+        if book.cash < 0:
+            compare("cash", "0 or more", book.cash)
+        bought = self._ledger.bought_in(book.session)
+        for symbol in sorted(set(balances.shares) | set(book.positions)):
+            p = book.positions.get(symbol) or _Position()
+            compare(f"{symbol} quantity", balances.shares.get(symbol, 0), p.quantity)
+            compare(f"{symbol} cost", balances.get(POSITION + symbol), p.cost)
+            compare(f"{symbol} bought this session", bought.get(symbol, 0), p.bought_this_session)
+        self._compare_orders(compare)
+        return found
+
+    def _compare_orders(self, compare: Callable[[str, object, object], None]) -> None:
+        filled: dict[str, int] = {}
+        for entry in self._ledger.entries:
+            if entry.fill is not None:
+                order_id = entry.fill.order_id
+                filled[order_id] = filled.get(order_id, 0) + entry.fill.quantity
         for order in self._book.orders.values():
-            if order.status == "OPEN":
-                self._cancel(order, "Cancelled because paper trading was stopped.")
+            if order.state in (OrderState.INITIALIZED, OrderState.UNKNOWN):
+                compare(f"order {order.id}", "a proven outcome", order.state.value)
+            if order.last_fill is None or order.last_fill > self._ledger.folded:
+                compare(f"order {order.id} filled", filled.get(order.id, 0), order.filled_quantity)
+            if order.state is OrderState.FILLED:
+                compare(f"order {order.id} remaining", 0, order.remaining)
+
+    def correct(
+        self, postings: Mapping[str, Decimal], *, operator: str | None, reason: str | None
+    ) -> Entry:
+        """Put a mistake right with a new, balanced ledger entry. Nothing already posted changes.
+
+        Accounts are ``cash``, ``charges``, ``realised`` and ``position:<SYMBOL>`` for a stock that
+        is held. Debits are positive.
+        """
+        who, why = _signed(operator, reason)
+        allowed = {"cash", "charges", "realised", *(POSITION + s for s in self._book.positions)}
+        unknown = sorted(set(postings) - allowed)
+        if unknown or not postings:
+            raise ValueError(f"can't correct {', '.join(unknown) or 'nothing'}")
+        if self._book.cash + postings.get("cash", ZERO) < 0:
+            raise ValueError("a correction can't leave cash below 0")
+        for symbol, p in self._book.positions.items():
+            if p.cost + postings.get(POSITION + symbol, ZERO) < 0:
+                raise ValueError(f"a correction can't leave the cost of {symbol} below 0")
+        entry = Entry(
+            sequence=self._ledger.next_sequence,
+            at=self._now(),
+            session=self._book.session,
+            postings=dict(postings),
+            kind="CORRECTION",
+            operator=who,
+            reason=why,
+        )
+        self._ledger.post(entry)
+        self._apply(entry.postings)
+        self._emit("LedgerCorrected", {"entry": entry.to_state()})
+        return entry
+
+    def rebuild_from_ledger(self, *, operator: str | None, reason: str | None) -> list[Difference]:
+        """Replace stored cash and holdings with the ledger's, and return what was different.
+
+        For an account stopped because its books don't match. It stays stopped. A ledger that is
+        itself inconsistent can't be used, and raises.
+        """
+        who, why = _signed(operator, reason)
+        differences = self.reconcile()
+        balances, problems = self._ledger.replay()
+        if problems:
+            raise ToolError(f"The ledger itself is damaged: {problems[0]}")
+        if not differences:
+            return []
+        self._halt(why, who)
+        book = self._book
+        bought = self._ledger.bought_in(book.session)
+        self.starting_cash = -balances.get("capital")
+        book.cash, book.charges = balances.get("cash"), balances.get("charges")
+        book.realised = -balances.get("realised")
+        kept, book.positions = book.positions, {}
+        for symbol, quantity in balances.shares.items():
+            cost = balances.get(POSITION + symbol)
+            old = kept.get(symbol) or _Position(
+                last_price=money(cost / quantity), sector=self._sector_of().get(symbol, "")
+            )
+            book.positions[symbol] = _Position(
+                quantity, cost, old.last_price, bought.get(symbol, 0), old.sector
+            )
+        self._emit(
+            "BooksRebuilt",
+            {
+                "differences": [d.model_dump() for d in differences],
+                "operator": who,
+                "reason": why,
+            },
+        )
+        return differences
 
     # --- records --------------------------------------------------------------------------------
 
-    def _remember(self, order: _Order) -> None:
+    def _now(self) -> datetime:
+        now = self._clock()
+        if now.tzinfo is None:
+            raise ValueError("the clock must return a time with a zone")
+        return now.astimezone(UTC)
+
+    def _emit(self, kind: EventType, payload: dict[str, Any]) -> None:
+        self._events_made += 1
+        self._events.append(
+            DomainEvent(
+                id=stable_id(self.account_id, "event", self._events_made),
+                sequence=self._events_made,
+                type=kind,
+                at=self._now(),
+                account_id=self.account_id,
+                payload=payload,
+            )
+        )
+
+    def _remember(self, order: Order) -> None:
         orders = self._book.orders
         orders[order.id] = order
         if order.client_order_id is not None:
             self._by_client_id[order.client_order_id] = order.id
-        if len(orders) > KEEP_ORDERS:
-            oldest = next((o for o in orders.values() if o.status != "OPEN"), None)
-            if oldest is not None:
-                del orders[oldest.id]
-                if oldest.client_order_id is not None:
-                    self._by_client_id.pop(oldest.client_order_id, None)
-
-    def _record(self, event: str, order: _Order) -> None:
-        self.audit.record(
-            event,
-            {
-                "order_id": order.id,
-                "symbol": order.symbol,
-                "side": order.side,
-                "quantity": order.quantity,
-                "order_type": order.order_type,
-                "price": _text(order.price),
-                "trigger_price": _text(order.trigger_price),
-                "average_price": _text(order.average_price),
-                "charges": str(order.charges),
-                "reason": order.reason,
-            },
-        )
+        if len(orders) <= KEEP_ORDERS:
+            return
+        # Refused orders go first, so a burst of them can't push out the record of a real one.
+        finished = [
+            o for o in orders.values() if not o.working and o.state is not OrderState.UNKNOWN
+        ]
+        oldest = next((o for o in finished if o.state is OrderState.DENIED), None)
+        oldest = oldest or next(iter(finished), None)
+        if oldest is not None:
+            del orders[oldest.id]
+            if oldest.client_order_id is not None:
+                self._by_client_id.pop(oldest.client_order_id, None)
 
     def to_state(self) -> dict[str, Any]:
-        """Everything needed to rebuild the account, as plain JSON values.
+        """Everything needed to rebuild the account, as plain JSON values with money as strings.
 
-        The audit log is not included. Give the account an ``AuditLog`` with a path to keep it.
+        Events not yet drained are not included. Store them beside this, in one transaction.
         """
         book = self._book
         return {
             "version": STATE_VERSION,
-            "synthetic": self._provider.synthetic,
+            "account_id": self.account_id,
+            "synthetic": self._synthetic,
             "starting_cash": str(self.starting_cash),
             "cash": str(book.cash),
             "session": book.session.isoformat(),
             "day_start_equity": str(book.day_start_equity),
+            "peak_equity": str(book.peak_equity),
             "realised": str(book.realised),
             "charges": str(book.charges),
             "costs": self._cost_name,
-            "slippage_bps": str(self._slippage * 10_000),
-            "limits": self._limits.model_dump(),
-            "kill_switch": {"engaged": self._kill.engaged, "reason": self._kill.reason},
+            "slippage_bps": str(self._slippage_bps),
+            "limits": self._limits.to_state(),
+            "trading_state": {"state": self._state, "reason": self._state_reason},
             "positions": {
                 symbol: {
                     "quantity": p.quantity,
                     "cost": str(p.cost),
                     "last_price": str(p.last_price),
                     "bought_this_session": p.bought_this_session,
+                    "sector": p.sector,
                 }
                 for symbol, p in book.positions.items()
             },
-            "orders": [
-                {
-                    "id": o.id,
-                    "symbol": o.symbol,
-                    "side": o.side,
-                    "quantity": o.quantity,
-                    "order_type": o.order_type,
-                    "price": _text(o.price),
-                    "trigger_price": _text(o.trigger_price),
-                    "client_order_id": o.client_order_id,
-                    "placed_at": o.placed_at.isoformat(),
-                    "status": o.status,
-                    "triggered": o.triggered,
-                    "average_price": _text(o.average_price),
-                    "charges": str(o.charges),
-                    "reason": o.reason,
-                }
-                for o in book.orders.values()
-            ],
+            "orders": [o.to_state() for o in book.orders.values()],
+            "auto_fills": dict(book.auto_fills),
+            "ledger": self._ledger.to_state(),
+            "orders_made": self._orders_made,
+            "events_made": self._events_made,
         }
 
     @classmethod
@@ -654,90 +967,192 @@ class PaperAccount:
         state: Mapping[str, Any],
         provider: MarketDataProvider,
         *,
-        audit: AuditLog | None = None,
+        account_id: str | None = None,
+        clock: Clock = utc_now,
+        calendar: SessionCalendar | None = None,
     ) -> PaperAccount:
-        """Rebuild an account saved with :meth:`to_state`."""
+        """Rebuild an account saved with :meth:`to_state`, in this or the earlier version.
+
+        It starts HALTED and returns to its saved trading state only if the books agree.
+        """
+        if state.get("version") == 1:
+            state = _from_version_1(state, provider, account_id or "paper")
         if state.get("version") != STATE_VERSION:
             raise ValueError(f"can't read paper account state version {state.get('version')!r}")
         if state["synthetic"] != provider.synthetic:
             raise ValueError("the saved account used a different kind of price data")
+        if account_id is not None and account_id != state["account_id"]:
+            raise ValueError("the saved state belongs to another account")
         account = cls(
             provider,
             Decimal(state["starting_cash"]),
-            RiskLimits.model_validate(state["limits"]),
             costs=state["costs"],
             slippage_bps=float(state["slippage_bps"]),
-            audit=audit,
+            account_id=state["account_id"],
+            clock=clock,
+            calendar=calendar,
+            # So that loading reads no prices, and the kill switch works when they are down.
+            session=date.fromisoformat(state["session"]),
         )
         account.restore(state)
+        saved, reason = account._state, account._state_reason
+        account._state, account._state_reason = "HALTED", "Starting up."
+        differences = account.reconcile()
+        account._state, account._state_reason = saved, reason
+        if differences:
+            more = f" (and {len(differences) - 1} more)" if len(differences) > 1 else ""
+            account._halt(f"The books don't match: {differences[0]}{more}.", SYSTEM)
         return account
 
-    def restore(self, state: Mapping[str, Any]) -> None:
-        """Put this account's money, holdings, orders and kill switch back to a saved state."""
+    def restore(self, state: Mapping[str, Any], pending: Iterable[DomainEvent] = ()) -> None:
+        """Undo: put this account back to a state it had itself, and to the events it then held.
+
+        To load a stored account use :meth:`from_state`, which also checks the books.
+        """
         book = _Book(
             cash=Decimal(state["cash"]),
             session=date.fromisoformat(state["session"]),
             day_start_equity=Decimal(state["day_start_equity"]),
+            peak_equity=Decimal(state["peak_equity"]),
             realised=Decimal(state["realised"]),
             charges=Decimal(state["charges"]),
+            auto_fills=dict(state["auto_fills"]),
         )
-        by_client_id: dict[str, str] = {}
         for symbol, p in state["positions"].items():
             book.positions[symbol] = _Position(
                 quantity=p["quantity"],
                 cost=Decimal(p["cost"]),
                 last_price=Decimal(p["last_price"]),
                 bought_this_session=p["bought_this_session"],
+                sector=p["sector"],
             )
         for saved in state["orders"]:
-            order = _Order(
-                **{
-                    **saved,
-                    "price": _decimal(saved["price"]),
-                    "trigger_price": _decimal(saved["trigger_price"]),
-                    "average_price": _decimal(saved["average_price"]),
-                    "charges": Decimal(saved["charges"]),
-                    "placed_at": datetime.fromisoformat(saved["placed_at"]),
-                }
-            )
+            order = Order.from_state(saved)
+            if order.id in book.orders:
+                raise ValueError(f"the saved state holds order {order.id} twice")
             book.orders[order.id] = order
-            if order.client_order_id is not None:
-                by_client_id[order.client_order_id] = order.id
-        self._book, self._by_client_id = book, by_client_id
-        self._kill.engaged = state["kill_switch"]["engaged"]
-        self._kill.reason = state["kill_switch"]["reason"]
+        self._ledger = Ledger.from_state(state["ledger"])
+        self._limits = RiskLimits.model_validate(state["limits"])
+        self.starting_cash = Decimal(state["starting_cash"])
+        self._book = book
+        self._by_client_id = {
+            o.client_order_id: o.id for o in book.orders.values() if o.client_order_id is not None
+        }
+        trading: TradingState = state["trading_state"]["state"]
+        if trading not in ("ACTIVE", "REDUCING", "HALTED"):
+            raise ValueError(f"unknown trading state {trading!r}")
+        self._state, self._state_reason = trading, state["trading_state"]["reason"]
+        self._orders_made, self._events_made = state["orders_made"], state["events_made"]
+        self._events = list(pending)
 
 
-def _money(value: float | Decimal) -> Decimal:
-    exact = value if isinstance(value, Decimal) else Decimal(repr(float(value)))
-    return exact.quantize(PAISE, rounding=ROUND_HALF_UP)
+_OLD_STATES = {
+    "OPEN": OrderState.ACCEPTED,
+    "COMPLETE": OrderState.FILLED,
+    "CANCELLED": OrderState.CANCELED,
+    "REJECTED": OrderState.DENIED,
+}
 
 
-def _to_tick(price: Decimal, rounding: str) -> Decimal:
-    return ((price / TICK).to_integral_value(rounding=rounding) * TICK).quantize(PAISE)
+def _from_version_1(
+    old: Mapping[str, Any], provider: MarketDataProvider, account_id: str
+) -> dict[str, Any]:
+    """Version 1 had no ledger, so its balances become the opening ones.
+
+    If they don't balance, the account loads as HALTED, like any other whose books don't match.
+    """
+    sectors: dict[str, str] = {}
+    with suppress(ToolError, OSError):
+        sectors = {i.symbol: i.sector for i in provider.instruments()}
+    marks = {s: p["last_price"] for s, p in old["positions"].items()}
+    limits = RiskLimits.model_validate(old["limits"])
+    opening = Balances(
+        {
+            "cash": Decimal(old["cash"]),
+            "charges": Decimal(old["charges"]),
+            "realised": -Decimal(old["realised"]),
+            "capital": -Decimal(old["starting_cash"]),
+            **{POSITION + s: Decimal(p["cost"]) for s, p in old["positions"].items()},
+        },
+        {s: p["quantity"] for s, p in old["positions"].items()},
+    )
+    ledger = Ledger(
+        opening,
+        {s: p["bought_this_session"] for s, p in old["positions"].items()},
+        date.fromisoformat(old["session"]),
+    )
+    orders = []
+    for order in old["orders"]:
+        state = _OLD_STATES[order["status"]]
+        last = marks.get(order["symbol"]) or order["price"] or order["trigger_price"] or "0.00"
+        orders.append(
+            {
+                **order,
+                "state": state.value,
+                "strategy_id": None,
+                "sector": sectors.get(order["symbol"], ""),
+                "limits_version": limits.version,
+                "last_price": last,
+                "filled_quantity": order["quantity"] if state is OrderState.FILLED else 0,
+                "last_fill": 0 if state is OrderState.FILLED else None,
+                "reason_code": None,
+            }
+        )
+    kill = old["kill_switch"]
+    return {
+        **{k: v for k, v in old.items() if k != "kill_switch"},
+        "version": STATE_VERSION,
+        "account_id": account_id,
+        "peak_equity": str(max(Decimal(old["starting_cash"]), Decimal(old["day_start_equity"]))),
+        "limits": limits.to_state(),
+        "trading_state": {
+            "state": "HALTED" if kill["engaged"] else "ACTIVE",
+            "reason": kill["reason"] if kill["engaged"] else None,
+        },
+        "positions": {s: {**p, "sector": sectors.get(s, "")} for s, p in old["positions"].items()},
+        "orders": orders,
+        "auto_fills": {},
+        "ledger": ledger.to_state(),
+        "orders_made": len(orders),
+        "events_made": 0,
+    }
 
 
-def _float(value: Decimal | None) -> float | None:
-    return None if value is None else float(value)
+def _symbol(ticket: OrderTicket) -> str:
+    return ticket.symbol.strip().upper()
 
 
-def _text(value: Decimal | None) -> str | None:
-    return None if value is None else str(value)
+def _exact(price: float | None) -> Decimal | None:
+    return None if price is None else exact(price)
 
 
-def _decimal(value: str | None) -> Decimal | None:
-    return None if value is None else Decimal(value)
+def _is_price(value: float) -> bool:
+    return math.isfinite(value) and value > 0
 
 
-def _inr(value: float | Decimal) -> str:
-    return f"₹{cast('float', value):,.2f}"
+def _signed(operator: str | None, reason: str | None) -> tuple[str, str]:
+    who, why = (operator or "").strip(), (reason or "").strip()
+    if not who or not why:
+        raise ToolError("This change needs the name of the person making it, and a reason.")
+    return who, why
 
 
 __all__ = [
     "AccountSnapshot",
+    "Clock",
+    "Difference",
+    "DomainEvent",
+    "IllegalTransition",
+    "InstrumentRule",
+    "KillSwitchView",
+    "OrderPreview",
+    "OrderRefused",
     "OrderTicket",
     "OrderView",
     "PaperAccount",
     "PositionView",
+    "ReasonCode",
     "RiskLimits",
+    "TradingState",
+    "utc_now",
 ]

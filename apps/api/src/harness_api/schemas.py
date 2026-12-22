@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 from harness.market import Bar, DataMeta, Instrument
+from harness.paper import TradingState
 from harness.research import BacktestMetrics, BacktestReport
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from harness_api.worldmonitor.normalise import Event
 
@@ -29,11 +30,13 @@ class Alive(BaseModel):
 class ReadyChecks(BaseModel):
     database: Literal["ok", "down"]
     redis: Literal["ok", "down", "not_configured"]
+    books: Literal["ok", "pending", "differences", "unreadable", "unknown"]
 
 
 class Ready(BaseModel):
     status: Literal["ok", "degraded"]
     checks: ReadyChecks
+    detail: str | None = None
 
 
 class ChatMode(BaseModel):
@@ -41,10 +44,23 @@ class ChatMode(BaseModel):
     model: str | None
 
 
+class TradingView(BaseModel):
+    state: TradingState
+    reason: str | None
+    books: Literal["ok", "pending", "differences", "unreadable", "unknown"]
+    differences: list[str]
+
+
 class ServicesView(BaseModel):
     services: list[ConnectorStatus]
     chat: ChatMode
     live_trading: Literal[False]
+    trading: TradingView
+
+
+class SessionView(BaseModel):
+    required: bool
+    authenticated: bool
 
 
 class ToolView(BaseModel):
@@ -142,9 +158,31 @@ class ToolRunRequest(_Body):
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
+class LoginRequest(_Body):
+    password: SecretStr = Field(min_length=1, max_length=1024)
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)
+
+    @model_validator(mode="after")
+    def _say_why(self) -> Self:
+        if not self.engaged and not self.reason.strip():
+            raise ValueError("give a reason for allowing trading again")
+        return self
+
+
+class TradingStateRequest(_Body):
+    state: TradingState
+    reason: str = Field(min_length=1, max_length=200)
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("give a reason")
+        return value.strip()
 
 
 class ChatRequest(_Body):

@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import AsyncIterator, Callable
-from contextlib import AbstractAsyncContextManager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import AbstractAsyncContextManager, contextmanager
 from datetime import date
 from typing import Any
 
@@ -21,9 +21,16 @@ from langchain_core.messages import AIMessageChunk, BaseMessage
 from langchain_core.messages.tool import tool_call_chunk
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from pydantic import Field
+from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
+
 
 # One provider for the whole run: building three years of prices takes a moment.
-PROVIDER = SyntheticProvider(end=date(2026, 12, 18))
+def make_provider() -> SyntheticProvider:
+    return SyntheticProvider(end=date(2026, 12, 18))
+
+
+PROVIDER = make_provider()
 
 
 class Step:
@@ -243,3 +250,34 @@ class FakeWorldMonitor(httpx.AsyncBaseTransport):
                 200, headers={"content-type": "text/event-stream"}, content=stream()
             )
         return httpx.Response(200, content=reply, headers={"content-type": "application/json"})
+
+
+def client_for(
+    client: Client, base_url: str = "http://localhost", address: str = "127.0.0.1"
+) -> Client:
+    """Another browser on the same running app, from another address or under another name."""
+    app = client._transport.app  # type: ignore[attr-defined]
+    other = Client(transport=httpx.ASGITransport(app, client=(address, 5000)), base_url=base_url)
+    other.services = client.services
+    return other
+
+
+async def until(ready: Callable[[], Awaitable[bool]], seconds: float = 10) -> None:
+    async with asyncio.timeout(seconds):
+        while not await ready():  # noqa: ASYNC110 - what we wait for is in another process
+            await asyncio.sleep(0.02)
+
+
+@contextmanager
+def database_down(services: Services) -> Iterator[None]:
+    """Every statement fails the way it does when the server is gone."""
+
+    def fail(*_: Any) -> None:
+        raise OperationalError("x", None, OSError("gone"))
+
+    engine = services.engine.sync_engine
+    event.listen(engine, "before_cursor_execute", fail)
+    try:
+        yield
+    finally:
+        event.remove(engine, "before_cursor_execute", fail)

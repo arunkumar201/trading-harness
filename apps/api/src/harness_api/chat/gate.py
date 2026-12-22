@@ -1,4 +1,7 @@
-"""Decides whether a paper-trading tool may run in a chat turn.
+"""Decides whether a paper-trading tool may draft or cancel an order in a chat turn.
+
+A draft still needs the person's Confirm. This is the second defence, so that text the model read
+can't even put a draft in front of them.
 
 The model may be wrong, or may be talked into something by text it read in a tool result. So the
 decision never uses the model's words. It reads only what the person typed in this turn, with a
@@ -187,8 +190,8 @@ class TurnGate:
                 self.requests.orders.remove(request)
                 return
         raise ToolError(
-            "Nothing was placed. A paper order needs your own words in this message. "
-            f'To place it, write "{side.lower()} {ticket["quantity"]} {symbol}"'
+            "Nothing was drafted. A paper order needs your own words in this message. "
+            f'To draft it, write "{side.lower()} {ticket["quantity"]} {symbol}"'
             + (f" at {prices[0]:g}." if prices else ".")
         )
 
