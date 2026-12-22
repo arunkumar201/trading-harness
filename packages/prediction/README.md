@@ -81,7 +81,8 @@ How to score it. Let `t` be `as_of_session`:
 
 - **No lookahead:** every training run rebuilds the features from data cut at several past sessions
   and compares them. Tests plant three kinds of leak and check that this catches them.
-- **No survivorship bias:** a stock that stops trading without a delisting record is an error.
+- **No survivorship bias:** a stock that stops trading without a delisting record is an error, and
+  so is a universe member with no prices.
 - **Walk-forward:** train on the past, test on the next block. Training rows whose result overlaps
   the test block are purged, plus an embargo at least as long as the horizon.
 - **Two baselines:** the historical average, and a small linear model on momentum and volatility.
@@ -106,7 +107,6 @@ are text and JSON with hashes, never pickle. MLflow is optional: pass `tracking.
 
 Do not train on real data until these are fixed. A review on 22 December 2026 proved each one.
 
-- Universe members with no price rows are accepted, which hides survivorship bias (`data.py`).
 - Bars with zero volume count as trades (`labels.py`).
 - A stock suspended first and delisted later gets its result too early, which is lookahead (`labels.py`).
 - `picks_beat_universe` can pass by luck when there are very few picks (`evaluate.py`).

@@ -109,3 +109,14 @@ def test_membership_is_point_in_time():
     assert set(inside["instrument_id"]) == {"NSE:SAMPLE001"}
     assert list(inside["session"]) == [*days[5:11], *days[40:]]
     assert data.truncated(days[7].date()).members["end"].isna().all()
+
+
+def test_a_member_without_any_prices_is_refused(market):
+    days = market.sessions
+    dead = {"instrument_id": "NSE:DEAD", "start": days[0], "end": days[100]}
+    with pytest.raises(SurvivorshipError, match="no price rows"):
+        replace(market, members=pd.concat([market.members, pd.DataFrame([dead])]))
+    # Joining after the newest session, or leaving before the first one, needs no prices yet.
+    later = {"instrument_id": "NSE:LATER", "start": days[-1] + pd.Timedelta(days=1), "end": pd.NaT}
+    early = {"instrument_id": "NSE:EARLY", "start": "2000-01-03", "end": "2001-01-01"}
+    replace(market, members=pd.concat([market.members, pd.DataFrame([later, early])]))

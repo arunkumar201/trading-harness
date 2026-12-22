@@ -126,6 +126,21 @@ class MarketData:
         if (self.members["end"] < self.members["start"]).any():
             raise DataQualityError("a membership ends before it starts")
         self._check_disappearances()
+        self._check_members_have_prices()
+
+    def _check_members_have_prices(self) -> None:
+        first, last = self.sessions[0], self.sessions[-1]
+        # Members who join after the data ends, or left before it starts, need no prices.
+        in_window = (self.members["start"] <= last) & ~(self.members["end"] < first)
+        priced = set(self.bars["instrument_id"])
+        missing = sorted(
+            set(self.members.loc[in_window, "instrument_id"]) - priced - self.suspended
+        )
+        if missing:
+            raise SurvivorshipError(
+                f"{len(missing)} universe members have no price rows, for example "
+                f"{missing[:3]}. Add their prices; do not drop them"
+            )
 
     def _check_disappearances(self) -> None:
         sessions = self.sessions
