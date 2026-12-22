@@ -122,6 +122,9 @@ class BarStore:
             column = table.column(name).cast(pa.float64())
             table = table.set_column(table.schema.get_field_index(name), name, column)
         frame: pd.DataFrame = table.to_pandas()
+        # The cast alone can give 106.85000000000001 for a stored 106.8500.
+        prices = ["open", "high", "low", "close"]
+        frame[prices] = frame[prices].round(_PRICE.scale)
         parts = frame["instrument"].str.partition(":")
         frame["exchange"], frame["symbol"] = parts[0], parts[2]
         frame["date"] = frame["start"].dt.tz_convert(IST).dt.tz_localize(None).dt.normalize()

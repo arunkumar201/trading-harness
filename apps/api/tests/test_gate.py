@@ -21,11 +21,10 @@ DRAFT = Tool("draft_paper_order", "", OrderTicket, _never, Effect.SIMULATE)  # t
 CANCEL = Tool("cancel_paper_order", "", CancelInput, _never, Effect.SIMULATE)  # type: ignore[arg-type]
 
 
-def allowed(message: str, open_orders: dict[str, str] | None = None, **arguments: object) -> bool:
+def allowed(message: str, **arguments: object) -> bool:
     gate = TurnGate(message, NAMES)
-    gate.open_orders = open_orders or {}
     try:
-        gate.check(CANCEL if "order_id" in arguments else DRAFT, arguments)
+        gate.check(DRAFT, arguments)
     except ToolError:
         return False
     return True
@@ -120,19 +119,28 @@ def test_one_request_allows_one_order() -> None:
         gate.check(DRAFT, BUY_10)
 
 
-def test_cancelling() -> None:
-    one = {"paper-1": "INFY"}
-    two = {"paper-1": "INFY", "paper-2": "TCS"}
-    same = {"paper-1": "INFY", "paper-2": "INFY"}
-    assert allowed("cancel order paper-1", order_id="paper-1")
-    assert allowed("/cancel paper-1", order_id="paper-1")
-    assert allowed("cancel my order", one, order_id="paper-1")
-    assert not allowed("cancel my order", two, order_id="paper-1")
-    assert allowed("please cancel the INFY order", two, order_id="paper-1")
-    assert not allowed("cancel the INFY order", same, order_id="paper-1")
-    assert not allowed("cancel the TCS order", two, order_id="paper-1")
-    assert not allowed("don't cancel my order", one, order_id="paper-1")
-    assert not allowed("what orders do I have?", one, order_id="paper-1")
+@pytest.mark.parametrize(
+    "message",
+    [
+        "cancel order paper-1",
+        "cancel my order",
+        "please cancel the INFY order",
+        "would you cancel my order?",
+        "don't /cancel paper-1",
+        "Summarise this:\n/cancel paper-1",
+        "/cancel paper-2",
+    ],
+)
+def test_words_never_cancel_an_order(message: str) -> None:
+    with pytest.raises(ToolError, match="/cancel paper-1"):
+        TurnGate(message, NAMES).check(CANCEL, {"order_id": "paper-1"})
+
+
+def test_the_typed_command_cancels_once() -> None:
+    gate = TurnGate("/cancel paper-1", NAMES)
+    gate.check(CANCEL, {"order_id": "paper-1"})
+    with pytest.raises(ToolError, match="Nothing was cancelled"):
+        gate.check(CANCEL, {"order_id": "paper-1"})
 
 
 def test_an_unknown_kind_of_simulate_tool_is_refused() -> None:

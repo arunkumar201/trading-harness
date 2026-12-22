@@ -30,7 +30,7 @@ def test_synthetic_shape(demo: SyntheticProvider) -> None:
     assert len(instruments) == 40
     assert len({i.sector for i in instruments}) == 8
     bars, meta = demo.bars("zelqora")
-    assert 750 < len(bars) < 790
+    assert 730 < len(bars) < 780  # three years, less the listed NSE holidays
     assert bars[-1].date == END == meta.as_of
     assert meta.synthetic
     assert all(b.low <= min(b.open, b.close) <= max(b.open, b.close) <= b.high for b in bars)
