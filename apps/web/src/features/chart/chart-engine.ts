@@ -78,6 +78,7 @@ export class ChartEngine {
   }
 
   setView(style: ChartStyle, indicators: IndicatorSettings): void {
+    this.draw();
     this.price.setStyle(style, this.model);
     this.indicators.show(indicators, this.model);
     const volume = this.indicators.has("volume");
@@ -115,7 +116,10 @@ export class ChartEngine {
     if (this.model?.apply(quote)) this.stale = true;
   }
 
-  /** Puts what was received on the canvas. Call it once a frame. */
+  /**
+   * Puts what was received on the canvas. Call it once a frame, and before filling a series again:
+   * the chart library refuses to update a bar older than the last one it holds.
+   */
   draw(): void {
     const { model, drawn } = this;
     if (!model || !this.stale) return;
@@ -134,6 +138,7 @@ export class ChartEngine {
   }
 
   setColors(colors: ChartColors): void {
+    this.draw();
     this.chart.applyOptions(colorOptions(colors));
     this.price.setColors(colors, this.model);
     this.indicators.setColors(colors, this.model);

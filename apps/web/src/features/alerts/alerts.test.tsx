@@ -94,6 +94,34 @@ describe("setting an alert", () => {
   });
 });
 
+describe("the form", () => {
+  it("keeps what is typed, and the focus, when the first price comes", async () => {
+    const { user, tick } = renderPanel(<App />);
+    const level = screen.getByRole("textbox", { name: "Price, ₹" });
+    await user.type(level, "12");
+    tick(makeQuote("TCS", 100));
+    expect(level).toHaveFocus();
+    expect(level).toHaveValue("12");
+  });
+
+  it("fills in the first price when nothing is typed", () => {
+    const { tick } = renderPanel(<App />);
+    tick(makeQuote("TCS", 100));
+    expect(screen.getByRole("textbox", { name: "Price, ₹" })).toHaveValue("100.00");
+  });
+
+  it("works on a page opened over plain http, which has no crypto.randomUUID", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const { user } = setup();
+      await user.click(screen.getByRole("button", { name: "Add alert" }));
+      expect(alertRow()).toHaveTextContent("Waiting");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe("watching", () => {
   const waiting = { id: "a", symbol: "ITC", condition: "price_above", level: 100 } as const;
 

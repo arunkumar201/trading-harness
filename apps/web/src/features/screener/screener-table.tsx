@@ -82,9 +82,11 @@ export function ScreenerTable({ items, sort, onSort }: Props) {
       if (wanted === undefined || event.altKey || event.ctrlKey || event.metaKey) return;
       event.preventDefault();
       const next = Math.min(last, Math.max(0, wanted));
+      virtualizer.scrollToIndex(next);
+      // Already there. A focus left pending would be taken later, from whoever is typing.
+      if (next === index) return;
       const symbol = items[next]?.symbol ?? null;
       pendingFocus.current = symbol;
-      virtualizer.scrollToIndex(next);
       setFocused(symbol);
     },
     [items, virtualizer],

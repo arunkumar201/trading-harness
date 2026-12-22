@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { PanelTabs } from "./panel-tabs";
 import type { PanelId } from "./panels";
-import { useIntents, usePreferences } from "./preferences";
+import { useIntents } from "./preferences";
 
 const IDS = [
   "watchlist",
@@ -23,17 +23,9 @@ export function NarrowLayout() {
 
   useEffect(
     () =>
-      usePreferences.subscribe((now, before) => {
-        if (now.symbol !== before.symbol) setOpen("chart");
-      }),
-    [],
-  );
-  useEffect(
-    () =>
       useIntents.subscribe((now, before) => {
         if (now.ticket && now.ticket !== before.ticket) setOpen("trade");
         else if (now.chatDraft && now.chatDraft !== before.chatDraft) setOpen("chat");
-        else if (now.backtestId && now.backtestId !== before.backtestId) setOpen("backtests");
         else if (now.panel && now.panel !== before.panel) setOpen(now.panel.id);
       }),
     [],

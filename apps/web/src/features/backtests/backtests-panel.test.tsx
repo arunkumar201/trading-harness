@@ -8,7 +8,7 @@ import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { BacktestsPanel } from ".";
 import { compare } from "./comparison";
-import { DEFAULTS, toSpec, useFormValues } from "./form-state";
+import { DEFAULTS, toSpec, useFormValues, validate } from "./form-state";
 
 const chart = vi.hoisted(() => ({ remove: vi.fn(), setData: vi.fn(), color: vi.fn() }));
 
@@ -131,10 +131,35 @@ it("explains a wrong value next to its field and does not run", async () => {
   await user.type(screen.getByLabelText("From (optional)"), "2026-01-10");
   await user.type(screen.getByLabelText("To (optional)"), "2026-01-01");
   await user.click(screen.getByRole("button", { name: "Run backtest" }));
-  expect(held).toHaveAccessibleDescription("Enter a whole number from 1 to 50.");
+  expect(held).toHaveAccessibleDescription("Enter a whole number from 1 to 200.");
   expect(held).toHaveFocus();
   expect(screen.getByText("Pick a day after the start.")).toBeVisible();
   expect(runBacktest).not.toHaveBeenCalled();
+});
+
+it("accepts every value that the backend accepts", () => {
+  const smallest = { lookback: "2", top_n: "1", slippage_bps: "0", initial_capital: "10000" };
+  const largest = {
+    lookback: "756",
+    top_n: "200",
+    slippage_bps: "500",
+    initial_capital: "1000000000000",
+  };
+  for (const values of [smallest, largest]) {
+    expect(validate({ ...DEFAULTS, ...values }, "2026-12-22")).toEqual({});
+  }
+});
+
+it("shows a dash for a number that can't be worked out", async () => {
+  const run = makeRun("a");
+  run.report.metrics.net_sharpe = null;
+  run.report.metrics.final_net_value = null;
+  for (const fold of run.report.folds) fold.net_return = null;
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  expect(await screen.findByRole("row", { name: /– \+8.00% – 0.40/ })).toBeVisible();
 });
 
 it("shows why a run failed and lets the person run again", async () => {

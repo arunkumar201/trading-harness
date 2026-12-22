@@ -1,13 +1,22 @@
+import { useEffect } from "react";
+
+import { useInstruments } from "@/api/queries";
 import { AlertWatcher } from "@/features/alerts";
 
 import { CommandPalette } from "./command-palette";
 import { DesktopLayout } from "./desktop-layout";
 import { NarrowLayout } from "./narrow-layout";
 import { TopBar } from "./top-bar";
+import { usePreferences } from "./preferences";
 import { useMediaQuery } from "./use-media-query";
 
 export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const wide = useMediaQuery("(min-width: 1024px)");
+  const { data } = useInstruments();
+  const fitToMarket = usePreferences((state) => state.fitToMarket);
+  useEffect(() => {
+    if (data) fitToMarket(data.instruments.map(({ symbol }) => symbol));
+  }, [data, fitToMarket]);
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <TopBar />

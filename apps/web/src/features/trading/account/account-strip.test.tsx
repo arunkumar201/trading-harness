@@ -1,7 +1,8 @@
-import { screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
+import { useAccount } from "@/api/queries";
 import type { AccountSnapshot } from "@/api/types";
 import { makeAccount, makeQuote, renderPanel } from "@/test/render";
 
@@ -49,6 +50,34 @@ it("stops trading after a question, and allows it again after another", async ()
   await user.click(screen.getByRole("button", { name: "Allow trading again" }));
   await waitFor(() => expect(screen.queryByText("Trading stopped")).toBeNull());
   expect(setKillSwitch).toHaveBeenLastCalledWith(false, expect.any(String));
+});
+
+function WithRefresh() {
+  const { refetch } = useAccount();
+  return (
+    <>
+      <AccountStrip />
+      <button onClick={() => void refetch()}>Look again</button>
+    </>
+  );
+}
+
+it("still stops when the switch turned itself on while the question was open", async () => {
+  let engaged = false;
+  const setKillSwitch = vi.fn(async (on: boolean, reason: string) =>
+    makeAccount({ kill_switch: { engaged: on, reason } }),
+  );
+  const { user } = renderPanel(<WithRefresh />, {
+    getAccount: async () => makeAccount({ kill_switch: { engaged, reason: null } }),
+    setKillSwitch,
+  });
+  await user.click(await screen.findByRole("button", { name: "Stop trading" }));
+  engaged = true;
+  fireEvent.click(screen.getByText("Look again"));
+  await screen.findByText("Trading stopped");
+  const question = screen.getByRole("alertdialog", { name: "Stop paper trading?" });
+  await user.click(within(question).getByRole("button", { name: "Stop trading" }));
+  expect(setKillSwitch).toHaveBeenCalledExactlyOnceWith(true, expect.any(String));
 });
 
 it("stays open and says so when stopping fails", async () => {

@@ -47,5 +47,3 @@ export const selectChange = (quote: Quote | undefined): number | null =>
 
 export const selectChangePct = (quote: Quote | undefined): number | null =>
   quote?.prev_close ? ((quote.last - quote.prev_close) / quote.prev_close) * 100 : null;
-
-export const selectVolume = (quote: Quote | undefined): number | null => quote?.volume ?? null;

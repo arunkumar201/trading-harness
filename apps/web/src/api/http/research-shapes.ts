@@ -3,23 +3,47 @@ import {
   type BacktestReport,
   type BacktestRun,
   type BacktestRunSummary,
+  type EquityPoint,
   STRATEGIES,
 } from "../types";
-import { flag, list, nullable, number, object, oneOf, text, withDefault } from "./decode";
+import {
+  type Decode,
+  flag,
+  list,
+  nullable,
+  number,
+  object,
+  oneOf,
+  text,
+  withDefault,
+} from "./decode";
 import { dataMeta } from "./market-shapes";
 
 const strategy = oneOf(STRATEGIES);
 
 const metrics = object<BacktestMetrics>({
-  net_cagr: number,
-  gross_cagr: number,
-  net_sharpe: number,
-  net_max_drawdown: number,
-  annual_turnover: number,
-  cost_drag: number,
-  total_cost_inr: number,
-  final_net_value: number,
+  net_cagr: nullable(number),
+  gross_cagr: nullable(number),
+  net_sharpe: nullable(number),
+  net_max_drawdown: nullable(number),
+  annual_turnover: nullable(number),
+  cost_drag: nullable(number),
+  total_cost_inr: nullable(number),
+  final_net_value: nullable(number),
 });
+
+const curvePoint = object({
+  date: text,
+  gross: nullable(number),
+  net: nullable(number),
+  benchmark: nullable(number),
+});
+
+/** A day without a value can't be drawn, so it is left out. */
+const equityCurve: Decode<EquityPoint[]> = (value, path) =>
+  list(curvePoint)(value, path).flatMap(({ date, gross, net, benchmark }) =>
+    gross === null || net === null || benchmark === null ? [] : [{ date, gross, net, benchmark }],
+  );
 
 const report = object<BacktestReport>({
   spec: object({
@@ -44,15 +68,15 @@ const report = object<BacktestReport>({
     stamp_duty: number,
     slippage: number,
   }),
-  equity: list(object({ date: text, gross: number, net: number, benchmark: number })),
+  equity: equityCurve,
   folds: list(
     object({
       fold: number,
       test_start: text,
       test_end: text,
-      net_return: number,
-      benchmark_return: number,
-      net_sharpe: number,
+      net_return: nullable(number),
+      benchmark_return: nullable(number),
+      net_sharpe: nullable(number),
     }),
   ),
   warnings: withDefault(list(text), []),

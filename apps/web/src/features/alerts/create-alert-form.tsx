@@ -1,9 +1,10 @@
 import { useId, useState } from "react";
 
+import type { Quote } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { useFeed } from "@/live/hooks";
+import { useFeed, useQuoteValue } from "@/live/hooks";
 
 import { useAlerts } from "./alert-store";
 import {
@@ -16,7 +17,9 @@ import {
   type Condition,
 } from "./conditions";
 
-/** Starts from the price at the time it opens. Later ticks don't change what is typed. */
+const selectHasPrice = (quote: Quote | undefined) => (quote ? 1 : 0);
+
+/** Starts from the price when it opens, or from the first one to come. Later ticks don't change what is typed. */
 export function CreateAlertForm({ symbol }: { symbol: string }) {
   const { quotes } = useFeed();
   const add = useAlerts((state) => state.add);
@@ -25,6 +28,12 @@ export function CreateAlertForm({ symbol }: { symbol: string }) {
   const [condition, setCondition] = useState<Condition>("price_above");
   const [level, setLevel] = useState(() => startLevel("price_above"));
   const [error, setError] = useState<string | null>(null);
+  const hasPrice = useQuoteValue(symbol, selectHasPrice);
+  const [hadPrice, setHadPrice] = useState(hasPrice);
+  if (hasPrice !== hadPrice) {
+    setHadPrice(hasPrice);
+    if (hasPrice && !level) setLevel(startLevel(condition));
+  }
   const id = useId();
   const isPrice = isPriceCondition(condition);
 

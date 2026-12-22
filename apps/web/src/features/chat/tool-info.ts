@@ -28,12 +28,15 @@ export const changesAccount = (name: string): boolean =>
 
 export const changesBacktests = (name: string): boolean => /backtest/i.test(name);
 
-/** Sending these a second time could trade a second time. */
 const placesOrder = (name: string): boolean =>
   changesAccount(name) && !/(^|[._])(get|list|show|read)_/i.test(name);
 
+/** Sending the question again could trade again. A step that timed out may have gone through too. */
 export const mayHaveTraded = (tools: readonly ToolCallView[]): boolean =>
-  tools.some((tool) => tool.state !== "failed" && placesOrder(tool.name));
+  tools.some((tool) => placesOrder(tool.name));
+
+export const asksForOrder = (question: string): boolean =>
+  /\b(buy|purchase|sell)\b/i.test(question);
 
 const SYMBOL = /^[A-Z0-9][A-Z0-9&-]{0,19}$/;
 

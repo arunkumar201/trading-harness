@@ -1,6 +1,6 @@
 import type { Bar, Quote, Timeframe } from "@/api/types";
 
-import { barTimeAt, istDay } from "./time";
+import { barTimeAt, isIntraday, istDay } from "./time";
 
 export interface LiveBar {
   bar: Bar;
@@ -31,7 +31,10 @@ export function applyQuote(
   const isNew = time > last.time;
   const price = quote.last;
 
-  if (timeframe === "1d") {
+  const traded = tradedSince(previous, quote);
+
+  // A session lies inside one day and one week, so its own open, high and low count there.
+  if (!isIntraday(timeframe)) {
     const from = isNew ? quote : last;
     return {
       isNew,
@@ -41,16 +44,17 @@ export function applyQuote(
         high: Math.max(from.high, quote.high, price),
         low: Math.min(from.low, quote.low, price),
         close: price,
-        volume: quote.volume,
+        // A new week starts with this session, so all of it counts, seen before or not.
+        volume: isNew || timeframe === "1d" ? quote.volume : last.volume + traded,
       },
     };
   }
 
-  const traded = tradedSince(previous, quote);
   if (isNew) {
-    // A new week starts with this session, so all of the session counts, seen before or not.
-    const volume = timeframe === "1w" ? quote.volume : traded;
-    return { isNew, bar: { time, open: price, high: price, low: price, close: price, volume } };
+    return {
+      isNew,
+      bar: { time, open: price, high: price, low: price, close: price, volume: traded },
+    };
   }
   return {
     isNew,

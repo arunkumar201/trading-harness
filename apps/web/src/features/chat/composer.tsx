@@ -58,7 +58,10 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
   };
 
   const send = () => {
-    if (onSend(text)) change("");
+    if (!onSend(text)) return;
+    change("");
+    // The Send button goes away, and the keyboard must not be left nowhere.
+    focus();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -113,12 +116,22 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
         className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none rounded-md border border-input bg-background px-2.5 py-1.5 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
       />
       {running ? (
-        <Button type="button" size="sm" variant="outline" onClick={stopAnswer}>
+        // Without the keys React turns Stop into Send during the click, and the click sends the draft.
+        <Button
+          key="stop"
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            stopAnswer();
+            focus();
+          }}
+        >
           <SquareIcon aria-hidden className="size-3 fill-current" />
           Stop
         </Button>
       ) : (
-        <Button type="submit" size="icon-sm" aria-label="Send" disabled={!text.trim()}>
+        <Button key="send" type="submit" size="icon-sm" aria-label="Send" disabled={!text.trim()}>
           <ArrowUpIcon aria-hidden />
         </Button>
       )}

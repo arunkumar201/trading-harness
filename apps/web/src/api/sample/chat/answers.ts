@@ -4,6 +4,7 @@ import {
   formatDateTime,
   formatInr,
   formatPercent,
+  formatPrice,
   formatQuantity,
   formatSignedInr,
 } from "@/lib/format";
@@ -54,7 +55,8 @@ const result = (
   source = SAMPLE_SOURCE,
 ): ToolResult => ({ summary, data: { ...data }, source, as_of, synthetic: true });
 
-const percent = (fraction: number) => formatPercent(fraction * 100);
+const percent = (fraction: number | null) =>
+  formatPercent(fraction === null ? null : fraction * 100);
 
 export async function answer(
   command: Command,
@@ -145,7 +147,7 @@ const backtestTool = (api: ChatBackend, strategy: BacktestSpec["strategy"]): Too
         { id, spec, metrics },
         meta.as_of,
       ),
-      text: `After costs, **${strategy}** made ${percent(metrics.net_cagr)} a year. Its deepest fall was ${percent(metrics.net_max_drawdown)} and its Sharpe ratio ${metrics.net_sharpe.toFixed(2)}. Costs came to ${formatInr(metrics.total_cost_inr)}. The prices are simulated, so this says nothing about real markets.`,
+      text: `After costs, **${strategy}** made ${percent(metrics.net_cagr)} a year. Its deepest fall was ${percent(metrics.net_max_drawdown)} and its Sharpe ratio ${formatPrice(metrics.net_sharpe)}. Costs came to ${formatInr(metrics.total_cost_inr)}. The prices are simulated, so this says nothing about real markets.`,
     };
   },
 });

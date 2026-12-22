@@ -1,12 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { errorMessage, isAbort, type HarnessApi } from "@/api/client";
+import { ApiError, errorMessage, isAbort, type HarnessApi } from "@/api/client";
 import { keys } from "@/api/queries";
 import type { ChatEvent } from "@/api/types";
 
 import { EMPTY_CHAT, fromSaved, localId, updateMessage, useChatStore } from "./store";
 import type { MessageView, ToolCallView } from "./store";
-import { changesAccount, changesBacktests } from "./tool-info";
+import { asksForOrder, changesAccount, changesBacktests, mayHaveTraded } from "./tool-info";
 
 interface Backend {
   api: HarnessApi;
@@ -16,6 +16,8 @@ interface Backend {
 interface Run {
   controller: AbortController;
   answerId: string;
+  /** The question could place an order, and nothing says that the backend refused it. */
+  mayTrade: boolean;
   queries: QueryClient;
   /** Text that has arrived and is not drawn yet. */
   buffer: string;
@@ -37,6 +39,7 @@ export function sendMessage(backend: Backend, input: string): boolean {
   const run: Run = {
     controller: new AbortController(),
     answerId: answer.id,
+    mayTrade: asksForOrder(text),
     queries: backend.queries,
     buffer: "",
     cancelFlush: null,
@@ -78,13 +81,19 @@ export function resetChat(): void {
 
 export async function openConversation({ api, queries }: Backend, id: string): Promise<void> {
   const ticket = ++loading;
-  const conversation = await queries.fetchQuery({
-    queryKey: keys.conversation(id),
-    queryFn: ({ signal }) => api.getConversation(id, { signal }),
-    staleTime: 0,
-  });
-  // The person has sent something or picked another chat since.
-  if (ticket !== loading) return;
+  // The person may have sent something or picked another chat by the time this ends.
+  const stale = () => ticket !== loading;
+  const conversation = await queries
+    .fetchQuery({
+      queryKey: keys.conversation(id),
+      queryFn: ({ signal }) => api.getConversation(id, { signal }),
+      staleTime: 0,
+    })
+    .catch((error: unknown) => {
+      if (stale()) return null;
+      throw error;
+    });
+  if (!conversation || stale()) return;
   stopAnswer();
   useChatStore.setState({
     ...EMPTY_CHAT,
@@ -98,7 +107,7 @@ function newMessage(
   content: string,
   state: MessageView["state"],
 ): MessageView {
-  return { id: localId(), role, content, tools: [], state, error: null };
+  return { id: localId(), role, content, tools: [], state, error: null, mayHaveTraded: false };
 }
 
 async function consume(run: Run, api: HarnessApi, message: string): Promise<void> {
@@ -114,7 +123,12 @@ async function consume(run: Run, api: HarnessApi, message: string): Promise<void
     finish(run, "failed", ENDED_EARLY);
   } catch (error) {
     if (isAbort(error)) finish(run, "stopped", null);
-    else finish(run, "failed", errorMessage(error));
+    else {
+      if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+        run.mayTrade = false;
+      }
+      finish(run, "failed", errorMessage(error));
+    }
   }
 }
 
@@ -184,6 +198,7 @@ function finish(run: Run, state: "done" | "stopped" | "failed", error: string | 
     ...message,
     state,
     error,
+    mayHaveTraded: state === "failed" && (run.mayTrade || mayHaveTraded(message.tools)),
     tools: message.tools.map((tool) =>
       tool.state === "running" ? { ...tool, state: "stopped" } : tool,
     ),

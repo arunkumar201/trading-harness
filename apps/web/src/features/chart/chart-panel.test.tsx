@@ -101,6 +101,21 @@ describe("ChartPanel", () => {
     expect(data.slice(-2).map((point) => point.close)).toEqual([405, 408]);
   });
 
+  it.each(["style", "theme"])("goes on after a change of %s in a hidden tab", async (change) => {
+    const { feed } = renderPanel(<ChartPanel />, backend());
+    await ready();
+    let draw: (() => void) | undefined;
+    // A hidden tab: prices come in and no frame is drawn.
+    Object.assign(feed.quotes, { requestFrame: (run: () => void) => (draw = run) });
+    act(() => feed.quotes.push([makeQuote("TCS", 407, { time: NOON + 86_400_000 })]));
+    await act(async () => {
+      if (change === "style") useChartSettings.getState().setStyle("line");
+      else document.documentElement.classList.toggle("dark");
+    });
+    expect(() => act(() => draw?.())).not.toThrow();
+    expect(await ready()).toHaveTextContent("C 407.00");
+  });
+
   it("shows the bar under the pointer, and the last bar when it leaves", async () => {
     renderPanel(<ChartPanel />, backend());
     const legend = await ready();

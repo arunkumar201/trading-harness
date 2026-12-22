@@ -3,6 +3,7 @@ import { useCallback, useRef, useState } from "react";
 import { ApiError, errorMessage } from "@/api/client";
 import { usePlaceOrder } from "@/api/queries";
 import type { OrderTicket, OrderView } from "@/api/types";
+import { newUuid } from "@/lib/uuid";
 
 import type { OrderFields } from "./draft";
 
@@ -22,19 +23,23 @@ const sameOrder = (ticket: OrderTicket, order: OrderFields): boolean =>
 const wasRefused = (error: unknown): boolean =>
   error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
 
+/**
+ * Orders that never got an answer. Kept outside the panel, which goes away when another tab opens:
+ * coming back and sending the same order must not place it twice.
+ */
+const unanswered = new Set<OrderTicket>();
+
 /** Sends orders one at a time and makes sure that sending one again can't place it twice. */
 export function usePlacement() {
   const { mutateAsync, isPending } = usePlaceOrder();
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   // A ref, because two clicks can arrive before React draws the pending state.
   const sending = useRef(false);
-  const unanswered = useRef<OrderTicket | null>(null);
 
   /** Gives a reviewed order its id. An order that never got an answer keeps the id it had. */
   const prepare = useCallback((order: OrderFields): OrderTicket => {
-    const earlier = unanswered.current;
-    if (earlier && sameOrder(earlier, order)) return earlier;
-    return { ...order, client_order_id: crypto.randomUUID() };
+    const earlier = [...unanswered].find((ticket) => sameOrder(ticket, order));
+    return earlier ?? { ...order, client_order_id: newUuid() };
   }, []);
 
   /** Resolves to true when the backend answered, also when it rejected the order. */
@@ -42,11 +47,11 @@ export function usePlacement() {
     async (ticket: OrderTicket): Promise<boolean> => {
       if (sending.current) return false;
       sending.current = true;
-      unanswered.current = ticket;
+      unanswered.add(ticket);
       setOutcome(null);
       try {
         const order = await mutateAsync(ticket);
-        unanswered.current = null;
+        unanswered.delete(ticket);
         setOutcome({ kind: "answered", order });
         return true;
       } catch (error) {

@@ -131,6 +131,22 @@ describe("answers from the backend", () => {
     expect(await apiFor({ runs: [summary] }).api.listBacktests()).toEqual([summary]);
   });
 
+  it("reads a backtest where a number can't be worked out", async () => {
+    const missing = { ...metrics, net_cagr: null, net_sharpe: null };
+    const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics: missing };
+    const runs = [{ ...summary, synthetic: true }];
+    expect(await apiFor({ runs }).api.listBacktests()).toEqual(runs);
+    const { report } = run;
+    const folds = report.folds.map((fold) => ({ ...fold, net_return: null, net_sharpe: null }));
+    const gap = { date: "2026-12-22", gross: 1.2, net: null, benchmark: 1 };
+    const equity = [...report.equity, gap];
+    const answer = { ...run, report: { ...report, metrics: missing, folds, equity } };
+    expect((await apiFor(answer).api.getBacktest("r1")).report).toEqual({
+      ...answer.report,
+      equity: report.equity,
+    });
+  });
+
   it("keeps every field of the account, also after the kill switch", async () => {
     const { api, calls } = apiFor(account);
     expect(await api.getAccount()).toEqual(account);

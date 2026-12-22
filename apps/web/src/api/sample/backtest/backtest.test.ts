@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { STRATEGIES, type BacktestSpec } from "../../types";
+import { STRATEGIES, type BacktestMetrics, type BacktestSpec } from "../../types";
 import { testApi } from "../testing";
 import { cagr, maxDrawdown } from "./metrics";
 import type { PricePanel } from "./panel";
@@ -64,7 +64,9 @@ it("reads yesterday's close, not an older one", () => {
 
 it.each(STRATEGIES)("runs %s with costs, a benchmark and four folds", async (strategy) => {
   const { report } = await testApi().runBacktest(spec({ strategy }));
-  const { metrics, costs, equity, folds, warnings, meta } = report;
+  const { costs, equity, folds, warnings, meta } = report;
+  // The sample always has these numbers. Only the real backend may leave one out.
+  const metrics = report.metrics as Record<keyof BacktestMetrics, number>;
   expect(metrics.net_cagr).toBeLessThan(metrics.gross_cagr);
   expect(metrics.cost_drag).toBeCloseTo(metrics.gross_cagr - metrics.net_cagr, 10);
   expect(metrics.net_max_drawdown).toBeLessThan(0);
@@ -80,7 +82,10 @@ it.each(STRATEGIES)("runs %s with costs, a benchmark and four folds", async (str
   expect(folds.map(({ fold }) => fold)).toEqual([1, 2, 3, 4]);
   expect(folds[0]?.test_start).toBe(equity[0]?.date);
   expect(folds[3]?.test_end).toBe(equity.at(-1)?.date);
-  const grown = folds.reduce((value, fold) => value * (1 + fold.net_return), 1_000_000);
+  const grown = folds.reduce(
+    (value, fold) => value * (1 + (fold.net_return ?? Number.NaN)),
+    1_000_000,
+  );
   expect(grown).toBeCloseTo(metrics.final_net_value, 2);
   expect(warnings.join(" ")).toMatch(/simulated/);
   expect(meta.synthetic).toBe(true);

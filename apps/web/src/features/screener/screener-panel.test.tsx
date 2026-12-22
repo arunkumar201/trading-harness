@@ -138,6 +138,18 @@ it("draws only the rows in view of a long list, and streams only those", async (
   expect(screen.getByRole("button", { name: "S0002" })).toHaveFocus();
 });
 
+it("leaves the focus in the filter after an arrow key at the end of the list", async () => {
+  const { user } = renderPanel(<ScreenerPanel />, backend());
+  await table();
+  act(() => screen.getByRole("button", { name: "BBB" }).focus());
+  await user.keyboard("{ArrowUp}");
+  const filter = screen.getByRole("searchbox");
+  await user.click(filter);
+  await user.keyboard("limited");
+  expect(filter).toHaveFocus();
+  expect(filter).toHaveValue("limited");
+});
+
 it("offers another try when loading fails", async () => {
   const getScreener = vi
     .fn<HarnessApi["getScreener"]>()

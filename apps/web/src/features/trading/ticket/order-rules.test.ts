@@ -99,6 +99,8 @@ describe("money", () => {
     expect(most({ cash: 1_000 })).toBe(9);
     expect(most({ positions: [makePosition({ quantity: 2_400 })] })).toBe(99);
     expect(most({ positions: [makePosition({ quantity: 9_000 })] })).toBe(0);
+    // A waiting buy of ₹1,00,000 leaves ₹1,50,000 of the ₹2,50,000 allowed in one symbol.
+    expect(most({ orders: [makeOrder({ quantity: 1_000, price: 100 })] })).toBe(1492);
   });
 });
 

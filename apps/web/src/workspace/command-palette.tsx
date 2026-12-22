@@ -1,5 +1,7 @@
 import { useEffect } from "react";
+import { toast } from "sonner";
 
+import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useInstruments } from "@/api/queries";
 import { TIMEFRAMES } from "@/api/types";
@@ -78,8 +80,14 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
     actions.push([
       "Sign out",
       () => {
-        resetChat();
-        void api.signOut().then(onSignedOut, onSignedOut);
+        api.signOut().then(
+          () => {
+            resetChat();
+            onSignedOut();
+          },
+          // The session is still open, and hiding that is worse than saying so.
+          (error: unknown) => toast.error(errorMessage(error)),
+        );
       },
     ]);
   }

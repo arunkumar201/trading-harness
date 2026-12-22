@@ -41,17 +41,21 @@ export function FoldsTable({ folds }: { folds: readonly Fold[] }) {
         </thead>
         <tbody>
           {folds.map((fold) => {
-            const difference = fold.net_return - fold.benchmark_return;
+            const { net_return, benchmark_return } = fold;
+            const difference =
+              net_return === null || benchmark_return === null
+                ? null
+                : net_return - benchmark_return;
             return (
               <tr key={fold.fold}>
                 <td>
                   {formatDate(fold.test_start)} to {formatDate(fold.test_end)}
                 </td>
-                <td className={`num ${toneClass(fold.net_return)}`}>
-                  {formatPercent(toPercent(fold.net_return))}
+                <td className={`num ${toneClass(net_return)}`}>
+                  {formatPercent(toPercent(net_return))}
                 </td>
-                <td className={`num ${toneClass(fold.benchmark_return)}`}>
-                  {formatPercent(toPercent(fold.benchmark_return))}
+                <td className={`num ${toneClass(benchmark_return)}`}>
+                  {formatPercent(toPercent(benchmark_return))}
                 </td>
                 <td className={`num ${toneClass(difference)}`}>
                   {formatPercent(toPercent(difference))}

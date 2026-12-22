@@ -33,7 +33,9 @@ export const freeCash = (account: AccountSnapshot): number =>
 export function maxBuyQuantity(account: AccountSnapshot, symbol: string, price: number): number {
   const { limits } = account;
   const held = account.positions.find((position) => position.symbol === symbol);
-  const room = (account.equity * limits.max_position_pct) / 100 - (held?.market_value ?? 0);
+  const waiting = heldCash({ orders: account.orders.filter((order) => order.symbol === symbol) });
+  const room =
+    (account.equity * limits.max_position_pct) / 100 - (held?.market_value ?? 0) - waiting;
   const budget = Math.min(freeCash(account), limits.max_order_value, room);
   return Math.max(0, Math.floor(budget / (price * HEADROOM)));
 }

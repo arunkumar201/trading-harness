@@ -4,7 +4,6 @@ import { Button } from "@/components/ui/button";
 
 import { Markdown } from "./markdown-view";
 import type { MessageView } from "./store";
-import { mayHaveTraded } from "./tool-info";
 import { ToolRow } from "./tool-row";
 
 interface MessageProps {
@@ -47,12 +46,14 @@ export const Message = memo(function Message({ message, onRetry }: MessageProps)
 });
 
 function Failure({ message, onRetry }: MessageProps) {
-  const traded = mayHaveTraded(message.tools);
+  const traded = message.mayHaveTraded;
   return (
     <div className="flex flex-col items-start gap-1.5 border-l-2 border-destructive pl-2">
       <p className="text-destructive">{message.error}</p>
       {traded && (
-        <p>An order step ran before this failed. Check your orders before you try again.</p>
+        <p>
+          An order may have gone through before this failed. Check your orders before you try again.
+        </p>
       )}
       <Button size="xs" variant="outline" onClick={() => onRetry(message.id)}>
         {traded ? "Try again anyway" : "Try again"}

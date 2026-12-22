@@ -13,6 +13,8 @@ export interface MessageView {
   tools: ToolCallView[];
   state: "streaming" | "done" | "stopped" | "failed";
   error: string | null;
+  /** Set on a failed answer when an order may have gone through before it failed. */
+  mayHaveTraded: boolean;
 }
 
 interface ChatState {
@@ -62,5 +64,6 @@ export function fromSaved(message: ChatMessage): MessageView {
     })),
     state: "done",
     error: null,
+    mayHaveTraded: false,
   };
 }

@@ -119,6 +119,39 @@ describe("placing", () => {
     expect(ids[3]).not.toBe(ids[0]);
   });
 
+  it("uses the same id again after the panel was closed without an answer", async () => {
+    let calls = 0;
+    const answer = async (ticket: OrderTicket) => {
+      calls += 1;
+      if (calls === 1) throw new ApiError("network", "The backend can't be reached.");
+      return filled(ticket);
+    };
+    const first = await setup({}, answer);
+    await first.user.click(button("Review order"));
+    await first.user.keyboard("{Enter}");
+    await screen.findByRole("alert");
+    first.unmount();
+
+    const second = await setup({}, answer);
+    await second.user.click(button("Review order"));
+    await second.user.keyboard("{Enter}");
+    await screen.findByText("Filled: Buy 1 RELIANCE");
+    expect(second.place.mock.calls[0]?.[0].client_order_id).toBe(
+      first.place.mock.calls[0]?.[0].client_order_id,
+    );
+  });
+
+  it("works on a page opened over plain http, which has no crypto.randomUUID", async () => {
+    vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
+    try {
+      const { user } = await setup();
+      await user.click(button("Review order"));
+      expect(button("Buy 1 RELIANCE")).toHaveFocus();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("gives a changed order a new id", async () => {
     const { user, place } = await setup({}, async () => {
       throw new ApiError("network", "The backend can't be reached.");

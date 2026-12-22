@@ -84,6 +84,11 @@ function BlockView({ block }: { block: Block }) {
   }
 }
 
+const showsHost = (label: string, host: string): boolean => {
+  const start = `https://${host}`;
+  return label.startsWith(start) && "/?#".includes(label.charAt(start.length));
+};
+
 function renderInline(parts: readonly Inline[]): ReactNode {
   return parts.map((part) => {
     switch (part.type) {
@@ -112,7 +117,7 @@ function renderInline(parts: readonly Inline[]): ReactNode {
           >
             {part.text}
             {/* The label can say anything, so show where the link really goes. */}
-            {!part.text.includes(`//${part.host}`) && ` (${part.host})`}
+            {!showsHost(part.text, part.host) && ` (${part.host})`}
           </a>
         );
     }

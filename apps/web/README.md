@@ -17,7 +17,7 @@ panel says so. With `VITE_DATA_SOURCE=api` it uses the FastAPI backend at `HARNE
 switches from one to the other by itself, so sample prices can't pass for real ones.
 
 `pnpm check` runs the format check, lint, types, unit tests and the build. `pnpm test:e2e` runs the
-browser tests.
+browser tests (`CHROMIUM_PATH` points it at a browser you already have).
 
 ## Where things are
 
@@ -31,6 +31,8 @@ src/
   features/       one folder per panel; panels never import each other
   components/     shared pieces; components/ui is shadcn/ui, copied in
   lib/            formatting and indicators, no React
+  vendor/         code copied from other projects, each with its license and commit
+tests/            browser tests against the production build
 ```
 
 ## Rules for changes
@@ -48,3 +50,24 @@ src/
 6. Numbers and dates go through `lib/format.ts`. Colour is never the only sign of gain or loss.
 7. Everything works from the keyboard and has a name a screen reader can say.
 8. Tests check what a person sees and does. `src/test/render.tsx` has `renderPanel` with a fake backend.
+
+## What the backend doesn't have yet
+
+The adapter in `api/http` uses these when they exist and falls back until then. The shapes are in
+`api/http` and its tests.
+
+| Endpoint                                       | Until it exists                                           |
+| ---------------------------------------------- | --------------------------------------------------------- |
+| `GET /api/v1/market/stream`                    | prices are the last daily close, marked as delayed        |
+| `GET /api/v1/market/bars/{symbol}?interval=5m` | intraday charts say they aren't available                 |
+| `GET /api/v1/market/screener`                  | built in the browser from daily bars, at most 250 stocks  |
+| `POST` and `DELETE /api/v1/session`            | set `HARNESS_API_TOKEN` for the Vite server               |
+| alerts                                         | kept in this browser, checked only while the page is open |
+
+## Copied code
+
+- `src/components/ui`: [shadcn/ui](https://github.com/shadcn-ui/ui), MIT.
+- `src/vendor/vibe-trading`: monthly returns and drawdowns from
+  [Vibe-Trading](https://github.com/HKUDS/Vibe-Trading), MIT.
+- The chart is TradingView's [Lightweight Charts](https://github.com/tradingview/lightweight-charts),
+  Apache-2.0. Its license asks for a link to TradingView on the page, so keep `attributionLogo` on.

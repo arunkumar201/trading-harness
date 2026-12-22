@@ -37,7 +37,19 @@ export function ChatPanel() {
     },
     [backend, jump],
   );
-  const retry = useCallback((answerId: string) => retryAnswer(backend, answerId), [backend]);
+  // The pressed button goes away in these three, and the keyboard must not be left nowhere.
+  const toMessages = useCallback(() => viewport.current?.focus(), [viewport]);
+  const retry = useCallback(
+    (answerId: string) => {
+      retryAnswer(backend, answerId);
+      toMessages();
+    },
+    [backend, toMessages],
+  );
+  const start = (text: string) => {
+    send(text);
+    toMessages();
+  };
 
   const open = (id: string) => {
     setOpenError(null);
@@ -47,6 +59,7 @@ export function ChatPanel() {
     setOpenError(null);
     resetChat();
     jump();
+    toMessages();
   };
 
   return (
@@ -90,7 +103,7 @@ export function ChatPanel() {
               <Message key={message.id} message={message} onRetry={retry} />
             ))
           ) : (
-            <Starters mode={chat?.mode} onPick={send} />
+            <Starters mode={chat?.mode} onPick={start} />
           )}
         </div>
         {away && (

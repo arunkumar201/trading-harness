@@ -1,6 +1,9 @@
 import { act, screen, waitFor } from "@testing-library/react";
+import { Toaster } from "sonner";
 import { expect, it, vi } from "vitest";
 
+import { ApiError } from "@/api/client";
+import { useAccount } from "@/api/queries";
 import type { OrderView } from "@/api/types";
 import { makeAccount, renderPanel } from "@/test/render";
 
@@ -53,6 +56,32 @@ it("cancels a waiting order once and shows that it is under way", async () => {
   expect(cancelOrder).toHaveBeenCalledExactlyOnceWith("2");
   await act(async () => answer?.(makeOrder({ id: "2", status: "CANCELLED" })));
   await waitFor(() => expect(screen.queryByText("Cancelling")).toBeNull());
+});
+
+function WithRefresh() {
+  const { refetch } = useAccount();
+  return (
+    <>
+      <OrdersPanel />
+      <button onClick={() => void refetch()}>Look again</button>
+      <Toaster />
+    </>
+  );
+}
+
+it("says so when an order fills while it is being cancelled", async () => {
+  let status: OrderView["status"] = "OPEN";
+  let refuse: ((error: Error) => void) | undefined;
+  const { user } = renderPanel(<WithRefresh />, {
+    getAccount: async () => makeAccount({ orders: [makeOrder({ status })] }),
+    cancelOrder: () => new Promise((_, reject) => (refuse = reject)),
+  });
+  await user.click(await screen.findByRole("button", { name: "Cancel Buy 10 RELIANCE" }));
+  status = "COMPLETE";
+  await user.click(screen.getByText("Look again"));
+  await screen.findByText("Filled");
+  await act(async () => refuse?.(new ApiError("order_not_open", "It is no longer waiting.", 409)));
+  expect(await screen.findByText("Could not cancel Buy 10 RELIANCE")).toBeInTheDocument();
 });
 
 it("has an empty state", async () => {

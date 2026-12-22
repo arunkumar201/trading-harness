@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 
 import { Markdown } from "./markdown-view";
@@ -50,6 +50,14 @@ it("links https and says where the link goes", () => {
   const link = screen.getByRole("link", { name: "the NSE site (www.nseindia.com)" });
   expect(link).toHaveAttribute("href", "https://www.nseindia.com/x");
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
+});
+
+it("shows the real host when the label looks like another address", () => {
+  render(<Markdown text="[https://www.nseindia.com/go//evil.example](https://evil.example/)" />);
+  expect(screen.getByRole("link")).toHaveTextContent(/\(evil\.example\)$/);
+  cleanup();
+  render(<Markdown text="https://www.nseindia.com/x" />);
+  expect(screen.getByRole("link")).toHaveTextContent(/^https:\/\/www\.nseindia\.com\/x$/);
 });
 
 it("draws text that is still arriving, and stays quick on hostile input", () => {

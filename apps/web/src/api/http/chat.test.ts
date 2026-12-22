@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { isAbort } from "../client";
 import type { ChatEvent } from "../types";
@@ -19,6 +19,8 @@ async function collect(events: AsyncIterable<ChatEvent>): Promise<ChatEvent[]> {
 }
 
 describe("streamChat", () => {
+  afterEach(() => void vi.useRealTimers());
+
   it("gives every event in order and stops at done", async () => {
     const stream = eventStream();
     const result = { summary: "s", data: { a: 1 }, source: "NSE", as_of: null, synthetic: false };
@@ -64,6 +66,26 @@ describe("streamChat", () => {
     expect(await collect(api.streamChat(request))).toEqual([
       { type: "error", message: expect.stringMatching(/can't read/) },
     ]);
+  });
+
+  it("ends an answer from a dead connection, but not a slow one", async () => {
+    vi.useFakeTimers();
+    const stream = eventStream();
+    const events = setup(stream.response).api.streamChat(request)[Symbol.asyncIterator]();
+    const ended = vi.fn();
+    const next = events.next();
+    void next.then(ended);
+    for (let i = 0; i < 6; i++) {
+      await vi.advanceTimersByTimeAsync(15_000);
+      stream.raw(": still working\n\n");
+    }
+    await vi.advanceTimersByTimeAsync(45_000);
+    expect(ended).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect((await next).value).toMatchObject({ type: "error" });
+    expect(stream.state.cancelled).toBe(true);
+    expect((await events.next()).done).toBe(true);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("rejects when the chat can't start", async () => {

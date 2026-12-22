@@ -16,12 +16,13 @@ interface Range {
   whole: boolean;
 }
 
+/** The limits of the backend. How much history there is, only the backend knows. */
 export const RANGES: Record<NumberField, Range> = {
-  lookback: { min: 5, max: 252, whole: true },
-  top_n: { min: 1, max: 50, whole: true },
+  lookback: { min: 2, max: 756, whole: true },
+  top_n: { min: 1, max: 200, whole: true },
   rebalance_days: { min: 1, max: 252, whole: true },
-  initial_capital: { min: 10_000, max: 1_000_000_000, whole: false },
-  slippage_bps: { min: 0, max: 200, whole: false },
+  initial_capital: { min: 10_000, max: 1_000_000_000_000, whole: false },
+  slippage_bps: { min: 0, max: 500, whole: false },
 };
 
 export const DEFAULTS: FormValues = {

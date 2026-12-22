@@ -31,7 +31,15 @@ export async function signOut(transport: Transport): Promise<void> {
   try {
     await transport.send(PATH, { method: "DELETE" });
   } catch (error) {
-    // With no sign-in on the backend, or a session already over, there is nothing left to end.
-    if (!isStatus(error, 404) && !isStatus(error, 401)) throw error;
+    // Leaving would lead to a sign-in that this backend can't do.
+    if (isStatus(error, 404)) {
+      throw new ApiError(
+        "sign_in_unavailable",
+        "This backend has no browser sign-in yet, so there is nothing to sign out of.",
+        404,
+      );
+    }
+    // The session is already over.
+    if (!isStatus(error, 401)) throw error;
   }
 }

@@ -56,12 +56,12 @@ function CancelButton({ order }: { order: OrderView }) {
       disabled={cancel.isPending}
       aria-label={`${cancel.isPending ? "Cancelling" : "Cancel"} ${orderName(order)}`}
       onClick={() =>
-        cancel.mutate(order.id, {
-          onError: (error) =>
-            toast.error(`Could not cancel ${orderName(order)}`, {
-              description: errorMessage(error),
-            }),
-        })
+        // Not mutate's onError: that is skipped when the order fills first and this button goes away.
+        cancel.mutateAsync(order.id).catch((error: unknown) =>
+          toast.error(`Could not cancel ${orderName(order)}`, {
+            description: errorMessage(error),
+          }),
+        )
       }
     >
       {cancel.isPending ? "Cancelling" : "Cancel"}

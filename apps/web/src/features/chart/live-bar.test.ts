@@ -91,6 +91,22 @@ describe("applyQuote", () => {
     expect(next).toMatchObject({ isNew: true, bar: { time: day(nextLabel), volume: 10 } });
   });
 
+  it("uses the session's own open, high and low for a weekly bar", () => {
+    const quote = quoteAt("2026-12-21T14:00", 102, 700, { open: 101, high: 109, low: 95 });
+    const before = makeBar(day("2026-12-14"), 100);
+    expect(applyQuote(before, null, quote, "1w")?.bar).toMatchObject({
+      open: 101,
+      high: 109,
+      low: 95,
+    });
+    const same = makeBar(day("2026-12-21"), 100);
+    expect(applyQuote(same, null, quote, "1w")?.bar).toMatchObject({
+      open: 100,
+      high: 109,
+      low: 95,
+    });
+  });
+
   it("ignores a quote that is older than the last bar", () => {
     const last = makeBar(ist("2026-12-22T10:00"), 100);
     expect(applyQuote(last, null, quoteAt("2026-12-22T09:59", 90, 10), "1m")).toBeNull();

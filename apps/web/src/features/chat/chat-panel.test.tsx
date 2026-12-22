@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { useAccount } from "@/api/queries";
-import type { ChatEvent, ServicesData, ToolResult } from "@/api/types";
+import type { ChatEvent, Conversation, ServicesData, ToolResult } from "@/api/types";
 import { makeAccount, renderPanel } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
@@ -155,6 +155,54 @@ it("warns before a retry that could place an order twice", async () => {
   expect(screen.getByRole("button", { name: "Try again anyway" })).toBeVisible();
 });
 
+it.each(["place_paper_order took longer than 20 seconds.", null])(
+  "warns before a retry when nobody knows if the order went through (%s)",
+  async (error) => {
+    const chat = manualChat();
+    const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+    await user.type(box(), "/buy TCS 10{Enter}");
+    const call = { call_id: "1", name: "place_paper_order" };
+    if (error) {
+      await chat.emit(
+        { type: "tool_start", ...call, arguments: {} },
+        { type: "tool_end", ...call, ok: false, error },
+      );
+    }
+    await chat.emit({ type: "error", message: "The answer stopped." });
+    expect(screen.getByRole("button", { name: "Try again anyway" })).toBeVisible();
+  },
+);
+
+it("has no order warning when the backend refused the message", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/buy TCS 10{Enter}");
+  await chat.emit(new ApiError("not_found", "There is no conversation with that id.", 404));
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+it("keeps the keyboard focus when the pressed button goes away", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "Hi");
+  const send = screen.getByRole("button", { name: "Send" });
+  await user.click(send);
+  expect(box()).toHaveFocus();
+  // One element for both would send the draft with the click that stops the answer.
+  const stop = screen.getByRole("button", { name: "Stop" });
+  expect(stop).not.toBe(send);
+  await user.type(box(), "next");
+  await user.click(stop);
+  expect(box()).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Send" })).not.toBe(stop);
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  expect(screen.getByRole("log")).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: /price/ }));
+  await chat.emit({ type: "error", message: "No." });
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.getByRole("log")).toHaveFocus();
+});
+
 it("shows a tool call with its source, raw data and an action", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
@@ -293,6 +341,26 @@ it("opens an earlier chat and starts a new one", async () => {
   await user.click(screen.getByRole("button", { name: "New chat" }));
   expect(log().queryByText("Welcome back")).toBeNull();
   expect(useChatStore.getState().conversationId).toBeNull();
+});
+
+it("says nothing about a chat that failed to open after another one opened", async () => {
+  const time = "2026-12-21T09:00:00Z";
+  const slow: { fail?: (error: Error) => void } = {};
+  const { user } = renderPanel(<ChatPanel />, {
+    listConversations: async () =>
+      ["Slow", "Quick"].map((id) => ({ id, title: id, created_at: time, updated_at: time })),
+    getConversation: (id) =>
+      id === "Slow"
+        ? new Promise<Conversation>((_resolve, reject) => (slow.fail = reject))
+        : Promise.resolve({ id, title: id, messages: [] }),
+  });
+  for (const name of [/Slow/, /Quick/]) {
+    await user.click(screen.getByRole("button", { name: "History" }));
+    await user.click(await screen.findByRole("menuitem", { name }));
+  }
+  await waitFor(() => expect(useChatStore.getState().conversationId).toBe("Quick"));
+  await act(async () => slow.fail?.(new ApiError("timeout", "Too slow.")));
+  expect(screen.queryByText("Too slow.")).toBeNull();
 });
 
 it("offers a way back down only when the reader has scrolled up", async () => {

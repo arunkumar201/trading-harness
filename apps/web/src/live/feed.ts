@@ -89,5 +89,6 @@ export class LiveFeed {
       : null;
     // After the new one has started, so prices don't pause while the list changes.
     previous?.();
+    this.quotes.keepOnly(symbols);
   }
 }

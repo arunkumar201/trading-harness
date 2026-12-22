@@ -166,16 +166,16 @@ export interface BacktestSpec {
   slippage_bps: number;
 }
 
-/** Rates are fractions: 0.12 is 12%. */
+/** Rates are fractions: 0.12 is 12%. Null when it can't be worked out. */
 export interface BacktestMetrics {
-  net_cagr: number;
-  gross_cagr: number;
-  net_sharpe: number;
-  net_max_drawdown: number;
-  annual_turnover: number;
-  cost_drag: number;
-  total_cost_inr: number;
-  final_net_value: number;
+  net_cagr: number | null;
+  gross_cagr: number | null;
+  net_sharpe: number | null;
+  net_max_drawdown: number | null;
+  annual_turnover: number | null;
+  cost_drag: number | null;
+  total_cost_inr: number | null;
+  final_net_value: number | null;
 }
 
 export interface CostBreakdown {
@@ -199,9 +199,9 @@ export interface Fold {
   fold: number;
   test_start: string;
   test_end: string;
-  net_return: number;
-  benchmark_return: number;
-  net_sharpe: number;
+  net_return: number | null;
+  benchmark_return: number | null;
+  net_sharpe: number | null;
 }
 
 export interface BacktestReport {

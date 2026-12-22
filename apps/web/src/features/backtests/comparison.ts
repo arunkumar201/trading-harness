@@ -43,7 +43,7 @@ export function compare(report: BacktestReport): Comparison {
       grossFinal: null,
     };
   }
-  const ratio = metrics.final_net_value / last.net;
+  const ratio = (metrics.final_net_value ?? Number.NaN) / last.net;
   const scale = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
   const rupees = equity.map(({ date, net, gross, benchmark }) => ({
     date: date.slice(0, 10),

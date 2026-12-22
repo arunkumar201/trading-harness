@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import type { Quote } from "@/api/types";
+import { newUuid } from "@/lib/uuid";
 
 import type { AlertRule } from "./conditions";
 
@@ -38,7 +39,7 @@ export const useAlerts = create<AlertState>()(
         notify: false,
         add: (rule) =>
           set(({ alerts }) => ({
-            alerts: [{ ...rule, id: crypto.randomUUID(), triggered: null }, ...alerts],
+            alerts: [{ ...rule, id: newUuid(), triggered: null }, ...alerts],
           })),
         remove: (id) =>
           set(({ alerts }) => ({ alerts: alerts.filter((alert) => alert.id !== id) })),

@@ -162,11 +162,17 @@ describe("session", () => {
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("secret");
   });
 
-  it("signs out, also when there is nothing to sign out of", async () => {
-    const replies = [new Response(null, { status: 204 }), json({}, 404), json({}, 500)];
+  it("signs out, also when the session is over, and says when it did not", async () => {
+    const replies = [
+      new Response(null, { status: 204 }),
+      json({}, 401),
+      json({}, 404),
+      json({}, 500),
+    ];
     const { api } = apiWith(() => replies.shift() ?? json({}));
     await api.signOut();
     await api.signOut();
+    expect(await failure(api.signOut())).toMatchObject({ code: "sign_in_unavailable" });
     expect(await failure(api.signOut())).toMatchObject({ status: 500 });
   });
 });

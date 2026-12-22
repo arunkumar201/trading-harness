@@ -7,8 +7,7 @@ export const STRATEGY_INFO: Record<Strategy, { title: string; plain: string }> =
   },
   mean_reversion: {
     title: "Mean reversion",
-    plain:
-      "Buys the stocks furthest below their average price over the lookback, hoping they recover.",
+    plain: "Buys the stocks that fell the most over the lookback, hoping they recover.",
   },
   equal_weight: {
     title: "Equal weight",

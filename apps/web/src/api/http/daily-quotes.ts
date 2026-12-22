@@ -39,6 +39,8 @@ export class DailyQuotes {
   private readonly transport: Transport;
   /** The feed subscribes afresh when a list scrolls. Without this each scroll would load every symbol. */
   private readonly entries = new Map<string, Entry>();
+  /** Symbols the backend doesn't have. They stay on a saved watchlist, so don't ask each time. */
+  private readonly unknown = new Map<string, ApiError>();
 
   constructor(transport: Transport) {
     this.transport = transport;
@@ -56,6 +58,7 @@ export class DailyQuotes {
         } catch (error) {
           if (isAbort(error) || !(error instanceof ApiError)) throw error;
           if (error.code === "unauthorized") throw error;
+          if (error.status === 404) this.unknown.set(symbol, error);
           failure ??= error;
           return null;
         }
@@ -71,6 +74,8 @@ export class DailyQuotes {
   }
 
   private async entry(symbol: string, signal: AbortSignal): Promise<Entry> {
+    const missing = this.unknown.get(symbol);
+    if (missing) throw missing;
     const known = this.entries.get(symbol);
     if (known && Date.now() - known.fetchedAt < FRESH_MS) return known;
     const { bars, meta } = await fetchDaily(this.transport, symbol, HISTORY_DAYS, { signal });

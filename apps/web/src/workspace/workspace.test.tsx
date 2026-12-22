@@ -1,10 +1,13 @@
 import { act, screen, within } from "@testing-library/react";
+import { Toaster } from "sonner";
 import { beforeEach, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/api/client";
 import { createSampleApi } from "@/api/sample";
+import { useChatStore } from "@/features/chat/store";
 import { makeQuote, renderPanel } from "@/test/render";
 
-import { usePreferences } from "./preferences";
+import { useIntents, usePreferences } from "./preferences";
 import { Workspace } from "./workspace";
 
 vi.mock("@/features/chart", () => ({ ChartPanel: () => <p>Chart</p> }));
@@ -21,6 +24,8 @@ const wide = (matches: boolean) =>
   );
 
 const sample = () => createSampleApi({ storage: null, latencyMs: 0, tickMs: 60_000 });
+
+const openTab = () => screen.getByRole("tab", { selected: true });
 
 beforeEach(() => usePreferences.setState(usePreferences.getInitialState(), true));
 
@@ -45,6 +50,44 @@ it("shows one panel at a time on a phone and follows a Buy press to the ticket",
   await user.keyboard("{Control>}k{/Control}");
   await user.keyboard("Open News{Enter}");
   expect(screen.getByRole("tab", { name: "News" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("follows every tap on a phone, also for the stock or backtest that is open", async () => {
+  wide(false);
+  renderPanel(<Workspace onSignedOut={() => {}} />, sample());
+  act(() => useIntents.getState().openTicket({ symbol: "ITC", side: "SELL" }));
+  expect(openTab()).toHaveAccessibleName("Trade");
+  act(() => usePreferences.getState().setSymbol("ITC"));
+  expect(openTab()).toHaveAccessibleName("Chart");
+  for (let i = 0; i < 2; i++) {
+    act(() => useIntents.getState().openBacktest("b1"));
+    expect(openTab()).toHaveAccessibleName("Backtests");
+    act(() => useIntents.getState().askInChat("Why?"));
+    expect(openTab()).toHaveAccessibleName("Chat");
+  }
+});
+
+it("doesn't look signed out when signing out failed", async () => {
+  wide(true);
+  const onSignedOut = vi.fn();
+  const signOut = vi
+    .fn<() => Promise<void>>()
+    .mockRejectedValueOnce(new ApiError("unreachable", "The backend isn't answering."))
+    .mockResolvedValueOnce();
+  const { user } = renderPanel(
+    <>
+      <Workspace onSignedOut={onSignedOut} />
+      <Toaster />
+    </>,
+    { ...sample(), kind: "api", signOut },
+  );
+  useChatStore.setState({ draft: "", conversationId: "c1" });
+  await user.keyboard("{Control>}k{/Control}Sign out{Enter}");
+  expect(await screen.findByText("The backend isn't answering.")).toBeVisible();
+  expect(onSignedOut).not.toHaveBeenCalled();
+  await user.keyboard("{Control>}k{/Control}Sign out{Enter}");
+  await vi.waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
+  expect(useChatStore.getState().conversationId).toBeNull();
 });
 
 it("draws a price change in a small part of the page, not the whole workspace", async () => {

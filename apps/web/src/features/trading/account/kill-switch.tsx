@@ -34,7 +34,11 @@ const ALLOW = {
 export function KillSwitch({ engaged }: { engaged: boolean }) {
   const [open, setOpen] = useState(false);
   const { mutate, isPending, error, reset } = useKillSwitch();
-  const words = engaged ? ALLOW : STOP;
+  // What the open question is about. The switch can turn itself on meanwhile, and the button under
+  // the pointer must not turn from "Stop" into "Allow".
+  const [stopping, setStopping] = useState(!engaged);
+  const trigger = engaged ? ALLOW : STOP;
+  const words = stopping ? STOP : ALLOW;
 
   return (
     <AlertDialog
@@ -42,6 +46,7 @@ export function KillSwitch({ engaged }: { engaged: boolean }) {
       onOpenChange={(next) => {
         if (isPending) return;
         reset();
+        if (next) setStopping(!engaged);
         setOpen(next);
       }}
     >
@@ -49,11 +54,11 @@ export function KillSwitch({ engaged }: { engaged: boolean }) {
         <Button
           size="sm"
           variant="outline"
-          aria-label={words.action}
+          aria-label={trigger.action}
           className={engaged ? undefined : "border-destructive text-destructive"}
         >
           {engaged ? <PlayIcon aria-hidden /> : <OctagonXIcon aria-hidden />}
-          <span className="hidden sm:inline">{words.action}</span>
+          <span className="hidden sm:inline">{trigger.action}</span>
           <span className="sm:hidden">{engaged ? "Allow" : "Stop"}</span>
         </Button>
       </AlertDialogTrigger>
@@ -73,11 +78,11 @@ export function KillSwitch({ engaged }: { engaged: boolean }) {
           <Button
             disabled={isPending}
             className={
-              engaged ? undefined : "bg-destructive text-background hover:bg-destructive/90"
+              stopping ? "bg-destructive text-background hover:bg-destructive/90" : undefined
             }
             onClick={() =>
               mutate(
-                { engaged: !engaged, reason: words.reason },
+                { engaged: stopping, reason: words.reason },
                 { onSuccess: () => setOpen(false) },
               )
             }

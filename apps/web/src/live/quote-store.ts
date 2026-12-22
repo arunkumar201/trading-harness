@@ -36,6 +36,12 @@ export class QuoteStore {
     this.requestFrame(this.flush);
   }
 
+  /** Drops the prices of all other symbols. Nothing updates them, so later they would look like new. */
+  keepOnly(symbols: readonly string[]): void {
+    const kept = new Set(symbols);
+    for (const symbol of this.quotes.keys()) if (!kept.has(symbol)) this.quotes.delete(symbol);
+  }
+
   /** Called at most once a frame while `symbol` changes. */
   subscribe = (symbol: string, listener: Listener): (() => void) => {
     let set = this.listeners.get(symbol);
