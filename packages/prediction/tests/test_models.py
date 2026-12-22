@@ -105,7 +105,7 @@ def test_calibration_keeps_a_real_signal_when_the_market_drifts(method):
         assert gap > 0.4 * true_gap, head  # a linear model can find 0.64 of a step
 
 
-@pytest.mark.parametrize(("sessions", "block"), [(5, 10), (40, 40), (99, 10)])
+@pytest.mark.parametrize(("sessions", "block"), [(5, 10), (40, 40), (199, 10)])
 def test_bootstrap_gives_no_range_with_too_little_data(sessions, block):
     """With only a few blocks the range is far too narrow, so luck would pass the checks."""
     values = np.random.default_rng(0).normal(0.01, 0.05, sessions)
@@ -113,7 +113,7 @@ def test_bootstrap_gives_no_range_with_too_little_data(sessions, block):
     assert mean == pytest.approx(values.mean())
     assert np.isnan(low)
     assert np.isnan(high)
-    assert np.isfinite(block_bootstrap(np.tile(values, 21), block, 500, 0)[1:]).all()
+    assert np.isfinite(block_bootstrap(np.tile(values, 41), block, 500, 0)[1:]).all()
 
 
 def test_tied_forecasts_stay_in_one_calibration_group():

@@ -30,7 +30,7 @@ from .types import PROBABILITY_HEADS, ForecastSpec, Head, RankingPolicy, Record
 MODEL = "lightgbm"
 BASELINES = ("base_rate", "linear")
 # A block bootstrap over fewer blocks than this gives ranges that are far too narrow.
-MIN_BLOCKS = 10
+MIN_BLOCKS = 20
 
 
 class TrainSettings(Record):

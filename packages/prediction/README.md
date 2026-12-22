@@ -96,11 +96,11 @@ How to score it. Let `t` be `as_of_session`. A bar with no volume is not a trade
 - **Costs:** STT, stamp duty, exchange and SEBI fees, GST, depository charge, spread and impact.
   Rates carry a start date; the BSE rate from 1 January 2027 is in.
 - **Confidence ranges:** block bootstrap over sessions, because stocks on one day move together.
-  Below ten blocks (a block is twice the horizon) there is no range, and the check fails.
+  Below 20 blocks (a block is twice the horizon) there is no range, and the check fails.
 - **Regimes:** results are also split by up or down market and calm or volatile market.
 
 A model is `approved` only when every check in `engine.release_checks` passes: real data, a
-point-in-time universe, 250 test sessions (400 for the 20-session horizon), better than both
+point-in-time universe, 250 test sessions (800 for the 20-session horizon), better than both
 baselines (in forecast error and in net return after costs), calibrated, ranks stocks, and
 profitable after costs. Otherwise it stays `experimental`, and rankings stay empty unless the
 caller asks for experimental ones. Sample data can never be approved.
