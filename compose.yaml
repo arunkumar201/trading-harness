@@ -70,8 +70,7 @@ services:
       retries: 6
       start_period: 30s
 
-  # Slow work: research agents, forecasts and alert checks. Add more with --scale worker=3.
-  # Off until harness_api.worker exists. Delete the profiles line to turn it on.
+  # Runs queued research. Optional: the API does it unless RESEARCH_IN_API=false. infra/README.md says how.
   worker:
     <<: *backend
     profiles: [worker]

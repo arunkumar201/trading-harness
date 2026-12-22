@@ -11,7 +11,7 @@ scripts/setup.sh   # once, and again after you pull new packages
 scripts/dev.sh     # API and web app, reloads when you save
 ```
 
-Open http://localhost:3100. No keys are needed: the app runs on sample prices and says so. Add keys later in `.env`.
+Open http://localhost:3100 and sign in with `HARNESS_PASSWORD`, which `setup.sh` wrote into `.env`. No keys are needed: the app runs on sample prices and says so. Add keys later in `.env`.
 
 The scripts work on macOS and Linux. On Windows, use WSL.
 
