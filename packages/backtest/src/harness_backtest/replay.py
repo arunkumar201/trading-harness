@@ -10,7 +10,7 @@ from datetime import date
 from typing import cast
 
 import pandas as pd
-from harness.market import Bar, DataMeta, Instrument, MarketDataProvider, Panel
+from harness.market import Bar, DataMeta, Instrument, MarketDataProvider, Panel, ShareAction
 from harness.tools import ToolError
 
 
@@ -40,6 +40,16 @@ class ReplayProvider:
 
     def meta(self) -> DataMeta:
         return self._source.meta().model_copy(update={"as_of": self._day})
+
+    def raw_closes(
+        self, symbols: list[str], start: date | None = None, end: date | None = None
+    ) -> pd.DataFrame:
+        if start is not None and start > self._day:
+            raise ToolError(f"There are no prices after {self._day} yet.")
+        return self._source.raw_closes(symbols, start=start, end=self._until(end))
+
+    def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
+        return self._source.share_actions(symbols, start, self._until(end))
 
     def bars(
         self, symbol: str, start: date | None = None, end: date | None = None

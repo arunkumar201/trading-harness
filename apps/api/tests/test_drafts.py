@@ -37,7 +37,7 @@ async def test_many_confirms_place_one_order(client: Client) -> None:
     )
     assert {r.status_code for r in replies} == {200}
     assert len({r.json()["id"] for r in replies}) == 1
-    now = await account(client)
+    now = await client.next_session()
     assert len(now["orders"]) == 1 and now["positions"][0]["quantity"] == 2
     assert (await client.delete(f"{DRAFTS}/{made['id']}")).status_code == 409
 
@@ -100,7 +100,7 @@ async def test_a_failed_save_keeps_the_draft(client: Client, monkeypatch: Any) -
         patch.setattr(PaperService, "_write_audit", broken)
         assert (await client.post(f"{DRAFTS}/{made['id']}/confirm")).status_code == 500
     assert (await account(client))["orders"] == []
-    assert (await client.post(f"{DRAFTS}/{made['id']}/confirm")).json()["status"] == "COMPLETE"
+    assert (await client.post(f"{DRAFTS}/{made['id']}/confirm")).json()["status"] == "OPEN"
 
 
 async def test_an_order_cannot_use_a_drafts_key(client: Client) -> None:

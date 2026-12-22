@@ -1,0 +1,20 @@
+# Our settings on top of WorldMonitor's own docker-compose.yml. Used by scripts/worldmonitor.sh.
+# The digests are the images published from the commit that script downloads.
+services:
+  worldmonitor:
+    image: ghcr.io/koala73/worldmonitor-selfhosted@sha256:7bcff2fdcc9df97c8be00c113b3b6d66ad79cf8fd85b4a295018c6deedf91942
+    ports: !override ["127.0.0.1:${WM_PORT:-3000}:8080"] # this computer only
+    environment:
+      WORLDMONITOR_SELFHOST_RELAY: "off" # send nothing to WorldMonitor's own cloud
+    networks: [default, trading-harness]
+  ais-relay:
+    image: ghcr.io/koala73/worldmonitor-ais-relay@sha256:c93430c61ec1200f29db2a390f547d4ab03c3b4a9fa8e496158cc0ac3a3a92b7
+  redis-rest:
+    image: ghcr.io/koala73/worldmonitor-redis-rest@sha256:ae1818a8d4c1f2087e739dc1e35ce0b35bb13a733cfb18e2165e39d9404ac86c
+  seeders:
+    image: ghcr.io/koala73/worldmonitor-seeders@sha256:f1f8de41e9b4acc57261d63c5d5fedebb1b26acb4253f75ad676d4864be52fa6
+
+networks:
+  trading-harness:
+    name: trading-harness-integrations
+    external: true

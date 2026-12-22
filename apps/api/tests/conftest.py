@@ -23,6 +23,12 @@ from harness_api.settings import Settings
 
 
 @pytest.fixture(autouse=True)
+def _first_session() -> Any:
+    yield
+    PROVIDER.reset()
+
+
+@pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)  # so a developer's own .env is not read
     for name in Settings.model_fields:

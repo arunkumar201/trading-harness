@@ -46,13 +46,24 @@ def _orders(sent) -> list[tuple]:
     ]
 
 
-def test_orders_go_out_the_session_after_the_decision(source: SyntheticProvider) -> None:
-    result = run_backtest(source, RankedStrategy(SPEC), start=START)
-    days = sessions(source, START, None)
-    after = {days[days.index(d) + 1] for d in result.decisions if d != days[-1]}
-    assert result.sent
-    assert {s.day for s in result.sent} <= after
-    assert any(s.order and s.order.status == "COMPLETE" for s in result.sent)
+def test_nothing_fills_on_the_day_it_was_decided() -> None:
+    provider = FrameProvider(
+        frame({"A": [100.0, 101.0, 102.0, 103.0, 104.0], "B": [50.0, 51.0, 52.0, 53.0, 54.0]})
+    )
+    days = sessions(provider, None, None)
+
+    result = run_backtest(provider, Scripted({"A": 0.1}, None, {"B": 0.1}), slippage_bps=0)
+
+    assert [(s.day, s.ticket.symbol, s.ticket.side) for s in result.sent] == [
+        (days[0], "A", "BUY"),
+        (days[2], "A", "SELL"),
+        (days[3], "B", "BUY"),  # after the sale has filled
+    ]
+    assert [(f.day, f.symbol, f.price) for f in result.fills] == [
+        (days[1], "A", 101.0),
+        (days[3], "A", 103.0),
+        (days[4], "B", 54.0),
+    ]
 
 
 def test_the_same_days_in_paper_give_the_same_orders(source: SyntheticProvider) -> None:
@@ -102,29 +113,32 @@ def test_a_tripped_risk_limit_is_reported(source: SyntheticProvider) -> None:
     assert not [s for s in result.sent if s.day > result.stopped_on and s.reason is None]
 
 
-def test_a_stock_at_its_circuit_limit_is_held_back() -> None:
-    provider = FrameProvider(frame({"A": [100.0, 100.0, 110.0]}))
-    account = PaperAccount(provider, clock=SessionClock(provider))
+def test_a_stock_at_its_circuit_limit_does_not_fill() -> None:
+    provider = FrameProvider(frame({"A": [100.0, 110.0]}), visible=1)
     bands = PriceBands([BandRow("A", date(2020, 1, 1), Decimal("0.10"))])
-    ticket = OrderTicket(symbol="A", side="BUY", quantity=1)
-    (sent,) = submit(account, provider, [ticket], bands)
-    assert sent.order is None
-    assert sent.reason == "Locked at the circuit limit."
-    assert not account.snapshot().orders
+    account = DatedPaperAccount(provider, bands=bands, clock=SessionClock(provider))
+    account.place_order(OrderTicket(symbol="A", side="BUY", quantity=1))
+    provider.advance()
+
+    snapshot = account.snapshot()
+
+    assert [o.status for o in snapshot.orders] == ["OPEN"]
+    assert not snapshot.positions
 
 
 def test_a_sale_over_the_order_limit_goes_in_parts() -> None:
-    provider = FrameProvider(frame({"A": [100.0, 300.0]}), visible=1)
+    provider = FrameProvider(frame({"A": [100.0, 100.0, 300.0, 300.0]}), visible=1)
     account = PaperAccount(provider, clock=SessionClock(provider))
     account.place_order(OrderTicket(symbol="A", side="BUY", quantity=1500))
-    provider.advance()
+    provider.advance(2)
 
     tickets = rebalance(account.snapshot(), {}, {"A": 300.0})
 
     assert [t.side for t in tickets] == ["SELL", "SELL", "SELL"]
     assert sum(t.quantity for t in tickets) == 1500
-    sent = submit(account, provider, tickets, PriceBands(default=None))
-    assert all(s.order and s.order.status == "COMPLETE" for s in sent)
+    submit(account, provider, tickets)
+    assert rebalance(account.snapshot(), {}, {"A": 300.0}) == []  # already on their way
+    provider.advance()
     assert not account.snapshot().positions
 
 
@@ -144,13 +158,12 @@ def test_a_sale_of_a_stock_that_stopped_trading_is_recorded_and_reported() -> No
         frame({"A": [100.0, 100.0, 100.0, gone, gone], "B": [50.0, 50.0, 50.0, 50.0, 50.0]})
     )
 
-    result = run_backtest(provider, Scripted({"A": 0.1}, None, {}))
+    result = run_backtest(provider, Scripted({"A": 0.1}, None, None, {}))
 
     (sell,) = [s for s in result.sent if s.ticket.side == "SELL"]
-    assert sell.order is None
-    assert sell.reason == "The stock did not trade."
+    assert sell.order.reason_code == "NOT_TRADABLE"
     report = build_report(result)
-    assert report["orders_refused"] == {"The stock did not trade.": 1}
+    assert report["orders_refused"] == {sell.reason: 1}
     assert any("A did not trade" in w for w in report["warnings"])
 
 

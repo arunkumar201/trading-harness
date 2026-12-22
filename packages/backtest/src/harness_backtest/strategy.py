@@ -1,24 +1,22 @@
 """What to hold, and the orders that get there. Backtest and paper trading share this file.
 
-A strategy is asked after a session closes. Its orders are sent in the next session, so a price is
-never traded on in the same bar that produced the signal.
+A strategy is asked after a session closes. The paper account fills an order only at a later
+close, so a price is never traded on in the same bar that produced the signal.
 """
 
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
 from typing import Protocol
 
 import numpy as np
 from harness.market import MarketDataProvider
 from harness.paper import AccountSnapshot, OrderTicket, OrderView, PaperAccount
 from harness.research import BacktestSpec, rebalance_weights
-
-from harness_backtest.bands import PriceBands
 
 
 class Strategy(Protocol):
@@ -58,7 +56,9 @@ def rebalance(
     *,
     cash_buffer: float = 0.02,
 ) -> list[OrderTicket]:
-    """Market orders that move the account to ``targets``. Sells come first, to free the cash.
+    """Market orders that move the account to ``targets``, sells first.
+
+    Orders still waiting count as done, so the same shares are not ordered twice.
 
     Buys are sized a little low (``cash_buffer``) to leave room for slippage and charges, and never
     above the account's limit for one order. A sale over that limit is sent in parts, so that a
@@ -66,6 +66,10 @@ def rebalance(
     its ticket, so that :func:`submit` records why it was not sold.
     """
     held = {p.symbol: p for p in snapshot.positions}
+    waiting: Counter[tuple[str, str]] = Counter()
+    for order in snapshot.orders:
+        if order.status == "OPEN":
+            waiting[order.symbol, order.side] += order.quantity
     investable = snapshot.equity * (1 - cash_buffer)
     cap = snapshot.limits.max_order_value * (1 - cash_buffer)
     sells: list[OrderTicket] = []
@@ -79,14 +83,15 @@ def rebalance(
                 sells.append(OrderTicket(symbol=symbol, side="SELL", quantity=quantity))
             continue
         want = math.floor(investable * targets.get(symbol, 0.0) / price)
-        if want < have:
-            quantity = min(have - want, held[symbol].sellable_quantity)
+        have_after = have - waiting[symbol, "SELL"]
+        if want < have_after:
+            quantity = min(have_after - want, held[symbol].sellable_quantity)
             part = max(math.floor(cap / price), 1)
             while quantity > 0:
                 sells.append(OrderTicket(symbol=symbol, side="SELL", quantity=min(part, quantity)))
                 quantity -= part
-        elif want > have:
-            quantity = min(want - have, math.floor(cap / price))
+        elif want > have_after + waiting[symbol, "BUY"]:
+            quantity = min(want - have_after - waiting[symbol, "BUY"], math.floor(cap / price))
             if quantity > 0:
                 buys.append(OrderTicket(symbol=symbol, side="BUY", quantity=quantity))
     return sells + buys
@@ -94,37 +99,18 @@ def rebalance(
 
 @dataclass(frozen=True, slots=True)
 class Sent:
-    """What happened to one ticket. ``order`` is None if it never reached the account."""
+    """One ticket as the account took it. ``reason`` is set if it was refused."""
 
     day: date
     ticket: OrderTicket
-    order: OrderView | None
+    order: OrderView
     reason: str | None
 
 
 def submit(
-    account: PaperAccount,
-    market: MarketDataProvider,
-    tickets: list[OrderTicket],
-    bands: PriceBands,
+    account: PaperAccount, market: MarketDataProvider, tickets: list[OrderTicket]
 ) -> list[Sent]:
-    """Send ``tickets`` in the market's newest session, holding back any at a circuit limit."""
+    """Send ``tickets`` in the market's newest session. Each waits for a later close."""
     day = market.last_session()
-    out = []
-    for ticket in tickets:
-        close = market.panel([ticket.symbol])["close"].iloc[:, 0]
-        if close.empty or not math.isfinite(close.iloc[-1]):
-            out.append(Sent(day, ticket, None, "The stock did not trade."))
-            continue
-        # The band is set from the last close the stock had, even after days without a trade.
-        earlier = close.iloc[:-1].dropna()
-        if not earlier.empty:
-            price, previous = (
-                Decimal(str(round(float(v), 2))) for v in (close.iloc[-1], earlier.iloc[-1])
-            )
-            if bands.locked(ticket.symbol, day, ticket.side, price, previous):
-                out.append(Sent(day, ticket, None, "Locked at the circuit limit."))
-                continue
-        order = account.place_order(ticket)
-        out.append(Sent(day, ticket, order, order.reason))
-    return out
+    orders = [(ticket, account.place_order(ticket)) for ticket in tickets]
+    return [Sent(day, ticket, order, order.reason) for ticket, order in orders]

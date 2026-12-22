@@ -87,6 +87,7 @@ def build_report(result: RunResult) -> dict[str, Any]:
     )
     interval = bootstrap_sharpe_ci(result.equity, initial_capital=start_cash)
     refused = Counter(s.reason for s in result.sent if s.reason)
+    cancelled = Counter(result.cancelled)
     index = cast("pd.DatetimeIndex", result.equity.index)
     stopped = result.stopped_on
     return {
@@ -98,6 +99,7 @@ def build_report(result: RunResult) -> dict[str, Any]:
         "decisions": len(result.decisions),
         "orders_filled": len(result.fills),
         "orders_refused": dict(refused),
+        "orders_cancelled": dict(cancelled),
         "charges_inr": result.account.charges_paid,
         "stopped_on": None if stopped is None else stopped.isoformat(),
         "metrics": {name: _number(metrics.get(name)) for name in METRICS},

@@ -14,7 +14,7 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
-from harness.market import FIELDS, Bar, DataMeta, Instrument, MarketDataProvider, Panel
+from harness.market import FIELDS, Bar, DataMeta, Instrument, MarketDataProvider, Panel, ShareAction
 
 from harness_backtest.engine import run_backtest
 from harness_backtest.strategy import Strategy
@@ -44,6 +44,7 @@ class ScrambledFuture:
             else (frame * price_noise).round(2)
             for name, frame in panel.items()
         }
+        self._raw = (source.raw_closes(symbols) * price_noise).round(2)
 
     def instruments(self) -> list[Instrument]:
         return self._source.instruments()
@@ -53,6 +54,17 @@ class ScrambledFuture:
 
     def meta(self) -> DataMeta:
         return self._source.meta()
+
+    def raw_closes(
+        self, symbols: list[str], start: date | None = None, end: date | None = None
+    ) -> pd.DataFrame:
+        lo = None if start is None else pd.Timestamp(start)
+        hi = None if end is None else pd.Timestamp(end)
+        return cast("pd.DataFrame", self._raw.loc[lo:hi, symbols])
+
+    def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
+        # A later split is news from the future too.
+        return self._source.share_actions(symbols, start, min(end, self.after))
 
     def panel(
         self, symbols: list[str], start: date | None = None, end: date | None = None

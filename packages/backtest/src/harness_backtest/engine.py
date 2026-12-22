@@ -1,8 +1,9 @@
 """The loop: one session at a time, the same code for backtest and paper.
 
 :class:`TradingRun` is what a paper trading job calls once per new session. :func:`run_backtest`
-calls the same thing over past sessions. Each step moves the account to the new session, sends what
-was decided the session before, then asks the strategy what to hold next.
+calls the same thing over past sessions. Each step moves the account to the new session, which fills
+what was waiting, then asks the strategy what to hold and sends the orders. When something has to be
+sold first, the buys go a session later, once the sales have brought in the cash.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from decimal import Decimal
 import numpy as np
 import pandas as pd
 from harness.market import MarketDataProvider
-from harness.paper import AccountSnapshot, PaperAccount, RiskLimits
+from harness.paper import AccountSnapshot, OrderTicket, PaperAccount, RiskLimits
 from harness.testing import SessionClock
 
 from harness_backtest.account import DatedPaperAccount
@@ -28,17 +29,12 @@ AccountFactory = Callable[[MarketDataProvider], PaperAccount]
 
 class TradingRun:
     def __init__(
-        self,
-        account: PaperAccount,
-        market: MarketDataProvider,
-        strategy: Strategy,
-        bands: PriceBands | None = None,
+        self, account: PaperAccount, market: MarketDataProvider, strategy: Strategy
     ) -> None:
         self.account = account
         self.market = market
         self.strategy = strategy
-        self.bands = bands or PriceBands()
-        self.pending: dict[str, float] | None = None
+        self.pending: dict[str, float] | None = None  # decided, waiting for sales to fill
         self._stepped: date | None = None
 
     def step(self) -> tuple[list[Sent], dict[str, float] | None]:
@@ -48,23 +44,28 @@ class TradingRun:
             return [], None
         self._stepped = day
         self.account.refresh()
-        sent: list[Sent] = []
-        if self.pending is not None:
-            sent = self._send(self.pending)
-        targets = self.strategy.decide(self.market)
-        self.pending = None if targets is None else dict(targets)
-        return sent, self.pending
+        decided = self.strategy.decide(self.market)
+        if decided is None:
+            tickets = [] if self.pending is None else self._tickets(self.pending)
+            self.pending = None
+        else:
+            targets = dict(decided)
+            tickets = self._tickets(targets)
+            sells = [t for t in tickets if t.side == "SELL"]
+            self.pending = targets if sells else None
+            tickets = sells or tickets
+        sent = submit(self.account, self.market, tickets)
+        return sent, None if decided is None else dict(decided)
 
-    def _send(self, targets: Mapping[str, float]) -> list[Sent]:
+    def _tickets(self, targets: Mapping[str, float]) -> list[OrderTicket]:
         snapshot = self.account.snapshot()
         symbols = sorted({p.symbol for p in snapshot.positions} | set(targets))
         if not symbols:
             return []
-        day = pd.Timestamp(self.market.last_session())
-        closes = self.market.panel(symbols, start=day.date())["close"]
+        today = self.market.last_session()
+        closes = self.market.raw_closes(symbols, start=today)
         prices = {} if closes.empty else {str(s): float(v) for s, v in closes.iloc[-1].items()}
-        tickets = rebalance(snapshot, targets, prices)
-        return submit(self.account, self.market, tickets, self.bands)
+        return rebalance(snapshot, targets, prices)
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,6 +91,7 @@ class RunResult:
     synthetic: bool
     source: str
     adjusted: bool
+    cancelled: list[str]  # why orders that had been accepted never filled
     bands: PriceBands
     stopped_on: date | None  # the day a risk limit engaged the kill switch
     untraded: list[str]  # held at the end, with no price on the last day
@@ -125,15 +127,17 @@ def run_backtest(
             slippage_bps=slippage_bps,
             account_id="backtest",
             clock=SessionClock(market),
+            bands=bands,
         )
     else:
         account = account_factory(market)
-    run = TradingRun(account, market, strategy, bands)
+    run = TradingRun(account, market, strategy)
 
     equity: list[float] = []
     decisions: dict[date, dict[str, float]] = {}
     sent: list[Sent] = []
     fills: list[Filled] = []
+    cancelled: list[str] = []
     stopped_on = None
     for day in days:
         market.advance_to(day)
@@ -144,7 +148,9 @@ def run_backtest(
         snapshot = account.snapshot()
         equity.append(snapshot.equity)
         for event in account.drain_events():
-            if event.type == "OrderFilled":
+            if event.type == "OrderCanceled":
+                cancelled.append(event.payload["order"]["reason"])
+            elif event.type == "OrderFilled":
                 order = event.payload["order"]
                 fills.append(
                     Filled(
@@ -172,7 +178,8 @@ def run_backtest(
         synthetic=meta.synthetic,
         source=meta.source,
         adjusted=meta.adjusted,
-        bands=run.bands,
+        cancelled=cancelled,
+        bands=account.bands if isinstance(account, DatedPaperAccount) else PriceBands(),
         stopped_on=stopped_on,
         untraded=_untraded(source, final, days[-1]),
     )
@@ -182,7 +189,7 @@ def _untraded(source: MarketDataProvider, account: AccountSnapshot, day: date) -
     held = [p.symbol for p in account.positions]
     if not held:
         return []
-    close = source.panel(held, start=day, end=day)["close"]
+    close = source.raw_closes(held, start=day, end=day)
     return [s for s in held if close.empty or not np.isfinite(close[s].iloc[-1])]
 
 

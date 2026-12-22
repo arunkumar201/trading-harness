@@ -8,7 +8,7 @@ import pytest
 from harness.connectors import MarketConnector, PaperConnector, ResearchConnector
 from harness.market import BhavcopyProvider, SyntheticProvider
 from harness.paper import OrderRefused, OrderTicket, PaperAccount
-from harness.testing import SessionClock
+from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import Effect, Health, ToolError, ToolRegistry
 
 TICKET = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1)
@@ -124,21 +124,23 @@ async def test_failed_save_undoes_the_order(demo: SyntheticProvider) -> None:
     assert connector.account.pending_events == ()
 
 
-async def test_many_orders_at_once_stay_consistent(demo: SyntheticProvider) -> None:
+async def test_many_orders_at_once_stay_consistent() -> None:
     events = []
 
     async def save(account: PaperAccount) -> None:
         events.extend(account.drain_events())
         await asyncio.sleep(0)
 
-    connector = PaperConnector(_account(demo), on_change=save)
+    provider = FrameProvider(frame({TICKET.symbol: [100.0, 100.0]}), 1)
+    connector = PaperConnector(_account(provider), on_change=save)
     await asyncio.gather(
         *(connector.change(lambda account: account.place_order(TICKET)) for _ in range(50))
     )
-    snapshot = connector.account.snapshot()
+    provider.advance()
+    snapshot = await connector.change(lambda account: account.snapshot())
     assert snapshot.positions[0].quantity == 50
     assert len({o.id for o in snapshot.orders}) == 50
-    assert [e.sequence for e in events] == list(range(1, 101))
+    assert [e.sequence for e in events] == list(range(1, 102))  # 50 taken, one session, 50 filled
 
 
 async def test_status(tmp_path: Path) -> None:
