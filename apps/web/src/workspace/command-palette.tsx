@@ -1,0 +1,121 @@
+import { useEffect } from "react";
+
+import { useApi } from "@/api/context";
+import { useInstruments } from "@/api/queries";
+import { TIMEFRAMES } from "@/api/types";
+import {
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
+import { resetChat } from "@/features/chat";
+
+import { closePalette, usePalette } from "./palette-store";
+import { useIntents, usePreferences, type DockTab, type LeftTab } from "./preferences";
+
+const PANELS: [LeftTab | DockTab, string][] = [
+  ["watchlist", "Watchlist"],
+  ["screener", "Screener"],
+  ["positions", "Positions"],
+  ["orders", "Orders"],
+  ["alerts", "Alerts"],
+  ["backtests", "Backtests"],
+  ["news", "News"],
+];
+
+export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
+  const open = usePalette((state) => state.open);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
+      event.preventDefault();
+      usePalette.setState((state) => ({ open: !state.open }));
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  return (
+    <CommandDialog
+      open={open}
+      onOpenChange={(next) => usePalette.setState({ open: next })}
+      title="Search or run"
+      description="Find a stock, open a panel or change the chart."
+      showCloseButton={false}
+    >
+      <CommandInput placeholder="Stock, panel or action" />
+      <CommandList>
+        <CommandEmpty>Nothing matches. Try a symbol, such as TCS.</CommandEmpty>
+        <Actions onSignedOut={onSignedOut} />
+        <Stocks />
+      </CommandList>
+    </CommandDialog>
+  );
+}
+
+function Actions({ onSignedOut }: { onSignedOut: () => void }) {
+  const api = useApi();
+  const symbol = usePreferences((state) => state.symbol);
+  const setTimeframe = usePreferences((state) => state.setTimeframe);
+  const setTheme = usePreferences((state) => state.setTheme);
+  const { openPanel, openTicket } = useIntents();
+  const actions: [string, () => void][] = [
+    [`Buy ${symbol}`, () => openTicket({ symbol, side: "BUY" })],
+    [`Sell ${symbol}`, () => openTicket({ symbol, side: "SELL" })],
+    ...PANELS.map(([id, title]): [string, () => void] => [`Open ${title}`, () => openPanel(id)]),
+    ...TIMEFRAMES.map((timeframe): [string, () => void] => [
+      `Chart in ${timeframe} bars`,
+      () => setTimeframe(timeframe),
+    ]),
+    ["Theme: same as this device", () => setTheme("system")],
+  ];
+  if (api.kind === "api") {
+    actions.push([
+      "Sign out",
+      () => {
+        resetChat();
+        void api.signOut().then(onSignedOut, onSignedOut);
+      },
+    ]);
+  }
+  return (
+    <CommandGroup heading="Actions">
+      {actions.map(([title, run]) => (
+        <CommandItem
+          key={title}
+          onSelect={() => {
+            closePalette();
+            run();
+          }}
+        >
+          {title}
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+}
+
+function Stocks() {
+  const { data } = useInstruments();
+  const setSymbol = usePreferences((state) => state.setSymbol);
+  return (
+    <CommandGroup heading="Stocks">
+      {data?.instruments.map(({ symbol, name }) => (
+        <CommandItem
+          key={symbol}
+          value={`${symbol} ${name}`}
+          onSelect={() => {
+            closePalette();
+            setSymbol(symbol);
+          }}
+        >
+          <span className="w-28 font-medium">{symbol}</span>
+          <span className="truncate text-muted-foreground">{name}</span>
+        </CommandItem>
+      ))}
+    </CommandGroup>
+  );
+}

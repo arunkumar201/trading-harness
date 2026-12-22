@@ -60,6 +60,8 @@ export const usePreferences = create<Preferences>()(
   ),
 );
 
+const LEFT_TABS: readonly string[] = ["watchlist", "screener"] satisfies LeftTab[];
+
 /** Requests from one panel to another. Not kept after a reload. */
 interface Intents {
   /** Fills in the order ticket. `id` changes every time, so the same request twice still counts. */
@@ -68,6 +70,9 @@ interface Intents {
   chatDraft: { id: number; text: string } | null;
   /** The backtest the results panel should open. */
   backtestId: string | null;
+  /** The panel to bring to the front. A new object each time, so asking twice still counts. */
+  panel: { id: LeftTab | DockTab } | null;
+  openPanel: (id: LeftTab | DockTab) => void;
   openTicket: (ticket: { symbol: string; side: Side; quantity?: number; price?: number }) => void;
   askInChat: (text: string) => void;
   openBacktest: (id: string) => void;
@@ -79,6 +84,13 @@ export const useIntents = create<Intents>()((set) => ({
   ticket: null,
   chatDraft: null,
   backtestId: null,
+  panel: null,
+  openPanel: (id) => {
+    set({ panel: { id } });
+    usePreferences.setState(
+      LEFT_TABS.includes(id) ? { leftTab: id as LeftTab } : { dockTab: id as DockTab },
+    );
+  },
   openTicket: (ticket) => {
     set({ ticket: { id: nextId++, ...ticket } });
     usePreferences.setState({ symbol: ticket.symbol });

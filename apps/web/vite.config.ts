@@ -28,7 +28,7 @@ export default defineConfig(({ mode }) => {
     resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
     server: { port: PORT, strictPort: true, proxy },
     preview: { port: PORT, strictPort: true, proxy },
-    build: { target: "es2023", sourcemap: true },
+    build: { target: "es2023", sourcemap: "hidden" },
     test: {
       environment: "jsdom",
       setupFiles: ["./src/test/setup.ts"],

@@ -1,27 +1,17 @@
 import type { ToolCallView } from "./store";
 
+/** Tool names are in docs/contract.md. A tool added later still gets a readable name below. */
 const NAMES: Record<string, string> = {
-  get_quote: "Price",
-  get_quotes: "Prices",
-  get_price: "Price",
-  get_overview: "Market overview",
-  market_overview: "Market overview",
-  get_bars: "Price history",
-  get_portfolio: "Paper portfolio",
-  portfolio: "Paper portfolio",
-  get_account: "Paper account",
-  place_order: "Paper order",
-  place_paper_order: "Paper order",
-  paper_order: "Paper order",
-  cancel_order: "Cancel paper order",
-  cancel_paper_order: "Cancel paper order",
+  list_instruments: "Stock list",
+  get_price_history: "Price history",
+  get_market_overview: "Market overview",
   run_backtest: "Backtest",
-  backtest: "Backtest",
-  get_events: "News and events",
-  get_news: "News",
-  world_events: "News and events",
-  list_services: "Connected services",
-  services: "Connected services",
+  get_factor_ic: "Factor test",
+  get_paper_account: "Paper account",
+  place_paper_order: "Paper order",
+  cancel_paper_order: "Cancel paper order",
+  get_world_events: "News and events",
+  get_world_market_data: "World markets",
 };
 
 /** `market.get_quote`, `market__get_quote` and `get_quote` are all "Price". */
