@@ -1,4 +1,4 @@
-"""The alert engine: takes quotes and events, and saves an alert once for each occurrence.
+"""The alert engine: takes quotes, events and account figures. One alert for each occurrence.
 
 How "once" holds, also across restarts and two engines on one file:
 
@@ -28,10 +28,11 @@ from typing import Any, NamedTuple
 from ..calendar import CalendarError, Session, TradingCalendar
 from ..chain import canonical_json
 from ..clock import IST, Clock, require_aware
+from ..notify.inapp import IN_APP
 from ..notify.outbox import Outbox
 from ..ops.audit import AuditLog
 from ..ops.metrics import Metrics
-from ..types import MarketEvent, Quote
+from ..types import AccountDay, MarketEvent, Quote
 from .bars import Bar, BarBuilder
 from .checks import (
     BarCheck,
@@ -39,18 +40,22 @@ from .checks import (
     DayMoveCheck,
     IndicatorCheck,
     PriceLevelCheck,
+    StaleCheck,
     Verdict,
     VolumeCheck,
     WindowMoveCheck,
+    rupees,
 )
 from .gate import GateResult, QuoteGate
 from .rules import (
     AlertSpec,
+    DailyLoss,
     EventMatch,
     IndicatorCondition,
     Interval,
     PercentMove,
     PriceLevel,
+    StaleFeed,
     VolumeJump,
 )
 from .store import AlertStore, Firing, RuleState, StoredRule
@@ -104,6 +109,8 @@ class _Book:
 
 @dataclass(slots=True, eq=False)
 class _EventRule:
+    """A rule that no price drives: news, or the account."""
+
     rule: StoredRule
     keywords: re.Pattern[str] | None
     states: dict[bool, RuleState]
@@ -157,6 +164,7 @@ class AlertEngine:
         self._books: dict[_BookKey, _Book] = {}
         self._event_rules: list[_EventRule] = []
         self._data_version = -1
+        self._started = clock.now()
         self._unsaved: dict[_Runtime, _Due] = {}
         """Bar alerts that the database refused. No later quote would raise them again.
         shortcut: held in memory, so a restart during a database outage loses them."""
@@ -200,6 +208,25 @@ class AlertEngine:
             self._on_fired()
         return firings
 
+    def on_account(self, account: AccountDay) -> tuple[Firing, ...]:
+        """Call after each change in the account's value. Fires at most once a session.
+
+        Broken figures and database errors are raised: a loss warning must not vanish quietly.
+        """
+        require_aware(account.as_of)
+        loss, limit = account.loss, account.max_daily_loss
+        if not (loss.is_finite() and limit.is_finite() and limit > 0):
+            raise ValueError("account figures must be finite, and the loss limit above zero")
+        now = self._clock.now()
+        if account.session != self._calendar.local_date(now):
+            return ()
+        with self._lock:
+            matches = [r for r in self._event_rules if self._lost(r, account)]
+            firings = self._fire_account(matches, account, now) if matches else ()
+        if firings and self._on_fired:
+            self._on_fired()
+        return firings
+
     def tick(self) -> tuple[Firing, ...]:
         """Call about once a second: closes finished bars, ends expired rules, sees new rules."""
         fired: list[Firing] = []
@@ -219,6 +246,9 @@ class AlertEngine:
                         due += self._on_bar(series, bar, now)
                 if due:
                     fired += self._fire([_due(r, now, "bar close") for r in due])
+            quiet = self._gone_quiet(now)
+            if quiet:
+                fired += self._fire([_due(r, now, "price feed check") for r in quiet])
             self._expire(now)
         if fired and self._on_fired:
             self._on_fired()
@@ -274,7 +304,7 @@ class AlertEngine:
         grouped: defaultdict[str, list[StoredRule]] = defaultdict(list)
         events: list[StoredRule] = []
         for rule in rules.values():
-            if isinstance(rule.spec.trigger, EventMatch):
+            if isinstance(rule.spec.trigger, EventMatch | DailyLoss):
                 events.append(rule)
             elif rule.spec.instrument_id is not None:
                 grouped[rule.spec.instrument_id].append(rule)
@@ -366,9 +396,13 @@ class AlertEngine:
                 check = VolumeCheck(trigger, series.builder)
             case IndicatorCondition():
                 check = IndicatorCheck(trigger)
-            case EventMatch():
+            case StaleFeed():
+                check = StaleCheck(trigger)
+            case EventMatch() | DailyLoss():
                 return None
-        runtime = _Runtime(rule, is_sample, state, saved is not None, check)
+        # An outage is counted from when the rule was made, so it is never "already true" then.
+        judged = saved is not None or isinstance(check, StaleCheck)
+        runtime = _Runtime(rule, is_sample, state, judged, check)
         if isinstance(trigger, VolumeJump | IndicatorCondition):
             self._listen(runtime, check, trigger.interval, book, old)
             self._replay(runtime, trigger.interval, book)
@@ -434,6 +468,33 @@ class AlertEngine:
                 new=not runtime.judged and self._new_today(runtime, quote, session),
             ):
                 due.append(runtime)
+        return due
+
+    def _gone_quiet(self, now: datetime) -> list[_Runtime]:
+        """The stale feed rules that are due. Only an open market can be quiet."""
+        try:
+            session = self._calendar.session(self._calendar.local_date(now))
+        except CalendarError:
+            return []
+        if session is None or not session.contains(now):
+            return []
+        due = []
+        for (instrument_id, is_sample), book in self._books.items():
+            sample_at = self.gate.last_accepted(instrument_id, is_sample=True)
+            at = sample_at if is_sample else self.gate.last_accepted(instrument_id)
+            # An app running on sample prices has no real feed to lose.
+            if at is None and (is_sample or sample_at is not None):
+                continue
+            for runtime in book.runtimes:
+                check = runtime.check
+                if not isinstance(check, StaleCheck):
+                    continue
+                last_price = at or session.open
+                since = max(session.open, self._started, runtime.rule.updated_at, last_price)
+                if now - since > check.limit and self._is_due(
+                    runtime, Verdict.ACTIVE, now, session.day
+                ):
+                    due.append(runtime)
         return due
 
     def _on_bar(self, series: _Series, bar: Bar, now: datetime) -> list[_Runtime]:
@@ -589,7 +650,8 @@ class AlertEngine:
         firing = self._save(
             rule,
             title=f"{symbol} {phrase}",
-            body=f"Price time: {_ist(market_at)}. Source: {source}.",
+            body=f"{'Checked' if isinstance(runtime.check, StaleCheck) else 'Price time'}: "
+            f"{_ist(market_at)}. Source: {source}.",
             detail={**figures, "source": source, "trigger": rule.spec.trigger.kind},
             occurrence=str(state.episode),
             instrument_id=rule.spec.instrument_id,
@@ -630,6 +692,9 @@ class AlertEngine:
         key = json.dumps([rule.rule_id, rule.revision, kind, occurrence])
         if not self._store.add_firing(firing, key):
             return None
+        channels, quiet = rule.spec.channels, rule.spec.quiet
+        if quiet is not None and rule.spec.severity != "critical" and quiet.covers(now):
+            channels = (IN_APP,)
         self._store.save_state(rule.rule_id, rule.revision, is_sample, state)
         self._outbox.enqueue(
             dedupe_key=f"alert:{key}",
@@ -637,7 +702,7 @@ class AlertEngine:
             title=firing.title,
             body=firing.body,
             severity=rule.spec.severity,
-            channels=rule.spec.channels,
+            channels=channels,
             instrument_id=instrument_id,
             ref_id=firing.firing_id,
             is_sample=is_sample,
@@ -711,6 +776,59 @@ class AlertEngine:
         for entry, _, state in saved:
             entry.states[event.is_sample] = state
             self._metrics.firings.labels("event").inc()
+        return tuple(firing for _, firing, _ in saved)
+
+    # --- the account
+
+    def _lost(self, entry: _EventRule, account: AccountDay) -> bool:
+        spec, trigger = entry.rule.spec, entry.rule.spec.trigger
+        if not isinstance(trigger, DailyLoss):
+            return False
+        state = entry.states[account.is_sample]
+        if spec.repeat == "once" and state.episode:
+            return False
+        fired = state.last_fired_at
+        if fired is not None and self._calendar.local_date(fired) == account.session:
+            return False
+        return account.loss * 100 >= account.max_daily_loss * trigger.pct_of_limit
+
+    def _fire_account(
+        self, matches: Sequence[_EventRule], account: AccountDay, now: datetime
+    ) -> tuple[Firing, ...]:
+        saved: list[tuple[_EventRule, Firing, RuleState]] = []
+        loss, limit = account.loss, account.max_daily_loss
+        share = loss * 100 / limit
+        with self._store.db.transaction(durable=True):
+            for entry in matches:
+                rule = entry.rule
+                if not self._store.is_current(rule.rule_id, rule.revision) or self._expired(
+                    rule, now
+                ):
+                    continue
+                state = RuleState(True, entry.states[account.is_sample].episode + 1, now)
+                firing = self._save(
+                    rule,
+                    title=f"Today's loss is {rupees(loss)}, {share:.0f}% of the"
+                    f" {rupees(limit)} daily limit",
+                    body=f"Account figures from {_ist(account.as_of)}.",
+                    detail={
+                        "trigger": "daily_loss",
+                        "loss": str(loss),
+                        "max_daily_loss": str(limit),
+                        "session": account.session.isoformat(),
+                    },
+                    occurrence=f"day:{account.session.isoformat()}",
+                    instrument_id=None,
+                    now=now,
+                    market_at=account.as_of,
+                    is_sample=account.is_sample,
+                    state=state,
+                )
+                if firing is not None:
+                    saved.append((entry, firing, state))
+        for entry, _, state in saved:
+            entry.states[account.is_sample] = state
+            self._metrics.firings.labels("daily_loss").inc()
         return tuple(firing for _, firing, _ in saved)
 
     # --- upkeep

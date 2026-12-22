@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, time
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal, Self
@@ -15,6 +16,7 @@ from pydantic import (
     model_validator,
 )
 
+from ..clock import IST
 from ..notify.base import Severity
 from ..notify.inapp import IN_APP
 
@@ -117,8 +119,43 @@ class EventMatch(_Model):
     verified_only: bool = False
 
 
+class StaleFeed(_Model):
+    """No price for this long while the market is open."""
+
+    kind: Literal["stale_feed"] = "stale_feed"
+    seconds: int = Field(default=60, ge=30, le=3600)
+
+
+class DailyLoss(_Model):
+    """The account's loss today has reached this share of the daily loss limit."""
+
+    kind: Literal["daily_loss"] = "daily_loss"
+    pct_of_limit: Percent = Decimal(80)
+
+
+class QuietHours(_Model):
+    """A daily window in IST. It may run over midnight."""
+
+    start: time
+    end: time
+
+    @model_validator(mode="after")
+    def _clear(self) -> Self:
+        if self.start.tzinfo or self.end.tzinfo:
+            raise ValueError("quiet times are in IST, so give them without a zone")
+        if self.start == self.end:
+            raise ValueError("start and end of the quiet time must differ")
+        return self
+
+    def covers(self, at: datetime) -> bool:
+        now = at.astimezone(IST).time()
+        if self.start < self.end:
+            return self.start <= now < self.end
+        return now >= self.start or now < self.end
+
+
 Trigger = Annotated[
-    PriceLevel | PercentMove | VolumeJump | IndicatorCondition | EventMatch,
+    PriceLevel | PercentMove | VolumeJump | IndicatorCondition | EventMatch | StaleFeed | DailyLoss,
     Field(discriminator="kind"),
 ]
 
@@ -126,7 +163,7 @@ Trigger = Annotated[
 class AlertSpec(_Model):
     name: Word
     instrument_id: InstrumentId | None = None
-    """Needed by every rule but an event rule, where None means any instrument."""
+    """None for a daily loss rule. An event rule may leave it out, which means any instrument."""
     trigger: Trigger
     severity: Severity = "info"
     channels: tuple[Word, ...] = Field(default=(IN_APP,), min_length=1, max_length=8)
@@ -136,12 +173,20 @@ class AlertSpec(_Model):
     fire_if_already_true: bool = True
     """False waits for the condition to become true after the rule was made."""
     expires_at: AwareDatetime | None = None
+    quiet: QuietHours | None = None
+    """Inside it, an alert that isn't critical goes to the app's inbox only."""
 
     @model_validator(mode="after")
     def _has_instrument(self) -> Self:
-        if self.instrument_id is None:
+        if isinstance(self.trigger, DailyLoss):
+            if self.instrument_id is not None:
+                raise ValueError("a daily loss rule is about the account, not one instrument")
+            if not self.fire_if_already_true:
+                raise ValueError("a daily loss rule always fires when the loss is already there")
+        elif self.instrument_id is None:
             if not isinstance(self.trigger, EventMatch):
-                raise ValueError("this trigger needs an instrument_id")
+                # Pydantic reports a ValueError only, not a TypeError.
+                raise ValueError("this trigger needs an instrument_id")  # noqa: TRY004
             t = self.trigger
             if not (t.kinds or t.tags or t.keywords or t.min_severity):
                 raise ValueError("an event rule for any instrument needs at least one filter")
