@@ -32,6 +32,7 @@ jobs:
       - run: uv sync --locked --all-packages
       - run: scripts/lint.sh python
       - run: scripts/test.sh python
+      - run: scripts/test.sh vendor
 
   web:
     runs-on: ubuntu-24.04
@@ -75,6 +76,7 @@ jobs:
           enable-cache: false
       - run: scripts/lint.sh infra
       - run: scripts/lint.sh secrets
+      - run: scripts/lint.sh licenses
       - run: scripts/start.sh --metrics
       - run: scripts/seed.sh
       - run: scripts/check.sh

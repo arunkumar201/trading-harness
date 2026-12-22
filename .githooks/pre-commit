@@ -10,3 +10,4 @@ scripts/lint.sh secrets
 if touched '\.py$|^pyproject\.toml$|^uv\.lock$|^\.importlinter$'; then scripts/lint.sh python; fi
 if touched '^apps/web/'; then scripts/lint.sh web; fi
 if touched '^scripts/|^\.githooks/|^\.github/'; then scripts/lint.sh infra; fi
+if touched '^vendor/'; then scripts/lint.sh licenses; fi

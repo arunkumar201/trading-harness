@@ -45,12 +45,21 @@ The rules every person and every agent follows in this repo. CI enforces the one
 - Server data lives in TanStack Query, and shared screen state in Zustand. Don't copy one into the other.
 - Everything in the bundle is public. No key goes in the web app or in a `VITE_` variable.
 
+## Code from open source projects
+
+Copying a good open source project and building on it is the normal way to work here.
+
+- It goes in `vendor/<project>/`, with its `LICENSE` and `NOTICE`, and a row in `vendor/README.md` with the source, the commit and what we changed.
+- MIT, BSD and Apache-2.0 only. CI refuses GPL and AGPL. Such a project runs as its own service, as WorldMonitor does.
+- Our formatter, linter and type checks skip `vendor/`, so the copy stays easy to compare with the original. Its own tests still run.
+- Put our changes in `packages/`, around the copy. If you must edit the copy, list the edit in `vendor/README.md`.
+- Read it before you copy it. Remove anything that can place a real order or send data somewhere.
+
 ## Security
 
 - Secrets live in `.env` only. Never put one in code, logs, a test or an image.
 - Add each new setting to `.env.example` with what it is for and whether it is required. The app must still start without it.
 - News, web pages and model output are untrusted text. They never decide what code runs or which order is placed.
-- Copy code only from MIT, BSD or Apache-2.0 projects, and keep the notice. WorldMonitor is AGPL-3.0, so it runs as its own service and none of its code comes into this repo.
 - Pin Docker images and GitHub Actions to an exact version.
 
 ## Logs and metrics
