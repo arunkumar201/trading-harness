@@ -296,3 +296,13 @@ def test_a_forecast_is_backfill_when_the_data_has_later_sessions(noise, tmp_path
     assert not any(f.is_backfill for f in before)
     after = forecast(data, card.model_id, registry, as_of=day, now=lambda: close)
     assert all(f.is_backfill for f in after)
+
+
+def test_the_bearish_list_is_tested_too():
+    rows = _walk_forward_rows()
+    losers = rows["instrument_id"].isin(["NSE:S10", "NSE:S11"])
+    rows.loc[losers, "ret"] -= 0.03
+    rows.loc[losers, "lightgbm.expected_return"] = -0.05
+    rows.loc[losers, "lightgbm.prob_positive"] = 0.3
+    report = build_report(rows, SPEC, FAST)
+    assert report["portfolio"]["bearish_lag_universe"]["low"] > 0

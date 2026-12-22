@@ -212,6 +212,10 @@ def simulate_picks(
     out["net"] = out["gross"] - out["cost"]
     out["pick_mean"] = by_session["ret"].mean() - by_session["cost"].mean()
     out["excess"] = out["pick_mean"] - out["universe"]
+    # The bearish list says "avoid these": it is right when they do worse than the rest.
+    avoid = rows[chosen["side"] == -1].sort_values(["session", "score"])
+    avoid = avoid.groupby("session").head(policy.max_names)
+    out["bearish_lag"] = out["universe"] - avoid.groupby("session")["ret"].mean()
     return out
 
 
@@ -236,6 +240,9 @@ def _portfolio(daily: pd.DataFrame, horizon: int, block: int, s: TrainSettings) 
         "universe_per_period": float(daily["universe"].mean()),
         "pick_excess_over_universe": _range(
             block_bootstrap(daily["excess"].to_numpy(), block, s.bootstrap_rounds, s.seed)
+        ),
+        "bearish_lag_universe": _range(
+            block_bootstrap(daily["bearish_lag"].to_numpy(), block, s.bootstrap_rounds, s.seed)
         ),
         "sessions": len(daily),
         "sessions_without_picks": int((daily["picks"] == 0).sum()),

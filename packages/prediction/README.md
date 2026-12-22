@@ -91,6 +91,11 @@ How to score it. Let `t` be `as_of_session`. A bar with no volume is not a trade
   so is a universe member with no prices.
 - **Walk-forward:** train on the past, test on the next block. Training rows whose result overlaps
   the test block are purged, plus an embargo at least as long as the horizon.
+- **Bearish list:** tested on its own, as "these do worse than the rest". The tools show it only
+  when that test passed, or when experimental models are asked for. Serving uses the same ranking
+  limits and costs as the test.
+- **Live before backfill:** a later backfill never replaces a live ranking, and results that
+  include backfill carry a warning.
 - **Two baselines:** the historical average, and a small linear model on momentum and volatility.
 - **Calibration:** fitted on purged predictions inside the training period only.
 - **Costs:** STT, stamp duty, exchange and SEBI fees, GST, depository charge, spread and impact.

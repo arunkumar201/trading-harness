@@ -354,3 +354,60 @@ def test_tool_calls_stay_fast_with_20k_forecasts(
         times.sort()
         print(f"{name}: p50 {times[30]:.2f} ms, p95 {times[57]:.2f} ms")
         assert times[57] < 50
+
+
+def test_a_later_backfill_does_not_replace_the_live_ranking(
+    store: SqliteForecastStore, registry: FileModelRegistry
+) -> None:
+    live = forecast("NSE:INFY")
+    backfill = live.model_copy(
+        update={
+            "forecast_id": "fc_backfill",
+            "model_id": "newer",
+            "is_backfill": True,
+            "created_at": live.created_at + timedelta(days=1),
+        }
+    )
+    store.save([live, backfill])
+    tools = PredictionTools(store, registry)
+    ranked = tools.call("get_stock_rankings", {"horizon": 5})
+    assert data(ranked)["model_id"] == live.model_id
+    assert "BACKFILL" not in (ranked.warning or "")
+    one = data(tools.call("get_stock_forecast", {"instrument_id": "NSE:INFY", "horizon": 5}))
+    assert one["forecasts"][0]["forecast_id"] == live.forecast_id
+
+
+def test_a_ranking_made_only_of_backfill_says_so(
+    store: SqliteForecastStore, registry: FileModelRegistry
+) -> None:
+    store.save([forecast().model_copy(update={"is_backfill": True})])
+    result = PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})
+    assert "BACKFILL" in (result.warning or "")
+
+
+@pytest.mark.parametrize(("low", "shown"), [(0.001, True), (-0.001, False), (None, False)])
+def test_the_bearish_list_needs_its_own_test_and_uses_the_tested_limits(
+    store: SqliteForecastStore, registry: FileModelRegistry, low: float | None, shown: bool
+) -> None:
+    fall = forecast("NSE:INFY").model_copy(update={"expected_return": -0.05, "prob_positive": 0.3})
+    tested = card(fall.model_id, ModelStatus.APPROVED).model_copy(
+        update={
+            "report": {"portfolio": {"bearish_lag_universe": {"low": low}}},
+            "settings": {"policy": {"bearish_max_prob": 0.35}},
+        }
+    )
+    registry.save(tested, {})
+    store.save([fall])
+    tools = PredictionTools(store, registry)
+    got = data(tools.call("get_stock_rankings", {"horizon": 5}))
+    assert bool(got["bearish"]) is shown
+    assert ("has not passed its own test" in got["note"]) is not shown
+    # A stock the tested limits reject stays rejected when serving.
+    stricter = tested.model_copy(
+        update={"model_id": "strict", "settings": {"policy": {"bearish_max_prob": 0.2}}}
+    )
+    registry.save(stricter, {})
+    newer = {"forecast_id": "fc_s", "model_id": "strict"}
+    newer["created_at"] = fall.created_at + timedelta(days=1)
+    store.save([fall.model_copy(update=newer)])
+    assert data(tools.call("get_stock_rankings", {"horizon": 5}))["bearish"] == []

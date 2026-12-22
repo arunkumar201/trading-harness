@@ -116,7 +116,7 @@ class ForecastStore(Protocol):
         """Return one model's forecasts for every stock in a session, ordered by instrument.
 
         ``as_of=None`` means the newest saved session. Without ``model_id``, an approved model is
-        preferred, then the one whose forecasts were created last.
+        preferred, then one with live forecasts over a backfill, then the one created last.
         """
         ...
 
@@ -231,7 +231,7 @@ class SqliteForecastStore:
         """Return one model's forecasts for every stock in a session, ordered by instrument.
 
         ``as_of=None`` means the newest saved session. Without ``model_id``, an approved model is
-        preferred, then the one whose forecasts were created last.
+        preferred, then one with live forecasts over a backfill, then the one created last.
         """
         # ``where`` is built only from the fixed text below; every value is a bound parameter.
         where = "data_kind = ? AND horizon = ?"
@@ -254,7 +254,8 @@ class SqliteForecastStore:
             if model_id is None:
                 chosen = conn.execute(
                     f"SELECT model_id FROM forecasts WHERE {where} GROUP BY model_id "  # noqa: S608
-                    "ORDER BY max(approved) DESC, max(created_at) DESC, model_id LIMIT 1",
+                    "ORDER BY max(approved) DESC, min(json_extract(payload, '$.is_backfill')), "
+                    "max(created_at) DESC, model_id LIMIT 1",
                     params,
                 ).fetchone()
                 if chosen is None:

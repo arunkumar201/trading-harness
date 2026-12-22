@@ -42,6 +42,13 @@ EXPERIMENTAL_WARNING: Final = (
     "Do not rely on its forecasts."
 )
 
+BACKFILL_WARNING: Final = (
+    "BACKFILL: includes forecasts made after the fact. They are not live forecasts."
+)
+UNTESTED_BEARISH_NOTE: Final = (
+    "The bearish list is not shown because this model has not passed its own test for it."
+)
+
 _logger = logging.getLogger(__name__)
 
 
@@ -254,14 +261,30 @@ class PredictionTools:
             raise _NotFoundError(
                 f"No {args.data_kind} forecasts are saved for horizon {args.horizon}{session}."
             )
-        policy = RankingPolicy(max_names=args.max_names, allow_experimental=args.allow_experimental)
-        ranking = rank(forecasts, forecasts[0].spec, policy)
+        policy, bearish_tested = self._tested_limits(forecasts[0].model_id)
+        shown = {"max_names": args.max_names, "allow_experimental": args.allow_experimental}
+        ranking = rank(forecasts, forecasts[0].spec, policy.model_copy(update=shown))
+        if ranking.bearish and not (bearish_tested or args.allow_experimental):
+            note = f"{len(ranking.bullish)} bullish of {ranking.considered} stocks passed. "
+            ranking = ranking.model_copy(update={"bearish": (), "note": note})
+        if not (bearish_tested or args.allow_experimental):
+            ranking = ranking.model_copy(update={"note": f"{ranking.note} {UNTESTED_BEARISH_NOTE}"})
         data = _to_json(ranking)
         for side, ranked in (("bullish", ranking.bullish), ("bearish", ranking.bearish)):
             data[side] = [
                 {**_to_json(stock), "forecast": _forecast_view(stock.forecast)} for stock in ranked
             ]
         return _success({"model_id": forecasts[0].model_id, **data}, forecasts)
+
+    def _tested_limits(self, model_id: str) -> tuple[RankingPolicy, bool]:
+        """The limits the model was tested with, and whether its bearish list passed."""
+        try:
+            card = self._registry.card(model_id)
+        except ModelNotFoundError:
+            return RankingPolicy(), False
+        low = card.report.get("portfolio", {}).get("bearish_lag_universe", {}).get("low")
+        policy = RankingPolicy.model_validate(card.settings.get("policy", {}))
+        return policy, low is not None and low > 0
 
     def _forecast_history(self, args: _ForecastHistoryArguments) -> ToolResult:
         forecasts = self._store.history(
@@ -320,11 +343,16 @@ def _explain(error: ValidationError) -> str:
 
 
 def _one_per_spec(forecasts: Iterable[Forecast]) -> list[Forecast]:
-    """Pick one model per spec: newest session, then approved, then created last."""
+    """Pick one model per spec: newest session, then approved, then live, then created last."""
     best: dict[str, Forecast] = {}
     for forecast in sorted(
         forecasts,
-        key=lambda f: (f.as_of_session, f.model_status is ModelStatus.APPROVED, f.created_at),
+        key=lambda f: (
+            f.as_of_session,
+            f.model_status is ModelStatus.APPROVED,
+            not f.is_backfill,
+            f.created_at,
+        ),
     ):
         best[forecast.spec.key] = forecast
     return sorted(best.values(), key=lambda f: (f.spec.horizon, f.spec.key))
@@ -337,6 +365,8 @@ def _success(data: dict[str, Any], sources: Sequence[Forecast] | Sequence[ModelC
         warnings.append(SAMPLE_WARNING)
     if any(_status(source) is ModelStatus.EXPERIMENTAL for source in sources):
         warnings.append(EXPERIMENTAL_WARNING)
+    if any(isinstance(source, Forecast) and source.is_backfill for source in sources):
+        warnings.append(BACKFILL_WARNING)
     return ToolResult(ok=True, data=data, warning=" ".join(warnings) or None)
 
 
