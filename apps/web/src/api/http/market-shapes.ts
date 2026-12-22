@@ -8,6 +8,7 @@ import type {
   ScreenerData,
   ServicesData,
 } from "../types";
+import { toKey } from "@/lib/instrument";
 import {
   type Decode,
   flag,
@@ -21,6 +22,9 @@ import {
   text,
   withDefault,
 } from "./decode";
+
+/** Services may name an NSE stock "NSE:TCS". Here it is always "TCS", so names from two answers match. */
+export const stockKey: Decode<string> = (value, path) => toKey(text(value, path));
 
 const health = oneOf(["ok", "degraded", "down", "not_configured"]);
 
@@ -49,13 +53,13 @@ export const servicesData = object<ServicesData>({
 
 export const instrumentList = object<InstrumentList>({
   instruments: list(
-    object({ symbol: text, name: text, sector: text, exchange: text, isin: nullable(text) }),
+    object({ symbol: stockKey, name: text, sector: text, exchange: text, isin: nullable(text) }),
   ),
   meta: dataMeta,
 });
 
 const mover = object<Mover>({
-  symbol: text,
+  symbol: stockKey,
   name: text,
   close: number,
   change_pct: number,
@@ -73,7 +77,7 @@ export const marketOverview = object<MarketOverview>({
 export const screenerData = object<ScreenerData>({
   rows: list(
     object({
-      symbol: text,
+      symbol: stockKey,
       name: text,
       sector: text,
       last: number,
@@ -101,7 +105,7 @@ const quoteTime: Decode<number> = (value, path) => {
 export const quoteBatch = object<QuoteBatch>({
   quotes: list(
     object({
-      symbol: text,
+      symbol: stockKey,
       last: number,
       open: number,
       high: number,
