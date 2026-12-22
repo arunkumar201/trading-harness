@@ -1,18 +1,23 @@
 import json
 from collections.abc import Mapping
 from datetime import date
+from decimal import Decimal
 
 import pandas as pd
 from harness.market import MarketDataProvider, SyntheticProvider
-from harness.paper import PaperAccount, RiskLimits
+from harness.paper import OrderTicket, PaperAccount, RiskLimits
 from harness.research import BacktestSpec
+from harness.testing import FrameProvider, frame
 from harness_backtest import (
+    BandRow,
+    PriceBands,
     RankedStrategy,
     ReplayProvider,
     TradingRun,
     build_report,
     check_lookahead,
     run_backtest,
+    submit,
 )
 from harness_backtest.replay import sessions
 
@@ -92,3 +97,14 @@ def test_a_tripped_risk_limit_is_reported(source: SyntheticProvider) -> None:
     assert result.stopped_on is not None
     assert any("stopped trading" in w for w in build_report(result)["warnings"])
     assert not [s for s in result.sent if s.day > result.stopped_on and s.reason is None]
+
+
+def test_a_stock_at_its_circuit_limit_is_held_back() -> None:
+    provider = FrameProvider(frame({"A": [100.0, 100.0, 110.0]}))
+    account = PaperAccount(provider)
+    bands = PriceBands([BandRow("A", date(2020, 1, 1), Decimal("0.10"))])
+    ticket = OrderTicket(symbol="A", side="BUY", quantity=1)
+    (sent,) = submit(account, provider, [ticket], bands)
+    assert sent.order is None
+    assert sent.reason == "Locked at the circuit limit."
+    assert not account.snapshot().orders

@@ -105,12 +105,16 @@ def submit(
     day = market.last_session()
     out = []
     for ticket in tickets:
-        close = market.panel([ticket.symbol])["close"].iloc[-2:, 0].to_list()
-        if not math.isfinite(close[-1]):
+        close = market.panel([ticket.symbol])["close"].iloc[:, 0]
+        if close.empty or not math.isfinite(close.iloc[-1]):
             out.append(Sent(day, ticket, None, "The stock did not trade."))
             continue
-        if len(close) == 2 and math.isfinite(close[0]):
-            price, previous = (Decimal(str(round(v, 2))) for v in (close[1], close[0]))
+        # The band is set from the last close the stock had, even after days without a trade.
+        earlier = close.iloc[:-1].dropna()
+        if not earlier.empty:
+            price, previous = (
+                Decimal(str(round(float(v), 2))) for v in (close.iloc[-1], earlier.iloc[-1])
+            )
             if bands.locked(ticket.symbol, day, ticket.side, price, previous):
                 out.append(Sent(day, ticket, None, "Locked at the circuit limit."))
                 continue
