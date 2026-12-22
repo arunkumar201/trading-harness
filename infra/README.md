@@ -26,7 +26,7 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 ## Good to know
 
 - **Only this computer can open the app.** To let others in, set `HARNESS_API_TOKEN` and then `BIND_ADDRESS` in `.env`. Put a proxy with HTTPS in front before you open it to the internet.
-- **More workers:** `docker compose up --detach --scale worker=3`
+- **The background worker is off.** `compose.yaml` has it ready for when `harness_api.worker` exists. After that, `docker compose up --detach --scale worker=3` runs three.
 - **Logs:** `docker compose logs --follow api worker`. Each line is JSON.
 - **Database copy:** `docker compose exec -T postgres pg_dump -U harness -Fc harness > harness.dump`
 - **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.

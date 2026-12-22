@@ -1,4 +1,6 @@
-"""Loads sample data through the public API. Standard library only, so it runs on any Python 3.9+."""
+"""Loads sample data through the public API. Standard library only, for any Python 3.9+."""
+
+# ruff: noqa: S310 - the address is always the local API
 
 import json
 import os

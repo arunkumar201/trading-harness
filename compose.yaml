@@ -63,8 +63,10 @@ services:
       start_period: 30s
 
   # Slow work: research agents, forecasts and alert checks. Add more with --scale worker=3.
+  # Off until harness_api.worker exists. Delete the profiles line to turn it on.
   worker:
     <<: *backend
+    profiles: [worker]
     command: [python, -m, harness_api.worker]
     depends_on:
       api: { condition: service_healthy } # the API applies the database migrations

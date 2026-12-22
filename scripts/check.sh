@@ -56,7 +56,7 @@ if [ -n "$(docker compose --profile metrics ps --quiet prometheus)" ]; then
   # A target can take one 15-second round to show up.
   for _ in 1 2 3 4 5 6 7 8; do
     down="$(docker compose --profile metrics exec -T prometheus \
-      promtool query instant http://localhost:9090 'up == 0 or absent(up{job="worker"})' || echo unreachable)"
+      promtool query instant http://localhost:9090 'up == 0' || echo unreachable)"
     [ -n "$down" ] || break
     sleep 5
   done

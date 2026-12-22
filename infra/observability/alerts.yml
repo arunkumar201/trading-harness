@@ -7,11 +7,6 @@ groups:
         for: 1m
         labels: { severity: critical }
         annotations: { summary: "{{ $labels.job }} is not answering" }
-      - alert: NoWorker
-        expr: absent(up{job="worker"})
-        for: 2m
-        labels: { severity: critical }
-        annotations: { summary: No worker is running, so research and alerts are not being processed }
       - alert: ApiErrors
         expr: sum(rate(http_requests_total{job="api",status=~"5.."}[5m])) / sum(rate(http_requests_total{job="api"}[5m])) > 0.05
         for: 5m
