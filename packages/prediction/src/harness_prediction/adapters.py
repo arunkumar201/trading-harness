@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+import numpy as np
 import pandas as pd
 
 from .data import DELISTING_COLUMNS, DataQualityError, MarketData
@@ -49,12 +50,12 @@ def market_data_from_panel(
         not (f.index.equals(close.index) and f.columns.equals(close.columns)) for f in wide.values()
     ):
         raise DataQualityError("the five frames must have the same sessions and symbols, in order")
-    present = sum(frame.notna().astype(int) for frame in wide.values())
-    partial = int(((present > 0) & (present < len(FIELDS))).to_numpy().sum())
+    present = np.stack([frame.notna().to_numpy() for frame in wide.values()]).sum(axis=0)
+    partial = int(((present > 0) & (present < len(FIELDS))).sum())
     if partial:
         raise DataQualityError(f"{partial} bars have some values missing")
     empty_sessions = close.index[(present == 0).all(axis=1)]
-    empty_symbols = close.columns[(present == 0).all(axis=0)] if members is None else []
+    empty_symbols = close.columns[(present == 0).all(axis=0) & (members is None)]
     if len(close) and (len(empty_sessions) or len(empty_symbols)):
         examples = [str(x) for x in [*empty_sessions[:3], *empty_symbols[:3]]]
         raise DataQualityError(f"sessions or symbols with no prices at all, for example {examples}")
