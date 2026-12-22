@@ -43,7 +43,7 @@ strict = true
 exclude = ["vendor/", "tests/"]
 
 [[tool.mypy.overrides]]
-module = ["oq_core.*", "oq_data.*", "oq_backtest.*", "oq_broker.*", "vibe_factors.*", "backtest.*", "src.*"]
+module = ["oq_core.*", "oq_data.*", "oq_backtest.*", "oq_broker.*", "vibe_factors.*", "backtest.metrics", "backtest.models", "backtest.validation"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
