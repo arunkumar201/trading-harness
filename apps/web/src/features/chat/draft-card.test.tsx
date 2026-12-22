@@ -64,10 +64,11 @@ const confirms = (order = orderOf()) => vi.fn<Confirm>(async () => order);
 /** The chat after someone asked for an order. */
 async function ask(
   methods: Partial<HarnessApi>,
+  /** A function is called when the answer arrives. */
   draft: unknown = draftOf(),
   panel = <ChatPanel />,
 ) {
-  const events: ChatEvent[] = [
+  const events = (): ChatEvent[] => [
     { type: "conversation", id: "c1" },
     { type: "tool_start", call_id: "1", name: "draft_paper_order", arguments: {} },
     {
@@ -75,13 +76,13 @@ async function ask(
       call_id: "1",
       name: "draft_paper_order",
       ok: true,
-      result: resultOf(draft),
+      result: resultOf(typeof draft === "function" ? draft() : draft),
     },
     { type: "done", message_id: "m1" },
   ];
   const view = renderPanel(panel, {
     streamChat: async function* () {
-      yield* events;
+      yield* events();
     },
     ...methods,
   });
@@ -246,18 +247,20 @@ it.each([
 });
 
 it("expires on its own, without losing the keyboard", async () => {
-  await ask({}, draftOf({ expires_at: inMs(300) }));
+  await ask({}, () => draftOf({ expires_at: inMs(1000) }));
   act(() => button(/^Confirm/).focus());
-  await waitFor(() => noButton(/^Confirm/));
+  await waitFor(() => noButton(/^Confirm/), { timeout: 3000 });
   expect(status()).toHaveTextContent(/has expired/);
   expect(card()).toHaveFocus();
 });
 
 it("does not say that nothing was placed when a press got no answer before it expired", async () => {
   const confirmDraft = confirms().mockRejectedValue(new ApiError("unreachable", "No answer."));
-  const { user } = await ask({ confirmDraft }, draftOf({ expires_at: inMs(600) }));
+  const { user } = await ask({ confirmDraft }, () => draftOf({ expires_at: inMs(1000) }));
   await user.click(button(/^Confirm/));
-  await waitFor(() => expect(status()).toHaveTextContent(/expired.*may have gone through/));
+  await waitFor(() => expect(status()).toHaveTextContent(/expired.*may have gone through/), {
+    timeout: 3000,
+  });
 });
 
 it("offers nothing to confirm when the draft can't be read", async () => {
