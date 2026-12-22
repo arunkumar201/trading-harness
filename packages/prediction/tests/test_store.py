@@ -93,7 +93,8 @@ def test_conflict_raises_and_saves_nothing(
 
 def test_non_finite_numbers_are_refused(store: SqliteForecastStore) -> None:
     with pytest.raises(ValueError, match="expected_return must be a finite number"):
-        store.save([make(expected_return=float("nan"))])
+        # model_copy skips validation, so the store checks again.
+        store.save([make().model_copy(update={"expected_return": float("nan")})])
 
 
 def test_rows_cannot_be_changed_by_other_clients(tmp_path: Path) -> None:

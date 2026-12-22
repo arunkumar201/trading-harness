@@ -24,14 +24,19 @@ def select(rows: pd.DataFrame, spec: ForecastSpec, policy: RankingPolicy) -> pd.
     up = gain >= 0
     # A fall is only worth reporting when it is larger than the cost of acting on it.
     net = np.where(up, gain - cost, gain + cost)
+    needed = ["expected_return", "prob_positive", "prob_loss", "cost"]
+    needed += ["median_turnover", "daily_volatility"]
     failed = np.select(
         [
+            # Every comparison with NaN is False, so such a row would pass all the limits below.
+            ~np.isfinite(rows[needed].to_numpy(dtype="float64")).all(axis=1),
             rows["median_turnover"].to_numpy(dtype="float64") < policy.min_median_turnover,
             np.where(up, net < policy.min_net_return, net > -policy.min_net_return),
             np.where(up, chance < policy.bullish_min_prob, chance > policy.bearish_max_prob),
             up & (rows["prob_loss"].to_numpy(dtype="float64") > policy.bullish_max_prob_loss),
         ],
         [
+            "missing_numbers",
             "low_liquidity",
             "return_too_small_after_costs",
             "direction_unclear",

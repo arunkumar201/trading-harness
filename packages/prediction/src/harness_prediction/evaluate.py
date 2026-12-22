@@ -140,10 +140,15 @@ def block_bootstrap(
 
 
 def reliability(p: np.ndarray, y: np.ndarray, bins: int = 10) -> tuple[float, list[dict[str, Any]]]:
-    """Expected calibration error, and a forecast against actual table by equal-size groups."""
+    """Expected calibration error, and a forecast against actual table by equal-size groups.
+
+    Equal forecasts always share a group, so a group can be larger than the others.
+    """
     order = np.argsort(p, kind="stable")
+    ordered = p[order]
+    group = np.searchsorted(ordered, ordered, side="left") * bins // max(len(p), 1)
     table, error = [], 0.0
-    for part in np.array_split(order, bins):
+    for part in np.split(order, np.flatnonzero(np.diff(group)) + 1):
         if len(part) == 0:
             continue
         said, happened = float(p[part].mean()), float(y[part].mean())

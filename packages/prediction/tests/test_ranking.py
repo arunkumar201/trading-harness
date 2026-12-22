@@ -1,8 +1,11 @@
 from datetime import UTC, date, datetime
 
+import numpy as np
+import pandas as pd
 import pytest
+from pydantic import ValidationError
 
-from harness_prediction.ranking import rank
+from harness_prediction.ranking import rank, select
 from harness_prediction.types import (
     DataKind,
     Forecast,
@@ -87,3 +90,33 @@ def test_mixed_sessions_are_refused():
     rows = [make("A", 0.04, 0.7), make("B", 0.04, 0.7, as_of_session=date(2026, 12, 18))]
     with pytest.raises(ValueError, match="one session"):
         rank(rows, SPEC, RankingPolicy())
+
+
+@pytest.mark.parametrize(
+    "column",
+    [
+        "expected_return",
+        "prob_positive",
+        "prob_loss",
+        "cost",
+        "median_turnover",
+        "daily_volatility",
+    ],
+)
+def test_a_missing_number_never_ranks_a_stock(column):
+    row = {
+        "expected_return": -0.05,
+        "prob_positive": 0.3,
+        "prob_loss": 0.3,
+        "cost": 0.004,
+        "median_turnover": 1e9,
+        "daily_volatility": 0.02,
+    }
+    got = select(pd.DataFrame([row | {column: np.nan}]), SPEC, RankingPolicy()).iloc[0]
+    assert (got["side"], got["failed"]) == (0, "missing_numbers")
+
+
+@pytest.mark.parametrize("value", [float("nan"), float("inf")])
+def test_a_forecast_cannot_hold_nan_or_infinity(value):
+    with pytest.raises(ValidationError):
+        make("A", value, 0.6)

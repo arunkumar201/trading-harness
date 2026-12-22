@@ -114,3 +114,11 @@ def test_bootstrap_gives_no_range_with_too_little_data(sessions, block):
     assert np.isnan(low)
     assert np.isnan(high)
     assert np.isfinite(block_bootstrap(np.tile(values, 21), block, 500, 0)[1:]).all()
+
+
+def test_tied_forecasts_stay_in_one_calibration_group():
+    """Splitting equal forecasts by row order can invent a calibration error."""
+    y = np.r_[np.zeros(300), np.ones(200), np.zeros(200), np.ones(300)]
+    error, table = reliability(np.full(1000, 0.5), y)
+    assert error == pytest.approx(0.0)
+    assert [row["count"] for row in table] == [1000]

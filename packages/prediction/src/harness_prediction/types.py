@@ -17,9 +17,11 @@ SCHEMA_VERSION = 1
 
 
 class Record(BaseModel):
-    """Immutable base: unknown fields are errors, so schema drift is caught early."""
+    """Immutable base: unknown fields are errors, so schema drift is caught early. No NaN."""
 
-    model_config = ConfigDict(frozen=True, extra="forbid", protected_namespaces=())
+    model_config = ConfigDict(
+        frozen=True, extra="forbid", protected_namespaces=(), allow_inf_nan=False
+    )
 
 
 class DataKind(StrEnum):
