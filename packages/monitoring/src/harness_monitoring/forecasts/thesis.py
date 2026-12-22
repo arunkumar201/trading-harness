@@ -22,7 +22,7 @@ from ..clock import Clock, from_us, to_us
 from ..db import Database
 from ..ops.audit import AuditLog
 from ..ops.metrics import Metrics
-from ..types import MarketEvent, Quote
+from ..types import MAX_ONE_DAY_GAP, MarketEvent, Quote
 from .ledger import ForecastLedger, StoredForecast
 from .models import AdverseMove, ContraryEvent, Decision, Direction, ForecastRecord, PriceBreak
 
@@ -63,6 +63,10 @@ class _Trigger:
             return self.inclusive
         return (price < self.level) is self.below
 
+    def far_past(self, price: Decimal) -> bool:
+        """Further past the level than one day's trading can go."""
+        return abs(price / self.level - 1) > MAX_ONE_DAY_GAP
+
 
 @dataclass(frozen=True, slots=True)
 class _State:
@@ -72,6 +76,8 @@ class _State:
     weakened: bool = False
     contrary_events: frozenset[str] = frozenset()
     retracted: frozenset[str] = frozenset()
+    jumped: bool = False
+    """A price too far past a limit to trust was already reported."""
 
 
 @dataclass(slots=True, eq=False)
@@ -172,13 +178,16 @@ class ThesisMonitor:
         if not tripped:
             return []
         first: dict[str, _Trigger] = {}
-        for trigger in tripped:
+        # A jump that can't be trusted outweighs a limit that it also happens to be near.
+        for trigger in sorted(tripped, key=lambda t: not t.far_past(price)):
             first.setdefault(trigger.watch.stored.forecast.forecast_id, trigger)
         at = quote.exchange_ts
 
         return self._apply(
             [(t.watch, at) for t in first.values() if at >= t.watch.stored.forecast.made_at],
-            lambda watch, _: _price_verdict(first[watch.stored.forecast.forecast_id], quote),
+            lambda watch, state: _price_verdict(
+                first[watch.stored.forecast.forecast_id], quote, state
+            ),
         )
 
     def on_event(self, event: MarketEvent) -> list[ThesisChange]:
@@ -296,6 +305,7 @@ class ThesisMonitor:
             weakened=bool(rows),
             contrary_events=frozenset(d["event_id"] for d in details if d.get("contrary")),
             retracted=frozenset(e for d in details for e in d.get("retracted", ())),
+            jumped=any(d.get("jumped") for d in details),
         )
 
 
@@ -315,7 +325,7 @@ def _triggers(watch: _Watch) -> Iterable[_Trigger]:
                 yield _Trigger(False, True, level, watch, condition)
 
 
-def _price_verdict(trigger: _Trigger, quote: Quote) -> _Verdict:
+def _price_verdict(trigger: _Trigger, quote: Quote, state: _State) -> _Verdict | None:
     forecast = trigger.watch.stored.forecast
     condition = trigger.condition
     if isinstance(condition, PriceBreak):
@@ -333,7 +343,13 @@ def _price_verdict(trigger: _Trigger, quote: Quote) -> _Verdict:
         "source": quote.source,
         "evidence": [],
     }
-    return _Verdict("broken", reason, detail, ())
+    if not trigger.far_past(quote.price):
+        return _Verdict("broken", reason, detail, ())
+    if state.jumped:
+        return None
+    # "broken" can't be taken back, and a bonus or a split looks just like this.
+    reason += " It is so far past that it may be a split or a bonus, so check it."
+    return _Verdict("weakened", reason, detail | {"jumped": True}, ("jumped",))
 
 
 def _event_verdict(watch: _Watch, state: _State, event: MarketEvent) -> _Verdict | None:

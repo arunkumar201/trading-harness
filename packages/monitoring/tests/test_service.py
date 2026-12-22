@@ -120,6 +120,36 @@ def test_a_broken_thesis_is_saved_and_notified(
     assert [r["kind"] for r in rows] == ["thesis"]
 
 
+def test_a_price_that_looks_like_a_bonus_does_not_break_a_forecast_for_good(
+    service: MonitoringService, tools: MonitoringTools
+) -> None:
+    now = service.clock.now()
+    condition = {"kind": "adverse_move", "pct": 3}
+    service.record_forecast(
+        forecast(
+            made_at=now,
+            data_as_of=now,
+            base_day=DAY,
+            horizon_sessions=2,
+            reference_price="1000",
+            thesis={"summary": "s", "conditions": [condition]},
+        ),
+        "prediction",
+    )
+    service.tick()
+    for price in (500, 499):  # A 1:1 bonus halves the price.
+        service.clock.advance(timedelta(seconds=1))  # type: ignore[attr-defined]
+        service.on_quote(quote(service, price))
+    data = tools.call("get_forecast", {"forecast_id": "f1"}, actor="a").data
+    assert data["thesis_status"] == "weakened"
+    assert len(data["thesis_changes"]) == 1
+    assert "split or a bonus" in data["thesis_changes"][0]["reason"]
+    service.clock.advance(timedelta(seconds=1))  # type: ignore[attr-defined]
+    service.on_quote(quote(service, 960))  # A price on the old scale: the limit is really broken.
+    data = tools.call("get_forecast", {"forecast_id": "f1"}, actor="a").data
+    assert data["thesis_status"] == "broken"
+
+
 def test_an_alert_can_be_paused_resumed_and_deleted(
     service: MonitoringService, tools: MonitoringTools
 ) -> None:

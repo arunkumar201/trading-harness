@@ -12,12 +12,13 @@ from enum import Enum, auto
 from typing import Any, Protocol
 
 from ..calendar import Session
-from ..types import Quote
+from ..types import MAX_ONE_DAY_GAP, Quote
 from .bars import Bar, BarBuilder
 from .indicators import build
 from .rules import IndicatorCondition, PercentMove, PriceLevel, VolumeJump
 
 _HUNDRED = Decimal(100)
+_JUMP_NOTE = " (a jump this big can be a split or bonus)"
 _REARM_SHARE = Decimal("0.8")
 """A percent move must fall back to 80 percent of its threshold before it counts as over."""
 
@@ -63,6 +64,7 @@ class PriceLevelCheck:
         distance = trigger.level * trigger.rearm_pct / _HUNDRED
         self._clear = trigger.level - distance if self._above else trigger.level + distance
         self._price = Decimal(0)
+        self._previous: Decimal | None = None
 
     def holds(self, price: Decimal | None) -> bool:
         if price is None:
@@ -71,6 +73,7 @@ class PriceLevelCheck:
 
     def on_quote(self, quote: Quote, session: Session) -> Verdict:
         price = self._price = quote.price
+        self._previous = quote.prev_close
         if self.holds(price):
             return Verdict.ACTIVE
         cleared = price <= self._clear if self._above else price >= self._clear
@@ -78,7 +81,13 @@ class PriceLevelCheck:
 
     def describe(self) -> tuple[str, dict[str, Any]]:
         side = "at or above" if self._above else "at or below"
-        return f"is at {rupees(self._price)}, {side} {rupees(self._level)}", {
+        text = f"is at {rupees(self._price)}, {side} {rupees(self._level)}"
+        if any(
+            other is not None and other > 0 and abs(self._price / other - 1) > MAX_ONE_DAY_GAP
+            for other in (self._level, self._previous)
+        ):
+            text += _JUMP_NOTE
+        return text, {
             "price": str(self._price),
             "level": str(self._level),
         }
@@ -111,6 +120,8 @@ class _PercentCheck:
     def describe(self) -> tuple[str, dict[str, Any]]:
         way = "up" if self._move > 0 else "down"
         text = f"is {way} {abs(self._move):.2f}% {self._since}, at {rupees(self._price)}"
+        if abs(self._move) > MAX_ONE_DAY_GAP * _HUNDRED:
+            text += _JUMP_NOTE
         return text, {
             "price": str(self._price),
             "move_pct": f"{self._move:.4f}",

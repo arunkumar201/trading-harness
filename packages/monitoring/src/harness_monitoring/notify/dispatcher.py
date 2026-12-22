@@ -19,7 +19,7 @@ import sqlite3
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from ..clock import Clock, to_us
 from ..db import Database
@@ -109,6 +109,7 @@ class Dispatcher:
         self._rng = rng
         self._in_flight: dict[str, set[asyncio.Task[None]]] = {n: set() for n in self._channels}
         self._abandoned: set[asyncio.Task[None]] = set()
+        self._paused_until: dict[str, datetime] = {}
         self._waker: tuple[asyncio.AbstractEventLoop, asyncio.Event] | None = None
 
     def wake(self) -> None:
@@ -166,7 +167,10 @@ class Dispatcher:
     def _start_due(self) -> int:
         self._skip_unusable()
         started = 0
+        now = self._clock.now()
         for name, channel in self._channels.items():
+            if name in self._paused_until and now < self._paused_until[name]:
+                continue  # Also holds what was queued after the channel asked us to wait.
             tasks = self._in_flight[name]
             free = self._policy.channel_limit - len(tasks)
             for claim in self._claim(name, free) if free and channel.enabled else ():
@@ -335,7 +339,8 @@ class Dispatcher:
         return "retry" if changed else "lease_lost"
 
     def _pause(self, channel: str, pause: timedelta) -> None:
-        until_us = to_us(self._clock.now() + pause)
+        until = self._paused_until[channel] = self._clock.now() + pause
+        until_us = to_us(until)
         self._db.execute(
             "UPDATE deliveries SET next_attempt_us=? WHERE channel=? AND status='pending'"
             " AND next_attempt_us<?",

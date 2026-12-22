@@ -110,6 +110,21 @@ def test_a_rate_limit_pauses_the_whole_channel(db: Database, clock: ManualClock)
     assert asyncio.run(dispatcher.run_once()) == 3
 
 
+def test_a_rate_limit_also_holds_what_arrives_during_the_pause(
+    db: Database, clock: ManualClock
+) -> None:
+    channel = FakeChannel(behave=failing(RateLimited("slow down", retry_after=30 * SECOND)))
+    enqueue(db, clock, key="first")
+    dispatcher = make_dispatcher(db, clock, channel)
+    asyncio.run(dispatcher.run_once())
+    channel.behave = None
+    later = enqueue(db, clock, key="later")
+    assert asyncio.run(dispatcher.run_once()) == 0
+    assert delivery(db, later)["attempts"] == 0
+    clock.advance(30 * SECOND)
+    assert asyncio.run(dispatcher.run_once()) == 2
+
+
 def test_a_crash_after_the_claim_is_sent_again(
     db: Database, clock: ManualClock, db_path: Path
 ) -> None:

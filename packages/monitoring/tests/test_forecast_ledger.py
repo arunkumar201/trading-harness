@@ -201,7 +201,7 @@ def test_late_when_the_move_has_started(ledger: ForecastLedger, clock: ManualClo
         ).late
 
     assert not on_wednesday("before-open", 14)
-    assert not on_wednesday("at-open", 20)
+    assert on_wednesday("at-open", 15)
     assert on_wednesday("mid-move", 21)
 
 
@@ -278,7 +278,13 @@ def test_a_failed_audit_saves_nothing(
 
 
 @pytest.mark.parametrize(
-    "sql", ["UPDATE forecasts SET late=0", "DELETE FROM forecasts", "DELETE FROM audit_log"]
+    "sql",
+    [
+        "UPDATE forecasts SET late=0",
+        "DELETE FROM forecasts",
+        "DELETE FROM audit_log",
+        "INSERT OR REPLACE INTO audit_log SELECT * FROM audit_log",
+    ],
 )
 def test_database_refuses_changes(ledger: ForecastLedger, db: Database, sql: str) -> None:
     ledger.record(forecast(), "a")

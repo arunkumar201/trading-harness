@@ -69,3 +69,11 @@ def test_sample_prices_stay_marked() -> None:
     bars, _ = provider.bars(symbol)
     history = ProviderHistory(provider).daily(f"NSE:{symbol}", bars[-3].date, bars[-1].date)
     assert len(history.bars) == 3 and history.is_sample
+
+
+def test_a_bse_forecast_is_not_scored_on_nse_prices() -> None:
+    provider = SyntheticProvider()
+    symbol = provider.instruments()[0].symbol
+    bars, _ = provider.bars(symbol)
+    history = ProviderHistory(provider).daily(f"BSE:{symbol}", bars[-3].date, bars[-1].date)
+    assert history.bars == () and history.is_sample

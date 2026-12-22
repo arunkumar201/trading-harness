@@ -423,6 +423,9 @@ class AlertEngine:
                 due += self._on_bar(series, bar, quote.exchange_ts)
         for runtime in book.runtimes:
             verdict = runtime.check.on_quote(quote, session)
+            fired = runtime.state.last_fired_at
+            if fired is not None and quote.exchange_ts <= fired:
+                continue  # Delivered again after a restart: this moment was already judged.
             if verdict is not Verdict.UNKNOWN and self._is_due(
                 runtime,
                 verdict,

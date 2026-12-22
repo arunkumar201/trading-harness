@@ -11,6 +11,9 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Protocol
 
+MAX_ONE_DAY_GAP = Decimal("0.20")
+"""NSE's widest daily price band. A bigger jump is often a split or a bonus, not a real move."""
+
 
 @dataclass(frozen=True, slots=True)
 class Quote:

@@ -86,6 +86,16 @@ def test_a_restart_does_not_repeat_an_alert(desk: Desk) -> None:
     assert desk.fired([102, 99, 101]) == [2]
 
 
+def test_quotes_delivered_again_after_a_restart_do_not_fire_again(desk: Desk) -> None:
+    desk.add(ABOVE_100, repeat="every")
+    assert desk.send(101)
+    fired_at = desk.clock.now()
+    desk.send(99)
+    desk.restart()
+    assert desk.engine.on_quote(desk.quote(101, at=fired_at)).firings == ()
+    assert len(desk.send(101)) == 1
+
+
 def test_a_rearmed_rule_stays_rearmed_over_a_restart(desk: Desk) -> None:
     desk.add(ABOVE_100, repeat="every")
     assert desk.fired([101, 99]) == [0]
@@ -254,6 +264,25 @@ def test_sample_prices_never_use_up_a_real_alert(desk: Desk) -> None:
 
 
 # --- percent moves
+
+
+@pytest.mark.parametrize(
+    "trigger",
+    [BELOW_100, {"kind": "percent_move", "pct": "3", "direction": "down"}],
+    ids=["level", "move"],
+)
+def test_an_alert_on_a_very_large_jump_says_it_may_be_a_bonus(
+    desk: Desk, trigger: dict[str, Any]
+) -> None:
+    desk.add(trigger)
+    (firing,) = desk.send(50, prev_close=Decimal(101))
+    assert "split or bonus" in firing.title
+
+
+def test_an_ordinary_alert_says_nothing_about_a_bonus(desk: Desk) -> None:
+    desk.add(BELOW_100)
+    (firing,) = desk.send(99, prev_close=Decimal(101))
+    assert "bonus" not in firing.title
 
 
 def test_a_move_from_the_previous_close(desk: Desk) -> None:

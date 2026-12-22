@@ -91,8 +91,11 @@ service.metrics.render()  # for /metrics, Prometheus text
 - Run one live engine per database file. A second one won't repeat an alert, but isn't a hot standby.
 - SQLite on one machine. Several API servers would need Postgres behind `db.py`.
 - Prices during an outage are never seen, so a level that was touched only then doesn't fire.
-- A split or bonus changes the raw price. Price-level alerts and thesis checks don't know about
-  corporate actions yet: update them on the ex-date.
+- A split or bonus changes the raw price, and nothing here reads corporate actions yet. A price
+  more than 20 percent past a forecast's limit marks it weakened, never broken. An alert on such a
+  jump still fires and says that it may be a split or bonus. Smaller ratios can't be told from a
+  real move, so update alerts on the ex-date.
+- BSE forecasts stay unresolved: the app's price provider has NSE symbols only.
 - Outside channels deliver at least once: a send that timed out may arrive twice.
 - A delisted stock stays unresolved, because nothing here knows what its holders received.
 - On unadjusted history, a real overnight move above 20 percent looks like a split, so it stays

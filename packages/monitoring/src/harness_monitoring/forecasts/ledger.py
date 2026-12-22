@@ -159,11 +159,12 @@ class ForecastLedger:
         return target_day
 
     def _is_late(self, forecast: ForecastRecord, now: datetime) -> bool:
-        """Saved long after it was made, or well into the move that it claims to predict."""
+        """Saved long after it was made, or once the next session, whose move it claims to
+        predict, had opened. There is no grace there: the opening price is already known."""
         if now - forecast.made_at > self._late_after:
             return True
         following = self._calendar.session(self._calendar.add_sessions(forecast.base_day, 1))
-        return following is not None and now > following.open + self._late_after
+        return following is not None and now >= following.open
 
     def get(self, forecast_id: str) -> StoredForecast | None:
         row = self._row(forecast_id)

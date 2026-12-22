@@ -117,7 +117,11 @@ class ProviderHistory:
         self._provider = provider
 
     def daily(self, instrument_id: str, start: date, end: date) -> DailyHistory:
-        symbol = instrument_id.partition(":")[2]
+        exchange, _, symbol = instrument_id.partition(":")
+        if exchange != "NSE":
+            # The provider's symbols are NSE's, and another exchange's price is no stand-in.
+            sample = self._provider.synthetic
+            return DailyHistory((), self._provider.name, adjusted=True, is_sample=sample)
         bars, meta = self._provider.bars(symbol, start, end)
         return DailyHistory(
             bars=tuple(

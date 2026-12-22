@@ -26,6 +26,8 @@ class Database:
         self._conn.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
+        # Without it, INSERT OR REPLACE removes a row without firing the append-only triggers.
+        self._conn.execute("PRAGMA recursive_triggers=ON")
         self._conn.execute("PRAGMA synchronous=NORMAL")
         self._migrate()
 

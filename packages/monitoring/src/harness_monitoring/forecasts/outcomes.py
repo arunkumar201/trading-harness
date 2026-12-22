@@ -15,7 +15,7 @@ trade: bought at the next open and sold at the target close. A stock locked at i
 can't be bought, so it has no result. One that is locked at its lower limit or suspended is sold at
 the first later close where it can be. ``harness_prediction.labels`` trains on the same rules.
 
-Unadjusted history can hide a split. A gap above ``MAX_UNADJUSTED_GAP`` against the reference
+Unadjusted history can hide a split. A gap above ``MAX_ONE_DAY_GAP`` against the reference
 price, or between one close and the next open, leaves the forecast unresolved.
 
 Nothing is guessed. A forecast whose bars are missing waits, and is saved as unresolved in the end.
@@ -37,11 +37,10 @@ from ..chain import canonical_json
 from ..clock import Clock, from_us, to_us
 from ..db import Database
 from ..ops.metrics import Metrics
-from ..types import DailyBar, DailyHistory, PriceHistory
+from ..types import MAX_ONE_DAY_GAP, DailyBar, DailyHistory, PriceHistory
 from .ledger import ForecastLedger, StoredForecast
 from .models import Direction, EntryBasis, Measurement, Outcome
 
-MAX_UNADJUSTED_GAP = Decimal("0.20")
 _LOCK_MOVE = Decimal("0.019")
 """A one-price day that moved at least this much counts as locked at a circuit limit."""
 
@@ -365,12 +364,12 @@ def _entry(
 
 
 def _split_suspicion(reference: Decimal, bars: list[DailyBar]) -> NotScored | None:
-    if abs(reference / bars[0].close - 1) > MAX_UNADJUSTED_GAP:
+    if abs(reference / bars[0].close - 1) > MAX_ONE_DAY_GAP:
         return NotScored(
             "the reference price is far from the base close on unadjusted history", final=True
         )
     for before, after in pairwise(bars):
-        if abs(after.open / before.close - 1) > MAX_UNADJUSTED_GAP:
+        if abs(after.open / before.close - 1) > MAX_ONE_DAY_GAP:
             return NotScored(
                 f"large gap on {after.day} on unadjusted history, possibly a split", final=True
             )
