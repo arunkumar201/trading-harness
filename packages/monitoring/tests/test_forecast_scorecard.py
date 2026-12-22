@@ -70,6 +70,7 @@ def pair(
             "event_happened": event,
             "max_adverse": adverse,
             "max_favourable": None if adverse is None else 0.0,
+            "exit_day": record.base_day,
             "missing_days": 0,
             "history_source": "t",
             "history_adjusted": True,

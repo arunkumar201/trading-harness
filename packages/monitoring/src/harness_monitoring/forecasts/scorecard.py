@@ -17,7 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..db import Database
 from .ledger import ForecastLedger, StoredForecast
-from .models import Decision, Measurement, Outcome
+from .models import Decision, Measurement, Outcome, Touch
 from .outcomes import outcome_from_row
 
 DEFAULT_MIN_SAMPLE = 30
@@ -77,6 +77,16 @@ class ReliabilityBin(_Result):
     event_rate: float
 
 
+class TouchScore(_Result):
+    """How good the chances of touching a target or loss level were."""
+
+    n: int
+    mean_probability: float
+    event_rate: float
+    brier_score: float
+    brier_skill: float | None
+
+
 class ScoreSummary(_Result):
     total: int
     """Always n + unresolved + pending + late."""
@@ -104,6 +114,8 @@ class ScoreSummary(_Result):
     calibration_error: float | None
     reliability: tuple[ReliabilityBin, ...]
     """Bins without a forecast are left out."""
+    target: TouchScore | None
+    loss: TouchScore | None
     mean_net_return: float | None
     """In the forecast's direction, after costs. Neutral forecasts have none."""
     max_drawdown: float | None
@@ -248,10 +260,26 @@ def summarise(pairs: Sequence[Pair], *, min_sample: int = DEFAULT_MIN_SAMPLE) ->
         log_loss=log_loss(probabilities, events),
         calibration_error=calibration_error(bins),
         reliability=bins,
+        target=_touch_score([(s.stored.forecast.target, s.result.target_touched) for s in scored]),
+        loss=_touch_score([(s.stored.forecast.loss, s.result.loss_touched) for s in scored]),
         mean_net_return=_mean([net for _, _, net in nets]),
         max_drawdown=max_drawdown(nets),
         mean_max_adverse=_mean(adverse),
         worst_max_adverse=min(adverse, default=None),
+    )
+
+
+def _touch_score(rows: Sequence[tuple[Touch | None, bool | None]]) -> TouchScore | None:
+    known = [(t.probability, hit) for t, hit in rows if t is not None and hit is not None]
+    if not known:
+        return None
+    probabilities, events = [p for p, _ in known], [hit for _, hit in known]
+    return TouchScore(
+        n=len(known),
+        mean_probability=sum(probabilities) / len(known),
+        event_rate=sum(events) / len(known),
+        brier_score=brier_score(probabilities, events) or 0.0,
+        brier_skill=brier_skill(probabilities, events),
     )
 
 

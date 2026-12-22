@@ -10,6 +10,11 @@ adjusted prices and mixing two replies would show a move that never happened. Th
 * made during the session, reference price outside that day's range: the scale isn't known, so the
   base-day close is used and marked ``base_close_fallback``.
 
+A forecast with ``entry="next_open"`` is measured as someone who acts on it after the close would
+trade: bought at the next open and sold at the target close. A stock locked at its upper limit
+can't be bought, so it has no result. One that is locked at its lower limit or suspended is sold at
+the first later close where it can be. ``harness_prediction.labels`` trains on the same rules.
+
 Unadjusted history can hide a split. A gap above ``MAX_UNADJUSTED_GAP`` against the reference
 price, or between one close and the next open, leaves the forecast unresolved.
 
@@ -23,7 +28,7 @@ import logging
 import math
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from itertools import pairwise
 
@@ -37,6 +42,8 @@ from .ledger import ForecastLedger, StoredForecast
 from .models import Direction, EntryBasis, Measurement, Outcome
 
 MAX_UNADJUSTED_GAP = Decimal("0.20")
+_LOCK_MOVE = Decimal("0.019")
+"""A one-price day that moved at least this much counts as locked at a circuit limit."""
 
 log = logging.getLogger(__name__)
 
@@ -95,7 +102,7 @@ class OutcomeEvaluator:
         for stored in due:
             forecast_id = stored.forecast.forecast_id
             try:
-                result = self._measure(stored)
+                result = self._measure(stored, now)
             except Exception as error:
                 # An outage says nothing about the data, so this never counts towards giving up.
                 # Only the type is kept: a vendor's message can hold a URL with an API key.
@@ -125,7 +132,7 @@ class OutcomeEvaluator:
         stored = self._ledger.require(forecast_id)
         now = self._clock.now()
         if self._is_due(stored, now):
-            result = self._measure(stored)
+            result = self._measure(stored, now)
             if isinstance(result, Measurement) or self._gives_up(stored, result, now):
                 self._save(stored, result, now)
         return self.latest(forecast_id)
@@ -160,23 +167,31 @@ class OutcomeEvaluator:
         return now >= stored.target_close + self._settle_delay
 
     def _gives_up(self, stored: StoredForecast, result: NotScored, now: datetime) -> bool:
-        if result.final:
-            return True
+        return result.final or self._waited_enough(stored, now)
+
+    def _waited_enough(self, stored: StoredForecast, now: datetime) -> bool:
         last_day = self._calendar.add_sessions(stored.target_day, self._give_up_after)
         session = self._calendar.session(last_day)
         return session is not None and now >= session.close + self._settle_delay
 
-    def _measure(self, stored: StoredForecast) -> Measurement | NotScored:
+    def _measure(self, stored: StoredForecast, now: datetime) -> Measurement | NotScored:
         forecast = stored.forecast
         if stored.target_close is None:
             return NotScored(f"the target day {stored.target_day} had no session", final=True)
-        history = self._history.daily(forecast.instrument_id, forecast.base_day, stored.target_day)
+        # Only finished days: today counts once its session has settled.
+        end = max(stored.target_day, self._calendar.local_date(now - self._settle_delay))
+        today = self._calendar.session(end)
+        if end > stored.target_day and today and now < today.close + self._settle_delay:
+            end -= timedelta(days=1)
+        history = self._history.daily(forecast.instrument_id, forecast.base_day, end)
         base = self._calendar.session(forecast.base_day)
         return measure(
             stored,
             history,
             made_in_session=base is not None and forecast.made_at < base.close,
             sessions=self._calendar.sessions_between(forecast.base_day, stored.target_day),
+            next_day=self._calendar.add_sessions(forecast.base_day, 1),
+            exit_may_be_late=self._waited_enough(stored, now),
         )
 
     def _save(
@@ -228,17 +243,25 @@ def outcome_from_row(row: sqlite3.Row) -> Outcome:
 
 
 def measure(
-    stored: StoredForecast, history: DailyHistory, *, made_in_session: bool, sessions: int
+    stored: StoredForecast,
+    history: DailyHistory,
+    *,
+    made_in_session: bool,
+    sessions: int,
+    next_day: date,
+    exit_may_be_late: bool = False,
 ) -> Measurement | NotScored:
     """Score one forecast from one history reply. Pure, so each rule can be tested alone.
 
     ``sessions`` is the number of sessions after the base day, up to and including the target.
+    ``exit_may_be_late`` accepts that a missing target bar means a suspended stock, and not data
+    that is still on its way.
     """
     forecast = stored.forecast
     if history.is_sample != forecast.is_sample:
         return NotScored("sample and real data can't be mixed")
     bars = sorted(
-        (b for b in history.bars if forecast.base_day <= b.day <= stored.target_day),
+        (b for b in history.bars if forecast.base_day <= b.day),
         key=lambda b: b.day,
     )
     if len({b.day for b in bars}) != len(bars):
@@ -248,16 +271,26 @@ def measure(
         return NotScored(f"the bar for {bad.day} has impossible prices")
     if not bars or bars[0].day != forecast.base_day:
         return NotScored(f"no bar for the base day {forecast.base_day}")
-    if bars[-1].day != stored.target_day:
-        return NotScored(f"no bar for the target day {stored.target_day}")
-
+    exit_bar = _exit(bars, stored.target_day, forecast.entry == "next_open", exit_may_be_late)
+    if isinstance(exit_bar, NotScored):
+        return exit_bar
+    bars = [b for b in bars if b.day <= exit_bar.day]
     base, held = bars[0], bars[1:]
+    in_horizon = [b for b in held if b.day <= stored.target_day]
+    if forecast.entry == "next_open":
+        if not held or held[0].day != next_day:
+            return NotScored(f"no bar for the entry day {next_day}")
+        if _locked(base, held[0], up=True):
+            return NotScored("locked at the upper limit at entry, so nobody could buy", final=True)
     if not history.adjusted:
         problem = _split_suspicion(forecast.reference_price, bars)
         if problem is not None:
             return problem
-    entry, basis = _entry(forecast.reference_price, base, history.adjusted, made_in_session)
-    actual = _change(entry, held[-1].close)
+    if forecast.entry == "next_open":
+        entry, basis = held[0].open, EntryBasis.NEXT_OPEN
+    else:
+        entry, basis = _entry(forecast.reference_price, base, history.adjusted, made_in_session)
+    actual = _change(entry, exit_bar.close)
     low = min(0.0, _change(entry, min(b.low for b in held)))
     high = max(0.0, _change(entry, max(b.high for b in held)))
     cost = forecast.cost_bps / 10_000
@@ -275,7 +308,8 @@ def measure(
             hit = abs(actual) <= forecast.neutral_band
     return Measurement(
         entry_price=entry,
-        exit_price=held[-1].close,
+        exit_price=exit_bar.close,
+        exit_day=exit_bar.day,
         entry_basis=basis,
         reference_gap=_change(base.close, forecast.reference_price),
         actual_return=actual,
@@ -284,11 +318,38 @@ def measure(
         event_happened=actual > forecast.threshold_return,
         max_adverse=adverse,
         max_favourable=favourable,
-        missing_days=max(0, sessions - len(held)),
+        target_touched=None
+        if forecast.target is None
+        else any(_change(entry, b.high) >= forecast.target.move for b in in_horizon),
+        loss_touched=None
+        if forecast.loss is None
+        else any(_change(entry, b.low) <= -forecast.loss.move for b in in_horizon),
+        missing_days=max(0, sessions - len(in_horizon)),
         history_source=history.source,
         history_adjusted=history.adjusted,
         is_sample=history.is_sample,
     )
+
+
+def _exit(
+    bars: list[DailyBar], target_day: date, must_be_sellable: bool, may_be_late: bool
+) -> DailyBar | NotScored:
+    on_day = next((b for b in bars if b.day == target_day), None)
+    if not must_be_sellable:
+        return on_day or NotScored(f"no bar for the target day {target_day}")
+    if on_day is None and not may_be_late:
+        return NotScored(f"no bar for the target day {target_day}")
+    for before, bar in pairwise(bars):
+        if bar.day >= target_day and not _locked(before, bar, up=False):
+            return bar
+    return NotScored(f"could not be sold on or after {target_day}")
+
+
+def _locked(before: DailyBar, bar: DailyBar, *, up: bool) -> bool:
+    if bar.high != bar.low:
+        return False
+    move = bar.close / before.close - 1
+    return move >= _LOCK_MOVE if up else move <= -_LOCK_MOVE
 
 
 def _entry(
@@ -337,7 +398,15 @@ def _improves(current: Outcome, result: Measurement | NotScored) -> bool:
 
 def _differs(old: Measurement, new: Measurement) -> bool:
     """Compare results, not prices: a later dividend rescales prices but not returns."""
-    exact = ("hit", "event_happened", "entry_basis", "missing_days")
+    exact = (
+        "hit",
+        "event_happened",
+        "entry_basis",
+        "missing_days",
+        "exit_day",
+        "target_touched",
+        "loss_touched",
+    )
     if any(getattr(old, name) != getattr(new, name) for name in exact):
         return True
     for name in ("actual_return", "net_return", "max_adverse", "max_favourable"):

@@ -96,6 +96,14 @@ class Thesis(_Frozen):
     """What would prove the thesis wrong."""
 
 
+class Touch(_Frozen):
+    """The chance that the price touches a level at any time before the exit."""
+
+    move: float = Field(gt=0, lt=5)
+    """Distance from the entry price as a positive fraction: up for a target, down for a loss."""
+    probability: Unit
+
+
 class ForecastRecord(_Frozen):
     forecast_id: Text
     instrument_id: Text
@@ -116,6 +124,12 @@ class ForecastRecord(_Frozen):
     expected_return: float | None = None
     decision: Decision
     rejection_reasons: tuple[Text, ...] = ()
+    entry: Literal["reference", "next_open"] = "reference"
+    """Where the return is measured from: the base session, or the open of the session after it.
+    With ``next_open``, a stock that can't be bought at that open has no result, and one that
+    can't be sold at the target close is measured at the first close where it can."""
+    target: Touch | None = None
+    loss: Touch | None = None
     regime: Text = "unknown"
     cost_bps: float = Field(ge=0)
     """Round-trip cost, taken once from the directional return."""
@@ -151,6 +165,7 @@ class EntryBasis(StrEnum):
     REFERENCE_PRICE = "reference_price"
     REFERENCE_PRICE_ASSUMED = "reference_price_assumed"
     BASE_CLOSE_FALLBACK = "base_close_fallback"
+    NEXT_OPEN = "next_open"
 
     @property
     def approximate(self) -> bool:
@@ -174,6 +189,11 @@ class Measurement(_Frozen):
     """Worst move against the direction, zero or negative. None for a neutral forecast."""
     max_favourable: float | None
     """Best move in the direction, zero or positive. None for a neutral forecast."""
+    target_touched: bool | None = None
+    loss_touched: bool | None = None
+    """None when the forecast gave no chance for it."""
+    exit_day: date
+    """Later than the target day when the stock couldn't be sold on it."""
     missing_days: int
     """Sessions after the base day without a bar. The two extremes above may miss them."""
     history_source: str
