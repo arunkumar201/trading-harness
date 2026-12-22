@@ -11,6 +11,7 @@ resolution-markers = [
 members = [
     "harness",
     "harness-api",
+    "harness-market",
     "oq-backtest",
     "oq-broker",
     "oq-core",
@@ -528,6 +529,31 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
     { name = "structlog", specifier = ">=24.4" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.34" },
+]
+
+[[package]]
+name = "harness-market"
+version = "0.1.0"
+source = { editable = "packages/market" }
+dependencies = [
+    { name = "harness" },
+    { name = "httpx" },
+    { name = "oq-core" },
+    { name = "oq-data" },
+    { name = "pandas" },
+    { name = "pyarrow" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "harness", editable = "packages/harness" },
+    { name = "httpx", specifier = ">=0.28" },
+    { name = "oq-core", editable = "vendor/openquant/oq-core" },
+    { name = "oq-data", editable = "vendor/openquant/oq-data" },
+    { name = "pandas", specifier = ">=2.2" },
+    { name = "pyarrow", specifier = ">=16" },
+    { name = "pydantic", specifier = ">=2.10" },
 ]
 
 [[package]]
