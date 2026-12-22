@@ -42,6 +42,7 @@ def test_the_connector_works_in_the_app_registry(db_path: Path, clock: ManualClo
         assert len(listed.data["alerts"]) == 1
         with pytest.raises(ToolError):
             await registry.run("delete_alert", {"alert_id": "nope"})
+        service.tick()
         (status,) = await registry.statuses()
         assert status.health is Health.DEGRADED, "no price has come yet"
 

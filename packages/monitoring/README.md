@@ -1,1 +1,98 @@
 # harness-monitoring
+
+Alerts, and a record of every forecast against what really happened. It never places, changes or
+cancels a trade.
+
+## Try it
+
+```bash
+cd packages/monitoring
+uv run pytest            # no keys, no internet
+uv run pytest -m latency -s   # prints the timing of the alert path
+```
+
+## Use it
+
+```python
+from harness_monitoring.harness_bridge import HarnessCalendar, MonitoringConnector, ProviderHistory
+from harness_monitoring.notify.settings import NotifySettings
+from harness_monitoring.service import MonitoringService
+
+service = MonitoringService(
+    "var/monitoring.db", HarnessCalendar(calendar), ProviderHistory(provider)
+)
+registry.register(MonitoringConnector(service))  # chat and API tools
+
+background = asyncio.create_task(service.run(stop))  # sending, bar closes, scoring
+service.on_quote(quote)  # each live price, on the same event loop
+service.on_event(event)  # each news item or filing; raises if it can't be saved: send it again
+service.record_forecast(record, actor="prediction")
+
+async with service.inbox.subscribe(after_seq=last_seen) as items:  # WebSocket or SSE
+    async for item in items:
+        ...
+
+await service.health.readiness()  # for /readyz
+service.metrics.render()  # for /metrics, Prometheus text
+```
+
+- Convert prices to `types.Quote` and news to `types.MarketEvent`. Instruments look like `NSE:RELIANCE`.
+- Quotes need the feed's own update time in `exchange_ts`. A feed that repeats an old last-trade time
+  is judged stale.
+- `predictions.forecast_from_prediction(forecast.model_dump(mode="json"), calendar,
+  rejection_reason=...)` turns a forecast of `packages/prediction` into a record. Save the ones the
+  ranking dropped too, with the reason.
+- `notify.settings.NotifySettings(...).describe_missing()` lists what Telegram, email and web push need.
+
+## Where things are
+
+| Folder | What it does |
+|---|---|
+| `alerts/` | Rules, the check on each quote (`gate`), bars, indicators, and the engine |
+| `forecasts/` | The append-only record, scoring against real prices, scorecards, thesis checks |
+| `notify/` | Outbox, dispatcher, and the channels: in-app, Telegram, email, web push |
+| `ops/` | Audit log, health checks, metrics |
+| `tools.py` | Every tool the chat and the API can call |
+| `service.py` | Wires it all together |
+
+## Alerts
+
+| Trigger | Fires when |
+|---|---|
+| `price_level` | the price is at or beyond a level |
+| `percent_move` | it moved by a percentage from the previous close, or inside a window of 10 s to 1 h |
+| `volume_jump` | the current bar's volume is a multiple of today's recent average |
+| `indicator` | RSI, SMA, EMA or MACD histogram crosses its limit, judged only when a bar closes |
+| `event` | news matches the kinds, tags, whole words, severity or stock you gave |
+
+- **Once per occurrence.** A rule fires, then waits until the condition has clearly ended. The firing,
+  the rule's state, the notification and the audit entry are saved in one transaction, and the
+  database refuses the same occurrence twice.
+- **Quiet when unsure.** Stale, late, repeated, future and impossible prices are dropped and counted.
+  So are prices outside market hours, on holidays, and in a year the calendar can't answer for.
+  After a hole in the data, volume and indicators start over.
+- **Sample data** is marked `[SAMPLE]` and never uses up an alert that waits for real prices.
+- If prices stop, the `price_feed` health check says so.
+
+## Forecast record
+
+- A forecast is saved before its horizon ends or not at all. The database refuses edits and deletes,
+  and each row is chained to the one before it by a hash.
+- One saved late, when part of the move could be seen, is kept but left out of the scores.
+- With `entry="next_open"` scoring follows the prediction engine's rules: buy at the next open, sell at
+  the target close. A stock locked at its limit can't be traded that day.
+- The scorecard gives the hit rate with a 95% range, Brier score, calibration, drawdown, results by
+  market regime, and accepted against rejected. It says when there are too few forecasts to judge.
+- Missing prices are never guessed. Those forecasts wait, then count as unresolved.
+
+## Limits
+
+- Run one live engine per database file. A second one won't repeat an alert, but isn't a hot standby.
+- SQLite on one machine. Several API servers would need Postgres behind `db.py`.
+- Prices during an outage are never seen, so a level that was touched only then doesn't fire.
+- A split or bonus changes the raw price. Price-level alerts and thesis checks don't know about
+  corporate actions yet: update them on the ex-date.
+- Outside channels deliver at least once: a send that timed out may arrive twice.
+- A delisted stock stays unresolved, because nothing here knows what its holders received.
+- The web push channel has no sender yet. It needs a tested encryption library.
+- Real Telegram, mail and push servers, a real price feed and real NSE holidays haven't been tried.

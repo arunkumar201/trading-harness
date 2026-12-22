@@ -375,6 +375,15 @@ def test_an_event_fires_once_however_often_it_arrives(desk: Desk) -> None:
     assert len(desk.engine.on_event(event(desk.clock, "n2"))) == 1
 
 
+def test_events_that_arrive_together_all_fire(desk: Desk) -> None:
+    desk.add({"kind": "event", "keywords": ["fire"]}, repeat="every")
+    first, second = event(desk.clock, "n1"), event(desk.clock, "n2")
+    desk.clock.advance(timedelta(milliseconds=5))
+    assert len(desk.engine.on_event(first)) == 1
+    desk.clock.advance(timedelta(milliseconds=5))
+    assert len(desk.engine.on_event(second)) == 1
+
+
 @pytest.mark.parametrize(
     ("trigger", "fields", "fires"),
     [

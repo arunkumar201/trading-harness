@@ -173,7 +173,7 @@ class AlertEngine:
             self._metrics.events.labels("wrong_age").inc()
             return ()
         with self._lock:
-            matches = [r for r in self._event_rules if self._wants(r, event, received)]
+            matches = [r for r in self._event_rules if self._wants(r, event, received, now)]
             firings = self._fire_event(matches, event, now) if matches else ()
         self._metrics.events.labels("fired" if firings else "accepted").inc()
         if firings and self._on_fired:
@@ -592,7 +592,9 @@ class AlertEngine:
 
     # --- events
 
-    def _wants(self, entry: _EventRule, event: MarketEvent, received: datetime) -> bool:
+    def _wants(
+        self, entry: _EventRule, event: MarketEvent, received: datetime, now: datetime
+    ) -> bool:
         spec, trigger = entry.rule.spec, entry.rule.spec.trigger
         state = entry.states[event.is_sample]
         if (
@@ -608,7 +610,7 @@ class AlertEngine:
             return False
         if spec.repeat == "once" and state.episode:
             return False
-        return not self._cooling(spec, state, received)
+        return not self._cooling(spec, state, now)
 
     def _fire_event(
         self, matches: Sequence[_EventRule], event: MarketEvent, now: datetime

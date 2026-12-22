@@ -9,6 +9,7 @@ import asyncio
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 from harness.calendar import CalendarGap
 from harness.calendar import SessionCalendar as HarnessSessions
@@ -63,7 +64,7 @@ class MonitoringConnector:
             )
 
         # The registry wants its own base class; the fields and checks stay those of the tool.
-        model = create_model(tool.input_model.__name__, __base__=(tool.input_model, ToolInput))
+        model: Any = create_model(tool.input_model.__name__, __base__=(tool.input_model, ToolInput))
         effect = Effect.SIMULATE if tool.changes_state else Effect.READ
         return Tool(tool.name, tool.description, model, run, effect)
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -12,7 +12,7 @@ import pytest
 
 from alert_support import DAY, STOCK, event
 from conftest import HOLIDAY, ist
-from harness_monitoring.calendar import SessionCalendar
+from harness_monitoring.calendar import CalendarError, Session, SessionCalendar
 from harness_monitoring.clock import ManualClock
 from harness_monitoring.notify.settings import NotifySettings
 from harness_monitoring.notify.telegram import TelegramChannel
@@ -198,6 +198,22 @@ def test_a_missing_holiday_list_shows_in_health(db_path: Path, clock: ManualCloc
     service = MonitoringService(db_path, SessionCalendar(), FakeHistory(), clock=clock)
     try:
         assert health(service)["price_feed"] == "degraded"
+    finally:
+        service.close()
+
+
+def test_a_year_without_a_holiday_list_does_not_stop_the_app(
+    db_path: Path, clock: ManualClock
+) -> None:
+    class NoList(SessionCalendar):
+        def session(self, day: date) -> Session | None:
+            raise CalendarError("no holiday list")
+
+    service = MonitoringService(db_path, NoList(), FakeHistory(), clock=clock)
+    try:
+        service.tick()
+        assert service.on_quote(quote(service, 100)).gate == "no_calendar"
+        assert MonitoringTools(service).call("list_forecasts", {}, actor="a").summary
     finally:
         service.close()
 

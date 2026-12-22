@@ -209,7 +209,10 @@ class ForecastLedger:
     def _last_closed_day(self) -> date:
         now = self._clock.now()
         today = self._calendar.local_date(now)
-        session = self._calendar.session(today)
+        try:
+            session = self._calendar.session(today)
+        except CalendarError:  # No holiday list: count today as open, and keep the app running.
+            return today - _ONE_DAY
         if session is not None and now < session.close:
             return today - _ONE_DAY
         return today
