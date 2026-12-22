@@ -1,0 +1,11 @@
+daily_stock_analysis
+https://github.com/ZhuLinsen/daily_stock_analysis
+Commit 374cca796740bf75b098c72f5caf2db373a041c6
+Copyright (c) 2026 ZhuLinsen. MIT License (see LICENSE).
+
+Copied without changes:
+  src/core/candlestick_patterns.py  -> src/dsa_analysis/candlestick_patterns.py
+  src/schemas/decision_scale.py     -> src/dsa_analysis/decision_scale.py
+
+packages/analysis/src/harness_analysis/score.py and daily.py are our English port of the
+scoring rules in src/stock_analyzer.py.

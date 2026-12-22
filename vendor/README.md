@@ -12,6 +12,8 @@ avoided, mark it in the file and list it below.
 | `openquant/oq-broker` | same, `packages/oq-broker` | same | Apache-2.0 | Order models, paper broker, audit log, kill switch |
 | `vibe-factors` | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) `agent/src/factors` | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT; `zoo/qlib158` follows Microsoft Qlib, also MIT (`LICENSE-QLIB` there; its file headers wrongly say Apache-2.0) | Factor operators, IC analysis, Alpha158 features |
 
+| `daily-stock-analysis` | [ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis) `src/core/candlestick_patterns.py`, `src/schemas/decision_scale.py` | `374cca796740bf75b098c72f5caf2db373a041c6` | MIT | Candlestick patterns and score bands for `packages/analysis` |
+
 Each folder keeps the upstream `LICENSE` and `NOTICE`.
 
 ## Changes we made
@@ -21,6 +23,9 @@ Each folder keeps the upstream `LICENSE` and `NOTICE`.
 - **vibe-factors:** `base.py`, `_backend.py` and `factor_analysis_core.py` (now `analysis.py`) moved to a
   package named `vibe_factors`, with imports renamed. `_backend.py` reads its switch from the environment.
   New files: `pyproject.toml`, `__init__.py`.
+
+- **daily-stock-analysis:** no changes. New files: `pyproject.toml`, `__init__.py`, `py.typed`.
+  Its scoring rules are ported to English in `packages/analysis`.
 
 ## Known problems in the copied code
 

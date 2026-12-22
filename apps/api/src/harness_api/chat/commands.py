@@ -18,6 +18,8 @@ HELP = """Commands you can use:
   It fills at a later session's close. Add `limit 1500` for a limit order
 - `/cancel ORDER_ID` cancel an open paper order
 - `/news` world events
+- `/analyze SYMBOL` live technical reading of one stock
+- `/scan` the watched stocks ranked by that reading
 - `/services` what is connected
 - `/help` this list"""
 
@@ -25,9 +27,10 @@ _NO_ARGUMENT = {
     "market": "get_market_overview",
     "portfolio": "get_paper_account",
     "news": "get_world_events",
+    "scan": "scan_live_analysis",
 }
 COMMANDS = frozenset(
-    [*_NO_ARGUMENT, "price", "backtest", "buy", "sell", "cancel", "services", "help"]
+    [*_NO_ARGUMENT, "analyze", "price", "backtest", "buy", "sell", "cancel", "services", "help"]
 )
 
 
@@ -55,6 +58,11 @@ async def run_command(turn: Turn) -> None:
             await _call(turn, "get_price_history", {"symbol": rest.split()[0].upper()})
         else:
             turn.say("Which stock? For example `/price SYMBOL`.")
+    elif name == "analyze":
+        if rest:
+            await _call(turn, "get_live_analysis", {"symbol": rest.split()[0].upper()})
+        else:
+            turn.say("Which stock? For example `/analyze SYMBOL`.")
     elif name == "backtest":
         strategy = rest.split()[0].lower().replace("-", "_") if rest else "momentum"
         await _call(turn, "run_backtest", {"strategy": strategy})

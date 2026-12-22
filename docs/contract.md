@@ -62,6 +62,7 @@ All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sen
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
 | `POST /api/v1/paper/drafts/{id}/confirm` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
+| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}` |
 
@@ -126,6 +127,13 @@ sends a `: still working` comment line every 15 seconds.
   bad input 422, `/readyz` 503 when the database is down, 429 with `Retry-After` when too fast.
 - 503 `unavailable` means nothing was changed. 503 `outcome_unknown` means the save may or may not have
   happened: show it as unknown, not failed, and read the account before sending the order again.
+
+## Real-time analysis (`packages/analysis`)
+
+Tools: `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
+The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
+A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
+`LIVE_SAMPLE_TICKS_PER_SECOND` (default 40) sets the made-up price feed; 0 turns it off.
 
 ## When paper orders fill
 

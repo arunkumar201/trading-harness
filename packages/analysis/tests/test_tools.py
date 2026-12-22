@@ -1,0 +1,55 @@
+from __future__ import annotations
+
+import pytest
+from analysis_support import at
+from harness.market import SyntheticProvider
+from harness.tools import Health, ToolError, ToolRegistry
+from harness_analysis import AnalysisConnector, AnalysisService, LiveAnalysisEngine, LiveQuote
+
+
+@pytest.fixture
+def service(provider: SyntheticProvider) -> AnalysisService:
+    return AnalysisService(provider, LiveAnalysisEngine(), clock=lambda: at("10:00:00"))
+
+
+async def test_one_stock(service: AnalysisService) -> None:
+    registry = ToolRegistry([AnalysisConnector(service)])
+    result = await registry.run("get_live_analysis", {"symbol": "zelqora"})
+    assert result.synthetic and result.source == "Sample prices"
+    assert "Score" in result.summary and "not a forecast or advice" in result.summary
+    assert result.data["analysis"]["instrument"] == "NSE:ZELQORA"
+    with pytest.raises(ToolError, match="no stock"):
+        await registry.run("get_live_analysis", {"symbol": "RELIANCE"})
+    with pytest.raises(ToolError, match="no stock"):
+        await registry.run("get_live_analysis", {"symbol": "BSE:ZELQORA"})
+
+
+async def test_scan_ranks_and_counts(service: AnalysisService) -> None:
+    registry = ToolRegistry([AnalysisConnector(service)])
+    names = service.watch_all()
+    assert len(names) == 40
+    top = await registry.run("scan_live_analysis", {"limit": 5})
+    scores = [row["score"] for row in top.data["rows"]]
+    assert len(scores) == 5 and scores == sorted(scores, reverse=True)
+    bottom = await registry.run("scan_live_analysis", {"order": "lowest", "limit": 1})
+    assert bottom.data["rows"][0]["score"] <= scores[-1]
+    breadth = top.data["breadth"]
+    assert breadth["advances"] + breadth["declines"] <= 40
+
+
+async def test_events_and_status(service: AnalysisService) -> None:
+    registry = ToolRegistry([AnalysisConnector(service)])
+    (status,) = await registry.statuses()
+    assert status.health is Health.DEGRADED  # no live price yet
+    name = await service.ensure("ZELQORA")
+    quiet = await registry.run("get_analysis_events", {})
+    assert quiet.data["events"] == []
+    price = service.engine.view(name).price
+    for seq, (clock, factor) in enumerate(
+        [("09:15:00", 1.0), ("09:16:00", 1.0), ("09:17:00", 1.3), ("09:18:00", 1.3)], 1
+    ):
+        service.ingest(LiveQuote(name, price * factor, at(clock), seq, seq))
+    changed = await registry.run("get_analysis_events", {"symbol": "ZELQORA"})
+    assert "breakout" in [event["kind"] for event in changed.data["events"]]
+    (status,) = await registry.statuses()
+    assert status.health is Health.OK and "sample" in status.detail

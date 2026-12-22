@@ -36,7 +36,7 @@ async def test_services_and_tools(client: Client) -> None:
     assert body["live_trading"] is False
     assert body["trading"] == {"state": "ACTIVE", "reason": None, "books": "ok", "differences": []}
     by_name = {s["name"]: s for s in body["services"]}
-    assert set(by_name) == {"market", "research", "paper", "worldmonitor"}
+    assert set(by_name) == {"market", "research", "paper", "worldmonitor", "analysis"}
     assert by_name["worldmonitor"]["health"] == "not_configured"
 
     tools = {t["name"]: t for t in (await client.get("/api/v1/tools")).json()["tools"]}
@@ -51,6 +51,9 @@ async def test_services_and_tools(client: Client) -> None:
         "cancel_paper_order",
         "get_world_events",
         "get_world_market_data",
+        "get_live_analysis",
+        "scan_live_analysis",
+        "get_analysis_events",
     }
     assert tools["draft_paper_order"]["effect"] == "simulate"
     assert tools["draft_paper_order"]["connector"] == "paper"
@@ -324,6 +327,7 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/chat",
         "GET /api/v1/chat/conversations",
         "GET /api/v1/chat/conversations/{conversation_id}",
+        "GET /api/v1/analysis/stream",
     }
 
 

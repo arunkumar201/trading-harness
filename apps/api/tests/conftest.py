@@ -61,6 +61,7 @@ def connect(database_url: str) -> Connect:
     ) -> AsyncIterator[Client]:
         if worldmonitor is not None:
             settings.setdefault("worldmonitor_url", "http://worldmonitor.test")
+        settings.setdefault("live_sample_ticks_per_second", 0)  # a test that wants it asks
         app = create_app(
             Settings(database_url=database_url, **settings),
             Overrides(

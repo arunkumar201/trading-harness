@@ -9,7 +9,9 @@ resolution-markers = [
 
 [manifest]
 members = [
+    "dsa-analysis",
     "harness",
+    "harness-analysis",
     "harness-api",
     "harness-market",
     "harness-monitoring",
@@ -374,6 +376,21 @@ wheels = [
 ]
 
 [[package]]
+name = "dsa-analysis"
+version = "0.1.0"
+source = { editable = "vendor/daily-stock-analysis" }
+dependencies = [
+    { name = "numpy" },
+    { name = "pandas" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "numpy", specifier = ">=1.26" },
+    { name = "pandas", specifier = ">=2.2" },
+]
+
+[[package]]
 name = "duckdb"
 version = "2.0.1"
 source = { registry = "https://pypi.org/simple" }
@@ -549,6 +566,29 @@ requires-dist = [
 dev = [{ name = "hypothesis", specifier = ">=6.100" }]
 
 [[package]]
+name = "harness-analysis"
+version = "0.1.0"
+source = { editable = "packages/analysis" }
+dependencies = [
+    { name = "dsa-analysis" },
+    { name = "harness" },
+    { name = "harness-market" },
+    { name = "oq-core" },
+    { name = "pandas" },
+    { name = "pydantic" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "dsa-analysis", editable = "vendor/daily-stock-analysis" },
+    { name = "harness", editable = "packages/harness" },
+    { name = "harness-market", editable = "packages/market" },
+    { name = "oq-core", editable = "vendor/openquant/oq-core" },
+    { name = "pandas", specifier = ">=2.2" },
+    { name = "pydantic", specifier = ">=2.10" },
+]
+
+[[package]]
 name = "harness-api"
 version = "0.1.0"
 source = { editable = "apps/api" }
@@ -558,6 +598,8 @@ dependencies = [
     { name = "asyncpg" },
     { name = "fastapi" },
     { name = "harness" },
+    { name = "harness-analysis" },
+    { name = "harness-market" },
     { name = "httpx" },
     { name = "langchain-core" },
     { name = "langchain-google-genai" },
@@ -578,6 +620,8 @@ requires-dist = [
     { name = "asyncpg", specifier = ">=0.30" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "harness", editable = "packages/harness" },
+    { name = "harness-analysis", editable = "packages/analysis" },
+    { name = "harness-market", editable = "packages/market" },
     { name = "httpx", specifier = ">=0.28" },
     { name = "langchain-core", specifier = ">=0.3" },
     { name = "langchain-google-genai", specifier = ">=2.1" },

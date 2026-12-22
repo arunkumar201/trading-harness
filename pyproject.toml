@@ -8,12 +8,14 @@ requires-python = ">=3.12,<3.14"
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "packages/*", "vendor/openquant/oq-*", "vendor/vibe-factors"]
+members = ["apps/api", "packages/*", "vendor/daily-stock-analysis", "vendor/openquant/oq-*", "vendor/vibe-factors"]
 
 [tool.uv.sources]
 harness = { workspace = true }
 harness-market = { workspace = true }
 harness-api = { workspace = true }
+harness-analysis = { workspace = true }
+dsa-analysis = { workspace = true }
 oq-core = { workspace = true }
 oq-data = { workspace = true }
 oq-backtest = { workspace = true }
@@ -41,7 +43,14 @@ strict = true
 exclude = ["vendor/", "tests/"]
 
 [[tool.mypy.overrides]]
-module = ["oq_core.*", "oq_data.*", "oq_backtest.*", "oq_broker.*", "vibe_factors.*"]
+module = [
+    "dsa_analysis.*",
+    "oq_core.*",
+    "oq_data.*",
+    "oq_backtest.*",
+    "oq_broker.*",
+    "vibe_factors.*",
+]
 ignore_missing_imports = true
 follow_imports = "skip"
 
@@ -49,4 +58,4 @@ follow_imports = "skip"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--import-mode=importlib"
-testpaths = ["apps/api/tests", "packages/harness/tests"]
+testpaths = ["apps/api/tests", "packages/analysis/tests", "packages/harness/tests"]
