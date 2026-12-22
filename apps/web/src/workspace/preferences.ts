@@ -5,7 +5,7 @@ import type { Side, Timeframe } from "@/api/types";
 
 export type Theme = "system" | "dark" | "light";
 export type LeftTab = "watchlist" | "screener";
-export type DockTab = "positions" | "orders" | "alerts" | "backtests" | "news";
+export type DockTab = "positions" | "orders" | "alerts" | "predictions" | "backtests" | "news";
 
 interface Preferences {
   theme: Theme;

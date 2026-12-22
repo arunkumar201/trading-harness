@@ -7,7 +7,7 @@ import { panelTitle, PanelView, type PanelId } from "./panels";
 import { usePreferences } from "./preferences";
 
 const LEFT = ["watchlist", "screener"] as const;
-const DOCK = ["positions", "orders", "alerts", "backtests", "news"] as const;
+const DOCK = ["positions", "orders", "alerts", "predictions", "backtests", "news"] as const;
 
 export function DesktopLayout() {
   const columns = useDefaultLayout({ id: "harness.columns" });

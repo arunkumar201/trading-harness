@@ -13,6 +13,7 @@ const IDS = [
   "chat",
   "screener",
   "alerts",
+  "predictions",
   "backtests",
   "news",
 ] as const satisfies readonly PanelId[];
