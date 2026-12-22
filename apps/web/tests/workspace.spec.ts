@@ -24,16 +24,27 @@ test("places a paper order from the ticket and shows it in orders and positions"
   await expect(page.getByRole("row", { name: /RELIANCE/ }).first()).toBeVisible();
 });
 
-test("trades and tests a strategy from the chat", async ({ page }) => {
+test("trades from the chat only after Confirm, and tests a strategy there", async ({ page }) => {
   await open(page);
   const chat = page.getByRole("region", { name: "Chat" });
   const box = chat.getByRole("combobox").or(chat.getByRole("textbox")).first();
   await box.fill("/buy TCS 2");
   await box.press("Escape");
   await box.press("Enter");
-  await expect(chat.getByRole("log")).toContainText("Paper order");
+  const draft = chat.getByRole("group", { name: "Paper order: Buy 2 TCS" });
+  await expect(draft).toContainText("Placed only if you confirm");
   await page.getByRole("tab", { name: "Orders" }).click();
-  await expect(page.getByRole("row", { name: /TCS/ }).first()).toBeVisible();
+  const orders = page
+    .getByRole("tabpanel", { name: "Orders" })
+    .getByRole("row", { name: /Buy.*TCS/ });
+  await expect(
+    page.getByRole("tabpanel", { name: "Orders" }).getByRole("row").nth(1),
+  ).toBeVisible();
+  const before = await orders.count();
+  await draft.getByRole("button", { name: /^Confirm/ }).click();
+  await expect(draft).toContainText("Filled");
+  await expect(draft).toBeFocused();
+  await expect(orders).toHaveCount(before + 1);
   await box.fill("/backtest momentum");
   await box.press("Escape");
   await box.press("Enter");

@@ -5,8 +5,8 @@ import type { AccountSnapshot, OrderView } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-
 import { isWaiting } from "@/lib/order-words";
+
 import { OrderRow } from "./order-row";
 
 const FILTERS = {
