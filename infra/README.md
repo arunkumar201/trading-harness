@@ -25,7 +25,7 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 
 ## Good to know
 
-- **Only this computer can open the app.** To let others in, set `HARNESS_PASSWORD` (for the browser) and `HARNESS_API_TOKEN` (for scripts), then `BIND_ADDRESS`, in `.env`. The web container refuses to start without both. Put a proxy with HTTPS in front before you open it to the internet.
+- **Only this computer can open the app.** Sign in with `HARNESS_PASSWORD` from `.env`; scripts send `HARNESS_API_TOKEN`. `scripts/setup.sh` makes both. To let others in, set `BIND_ADDRESS` in `.env`. The web container refuses to start without both. Put a proxy with HTTPS in front before you open it to the internet.
 - **Real NSE prices:** set `MARKET_PROVIDER=bhavcopy` in `.env`, load the files with `docker compose run --rm api oq sync --start 2024-01-01 --end 2024-12-31`, then run `scripts/start.sh`. They stay in the `market-data` volume.
 - **Database roles:** the app signs in as `harness_app` and the metrics exporter as `harness_monitor`. `harness` is the superuser, for backups and repairs. The roles are made when the database is first created, so a database from before this needs `scripts/stop.sh --delete-data`, which erases it.
 - **The background worker is off.** `compose.yaml` has it ready for when `harness_api.worker` exists. After that, `docker compose up --detach --scale worker=3` runs three.
