@@ -1,0 +1,35 @@
+# Copied open source code
+
+This folder holds code copied from permissively licensed projects. Keep it close to the
+original: put behaviour changes in `packages/harness`, not here. If a change here can't be
+avoided, mark it in the file and list it below.
+
+| Folder | Source | Commit | License | What we use it for |
+|---|---|---|---|---|
+| `openquant/oq-core` | [revorhq/openquant](https://github.com/revorhq/openquant) `packages/oq-core` | `3f8aa2237b6aa68365cd0ec1fc63cc74f9b42cce` | Apache-2.0 | Instruments, NSE calendar |
+| `openquant/oq-data` | same, `packages/oq-data` | same | Apache-2.0 | NSE end-of-day files, Parquet store, corporate actions, index membership by date |
+| `openquant/oq-backtest` | same, `packages/oq-backtest` | same | Apache-2.0 | Backtest engine, Indian charges, slippage, walk-forward |
+| `openquant/oq-broker` | same, `packages/oq-broker` | same | Apache-2.0 | Order models, paper broker, audit log, kill switch |
+| `vibe-factors` | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) `agent/src/factors` | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT; `zoo/qlib158` is Apache-2.0 (after Microsoft Qlib) | Factor operators, IC analysis, Alpha158 features |
+
+Each folder keeps the upstream `LICENSE` and `NOTICE`.
+
+## Changes we made
+
+- **oq-broker:** removed `adapters.py` and its test, and its exports in `__init__.py`. Those are
+  the live broker connections (Zerodha, Dhan, Upstox, Fyers). This repo has no way to place a real order.
+- **vibe-factors:** `base.py`, `_backend.py` and `factor_analysis_core.py` (now `analysis.py`) moved to a
+  package named `vibe_factors`, with imports renamed. `_backend.py` reads its switch from the environment.
+  New files: `pyproject.toml`, `__init__.py`.
+
+## Known problems in the copied code
+
+We found these while reading it. `packages/harness` works around the ones marked with a star; each of
+the others has a GitHub issue.
+
+- \* `oq_core.calendar` has no NSE holidays after 2025 and treats every later weekday as open.
+- \* `oq_broker.paper` takes no charges, never checks for enough cash, fills stop orders without waiting
+  for the trigger, never fills a resting limit order later, lets you sell delivery shares you don't
+  hold, and doesn't lower holdings when you sell.
+- `oq_data.bhavcopy` switches to the newer NSE file format in July 2020. Check that date against real files.
+- `oq_backtest.costs.TaxConfig` holds capital gains rates from before the July 2024 budget.

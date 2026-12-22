@@ -1,0 +1,328 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from api_support import Client, Connect, FakeWorldMonitor
+from harness.market import BhavcopyProvider
+from harness_api.app import create_app
+from harness_api.settings import Settings
+
+ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 2}
+
+
+async def test_health(client: Client) -> None:
+    assert (await client.get("/healthz")).json() == {"status": "ok"}
+    assert (await client.get("/readyz")).json() == {
+        "status": "ok",
+        "checks": {"database": "ok", "redis": "not_configured"},
+    }
+
+
+async def test_ready_without_redis_is_degraded(connect: Connect) -> None:
+    async with connect(redis_url="redis://127.0.0.1:1/0") as client:
+        reply = await client.get("/readyz")
+        assert reply.status_code == 200
+        assert reply.json()["status"] == "degraded"
+        assert reply.json()["checks"]["redis"] == "down"
+        assert (await client.get("/api/v1/market/overview")).status_code == 200
+
+
+async def test_services_and_tools(client: Client) -> None:
+    body = (await client.get("/api/v1/services")).json()
+    assert body["chat"] == {"mode": "commands", "model": None}
+    assert body["live_trading"] is False
+    by_name = {s["name"]: s for s in body["services"]}
+    assert set(by_name) == {"market", "research", "paper", "worldmonitor"}
+    assert by_name["worldmonitor"]["health"] == "not_configured"
+
+    tools = {t["name"]: t for t in (await client.get("/api/v1/tools")).json()["tools"]}
+    assert set(tools) == {
+        "list_instruments",
+        "get_price_history",
+        "get_market_overview",
+        "run_backtest",
+        "get_factor_ic",
+        "get_paper_account",
+        "place_paper_order",
+        "cancel_paper_order",
+        "get_world_events",
+        "get_world_market_data",
+    }
+    assert tools["place_paper_order"]["effect"] == "simulate"
+    assert tools["place_paper_order"]["connector"] == "paper"
+    assert tools["get_price_history"]["input_schema"]["type"] == "object"
+
+
+async def test_run_tool(client: Client) -> None:
+    reply = await client.post(
+        "/api/v1/tools/get_price_history", json={"arguments": {"symbol": "ZELQORA"}}
+    )
+    assert reply.status_code == 200
+    assert set(reply.json()) == {"summary", "data", "source", "as_of", "synthetic"}
+    wrong = await client.post("/api/v1/tools/get_price_history", json={"arguments": {"sym": "X"}})
+    assert (wrong.status_code, wrong.json()["error"]["code"]) == (400, "tool_error")
+    missing = await client.post("/api/v1/tools/launch", json={"arguments": {}})
+    assert (missing.status_code, missing.json()["error"]["code"]) == (404, "not_found")
+
+
+async def test_market(client: Client) -> None:
+    listed = (await client.get("/api/v1/market/instruments")).json()
+    assert {"symbol", "name", "sector", "exchange", "isin"} == set(listed["instruments"][0])
+    assert listed["meta"]["synthetic"] is True
+
+    overview = (await client.get("/api/v1/market/overview")).json()
+    assert set(overview) == {"meta", "breadth", "sectors", "movers", "index"}
+    assert len(overview["movers"]["gainers"][0]["spark"]) == 20
+
+    bars = (await client.get("/api/v1/market/bars/zelqora?days=30")).json()
+    assert bars["symbol"] == "ZELQORA" and 15 <= len(bars["bars"]) <= 24
+    assert set(bars["bars"][0]) == {"date", "open", "high", "low", "close", "volume"}
+
+
+@pytest.mark.parametrize(
+    ("path", "status", "code"),
+    [
+        ("/api/v1/market/bars/NOSUCH", 404, "unknown_symbol"),
+        ("/api/v1/market/bars/%3Cb%3E", 404, "unknown_symbol"),
+        ("/api/v1/market/bars/ZELQORA?days=0", 422, "invalid_request"),
+        ("/api/v1/market/bars/ZELQORA?days=x", 422, "invalid_request"),
+        ("/api/v1/intelligence/events?limit=5000", 422, "invalid_request"),
+        ("/api/v1/research/backtests/none", 404, "not_found"),
+        ("/api/v1/chat/conversations/none", 404, "not_found"),
+        ("/api/v1/nothing", 404, "not_found"),
+        ("/api/v1/chat", 405, "method_not_allowed"),
+    ],
+)
+async def test_errors_have_one_shape(client: Client, path: str, status: int, code: str) -> None:
+    reply = await client.get(path)
+    assert reply.status_code == status
+    assert set(reply.json()) == {"error"}
+    assert set(reply.json()["error"]) == {"code", "message"}
+    assert reply.json()["error"]["code"] == code
+
+
+async def test_events_without_worldmonitor(client: Client) -> None:
+    body = (await client.get("/api/v1/intelligence/events")).json()
+    assert body["events"] == []
+    assert body["meta"]["health"] == "not_configured" and body["meta"]["as_of"] is None
+
+
+async def test_events(connect: Connect) -> None:
+    async with connect(worldmonitor=FakeWorldMonitor()) as client:
+        body = (await client.get("/api/v1/intelligence/events?limit=2")).json()
+        assert len(body["events"]) == 2
+        assert body["meta"] == {
+            "source": "WorldMonitor",
+            "as_of": "2026-12-22T09:01:00+00:00",
+            "health": "ok",
+            "detail": "Connected.",
+        }
+
+
+async def test_backtests(client: Client) -> None:
+    created = (
+        await client.post("/api/v1/research/backtests", json={"strategy": "momentum"})
+    ).json()
+    assert set(created) == {"id", "created_at", "report"}
+    assert created["report"]["metrics"]["net_cagr"] is not None
+    again = (await client.get(f"/api/v1/research/backtests/{created['id']}")).json()
+    assert again == created
+    (run,) = (await client.get("/api/v1/research/backtests")).json()["runs"]
+    assert set(run) == {"id", "created_at", "strategy", "metrics", "synthetic"}
+    bad = await client.post("/api/v1/research/backtests", json={"strategy": "astrology"})
+    assert bad.status_code == 422
+    unknown = await client.post("/api/v1/research/backtests", json={"symbols": ["NOSUCH"]})
+    assert unknown.status_code == 400 and "NOSUCH" in unknown.json()["error"]["message"]
+
+
+async def test_a_backtest_from_a_tool_is_saved_too(client: Client) -> None:
+    result = await client.post("/api/v1/tools/run_backtest", json={"arguments": {}})
+    run_id = result.json()["data"]["run_id"]
+    assert (await client.get(f"/api/v1/research/backtests/{run_id}")).status_code == 200
+
+
+async def test_paper_orders(client: Client) -> None:
+    placed = (await client.post("/api/v1/paper/orders", json=ORDER)).json()
+    assert placed["status"] == "COMPLETE" and placed["filled_quantity"] == 2
+    account = (await client.get("/api/v1/paper/account")).json()
+    assert account["positions"][0]["symbol"] == "ZELQORA"
+    assert account["orders"][0]["id"] == placed["id"]
+    assert account["synthetic"] is True
+
+    refused = await client.post("/api/v1/paper/orders", json={**ORDER, "side": "SELL"})
+    assert refused.status_code == 200  # bought today, so it settles next session
+    assert refused.json()["status"] == "REJECTED" and refused.json()["reason"]
+
+    unknown = await client.post("/api/v1/paper/orders", json={**ORDER, "symbol": "NOSUCH"})
+    assert (unknown.status_code, unknown.json()["error"]["code"]) == (404, "unknown_symbol")
+    for wrong in ({"quantity": 0}, {"quantity": -5}, {"side": "HOLD"}, {"order_type": "LIMIT"}):
+        reply = await client.post("/api/v1/paper/orders", json={**ORDER, **wrong})
+        assert reply.status_code == 422, wrong
+
+
+async def test_cancel_and_kill_switch(client: Client) -> None:
+    limit = {**ORDER, "order_type": "LIMIT", "price": 1}
+    first = (await client.post("/api/v1/paper/orders", json=limit)).json()
+    assert first["status"] == "OPEN"
+    path = f"/api/v1/paper/orders/{first['id']}"
+    assert (await client.delete(path)).json()["status"] == "CANCELLED"
+    twice = await client.delete(path)
+    assert (twice.status_code, twice.json()["error"]["code"]) == (409, "conflict")
+    assert (await client.delete("/api/v1/paper/orders/none")).status_code == 404
+
+    await client.post("/api/v1/paper/orders", json=limit)
+    stop = {"engaged": True, "reason": "Lunch"}
+    stopped = (await client.post("/api/v1/paper/kill-switch", json=stop)).json()
+    assert stopped["kill_switch"] == {"engaged": True, "reason": "Lunch"}
+    assert all(order["status"] == "CANCELLED" for order in stopped["orders"])
+    assert (await client.post("/api/v1/paper/orders", json=ORDER)).json()["status"] == "REJECTED"
+    go = {"engaged": False, "reason": ""}
+    assert not (await client.post("/api/v1/paper/kill-switch", json=go)).json()["kill_switch"][
+        "engaged"
+    ]
+
+
+async def test_chat_errors(client: Client) -> None:
+    gone = await client.post("/api/v1/chat", json={"conversation_id": "x", "message": "/help"})
+    assert gone.status_code == 404
+    for message in ("", "   ", "x" * 9000):
+        reply = await client.post("/api/v1/chat", json={"message": message})
+        assert (reply.status_code, reply.json()["error"]["code"]) == (422, "invalid_request")
+
+
+async def test_token(connect: Connect) -> None:
+    async with connect(harness_api_token="correct-horse") as client:
+        assert (await client.get("/healthz")).status_code == 200
+        for header in (None, "Bearer wrong", "Basic correct-horse", "Bearer", "Bearer caf\u00e9"):
+            headers = {"Authorization": header.encode("latin-1")} if header else {}
+            reply = await client.get("/api/v1/tools", headers=headers)
+            assert reply.status_code == 401
+            assert reply.json()["error"]["code"] == "unauthorized"
+        good = {"Authorization": "Bearer correct-horse"}
+        assert (await client.get("/api/v1/tools", headers=good)).status_code == 200
+
+
+async def test_body_limit(client: Client) -> None:
+    large = json.dumps({"message": "x" * 70_000}).encode()
+    reply = await client.post(
+        "/api/v1/chat", content=large, headers={"Content-Type": "application/json"}
+    )
+    assert (reply.status_code, reply.json()["error"]["code"]) == (413, "payload_too_large")
+
+    async def chunks():
+        for start in range(0, len(large), 8192):
+            yield large[start : start + 8192]
+
+    reply = await client.post(
+        "/api/v1/chat", content=chunks(), headers={"Content-Type": "application/json"}
+    )
+    assert reply.status_code == 413
+    broken = await client.post(
+        "/api/v1/chat", content=b"{", headers={"Content-Type": "application/json"}
+    )
+    assert (broken.status_code, broken.json()["error"]["code"]) == (422, "invalid_request")
+
+
+async def test_headers(client: Client) -> None:
+    reply = await client.get(
+        "/api/v1/market/overview",
+        headers={"X-Request-ID": "my-request-1", "Origin": "http://localhost:3100"},
+    )
+    assert reply.headers["x-request-id"] == "my-request-1"
+    assert reply.headers["server-timing"].startswith("app;dur=")
+    assert reply.headers["content-encoding"] == "gzip"
+    assert reply.headers["access-control-allow-origin"] == "http://localhost:3100"
+    other = await client.get(
+        "/healthz", headers={"X-Request-ID": "bad id\t", "Origin": "http://evil.example"}
+    )
+    assert "access-control-allow-origin" not in other.headers
+    assert len(other.headers["x-request-id"]) == 32
+
+
+async def test_an_unexpected_failure_hides_the_cause(
+    client: Client, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    async def broken() -> None:
+        raise RuntimeError("password=hunter2")
+
+    monkeypatch.setattr(client.services.conversations, "list_recent", broken)
+    reply = await client.get("/api/v1/chat/conversations")
+    assert reply.status_code == 500
+    assert reply.json()["error"]["code"] == "internal_error" and "hunter2" not in reply.text
+    lines = [json.loads(line) for line in capfd.readouterr().out.splitlines()]
+    failure = next(line for line in lines if line["event"] == "request_failed")
+    assert failure["request_id"] == reply.headers["x-request-id"]
+
+
+async def test_secrets_stay_out_of_logs(
+    connect: Connect, capfd: pytest.CaptureFixture[str]
+) -> None:
+    import structlog
+
+    async with connect(harness_api_token="top-secret-token") as client:
+        structlog.get_logger().info("oops", detail={"token": "x top-secret-token x"})
+        await client.get("/api/v1/tools", headers={"Authorization": "Bearer top-secret-token"})
+    out = capfd.readouterr()
+    assert "oops" in out.out
+    assert "top-secret-token" not in out.out + out.err
+
+
+async def test_empty_price_store_is_explained(database_url: str, tmp_path: Path) -> None:
+    import httpx
+    from harness_api.services import Overrides
+
+    app = create_app(
+        Settings(database_url=database_url), Overrides(provider=BhavcopyProvider(tmp_path / "none"))
+    )
+    async with (
+        app.router.lifespan_context(app),
+        httpx.AsyncClient(transport=httpx.ASGITransport(app), base_url="http://t") as client,
+    ):
+        for path in ("market/overview", "market/instruments", "paper/account"):
+            reply = await client.get(f"/api/v1/{path}")
+            assert reply.status_code == 400 and "No NSE prices are loaded" in reply.text
+        assert (await client.get("/api/v1/services")).status_code == 200
+        chat = await client.post("/api/v1/chat", json={"message": "/help"})
+        assert "event: done" in chat.text
+
+
+def test_openapi_covers_the_contract() -> None:
+    schema = create_app(Settings()).openapi()
+    assert {f"{m.upper()} {p}" for p, item in schema["paths"].items() for m in item} == {
+        "GET /healthz",
+        "GET /readyz",
+        "GET /api/v1/services",
+        "GET /api/v1/tools",
+        "POST /api/v1/tools/{name}",
+        "GET /api/v1/market/instruments",
+        "GET /api/v1/market/overview",
+        "GET /api/v1/market/bars/{symbol}",
+        "GET /api/v1/intelligence/events",
+        "POST /api/v1/research/backtests",
+        "GET /api/v1/research/backtests",
+        "GET /api/v1/research/backtests/{run_id}",
+        "GET /api/v1/paper/account",
+        "POST /api/v1/paper/orders",
+        "DELETE /api/v1/paper/orders/{order_id}",
+        "POST /api/v1/paper/kill-switch",
+        "POST /api/v1/chat",
+        "GET /api/v1/chat/conversations",
+        "GET /api/v1/chat/conversations/{conversation_id}",
+    }
+
+
+def test_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw@db/x")
+    monkeypatch.setenv("REDIS_URL", "")
+    monkeypatch.setenv("CORS_ORIGINS", "http://a.example/, http://b.example")
+    settings = Settings()
+    assert settings.database_url.get_secret_value() == "postgresql+asyncpg://u:pw@db/x"
+    assert settings.redis_url is None
+    assert settings.cors_origins == ["http://a.example", "http://b.example"]
+    assert "pw" not in repr(settings)
+    with pytest.raises(ValueError, match="exact origins"):
+        Settings(cors_origins="*")
+    with pytest.raises(ValueError, match="http"):
+        Settings(worldmonitor_url="file:///etc/passwd")

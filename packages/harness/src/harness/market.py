@@ -1,0 +1,528 @@
+"""Daily prices for Indian equities, behind one small interface."""
+
+from __future__ import annotations
+
+import difflib
+import threading
+from collections import Counter
+from datetime import date, timedelta
+from pathlib import Path
+from typing import Any, Protocol, cast, runtime_checkable
+
+import numpy as np
+import pandas as pd
+from oq_data import corporate_actions, storage
+from oq_data.config import DataPaths, get_paths
+from pydantic import BaseModel, Field
+
+from harness.calendar import SessionCalendar
+from harness.quality import check_bars
+from harness.tools import ToolError
+
+FIELDS = ("open", "high", "low", "close", "volume")
+Panel = dict[str, pd.DataFrame]
+
+
+class Bar(BaseModel):
+    """One session's prices in INR and the shares traded."""
+
+    date: date
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+
+class Instrument(BaseModel):
+    symbol: str
+    name: str
+    sector: str
+    exchange: str = "NSE"
+    isin: str | None = None
+
+
+class DataMeta(BaseModel):
+    """Where prices came from. ``issues`` holds plain sentences about anything doubtful."""
+
+    source: str
+    as_of: date | None
+    adjusted: bool
+    synthetic: bool
+    issues: list[str] = Field(default_factory=list)
+
+
+class UnknownSymbol(ToolError):
+    """The provider has no such symbol."""
+
+
+@runtime_checkable
+class MarketDataProvider(Protocol):
+    name: str
+    synthetic: bool
+
+    def instruments(self) -> list[Instrument]: ...
+
+    def last_session(self) -> date:
+        """The newest session with data. Must be cheap: paper trading calls it on every order."""
+        ...
+
+    def meta(self) -> DataMeta: ...
+
+    def bars(
+        self, symbol: str, start: date | None = None, end: date | None = None
+    ) -> tuple[list[Bar], DataMeta]: ...
+
+    def panel(
+        self, symbols: list[str], start: date | None = None, end: date | None = None
+    ) -> Panel:
+        """Wide frames keyed open/high/low/close/volume: sessions down, symbols across."""
+        ...
+
+
+class _FrameProvider:
+    """Shared reads over cached wide frames. Subclasses supply ``_panel``."""
+
+    name: str
+    synthetic: bool
+
+    def _panel(self) -> Panel:
+        raise NotImplementedError
+
+    def meta(self) -> DataMeta:
+        raise NotImplementedError
+
+    def last_session(self) -> date:
+        return cast("pd.Timestamp", self._panel()["close"].index[-1]).date()
+
+    def _known(self, symbols: list[str], close: pd.DataFrame) -> list[str]:
+        wanted = list(dict.fromkeys(s.strip().upper() for s in symbols))
+        unknown = [s for s in wanted if s not in close.columns]
+        if unknown:
+            near = difflib.get_close_matches(unknown[0], [str(c) for c in close.columns], n=3)
+            hint = f" Did you mean {', '.join(near)}?" if near else ""
+            demo = " This is demo data with made-up companies." if self.synthetic else ""
+            raise UnknownSymbol(f"There are no prices for {', '.join(unknown)}.{hint}{demo}")
+        return wanted
+
+    def bars(
+        self, symbol: str, start: date | None = None, end: date | None = None
+    ) -> tuple[list[Bar], DataMeta]:
+        panel = self._panel()
+        (known,) = self._known([symbol], panel["close"])
+        rows = _between(panel["close"].index, start, end)
+        columns = [panel[f][known].to_numpy()[rows] for f in FIELDS]
+        traded = np.isfinite(columns[3])
+        days = cast("pd.DatetimeIndex", panel["close"].index)[rows][traded].date
+        values = [column[traded].tolist() for column in columns]
+        bars = [
+            Bar(date=d, open=o, high=h, low=lo, close=c, volume=int(v))
+            for d, o, h, lo, c, v in zip(days, *values, strict=True)
+        ]
+        if not bars:
+            raise ToolError(f"There are no prices for {known} in that date range.")
+        return bars, self.meta()
+
+    def panel(
+        self, symbols: list[str], start: date | None = None, end: date | None = None
+    ) -> Panel:
+        full = self._panel()
+        known = self._known(symbols, full["close"])
+        rows = _between(full["close"].index, start, end)
+        # All five frames share one index and one column order, so look both up once.
+        places = full["close"].columns.get_indexer(pd.Index(known))
+        index, columns = full["close"].index[rows], full["close"].columns[places]
+        return {
+            f: pd.DataFrame(full[f].to_numpy()[rows][:, places], index=index, columns=columns)
+            for f in FIELDS
+        }
+
+
+def _between(index: pd.Index[Any], start: date | None, end: date | None) -> slice:
+    lo = 0 if start is None else int(index.searchsorted(pd.Timestamp(start), side="left"))
+    hi = len(index) if end is None else int(index.searchsorted(pd.Timestamp(end), side="right"))
+    return slice(lo, hi)
+
+
+# Invented companies. None of these is a listed stock.
+_DEMO: dict[str, tuple[tuple[str, str], ...]] = {
+    "IT": (
+        ("ZELQORA", "Zelqora Systems"),
+        ("NIMBRASK", "Nimbrask Software"),
+        ("QUOVANTA", "Quovanta Technologies"),
+        ("BYTAVEL", "Bytavel Digital"),
+        ("CORVEXA", "Corvexa Infotech"),
+    ),
+    "Banks": (
+        ("VAULTORA", "Vaultora Bank"),
+        ("KOSHARYA", "Kosharya Bank"),
+        ("TIJOREX", "Tijorex Bank"),
+        ("LENDARA", "Lendara Bank"),
+        ("NIVESHKA", "Niveshka Bank"),
+    ),
+    "Energy": (
+        ("URJAVON", "Urjavon Power"),
+        ("HELIOQAN", "Helioqan Renewables"),
+        ("PETRAVIK", "Petravik Oil"),
+        ("VIDYUTEX", "Vidyutex Grid"),
+        ("JOLTARA", "Joltara Energy"),
+    ),
+    "Pharma": (
+        ("AUSHVERA", "Aushvera Labs"),
+        ("CURIQON", "Curiqon Pharma"),
+        ("MEDRAVOX", "Medravox Remedies"),
+        ("SANJIVEX", "Sanjivex Biotech"),
+        ("VAXOLIN", "Vaxolin Sciences"),
+    ),
+    "Auto": (
+        ("CHAKRAVO", "Chakravo Motors"),
+        ("TORQUELL", "Torquell Auto"),
+        ("VAHANIX", "Vahanix Vehicles"),
+        ("GADITRON", "Gaditron Mobility"),
+        ("MOTORVIK", "Motorvik Components"),
+    ),
+    "FMCG": (
+        ("SWADORA", "Swadora Foods"),
+        ("MASALYN", "Masalyn Consumer"),
+        ("RASOVIA", "Rasovia Beverages"),
+        ("GHARNITY", "Gharnity Home Care"),
+        ("CHAIPURA", "Chaipura Tea"),
+    ),
+    "Metals": (
+        ("LOHTARA", "Lohtara Steel"),
+        ("TAMREXA", "Tamrexa Copper"),
+        ("DHATUVIK", "Dhatuvik Alloys"),
+        ("FERROVALE", "Ferrovale Mining"),
+        ("ISPATRON", "Ispatron Metals"),
+    ),
+    "Infra": (
+        ("SETUVANTA", "Setuvanta Bridges"),
+        ("MARGEXA", "Margexa Highways"),
+        ("NIRMANOX", "Nirmanox Construction"),
+        ("GIRDORA", "Girdora Cement"),
+        ("BANDHARK", "Bandhark Ports"),
+    ),
+}
+
+_EPOCH = date(2022, 1, 3)
+_TICK = 0.05
+
+
+class SyntheticProvider(_FrameProvider):
+    """Made-up companies with made-up prices, the same on every run for a given seed.
+
+    Returns are a market move, a sector move and the stock's own noise. There is no planted edge,
+    so a strategy that looks good here is luck. Prices are always built from a fixed first day, so
+    a past day keeps its price when a new session is added.
+    """
+
+    name = "synthetic"
+    synthetic = True
+
+    def __init__(
+        self,
+        seed: int = 7,
+        end: date | None = None,
+        years: int = 3,
+        calendar: SessionCalendar | None = None,
+    ) -> None:
+        self._seed = seed
+        self._end = end
+        self._years = years
+        self._calendar = calendar or SessionCalendar(assume_weekdays=True)
+        self._lock = threading.Lock()
+        self._cached: tuple[date, Panel] | None = None
+        self._instruments = [
+            Instrument(symbol=symbol, name=f"{name} (demo)", sector=sector)
+            for sector, members in _DEMO.items()
+            for symbol, name in members
+        ]
+
+    def instruments(self) -> list[Instrument]:
+        return list(self._instruments)
+
+    def meta(self) -> DataMeta:
+        return DataMeta(
+            source="Synthetic demo prices",
+            as_of=self.last_session(),
+            adjusted=True,
+            synthetic=True,
+            issues=["These companies and prices are made up."],
+        )
+
+    def _panel(self) -> Panel:
+        end = self._end or self._calendar.last_completed_session()
+        cached = self._cached
+        if cached is None or cached[0] != end:
+            with self._lock:
+                cached = self._cached
+                if cached is None or cached[0] != end:
+                    cached = self._cached = (end, self._generate(end))
+        return cached[1]
+
+    def _generate(self, end: date) -> Panel:
+        days = list(self._calendar.sessions(_EPOCH, end))
+        start = end - timedelta(days=round(365.25 * self._years))
+        if not days or start < _EPOCH:
+            raise ValueError(f"synthetic prices start on {_EPOCH}; pick a later end or fewer years")
+        t, n = len(days), len(self._instruments)
+        sector_ids = pd.factorize(np.array([i.sector for i in self._instruments]))[0]
+        k = int(sector_ids.max()) + 1
+
+        # One stream per ingredient, filled day by day, so more days never change earlier ones.
+        streams = [np.random.default_rng([self._seed, i]) for i in range(7)]
+        traits = streams[0]
+        beta = traits.uniform(0.6, 1.4, n)
+        own_vol = traits.uniform(0.008, 0.018, n)
+        first_price = np.exp(traits.uniform(np.log(80), np.log(2500), n))
+        base_volume = np.exp(traits.uniform(np.log(2e5), np.log(5e6), n))
+
+        market = 0.0003 + 0.008 * streams[1].standard_normal((t, 1))
+        sector = 0.005 * streams[2].standard_normal((t, k))
+        own = own_vol * streams[3].standard_normal((t, n))
+        returns = np.clip(beta * market + sector[:, sector_ids] + own, -0.19, 0.19)
+        close = first_price * np.exp(np.cumsum(np.log1p(returns), axis=0))
+        previous = np.vstack([first_price, close[:-1]])
+
+        open_ = previous * (1.0 + 0.003 * streams[4].standard_normal((t, n)))
+        reach = np.abs(streams[5].standard_normal((t, n, 2))) * 0.006
+        open_, close = _to_tick(open_), _to_tick(close)
+        high = _to_tick(np.maximum(open_, close) * (1.0 + reach[..., 0]))
+        low = _to_tick(np.minimum(open_, close) * (1.0 - reach[..., 1]))
+        busy = 0.35 * streams[6].standard_normal((t, n)) + 12.0 * np.abs(returns)
+        volume = np.rint(base_volume * np.exp(busy))
+
+        index = pd.DatetimeIndex(days)
+        keep = _between(index, start, None)
+        symbols = [i.symbol for i in self._instruments]
+        arrays = zip(FIELDS, (open_, high, low, close, volume), strict=True)
+        return {
+            f: pd.DataFrame(a[keep], index=index[keep], columns=pd.Index(symbols))
+            for f, a in arrays
+        }
+
+
+def _to_tick(prices: np.ndarray) -> np.ndarray:
+    ticks = np.maximum(np.rint(prices / _TICK), 1.0)
+    return cast("np.ndarray", np.round(ticks * _TICK, 2))
+
+
+class BhavcopyProvider(_FrameProvider):
+    """Reads NSE end-of-day files already loaded into the ``oq_data`` Parquet store.
+
+    Prices are back-adjusted for the corporate actions in the store. If none are loaded, the meta
+    says the prices are not adjusted. NSE's file has no company name or sector, so both are blank
+    unless ``details`` supplies them. Only the EQ series is read.
+    """
+
+    name = "bhavcopy"
+    synthetic = False
+
+    def __init__(
+        self,
+        paths: DataPaths | Path | str | None = None,
+        calendar: SessionCalendar | None = None,
+        details: dict[str, tuple[str, str]] | None = None,
+    ) -> None:
+        self._paths = paths if isinstance(paths, DataPaths) else get_paths(paths)
+        self._calendar = calendar or SessionCalendar()
+        self._details = details or {}
+        self._lock = threading.Lock()
+        self._cached: tuple[_Stamp, Panel, dict[str, str], bool] | None = None
+
+    def instruments(self) -> list[Instrument]:
+        """Stocks that traded in the newest session. Older bars of others can still be read."""
+        close = self._panel()["close"]
+        isins = self._load()[2]
+        out = []
+        for symbol in close.columns[np.isfinite(close.to_numpy()[-1])]:
+            name, sector = self._details.get(symbol, ("", ""))
+            out.append(
+                Instrument(symbol=symbol, name=name, sector=sector, isin=isins.get(symbol) or None)
+            )
+        return out
+
+    def meta(self) -> DataMeta:
+        adjusted = self._load()[3]
+        issues = [] if adjusted else ["No corporate actions are loaded, so splits show as jumps."]
+        return DataMeta(
+            source="NSE bhavcopy (local store)",
+            as_of=self.last_session(),
+            adjusted=adjusted,
+            synthetic=False,
+            issues=issues,
+        )
+
+    def bars(
+        self, symbol: str, start: date | None = None, end: date | None = None
+    ) -> tuple[list[Bar], DataMeta]:
+        bars, meta = super().bars(symbol, start, end)
+        found = Counter(issue.kind for issue in check_bars(bars, self._calendar))
+        meta.issues += [f"{n} x {kind.replace('_', ' ')}" for kind, n in found.items()]
+        return bars, meta
+
+    def _panel(self) -> Panel:
+        return self._load()[1]
+
+    def _stamp(self) -> _Stamp:
+        files = [*sorted(self._paths.eod_equity.glob("year=*/data.parquet"))]
+        if not files:
+            raise ToolError(
+                "No NSE prices are loaded yet. Load them with the oq command, for example "
+                "`oq sync --start 2024-01-01 --end 2024-12-31`, then try again. "
+                "OPENQUANT_DATA_DIR sets the folder that both use."
+            )
+        if self._paths.corporate_actions.exists():
+            files.append(self._paths.corporate_actions)
+        stats = [(str(f), f.stat()) for f in files]
+        return tuple((name, s.st_mtime_ns, s.st_size) for name, s in stats)
+
+    def _load(self) -> tuple[_Stamp, Panel, dict[str, str], bool]:
+        stamp = self._stamp()
+        cached = self._cached
+        if cached is None or cached[0] != stamp:
+            with self._lock:
+                cached = self._cached
+                if cached is None or cached[0] != stamp:
+                    cached = self._cached = (stamp, *self._read())
+        return cached
+
+    def _read(self) -> tuple[Panel, dict[str, str], bool]:
+        long = storage.read_prices(paths=self._paths)
+        actions = corporate_actions.load_actions(paths=self._paths)
+        adjusted = not actions.empty
+        if adjusted:
+            long = corporate_actions.adjust_prices(long, actions)
+        long = long.dropna(subset=["open", "high", "low", "close"])
+        if long.empty:
+            raise ToolError("The price store has no rows for the EQ series.")
+        long["date"] = pd.to_datetime(long["date"]).dt.normalize()
+        long["volume"] = long["volume"].astype("Float64").fillna(0.0).astype(float)
+        long = long.drop_duplicates(["date", "symbol"], keep="last")
+        wide = long.pivot(index="date", columns="symbol", values=list(FIELDS)).sort_index()
+        panel = {f: wide[f].astype(float) for f in FIELDS}
+        newest = long.sort_values("date").drop_duplicates("symbol", keep="last")
+        isins = dict(zip(newest["symbol"], newest["isin"].fillna(""), strict=True))
+        return panel, isins, adjusted
+
+
+_Stamp = tuple[tuple[str, int, int], ...]
+
+
+class Mover(BaseModel):
+    symbol: str
+    name: str
+    close: float
+    change_pct: float
+    spark: list[float]
+
+
+class Breadth(BaseModel):
+    advances: int = 0
+    declines: int = 0
+    unchanged: int = 0
+
+
+class SectorChange(BaseModel):
+    sector: str
+    change_pct: float
+    members: int
+
+
+class Movers(BaseModel):
+    gainers: list[Mover]
+    losers: list[Mover]
+
+
+class IndexPoint(BaseModel):
+    date: date
+    value: float
+
+
+class IndexSeries(BaseModel):
+    name: str = "Equal-weight universe"
+    points: list[IndexPoint]
+
+
+class OverviewData(BaseModel):
+    """The market on its newest session. Changes are in percent."""
+
+    meta: DataMeta
+    breadth: Breadth
+    sectors: list[SectorChange]
+    movers: Movers
+    index: IndexSeries
+
+
+def market_overview(
+    provider: MarketDataProvider, *, top: int = 5, sessions: int = 252
+) -> OverviewData:
+    """Breadth, sector moves, top movers and an equal-weight index over ``sessions``."""
+    instruments = provider.instruments()
+    meta = provider.meta()
+    since = provider.last_session() - timedelta(days=round(sessions * 1.6))
+    frame = provider.panel([i.symbol for i in instruments], start=since)["close"]
+    frame = frame.iloc[-(sessions + 1) :]
+    close = frame.to_numpy(dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        moves = close[1:] / close[:-1] - 1.0
+    moves[~np.isfinite(moves)] = np.nan
+    change = moves[-1] * 100.0 if len(moves) else np.full(len(instruments), np.nan)
+    if not np.isfinite(change).any():
+        meta.issues.append("There is no earlier session to compare with.")
+
+    counts = np.isfinite(moves).sum(axis=1)
+    daily = np.divide(np.nansum(moves, axis=1), counts, out=np.zeros(len(moves)), where=counts > 0)
+    level = 100.0 * np.cumprod(np.r_[1.0, 1.0 + daily])
+    points = [
+        IndexPoint(date=d, value=round(v, 2))
+        for d, v in zip(cast("pd.DatetimeIndex", frame.index).date, level.tolist(), strict=True)
+    ]
+
+    by_sector: dict[str, list[float]] = {}
+    for instrument, move in zip(instruments, change.tolist(), strict=True):
+        if instrument.sector and np.isfinite(move):
+            by_sector.setdefault(instrument.sector, []).append(move)
+    sectors = [
+        SectorChange(sector=s, change_pct=round(sum(v) / len(v), 2), members=len(v))
+        for s, v in by_sector.items()
+    ]
+
+    def mover(i: int) -> Mover:
+        spark = close[-20:, i]
+        return Mover(
+            symbol=instruments[i].symbol,
+            name=instruments[i].name,
+            close=round(float(close[-1, i]), 2),
+            change_pct=round(float(change[i]), 2),
+            spark=np.round(spark[np.isfinite(spark)], 2).tolist(),
+        )
+
+    order = np.argsort(change, kind="stable")[: int(np.isfinite(change).sum())]
+    up = [i for i in order[::-1] if change[i] > 0][:top]
+    down = [i for i in order if change[i] < 0][:top]
+    return OverviewData(
+        meta=meta,
+        breadth=Breadth(
+            advances=int((change > 0).sum()),
+            declines=int((change < 0).sum()),
+            unchanged=int((change == 0).sum()),
+        ),
+        sectors=sorted(sectors, key=lambda s: -s.change_pct),
+        movers=Movers(gainers=[mover(i) for i in up], losers=[mover(i) for i in down]),
+        index=IndexSeries(points=points),
+    )
+
+
+__all__ = [
+    "FIELDS",
+    "Bar",
+    "BhavcopyProvider",
+    "DataMeta",
+    "Instrument",
+    "MarketDataProvider",
+    "OverviewData",
+    "SyntheticProvider",
+    "UnknownSymbol",
+    "market_overview",
+]

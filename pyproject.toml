@@ -1,0 +1,51 @@
+[project]
+name = "trading-harness"
+version = "0.1.0"
+description = "Research, paper trading and chat over Indian market services."
+requires-python = ">=3.12,<3.14"
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/api", "packages/harness", "vendor/openquant/oq-*", "vendor/vibe-factors"]
+
+[tool.uv.sources]
+harness = { workspace = true }
+harness-api = { workspace = true }
+oq-core = { workspace = true }
+oq-data = { workspace = true }
+oq-backtest = { workspace = true }
+oq-broker = { workspace = true }
+vibe-factors = { workspace = true }
+
+[dependency-groups]
+dev = ["hypothesis>=6", "mypy>=1.15", "pandas-stubs", "pytest>=8", "pytest-asyncio>=0.25", "ruff>=0.11"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["vendor"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "S"]
+ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+exclude = ["vendor/", "tests/"]
+
+[[tool.mypy.overrides]]
+module = ["oq_core.*", "oq_data.*", "oq_backtest.*", "oq_broker.*", "vibe_factors.*"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--import-mode=importlib"
+testpaths = ["apps/api/tests", "packages/harness/tests"]

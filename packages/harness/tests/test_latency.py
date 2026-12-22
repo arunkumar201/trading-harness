@@ -1,0 +1,50 @@
+"""Generous time budgets. They catch a tenfold slowdown, not small drift.
+
+Run with ``-s`` to see the measured times.
+"""
+
+from __future__ import annotations
+
+import time
+
+import numpy as np
+import pytest
+from harness.connectors import MarketConnector, PaperConnector, ResearchConnector
+from harness.market import SyntheticProvider
+from harness.paper import PaperAccount
+from harness.tools import ToolRegistry
+
+
+@pytest.mark.parametrize(
+    ("tool", "arguments", "runs", "budget_ms"),
+    [
+        ("get_price_history", {"symbol": "ZELQORA", "days": 1100}, 100, 20),
+        ("place_paper_order", {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}, 200, 5),
+        ("run_backtest", {}, 10, 1500),
+        ("get_market_overview", {}, 30, 100),
+        ("get_factor_ic", {"factor": "roc20"}, 10, 1500),
+    ],
+)
+async def test_warm_p95(
+    demo: SyntheticProvider, tool: str, arguments: dict[str, object], runs: int, budget_ms: float
+) -> None:
+    registry = ToolRegistry(
+        [MarketConnector(demo), ResearchConnector(demo), PaperConnector(PaperAccount(demo))]
+    )
+    await registry.run(tool, arguments)
+    times = []
+    for _ in range(runs):
+        begin = time.perf_counter()
+        await registry.run(tool, arguments)
+        times.append((time.perf_counter() - begin) * 1000)
+    p50, p95 = np.percentile(times, [50, 95])
+    print(f"\n{tool}: p50 {p50:.2f} ms, p95 {p95:.2f} ms")
+    assert p95 < budget_ms
+
+
+def test_first_read_is_quick() -> None:
+    begin = time.perf_counter()
+    SyntheticProvider().last_session()
+    took = (time.perf_counter() - begin) * 1000
+    print(f"\nsynthetic prices built in {took:.1f} ms")
+    assert took < 500

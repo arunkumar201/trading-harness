@@ -1,0 +1,145 @@
+"""Runs chat turns: loads history, streams events, enforces limits and saves both messages."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from typing import Any
+
+import orjson
+import structlog
+from harness.tools import Effect
+
+from harness_api.chat.agent import Agent
+from harness_api.chat.commands import is_command, run_command
+from harness_api.chat.gate import TurnGate
+from harness_api.chat.turn import Turn
+from harness_api.runner import ToolRunner
+from harness_api.store import ConversationStore
+
+log = structlog.get_logger("harness_api.chat")
+
+HEARTBEAT_SECONDS = 15.0
+_HISTORY_CHARS = 4000
+FAILED = "The assistant ran into a problem. Try again in a moment."
+
+Item = tuple[str, dict[str, Any]]
+Facts = Callable[[], Awaitable[Mapping[str, str]]]
+
+
+async def _nothing() -> Mapping[str, str]:
+    return {}
+
+
+def encode(event: str, data: dict[str, Any]) -> bytes:
+    return b"event: " + event.encode() + b"\ndata: " + orjson.dumps(data) + b"\n\n"
+
+
+class ChatService:
+    def __init__(
+        self,
+        store: ConversationStore,
+        runner: ToolRunner,
+        agent: Agent | None,
+        *,
+        total_timeout: float,
+        history_messages: int,
+        names: Facts = _nothing,
+        open_orders: Facts = _nothing,
+    ) -> None:
+        self._store = store
+        self._runner = runner
+        self._agent = agent
+        self._timeout = total_timeout
+        self._history = history_messages
+        self._names = names
+        self._open_orders = open_orders
+
+    async def stream(self, conversation_id: str | None, message: str) -> AsyncIterator[bytes]:
+        """One turn as server-sent events. Closing the stream early stops the turn."""
+        queue: asyncio.Queue[Item | None] = asyncio.Queue()
+        task = asyncio.create_task(self._turn(conversation_id, message, queue))
+        try:
+            while True:
+                try:
+                    item = await asyncio.wait_for(queue.get(), HEARTBEAT_SECONDS)
+                except TimeoutError:
+                    yield b": still working\n\n"  # keeps proxies from closing a quiet stream
+                    continue
+                if item is None:
+                    return
+                yield encode(*item)
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    async def _turn(
+        self, conversation_id: str | None, message: str, queue: asyncio.Queue[Item | None]
+    ) -> None:
+        def emit(event: str, data: dict[str, Any]) -> None:
+            queue.put_nowait((event, data))
+
+        turn: Turn | None = None
+        failure: str | None = None
+        try:
+            if conversation_id is None:
+                conversation_id = await self._store.create(_title(message))
+            emit("conversation", {"id": conversation_id})
+            history = await self._store.history(conversation_id, self._history)
+            await self._store.add_message(conversation_id, "user", message)
+            turn = Turn(message, self._runner, await self._gate(message), emit)
+            async with asyncio.timeout(self._timeout):
+                await self._answer(turn, history)
+        except TimeoutError:
+            failure = f"This took longer than {self._timeout:g} seconds, so I stopped."
+        except Exception:
+            log.exception("chat_turn_failed")
+            failure = FAILED
+        finally:
+            # Also when the person closed the page: what was said and done stays in the history.
+            message_id = await self._save(conversation_id, turn, failure)
+            if failure is None and message_id is not None:
+                emit("done", {"message_id": message_id})
+            else:
+                emit("error", {"message": failure or FAILED})
+            queue.put_nowait(None)
+
+    async def _save(
+        self, conversation_id: str | None, turn: Turn | None, failure: str | None
+    ) -> str | None:
+        if conversation_id is None or turn is None:
+            return None
+        text = turn.text if failure is None else f"{turn.text}\n\n{failure}".strip()
+        if not text and not turn.tool_calls:
+            return None
+        saving = asyncio.ensure_future(
+            self._store.add_message(conversation_id, "assistant", text, turn.tool_calls)
+        )
+        try:
+            return await asyncio.shield(saving)
+        except asyncio.CancelledError:
+            await saving
+            raise
+        except Exception:
+            log.exception("chat_save_failed")
+            return None
+
+    async def _answer(self, turn: Turn, history: list[tuple[str, str]]) -> None:
+        # Commands also work next to the agent: they are quicker and need no model call.
+        if self._agent is None or is_command(turn.message):
+            await run_command(turn)
+        else:
+            await self._agent.run(turn, [(role, text[:_HISTORY_CHARS]) for role, text in history])
+
+    async def _gate(self, message: str) -> TurnGate:
+        if not any(tool.effect is not Effect.READ for tool in self._runner.tools()):
+            return TurnGate("", {})
+        gate = TurnGate(message, await self._names())
+        if gate.requests.cancels:
+            gate.open_orders = dict(await self._open_orders())
+        return gate
+
+
+def _title(message: str) -> str:
+    line = " ".join(message.split())
+    return line if len(line) <= 60 else line[:59].rstrip() + "…"

@@ -1,0 +1,66 @@
+"""One chat turn: what it emits, the tools it ran and the text it produced."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+from harness.tools import Effect, ToolError, ToolResult
+
+from harness_api.chat.gate import TurnGate
+from harness_api.runner import ToolRunner
+
+Emit = Callable[[str, dict[str, Any]], None]
+
+
+@dataclass(frozen=True, slots=True)
+class Call:
+    call_id: str
+    name: str
+    arguments: dict[str, Any]
+
+
+@dataclass(slots=True)
+class Turn:
+    message: str
+    runner: ToolRunner
+    gate: TurnGate
+    emit: Emit
+    text: str = ""
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    used_synthetic: bool = False
+
+    def say(self, text: str) -> None:
+        if text:
+            self.text += text
+            self.emit("token", {"text": text})
+
+    async def run_all(self, calls: list[Call]) -> list[ToolResult | ToolError]:
+        """Run the calls of one step side by side. The answers keep the order of the calls."""
+        for call in calls:
+            self.emit(
+                "tool_start",
+                {"call_id": call.call_id, "name": call.name, "arguments": call.arguments},
+            )
+        return await asyncio.gather(*(self._run(call) for call in calls))
+
+    async def _run(self, call: Call) -> ToolResult | ToolError:
+        outcome: ToolResult | ToolError
+        try:
+            tool = self.runner.registry.get(call.name)
+            if tool.effect is not Effect.READ:
+                self.gate.check(tool, call.arguments)
+            outcome = await self.runner.run(call.name, call.arguments)
+        except ToolError as error:
+            outcome = error
+        record: dict[str, Any] = {"call_id": call.call_id, "name": call.name}
+        if isinstance(outcome, ToolResult):
+            self.used_synthetic = self.used_synthetic or outcome.synthetic
+            record |= {"ok": True, "result": outcome.model_dump(mode="json")}
+        else:
+            record |= {"ok": False, "error": str(outcome)}
+        self.tool_calls.append({**record, "arguments": call.arguments})
+        self.emit("tool_end", record)
+        return outcome
