@@ -78,6 +78,10 @@ class _Unreadable(Exception):
     """The saved state is damaged or from a newer version."""
 
 
+class _Unknown(Exception):
+    """The commit started and didn't answer, so it may or may not have happened."""
+
+
 class PaperService:
     def __init__(
         self,
@@ -119,6 +123,9 @@ class PaperService:
             log.exception("paper_state_unreadable")
             self.books = _UNREADABLE
             return self.books
+        except _Unknown as unknown:
+            # Checking again is safe, so the start's own retry sees the database error.
+            raise unknown.args[0] from None
         if differences:
             self.books = Books(
                 "differences", f"The books don't match: {differences[0]}.", differences
@@ -227,6 +234,9 @@ class PaperService:
         except _Unreadable as error:
             log.exception("paper_state_unreadable")
             raise ApiError(503, "unavailable", _UNREADABLE.detail) from error
+        except _Unknown as error:
+            log.error("paper_outcome_unknown", action=action)
+            raise ApiError(503, "outcome_unknown", _UNKNOWN_OUTCOME) from error
 
     async def _apply[R](
         self,
@@ -267,8 +277,7 @@ class PaperService:
                     await asyncio.sleep(0.005 * 2**attempt)
         except Exception as error:
             if committing and (isinstance(error, TimeoutError) or is_database_down(error)):
-                log.error("paper_outcome_unknown", action=action)
-                raise ApiError(503, "outcome_unknown", _UNKNOWN_OUTCOME) from error
+                raise _Unknown(error) from error
             if isinstance(error, TimeoutError):
                 raise ApiError(
                     503, "unavailable", "Saving took too long. Nothing was changed."

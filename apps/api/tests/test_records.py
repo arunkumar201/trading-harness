@@ -448,3 +448,21 @@ async def test_a_timeout_before_the_save_says_nothing_was_saved(
     assert (reply.status_code, reply.json()["error"]["code"]) == (503, "unavailable")
     assert "Nothing was changed" in reply.json()["error"]["message"]
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
+
+
+async def test_a_commit_that_breaks_at_start_is_left_to_the_retry(
+    client: Client, monkeypatch: Any
+) -> None:
+    await client.post(ORDERS, json=ORDER)
+    async with client.services.sessions.begin() as session:
+        row = (await session.scalars(select(PaperAccountRow))).one()
+        row.state = {**row.state, "cash": "5000000.00"}  # so that the start has to save a halt
+
+    async def broken(_: AsyncSession) -> None:
+        raise OperationalError("commit", None, OSError("connection lost"))
+
+    client.services.paper._saved = None
+    with monkeypatch.context() as patch:
+        patch.setattr(AsyncSession, "commit", broken)
+        with pytest.raises(OperationalError):
+            await client.services.paper.recover()
