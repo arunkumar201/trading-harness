@@ -96,8 +96,9 @@ How to score it. Let `t` be `as_of_session`. A bar with no volume is not a trade
 - **Regimes:** results are also split by up or down market and calm or volatile market.
 
 A model is `approved` only when every check in `engine.release_checks` passes: real data, a
-point-in-time universe, 250 test sessions (400 for the 20-session horizon), better than both baselines, calibrated, ranks stocks,
-and profitable after costs. Otherwise it stays `experimental`, and rankings stay empty unless the
+point-in-time universe, 250 test sessions (400 for the 20-session horizon), better than both
+baselines (in forecast error and in net return after costs), calibrated, ranks stocks, and
+profitable after costs. Otherwise it stays `experimental`, and rankings stay empty unless the
 caller asks for experimental ones. Sample data can never be approved.
 
 ## Repeat a model
@@ -107,13 +108,6 @@ of this package's source, and the test report. Its id covers all of them, so cha
 code gives a new model and never reuses an old approval. `reproduce(data, model_id, registry)`
 trains again, saves nothing, and fails if the model or the report differs. Files are text and JSON
 with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
-
-## Known defects, not fixed yet
-
-Do not train on real data until these are fixed. A review on 22 December 2026 proved each one.
-
-- Release checks do not compare against the baselines after costs, and expected return is compared
-  on the average only (`engine.py`).
 
 ## Limits
 

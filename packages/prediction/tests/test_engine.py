@@ -1,5 +1,6 @@
 """End to end on SAMPLE data. These tests check the machinery, never whether a model is good."""
 
+import copy
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -228,3 +229,57 @@ def test_two_workers_training_the_same_model_both_succeed(noise, tmp_path):
 
     first = train(data, SPEC, FAST, FileModelRegistry(tmp_path), threads=2)
     assert train(data, SPEC, FAST, Racing(tmp_path), threads=2) == first
+
+
+def _walk_forward_rows(sessions=240, stocks=12):
+    """Hand-made test predictions: the model picks the winners, the linear baseline the losers."""
+    rng = np.random.default_rng(0)
+    days = pd.bdate_range("2023-01-02", periods=sessions)
+    wins = np.tile(np.arange(stocks) < 3, sessions)
+    ret = np.where(wins, 0.03, -0.01) + rng.normal(0, 0.002, sessions * stocks)
+    frame = pd.DataFrame(
+        {
+            "instrument_id": np.tile([f"NSE:S{i:02d}" for i in range(stocks)], sessions),
+            "session": days.repeat(stocks),
+            "regime": "up_calm",
+            "median_turnover": 1e9,
+            "daily_volatility": 0.02,
+            "entry_filled": True,
+            "ret": ret,
+            "positive": (ret > 0) * 1.0,
+            "target_hit": 0.0,
+            "loss_hit": 0.0,
+            "label_end": days.repeat(stocks),
+            "cost": 0.004,
+            "fold": 0,
+        }
+    )
+    for model, chosen in (("lightgbm", wins), ("linear", ~wins), ("base_rate", wins & False)):
+        frame[f"{model}.expected_return"] = np.where(chosen, 0.03, 0.0)
+        frame[f"{model}.prob_positive"] = np.where(chosen, 0.7, 0.5)
+        frame[f"{model}.prob_target"] = 0.3
+        frame[f"{model}.prob_loss"] = 0.3
+    return frame
+
+
+def test_release_checks_compare_against_the_baselines_after_costs():
+    report = build_report(_walk_forward_rows(), SPEC, FAST)
+    over = report["portfolio"]["net_over_baseline"]
+    assert over["linear"]["low"] > 0
+    assert over["base_rate"]["low"] > 0
+    data = sample_market(stocks=10, sessions=100)
+
+    def passed(changed):
+        return {c.name: c.passed for c in release_checks(data, changed, None, horizon=5)}
+
+    assert passed(report)["beats_linear_after_costs"]
+    worse = copy.deepcopy(report)
+    worse["portfolio"]["net_over_baseline"]["linear"]["low"] = -0.001
+    assert not passed(worse)["beats_linear_after_costs"]
+    # A better average alone is not enough for the expected return.
+    worse["heads"]["expected_return"]["improvement"]["linear"] = {
+        "mean": 0.01,
+        "low": -0.01,
+        "high": 0.02,
+    }
+    assert not passed(worse)["expected_return_beats_linear"]

@@ -275,7 +275,15 @@ def build_report(
     correlation = _daily_rank_correlation(rows, f"{MODEL}.{Head.EXPECTED_RETURN.value}")
     # Leave out the last sessions, whose holding period runs past the end of the data.
     last_known = tested.loc[tested["ret"].notna(), "session"].max()
-    daily = simulate_picks(tested[tested["session"] <= last_known], spec, settings.policy)
+    finished = tested[tested["session"] <= last_known]
+    daily = simulate_picks(finished, spec, settings.policy)
+    over_baseline = {}
+    for baseline in BASELINES:
+        other = simulate_picks(finished, spec, settings.policy, baseline)
+        gain = (daily["net"] - other["net"]).to_numpy()
+        over_baseline[baseline] = _range(
+            block_bootstrap(gain, block, settings.bootstrap_rounds, settings.seed)
+        )
     regime_of = tested.groupby("session")["regime"].first()
     regimes: dict[str, Any] = {}
     base = Head.PROB_POSITIVE
@@ -306,7 +314,8 @@ def build_report(
                     correlation.to_numpy(), block, settings.bootstrap_rounds, settings.seed
                 )
             ),
-            "portfolio": _portfolio(daily, spec.horizon, block, settings),
+            "portfolio": _portfolio(daily, spec.horizon, block, settings)
+            | {"net_over_baseline": over_baseline},
             "regimes": regimes,
         }
     )

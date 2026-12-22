@@ -18,6 +18,7 @@ import pandas as pd
 from .costs import round_trip_cost
 from .data import MarketData
 from .evaluate import (
+    BASELINES,
     MIN_BLOCKS,
     MODEL,
     TrainSettings,
@@ -115,7 +116,7 @@ def release_checks(
         f"{sessions:.0f} test sessions, need {needed}",
     )
     for head in PROBABILITY_HEADS:
-        for baseline in ("base_rate", "linear"):
+        for baseline in BASELINES:
             low = number("heads", head.value, "improvement", baseline, "low")
             add(
                 f"{head.value}_beats_{baseline}",
@@ -129,12 +130,18 @@ def release_checks(
             f"average gap between forecast and actual is {error:.3f}, "
             f"limit {MAX_CALIBRATION_ERROR}",
         )
-    for baseline in ("base_rate", "linear"):
-        mean = number("heads", Head.EXPECTED_RETURN.value, "improvement", baseline, "mean")
+    for baseline in BASELINES:
+        low = number("heads", Head.EXPECTED_RETURN.value, "improvement", baseline, "low")
         add(
             f"expected_return_beats_{baseline}",
-            mean > 0,
-            f"improvement in squared error is {mean:.8f}, need above 0",
+            low > 0,
+            f"low end of the improvement in squared error is {low:.8f}, need above 0",
+        )
+        low = number("portfolio", "net_over_baseline", baseline, "low")
+        add(
+            f"beats_{baseline}_after_costs",
+            low > 0,
+            f"low end of net return per period over the baseline is {low:.5f}, need above 0",
         )
     low = number("rank_correlation", "low")
     add("ranks_stocks", low > 0, f"low end of the rank correlation is {low:.4f}, need above 0")
