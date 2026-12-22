@@ -26,7 +26,7 @@ from starlette.types import Scope
 from harness_api.audit import Audit
 from harness_api.context import Caller
 from harness_api.db import LoginAttemptRow, LoginSessionRow, Sessions, is_database_down
-from harness_api.http import DATABASE_DOWN, ApiError
+from harness_api.http import DATABASE_DOWN, ApiError, route_path
 from harness_api.settings import Settings
 
 log = structlog.get_logger("harness_api.auth")
@@ -279,7 +279,7 @@ class Access:
         reading = scope["method"] in SAFE_METHODS
         if not reading:
             self._check_origin(scope, headers, needed=cookie is not None)
-        if scope["path"] == SESSION_PATH:
+        if route_path(scope) == SESSION_PATH:
             return Caller("anonymous", client)
         if not self.login_required:
             if (problem := self._open_problem(scope, headers)) is not None:
