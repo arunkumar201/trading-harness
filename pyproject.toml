@@ -8,7 +8,7 @@ requires-python = ">=3.12,<3.14"
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "packages/harness", "vendor/openquant/oq-*", "vendor/vibe-factors"]
+members = ["apps/api", "packages/harness", "packages/backtest", "vendor/vibe-trading", "vendor/openquant/oq-*", "vendor/vibe-factors"]
 
 [tool.uv.sources]
 harness = { workspace = true }
@@ -18,6 +18,8 @@ oq-data = { workspace = true }
 oq-backtest = { workspace = true }
 oq-broker = { workspace = true }
 vibe-factors = { workspace = true }
+harness-backtest = { workspace = true }
+vibe-trading-vendored = { workspace = true }
 
 [dependency-groups]
 dev = ["hypothesis>=6", "mypy>=1.15", "pandas-stubs", "pytest>=8", "pytest-asyncio>=0.25", "ruff>=0.11"]
@@ -40,7 +42,7 @@ strict = true
 exclude = ["vendor/", "tests/"]
 
 [[tool.mypy.overrides]]
-module = ["oq_core.*", "oq_data.*", "oq_backtest.*", "oq_broker.*", "vibe_factors.*"]
+module = ["oq_core.*", "oq_data.*", "oq_backtest.*", "oq_broker.*", "vibe_factors.*", "backtest.*", "src.*"]
 ignore_missing_imports = true
 follow_imports = "skip"
 
@@ -48,4 +50,4 @@ follow_imports = "skip"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--import-mode=importlib"
-testpaths = ["apps/api/tests", "packages/harness/tests"]
+testpaths = ["apps/api/tests", "packages/harness/tests", "packages/backtest/tests"]

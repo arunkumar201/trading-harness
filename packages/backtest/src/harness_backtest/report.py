@@ -1,0 +1,158 @@
+"""Numbers from a run, with the warnings that belong next to them.
+
+Return and risk figures come from Vibe-Trading's ``backtest.metrics`` and ``backtest.validation``.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from typing import Any, cast
+
+import pandas as pd
+from backtest.metrics import calc_metrics
+from backtest.models import TradeRecord
+from backtest.validation import bootstrap_sharpe_ci
+
+from harness_backtest.charges import earliest_day
+from harness_backtest.engine import RunResult
+
+SHORT = 252
+FEW_TRADES = 30
+METRICS = (
+    "final_value",
+    "total_return",
+    "annual_return",
+    "max_drawdown",
+    "sharpe",
+    "sortino",
+    "calmar",
+    "win_rate",
+    "profit_factor",
+    "trade_count",
+    "benchmark_return",
+    "excess_return",
+    "information_ratio",
+)
+
+
+def trades(result: RunResult) -> list[TradeRecord]:
+    """Closed trades at average cost, with both sides' charges taken off."""
+    held: dict[str, tuple[int, float, float, pd.Timestamp]] = {}  # qty, price, charges, since
+    out = []
+    days = list(cast("pd.DatetimeIndex", result.equity.index).date)
+    for fill in result.fills:
+        symbol, quantity, price = fill.symbol, fill.quantity, fill.price
+        day = pd.Timestamp(fill.day)
+        have, cost, charges, since = held.get(symbol, (0, 0.0, 0.0, day))
+        if fill.side == "BUY":
+            total = have + quantity
+            average = (have * cost + quantity * price) / total
+            held[symbol] = (total, average, charges + fill.charges, since)
+            continue
+        if not have:
+            continue
+        share = charges * quantity / have
+        paid = share + fill.charges
+        pnl = (price - cost) * quantity - paid
+        out.append(
+            TradeRecord(
+                symbol=symbol,
+                direction=1,
+                entry_price=cost,
+                exit_price=price,
+                entry_time=since,
+                exit_time=day,
+                size=quantity,
+                leverage=1.0,
+                pnl=pnl,
+                pnl_pct=pnl / (cost * quantity) * 100,
+                exit_reason="signal",
+                holding_bars=float(days.index(day.date()) - days.index(since.date())),
+                commission=paid,
+            )
+        )
+        held[symbol] = (have - quantity, cost, charges - share, since)
+        if have == quantity:
+            del held[symbol]
+    return out
+
+
+def build_report(result: RunResult) -> dict[str, Any]:
+    """A JSON-ready report. Rates are fractions; a figure that can't be worked out is ``None``."""
+    closed = trades(result)
+    start_cash = result.account.starting_cash
+    metrics = calc_metrics(
+        result.equity, closed, start_cash, bench_ret=result.benchmark, nullable_sortino=True
+    )
+    interval = bootstrap_sharpe_ci(result.equity, initial_capital=start_cash)
+    refused = Counter(s.reason for s in result.sent if s.reason)
+    index = cast("pd.DatetimeIndex", result.equity.index)
+    stopped = result.stopped_on
+    return {
+        "source": result.source,
+        "synthetic": result.synthetic,
+        "from": index[0].date().isoformat(),
+        "to": index[-1].date().isoformat(),
+        "sessions": len(index),
+        "decisions": len(result.decisions),
+        "orders_filled": len(result.fills),
+        "orders_refused": dict(refused),
+        "charges_inr": result.account.charges_paid,
+        "stopped_on": None if stopped is None else stopped.isoformat(),
+        "metrics": {name: _number(metrics.get(name)) for name in METRICS},
+        "sharpe_interval": None
+        if "error" in interval
+        else [_number(interval["ci_lower"]), _number(interval["ci_upper"])],
+        "equity": [
+            {"date": d.isoformat(), "value": round(float(v), 2)}
+            for d, v in zip(index.date, result.equity, strict=True)
+        ],
+        "warnings": _warnings(result, len(result.fills), refused),
+    }
+
+
+def _number(value: Any) -> float | None:
+    if value is None:
+        return None
+    value = float(value)
+    return round(value, 6) if math.isfinite(value) else None
+
+
+def _warnings(result: RunResult, filled: int, refused: Counter[str]) -> list[str]:
+    out = []
+    if result.stopped_on is not None:
+        out.append(
+            f"A risk limit stopped trading on {result.stopped_on}. Nothing was bought or sold "
+            "after that day, as in paper trading until a person releases the stop."
+        )
+    if result.synthetic:
+        out.append("These prices are made up. The result says nothing about a real market.")
+    if not result.adjusted:
+        out.append("Prices are not adjusted for splits and bonuses.")
+    else:
+        out.append(
+            "Prices are adjusted with every corporate action known today, not only the ones known "
+            "on each day."
+        )
+    out.append(
+        "The stock list is today's list, used for the whole period. With real data that leaves out "
+        "delisted companies, which makes results look better."
+    )
+    first = result.equity.index[0].date()
+    if first < earliest_day():
+        out.append(f"Charges before {earliest_day()} use that day's rates, the oldest listed.")
+    traded = {s.ticket.symbol for s in result.sent}
+    last = result.equity.index[-1].date()
+    assumed = sum(not result.bands.known(s, last) for s in traded)
+    if assumed:
+        default = result.bands.default
+        band = "no" if default is None else f"a {float(default):.0%}"
+        out.append(f"{assumed} stocks have no price band listed, so {band} band was assumed.")
+    if filled < FEW_TRADES:
+        out.append(f"Only {filled} orders filled, too few to tell skill from luck.")
+    if len(result.equity) < SHORT:
+        out.append(f"The test covers {len(result.equity)} sessions, less than a year.")
+    if refused:
+        out.append(f"{sum(refused.values())} orders were not placed; see orders_refused.")
+    return out
