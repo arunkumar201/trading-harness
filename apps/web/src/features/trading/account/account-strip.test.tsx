@@ -1,0 +1,65 @@
+import { screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+
+import { ApiError } from "@/api/client";
+import type { AccountSnapshot } from "@/api/types";
+import { makeAccount, makeQuote, renderPanel } from "@/test/render";
+
+import { makeOrder, makePosition } from "../test-data";
+import { AccountStrip } from "./account-strip";
+
+it("shows live equity and profit since the start, and counts held cash once", async () => {
+  const account = makeAccount({
+    cash: 999_000,
+    positions: [makePosition()],
+    orders: [makeOrder()],
+  });
+  const { tick } = renderPanel(<AccountStrip />, { getAccount: async () => account });
+  expect(await screen.findByText("₹10,00,000")).toBeInTheDocument();
+  tick(makeQuote("RELIANCE", 150));
+  expect(screen.getByText("₹10,00,500")).toBeInTheDocument();
+  expect(screen.getByText("+₹500.00 +0.05%")).toBeInTheDocument();
+  expect(screen.getByText("₹9,99,000")).toBeInTheDocument();
+});
+
+it("stops trading after a question, and allows it again after another", async () => {
+  let account: AccountSnapshot = makeAccount();
+  const setKillSwitch = vi.fn(async (engaged: boolean, reason: string) => {
+    account = makeAccount({ kill_switch: { engaged, reason } });
+    return account;
+  });
+  const { user } = renderPanel(<AccountStrip />, {
+    getAccount: async () => account,
+    setKillSwitch,
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Stop trading" }));
+  const question = screen.getByRole("alertdialog", { name: "Stop paper trading?" });
+  expect(question).toHaveAccessibleDescription(/blocks new paper orders and cancels/);
+  await user.click(screen.getByRole("button", { name: "Go back" }));
+  expect(setKillSwitch).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "Stop trading" }));
+  await user.click(screen.getByRole("button", { name: "Stop trading" }));
+  expect(await screen.findByText("Trading stopped")).toBeInTheDocument();
+  expect(setKillSwitch).toHaveBeenLastCalledWith(true, expect.any(String));
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+
+  await user.click(screen.getByRole("button", { name: "Allow trading again" }));
+  await user.click(screen.getByRole("button", { name: "Allow trading again" }));
+  await waitFor(() => expect(screen.queryByText("Trading stopped")).toBeNull());
+  expect(setKillSwitch).toHaveBeenLastCalledWith(false, expect.any(String));
+});
+
+it("stays open and says so when stopping fails", async () => {
+  const { user } = renderPanel(<AccountStrip />, {
+    getAccount: async () => makeAccount(),
+    setKillSwitch: async () => {
+      throw new ApiError("network", "The backend can't be reached.");
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: "Stop trading" }));
+  await user.click(screen.getByRole("button", { name: "Stop trading" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("The backend can't be reached.");
+  expect(screen.getByRole("alertdialog")).toBeVisible();
+});

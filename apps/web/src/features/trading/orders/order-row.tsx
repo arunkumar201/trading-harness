@@ -1,0 +1,82 @@
+import { memo } from "react";
+import { toast } from "sonner";
+
+import { errorMessage } from "@/api/client";
+import { useCancelOrder } from "@/api/queries";
+import type { OrderView } from "@/api/types";
+import { Button } from "@/components/ui/button";
+import { formatDateTime, formatInr, formatPrice, formatQuantity, formatTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+import { isWaiting, orderName, SIDE_WORD, STATUS_WORD } from "../order-words";
+
+export const OrderRow = memo(function OrderRow({ order }: { order: OrderView }) {
+  return (
+    <tr>
+      <td className="hidden text-muted-foreground @md:table-cell">
+        <time dateTime={order.placed_at} title={formatDateTime(order.placed_at)}>
+          {formatTime(order.placed_at)}
+        </time>
+      </td>
+      <td className="py-1 whitespace-normal!">
+        <span className="font-medium">{order.symbol}</span>
+        <span className="block min-w-28 text-xs text-muted-foreground @2xl:hidden">
+          {SIDE_WORD[order.side]} {quantityText(order)}, {order.order_type}
+        </span>
+        <span className="block text-xs text-muted-foreground @lg:hidden">
+          {order.order_type !== "MARKET" && `${priceText(order)} `}
+          <span className="inline-block @md:hidden">at {formatTime(order.placed_at)}</span>
+        </span>
+      </td>
+      <td className="hidden @2xl:table-cell">{SIDE_WORD[order.side]}</td>
+      <td className="hidden @2xl:table-cell">{order.order_type}</td>
+      <td className="num hidden @2xl:table-cell">{quantityText(order)}</td>
+      <td className="num hidden @lg:table-cell">{priceText(order)}</td>
+      <td className="num hidden @md:table-cell">{formatPrice(order.average_price)}</td>
+      <td className="num hidden @3xl:table-cell">{formatInr(order.charges)}</td>
+      <td className="py-1 whitespace-normal!">
+        <span className={cn(order.status === "REJECTED" && "text-destructive")}>
+          {STATUS_WORD[order.status]}
+        </span>
+        {order.reason && (
+          <span className="block min-w-24 text-xs text-muted-foreground">{order.reason}</span>
+        )}
+      </td>
+      <td className="num">{isWaiting(order.status) && <CancelButton order={order} />}</td>
+    </tr>
+  );
+});
+
+function CancelButton({ order }: { order: OrderView }) {
+  const cancel = useCancelOrder();
+  return (
+    <Button
+      variant="outline"
+      size="xs"
+      disabled={cancel.isPending}
+      aria-label={`${cancel.isPending ? "Cancelling" : "Cancel"} ${orderName(order)}`}
+      onClick={() =>
+        cancel.mutate(order.id, {
+          onError: (error) =>
+            toast.error(`Could not cancel ${orderName(order)}`, {
+              description: errorMessage(error),
+            }),
+        })
+      }
+    >
+      {cancel.isPending ? "Cancelling" : "Cancel"}
+    </Button>
+  );
+}
+
+function quantityText({ status, filled_quantity, quantity }: OrderView): string {
+  const total = formatQuantity(quantity);
+  return status === "PARTIAL" ? `${formatQuantity(filled_quantity)} of ${total}` : total;
+}
+
+/** The limit price, the trigger price, or both. A market order has neither. */
+function priceText({ price, trigger_price }: OrderView): string {
+  if (trigger_price === null) return formatPrice(price);
+  const trigger = `${formatPrice(trigger_price)} trigger`;
+  return price === null ? trigger : `${formatPrice(price)}, ${trigger}`;
+}

@@ -1,0 +1,118 @@
+import type { AccountSnapshot } from "@/api/types";
+import { formatInr, formatQuantity } from "@/lib/format";
+
+import { isOnTick, needsPrice, needsTrigger, type Draft, type OrderFields, toOrder } from "./draft";
+
+export type Field = "quantity" | "price" | "trigger";
+export type FieldErrors = Partial<Record<Field, string>>;
+
+type PricedOrder = Pick<OrderFields, "order_type" | "price" | "trigger_price">;
+
+/** Left over for charges and for the price moving before the order fills. */
+const HEADROOM = 1.005;
+
+/** The price used to work out what an order is worth before it fills. */
+export function referencePrice(order: PricedOrder, last: number | null): number | null {
+  return order.price ?? order.trigger_price ?? (order.order_type === "MARKET" ? last : null);
+}
+
+/** Cash that waiting buy orders will need. It is still part of the account's cash. */
+export function heldCash({ orders }: Pick<AccountSnapshot, "orders">): number {
+  let held = 0;
+  for (const order of orders) {
+    if (order.side !== "BUY" || (order.status !== "OPEN" && order.status !== "PARTIAL")) continue;
+    held += (order.quantity - order.filled_quantity) * (order.price ?? order.trigger_price ?? 0);
+  }
+  return held;
+}
+
+export const freeCash = (account: AccountSnapshot): number =>
+  Math.max(0, account.cash - heldCash(account));
+
+/** The most shares cash and limits allow at `price`. */
+export function maxBuyQuantity(account: AccountSnapshot, symbol: string, price: number): number {
+  const { limits } = account;
+  const held = account.positions.find((position) => position.symbol === symbol);
+  const room = (account.equity * limits.max_position_pct) / 100 - (held?.market_value ?? 0);
+  const budget = Math.min(freeCash(account), limits.max_order_value, room);
+  return Math.max(0, Math.floor(budget / (price * HEADROOM)));
+}
+
+/** A copy of the backend's rules, so a mistake shows next to its field. The backend still decides. */
+export function validate(
+  symbol: string,
+  draft: Draft,
+  account: AccountSnapshot,
+  last: number | null,
+): FieldErrors {
+  const order = toOrder(symbol, draft);
+  const errors: FieldErrors = {};
+
+  if (needsPrice(draft.type)) {
+    const problem = priceProblem(order.price, "limit price");
+    if (problem) errors.price = problem;
+  }
+  if (needsTrigger(draft.type)) {
+    const problem = priceProblem(order.trigger_price, "trigger price");
+    if (problem) errors.trigger = problem;
+  }
+  if (order.order_type === "SL" && !errors.price && !errors.trigger) {
+    const price = order.price ?? 0;
+    const trigger = order.trigger_price ?? 0;
+    if (order.side === "BUY" && price < trigger) {
+      errors.price = "To buy, the limit price must be the same as the trigger price or higher.";
+    }
+    if (order.side === "SELL" && price > trigger) {
+      errors.price = "To sell, the limit price must be the same as the trigger price or lower.";
+    }
+  }
+
+  const problem = quantityProblem(order, account, last);
+  if (problem) errors.quantity = problem;
+  return errors;
+}
+
+function priceProblem(price: number | null, name: string): string | null {
+  if (price === null) return `Enter a ${name}.`;
+  return isOnTick(price) ? null : "Prices move in steps of ₹0.05.";
+}
+
+function quantityProblem(
+  order: OrderFields,
+  account: AccountSnapshot,
+  last: number | null,
+): string | null {
+  if (!order.quantity) return "Enter a whole number of shares, 1 or more.";
+  if (order.side === "SELL") {
+    const problem = sellProblem(order, account);
+    if (problem) return problem;
+  }
+  const price = referencePrice(order, last);
+  if (price === null) return null;
+  const value = price * order.quantity;
+  const { max_order_value: most } = account.limits;
+  if (value > most) {
+    return `This order is worth ${formatInr(value)}. The limit for one order is ${formatInr(most)}.`;
+  }
+  const cash = freeCash(account);
+  if (order.side === "BUY" && value > cash) {
+    return `This order needs ${formatInr(value)}. You have ${formatInr(cash)} free.`;
+  }
+  return null;
+}
+
+function sellProblem(order: OrderFields, account: AccountSnapshot): string | null {
+  const position = account.positions.find((item) => item.symbol === order.symbol);
+  if (!position?.quantity) {
+    return `You hold no ${order.symbol}. You can only sell shares you own (no short selling).`;
+  }
+  const { quantity, sellable_quantity: sellable } = position;
+  if (order.quantity > quantity) {
+    return `You hold ${formatQuantity(quantity)}. You can only sell shares you own (no short selling).`;
+  }
+  if (order.quantity <= sellable) return null;
+  if (sellable === 0) {
+    return "You bought these shares today. You can sell them from the next session (T+1).";
+  }
+  return `You can sell ${formatQuantity(sellable)} today. The rest were bought today and can be sold from the next session (T+1).`;
+}

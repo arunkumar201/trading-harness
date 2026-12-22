@@ -1,0 +1,108 @@
+import type { CostBreakdown, Fold } from "@/api/types";
+import { formatDate, formatInrWhole, formatPercent, formatPrice, toneClass } from "@/lib/format";
+
+import { toPercent } from "./comparison";
+
+const captionClass = "px-2.5 pt-3 pb-1 text-left font-medium";
+
+export function FoldsTable({ folds }: { folds: readonly Fold[] }) {
+  if (!folds.length) {
+    return (
+      <p className="p-3 text-muted-foreground">The dates were too short for separate periods.</p>
+    );
+  }
+  return (
+    <div
+      // Scrolls, so the keyboard must be able to reach it.
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      role="region"
+      aria-label="Test periods"
+      className="overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+    >
+      <table className="data-table">
+        <caption className={captionClass}>Each test period on its own</caption>
+        <thead>
+          <tr>
+            <th scope="col">Period</th>
+            <th scope="col" className="num">
+              After costs
+            </th>
+            <th scope="col" className="num">
+              Benchmark
+            </th>
+            <th scope="col" className="num">
+              Difference
+            </th>
+            <th scope="col" className="num">
+              Sharpe
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {folds.map((fold) => {
+            const difference = fold.net_return - fold.benchmark_return;
+            return (
+              <tr key={fold.fold}>
+                <td>
+                  {formatDate(fold.test_start)} to {formatDate(fold.test_end)}
+                </td>
+                <td className={`num ${toneClass(fold.net_return)}`}>
+                  {formatPercent(toPercent(fold.net_return))}
+                </td>
+                <td className={`num ${toneClass(fold.benchmark_return)}`}>
+                  {formatPercent(toPercent(fold.benchmark_return))}
+                </td>
+                <td className={`num ${toneClass(difference)}`}>
+                  {formatPercent(toPercent(difference))}
+                </td>
+                <td className="num">{formatPrice(fold.net_sharpe)}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+const COSTS: { key: keyof CostBreakdown; title: string }[] = [
+  { key: "brokerage", title: "Brokerage" },
+  { key: "stt", title: "Securities transaction tax" },
+  { key: "exchange", title: "Exchange charges" },
+  { key: "sebi", title: "SEBI fee" },
+  { key: "gst", title: "GST" },
+  { key: "stamp_duty", title: "Stamp duty" },
+  { key: "slippage", title: "Slippage" },
+];
+
+export function CostsTable({ costs }: { costs: CostBreakdown }) {
+  const total = COSTS.reduce((sum, { key }) => sum + costs[key], 0);
+  return (
+    <table className="data-table">
+      <caption className={captionClass}>Where the costs went</caption>
+      <thead>
+        <tr>
+          <th scope="col">Cost</th>
+          <th scope="col" className="num">
+            Amount
+          </th>
+          <th scope="col" className="num">
+            Share
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {COSTS.map(({ key, title }) => (
+          <tr key={key}>
+            <td>{title}</td>
+            <td className="num">{formatInrWhole(costs[key])}</td>
+            <td className="num">
+              {formatPercent(total > 0 ? (costs[key] / total) * 100 : null, { signed: false })}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}

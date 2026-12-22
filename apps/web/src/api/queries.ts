@@ -1,0 +1,166 @@
+import {
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+
+import type { HarnessApi } from "./client";
+import { useApi } from "./context";
+import type { AccountSnapshot, BacktestSpec, OrderTicket, Timeframe } from "./types";
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+
+/** One place for cache keys, so a write refreshes exactly what it changed. */
+export const keys = {
+  services: ["services"],
+  instruments: ["market", "instruments"],
+  overview: ["market", "overview"],
+  screener: ["market", "screener"],
+  bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
+  events: ["events"],
+  account: ["paper", "account"],
+  backtests: ["backtests"],
+  backtest: (id: string) => ["backtests", id],
+  conversations: ["conversations"],
+  conversation: (id: string) => ["conversations", id],
+} as const;
+
+export const instrumentsQuery = (api: HarnessApi) =>
+  queryOptions({
+    queryKey: keys.instruments,
+    queryFn: ({ signal }) => api.listInstruments({ signal }),
+    staleTime: 60 * MINUTE,
+  });
+
+export const barsQuery = (api: HarnessApi, symbol: string, timeframe: Timeframe) =>
+  queryOptions({
+    queryKey: keys.bars(symbol, timeframe),
+    queryFn: ({ signal }) => api.getBars(symbol, timeframe, { signal }),
+    staleTime: MINUTE,
+  });
+
+export const useServices = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.services,
+    queryFn: ({ signal }) => api.getServices({ signal }),
+    refetchInterval: MINUTE,
+  });
+};
+
+export const useInstruments = () => useQuery(instrumentsQuery(useApi()));
+
+export const useOverview = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.overview,
+    queryFn: ({ signal }) => api.getOverview({ signal }),
+    staleTime: MINUTE,
+  });
+};
+
+export const useScreener = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.screener,
+    queryFn: ({ signal }) => api.getScreener({ signal }),
+    staleTime: MINUTE,
+  });
+};
+
+export const useBars = (symbol: string, timeframe: Timeframe) =>
+  useQuery(barsQuery(useApi(), symbol, timeframe));
+
+export const useEvents = (limit = 50) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.events, limit],
+    queryFn: ({ signal }) => api.getEvents(limit, { signal }),
+    refetchInterval: 2 * MINUTE,
+  });
+};
+
+/** The account as of its last change. Live profit and loss comes from quotes, not from polling this. */
+export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapshot) => T) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.account,
+    queryFn: ({ signal }) => api.getAccount({ signal }),
+    // Waiting orders fill on the server without this page asking, so look again now and then.
+    refetchInterval: 5 * SECOND,
+    ...(select ? { select } : {}),
+  });
+};
+
+const refreshAccount = (client: QueryClient) =>
+  client.invalidateQueries({ queryKey: keys.account });
+
+export const usePlaceOrder = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (ticket: OrderTicket) => api.placeOrder(ticket),
+    onSettled: () => refreshAccount(client),
+  });
+};
+
+export const useCancelOrder = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.cancelOrder(id),
+    onSettled: () => refreshAccount(client),
+  });
+};
+
+export const useKillSwitch = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ engaged, reason }: { engaged: boolean; reason: string }) =>
+      api.setKillSwitch(engaged, reason),
+    onSuccess: (account) => client.setQueryData(keys.account, account),
+    onError: () => refreshAccount(client),
+  });
+};
+
+export const useBacktests = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.backtests,
+    queryFn: ({ signal }) => api.listBacktests({ signal }),
+  });
+};
+
+export const useBacktest = (id: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.backtest(id ?? ""),
+    queryFn: ({ signal }) => api.getBacktest(id ?? "", { signal }),
+    enabled: id !== null,
+    staleTime: Infinity,
+  });
+};
+
+export const useRunBacktest = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (spec: BacktestSpec) => api.runBacktest(spec),
+    onSuccess: (run) => {
+      client.setQueryData(keys.backtest(run.id), run);
+      return client.invalidateQueries({ queryKey: keys.backtests, exact: true });
+    },
+  });
+};
+
+export const useConversations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.conversations,
+    queryFn: ({ signal }) => api.listConversations({ signal }),
+  });
+};

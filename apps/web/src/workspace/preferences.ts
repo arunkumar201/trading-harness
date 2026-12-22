@@ -1,0 +1,91 @@
+import { create } from "zustand";
+import { persist } from "zustand/middleware";
+
+import type { Side, Timeframe } from "@/api/types";
+
+export type Theme = "system" | "dark" | "light";
+export type LeftTab = "watchlist" | "screener";
+export type DockTab = "positions" | "orders" | "alerts" | "backtests" | "news";
+
+interface Preferences {
+  theme: Theme;
+  symbol: string;
+  timeframe: Timeframe;
+  watchlist: string[];
+  leftTab: LeftTab;
+  dockTab: DockTab;
+  setTheme: (theme: Theme) => void;
+  setSymbol: (symbol: string) => void;
+  setTimeframe: (timeframe: Timeframe) => void;
+  setLeftTab: (tab: LeftTab) => void;
+  setDockTab: (tab: DockTab) => void;
+  addToWatchlist: (symbol: string) => void;
+  removeFromWatchlist: (symbol: string) => void;
+  moveInWatchlist: (symbol: string, by: -1 | 1) => void;
+}
+
+/** What the person set up, kept in this browser. Never put prices, orders or secrets in here. */
+export const usePreferences = create<Preferences>()(
+  persist(
+    (set) => ({
+      theme: "system",
+      symbol: "RELIANCE",
+      timeframe: "1d",
+      watchlist: ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT"],
+      leftTab: "watchlist",
+      dockTab: "positions",
+      setTheme: (theme) => set({ theme }),
+      setSymbol: (symbol) => set({ symbol }),
+      setTimeframe: (timeframe) => set({ timeframe }),
+      setLeftTab: (leftTab) => set({ leftTab }),
+      setDockTab: (dockTab) => set({ dockTab }),
+      addToWatchlist: (symbol) =>
+        set(({ watchlist }) =>
+          watchlist.includes(symbol) ? {} : { watchlist: [...watchlist, symbol] },
+        ),
+      removeFromWatchlist: (symbol) =>
+        set(({ watchlist }) => ({ watchlist: watchlist.filter((item) => item !== symbol) })),
+      moveInWatchlist: (symbol, by) =>
+        set(({ watchlist }) => {
+          const from = watchlist.indexOf(symbol);
+          const other = watchlist[from + by];
+          if (from < 0 || other === undefined) return {};
+          const next = [...watchlist];
+          next[from] = other;
+          next[from + by] = symbol;
+          return { watchlist: next };
+        }),
+    }),
+    { name: "harness.preferences", version: 1 },
+  ),
+);
+
+/** Requests from one panel to another. Not kept after a reload. */
+interface Intents {
+  /** Fills in the order ticket. `id` changes every time, so the same request twice still counts. */
+  ticket: { id: number; symbol: string; side: Side; quantity?: number; price?: number } | null;
+  /** Puts a question in the chat box. The person still presses send. */
+  chatDraft: { id: number; text: string } | null;
+  /** The backtest the results panel should open. */
+  backtestId: string | null;
+  openTicket: (ticket: { symbol: string; side: Side; quantity?: number; price?: number }) => void;
+  askInChat: (text: string) => void;
+  openBacktest: (id: string) => void;
+}
+
+let nextId = 1;
+
+export const useIntents = create<Intents>()((set) => ({
+  ticket: null,
+  chatDraft: null,
+  backtestId: null,
+  openTicket: (ticket) => {
+    set({ ticket: { id: nextId++, ...ticket } });
+    usePreferences.setState({ symbol: ticket.symbol });
+  },
+  askInChat: (text) => set({ chatDraft: { id: nextId++, text } }),
+  openBacktest: (backtestId) => {
+    set({ backtestId });
+    usePreferences.setState({ dockTab: "backtests" });
+  },
+}));

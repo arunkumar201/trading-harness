@@ -1,0 +1,86 @@
+import type { ChatEvent, Conversation, ConversationSummary, ToolResult } from "../types";
+import {
+  type Decode,
+  flag,
+  list,
+  nullable,
+  object,
+  oneOf,
+  record,
+  text,
+  withDefault,
+} from "./decode";
+
+const toolResult = object<ToolResult>({
+  summary: text,
+  data: withDefault(record, {}),
+  source: text,
+  as_of: nullable(text),
+  synthetic: flag,
+});
+
+export const conversationList = object<{ conversations: ConversationSummary[] }>({
+  conversations: list(object({ id: text, title: text, created_at: text, updated_at: text })),
+});
+
+export const conversation = object<Conversation>({
+  id: text,
+  title: text,
+  messages: list(
+    object({
+      id: text,
+      role: oneOf(["user", "assistant"]),
+      content: text,
+      tool_calls: withDefault(
+        list(
+          object({
+            call_id: text,
+            name: text,
+            arguments: withDefault(record, {}),
+            ok: flag,
+            result: nullable(toolResult),
+            error: nullable(text),
+          }),
+        ),
+        [],
+      ),
+      created_at: text,
+    }),
+  ),
+});
+
+const toolStart = object<{ call_id: string; name: string; arguments: Record<string, unknown> }>({
+  call_id: text,
+  name: text,
+  arguments: withDefault(record, {}),
+});
+const toolEnd = object<{ call_id: string; name: string; ok: boolean }>({
+  call_id: text,
+  name: text,
+  ok: flag,
+});
+
+/** The type is the SSE event name. Null for a type this version doesn't know. */
+export function chatEvent(type: string, data: unknown): ChatEvent | null {
+  const field = <T>(name: string, decode: Decode<T>): T => decode(record(data, type)[name], name);
+  switch (type) {
+    case "conversation":
+      return { type, id: field("id", text) };
+    case "token":
+      return { type, text: field("text", text) };
+    case "tool_start":
+      return { type, ...toolStart(data, type) };
+    case "tool_end": {
+      const { call_id, name, ok } = toolEnd(data, type);
+      return ok
+        ? { type, call_id, name, ok, result: field("result", toolResult) }
+        : { type, call_id, name, ok, error: field("error", text) };
+    }
+    case "done":
+      return { type, message_id: field("message_id", nullable(text)) };
+    case "error":
+      return { type, message: field("message", text) };
+    default:
+      return null;
+  }
+}

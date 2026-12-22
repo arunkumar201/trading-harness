@@ -1,0 +1,131 @@
+import type {
+  DataMeta,
+  EventsData,
+  InstrumentList,
+  MarketOverview,
+  Mover,
+  QuoteBatch,
+  ScreenerData,
+  ServicesData,
+} from "../types";
+import {
+  type Decode,
+  flag,
+  isoInstant,
+  list,
+  nullable,
+  number,
+  object,
+  oneOf,
+  ShapeError,
+  text,
+  withDefault,
+} from "./decode";
+
+const health = oneOf(["ok", "degraded", "down", "not_configured"]);
+
+/** `synthetic` has no default: the app must never guess that prices are real. */
+export const dataMeta: Decode<DataMeta> = object<DataMeta>({
+  source: text,
+  as_of: nullable(text),
+  adjusted: flag,
+  synthetic: flag,
+  issues: withDefault(list(text), []),
+});
+
+export const servicesData = object<ServicesData>({
+  services: list(
+    object({
+      name: text,
+      title: text,
+      health,
+      detail: withDefault(text, ""),
+      tools: withDefault(list(text), []),
+    }),
+  ),
+  chat: object({ mode: oneOf(["gemini", "commands"]), model: nullable(text) }),
+  live_trading: flag,
+});
+
+export const instrumentList = object<InstrumentList>({
+  instruments: list(
+    object({ symbol: text, name: text, sector: text, exchange: text, isin: nullable(text) }),
+  ),
+  meta: dataMeta,
+});
+
+const mover = object<Mover>({
+  symbol: text,
+  name: text,
+  close: number,
+  change_pct: number,
+  spark: list(number),
+});
+
+export const marketOverview = object<MarketOverview>({
+  meta: dataMeta,
+  breadth: object({ advances: number, declines: number, unchanged: number }),
+  sectors: list(object({ sector: text, change_pct: number, members: number })),
+  movers: object({ gainers: list(mover), losers: list(mover) }),
+  index: object({ name: text, points: list(object({ date: text, value: number })) }),
+});
+
+export const screenerData = object<ScreenerData>({
+  rows: list(
+    object({
+      symbol: text,
+      name: text,
+      sector: text,
+      last: number,
+      change_pct: number,
+      volume: number,
+      rsi_14: nullable(number),
+      sma_50: nullable(number),
+      high_52w: number,
+      low_52w: number,
+    }),
+  ),
+  meta: dataMeta,
+});
+
+// Any millisecond time since 1973 is above this. Smaller means someone sent seconds.
+const SMALLEST_MS = 1e11;
+
+const quoteTime: Decode<number> = (value, path) => {
+  if (typeof value === "string") return isoInstant(value, path);
+  const time = number(value, path);
+  if (time < SMALLEST_MS) throw new ShapeError(path);
+  return time;
+};
+
+export const quoteBatch = object<QuoteBatch>({
+  quotes: list(
+    object({
+      symbol: text,
+      last: number,
+      open: number,
+      high: number,
+      low: number,
+      prev_close: number,
+      volume: number,
+      time: quoteTime,
+    }),
+  ),
+  meta: dataMeta,
+});
+
+export const eventsData = object<EventsData>({
+  events: list(
+    object({
+      id: text,
+      title: text,
+      category: oneOf(["news", "conflict", "economic", "disaster", "cyber", "other"], "other"),
+      severity: oneOf(["low", "medium", "high", "unknown"], "unknown"),
+      country: nullable(text),
+      source: text,
+      url: nullable(text),
+      occurred_at: nullable(text),
+    }),
+  ),
+  meta: object({ source: text, as_of: nullable(text), health, detail: nullable(text) }),
+});

@@ -1,0 +1,85 @@
+import { CheckIcon, PlusIcon } from "lucide-react";
+import { memo, type KeyboardEvent } from "react";
+
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+
+import { columnClass, COLUMNS } from "./columns";
+import type { ScreenerItem, SortKey } from "./screen";
+
+export const ROW_HEIGHT = 30;
+
+interface Props {
+  item: ScreenerItem;
+  /** Place in the whole result, from 0. */
+  index: number;
+  sortedBy: SortKey;
+  selected: boolean;
+  watched: boolean;
+  tabbable: boolean;
+  onSelect: (symbol: string) => void;
+  onFocus: (symbol: string) => void;
+  onKeyDown: (event: KeyboardEvent, index: number) => void;
+  onToggleWatch: (symbol: string) => void;
+}
+
+export const ScreenerTableRow = memo(function ScreenerTableRow({
+  item,
+  index,
+  sortedBy,
+  selected,
+  watched,
+  tabbable,
+  onSelect,
+  onFocus,
+  onKeyDown,
+  onToggleWatch,
+}: Props) {
+  const { symbol, name } = item;
+  const tabIndex = tabbable ? 0 : -1;
+  return (
+    <tr
+      // The header is row 1.
+      aria-rowindex={index + 2}
+      className={cn("relative z-0", selected && "bg-accent")}
+    >
+      <td className="px-2!">
+        {selected && (
+          <span aria-hidden className="absolute inset-y-0 left-0 border-l-[3px] border-primary" />
+        )}
+        {/* The button covers the whole row, so a click anywhere selects it. */}
+        <button
+          type="button"
+          data-symbol={symbol}
+          title={name}
+          tabIndex={tabIndex}
+          aria-current={selected || undefined}
+          onClick={() => onSelect(symbol)}
+          onFocus={() => onFocus(symbol)}
+          onKeyDown={(event) => onKeyDown(event, index)}
+          className="block w-full truncate text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-ring"
+        >
+          {symbol}
+        </button>
+      </td>
+      {COLUMNS.map((column) => (
+        <td key={column.key} className={cn(columnClass(column, sortedBy), "px-2!")}>
+          {column.cell(item)}
+        </td>
+      ))}
+      <td className="p-0! text-center">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          tabIndex={tabIndex}
+          aria-label={watched ? `Remove ${symbol} from watchlist` : `Add ${symbol} to watchlist`}
+          title={watched ? "Remove from watchlist" : "Add to watchlist"}
+          onClick={() => onToggleWatch(symbol)}
+          className={cn("relative z-10", watched ? "text-primary" : "text-muted-foreground")}
+        >
+          {watched ? <CheckIcon /> : <PlusIcon />}
+        </Button>
+      </td>
+    </tr>
+  );
+});

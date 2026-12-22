@@ -1,0 +1,208 @@
+import { act, configure, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError, type HarnessApi } from "@/api/client";
+import type { Bar, Timeframe } from "@/api/types";
+import { makeAccount, makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
+import { useIntents, usePreferences } from "@/workspace/preferences";
+
+import { ChartPanel } from "./chart-panel";
+import { charts, type FakeChart } from "./fake-chart-library";
+import { day, makeBar, makeOrder } from "./fixtures";
+import { useChartSettings } from "./settings";
+
+vi.mock("lightweight-charts", () => import("./fake-chart-library"));
+
+const START = day("2026-12-22") - 299 * 86_400;
+const BARS: Bar[] = Array.from({ length: 300 }, (_, i) => makeBar(START + i * 86_400, 100 + i));
+const NOON = day("2026-12-22") * 1000 + 6 * 3_600_000;
+
+const barsOf = (symbol: string, timeframe: Timeframe, bars = BARS) =>
+  Promise.resolve({ symbol, timeframe, bars, meta: SAMPLE_META });
+
+const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
+  getBars: (symbol, timeframe) => barsOf(symbol, timeframe),
+  getAccount: () => Promise.resolve(makeAccount({ orders: [makeOrder()] })),
+  listInstruments: () =>
+    Promise.resolve({
+      meta: SAMPLE_META,
+      instruments: [
+        {
+          symbol: "TCS",
+          name: "Tata Consultancy Services",
+          sector: "IT",
+          exchange: "NSE",
+          isin: null,
+        },
+      ],
+    }),
+  ...extra,
+});
+
+const onlyDaily: HarnessApi["getBars"] = (symbol, timeframe) =>
+  timeframe === "1d"
+    ? barsOf(symbol, timeframe)
+    : Promise.reject(new ApiError("unsupported_timeframe", "Only daily bars are stored.", 400));
+
+const lastChart = (): FakeChart => {
+  const chart = charts.at(-1);
+  if (!chart) throw new Error("no chart was made");
+  return chart;
+};
+const seriesOf = (type: string) => [...lastChart().all].filter((item) => item.type === type);
+const canvas = () => screen.getByRole("application");
+const ready = () => screen.findByTestId("chart-legend");
+
+afterEach(() => configure({ reactStrictMode: false }));
+
+beforeEach(() => {
+  charts.length = 0;
+  usePreferences.setState({ symbol: "TCS", timeframe: "1d" });
+  useChartSettings.setState(useChartSettings.getInitialState());
+});
+
+describe("ChartPanel", () => {
+  it("names the symbol and sums the chart up for a screen reader", async () => {
+    renderPanel(<ChartPanel />, backend());
+    expect(screen.getByRole("status")).toHaveTextContent("Loading the TCS chart");
+    await ready();
+    expect(screen.getByRole("heading", { name: "TCS" })).toBeVisible();
+    expect(await screen.findByText("Tata Consultancy Services")).toBeVisible();
+    expect(screen.getByText("Sample data")).toBeVisible();
+    expect(canvas()).toHaveAccessibleName("TCS daily chart, last price 399.00");
+    expect(seriesOf("Candlestick")[0]?.data).toHaveLength(300);
+  });
+
+  it("puts live prices on the last bar without loading the data again", async () => {
+    const { tick } = renderPanel(<ChartPanel />, backend());
+    const legend = await ready();
+    const candles = seriesOf("Candlestick")[0];
+    candles?.setData.mockClear();
+    tick(makeQuote("TCS", 412.5, { time: NOON, volume: 123_000, low: 398, high: 413 }));
+    expect(candles?.data.at(-1)).toMatchObject({ close: 412.5, high: 413 });
+    expect(candles?.setData).not.toHaveBeenCalled();
+    expect(legend).toHaveTextContent("C 412.50");
+    expect(legend).toHaveTextContent("Vol 1.2 L");
+    act(() => canvas().focus());
+    expect(canvas()).toHaveAccessibleName(/last price 412\.50/);
+  });
+
+  it("starts a new bar the next day and draws the final price of the one before", async () => {
+    const { feed, tick } = renderPanel(<ChartPanel />, backend());
+    await ready();
+    act(() =>
+      feed.quotes.push([
+        makeQuote("TCS", 405, { time: NOON }),
+        makeQuote("TCS", 407, { time: NOON + 86_400_000 }),
+      ]),
+    );
+    tick(makeQuote("TCS", 408, { time: NOON + 86_400_001 }));
+    const data = seriesOf("Candlestick")[0]?.data ?? [];
+    expect(data.slice(-2).map((point) => point.close)).toEqual([405, 408]);
+  });
+
+  it("shows the bar under the pointer, and the last bar when it leaves", async () => {
+    renderPanel(<ChartPanel />, backend());
+    const legend = await ready();
+    act(() => lastChart().hover(9.2));
+    expect(legend).toHaveTextContent("C 109.00");
+    expect(legend).toHaveTextContent("SMA 20 –");
+    expect(legend).toHaveTextContent("+1.00 (+0.93%)");
+    act(() => lastChart().hover());
+    expect(legend).toHaveTextContent("C 399.00");
+  });
+
+  it("adds and removes indicators and remembers them", async () => {
+    const { user } = renderPanel(<ChartPanel />, backend());
+    const legend = await ready();
+    expect(lastChart().panes()).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Indicators" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "MACD 12/26/9" }));
+    await user.click(screen.getByRole("menuitemcheckbox", { name: "SMA 50" }));
+    expect(lastChart().panes()).toHaveLength(3);
+    expect(legend).toHaveTextContent("MACD");
+    expect(legend).not.toHaveTextContent("SMA 50");
+    expect(localStorage.getItem("harness.chart")).toContain('"macd":true');
+    expect(charts).toHaveLength(1);
+  });
+
+  it("switches between candles and a line on the same chart", async () => {
+    const { user } = renderPanel(<ChartPanel />, backend());
+    await ready();
+    await user.click(screen.getByRole("radio", { name: "Line" }));
+    expect(seriesOf("Candlestick")).toHaveLength(0);
+    const line = seriesOf("Line").find((item) => item.data.at(-1)?.value === 399);
+    expect(line?.markers).toEqual([expect.objectContaining({ text: "B 10" })]);
+    expect(charts).toHaveLength(1);
+  });
+
+  it("marks paper orders and draws the average and waiting prices", async () => {
+    const waiting = makeOrder({ id: "w", status: "OPEN", filled_quantity: 0, price: 380 });
+    const account = makeAccount({ orders: [waiting, makeOrder()] });
+    renderPanel(<ChartPanel />, backend({ getAccount: () => Promise.resolve(account) }));
+    await ready();
+    await waitFor(() => expect(seriesOf("Candlestick")[0]?.markers).toHaveLength(1));
+    expect(seriesOf("Candlestick")[0]?.lines).toEqual([
+      expect.objectContaining({ price: 380, title: "Buy 10 limit" }),
+    ]);
+  });
+
+  it("fills the order ticket from Buy and Sell", async () => {
+    const { user } = renderPanel(<ChartPanel />, backend());
+    await user.click(screen.getByRole("button", { name: "Sell TCS" }));
+    expect(useIntents.getState().ticket).toMatchObject({ symbol: "TCS", side: "SELL" });
+  });
+
+  it("moves, zooms and resets from the keyboard", async () => {
+    const { user } = renderPanel(<ChartPanel />, backend());
+    await ready();
+    const { time } = lastChart();
+    time.resetTimeScale.mockClear();
+    act(() => canvas().focus());
+    await user.keyboard("{ArrowLeft}");
+    expect(time.setVisibleLogicalRange).toHaveBeenLastCalledWith({ from: -5, to: 95 });
+    await user.keyboard("+");
+    expect(time.setVisibleLogicalRange).toHaveBeenLastCalledWith({ from: 15, to: 95 });
+    await user.keyboard("0");
+    expect(time.resetTimeScale).toHaveBeenCalledOnce();
+    await user.click(screen.getByRole("button", { name: "Reset zoom" }));
+    expect(time.resetTimeScale).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers a way back when the backend has no such timeframe", async () => {
+    const { user } = renderPanel(<ChartPanel />, backend({ getBars: onlyDaily }));
+    await ready();
+    await user.click(screen.getByRole("radio", { name: "5 minute" }));
+    expect(await screen.findByText("Only daily bars are stored.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Back to 1D" }));
+    await waitFor(() => expect(screen.queryByText("Only daily bars are stored.")).toBeNull());
+    expect(screen.getByRole("radio", { name: "daily" })).toBeChecked();
+  });
+
+  it("says what went wrong and tries again", async () => {
+    const getBars = vi
+      .fn<HarnessApi["getBars"]>()
+      .mockRejectedValueOnce(new ApiError("down", "The backend is not answering."))
+      .mockImplementation((symbol, timeframe) => barsOf(symbol, timeframe));
+    const { user } = renderPanel(<ChartPanel />, backend({ getBars }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The backend is not answering.");
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    await ready();
+  });
+
+  it("says so when there are no bars", async () => {
+    renderPanel(<ChartPanel />, backend({ getBars: (s, t) => barsOf(s, t, []) }));
+    expect(await screen.findByText("No prices for TCS yet")).toBeVisible();
+  });
+
+  it("cleans up in StrictMode and on unmount", async () => {
+    configure({ reactStrictMode: true });
+    const { unmount } = renderPanel(<ChartPanel />, backend());
+    await ready();
+    expect(charts).toHaveLength(2);
+    expect(charts[0]?.remove).toHaveBeenCalledOnce();
+    expect(charts[1]?.remove).not.toHaveBeenCalled();
+    unmount();
+    expect(charts[1]?.remove).toHaveBeenCalledOnce();
+  });
+});

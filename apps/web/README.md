@@ -1,0 +1,50 @@
+# Trading workspace (web)
+
+React, Vite, TypeScript, Tailwind and shadcn/ui. One screen with a watchlist, a chart, a screener,
+paper trading, alerts, news, backtests and a chat beside them. Paper trading only: nothing here can
+reach a broker.
+
+## Run it
+
+```bash
+pnpm install
+cp .env.example .env.local
+pnpm dev            # http://localhost:3100
+```
+
+With `VITE_DATA_SOURCE=sample` it needs no backend: a simulated market runs in the browser and every
+panel says so. With `VITE_DATA_SOURCE=api` it uses the FastAPI backend at `HARNESS_API_URL`. It never
+switches from one to the other by itself, so sample prices can't pass for real ones.
+
+`pnpm check` runs the format check, lint, types, unit tests and the build. `pnpm test:e2e` runs the
+browser tests.
+
+## Where things are
+
+```
+src/
+  api/            types, the HarnessApi interface, query hooks
+    http/         the adapter that talks to FastAPI
+    sample/       the simulated market and paper account
+  live/           live prices outside React: one stream, one store, a hook per value
+  workspace/      layout, top bar, command palette, saved preferences
+  features/       one folder per panel; panels never import each other
+  components/     shared pieces; components/ui is shadcn/ui, copied in
+  lib/            formatting and indicators, no React
+```
+
+## Rules for changes
+
+1. A panel gets data from `api/queries.ts` and live prices from `live/hooks.ts`. It never calls `fetch`.
+   A change of the backend contract stays inside `api/http`.
+2. Live prices never go into React state, context or the query cache. Show one with `<LivePrice>` or
+   `useQuoteValue(symbol, select)` in the smallest component that needs it, so a tick redraws one cell
+   and not the table. Call `useWatchSymbols` for the symbols a panel shows.
+3. Panels talk through `workspace/preferences.ts` (what is selected) and `useIntents` (fill the ticket,
+   ask the chat, open a backtest).
+4. Anything with `synthetic: true` shows a `<SampleBadge>`.
+5. Every panel has a loading, an empty and an error state, and fills the space it is given
+   (`h-full min-h-0`, its own scrolling). It must work from 280px wide.
+6. Numbers and dates go through `lib/format.ts`. Colour is never the only sign of gain or loss.
+7. Everything works from the keyboard and has a name a screen reader can say.
+8. Tests check what a person sees and does. `src/test/render.tsx` has `renderPanel` with a fake backend.

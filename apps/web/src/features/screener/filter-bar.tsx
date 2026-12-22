@@ -1,0 +1,80 @@
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Toggle } from "@/components/ui/toggle";
+
+import { PRESETS, togglePreset, type Filters, type PresetId, type Sort } from "./screen";
+
+const ALL = "all";
+
+interface Props {
+  filters: Filters;
+  sectors: readonly string[];
+  onChange: (filters: Filters, sort?: Sort) => void;
+}
+
+export function FilterBar({ filters, sectors, onChange }: Props) {
+  const onPreset = (id: PresetId) => {
+    const presets = togglePreset(filters.presets, id);
+    const turnedOn = presets.includes(id);
+    onChange(
+      { ...filters, presets },
+      turnedOn ? PRESETS.find((preset) => preset.id === id)?.sort : undefined,
+    );
+  };
+
+  return (
+    <div className="shrink-0 border-b">
+      <div className="flex h-8 border-b">
+        <input
+          type="search"
+          aria-label="Filter by symbol or company"
+          placeholder="Symbol or company"
+          autoComplete="off"
+          spellCheck={false}
+          value={filters.text}
+          onChange={(event) => onChange({ ...filters, text: event.target.value })}
+          className="min-w-0 flex-1 bg-transparent px-3 outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+        />
+        <Select
+          value={filters.sector ?? ALL}
+          onValueChange={(value) => onChange({ ...filters, sector: value === ALL ? null : value })}
+        >
+          <SelectTrigger
+            size="sm"
+            aria-label="Sector"
+            className="max-w-[45%] rounded-none border-0 border-l border-border px-2.5 shadow-none focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-ring data-[size=sm]:h-full dark:bg-transparent"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent position="popper" align="end">
+            <SelectItem value={ALL}>All sectors</SelectItem>
+            {sectors.map((sector) => (
+              <SelectItem key={sector} value={sector}>
+                {sector}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div role="group" aria-label="Quick filters" className="flex flex-wrap gap-1 px-2 py-1.5">
+        {PRESETS.map(({ id, label }) => (
+          <Toggle
+            key={id}
+            variant="outline"
+            pressed={filters.presets.includes(id)}
+            onPressedChange={() => onPreset(id)}
+            title={id === "near_high" ? "Within 5% of the 52 week high" : undefined}
+            className="h-6 min-w-0 border-border px-2 text-xs shadow-none hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+          >
+            {label}
+          </Toggle>
+        ))}
+      </div>
+    </div>
+  );
+}

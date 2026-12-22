@@ -1,0 +1,109 @@
+import { ORDER_TYPES, type OrderStatus, type OrderType, type Side } from "../../types";
+import { isRecord } from "../storage";
+
+/** Everything here is in whole paise and whole shares, so sums are exact. */
+export interface StoredOrder {
+  id: string;
+  clientOrderId: string;
+  symbol: string;
+  side: Side;
+  quantity: number;
+  filled: number;
+  type: OrderType;
+  price: number | null;
+  trigger: number | null;
+  /** True once an SL order has been triggered and waits as a limit order. */
+  triggered: boolean;
+  status: OrderStatus;
+  averagePrice: number | null;
+  charges: number;
+  reason: string | null;
+  placedAt: string;
+}
+
+export interface Holding {
+  symbol: string;
+  quantity: number;
+  /** What the shares cost in total, before charges. */
+  cost: number;
+  /** The session of the latest buy, and how many shares it added. They can't be sold in it (T+1). */
+  boughtSession: number;
+  boughtQuantity: number;
+}
+
+export interface AccountState {
+  seed: number;
+  cash: number;
+  realised: number;
+  charges: number;
+  holdings: Holding[];
+  /** Newest first. */
+  orders: StoredOrder[];
+  nextOrder: number;
+  kill: { engaged: boolean; reason: string | null };
+  /** Equity at the previous close, which the daily loss is measured from. */
+  dayStart: { session: number; equity: number };
+}
+
+export const STARTING_CASH = 1_000_000 * 100;
+
+export const LIMITS = {
+  max_order_value: 200_000,
+  max_position_pct: 25,
+  max_open_positions: 10,
+  max_daily_loss: 30_000,
+} as const;
+
+/** Cash plus the cost of what is held plus charges, less realised profit, is always the starting cash. */
+export function isBalanced({ cash, holdings, charges, realised }: AccountState): boolean {
+  const cost = holdings.reduce((sum, holding) => sum + holding.cost, 0);
+  return cash + cost + charges - realised === STARTING_CASH;
+}
+
+const isWhole = (value: unknown): value is number => Number.isSafeInteger(value);
+const isText = (value: unknown): value is string => typeof value === "string";
+const orNull = (check: (value: unknown) => boolean, value: unknown) =>
+  value === null || check(value);
+
+const isHolding = (value: unknown): boolean =>
+  isRecord(value) &&
+  isText(value["symbol"]) &&
+  isWhole(value["quantity"]) &&
+  value["quantity"] > 0 &&
+  [value["cost"], value["boughtSession"], value["boughtQuantity"]].every(isWhole);
+
+const STATUSES: unknown[] = ["OPEN", "COMPLETE", "CANCELLED", "REJECTED"];
+const TYPES: readonly unknown[] = ORDER_TYPES;
+
+const isOrder = (value: unknown): boolean =>
+  isRecord(value) &&
+  [value["id"], value["clientOrderId"], value["symbol"], value["placedAt"]].every(isText) &&
+  (value["side"] === "BUY" || value["side"] === "SELL") &&
+  STATUSES.includes(value["status"]) &&
+  TYPES.includes(value["type"]) &&
+  typeof value["quantity"] === "number" &&
+  typeof value["triggered"] === "boolean" &&
+  isWhole(value["filled"]) &&
+  isWhole(value["charges"]) &&
+  [value["price"], value["trigger"], value["averagePrice"]].every((v) => orNull(isWhole, v)) &&
+  orNull(isText, value["reason"]);
+
+/** Browser storage can be edited or half written, so a saved account is checked before it is used. */
+export function isAccountState(value: unknown): value is AccountState {
+  if (!isRecord(value)) return false;
+  const { kill, dayStart, holdings, orders } = value;
+  return (
+    ["seed", "cash", "realised", "charges", "nextOrder"].every((name) => isWhole(value[name])) &&
+    isRecord(kill) &&
+    typeof kill["engaged"] === "boolean" &&
+    orNull(isText, kill["reason"]) &&
+    isRecord(dayStart) &&
+    isWhole(dayStart["session"]) &&
+    isWhole(dayStart["equity"]) &&
+    Array.isArray(holdings) &&
+    holdings.every(isHolding) &&
+    Array.isArray(orders) &&
+    orders.every(isOrder) &&
+    isBalanced(value as unknown as AccountState)
+  );
+}

@@ -1,0 +1,96 @@
+import type {
+  AccountSnapshot,
+  BacktestRun,
+  BacktestRunSummary,
+  BacktestSpec,
+  BarSeries,
+  ChatEvent,
+  Conversation,
+  ConversationSummary,
+  EventsData,
+  FeedState,
+  InstrumentList,
+  MarketOverview,
+  OrderTicket,
+  OrderView,
+  QuoteBatch,
+  ScreenerData,
+  ServicesData,
+  Timeframe,
+} from "./types";
+
+/** Each call can be stopped. A stopped call rejects with an AbortError. */
+export interface CallOptions {
+  signal?: AbortSignal | undefined;
+}
+
+export interface QuoteStreamHandlers {
+  onQuotes: (batch: QuoteBatch) => void;
+  onState: (state: FeedState, detail?: string) => void;
+}
+
+/**
+ * Everything the workspace asks of a backend. Panels depend on this and never on HTTP, so a change
+ * of contract stays inside one adapter. `api/http` talks to FastAPI, `api/sample` runs in the browser.
+ *
+ * Every method rejects with an ApiError when it fails.
+ */
+export interface HarnessApi {
+  readonly kind: "api" | "sample";
+
+  getServices(options?: CallOptions): Promise<ServicesData>;
+
+  listInstruments(options?: CallOptions): Promise<InstrumentList>;
+  getOverview(options?: CallOptions): Promise<MarketOverview>;
+  /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
+  getBars(symbol: string, timeframe: Timeframe, options?: CallOptions): Promise<BarSeries>;
+  getScreener(options?: CallOptions): Promise<ScreenerData>;
+  /** Sends a first price for every symbol, then changes, until the returned function is called. */
+  streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
+
+  getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
+
+  runBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestRun>;
+  /** Newest first. */
+  listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
+  getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
+
+  getAccount(options?: CallOptions): Promise<AccountSnapshot>;
+  /** A refused order resolves with status REJECTED and a reason. It does not reject. */
+  placeOrder(ticket: OrderTicket): Promise<OrderView>;
+  cancelOrder(id: string): Promise<OrderView>;
+  setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
+
+  streamChat(
+    request: { conversation_id: string | null; message: string },
+    options?: CallOptions,
+  ): AsyncIterable<ChatEvent>;
+  listConversations(options?: CallOptions): Promise<ConversationSummary[]>;
+  getConversation(id: string, options?: CallOptions): Promise<Conversation>;
+
+  /** Trades the access token for an httpOnly session cookie. The token is not kept in the browser. */
+  signIn(token: string): Promise<void>;
+  signOut(): Promise<void>;
+}
+
+export class ApiError extends Error {
+  readonly code: string;
+  /** The HTTP status, or 0 when no answer came. */
+  readonly status: number;
+
+  constructor(code: string, message: string, status = 0) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
+export function isAbort(error: unknown): boolean {
+  return error instanceof DOMException && error.name === "AbortError";
+}
+
+/** A sentence that is safe to show for any thrown value. */
+export function errorMessage(error: unknown): string {
+  return error instanceof ApiError ? error.message : "Something went wrong here. Try again.";
+}

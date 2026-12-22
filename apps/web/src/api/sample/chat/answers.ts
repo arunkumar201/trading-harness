@@ -1,0 +1,232 @@
+import type { HarnessApi } from "../../client";
+import type { AccountSnapshot, BacktestSpec, OrderView, ToolResult } from "../../types";
+import {
+  formatDateTime,
+  formatInr,
+  formatPercent,
+  formatQuantity,
+  formatSignedInr,
+} from "@/lib/format";
+import { newId } from "../ids";
+import { SAMPLE_SOURCE } from "../meta";
+import { changePct } from "../market/views";
+import { HELP, type Command } from "./parse";
+
+export interface ToolAnswer {
+  name: string;
+  arguments: Record<string, unknown>;
+  run: (signal: AbortSignal | undefined) => Promise<{ result: ToolResult; text: string }>;
+}
+
+/** Plain words, or a tool to run whose result becomes words. */
+export type Answer = { text: string } | { tool: ToolAnswer };
+
+export type ChatBackend = Pick<
+  HarnessApi,
+  | "getServices"
+  | "getOverview"
+  | "getBars"
+  | "getEvents"
+  | "runBacktest"
+  | "getAccount"
+  | "placeOrder"
+  | "cancelOrder"
+>;
+
+const FREE_CHAT = `Free chat needs the backend with a Gemini key. Here I answer commands only:\n\n${HELP}`;
+
+const CHAT_BACKTEST: Omit<BacktestSpec, "strategy"> = {
+  symbols: null,
+  start: null,
+  end: null,
+  lookback: 60,
+  top_n: 10,
+  rebalance_days: 21,
+  initial_capital: 1_000_000,
+  costs: "zerodha",
+  slippage_bps: 5,
+};
+
+const result = (
+  summary: string,
+  data: object,
+  as_of: string | null,
+  source = SAMPLE_SOURCE,
+): ToolResult => ({ summary, data: { ...data }, source, as_of, synthetic: true });
+
+const percent = (fraction: number) => formatPercent(fraction * 100);
+
+export async function answer(
+  command: Command,
+  api: ChatBackend,
+  signal: AbortSignal | undefined,
+): Promise<Answer> {
+  switch (command.kind) {
+    case "talk":
+      return { text: FREE_CHAT };
+    case "help":
+      return { text: `You can write:\n\n${HELP}` };
+    case "wrong":
+      return { text: command.message };
+    case "services":
+      return { text: await servicesText(api, signal) };
+    case "market":
+      return { tool: marketTool(api) };
+    case "price":
+      return { tool: priceTool(api, command.symbol) };
+    case "backtest":
+      return { tool: backtestTool(api, command.strategy) };
+    case "portfolio":
+      return { tool: portfolioTool(api) };
+    case "news":
+      return { tool: newsTool(api) };
+    case "order":
+      return { tool: orderTool(api, command) };
+    case "cancel":
+      return { tool: cancelTool(api, command.id) };
+  }
+}
+
+async function servicesText(api: ChatBackend, signal: AbortSignal | undefined): Promise<string> {
+  const { services } = await api.getServices({ signal });
+  return services.map(({ title, detail }) => `- **${title}**: ${detail}`).join("\n");
+}
+
+const marketTool = (api: ChatBackend): ToolAnswer => ({
+  name: "get_market_overview",
+  arguments: {},
+  run: async (signal) => {
+    const overview = await api.getOverview({ signal });
+    const { breadth, movers, sectors, meta } = overview;
+    const list = (items: typeof movers.gainers) =>
+      items.map((item) => `- ${item.symbol} ${formatPercent(item.change_pct)}`).join("\n") ||
+      "- None";
+    const best = sectors[0];
+    return {
+      result: result(
+        `${breadth.advances} stocks up, ${breadth.declines} down, ${breadth.unchanged} unchanged.`,
+        overview,
+        meta.as_of,
+      ),
+      text: `${best ? `Best sector: ${best.sector}, ${formatPercent(best.change_pct)}.\n\n` : ""}**Up the most**\n\n${list(movers.gainers)}\n\n**Down the most**\n\n${list(movers.losers)}`,
+    };
+  },
+});
+
+const priceTool = (api: ChatBackend, symbol: string): ToolAnswer => ({
+  name: "get_price_history",
+  arguments: { symbol, timeframe: "1d" },
+  run: async (signal) => {
+    const { bars, meta } = await api.getBars(symbol, "1d", { signal });
+    const today = bars.at(-1);
+    const before = bars.at(-2);
+    if (!today || !before) return { result: result("No prices.", {}, meta.as_of), text: "" };
+    const change = formatPercent(changePct(today.close, before.close));
+    return {
+      result: result(
+        `${symbol} is at ${formatInr(today.close)}, ${change} today.`,
+        { symbol, timeframe: "1d", last: today.close, bars: bars.slice(-30) },
+        meta.as_of,
+      ),
+      text: `**${symbol}** is at ${formatInr(today.close)}, ${change} from the last close. Today it opened at ${formatInr(today.open)} and traded from ${formatInr(today.low)} to ${formatInr(today.high)}.`,
+    };
+  },
+});
+
+const backtestTool = (api: ChatBackend, strategy: BacktestSpec["strategy"]): ToolAnswer => ({
+  name: "run_backtest",
+  arguments: { strategy },
+  run: async (signal) => {
+    const { id, report } = await api.runBacktest({ ...CHAT_BACKTEST, strategy }, { signal });
+    const { metrics, meta, spec } = report;
+    return {
+      result: result(
+        `${strategy} made ${percent(metrics.net_cagr)} a year after costs.`,
+        { id, spec, metrics },
+        meta.as_of,
+      ),
+      text: `After costs, **${strategy}** made ${percent(metrics.net_cagr)} a year. Its deepest fall was ${percent(metrics.net_max_drawdown)} and its Sharpe ratio ${metrics.net_sharpe.toFixed(2)}. Costs came to ${formatInr(metrics.total_cost_inr)}. The prices are simulated, so this says nothing about real markets.`,
+    };
+  },
+});
+
+const portfolioTool = (api: ChatBackend): ToolAnswer => ({
+  name: "get_paper_account",
+  arguments: {},
+  run: async (signal) => {
+    const account = await api.getAccount({ signal });
+    return {
+      result: result(
+        `The paper account is worth ${formatInr(account.equity)}.`,
+        account,
+        account.as_of,
+      ),
+      text: portfolioText(account),
+    };
+  },
+});
+
+function portfolioText({ cash, equity, unrealised_pnl, positions }: AccountSnapshot): string {
+  const rows = positions.map(
+    (position) =>
+      `- ${position.symbol}: ${formatQuantity(position.quantity)} shares, ${formatSignedInr(position.unrealised_pnl)}`,
+  );
+  return `Worth ${formatInr(equity)}, with ${formatInr(cash)} in cash. Open positions stand at ${formatSignedInr(unrealised_pnl)} before charges.\n\n${rows.join("\n") || "No open positions."}`;
+}
+
+const newsTool = (api: ChatBackend): ToolAnswer => ({
+  name: "get_world_events",
+  arguments: { limit: 5 },
+  run: async (signal) => {
+    const { events, meta } = await api.getEvents(5, { signal });
+    return {
+      result: result(`${events.length} latest events.`, { events }, meta.as_of, meta.source),
+      text: `${events.map((event) => `- ${event.title} (${formatDateTime(event.occurred_at)})`).join("\n")}\n\nThese events are invented.`,
+    };
+  },
+});
+
+function orderText(order: OrderView): string {
+  const what = `${order.side === "BUY" ? "Buy" : "Sell"} ${formatQuantity(order.quantity)} ${order.symbol}`;
+  switch (order.status) {
+    case "REJECTED":
+      return `${what} was refused. ${order.reason ?? ""}`.trim();
+    case "COMPLETE":
+      return `${what} filled at ${formatInr(order.average_price)}, with ${formatInr(order.charges)} in charges.`;
+    case "CANCELLED":
+      return `${what} (${order.id}) is cancelled.`;
+    default:
+      return `${what} is waiting at ${formatInr(order.price ?? order.trigger_price)}. Its id is ${order.id}.`;
+  }
+}
+
+const orderResult = (order: OrderView) => ({
+  result: result(orderText(order), { order }, order.placed_at),
+  text: orderText(order),
+});
+
+const orderTool = (
+  api: ChatBackend,
+  { side, symbol, quantity, limit }: Extract<Command, { kind: "order" }>,
+): ToolAnswer => ({
+  name: "place_paper_order",
+  arguments: { side, symbol, quantity, ...(limit === null ? {} : { limit }) },
+  run: async () =>
+    orderResult(
+      await api.placeOrder({
+        symbol,
+        side,
+        quantity,
+        order_type: limit === null ? "MARKET" : "LIMIT",
+        price: limit,
+        trigger_price: null,
+        client_order_id: newId("chat"),
+      }),
+    ),
+});
+
+const cancelTool = (api: ChatBackend, id: string): ToolAnswer => ({
+  name: "cancel_paper_order",
+  arguments: { id },
+  run: async () => orderResult(await api.cancelOrder(id)),
+});

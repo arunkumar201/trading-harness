@@ -1,0 +1,100 @@
+import type { HarnessApi } from "../client";
+import type { OrderTicket } from "../types";
+import { fetchBars } from "./bars";
+import { streamChat } from "./chat";
+import { conversation, conversationList } from "./chat-shapes";
+import { DailyQuotes } from "./daily-quotes";
+import { eventsData, instrumentList, marketOverview, servicesData } from "./market-shapes";
+import { accountSnapshot, orderView } from "./paper-shapes";
+import { QuoteSubscription } from "./quote-stream";
+import { backtestRun, backtestRuns } from "./research-shapes";
+import { fetchScreener } from "./screener";
+import { signIn, signOut } from "./session";
+import { Transport } from "./transport";
+
+const BACKTEST_TIMEOUT_MS = 120_000;
+const MAX_EVENTS = 100;
+
+export interface HttpApiOptions {
+  /** Empty for the page's own origin, which the session cookie needs. */
+  baseUrl?: string;
+  fetch?: typeof fetch;
+}
+
+/** The backend refuses fields it doesn't know, so send exactly these. */
+const orderBody = (ticket: OrderTicket): OrderTicket => ({
+  symbol: ticket.symbol,
+  side: ticket.side,
+  quantity: ticket.quantity,
+  order_type: ticket.order_type,
+  price: ticket.price,
+  trigger_price: ticket.trigger_price,
+  client_order_id: ticket.client_order_id,
+});
+
+/** The FastAPI backend as a HarnessApi. */
+export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
+  const http = new Transport(
+    options.baseUrl ?? "",
+    options.fetch ?? ((input, init) => globalThis.fetch(input, init)),
+  );
+  const daily = new DailyQuotes(http);
+  const id = encodeURIComponent;
+
+  return {
+    kind: "api",
+
+    getServices: ({ signal } = {}) => http.json("/api/v1/services", servicesData, { signal }),
+
+    listInstruments: ({ signal } = {}) =>
+      http.json("/api/v1/market/instruments", instrumentList, { signal }),
+    getOverview: ({ signal } = {}) =>
+      http.json("/api/v1/market/overview", marketOverview, { signal }),
+    getBars: (symbol, timeframe, call) => fetchBars(http, symbol, timeframe, call),
+    getScreener: (call) => fetchScreener(http, call),
+    streamQuotes: (symbols, handlers) => {
+      if (!symbols.length) return () => {};
+      const subscription = new QuoteSubscription(http, daily, symbols, handlers);
+      void subscription.start();
+      return subscription.stop;
+    },
+
+    getEvents: (limit, { signal } = {}) => {
+      const count = Math.min(MAX_EVENTS, Math.max(1, Math.round(limit)));
+      return http.json(`/api/v1/intelligence/events?limit=${count}`, eventsData, { signal });
+    },
+
+    runBacktest: (spec, { signal } = {}) =>
+      http.json("/api/v1/research/backtests", backtestRun, {
+        method: "POST",
+        body: spec,
+        signal,
+        timeoutMs: BACKTEST_TIMEOUT_MS,
+      }),
+    listBacktests: async ({ signal } = {}) =>
+      (await http.json("/api/v1/research/backtests", backtestRuns, { signal })).runs,
+    getBacktest: (run, { signal } = {}) =>
+      http.json(`/api/v1/research/backtests/${id(run)}`, backtestRun, { signal }),
+
+    getAccount: ({ signal } = {}) =>
+      http.json("/api/v1/paper/account", accountSnapshot, { signal }),
+    placeOrder: (ticket) =>
+      http.json("/api/v1/paper/orders", orderView, { method: "POST", body: orderBody(ticket) }),
+    cancelOrder: (order) =>
+      http.json(`/api/v1/paper/orders/${id(order)}`, orderView, { method: "DELETE" }),
+    setKillSwitch: (engaged, reason) =>
+      http.json("/api/v1/paper/kill-switch", accountSnapshot, {
+        method: "POST",
+        body: { engaged, reason },
+      }),
+
+    streamChat: (request, call) => streamChat(http, request, call),
+    listConversations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/chat/conversations", conversationList, { signal })).conversations,
+    getConversation: (chat, { signal } = {}) =>
+      http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
+
+    signIn: (token) => signIn(http, token),
+    signOut: () => signOut(http),
+  };
+}

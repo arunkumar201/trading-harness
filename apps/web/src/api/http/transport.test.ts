@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { type ApiError, isAbort } from "../client";
+import { fakeBackend, json, META } from "./fake-backend";
+import { createHttpApi } from "./index";
+
+const apiWith = (route: Parameters<typeof fakeBackend>[0]) => {
+  const backend = fakeBackend(route);
+  return { ...backend, api: createHttpApi({ fetch: backend.fetch }) };
+};
+
+const failure = async (run: Promise<unknown>): Promise<ApiError> =>
+  run.then(
+    () => expect.fail("should have failed"),
+    (error: unknown) => error as ApiError,
+  );
+
+afterEach(() => void vi.useRealTimers());
+
+const plain = (body: string, status: number) => new Response(body, { status });
+
+describe("errors", () => {
+  it.each([
+    [
+      "the backend's own error",
+      json({ error: { code: "no_data", message: "No bars." } }, 422),
+      "no_data",
+      422,
+      /No bars/,
+    ],
+    [
+      "401 with any code",
+      json({ error: { code: "bad", message: "Token expired." } }, 401),
+      "unauthorized",
+      401,
+      /expired/,
+    ],
+    ["401 with no body", plain("", 401), "unauthorized", 401, /Sign in/],
+    ["a proxy with no backend", plain("", 500), "unreachable", 500, /isn't answering/],
+    ["a bad gateway", plain("<html>", 502), "unreachable", 502, /isn't answering/],
+    ["a crash", plain("Internal Server Error", 500), "server_error", 500, /ran into a problem/],
+    ["a page instead of JSON", plain("<html>", 200), "bad_response", 200, /can't read/],
+    ["the wrong shape", json({ services: "none" }), "bad_response", 200, /field services/],
+    ["null", json(null), "bad_response", 200, /can't read/],
+    ["a dropped connection", new TypeError("fetch failed"), "unreachable", 0, /isn't answering/],
+  ])("maps %s", async (_, reply, code, status, message) => {
+    const { api } = apiWith(() => reply);
+    const error = await failure(api.getServices());
+    expect(error).toMatchObject({ name: "ApiError", code, status });
+    expect(error.message).toMatch(message);
+  });
+
+  it("keeps an abort as an AbortError, before and during a call", async () => {
+    const { api, calls } = apiWith(() => "hang");
+    const controller = new AbortController();
+    const running = failure(api.getOverview({ signal: controller.signal }));
+    controller.abort();
+    expect(isAbort(await running)).toBe(true);
+    expect(isAbort(await failure(api.getOverview({ signal: controller.signal })))).toBe(true);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("gives up after 20 seconds, and after 120 for a backtest", async () => {
+    vi.useFakeTimers();
+    const { api } = apiWith(() => "hang");
+    const settled = vi.fn();
+    const read = failure(api.getServices());
+    const order = failure(api.cancelOrder("1"));
+    const backtest = failure(api.runBacktest({} as never)).finally(settled);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(await read).toMatchObject({ code: "timeout" });
+    expect((await order).message).toMatch(/may still have gone through/);
+    await vi.advanceTimersByTimeAsync(99_000);
+    expect(settled).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(await backtest).toMatchObject({ code: "timeout" });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("requests", () => {
+  const order = {
+    id: "o1",
+    symbol: "TCS",
+    side: "BUY",
+    quantity: 1,
+    filled_quantity: 0,
+    order_type: "MARKET",
+    status: "REJECTED",
+    average_price: null,
+    charges: 0,
+    reason: "Kill switch is on.",
+    placed_at: "2026-12-21T04:00:00Z",
+    extra: "ignored",
+  };
+
+  it("sends only the order fields the backend knows, and fills in missing prices", async () => {
+    const { api, calls } = apiWith(() => json(order));
+    const ticket = {
+      symbol: "TCS",
+      side: "BUY",
+      quantity: 1,
+      order_type: "MARKET",
+      price: null,
+      trigger_price: null,
+      client_order_id: "c1",
+    } as const;
+    const placed = await api.placeOrder({ ...ticket, note: "x" } as typeof ticket);
+    expect(placed).toMatchObject({ status: "REJECTED", price: null, trigger_price: null });
+    expect(placed).not.toHaveProperty("extra");
+    expect(calls[0]).toMatchObject({ method: "POST", path: "/api/v1/paper/orders", body: ticket });
+    expect(calls[0]?.body).not.toHaveProperty("note");
+    expect(calls[0]?.init.credentials).toBe("same-origin");
+  });
+
+  it("escapes ids and keeps the event limit in range", async () => {
+    const events = { events: [], meta: { source: "x", as_of: null, health: "ok", detail: null } };
+    const { api, paths } = apiWith(({ path }) => json(path.includes("events") ? events : order));
+    await api.cancelOrder("a/b?c");
+    await api.getEvents(500);
+    await api.getEvents(0);
+    expect(paths()).toEqual([
+      "/api/v1/paper/orders/a%2Fb%3Fc",
+      "/api/v1/intelligence/events?limit=100",
+      "/api/v1/intelligence/events?limit=1",
+    ]);
+  });
+
+  it("never assumes data is real when the backend does not say", async () => {
+    const { synthetic: _, ...meta } = META;
+    const { api } = apiWith(() => json({ instruments: [], meta }));
+    expect(await failure(api.listInstruments())).toMatchObject({
+      code: "bad_response",
+      message: expect.stringContaining("meta.synthetic") as string,
+    });
+  });
+
+  it("shows event kinds it does not know as other and unknown", async () => {
+    const event = { id: "1", title: "T", category: "space", severity: "extreme", source: "s" };
+    const meta = { source: "x", as_of: null, health: "ok" };
+    const { api } = apiWith(() => json({ events: [event], meta }));
+    expect((await api.getEvents(10)).events[0]).toMatchObject({
+      category: "other",
+      severity: "unknown",
+      url: null,
+    });
+  });
+});
+
+describe("session", () => {
+  it("sends the token once and explains a refusal or a backend with no sign-in", async () => {
+    const replies = [new Response(null, { status: 204 }), json({}, 401), json({}, 404)];
+    const { api, calls } = apiWith(() => replies.shift() ?? json({}));
+    await api.signIn("secret");
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/session",
+      body: { token: "secret" },
+    });
+    expect((await failure(api.signIn("wrong"))).message).toMatch(/wasn't accepted/);
+    expect((await failure(api.signIn("secret"))).message).toMatch(/HARNESS_API_TOKEN/);
+    expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("secret");
+  });
+
+  it("signs out, also when there is nothing to sign out of", async () => {
+    const replies = [new Response(null, { status: 204 }), json({}, 404), json({}, 500)];
+    const { api } = apiWith(() => replies.shift() ?? json({}));
+    await api.signOut();
+    await api.signOut();
+    expect(await failure(api.signOut())).toMatchObject({ status: 500 });
+  });
+});
