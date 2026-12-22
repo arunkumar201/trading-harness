@@ -1,8 +1,10 @@
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
 
-from harness_prediction.data import MarketData
+from harness_prediction.data import MarketData, SurvivorshipError
 from harness_prediction.labels import UNKNOWN_DELISTING_LOSS, build_labels
 from harness_prediction.types import DataKind, ForecastSpec
 
@@ -102,3 +104,35 @@ def test_delisted_stock_keeps_its_loss(terminal, expected):
     assert got["ret"] == pytest.approx(expected)
     assert (got["positive"], got["loss_hit"]) == (0, 1)
     assert got["label_end"] == DAYS[8]
+
+
+def _without_volume(data, symbol, days):
+    bars = data.bars.copy()
+    bars.loc[
+        (bars["instrument_id"] == symbol) & bars["session"].isin(DAYS[list(days)]), "volume"
+    ] = 0
+    return replace(data, bars=bars)
+
+
+def test_a_bar_without_volume_is_not_a_trade():
+    rows = flat(range(30))
+    rows[6] = (100.0, 300.0, 1.0, 100.0)
+    data = market(rows)
+    # No entry on the day with no trade.
+    assert not label(_without_volume(data, "NSE:X", [6]), 5)["entry_filled"]
+    # A high or low that nobody traded at is not a target or loss hit.
+    rows = flat(range(30))
+    rows[7] = (100.0, 300.0, 1.0, 100.0)
+    got = label(_without_volume(market(rows), "NSE:X", [7]), 5)
+    assert (got["target_hit"], got["loss_hit"]) == (0, 0)
+    # And the exit waits for the next real trade.
+    rows = flat(range(30))
+    rows[9] = (80.0, 81.0, 79.0, 80.0)
+    got = label(_without_volume(market(rows), "NSE:X", [8]), 5)
+    assert got["ret"] == pytest.approx(-0.2)
+    assert got["label_end"] == DAYS[9]
+
+
+def test_bars_without_volume_do_not_hide_a_vanished_stock():
+    with pytest.raises(SurvivorshipError):
+        _without_volume(market(flat(range(30))), "NSE:X", range(10, 30))

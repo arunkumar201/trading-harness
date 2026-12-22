@@ -42,11 +42,15 @@ def build_labels(data: MarketData, keys: pd.DataFrame, spec: ForecastSpec) -> pd
     count, horizon = len(sessions), spec.horizon
     wide = {
         name: data.bars.pivot(index="session", columns="instrument_id", values=name)
-        for name in ("open", "high", "low", "close")
+        for name in ("open", "high", "low", "close", "volume")
     }
     names = wide["close"].columns
-    o, h, low, c = (wide[x].to_numpy(dtype="float64") for x in ("open", "high", "low", "close"))
-    traded = np.isfinite(c)
+    # A bar without volume is a placeholder: nobody could buy or sell at its prices.
+    traded = wide["volume"].to_numpy(dtype="float64") > 0
+    o, h, low, c = (
+        np.where(traded, wide[x].to_numpy(dtype="float64"), np.nan)
+        for x in ("open", "high", "low", "close")
+    )
     previous = pd.DataFrame(c).ffill().shift(1).to_numpy()
     with np.errstate(invalid="ignore"):
         locked = traded & (h == low) & (np.abs(c / previous - 1) >= _LOCK_MOVE)

@@ -63,7 +63,7 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
 | `model_id`, `model_status` | `approved` or `experimental` |
 | `data_kind`, `data_fingerprint` | `real` or `sample`, and a hash of the exact input |
 
-How to score it. Let `t` be `as_of_session`:
+How to score it. Let `t` be `as_of_session`. A bar with no volume is not a trade: ignore its prices.
 
 - **Entry:** open of session `t+1`. No trade that day, or a stock locked at its upper limit: no entry,
   so there is nothing to score.
@@ -107,7 +107,6 @@ are text and JSON with hashes, never pickle. MLflow is optional: pass `tracking.
 
 Do not train on real data until these are fixed. A review on 22 December 2026 proved each one.
 
-- Bars with zero volume count as trades (`labels.py`).
 - A stock suspended first and delisted later gets its result too early, which is lookahead (`labels.py`).
 - `picks_beat_universe` can pass by luck when there are very few picks (`evaluate.py`).
 - `train` can return an old approval after the cost or test code changed, and `reproduce` does not

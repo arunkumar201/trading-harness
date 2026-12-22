@@ -145,12 +145,17 @@ class MarketData:
     def _check_disappearances(self) -> None:
         sessions = self.sessions
         last = self.bars.groupby("instrument_id")["session"].max()
+        # Bars without volume are not trades. A stock that never traded counts from its first bar.
+        traded = self.bars[self.bars["volume"] > 0].groupby("instrument_id")["session"].max()
+        traded = traded.reindex(last.index).fillna(
+            self.bars.groupby("instrument_id")["session"].min()
+        )
         gone = self.delistings.set_index("instrument_id")["last_session"]
         late = last.reindex(gone.index) > gone
         if late.any():
             raise DataQualityError(f"{late.idxmax()} has bars after its delisting date")
         cutoff = sessions[max(0, len(sessions) - 1 - MAX_TRAILING_GAP)]
-        silent = sorted(set(last[last < cutoff].index) - set(gone.index) - self.suspended)
+        silent = sorted(set(traded[traded < cutoff].index) - set(gone.index) - self.suspended)
         if silent:
             raise SurvivorshipError(
                 f"{len(silent)} stocks stop trading without a delisting record, "
