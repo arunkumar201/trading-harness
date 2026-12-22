@@ -128,6 +128,7 @@ class ProviderHistory:
             bars=tuple(
                 DailyBar(b.date, *(Decimal(str(p)) for p in (b.open, b.high, b.low, b.close)))
                 for b in bars
+                if b.volume != 0  # No trade: its prices are not ones anybody could get.
             ),
             source=meta.source,
             adjusted=meta.adjusted,
