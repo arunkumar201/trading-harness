@@ -27,6 +27,11 @@ class Metrics:
             buckets=_LATENCY_BUCKETS,
             registry=r,
         )
+        self.storage_errors = Counter(
+            "monitoring_storage_errors_total",
+            "Alert writes that failed and will be tried again",
+            registry=r,
+        )
         self.active_rules = Gauge("monitoring_active_rules", "Rules in the engine", registry=r)
         self.deliveries = Counter(
             "monitoring_deliveries_total",

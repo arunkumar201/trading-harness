@@ -1,0 +1,702 @@
+"""The alert engine: takes quotes and events, and saves an alert once for each occurrence.
+
+How "once" holds, also across restarts and two engines on one file:
+
+* A rule is armed until it fires. It is armed again only after the condition has clearly ended.
+* The firing, the rule's new state, the notification and the audit entry commit together.
+* Each occurrence has a number, and the database refuses a second firing with the same number.
+
+A quote that fires nothing makes no database write, apart from a rule being armed again or a bar
+closing. No network or AI call happens here: sending is the dispatcher's work.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+import sqlite3
+import threading
+import time
+import uuid
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Any
+
+from ..calendar import CalendarError, Session, TradingCalendar
+from ..chain import canonical_json
+from ..clock import IST, Clock, require_aware
+from ..notify.outbox import Outbox
+from ..ops.audit import AuditLog
+from ..ops.metrics import Metrics
+from ..types import MarketEvent, Quote
+from .bars import Bar, BarBuilder
+from .checks import (
+    BarCheck,
+    Check,
+    DayMoveCheck,
+    IndicatorCheck,
+    PriceLevelCheck,
+    Verdict,
+    VolumeCheck,
+    WindowMoveCheck,
+)
+from .gate import GateResult, QuoteGate
+from .rules import (
+    AlertSpec,
+    EventMatch,
+    IndicatorCondition,
+    Interval,
+    PercentMove,
+    PriceLevel,
+    VolumeJump,
+)
+from .store import AlertStore, Firing, RuleState, StoredRule
+
+logger = logging.getLogger(__name__)
+
+ACTOR = "alert-engine"
+_BAR_GRACE = timedelta(seconds=2)
+"""How long after a bar's end to wait for its last quotes."""
+
+
+@dataclass(frozen=True, slots=True)
+class QuoteResult:
+    gate: GateResult
+    firings: tuple[Firing, ...] = ()
+
+
+@dataclass(slots=True, eq=False)
+class _Runtime:
+    """One rule on one kind of data. Sample and real data never share state."""
+
+    rule: StoredRule
+    is_sample: bool
+    state: RuleState
+    judged: bool
+    """False until the condition has been known once."""
+    check: Check
+
+    @property
+    def spec(self) -> AlertSpec:
+        return self.rule.spec
+
+
+@dataclass(slots=True, eq=False)
+class _Series:
+    """The bars of one interval, and the checks that use them."""
+
+    interval: Interval
+    builder: BarBuilder
+    listeners: list[tuple[_Runtime, BarCheck]] = field(default_factory=list)
+    last_start: datetime | None = None
+
+
+@dataclass(slots=True, eq=False)
+class _Book:
+    """Everything the engine holds for one instrument and one kind of data."""
+
+    runtimes: list[_Runtime] = field(default_factory=list)
+    series: dict[Interval, _Series] = field(default_factory=dict)
+
+
+@dataclass(slots=True, eq=False)
+class _EventRule:
+    rule: StoredRule
+    keywords: re.Pattern[str] | None
+    states: dict[bool, RuleState]
+
+
+_BookKey = tuple[str, bool]
+
+
+class AlertEngine:
+    """``store``, ``outbox`` and ``audit`` must share one ``Database``. Calls are serialised."""
+
+    def __init__(
+        self,
+        store: AlertStore,
+        outbox: Outbox,
+        audit: AuditLog,
+        calendar: TradingCalendar,
+        clock: Clock,
+        metrics: Metrics,
+        *,
+        gate: QuoteGate | None = None,
+        max_event_age: timedelta = timedelta(hours=6),
+        on_fired: Callable[[], None] | None = None,
+    ) -> None:
+        self._store = store
+        self._outbox = outbox
+        self._audit = audit
+        self._calendar = calendar
+        self._clock = clock
+        self._metrics = metrics
+        self.gate = gate or QuoteGate(calendar)
+        self._max_event_age = max_event_age
+        self._on_fired = on_fired
+        self._lock = threading.RLock()
+        self._rules: dict[str, StoredRule] = {}
+        self._by_instrument: dict[str, list[StoredRule]] = {}
+        self._books: dict[_BookKey, _Book] = {}
+        self._event_rules: list[_EventRule] = []
+        self._data_version = -1
+        self.storage_ok = True
+        self.refresh()
+
+    # --- input
+
+    def on_quote(self, quote: Quote) -> QuoteResult:
+        """Process one quote. Doubtful quotes are counted and ignored."""
+        started = time.perf_counter()
+        with self._lock:
+            result, session = self.gate.check(quote, self._clock.now())
+            self._metrics.quotes.labels(result).inc()
+            if session is None:
+                return QuoteResult(result)
+            book = self._book(quote.instrument_id, quote.is_sample)
+            due = self._evaluate(book, quote, session) if book is not None else []
+            firings = self._fire(due, quote.exchange_ts, quote.source) if due else ()
+        self._metrics.quote_seconds.observe(time.perf_counter() - started)
+        if firings and self._on_fired:
+            self._on_fired()
+        return QuoteResult(result, firings)
+
+    def on_event(self, event: MarketEvent) -> tuple[Firing, ...]:
+        """Process one event. A database error is raised, so that the caller can send it again;
+        repeating an event is harmless."""
+        now = self._clock.now()
+        occurred, received = require_aware(event.occurred_at), require_aware(event.received_at)
+        if now - occurred > self._max_event_age or occurred > now + timedelta(minutes=5):
+            self._metrics.events.labels("wrong_age").inc()
+            return ()
+        with self._lock:
+            matches = [r for r in self._event_rules if self._wants(r, event, received)]
+            firings = self._fire_event(matches, event, now) if matches else ()
+        self._metrics.events.labels("fired" if firings else "accepted").inc()
+        if firings and self._on_fired:
+            self._on_fired()
+        return firings
+
+    def tick(self) -> tuple[Firing, ...]:
+        """Call about once a second: closes finished bars, ends expired rules, sees new rules."""
+        fired: list[Firing] = []
+        with self._lock:
+            now = self._clock.now()
+            if self._changed_elsewhere():
+                self.refresh()
+            for book in list(self._books.values()):
+                due: list[_Runtime] = []
+                ended = now
+                for series in book.series.values():
+                    bar = series.builder.close_if_over(now, _BAR_GRACE)
+                    if bar is not None:
+                        due += self._on_bar(series, bar)
+                if due:
+                    fired += self._fire(due, ended, "bar close")
+            self._expire(now)
+        if fired and self._on_fired:
+            self._on_fired()
+        return tuple(fired)
+
+    def seed_bars(
+        self,
+        instrument_id: str,
+        interval: Interval,
+        bars: Sequence[Bar],
+        *,
+        is_sample: bool = False,
+    ) -> None:
+        """Load past closed bars, so that an indicator needn't wait to collect its own.
+
+        Prices must be adjusted for corporate actions up to today.
+        """
+        with self._lock:
+            self._store.save_bars(instrument_id, interval, is_sample, bars)
+            self._books.pop((instrument_id, is_sample), None)
+            self._warm(instrument_id)
+
+    # --- rules
+
+    def refresh(self) -> None:
+        """Read the active rules again. Rules that didn't change keep their state."""
+        with self._lock:
+            self._data_version = self._read_data_version()
+            current = self._store.active_revisions()
+            known = {rule_id: rule.revision for rule_id, rule in self._rules.items()}
+            if current == known:
+                return
+            changed = {i for i in known.keys() | current.keys() if known.get(i) != current.get(i)}
+            touched: set[str | None] = {
+                self._rules[i].spec.instrument_id for i in changed if i in self._rules
+            }
+            for rule_id in changed:
+                self._rules.pop(rule_id, None)
+                if rule_id in current:
+                    rule = self._store.require(rule_id)
+                    self._rules[rule_id] = rule
+                    touched.add(rule.spec.instrument_id)
+            self._rebuild(touched, changed)
+
+    def _rebuild(self, touched: set[str | None], changed: set[str]) -> None:
+        grouped: defaultdict[str, list[StoredRule]] = defaultdict(list)
+        events: list[StoredRule] = []
+        for rule in self._rules.values():
+            if isinstance(rule.spec.trigger, EventMatch):
+                events.append(rule)
+            elif rule.spec.instrument_id is not None:
+                grouped[rule.spec.instrument_id].append(rule)
+        self._by_instrument = dict(grouped)
+        kept = {e.rule.rule_id: e for e in self._event_rules if e.rule.rule_id not in changed}
+        self._event_rules = [kept.get(r.rule_id) or self._event_rule(r) for r in events]
+        for instrument_id in touched:
+            if instrument_id is None:
+                continue
+            for is_sample in (False, True):
+                old = self._books.pop((instrument_id, is_sample), None)
+                if old is not None:
+                    self._book(instrument_id, is_sample, old, changed)
+            self._warm(instrument_id)
+        self._metrics.active_rules.set(len(self._rules))
+
+    def _warm(self, instrument_id: str) -> None:
+        """Build the book for real data now, so that the first quote doesn't pay for it."""
+        self._book(instrument_id, False)
+
+    def _changed_elsewhere(self) -> bool:
+        return self._read_data_version() != self._data_version
+
+    def _read_data_version(self) -> int:
+        """SQLite changes this number when another connection writes to the file."""
+        row = self._store.db.one("PRAGMA data_version")
+        return -1 if row is None else int(row[0])
+
+    def _event_rule(self, rule: StoredRule) -> _EventRule:
+        trigger = rule.spec.trigger
+        words = trigger.keywords if isinstance(trigger, EventMatch) else ()
+        pattern = None
+        if words:
+            choices = "|".join(re.escape(w) for w in words)
+            pattern = re.compile(rf"(?<!\w)(?:{choices})(?!\w)", re.IGNORECASE)
+        states = {
+            s: self._store.state(rule.rule_id, rule.revision, s) or RuleState()
+            for s in (False, True)
+        }
+        return _EventRule(rule, pattern, states)
+
+    def _book(
+        self,
+        instrument_id: str,
+        is_sample: bool,
+        old: _Book | None = None,
+        changed: Iterable[str] = (),
+    ) -> _Book | None:
+        """The book for an instrument, built on first use. None when no rule needs one.
+
+        With ``old``, what is unchanged moves over, so that adding a rule doesn't reset others.
+        """
+        key = (instrument_id, is_sample)
+        found = self._books.get(key)
+        if found is not None:
+            return found
+        rules = self._by_instrument.get(instrument_id)
+        if not rules:
+            return None
+        book = _Book()
+        keep = {r.rule.rule_id: r for r in old.runtimes} if old else {}
+        for rule_id in changed:
+            keep.pop(rule_id, None)
+        for rule in rules:
+            runtime = keep.get(rule.rule_id)
+            if runtime is None:
+                runtime = self._runtime(rule, is_sample, book, old)
+                if runtime is None:
+                    continue
+            elif isinstance(rule.spec.trigger, VolumeJump | IndicatorCondition):
+                self._listen(runtime, runtime.check, rule.spec.trigger.interval, book, old)
+            book.runtimes.append(runtime)
+        self._books[key] = book
+        return book
+
+    def _runtime(
+        self, rule: StoredRule, is_sample: bool, book: _Book, old: _Book | None
+    ) -> _Runtime | None:
+        saved = self._store.state(rule.rule_id, rule.revision, is_sample)
+        state = saved or RuleState()
+        if rule.spec.repeat == "once" and state.episode:
+            return None  # Fired on sample data: over there, still open for real data.
+        trigger = rule.spec.trigger
+        check: Check
+        match trigger:
+            case PriceLevel():
+                check = PriceLevelCheck(trigger)
+            case PercentMove():
+                check = (
+                    DayMoveCheck(trigger)
+                    if trigger.window_seconds is None
+                    else WindowMoveCheck(trigger)
+                )
+            case VolumeJump():
+                series = self._series(trigger.interval, book, old)
+                check = VolumeCheck(trigger, series.builder)
+            case IndicatorCondition():
+                check = IndicatorCheck(trigger)
+            case EventMatch():
+                return None
+        runtime = _Runtime(rule, is_sample, state, saved is not None, check)
+        if isinstance(trigger, VolumeJump | IndicatorCondition):
+            self._listen(runtime, check, trigger.interval, book, old)
+            self._replay(runtime, trigger.interval, book)
+        return runtime
+
+    def _series(self, interval: Interval, book: _Book, old: _Book | None) -> _Series:
+        series = book.series.get(interval)
+        if series is None:
+            before = old.series.get(interval) if old else None
+            series = _Series(interval, before.builder if before else BarBuilder(interval))
+            series.last_start = before.last_start if before else None
+            book.series[interval] = series
+        return series
+
+    def _listen(
+        self, runtime: _Runtime, check: Check, interval: Interval, book: _Book, old: _Book | None
+    ) -> None:
+        if isinstance(check, VolumeCheck | IndicatorCheck):
+            self._series(interval, book, old).listeners.append((runtime, check))
+
+    def _replay(self, runtime: _Runtime, interval: Interval, book: _Book) -> None:
+        """Feed saved bars to a new check. What they show is past, so nothing fires."""
+        check, trigger = runtime.check, runtime.spec.trigger
+        if isinstance(check, IndicatorCheck):
+            count = check.warmup
+        elif isinstance(check, VolumeCheck) and isinstance(trigger, VolumeJump):
+            count = trigger.lookback_bars
+        else:
+            return
+        series = book.series[interval]
+        previous: datetime | None = None
+        instrument_id = runtime.spec.instrument_id or ""
+        for bar in self._store.bars(instrument_id, interval, runtime.is_sample, count):
+            missing = self._missing(interval, previous, bar.start)
+            check.on_bar(bar, missing, self._calendar.local_date(bar.start))
+            previous = bar.start
+        if previous is not None and (series.last_start is None or previous > series.last_start):
+            series.last_start = previous
+
+    # --- evaluation
+
+    def _evaluate(self, book: _Book, quote: Quote, session: Session) -> list[_Runtime]:
+        due: list[_Runtime] = []
+        for series in book.series.values():
+            bar = series.builder.add(quote, session)
+            if bar is not None:
+                due += self._on_bar(series, bar)
+        for runtime in book.runtimes:
+            verdict = runtime.check.on_quote(quote, session)
+            if verdict is not Verdict.UNKNOWN and self._is_due(
+                runtime, verdict, quote.exchange_ts, session.day
+            ):
+                due.append(runtime)
+        return due
+
+    def _on_bar(self, series: _Series, bar: Bar) -> list[_Runtime]:
+        if not series.listeners or (
+            series.last_start is not None and bar.start <= series.last_start
+        ):
+            return []
+        missing = self._missing(series.interval, series.last_start, bar.start)
+        series.last_start = bar.start
+        day = self._calendar.local_date(bar.start)
+        first = series.listeners[0][0]
+        try:
+            self._store.save_bars(
+                first.spec.instrument_id or "", series.interval, first.is_sample, [bar]
+            )
+        except sqlite3.Error:
+            self._storage_failed("bar")  # Only a restart would miss it.
+        due = []
+        for runtime, check in series.listeners:
+            verdict = check.on_bar(bar, missing, day)
+            if verdict is not Verdict.UNKNOWN and self._is_due(runtime, verdict, bar.start, day):
+                due.append(runtime)
+        return due
+
+    def _is_due(self, runtime: _Runtime, verdict: Verdict, at: datetime, day: date) -> bool:
+        """Move the rule's state on, and say whether it should fire."""
+        state = runtime.state
+        if not runtime.judged:
+            runtime.judged = True
+            if not runtime.spec.fire_if_already_true:
+                self._save_state(runtime, RuleState(armed=verdict is not Verdict.ACTIVE))
+                return False
+        if state.armed:
+            return verdict is Verdict.ACTIVE and not self._cooling(runtime.spec, state, at)
+        if runtime.spec.repeat == "once":
+            return False if state.episode else self._rearm_first(runtime, verdict)
+        fired = state.last_fired_at
+        new_day = (
+            runtime.check.daily and fired is not None and self._calendar.local_date(fired) != day
+        )
+        if verdict is Verdict.CLEAR or new_day:
+            self._save_state(runtime, RuleState(True, state.episode, fired))
+            return verdict is Verdict.ACTIVE and not self._cooling(runtime.spec, state, at)
+        return False
+
+    def _rearm_first(self, runtime: _Runtime, verdict: Verdict) -> bool:
+        """A one-time rule that was already true when it was made waits for the condition to end."""
+        if verdict is Verdict.CLEAR:
+            self._save_state(runtime, RuleState())
+        return False
+
+    @staticmethod
+    def _cooling(spec: AlertSpec, state: RuleState, at: datetime) -> bool:
+        return state.last_fired_at is not None and at - state.last_fired_at < timedelta(
+            seconds=spec.cooldown_seconds
+        )
+
+    def _save_state(self, runtime: _Runtime, state: RuleState) -> None:
+        runtime.state = state
+        try:
+            with self._store.db.transaction():
+                self._store.save_state(
+                    runtime.rule.rule_id, runtime.rule.revision, runtime.is_sample, state
+                )
+        except sqlite3.Error:
+            self._storage_failed("state")
+
+    def _missing(self, interval: Interval, before: datetime | None, start: datetime) -> int:
+        """Bars lost between two bar starts, counted over sessions."""
+        if before is None:
+            return 0
+        try:
+            day_a, day_b = self._calendar.local_date(before), self._calendar.local_date(start)
+            sessions = self._calendar.sessions_between(day_a, day_b)
+            seconds = interval.seconds
+            if seconds is None:
+                return sessions - 1
+            length = timedelta(seconds=seconds)
+            if day_a == day_b:
+                return (start - before) // length - 1
+            a, b = self._calendar.session(day_a), self._calendar.session(day_b)
+        except CalendarError:
+            return IndicatorCheck.MAX_MISSING_BARS + 1
+        if a is None or b is None:
+            return IndicatorCheck.MAX_MISSING_BARS + 1
+        rest_of_day = -((before - a.close) // length) - 1
+        whole_days = (sessions - 1) * -((b.open - b.close) // length)
+        return rest_of_day + whole_days + (start - b.open) // length
+
+    # --- firing
+
+    def _fire(
+        self, due: Sequence[_Runtime], market_at: datetime, source: str
+    ) -> tuple[Firing, ...]:
+        now = self._clock.now()
+        saved: list[tuple[_Runtime, Firing | None, RuleState]] = []
+        try:
+            with self._store.db.transaction(durable=True):
+                for runtime in due:
+                    outcome = self._fire_one(runtime, now, market_at, source)
+                    if outcome is not None:
+                        saved.append((runtime, *outcome))
+        except sqlite3.Error:
+            # Nothing was saved and the rules stay armed, so the next quote tries again.
+            self._storage_failed("firing")
+            return ()
+        self.storage_ok = True
+        firings = []
+        for runtime, firing, state in saved:
+            runtime.state = state
+            if firing is not None:
+                firings.append(firing)
+                self._metrics.firings.labels(runtime.spec.trigger.kind).inc()
+        return tuple(firings)
+
+    def _fire_one(
+        self, runtime: _Runtime, now: datetime, market_at: datetime, source: str
+    ) -> tuple[Firing | None, RuleState] | None:
+        """Save one firing. None when the rule was changed or ended since it was loaded."""
+        rule, sample = runtime.rule, runtime.is_sample
+        if not self._store.is_current(rule.rule_id, rule.revision) or self._expired(rule, now):
+            return None
+        saved = self._store.state(rule.rule_id, rule.revision, sample)
+        if saved is not None and saved.episode > runtime.state.episode:
+            return None, saved  # Another engine on this file was first.
+        state = RuleState(False, runtime.state.episode + 1, market_at)
+        phrase, figures = runtime.check.describe()
+        symbol = (rule.spec.instrument_id or "").partition(":")[2]
+        firing = self._save(
+            rule,
+            title=f"{symbol} {phrase}",
+            body=f"Price time: {_ist(market_at)}. Source: {source}.",
+            detail={**figures, "source": source, "trigger": rule.spec.trigger.kind},
+            occurrence=str(state.episode),
+            instrument_id=rule.spec.instrument_id,
+            now=now,
+            market_at=market_at,
+            is_sample=sample,
+            state=state,
+        )
+        return firing, state
+
+    def _save(
+        self,
+        rule: StoredRule,
+        *,
+        title: str,
+        body: str,
+        detail: dict[str, Any],
+        occurrence: str,
+        instrument_id: str | None,
+        now: datetime,
+        market_at: datetime,
+        is_sample: bool,
+        state: RuleState,
+    ) -> Firing | None:
+        """Write everything that belongs to a firing. None when it is already there."""
+        firing = Firing(
+            firing_id=uuid.uuid4().hex,
+            rule_id=rule.rule_id,
+            instrument_id=instrument_id,
+            fired_at=now,
+            market_at=market_at,
+            is_sample=is_sample,
+            title=title,
+            body=f"{body}\nAlert: {rule.spec.name}",
+            detail=canonical_json(detail),
+        )
+        kind = "sample" if is_sample else "real"
+        key = json.dumps([rule.rule_id, rule.revision, kind, occurrence])
+        if not self._store.add_firing(firing, key):
+            return None
+        self._store.save_state(rule.rule_id, rule.revision, is_sample, state)
+        self._outbox.enqueue(
+            dedupe_key=f"alert:{key}",
+            kind="alert",
+            title=firing.title,
+            body=firing.body,
+            severity=rule.spec.severity,
+            channels=rule.spec.channels,
+            instrument_id=instrument_id,
+            ref_id=firing.firing_id,
+            is_sample=is_sample,
+        )
+        self._audit.record(
+            ACTOR, "alert.fired", rule.rule_id, {"firing_id": firing.firing_id, "data": kind}
+        )
+        if rule.spec.repeat == "once" and not is_sample:
+            self._store.finish(rule.rule_id, "fired")
+        return firing
+
+    # --- events
+
+    def _wants(self, entry: _EventRule, event: MarketEvent, received: datetime) -> bool:
+        spec, trigger = entry.rule.spec, entry.rule.spec.trigger
+        state = entry.states[event.is_sample]
+        if (
+            not isinstance(trigger, EventMatch)
+            or received < entry.rule.created_at
+            or (spec.instrument_id is not None and spec.instrument_id not in event.instruments)
+            or not event.severity >= trigger.min_severity
+            or (trigger.verified_only and not event.verified)
+            or (trigger.kinds and event.kind not in trigger.kinds)
+            or (trigger.tags and event.tags.isdisjoint(trigger.tags))
+            or (entry.keywords is not None and not entry.keywords.search(event.headline))
+        ):
+            return False
+        if spec.repeat == "once" and state.episode:
+            return False
+        return not self._cooling(spec, state, received)
+
+    def _fire_event(
+        self, matches: Sequence[_EventRule], event: MarketEvent, now: datetime
+    ) -> tuple[Firing, ...]:
+        saved: list[tuple[_EventRule, Firing, RuleState]] = []
+        with self._store.db.transaction(durable=True):
+            for entry in matches:
+                rule = entry.rule
+                if not self._store.is_current(rule.rule_id, rule.revision) or self._expired(
+                    rule, now
+                ):
+                    continue
+                state = RuleState(True, entry.states[event.is_sample].episode + 1, now)
+                instrument_id = rule.spec.instrument_id or (
+                    event.instruments[0] if len(event.instruments) == 1 else None
+                )
+                firing = self._save(
+                    rule,
+                    title=f"News: {_storable(event.headline)}",
+                    body=f"Reported by {_storable(event.source)}, {_ist(event.occurred_at)}."
+                    f" {'Confirmed' if event.verified else 'Not confirmed yet'}.",
+                    detail={
+                        "trigger": "event",
+                        "event_id": event.event_id,
+                        "event_kind": event.kind,
+                        "severity": event.severity,
+                        "verified": event.verified,
+                        "source": _storable(event.source),
+                    },
+                    occurrence=f"event:{event.event_id}",
+                    instrument_id=instrument_id,
+                    now=now,
+                    market_at=event.occurred_at,
+                    is_sample=event.is_sample,
+                    state=state,
+                )
+                if firing is not None:
+                    saved.append((entry, firing, state))
+        for entry, _, state in saved:
+            entry.states[event.is_sample] = state
+            self._metrics.firings.labels("event").inc()
+        return tuple(firing for _, firing, _ in saved)
+
+    # --- upkeep
+
+    @staticmethod
+    def _expired(rule: StoredRule, now: datetime) -> bool:
+        return rule.spec.expires_at is not None and now >= rule.spec.expires_at
+
+    def _expire(self, now: datetime) -> None:
+        over = [r for r in self._rules.values() if self._expired(r, now)]
+        if not over:
+            return
+        try:
+            with self._store.db.transaction(durable=True):
+                for rule in over:
+                    if self._store.is_current(rule.rule_id, rule.revision):
+                        self._store.finish(rule.rule_id, "expired")
+        except sqlite3.Error:
+            self._storage_failed("expiry")
+            return
+        self.refresh()
+
+    def _storage_failed(self, what: str) -> None:
+        self.storage_ok = False
+        self._metrics.storage_errors.inc()
+        logger.exception("alert_storage_error", extra={"write": what})
+
+    # --- for health checks
+
+    def watched_instruments(self) -> tuple[str, ...]:
+        """Instruments whose rules need prices."""
+        return tuple(self._by_instrument)
+
+    def reload(self) -> None:
+        """Drop everything held in memory and read it from the database again."""
+        with self._lock:
+            self._rules.clear()
+            self._books.clear()
+            self._event_rules.clear()
+            self._by_instrument.clear()
+            self.refresh()
+
+
+def _ist(at: datetime) -> str:
+    return at.astimezone(IST).strftime("%d %b %Y, %H:%M:%S IST")
+
+
+def _storable(text: str) -> str:
+    """Outside text can hold broken Unicode, which SQLite refuses."""
+    return text.encode("utf-8", "replace").decode()
