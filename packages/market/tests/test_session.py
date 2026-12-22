@@ -32,7 +32,7 @@ def test_2026_holidays_come_from_the_exchange_circulars() -> None:
 
 def test_a_year_without_a_list_is_refused() -> None:
     with pytest.raises(CalendarGap):
-        MarketCalendar().session(date(2027, 1, 4))
+        MarketCalendar().session(date(2028, 1, 3))
 
 
 def test_closing_auction_changes_hours_only_from_3_august_2026() -> None:
@@ -121,15 +121,15 @@ def test_add_sessions_zero_needs_a_trading_day() -> None:
 
 def test_an_unknown_year_raises_everywhere() -> None:
     calendar = MarketCalendar()
-    assert calendar.covers(date(2026, 12, 31))
-    assert not calendar.covers(date(2027, 1, 1))
+    assert calendar.covers(date(2027, 12, 31))
+    assert not calendar.covers(date(2028, 1, 1))
     assert not calendar.covers(date(2021, 12, 31))
     for call in (
-        lambda: calendar.add_sessions(date(2026, 12, 31), 1),
+        lambda: calendar.add_sessions(date(2027, 12, 31), 1),
         lambda: calendar.add_sessions(date(2022, 1, 3), -1),
-        lambda: calendar.sessions_between(date(2026, 12, 30), date(2027, 1, 2)),
-        lambda: calendar.is_trading_day(date(2027, 1, 2)),  # a weekend is no exception
-        lambda: calendar.is_settlement_day(date(2027, 1, 2)),
+        lambda: calendar.sessions_between(date(2027, 12, 30), date(2028, 1, 2)),
+        lambda: calendar.is_trading_day(date(2028, 1, 2)),  # a weekend is no exception
+        lambda: calendar.is_settlement_day(date(2028, 1, 2)),
     ):
         with pytest.raises(CalendarGap):
             call()
