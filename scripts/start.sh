@@ -22,8 +22,9 @@ need_docker
 scripts/setup.sh --env-only
 
 address="$(setting BIND_ADDRESS 127.0.0.1)"
-if [ "$address" != 127.0.0.1 ] && [ -z "$(setting HARNESS_API_TOKEN "")" ]; then
-  die "BIND_ADDRESS=$address lets other computers in, so set HARNESS_API_TOKEN in .env first."
+if [ "$address" != 127.0.0.1 ] &&
+  { [ -z "$(setting HARNESS_PASSWORD "")" ] || [ -z "$(setting HARNESS_API_TOKEN "")" ]; }; then
+  die "BIND_ADDRESS=$address lets other computers in, so set HARNESS_PASSWORD and HARNESS_API_TOKEN in .env first."
 fi
 
 ensure_network

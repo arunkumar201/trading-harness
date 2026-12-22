@@ -27,8 +27,11 @@ x-backend: &backend
       required: false
   # These win over .env, where the same names point at a local file for scripts/dev.sh.
   environment: &backend-env
-    DATABASE_URL: postgresql://harness:${POSTGRES_PASSWORD:?run scripts/setup.sh first}@postgres:5432/harness
+    DATABASE_URL: postgresql://harness_app:${APP_DB_PASSWORD:?run scripts/setup.sh first}@postgres:5432/harness
     REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/setup.sh first}@redis:6379/0
+    # Where MARKET_PROVIDER=bhavcopy keeps the exchange's price files. The rest of the disk is read-only.
+    OPENQUANT_DATA_DIR: /data/openquant
+  volumes: [market-data:/data]
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
@@ -43,6 +46,11 @@ services:
       context: .
       dockerfile: infra/docker/web.Dockerfile
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3100}:8080"]
+    # For infra/nginx/require-login.sh, which learns only whether each one is set.
+    environment:
+      BIND_ADDRESS: ${BIND_ADDRESS:-127.0.0.1}
+      LOGIN_SET: ${HARNESS_PASSWORD:+yes}
+      TOKEN_SET: ${HARNESS_API_TOKEN:+yes}
     depends_on:
       api: { condition: service_healthy }
     networks: [app]
@@ -78,7 +86,11 @@ services:
       POSTGRES_USER: harness
       POSTGRES_DB: harness
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/setup.sh first}
-    volumes: [postgres-data:/var/lib/postgresql]
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?run scripts/setup.sh first}
+      MONITOR_DB_PASSWORD: ${MONITOR_DB_PASSWORD:?run scripts/setup.sh first}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infra/postgres/roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
     networks: [data]
     security_opt: ["no-new-privileges:true"]
     shm_size: 256m
@@ -150,8 +162,8 @@ services:
     image: prometheuscommunity/postgres-exporter:v0.18.1@sha256:fb96c4413985d4b23ab02b19022b3d70a86c8e0a62f41ab15ebb6f4673781a5d
     environment:
       DATA_SOURCE_URI: postgres:5432/harness?sslmode=disable
-      DATA_SOURCE_USER: harness
-      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:?run scripts/setup.sh first}
+      DATA_SOURCE_USER: harness_monitor
+      DATA_SOURCE_PASS: ${MONITOR_DB_PASSWORD:?run scripts/setup.sh first}
     networks: [data]
 
   redis-exporter:
@@ -173,6 +185,7 @@ networks:
     external: true
 
 volumes:
+  market-data:
   postgres-data:
   redis-data:
   prometheus-data:

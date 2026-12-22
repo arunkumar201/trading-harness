@@ -16,6 +16,7 @@ need curl "Install curl."
 web="http://localhost:$(setting WEB_PORT 3100)"
 api="http://localhost:$(setting API_PORT 8000)"
 token="$(setting HARNESS_API_TOKEN "")"
+password="$(setting HARNESS_PASSWORD "")"
 failed=0
 
 # expect NAME STATUS URL [TEXT]: the address answers with STATUS and, if given, contains TEXT
@@ -33,6 +34,30 @@ expect() {
   fi
   rm -f "$body"
 }
+
+# With a token or a password set, the calls below would still pass while the browser is locked out,
+# so sign in the way the browser does: a password, then the cookie. No token.
+browser_can_sign_in() {
+  local jar status json
+  jar="$(mktemp)"
+  json=${password//\\/\\\\}
+  json=${json//\"/\\\"}
+  status="$(printf '{"password":"%s"}' "$json" |
+    curl --silent --max-time 20 --cookie-jar "$jar" --output /dev/null --write-out '%{http_code}' \
+      --header 'Content-Type: application/json' --header "Origin: $web" --data @- "$web/api/v1/session" || true)"
+  if [ "$status" = 204 ]; then
+    status="$(curl --silent --max-time 20 --cookie "$jar" --output /dev/null --write-out '%{http_code}' \
+      "$web/api/v1/paper/account" || true)"
+  fi
+  if [ "$status" = 200 ]; then
+    echo "ok    a browser can sign in"
+  else
+    printf 'FAIL  a browser cannot sign in (answered %s). It needs HARNESS_PASSWORD in .env and a login in the API.\n' "$status"
+    failed=1
+  fi
+  rm -f "$jar"
+}
+if [ -n "$token$password" ]; then browser_can_sign_in; fi
 
 expect "the web app loads" 200 "$web/" '<div id="root"'
 expect "a page address opens directly" 200 "$web/portfolio" '<div id="root"'

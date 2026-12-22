@@ -3,11 +3,15 @@
 #
 #   scripts/lint.sh [python|web|infra|secrets|licenses]  one part, or all of them
 #   scripts/lint.sh --fix [python|web]                   fix what can be fixed first
+#   scripts/lint.sh secrets --staged                     only what you are about to commit
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 fix=false
+staged=false
+snapshot=""
 if [ "${1:-}" = --fix ]; then fix=true; shift; fi
+if [ "${2:-}" = --staged ]; then staged=true; fi
 
 python() {
   need uv "Run scripts/setup.sh first."
@@ -36,18 +40,26 @@ web() {
 
 infra() {
   need uv "Run scripts/setup.sh first."
-  uvx --from shellcheck-py==0.12.0.1 shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/lib/*.sh .githooks/pre-commit
+  uvx --from shellcheck-py==0.12.0.1 shellcheck -x -P SCRIPTDIR \
+    scripts/*.sh scripts/lib/*.sh .githooks/pre-commit infra/nginx/*.sh infra/postgres/*.sh
   uvx --from actionlint-py==1.7.12.25 actionlint
 }
 
-# Looks for keys and passwords in every file that git tracks or would add.
+# Looks for keys and passwords in every file that git tracks or would add, and in past commits.
 # If a finding is not a secret, end that line with: pragma: allowlist secret
 secrets() {
   need uv "Run scripts/setup.sh first."
+  if $staged; then
+    # Read what git will commit, which can differ from the file on disk.
+    snapshot="$(mktemp -d)"
+    trap 'rm -rf "$snapshot"' EXIT
+    git diff --cached --name-only --diff-filter=ACMR -z | git checkout-index -z --stdin --prefix="$snapshot/"
+  fi
   scan ':!:**/tests/**' ':!:**/*.test.ts*'
   # Tests hold made-up passwords, so there only the shapes of real keys count.
   scan ':(glob)**/tests/**' ':(glob)**/*.test.ts*' -- \
     --disable-plugin KeywordDetector --disable-plugin BasicAuthDetector
+  key_shapes
 }
 
 # scan GIT_PATHS... [-- DETECT_SECRETS_OPTIONS...]
@@ -55,10 +67,34 @@ scan() {
   local paths=()
   while [ $# -gt 0 ] && [ "$1" != -- ]; do paths+=("$1"); shift; done
   [ $# -eq 0 ] || shift
-  git ls-files -z --cached --others --exclude-standard -- "${paths[@]}" \
-    ':!:*.lock' ':!:*lock.yaml' ':!:*.svg' ':!:vendor' |
-    while IFS= read -r -d '' file; do if [ -f "$file" ]; then printf '%s\0' "$file"; fi; done |
-    xargs -0 uvx --from detect-secrets==1.5.0 detect-secrets-hook "$@" --
+  paths+=(':!:*.lock' ':!:*lock.yaml' ':!:*.svg' ':!:vendor')
+  if $staged; then
+    git diff --cached --name-only --diff-filter=ACMR -z -- "${paths[@]}"
+  else
+    git ls-files -z --cached --others --exclude-standard -- "${paths[@]}"
+  fi |
+    (
+      cd "${snapshot:-.}"
+      while IFS= read -r -d '' file; do if [ -f "$file" ]; then printf '%s\0' "$file"; fi; done |
+        xargs -0 uvx --from detect-secrets==1.5.0 detect-secrets-hook "$@" --
+    )
+}
+
+# The scanner above misses a key that stands alone, as in a note or a comment, and never looks at
+# past commits. Real keys have shapes that can be searched for. Only file names are printed.
+key_shapes() {
+  local shapes found where=--untracked
+  shapes='AIza[0-9A-Za-z_-]{35}|AQ\.[0-9A-Za-z_-]{40,}|gh[pousr]_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{60,}'
+  shapes="$shapes|sk-(proj-|ant-)?[0-9A-Za-z_-]{40,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----"
+  if $staged; then where=--cached; fi
+  found="$(git grep $where -nIE -e "$shapes" -- . ':!:vendor' ':!:*lock*' |
+    grep -v 'pragma: allowlist secret' | cut -d: -f1,2 || true)"
+  [ -z "$found" ] || die "Looks like a real key in:
+$found"
+  $staged && return 0
+  found="$(git log --format='commit %h' -G "$shapes" HEAD -- . ':!:vendor' ':!:*lock*')"
+  [ -z "$found" ] || die "A past commit added or removed something shaped like a key. Change that key, then see:
+$found"
 }
 
 # Copied projects in vendor/ skip our style and type checks. They must have a license we may use.

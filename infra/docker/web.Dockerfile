@@ -13,5 +13,7 @@ RUN pnpm build
 
 FROM nginxinc/nginx-unprivileged:1.29-alpine@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6
 COPY infra/nginx/web.conf /etc/nginx/conf.d/default.conf
+# The image runs this before nginx starts, and stops if it fails.
+COPY --chmod=755 infra/nginx/require-login.sh /docker-entrypoint.d/05-require-login.sh
 COPY --from=build /src/apps/web/dist /usr/share/nginx/html
 EXPOSE 8080

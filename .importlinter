@@ -5,6 +5,7 @@ root_packages =
     harness_api
     harness_monitoring
     harness_prediction
+include_external_packages = True
 
 [importlinter:contract:layers]
 name = Apps use packages, packages use the core, never the other way round
@@ -13,3 +14,14 @@ layers =
     harness_api
     harness_monitoring | harness_prediction
     harness
+
+[importlinter:contract:core]
+name = The core knows nothing of web servers or Redis
+type = forbidden
+source_modules =
+    harness
+forbidden_modules =
+    fastapi
+    starlette
+    uvicorn
+    redis
