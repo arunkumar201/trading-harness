@@ -1,0 +1,64 @@
+"""Where runs are kept. It is also the work queue, so a lost Redis loses no run."""
+
+from __future__ import annotations
+
+from typing import Any, Protocol
+
+from harness.tools import ToolError
+
+from harness_research.types import Heartbeat, Report, RunRecord, RunRequest, RunStatus
+
+
+class QueueFull(ToolError):
+    """Too many runs are waiting, or the day's allowance is used up."""
+
+
+class RunStore(Protocol):
+    async def create(
+        self, request: RunRequest, *, max_active: int, max_per_day: int
+    ) -> tuple[RunRecord, bool]:
+        """Queue a run. ``(record, False)`` when the same request is already queued or running.
+
+        Raises :class:`QueueFull`.
+        """
+        ...
+
+    async def get(self, run_id: str) -> RunRecord | None: ...
+
+    async def list_recent(self, limit: int = 20) -> list[RunRecord]:
+        """Newest first."""
+        ...
+
+    async def claim(
+        self, owner: str, *, lease_seconds: float, max_attempts: int = 3
+    ) -> RunRecord | None:
+        """Take the oldest run that is queued, or running with a lapsed lease.
+
+        A run already claimed ``max_attempts`` times is marked failed instead. A lapsed run that
+        was asked to cancel is marked cancelled.
+        """
+        ...
+
+    async def heartbeat(self, run_id: str, owner: str, *, lease_seconds: float) -> Heartbeat:
+        """Extend the lease. ``lost`` means another worker owns the run now, or it has ended."""
+        ...
+
+    async def save_state(self, run_id: str, owner: str, state: dict[str, Any]) -> bool:
+        """Store the checkpoint. False, and nothing written, if ``owner`` no longer holds it."""
+        ...
+
+    async def finish(
+        self,
+        run_id: str,
+        owner: str,
+        status: RunStatus,
+        *,
+        report: Report | None = None,
+        error: str | None = None,
+    ) -> bool:
+        """End the run. False, and nothing written, if ``owner`` no longer holds it."""
+        ...
+
+    async def cancel(self, run_id: str) -> RunRecord | None:
+        """A queued run ends at once. A running one is told to stop at its next heartbeat."""
+        ...

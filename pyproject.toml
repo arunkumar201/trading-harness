@@ -8,11 +8,12 @@ requires-python = ">=3.12,<3.14"
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "packages/harness", "vendor/openquant/oq-*", "vendor/vibe-factors"]
+members = ["apps/api", "packages/harness", "packages/research", "vendor/openquant/oq-*", "vendor/vibe-factors"]
 
 [tool.uv.sources]
 harness = { workspace = true }
 harness-api = { workspace = true }
+harness-research = { workspace = true }
 oq-core = { workspace = true }
 oq-data = { workspace = true }
 oq-backtest = { workspace = true }
@@ -48,4 +49,4 @@ follow_imports = "skip"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "--import-mode=importlib"
-testpaths = ["apps/api/tests", "packages/harness/tests"]
+testpaths = ["apps/api/tests", "packages/harness/tests", "packages/research/tests"]
