@@ -25,9 +25,10 @@ report = build_report(result)  # JSON-ready, with warnings
 - A run's orders are marked with a strategy id and sent no faster than the account's limit per
   second. In paper trading the account pauses the strategy after its limit of automatic fills, until
   a person calls `resume_strategy`. A backtest doesn't apply that limit and says so in its report.
-- `check_lookahead()` scrambles future prices and volumes and fails a strategy whose past decisions
-  change, including one that reads the original source. Data a strategy took before the check
-  started is not caught.
+- `check_lookahead()` scrambles future prices and volumes, then cuts the future off, and fails a
+  strategy whose past decisions change, including one that reads the original source. It names the
+  first day and the stocks that changed. Data a strategy took before the check started is not
+  caught, and neither is a choice made from today's stock list.
 - Charges are the NSE rates of the day, and dated price bands hold back fills at a circuit limit
   (`DatedPaperAccount`). Load the exchange's list with `PriceBands.from_csv`; without it every stock
   is assumed to have a 20% band.

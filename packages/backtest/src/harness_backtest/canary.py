@@ -1,9 +1,10 @@
 """Catch a strategy that reads the future.
 
-The check builds the strategy twice: on the real prices, and on prices where everything after a
-day is scrambled. Up to that day both must decide the same. A strategy that differs has read a
-price it could not have known, whether through its own data source, the original source or anything
-it computed when it was built. Data it took before the check started is not caught.
+The check builds the strategy again with a different future after some day: first with every later
+price scrambled, then with every later session cut off. Up to that day it must decide as it did on
+the real prices. A strategy that differs has read something it could not have known, whether through
+its own data source, the original source or anything it computed when it was built. Data it took
+before the check started is not caught, and neither is today's stock list from ``instruments()``.
 """
 
 from __future__ import annotations
@@ -25,16 +26,28 @@ StrategyFactory = Callable[[MarketDataProvider], Strategy]
 
 
 class ScrambledFuture:
-    """``source`` up to ``after``, noise from then on."""
+    """``source`` up to ``after``, then noise, or nothing at all if ``seed`` is ``None``.
 
-    def __init__(self, source: MarketDataProvider, after: date, seed: int = 0) -> None:
+    Noise keeps the later dates and gaps. Cutting them off also hides when the data ends and which
+    stocks stop trading.
+    """
+
+    def __init__(self, source: MarketDataProvider, after: date, seed: int | None = 0) -> None:
         self._source = source
-        self._share_actions = source.share_actions  # kept, as the source is stood in for later
+        # Kept, as the source is stood in for later.
+        self._share_actions, self._meta = source.share_actions, source.meta
+        self._last_session = source.last_session() if seed is not None else after
         self.after = after
         self.name = source.name
         self.synthetic = source.synthetic
         symbols = [i.symbol for i in source.instruments()]
         panel = source.panel(symbols)
+        raw = source.raw_closes(symbols)
+        if seed is None:
+            cut = pd.Timestamp(after)
+            self._panel = {name: frame.loc[:cut] for name, frame in panel.items()}
+            self._raw = raw.loc[:cut]
+            return
         close = panel["close"]
         rng = np.random.default_rng(seed)
         # One factor per day and stock for the four prices, so a day's high stays above its low.
@@ -47,23 +60,26 @@ class ScrambledFuture:
             else (frame * price_noise).round(2)
             for name, frame in panel.items()
         }
-        self._raw = (source.raw_closes(symbols) * price_noise).round(2)
+        self._raw = (raw * price_noise).round(2)
 
     def instruments(self) -> list[Instrument]:
         return self._source.instruments()
 
     def last_session(self) -> date:
-        return self._source.last_session()
+        return self._last_session
 
     def meta(self) -> DataMeta:
-        return self._source.meta()
+        meta = self._meta()
+        if meta.as_of is None:
+            return meta
+        return meta.model_copy(update={"as_of": min(meta.as_of, self._last_session)})
 
     def raw_closes(
         self, symbols: list[str], start: date | None = None, end: date | None = None
     ) -> pd.DataFrame:
         lo = None if start is None else pd.Timestamp(start)
         hi = None if end is None else pd.Timestamp(end)
-        return cast("pd.DataFrame", self._raw.loc[lo:hi, symbols])
+        return self._raw.loc[lo:hi, symbols]
 
     def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
         # A later split is news from the future too.
@@ -95,7 +111,7 @@ class ScrambledFuture:
 @contextmanager
 def _standing_in(source: MarketDataProvider, future: ScrambledFuture) -> Iterator[None]:
     """Make ``source`` itself answer with ``future``, for a strategy that holds on to it."""
-    names = ("panel", "raw_closes", "bars", "share_actions")
+    names = ("panel", "raw_closes", "bars", "share_actions", "last_session", "meta")
     own = {name: vars(source)[name] for name in names if name in vars(source)}
     try:
         for name in names:
@@ -110,7 +126,8 @@ def _standing_in(source: MarketDataProvider, future: ScrambledFuture) -> Iterato
 @dataclass(frozen=True, slots=True)
 class Lookahead:
     day: date  # the decision that changed
-    scrambled_after: date
+    scrambled_after: date  # prices after this day were scrambled or cut off
+    symbols: tuple[str, ...]  # the stocks whose weight changed on ``day``
 
 
 def check_lookahead(
@@ -134,7 +151,7 @@ def check_lookahead(
     picked = sorted({days[i] for i in np.linspace(0, len(days) - 1, checks).round().astype(int)})
     found = []
     for day in picked:
-        for seed in seeds:
+        for seed in (*seeds, None):
             future = ScrambledFuture(source, day, seed)
             with _standing_in(source, future):
                 again = run_backtest(future, make_strategy(future), start=start, end=day)
@@ -145,6 +162,9 @@ def check_lookahead(
                 if expected.get(d) != again.decisions.get(d)
             ]
             if changed:
-                found.append(Lookahead(day=changed[0], scrambled_after=day))
+                was = expected.get(changed[0]) or {}
+                now = again.decisions.get(changed[0]) or {}
+                symbols = tuple(sorted(s for s in {*was, *now} if was.get(s) != now.get(s)))
+                found.append(Lookahead(day=changed[0], scrambled_after=day, symbols=symbols))
                 break
     return found
