@@ -201,57 +201,75 @@ def paise(low: int, high: int) -> st.SearchStrategy[Decimal]:
 
 @st.composite
 def cases(draw: st.DrawFn) -> RiskContext:
-    pct = st.sampled_from([1.0, 10.0, 25.0, 100.0])
+    """Mostly comfortable facts, each sometimes anything, so that many orders are approved."""
+
+    def mostly(good: Any, wild: st.SearchStrategy[Any]) -> Any:
+        return draw(wild) if draw(st.integers(0, 7)) == 0 else good
+
+    def pct() -> float:
+        return float(mostly(100.0, st.sampled_from([1.0, 10.0, 25.0])))
+
     limits = RiskLimits(
-        max_order_value=draw(st.integers(1_000, 500_000)),
-        max_quantity=draw(st.integers(1, 5_000)),
-        max_position_pct=draw(pct),
-        max_sector_pct=draw(pct),
-        max_gross_exposure_pct=draw(pct),
-        max_open_positions=draw(st.integers(1, 5)),
-        max_daily_loss=draw(st.integers(1, 100_000)),
-        max_drawdown_pct=draw(pct),
-        price_collar_pct=draw(pct),
-        circuit_band_pct=draw(pct),
+        max_order_value=mostly(500_000, st.integers(1_000, 100_000)),
+        max_quantity=mostly(5_000, st.integers(1, 1_000)),
+        max_position_pct=pct(),
+        max_sector_pct=pct(),
+        max_gross_exposure_pct=pct(),
+        max_open_positions=mostly(10, st.integers(1, 3)),
+        max_daily_loss=mostly(100_000, st.integers(1, 50_000)),
+        max_drawdown_pct=pct(),
+        price_collar_pct=pct(),
+        circuit_band_pct=pct(),
         max_orders_per_second=draw(st.integers(1, 9)),
         max_auto_fills_per_strategy=draw(st.integers(1, 20)),
     )
     quantity = draw(st.integers(1, 2_000))
-    price = draw(st.integers(1_600, 2_400).map(lambda n: D(n) / 20))  # 80 to 120, on the tick
-    held = draw(st.integers(0, 2_000))
-    exposure = draw(paise(0, 300_000))
-    sector = exposure + draw(paise(0, 300_000))
+    price = D(mostly(2_000, st.integers(1_600, 2_400))) / 20  # 80 to 120, on the tick
+    held = mostly(2_000, st.integers(0, 2_000))
+    exposure = draw(paise(0, 50_000))
+    sector = exposure + draw(paise(0, 50_000))
+    day_start = draw(paise(990_000, 1_000_000))
     return context(
         limits=limits,
-        trading_state=draw(st.sampled_from(["ACTIVE", "ACTIVE", "REDUCING", "HALTED"])),
+        trading_state=mostly("ACTIVE", st.sampled_from(["REDUCING", "HALTED"])),
         side=draw(st.sampled_from(["BUY", "SELL"])),
         quantity=quantity,
-        price=draw(st.none() | st.just(price)),
+        price=draw(st.sampled_from([None, price])),
         value=price * quantity,
         charges=draw(paise(0, 500)),
-        fresh=draw(st.sampled_from([True, True, False])),
-        equity=draw(paise(900_000, 1_100_000)),
-        day_start_equity=draw(paise(900_000, 1_100_000)),
-        peak_equity=draw(paise(900_000, 1_200_000)),
-        free_cash=draw(paise(0, 500_000)),
+        fresh=mostly(True, st.just(False)),
+        equity=mostly(day_start, paise(900_000, 1_100_000)),
+        day_start_equity=day_start,
+        peak_equity=mostly(day_start, paise(900_000, 1_200_000)),
+        free_cash=mostly(D(1_000_000), paise(0, 300_000)),
         held=held,
-        sellable=draw(st.integers(0, held)),
+        sellable=mostly(held, st.integers(0, held)),
         symbol_exposure=exposure,
         sector_exposure=sector,
-        gross_exposure=sector + draw(paise(0, 300_000)),
-        recent_orders=draw(st.integers(0, 12)),
-        strategy_fills=draw(st.integers(0, 25)),
+        gross_exposure=sector + draw(paise(0, 900_000)),
+        recent_orders=mostly(0, st.integers(0, 12)),
+        strategy_fills=mostly(0, st.integers(0, 25)),
         names=frozenset(draw(st.sets(st.sampled_from("ABCDEF")))),
     )
 
 
-@settings(max_examples=2000, deadline=None, derandomize=True)
-@given(cases())
-def test_no_approved_order_breaks_a_limit(c: RiskContext) -> None:
-    denial = decide(c)
-    assert decide(c) == denial  # the same input, the same answer
-    if denial is not None:
-        return
+def test_no_approved_order_breaks_a_limit() -> None:
+    approved = {"BUY": 0, "SELL": 0}
+
+    @settings(max_examples=2000, deadline=None, derandomize=True, database=None)
+    @given(cases())
+    def never_breaks(c: RiskContext) -> None:
+        denial = decide(c)
+        assert decide(c) == denial  # the same input, the same answer
+        if denial is None:
+            approved[c.side] += 1
+            assert_within_limits(c)
+
+    never_breaks()
+    assert min(approved.values()) > 100, approved  # or the property proves little
+
+
+def assert_within_limits(c: RiskContext) -> None:
     limits = c.limits
     assert c.fresh and c.trading_state != "HALTED"
     assert c.quantity <= limits.max_quantity
