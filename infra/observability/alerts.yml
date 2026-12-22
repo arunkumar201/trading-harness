@@ -1,0 +1,42 @@
+# Shown at http://localhost:9090/alerts. Nothing is sent anywhere until an Alertmanager is added.
+groups:
+  - name: app
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "{{ $labels.job }} is not answering" }
+      - alert: NoWorker
+        expr: absent(up{job="worker"})
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: No worker is running, so research and alerts are not being processed }
+      - alert: ApiErrors
+        expr: sum(rate(http_requests_total{job="api",status=~"5.."}[5m])) / sum(rate(http_requests_total{job="api"}[5m])) > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: More than 5% of API requests are failing }
+      # Chat streams for as long as the answer takes, so it would hide a slow price endpoint.
+      - alert: ApiSlow
+        expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job="api",route!~".*(chat|stream).*"}[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 1 in 100 API requests takes over a second }
+  - name: data
+    rules:
+      - alert: PostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: PostgreSQL is down }
+      - alert: RedisDown
+        expr: redis_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: Redis is down }
+      - alert: RedisNearlyFull
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.85
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: Redis is over 85% full and refuses writes at 100% }
