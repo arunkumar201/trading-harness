@@ -46,7 +46,9 @@ class TradingRun:
         self.account.refresh()
         decided = self.strategy.decide(self.market)
         if decided is None:
-            tickets = [] if self.pending is None else self._tickets(self.pending)
+            # The buys that waited for sales. A sale that was refused waits for the next decision.
+            waiting = [] if self.pending is None else self._tickets(self.pending)
+            tickets = [t for t in waiting if t.side == "BUY"]
             self.pending = None
         else:
             targets = dict(decided)
