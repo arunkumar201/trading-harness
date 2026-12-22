@@ -20,6 +20,7 @@ HELP = """Commands you can use:
 - `/news` world events
 - `/analyze SYMBOL` live technical reading of one stock
 - `/scan` the watched stocks ranked by that reading
+- `/research SYMBOL` research a stock, `/report ID` reads it, `/stop ID` stops it
 - `/services` what is connected
 - `/help` this list"""
 
@@ -30,7 +31,20 @@ _NO_ARGUMENT = {
     "scan": "scan_live_analysis",
 }
 COMMANDS = frozenset(
-    [*_NO_ARGUMENT, "analyze", "price", "backtest", "buy", "sell", "cancel", "services", "help"]
+    [
+        *_NO_ARGUMENT,
+        "analyze",
+        "price",
+        "backtest",
+        "research",
+        "report",
+        "stop",
+        "buy",
+        "sell",
+        "cancel",
+        "services",
+        "help",
+    ]
 )
 
 
@@ -63,6 +77,22 @@ async def run_command(turn: Turn) -> None:
             await _call(turn, "get_live_analysis", {"symbol": rest.split()[0].upper()})
         else:
             turn.say("Which stock? For example `/analyze SYMBOL`.")
+    elif name == "research":
+        if rest:
+            symbol, _, question = rest.partition(" ")
+            await _call(turn, "start_research", {"symbol": symbol, "question": question})
+        else:
+            turn.say("Which stock? For example `/research SYMBOL`.")
+    elif name == "report":
+        if rest:
+            await _report(turn, rest.split()[0])
+        else:
+            turn.say("Which run? For example `/report ID`.")
+    elif name == "stop":
+        if rest:
+            await _call(turn, "cancel_research", {"run_id": rest.split()[0]})
+        else:
+            turn.say("Which run? For example `/stop ID`.")
     elif name == "backtest":
         strategy = rest.split()[0].lower().replace("-", "_") if rest else "momentum"
         await _call(turn, "run_backtest", {"strategy": strategy})
@@ -75,6 +105,21 @@ async def run_command(turn: Turn) -> None:
             turn.say("Which order? For example `/cancel ORDER_ID`. `/portfolio` lists them.")
     else:
         turn.say(f"There is no `/{name[:30]}` command.\n\n{HELP}")
+
+
+async def _report(turn: Turn, run_id: str) -> None:
+    (outcome,) = await turn.run_all(
+        [Call(uuid.uuid4().hex, "get_research_report", {"run_id": run_id})]
+    )
+    if not isinstance(outcome, ToolResult):
+        turn.say(str(outcome))
+        return
+    lines = [
+        f"- {claim['text']} [{', '.join(claim['sources'])}]"
+        + (" (opinion)" if claim["opinion"] else "")
+        for claim in outcome.data.get("claims", [])
+    ]
+    turn.say("\n\n".join(filter(None, [describe(outcome), "\n".join(lines)])))
 
 
 async def _order(turn: Turn, side: str) -> None:

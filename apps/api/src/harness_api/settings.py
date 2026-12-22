@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     chat_history_messages: int = Field(default=20, ge=0, le=200)
     chat_tool_result_chars: int = Field(default=6000, ge=500)
 
+    # Run queued research inside the API. Turn off where a worker process runs it.
+    research_in_api: bool = True
+
     worldmonitor_url: str | None = None
     worldmonitor_api_key: SecretStr | None = None
     worldmonitor_timeout_seconds: float = Field(default=8.0, gt=0)

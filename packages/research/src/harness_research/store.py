@@ -1,0 +1,297 @@
+"""Research runs in SQLite or PostgreSQL. The table is both the record and the work queue."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Column,
+    DateTime,
+    Dialect,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    Text,
+    TypeDecorator,
+    case,
+    false,
+    func,
+    insert,
+    or_,
+    select,
+    text,
+    update,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+
+from harness_research.store_interface import QueueFull
+from harness_research.types import Heartbeat, Report, RunRecord, RunRequest, RunStatus
+
+_CREATE_LOCK = 7_203_115  # any number no other advisory lock in the database uses
+
+
+class UtcDateTime(TypeDecorator[datetime]):
+    """SQLite drops time zones, so store UTC and put the zone back on the way out."""
+
+    impl = DateTime(timezone=True)
+    cache_ok = True
+
+    def process_bind_param(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        return None if value is None else value.astimezone(UTC)
+
+    def process_result_value(self, value: datetime | None, dialect: Dialect) -> datetime | None:
+        if value is None:
+            return None
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
+
+
+JsonColumn = JSON(none_as_null=True).with_variant(JSONB(none_as_null=True), "postgresql")
+
+metadata = MetaData()
+
+runs = Table(
+    "research_runs",
+    metadata,
+    Column("id", String(32), primary_key=True),
+    Column("symbol", String(32), nullable=False),
+    Column("question", String(300), nullable=False),
+    Column("status", String(16), nullable=False),
+    Column("state", JsonColumn, nullable=False),
+    Column("report", JsonColumn),
+    Column("error", Text),
+    Column("owner", String(200)),
+    Column("lease_until", UtcDateTime),
+    Column("attempts", Integer, nullable=False),
+    Column("cancel_requested", Boolean, nullable=False),
+    Column("created_at", UtcDateTime, nullable=False, index=True),
+    Column("updated_at", UtcDateTime, nullable=False),
+)
+_is_active = text("status IN ('queued', 'running')")
+Index(
+    "uq_research_runs_active_request",
+    runs.c.symbol,
+    runs.c.question,
+    unique=True,
+    sqlite_where=_is_active,
+    postgresql_where=_is_active,
+)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _without_nul(value: Any) -> Any:
+    """Drop NUL characters: PostgreSQL can't store them, and fetched web text may hold some."""
+    if isinstance(value, str):
+        return value.replace("\0", "")
+    if isinstance(value, dict):
+        return {_without_nul(key): _without_nul(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_without_nul(item) for item in value]
+    return value
+
+
+def _record(row: Mapping[Any, Any]) -> RunRecord:
+    request = {"symbol": row["symbol"], "question": row["question"]}
+    return RunRecord.model_validate({**row, "request": request})
+
+
+class SqlRunStore:
+    """A :class:`~harness_research.store_interface.RunStore` on SQLAlchemy.
+
+    Leases compare times from ``clock``, so workers on several machines need synced clocks.
+    Writes are fenced by ``owner``, so every worker needs a name no other worker has.
+    """
+
+    def __init__(self, engine: AsyncEngine, clock: Callable[[], datetime] = _utc_now) -> None:
+        self._engine = engine
+        self._clock = clock
+
+    async def create_tables(self) -> None:
+        """For tests and single-process use. The app creates the table with a migration."""
+        async with self._engine.begin() as connection:
+            await connection.run_sync(metadata.create_all)
+
+    @asynccontextmanager
+    async def _write_first(self) -> AsyncIterator[AsyncConnection]:
+        """A transaction that is safe to read and then write in.
+
+        SQLite allows one writer at a time. An UPDATE that matches nothing takes that place
+        before the first read, so what is read can't change before the write.
+        """
+        async with self._engine.begin() as connection:
+            if connection.dialect.name == "sqlite":
+                await connection.execute(update(runs).where(false()).values(attempts=0))
+            yield connection
+
+    async def create(
+        self, request: RunRequest, *, max_active: int, max_per_day: int
+    ) -> tuple[RunRecord, bool]:
+        wanted = _without_nul(request.model_dump())
+        async with self._write_first() as connection:
+            if connection.dialect.name == "postgresql":
+                # One create at a time, or two could both count the last free place as theirs.
+                await connection.execute(select(func.pg_advisory_xact_lock(_CREATE_LOCK)))
+            now = self._clock()
+            existing = (
+                await connection.execute(select(runs).filter_by(**wanted).where(_is_active))
+            ).mappings()
+            if row := existing.first():
+                if row["cancel_requested"]:
+                    raise QueueFull("That research is still stopping. Try again in a moment.")
+                return _record(row), False
+
+            count = select(func.count()).select_from(runs)
+            if (await connection.scalar(count.where(_is_active)) or 0) >= max_active:
+                raise QueueFull(
+                    f"{max_active} research runs are already waiting or running. "
+                    "Try again when one has finished."
+                )
+            midnight = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+            today = await connection.scalar(count.where(runs.c.created_at >= midnight))
+            if (today or 0) >= max_per_day:
+                raise QueueFull(
+                    f"Today's limit of {max_per_day} research runs is used up. "
+                    "It resets at 00:00 UTC."
+                )
+            created = await connection.execute(
+                insert(runs)
+                .values(
+                    id=uuid4().hex,
+                    **wanted,
+                    status=RunStatus.QUEUED.value,
+                    state={},
+                    attempts=0,
+                    cancel_requested=False,
+                    created_at=now,
+                    updated_at=now,
+                )
+                .returning(runs)
+            )
+            return _record(created.mappings().one()), True
+
+    async def get(self, run_id: str) -> RunRecord | None:
+        async with self._engine.connect() as connection:
+            found = await connection.execute(select(runs).where(runs.c.id == run_id))
+            row = found.mappings().first()
+        return None if row is None else _record(row)
+
+    async def list_recent(self, limit: int = 20) -> list[RunRecord]:
+        newest = select(runs).order_by(runs.c.created_at.desc(), runs.c.id.desc()).limit(limit)
+        async with self._engine.connect() as connection:
+            return [_record(row) for row in (await connection.execute(newest)).mappings()]
+
+    async def claim(
+        self, owner: str, *, lease_seconds: float, max_attempts: int = 3
+    ) -> RunRecord | None:
+        lease = _lease(lease_seconds)
+        if max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        async with self._write_first() as connection:
+            now = self._clock()
+            # PostgreSQL locks the row it picks and skips rows other claimers hold.
+            # SQLite leaves the FOR UPDATE out: there this is the only writer.
+            oldest = (
+                select(runs)
+                .where(_is_active, or_(runs.c.status == "queued", runs.c.lease_until <= now))
+                .order_by(runs.c.created_at, runs.c.id)
+                .limit(1)
+                .with_for_update(skip_locked=True)
+            )
+            while row := (await connection.execute(oldest)).mappings().first():
+                values: dict[str, Any]
+                if row["cancel_requested"]:
+                    values = {"status": RunStatus.CANCELLED.value, "lease_until": None}
+                elif row["attempts"] >= max_attempts:
+                    values = {
+                        "status": RunStatus.FAILED.value,
+                        "lease_until": None,
+                        "error": f"The research stopped {row['attempts']} times before it could "
+                        "finish, so it was not tried again.",
+                    }
+                else:
+                    values = {
+                        "status": RunStatus.RUNNING.value,
+                        "lease_until": now + lease,
+                        "owner": owner,
+                        "attempts": row["attempts"] + 1,
+                    }
+                changed = await connection.execute(
+                    update(runs)
+                    .where(runs.c.id == row["id"])
+                    .values(**values, updated_at=now)
+                    .returning(runs)
+                )
+                record = _record(changed.mappings().one())
+                if record.status is RunStatus.RUNNING:
+                    return record
+        return None
+
+    async def heartbeat(self, run_id: str, owner: str, *, lease_seconds: float) -> Heartbeat:
+        lease_until = self._clock() + _lease(lease_seconds)
+        row = await self._write_as(run_id, owner, lease_until=lease_until)
+        if row is None:
+            return "lost"
+        return "cancel" if row["cancel_requested"] else "ok"
+
+    async def save_state(self, run_id: str, owner: str, state: dict[str, Any]) -> bool:
+        return await self._write_as(run_id, owner, state=_without_nul(state)) is not None
+
+    async def finish(
+        self,
+        run_id: str,
+        owner: str,
+        status: RunStatus,
+        *,
+        report: Report | None = None,
+        error: str | None = None,
+    ) -> bool:
+        if not status.finished:
+            raise ValueError(f"{status.value} is not an end status")
+        row = await self._write_as(
+            run_id,
+            owner,
+            status=status.value,
+            report=None if report is None else _without_nul(report.model_dump(mode="json")),
+            error=_without_nul(error),
+            lease_until=None,
+        )
+        return row is not None
+
+    async def cancel(self, run_id: str) -> RunRecord | None:
+        # One statement, so a claim can't slip in between a look at the status and the write.
+        ended = case((runs.c.status == "queued", RunStatus.CANCELLED.value), else_=runs.c.status)
+        async with self._engine.begin() as connection:
+            await connection.execute(
+                update(runs)
+                .where(runs.c.id == run_id, _is_active)
+                .values(status=ended, cancel_requested=True, updated_at=self._clock())
+            )
+        return await self.get(run_id)
+
+    async def _write_as(self, run_id: str, owner: str, **values: Any) -> Mapping[Any, Any] | None:
+        """Write only if ``owner`` holds the run: check and write are one statement."""
+        async with self._engine.begin() as connection:
+            changed = await connection.execute(
+                update(runs)
+                .where(runs.c.id == run_id, runs.c.owner == owner, runs.c.status == "running")
+                .values(**values, updated_at=self._clock())
+                .returning(runs.c.cancel_requested)
+            )
+            return changed.mappings().first()
+
+
+def _lease(seconds: float) -> timedelta:
+    if seconds <= 0:
+        raise ValueError("lease_seconds must be more than 0")
+    return timedelta(seconds=seconds)

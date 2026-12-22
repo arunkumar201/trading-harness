@@ -21,6 +21,7 @@ from harness.paper import Clock, utc_now
 from harness.research import BacktestReport
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
+from harness_research import Research, build_research
 from langchain_core.language_models import BaseChatModel
 from redis.asyncio import Redis
 from sqlalchemy.exc import SQLAlchemyError
@@ -85,6 +86,7 @@ class Services:
     conversations: ConversationStore
     chat: ChatService
     chat_model_name: str | None
+    research: Research
     background: set[asyncio.Task[None]] = field(default_factory=set)
 
     def overview_json(self) -> bytes:
@@ -120,7 +122,10 @@ def _gemini(settings: Settings) -> BaseChatModel | None:
     )
 
 
-async def build_services(settings: Settings, overrides: Overrides) -> Services:
+async def build_services(
+    settings: Settings, overrides: Overrides, *, trading: bool = True
+) -> Services:
+    """``trading`` is False in the worker: only the API checks the books and relays events."""
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
@@ -190,6 +195,14 @@ async def build_services(settings: Settings, overrides: Overrides) -> Services:
 
     runner = ToolRunner(registry, settings.chat_tool_timeout_seconds)
     model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
+    research = build_research(
+        engine,
+        runner.run,
+        chat_model=model,
+        model_name=settings.gemini_model,
+        live_news=client is not None,
+    )
+    registry.register(research.connector)  # before the agent reads the tool list
     agent = (
         Agent(
             model,
@@ -249,8 +262,9 @@ async def build_services(settings: Settings, overrides: Overrides) -> Services:
         conversations=conversations,
         chat=chat,
         chat_model_name=settings.gemini_model if model is not None else None,
+        research=research,
     )
-    await _start(services)
+    await _start(services, trading)
     if overrides.warm_up:
         _warm_up(services)
     if live is not None:
@@ -258,7 +272,7 @@ async def build_services(settings: Settings, overrides: Overrides) -> Services:
     return services
 
 
-async def _start(services: Services) -> None:
+async def _start(services: Services, trading: bool) -> None:
     """Migrate, then check the paper account's books. Nothing trades before that is done.
 
     If the database is down, prices are served anyway and this is tried again until it works.
@@ -268,6 +282,8 @@ async def _start(services: Services) -> None:
         set_caller(Caller())  # the app itself, whoever ran in this task before
         if services.settings.auto_migrate:
             await migrate(services.engine)
+        if not trading:
+            return
         await services.paper.recover()
         if services.relay is not None:
             _in_background(services, services.relay.run())

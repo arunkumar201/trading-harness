@@ -170,3 +170,15 @@ start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, whe
 
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
 The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
+
+## Research agents (`packages/research`)
+
+Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
+`cancel_research {run_id}`, `get_stock_news {symbol, limit}`. None touches the paper account.
+`start_research` and `cancel_research` have the effect `act`. Chat allows them only on the person's own
+plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
+the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id","status","symbol","claims":[{"text","sources","agent","opinion",
+"note"}],"sources":[{"id","title","url","as_of","provider","synthetic"}],"removed","warnings","synthetic",
+"usage","model"}`. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
+
+The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`.

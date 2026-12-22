@@ -48,12 +48,15 @@ class Turn:
 
     async def _run(self, call: Call) -> ToolResult | ToolError:
         outcome: ToolResult | ToolError
+        give_back = None
         try:
             tool = self.runner.registry.get(call.name)
             if tool.effect is not Effect.READ:
-                self.gate.check(tool, call.arguments)
+                give_back = self.gate.check(tool, call.arguments)
             outcome = await self.runner.run(call.name, call.arguments)
         except ToolError as error:
+            if give_back is not None:  # it did nothing, so the model may try again
+                give_back()
             outcome = error
         record: dict[str, Any] = {"call_id": call.call_id, "name": call.name}
         if isinstance(outcome, ToolResult):

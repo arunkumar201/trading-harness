@@ -13,11 +13,12 @@ command allows one order, once.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from harness.tools import Tool, ToolError
+from harness.tools import Effect, Tool, ToolError
+from harness_research.asked import read_permission
 from pydantic import ValidationError
 
 Side = Literal["BUY", "SELL"]
@@ -157,9 +158,15 @@ class TurnGate:
         self._symbols = Symbols(names)
         self.open_orders: dict[str, str] = {}  # order id to symbol
         self.requests = read_requests(message, self._symbols)
+        self._research = read_permission(message, names)
 
-    def check(self, tool: Tool, arguments: Mapping[str, Any]) -> None:
-        """Raise ToolError unless the person's message asks for exactly this."""
+    def check(self, tool: Tool, arguments: Mapping[str, Any]) -> Callable[[], None] | None:
+        """Raise ToolError unless the person's message asks for exactly this.
+
+        For research, returns how to give the permission back if the call then fails.
+        """
+        if tool.effect is Effect.ACT:
+            return self._research.take(tool.name, arguments)
         fields = tool.input_model.model_fields
         try:
             parsed = tool.input_model.model_validate(dict(arguments)).model_dump()
@@ -172,6 +179,7 @@ class TurnGate:
             self._check_cancel(str(parsed["order_id"]))
         else:
             raise ToolError(f"{tool.name} can't be used from the chat.")
+        return None
 
     def _check_order(self, ticket: dict[str, Any]) -> None:
         symbol = str(ticket["symbol"]).strip().upper()

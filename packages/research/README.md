@@ -1,0 +1,59 @@
+# harness-research
+
+Research on one NSE stock: three researchers (price, market, news) work side by side, a reviewer
+challenges their claims, and every claim in the report links to a stored source.
+
+## Join it to the app
+
+```python
+research = build_research(
+    engine,
+    runner.run,
+    chat_model=model,
+    model_name=name,
+    live_news=settings.worldmonitor_url is not None,
+)
+registry.register(research.connector)  # before the chat agent is built
+await research.service.work(stop_event)  # in the worker process
+```
+
+The app's migration creates the `research_runs` table from `harness_research.metadata`.
+The engine's PostgreSQL database must be UTF-8.
+
+## Tools it adds
+
+`start_research`, `get_research_report`, `list_research_runs`, `cancel_research`,
+`get_stock_news`. None touches the paper account. Starting and cancelling are `act` tools: chat
+allows them only when the person's own message asks.
+
+## What keeps it honest and safe
+
+- Researchers gather their data in code, from four read-only tools. The model picks no tool and
+  sends nothing, so web text it reads can't make it act.
+- Headlines that read like instructions never reach the model.
+- A claim with no real source is removed. So is one with a figure or date its source doesn't
+  hold, with the same unit and direction. Words such as "doubled" are the reviewer's job.
+- A claim that rests only on headlines is always marked opinion.
+- The reviewer can lower or drop a claim, never add one. If it fails, every claim is an opinion.
+- Each run has limits on tokens, cost, steps and time (`Limits`). The default prices per token
+  are assumed ceilings: set the real ones for your model.
+- The checkpoint is saved after every step, so a run picked up after a crash repeats nothing
+  that finished.
+
+## Without keys
+
+No model key: reports list facts and headlines, marked as not analysed. No WorldMonitor: the news
+is made-up sample news and the report says so.
+
+## India first
+
+News is ordered company, then sector, then market, with Indian items first. Bank, auto, FMCG and
+infrastructure news from abroad isn't matched to Indian stocks. `india.py` holds names for large
+NSE companies, for price files that carry only symbols.
+
+## Test
+
+```bash
+uv run --all-packages pytest packages/research/tests
+TEST_DATABASE_URL=postgresql+asyncpg://... uv run --all-packages pytest packages/research/tests
+```

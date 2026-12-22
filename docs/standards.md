@@ -11,6 +11,7 @@ The rules every person and every agent follows in this repo. CI enforces the one
 | `packages/harness` | Core types, market data, backtests, paper trading, risk limits, tools | nothing of ours |
 | `packages/prediction` | Forecast models | `harness` |
 | `packages/monitoring` | Alerts, forecast tracking, audit log, metrics | `harness` |
+| `packages/research` | Research agents and news matching | `harness` |
 | `vendor` | Code copied from other projects, each with its license and notice | nothing of ours |
 | `infra` | Dockerfiles, nginx, Prometheus, Grafana, WorldMonitor settings | |
 | `scripts` | The commands people run | |
