@@ -16,6 +16,7 @@ import type {
   QuoteBatch,
   ScreenerData,
   ServicesData,
+  Session,
   Timeframe,
 } from "./types";
 
@@ -68,8 +69,9 @@ export interface HarnessApi {
   listConversations(options?: CallOptions): Promise<ConversationSummary[]>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
 
-  /** Trades the access token for an httpOnly session cookie. The token is not kept in the browser. */
-  signIn(token: string): Promise<void>;
+  getSession(options?: CallOptions): Promise<Session>;
+  /** Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it. */
+  signIn(password: string): Promise<void>;
   signOut(): Promise<void>;
 }
 

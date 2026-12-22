@@ -6,30 +6,28 @@ import { renderPanel } from "@/test/render";
 
 import { SignIn } from "./sign-in";
 
-function setup(signIn = vi.fn<(token: string) => Promise<void>>().mockResolvedValue()) {
+function setup(signIn = vi.fn<(password: string) => Promise<void>>().mockResolvedValue()) {
   const onSignedIn = vi.fn();
   const view = renderPanel(<SignIn onSignedIn={onSignedIn} />, { signIn });
-  return { ...view, signIn, onSignedIn, field: screen.getByLabelText("Access token") };
+  return { ...view, signIn, onSignedIn, field: screen.getByLabelText("Password") };
 }
 
 describe("SignIn", () => {
-  it("sends the token, clears the field and reports back", async () => {
+  it("sends the password as typed, clears the field and reports back", async () => {
     const { user, field, signIn, onSignedIn } = setup();
     expect(field).toHaveFocus();
     expect(field).toHaveAttribute("type", "password");
     expect(field).toHaveAttribute("autocomplete", "off");
     await user.type(field, " secret {Enter}");
-    expect(signIn).toHaveBeenCalledExactlyOnceWith("secret");
+    expect(signIn).toHaveBeenCalledExactlyOnceWith(" secret ");
     expect(onSignedIn).toHaveBeenCalledOnce();
     expect(field).toHaveValue("");
   });
 
   it("ties the reason for a refusal to the field and lets the person try again", async () => {
     const signIn = vi
-      .fn<(token: string) => Promise<void>>()
-      .mockRejectedValueOnce(
-        new ApiError("unauthorized", "That access token wasn't accepted.", 401),
-      )
+      .fn<(password: string) => Promise<void>>()
+      .mockRejectedValueOnce(new ApiError("unauthorized", "That password wasn't accepted.", 401))
       .mockResolvedValueOnce();
     const { user, field, onSignedIn } = setup(signIn);
     await user.type(field, "wrong{Enter}");
@@ -44,10 +42,10 @@ describe("SignIn", () => {
     expect(onSignedIn).toHaveBeenCalledOnce();
   });
 
-  it("asks for a token when the field is empty", async () => {
+  it("asks for a password when the field is empty", async () => {
     const { user, field, signIn } = setup();
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(field).toHaveAccessibleDescription(/Enter your access token/);
+    expect(field).toHaveAccessibleDescription(/Enter your password/);
     expect(signIn).not.toHaveBeenCalled();
   });
 

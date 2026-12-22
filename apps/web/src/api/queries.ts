@@ -15,6 +15,7 @@ const MINUTE = 60 * SECOND;
 
 /** One place for cache keys, so a write refreshes exactly what it changed. */
 export const keys = {
+  session: ["session"],
   services: ["services"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
@@ -42,6 +43,17 @@ export const barsQuery = (api: HarnessApi, symbol: string, timeframe: Timeframe)
     queryFn: ({ signal }) => api.getBars(symbol, timeframe, { signal }),
     staleTime: MINUTE,
   });
+
+/** Asked once. The app asks again when the backend refuses a call for lack of a sign-in. */
+export const useSession = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.session,
+    queryFn: ({ signal }) => api.getSession({ signal }),
+    staleTime: Infinity,
+    retry: false,
+  });
+};
 
 export const useServices = () => {
   const api = useApi();

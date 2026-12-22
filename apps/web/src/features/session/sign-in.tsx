@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const api = useApi();
   const id = useId();
-  // The token stays in the field and out of React state, so it is gone once the field is cleared.
+  // The password stays in the field and out of React state, so it is gone once the field is cleared.
   const field = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -21,17 +21,17 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     event.preventDefault();
     const input = field.current;
     if (busy || !input) return;
-    const token = input.value.trim();
+    const password = input.value;
     input.value = "";
-    if (!token) {
-      setError("Enter your access token.");
+    if (!password) {
+      setError("Enter your password.");
       input.focus();
       return;
     }
     setError(null);
     setBusy(true);
     try {
-      await api.signIn(token);
+      await api.signIn(password);
     } catch (reason) {
       setError(errorMessage(reason));
       setBusy(false);
@@ -56,14 +56,14 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
             Sign in to the workspace
           </h1>
           <p id={`${id}-hint`} className="text-muted-foreground">
-            Use the access token of your backend. It is not saved in this browser.
+            Use the password set on your backend. This page does not keep it.
           </p>
         </div>
         <div className="grid gap-2">
-          <Label htmlFor={`${id}-token`}>Access token</Label>
+          <Label htmlFor={`${id}-password`}>Password</Label>
           <Input
             ref={field}
-            id={`${id}-token`}
+            id={`${id}-password`}
             type="password"
             autoComplete="off"
             spellCheck={false}

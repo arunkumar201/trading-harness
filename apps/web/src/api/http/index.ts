@@ -9,7 +9,7 @@ import { accountSnapshot, orderView } from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import { backtestRun, backtestRuns } from "./research-shapes";
 import { fetchScreener } from "./screener";
-import { signIn, signOut } from "./session";
+import { getSession, signIn, signOut } from "./session";
 import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
@@ -94,7 +94,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getConversation: (chat, { signal } = {}) =>
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
 
-    signIn: (token) => signIn(http, token),
+    getSession: (call) => getSession(http, call),
+    signIn: (password) => signIn(http, password),
     signOut: () => signOut(http),
   };
 }

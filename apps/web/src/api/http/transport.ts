@@ -129,7 +129,7 @@ function init(
 ): RequestInit {
   return {
     method,
-    credentials: "same-origin",
+    credentials: "include",
     headers: {
       Accept: accept,
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),

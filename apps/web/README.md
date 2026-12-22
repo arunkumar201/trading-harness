@@ -16,6 +16,12 @@ With `VITE_DATA_SOURCE=sample` it needs no backend: a simulated market runs in t
 panel says so. With `VITE_DATA_SOURCE=api` it uses the FastAPI backend at `HARNESS_API_URL`. It never
 switches from one to the other by itself, so sample prices can't pass for real ones.
 
+When the backend has `HARNESS_PASSWORD` set, the page asks for the password first. The backend answers
+with an httpOnly cookie, so neither the password nor a token is ever kept where the page can read it.
+Calls send that cookie, which needs the page and the API on one origin: Vite's proxy does that in
+development. For a backend that has only `HARNESS_API_TOKEN`, set the same variable for the Vite server,
+which then adds it to each call.
+
 `pnpm check` runs the format check, lint, types, unit tests and the build. `pnpm test:e2e` runs the
 browser tests (`CHROMIUM_PATH` points it at a browser you already have).
 
@@ -61,7 +67,7 @@ The adapter in `api/http` uses these when they exist and falls back until then. 
 | `GET /api/v1/market/stream`                    | prices are the last daily close, marked as delayed        |
 | `GET /api/v1/market/bars/{symbol}?interval=5m` | intraday charts say they aren't available                 |
 | `GET /api/v1/market/screener`                  | built in the browser from daily bars, at most 250 stocks  |
-| `POST` and `DELETE /api/v1/session`            | set `HARNESS_API_TOKEN` for the Vite server               |
+| `/api/v1/session`                              | no sign-in screen, see Run it                             |
 | alerts                                         | kept in this browser, checked only while the page is open |
 
 ## Copied code

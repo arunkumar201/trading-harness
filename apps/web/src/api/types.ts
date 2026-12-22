@@ -14,6 +14,12 @@ export interface DataMeta {
   issues: string[];
 }
 
+/** Whether this backend asks for a password, and whether this browser has given it. */
+export interface Session {
+  required: boolean;
+  authenticated: boolean;
+}
+
 // Market -----------------------------------------------------------------------------------------
 
 export interface Instrument {
