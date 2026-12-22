@@ -59,7 +59,7 @@ licenses() {
       echo "vendor/$name has no LICENSE file" >&2
       bad=1
     fi
-    if ! grep -q "\`$name[/\`]" vendor/README.md; then
+    if ! grep -q "\`${name}[/\`]" vendor/README.md; then
       echo "vendor/README.md does not say where vendor/$name comes from" >&2
       bad=1
     fi
