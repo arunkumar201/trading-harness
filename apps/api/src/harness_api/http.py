@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import hmac
 import re
 import time
 import uuid
+from collections.abc import Awaitable, Callable, Mapping
+from dataclasses import replace
 from typing import Any
 
 import orjson
@@ -14,10 +15,14 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from harness.tools import ToolError
 from pydantic import BaseModel
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from harness_api.context import Caller, set_caller
+from harness_api.db import is_database_down
 
 log = structlog.get_logger("harness_api.http")
 
@@ -25,6 +30,7 @@ _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _CODES = {
     400: "invalid_request",
     401: "unauthorized",
+    403: "forbidden",
     404: "not_found",
     405: "method_not_allowed",
     409: "conflict",
@@ -34,13 +40,32 @@ _CODES = {
     429: "too_many_requests",
     503: "unavailable",
 }
+DATABASE_DOWN = (
+    "The database can't be reached, so nothing was changed. Paper orders are refused until it is "
+    "back. Prices still work."
+)
+# The API returns JSON only. The web app's own pages bring their own policy (see web.py).
+_SECURITY_HEADERS = {
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=(), usb=()",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cache-Control": "no-store",
+}
+_HSTS = "max-age=31536000"
+
+Check = Callable[[Scope, Headers], Awaitable[Caller]]
 
 
 class ApiError(Exception):
     """A failure with a code and a sentence that are both safe to send to the client."""
 
-    def __init__(self, status: int, code: str, message: str) -> None:
+    def __init__(
+        self, status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+    ) -> None:
         super().__init__(message)
+        self.headers = headers or {}
         self.status = status
         self.code = code
         self.message = message
@@ -65,6 +90,12 @@ def error_response(status: int, code: str, message: str) -> Response:
     return json_response({"error": {"code": code, "message": message}}, status)
 
 
+def api_error_response(error: ApiError) -> Response:
+    response = error_response(error.status, error.code, error.message)
+    response.headers.update(error.headers)
+    return response
+
+
 def _replay(body: bytes, receive: Receive) -> Receive:
     sent = False
 
@@ -81,19 +112,25 @@ def _replay(body: bytes, receive: Receive) -> Receive:
 class RequestMiddleware:
     """One pure ASGI layer, so the per-request cost stays in microseconds."""
 
-    def __init__(self, app: ASGIApp, *, token: str | None, max_body_bytes: int) -> None:
+    def __init__(self, app: ASGIApp, *, check: Check, max_body_bytes: int) -> None:
         self.app = app
-        self._token = token.encode() if token else None
+        self._check = check
         self._max_body = max_body_bytes
 
-    def _refusal(self, scope: Scope, headers: Headers) -> Response | None:
-        if self._token is not None and scope["path"].startswith("/api/"):
-            scheme, _, given = headers.get("authorization", "").partition(" ")
-            matches = hmac.compare_digest(given.strip().encode(), self._token)
-            if scheme.lower() != "bearer" or not matches:
-                refused = error_response(401, "unauthorized", "This API needs a valid token.")
-                refused.headers["WWW-Authenticate"] = "Bearer"
-                return refused
+    async def _refusal(self, scope: Scope, headers: Headers, trace_id: str) -> Response | None:
+        who = Caller("anonymous", trace_id=trace_id)
+        if scope["path"].startswith("/api/"):
+            try:
+                who = replace(await self._check(scope, headers), trace_id=trace_id)
+            except ApiError as error:
+                return api_error_response(error)
+            except SQLAlchemyError as error:
+                if not is_database_down(error):
+                    raise
+                return error_response(503, "unavailable", DATABASE_DOWN)
+        set_caller(who)
+        # Read by the router too, so that a route can't be reached past this check.
+        scope.setdefault("state", {})["caller"] = who
         length = headers.get("content-length")
         if length is not None and (not length.isdigit() or int(length) > self._max_body):
             return self._too_large()
@@ -120,15 +157,18 @@ class RequestMiddleware:
                 return bytes(body)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "websocket":  # there are none, and one must not skip the login
+            await send({"type": "websocket.close", "code": 1008})
+            return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
         started = time.perf_counter()
         headers = Headers(scope=scope)
         given_id = headers.get("x-request-id", "")
-        request_id = given_id if _REQUEST_ID.match(given_id) else uuid.uuid4().hex
+        trace_id = given_id if _REQUEST_ID.match(given_id) else uuid.uuid4().hex
         structlog.contextvars.clear_contextvars()
-        structlog.contextvars.bind_contextvars(request_id=request_id)
+        structlog.contextvars.bind_contextvars(trace_id=trace_id)
         status = 500
         response_started = False
 
@@ -138,14 +178,17 @@ class RequestMiddleware:
                 response_started = True
                 status = message["status"]
                 out = MutableHeaders(scope=message)
-                out["X-Request-ID"] = request_id
+                out["X-Request-ID"] = trace_id
                 out["Server-Timing"] = f"app;dur={(time.perf_counter() - started) * 1000:.2f}"
                 out["X-Content-Type-Options"] = "nosniff"
-                out.setdefault("Cache-Control", "no-store")
+                for name, value in _SECURITY_HEADERS.items():
+                    out.setdefault(name, value)
+                if scope.get("scheme") == "https":
+                    out["Strict-Transport-Security"] = _HSTS
             await send(message)
 
         try:
-            refused = self._refusal(scope, headers)
+            refused = await self._refusal(scope, headers, trace_id)
             body = None if refused is not None else await self._read_body(scope, receive)
             if refused is None and body is None:
                 refused = self._too_large()
@@ -173,7 +216,13 @@ class RequestMiddleware:
 def install_error_handlers(app: FastAPI) -> None:
     async def on_api_error(_: Request, exc: Exception) -> Response:
         assert isinstance(exc, ApiError)  # noqa: S101 - narrows the type for mypy
-        return error_response(exc.status, exc.code, exc.message)
+        return api_error_response(exc)
+
+    async def on_database_error(_: Request, exc: Exception) -> Response:
+        if not is_database_down(exc):
+            raise exc
+        log.warning("database_unavailable", error=type(exc).__name__)
+        return error_response(503, "unavailable", DATABASE_DOWN)
 
     async def on_tool_error(_: Request, exc: Exception) -> Response:
         return error_response(400, "tool_error", str(exc))
@@ -199,5 +248,6 @@ def install_error_handlers(app: FastAPI) -> None:
 
     app.add_exception_handler(ApiError, on_api_error)
     app.add_exception_handler(ToolError, on_tool_error)
+    app.add_exception_handler(SQLAlchemyError, on_database_error)
     app.add_exception_handler(RequestValidationError, on_validation)
     app.add_exception_handler(HTTPException, on_http)

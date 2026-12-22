@@ -11,15 +11,18 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.market import OverviewData, UnknownSymbol
-from harness.paper import AccountSnapshot, OrderTicket, OrderView
-from harness.research import BacktestSpec, run_backtest
+from harness.paper import AccountSnapshot, OrderTicket, OrderView, TradingState
+from harness.research import BacktestSpec
 from harness.tools import ToolError, ToolResult
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from harness_api import schemas
-from harness_api.http import ApiError, dumps, json_response
+from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
+from harness_api.context import Caller
+from harness_api.db import is_database_down
+from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.services import Services
 
 
@@ -32,18 +35,52 @@ App = Annotated[Services, Depends(_services)]
 Id = Annotated[str, Path(max_length=64)]
 
 _ERRORS: dict[int | str, dict[str, Any]] = {
-    status: {"model": schemas.ErrorBody} for status in (400, 401, 404, 413, 422, 500)
+    status: {"model": schemas.ErrorBody} for status in (400, 401, 403, 404, 413, 422, 429, 500, 503)
 }
 health = APIRouter(tags=["health"])
-# The middleware checks the token. This only documents it in the schema.
+
+
+def _checked(request: Request) -> None:
+    """The middleware decides who may call. This refuses a request that somehow missed it."""
+    if not isinstance(request.scope.get("state", {}).get("caller"), Caller):
+        raise ApiError(401, "unauthorized", "Log in or send a valid token.")
+
+
 api = APIRouter(
     prefix="/api/v1",
     responses=_ERRORS,
-    dependencies=[Depends(HTTPBearer(auto_error=False, description="HARNESS_API_TOKEN"))],
+    # HTTPBearer only documents the token in the schema.
+    dependencies=[
+        Depends(_checked),
+        Depends(HTTPBearer(auto_error=False, description="HARNESS_API_TOKEN")),
+    ],
 )
 
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
-_backtest_slots = asyncio.Semaphore(2)
+_CONFIRM_ERRORS: dict[int | str, dict[str, Any]] = {
+    status: {"model": schemas.ErrorBody} for status in (409, 410)
+}
+
+
+async def _trading(app: Services) -> dict[str, Any]:
+    try:
+        async with asyncio.timeout(2):
+            state, reason, books = await app.paper.look()
+    except (SQLAlchemyError, OSError, TimeoutError) as error:
+        if isinstance(error, SQLAlchemyError) and not is_database_down(error):
+            raise
+        return {
+            "state": "HALTED",
+            "reason": DATABASE_DOWN,
+            "books": "unknown",
+            "differences": [],
+        }
+    return {
+        "state": state,
+        "reason": reason,
+        "books": books.status,
+        "differences": list(books.differences),
+    }
 
 
 @health.get("/healthz", response_model=schemas.Alive)
@@ -61,16 +98,70 @@ async def readyz(app: App) -> Response:
             return "down"
         return "ok"
 
-    database_state, redis_state = await asyncio.gather(database(), app.cache.state())
-    ready = database_state == "ok" and redis_state != "down"
+    database_state, redis_state, trading = await asyncio.gather(
+        database(), app.cache.state(), _trading(app)
+    )
+    ready = database_state == "ok" and redis_state != "down" and trading["books"] == "ok"
     return json_response(
         {
             "status": "ok" if ready else "degraded",
-            "checks": {"database": database_state, "redis": redis_state},
+            "checks": {
+                "database": database_state,
+                "redis": redis_state,
+                "books": trading["books"],
+            },
+            "detail": None if trading["books"] == "ok" else trading["reason"],
         },
         # Redis is optional, so only a missing database takes the app out of rotation.
         200 if database_state == "ok" else 503,
     )
+
+
+@api.get("/session", response_model=schemas.SessionView, tags=["session"])
+async def session(app: App, request: Request) -> Response:
+    access: Access = request.app.state.access
+    try:
+        known = request.state.caller.kind == "token" or await access.is_authenticated(
+            request.scope, request.headers, app.logins
+        )
+    except ApiError:  # the database is down and this login was never seen here
+        known = False
+    return json_response({"required": access.login_required, "authenticated": known})
+
+
+@api.post("/session", status_code=204, tags=["session"])
+async def log_in(app: App, request: Request, body: schemas.LoginRequest) -> Response:
+    session_id = await app.logins.login(
+        body.password.get_secret_value(),
+        client_key(request.scope),
+        session_cookie(request.headers),
+    )
+    response = Response(status_code=204)
+    response.set_cookie(
+        COOKIE,
+        session_id,
+        max_age=int(app.logins.lifetime.total_seconds()),
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=wants_secure_cookie(request.headers),
+    )
+    return response
+
+
+@api.delete("/session", status_code=204, tags=["session"])
+async def log_out(app: App, request: Request) -> Response:
+    if (cookie := session_cookie(request.headers)) is not None:
+        await app.logins.logout(cookie)
+    response = Response(status_code=204)
+    response.delete_cookie(
+        COOKIE,
+        path="/",
+        httponly=True,
+        samesite="strict",
+        secure=wants_secure_cookie(request.headers),
+    )
+    return response
 
 
 @api.get("/services", response_model=schemas.ServicesView, tags=["services"])
@@ -83,6 +174,7 @@ async def services(app: App) -> Response:
                 "model": app.chat_model_name,
             },
             "live_trading": False,
+            "trading": await _trading(app),
         }
     )
 
@@ -162,8 +254,8 @@ async def events(app: App, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> R
 
 @api.post("/research/backtests", response_model=schemas.BacktestRun, tags=["research"])
 async def create_backtest(app: App, spec: BacktestSpec) -> Response:
-    async with _backtest_slots:
-        report = await asyncio.to_thread(run_backtest, app.provider, spec)
+    await app.limits.backtest()
+    report = await app.pool.backtest(spec)
     return json_response(await app.backtests.save(report))
 
 
@@ -187,29 +279,59 @@ async def paper_account(app: App) -> Response:
 
 @api.post("/paper/orders", response_model=OrderView, tags=["paper"])
 async def place_order(app: App, ticket: OrderTicket) -> Response:
+    if (ticket.client_order_id or "").startswith("draft-"):
+        raise ApiError(422, "invalid_request", "client_order_id can't start with draft-.")
     try:
-        return json_response(await app.paper.apply(lambda account: account.place_order(ticket)))
+        return json_response(await app.paper.place(ticket))
     except UnknownSymbol as error:
         raise ApiError(404, "unknown_symbol", str(error)) from error
 
 
 @api.delete("/paper/orders/{order_id}", response_model=OrderView, tags=["paper"])
 async def cancel_order(app: App, order_id: Id) -> Response:
-    known = {order.id: order for order in (await app.paper.snapshot()).orders}
-    if order_id not in known:
+    if not await app.paper.has_order(order_id):
         raise ApiError(404, "not_found", "There is no paper order with that id.")
     try:
-        return json_response(await app.paper.apply(lambda account: account.cancel_order(order_id)))
+        return json_response(await app.paper.cancel(order_id))
     except ToolError as error:
         raise ApiError(409, "conflict", str(error)) from error
 
 
 @api.post("/paper/kill-switch", response_model=AccountSnapshot, tags=["paper"])
 async def kill_switch(app: App, body: schemas.KillSwitchRequest) -> Response:
-    reason = body.reason.strip() or None
-    return json_response(
-        await app.paper.apply(lambda account: account.set_kill_switch(body.engaged, reason))
-    )
+    reason = body.reason.strip() or "Stopped by you."
+    return await _set_state(app, "HALTED" if body.engaged else "ACTIVE", reason)
+
+
+@api.post("/paper/trading-state", response_model=AccountSnapshot, tags=["paper"])
+async def trading_state(app: App, body: schemas.TradingStateRequest) -> Response:
+    return await _set_state(app, body.state, body.reason)
+
+
+async def _set_state(app: Services, state: TradingState, reason: str) -> Response:
+    try:
+        return json_response(await app.paper.set_trading_state(state, reason))
+    except ToolError as error:  # such as a loss limit that is still broken
+        raise ApiError(409, "conflict", str(error)) from error
+
+
+@api.post(
+    "/paper/drafts/{draft_id}/confirm",
+    response_model=OrderView,
+    responses=_CONFIRM_ERRORS,
+    tags=["paper"],
+)
+async def confirm_draft(app: App, draft_id: Id) -> Response:
+    try:
+        return json_response(await app.paper.confirm(draft_id))
+    except UnknownSymbol as error:
+        raise ApiError(404, "unknown_symbol", str(error)) from error
+
+
+@api.delete("/paper/drafts/{draft_id}", status_code=204, responses=_CONFIRM_ERRORS, tags=["paper"])
+async def dismiss_draft(app: App, draft_id: Id) -> Response:
+    await app.paper.drafts.dismiss(draft_id)
+    return Response(status_code=204)
 
 
 @api.post(
@@ -219,6 +341,7 @@ async def kill_switch(app: App, body: schemas.KillSwitchRequest) -> Response:
     responses={200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"}},
 )
 async def chat(app: App, body: schemas.ChatRequest) -> Response:
+    await app.limits.chat()
     if body.conversation_id is not None and not await app.conversations.exists(
         body.conversation_id
     ):

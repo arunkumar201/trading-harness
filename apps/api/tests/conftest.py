@@ -14,7 +14,8 @@ from sqlalchemy import text
 
 sys.path.insert(0, str(Path(__file__).parent))  # tests run in importlib mode
 
-from api_support import PROVIDER, Client, Connect
+from api_support import PROVIDER, Client, Connect, make_provider
+from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.db import create_engine
 from harness_api.services import Overrides
@@ -56,11 +57,18 @@ def connect(database_url: str) -> Connect:
             settings.setdefault("worldmonitor_url", "http://worldmonitor.test")
         app = create_app(
             Settings(database_url=database_url, **settings),
-            Overrides(provider=PROVIDER, chat_model=model, worldmonitor_transport=worldmonitor),
+            Overrides(
+                provider=PROVIDER,
+                provider_factory=make_provider,
+                clock=SessionClock(PROVIDER),
+                chat_model=model,
+                worldmonitor_transport=worldmonitor,
+                warm_up=False,
+            ),
         )
         async with (
             app.router.lifespan_context(app),
-            Client(transport=httpx.ASGITransport(app), base_url="http://api.test") as client,
+            Client(transport=httpx.ASGITransport(app), base_url="http://localhost") as client,
         ):
             client.services = app.state.services
             yield client

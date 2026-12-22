@@ -9,6 +9,8 @@ from alembic.migration import MigrationContext
 from api_support import PROVIDER, Client, Connect
 from harness.market import SyntheticProvider
 from harness.paper import OrderTicket
+from harness.testing import SessionClock
+from harness_api.audit import Audit
 from harness_api.cache import ComputedCache, RedisCache
 from harness_api.db import (
     Base,
@@ -79,10 +81,14 @@ async def test_two_processes_share_one_account(database_url: str) -> None:
     """Two services with their own engines stand in for two server processes."""
     engines = [create_engine(database_url) for _ in range(2)]
     await migrate(engines[0])
-    services = [PaperService(create_sessions(engine), PROVIDER) for engine in engines]
-    await asyncio.gather(
-        *(services[i % 2].apply(lambda account: account.place_order(TICKET)) for i in range(12))
-    )
+    clock = SessionClock(PROVIDER)
+    services = [
+        PaperService(create_sessions(engine), PROVIDER, Audit("test"), clock=clock)
+        for engine in engines
+    ]
+    for service in services:
+        await service.recover()
+    await asyncio.gather(*(services[i % 2].place(TICKET) for i in range(12)))
     for service in services:
         assert (await service.snapshot()).positions[0].quantity == 12
     async with create_sessions(engines[0])() as session:
@@ -115,9 +121,14 @@ async def test_order_copy_follows_a_new_session(database_url: str) -> None:
     low = min(b.close for b in PROVIDER.bars("ZELQORA", start=date(2026, 12, 12))[0])
     price = max(low, 0.05)
     ticket = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1, order_type="LIMIT", price=price)
-    placed = await PaperService(sessions, friday).apply(lambda a: a.place_order(ticket))
+    audit = Audit("test")
+    before = PaperService(sessions, friday, audit, clock=SessionClock(friday))
+    await before.recover()
+    placed = await before.place(ticket)
     assert (placed.status == "OPEN") == (last > price)
-    after = await PaperService(sessions, PROVIDER).snapshot()
+    later = PaperService(sessions, PROVIDER, audit, clock=SessionClock(PROVIDER))
+    await later.recover()
+    after = await later.snapshot()
     assert after.orders[0].status == "COMPLETE"
     async with sessions() as session:
         assert (await session.scalars(select(PaperOrderRow.status))).all() == ["COMPLETE"]

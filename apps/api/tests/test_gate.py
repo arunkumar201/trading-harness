@@ -17,7 +17,7 @@ async def _never(_: object) -> None:
     raise AssertionError("the gate must not run tools")
 
 
-PLACE = Tool("place_paper_order", "", OrderTicket, _never, Effect.SIMULATE)  # type: ignore[arg-type]
+DRAFT = Tool("draft_paper_order", "", OrderTicket, _never, Effect.SIMULATE)  # type: ignore[arg-type]
 CANCEL = Tool("cancel_paper_order", "", CancelInput, _never, Effect.SIMULATE)  # type: ignore[arg-type]
 
 
@@ -25,7 +25,7 @@ def allowed(message: str, open_orders: dict[str, str] | None = None, **arguments
     gate = TurnGate(message, NAMES)
     gate.open_orders = open_orders or {}
     try:
-        gate.check(CANCEL if "order_id" in arguments else PLACE, arguments)
+        gate.check(CANCEL if "order_id" in arguments else DRAFT, arguments)
     except ToolError:
         return False
     return True
@@ -115,9 +115,9 @@ def test_a_name_must_fit_one_stock() -> None:
 
 def test_one_request_allows_one_order() -> None:
     gate = TurnGate("buy 10 INFY", NAMES)
-    gate.check(PLACE, BUY_10)
+    gate.check(DRAFT, BUY_10)
     with pytest.raises(ToolError, match='write "buy 10 INFY"'):
-        gate.check(PLACE, BUY_10)
+        gate.check(DRAFT, BUY_10)
 
 
 def test_cancelling() -> None:
@@ -146,4 +146,4 @@ def test_an_unknown_kind_of_simulate_tool_is_refused() -> None:
 
 def test_bad_arguments_are_a_tool_error() -> None:
     with pytest.raises(ToolError, match="can't use"):
-        TurnGate("buy 10 INFY", NAMES).check(PLACE, {"symbol": "INFY"})
+        TurnGate("buy 10 INFY", NAMES).check(DRAFT, {"symbol": "INFY"})

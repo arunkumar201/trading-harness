@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import UTC, datetime, time, timedelta
 
 import numpy as np
 import pandas as pd
 
-from harness.market import FIELDS, DataMeta, Instrument, Panel, _FrameProvider
+from harness.market import (
+    FIELDS,
+    DataMeta,
+    Instrument,
+    MarketDataProvider,
+    Panel,
+    _FrameProvider,
+)
 
 
 class FrameProvider(_FrameProvider):
@@ -32,6 +40,25 @@ class FrameProvider(_FrameProvider):
 
     def advance(self, sessions: int = 1) -> None:
         self.visible = min(self.visible + sessions, len(self.close))
+
+
+class SessionClock:
+    """A clock that follows a provider: 16:30 IST on its newest session, plus ``step`` per call.
+
+    It keeps prices fresh and orders apart in tests, and gives the same times on every run.
+    """
+
+    def __init__(
+        self, provider: MarketDataProvider, step: timedelta = timedelta(seconds=1)
+    ) -> None:
+        self._provider = provider
+        self._step = step
+        self._calls = 0
+
+    def __call__(self) -> datetime:
+        self._calls += 1
+        close = datetime.combine(self._provider.last_session(), time(11), tzinfo=UTC)
+        return close + self._step * self._calls
 
 
 def frame(

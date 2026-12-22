@@ -14,6 +14,9 @@ from harness_api.chat.agent import Agent
 from harness_api.chat.commands import is_command, run_command
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.turn import Turn
+from harness_api.context import act_for_chat
+from harness_api.db import is_database_down
+from harness_api.http import DATABASE_DOWN
 from harness_api.runner import ToolRunner
 from harness_api.store import ConversationStore
 
@@ -84,6 +87,7 @@ class ChatService:
         try:
             if conversation_id is None:
                 conversation_id = await self._store.create(_title(message))
+            act_for_chat(conversation_id)
             emit("conversation", {"id": conversation_id})
             history = await self._store.history(conversation_id, self._history)
             await self._store.add_message(conversation_id, "user", message)
@@ -92,9 +96,12 @@ class ChatService:
                 await self._answer(turn, history)
         except TimeoutError:
             failure = f"This took longer than {self._timeout:g} seconds, so I stopped."
-        except Exception:
-            log.exception("chat_turn_failed")
-            failure = FAILED
+        except Exception as error:
+            if is_database_down(error):
+                failure = DATABASE_DOWN
+            else:
+                log.exception("chat_turn_failed")
+                failure = FAILED
         finally:
             # Also when the person closed the page: what was said and done stays in the history.
             message_id = await self._save(conversation_id, turn, failure)

@@ -8,22 +8,38 @@ import harness.paper
 import pytest
 from harness.market import UnknownSymbol
 from harness.paper import OrderTicket, PaperAccount, RiskLimits
-from harness.testing import FrameProvider, frame
+from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
 from hypothesis import given, settings
 from hypothesis import strategies as st
-from oq_broker.compliance import AuditLog
 from pydantic import ValidationError
 
 LOOSE = RiskLimits(
-    max_order_value=1e9, max_position_pct=100, max_open_positions=99, max_daily_loss=1e9
+    max_order_value=1e9,
+    max_quantity=10_000_000,
+    max_position_pct=100,
+    max_sector_pct=100,
+    max_open_positions=99,
+    max_daily_loss=1e9,
+    max_drawdown_pct=100,
+    price_collar_pct=100,
+    circuit_band_pct=100,
 )
 
 
 def account(
     prices: dict[str, list[float]], visible: int = 1, limits: RiskLimits = LOOSE, **kwargs: object
 ) -> PaperAccount:
-    return PaperAccount(FrameProvider(frame(prices), visible), limits=limits, **kwargs)
+    provider = FrameProvider(frame(prices), visible)
+    return PaperAccount(provider, limits=limits, clock=SessionClock(provider), **kwargs)
+
+
+def reload(acc: PaperAccount) -> PaperAccount:
+    saved = json.loads(json.dumps(acc.to_state(), allow_nan=False))
+    again = PaperAccount.from_state(saved, acc.provider, clock=acc._clock)
+    assert again.to_state() == saved
+    assert again.pending_events == ()
+    return again
 
 
 def buy(symbol: str = "A", quantity: int = 10, **kwargs: object) -> OrderTicket:
@@ -35,6 +51,7 @@ def sell(symbol: str = "A", quantity: int = 10, **kwargs: object) -> OrderTicket
 
 
 def reconcile(acc: PaperAccount) -> None:
+    assert acc.reconcile() == []
     book = acc._book
     cost = sum((p.cost for p in book.positions.values()), Decimal(0))
     assert book.cash + cost + book.charges - book.realised == acc.starting_cash
@@ -128,7 +145,7 @@ def test_stop_limit_becomes_a_limit_after_the_trigger() -> None:
     acc.place_order(buy(order_type="SL", trigger_price=105, price=106))
     acc.provider.advance()
     assert acc.snapshot().orders[0].status == "OPEN"
-    acc = PaperAccount.from_state(acc.to_state(), acc.provider)
+    acc = reload(acc)
     acc.provider.advance()
     assert acc.snapshot().orders[0].average_price == 104
 
@@ -139,12 +156,12 @@ def test_trigger_already_passed_is_refused() -> None:
 
 
 def test_gapped_stop_buy_is_cancelled_when_cash_runs_out() -> None:
-    acc = account({"A": [100, 200]}, starting_cash=12_000)
+    acc = account({"A": [100, 190]}, starting_cash=12_000)
     assert acc.place_order(buy(quantity=100, order_type="SL-M", trigger_price=110)).status == "OPEN"
     acc.provider.advance()
     order = acc.snapshot().orders[0]
     assert order.status == "CANCELLED"
-    assert "Not enough cash" in order.reason
+    assert order.reason_code == "INSUFFICIENT_CASH"
     reconcile(acc)
 
 
@@ -162,44 +179,48 @@ def test_same_client_id_returns_the_first_order() -> None:
     acc = account({"A": [100]})
     first = acc.place_order(buy(client_order_id="x1"))
     assert acc.place_order(buy(client_order_id="x1")) == first
-    again = PaperAccount.from_state(acc.to_state(), acc.provider)
+    again = reload(acc)
     assert again.place_order(buy(client_order_id="x1")) == first
     assert again.snapshot().positions[0].quantity == 10
 
 
 def test_risk_limits() -> None:
     prices = {s: [100.0] for s in "ABCDEFGHIJKL"}
-    acc = account(prices, limits=RiskLimits())
+    acc = account(prices, limits=RiskLimits(max_order_value=200_000))
     assert "limit for one order" in acc.place_order(buy(quantity=2001)).reason
     assert acc.place_order(buy(quantity=1900)).status == "COMPLETE"
     assert "25% limit" in acc.place_order(buy(quantity=1000)).reason
     for symbol in "BCDEFGHIJ":
-        waiting = buy(symbol, 1, order_type="LIMIT", price=50)
+        waiting = buy(symbol, 1, order_type="LIMIT", price=95)
         assert acc.place_order(waiting).status == "OPEN"
     assert "10 stocks" in acc.place_order(buy("K", 1)).reason
 
 
 def test_daily_loss_stops_trading() -> None:
-    acc = account({"A": [100, 80, 80], "B": [100, 100, 100]}, limits=RiskLimits())
+    acc = account({"A": [100, 81, 81], "B": [100, 100, 100]}, limits=RiskLimits())
     acc.place_order(buy(quantity=1900))
-    acc.place_order(buy("B", 1, order_type="LIMIT", price=50))
+    acc.place_order(buy("B", 1, order_type="LIMIT", price=95))
     acc.provider.advance()
     snapshot = acc.snapshot()
+    assert snapshot.trading_state == "HALTED"
     assert snapshot.kill_switch.engaged
     assert [o.status for o in snapshot.orders] == ["CANCELLED", "COMPLETE"]
     assert "stopped" in acc.place_order(sell(quantity=1)).reason
-    # Releasing it the same session doesn't help; the next session starts fresh.
-    acc.set_kill_switch(False)
-    assert acc.place_order(sell(quantity=1)).status == "REJECTED"
-    acc.set_kill_switch(False)
-    acc.provider.advance()
+    # A person can let positions shrink the same session, but not start trading again.
+    with pytest.raises(ToolError, match="REDUCING now"):
+        acc.set_kill_switch(False, "go on", operator="arun")
+    acc.set_trading_state("REDUCING", operator="arun", reason="get out")
     assert acc.place_order(sell(quantity=1)).status == "COMPLETE"
+    assert acc.place_order(buy(quantity=1)).reason_code == "TRADING_REDUCING"
+    acc.provider.advance()
+    acc.set_trading_state("ACTIVE", operator="arun", reason="new day")
+    assert acc.place_order(buy(quantity=1)).status == "COMPLETE"
 
 
 def test_waiting_buys_do_not_fill_on_the_crash_that_stops_trading() -> None:
-    acc = account({"A": [100, 80], "B": [100, 40]}, limits=RiskLimits())
+    acc = account({"A": [100, 80], "B": [100, 90]}, limits=RiskLimits())
     acc.place_order(buy(quantity=1900))
-    acc.place_order(buy("B", 1, order_type="LIMIT", price=50))
+    acc.place_order(buy("B", 1, order_type="LIMIT", price=95))
     acc.provider.advance()
     assert acc.snapshot().orders[0].status == "CANCELLED"
 
@@ -211,7 +232,11 @@ def test_kill_switch_by_hand() -> None:
     assert snapshot.kill_switch.model_dump() == {"engaged": True, "reason": "lunch"}
     assert snapshot.orders[0].status == "CANCELLED"
     assert "lunch" in acc.place_order(buy()).reason
-    assert not acc.set_kill_switch(False).kill_switch.engaged
+    for operator, reason in [(None, "back"), ("arun", None), (" ", "back")]:
+        with pytest.raises(ToolError, match="name of the person"):
+            acc.set_kill_switch(False, reason, operator=operator)
+    assert acc.trading_state == "HALTED"
+    assert not acc.set_kill_switch(False, "back", operator="arun").kill_switch.engaged
     assert acc.place_order(buy()).status == "COMPLETE"
 
 
@@ -219,8 +244,8 @@ def test_symbol_problems() -> None:
     acc = account({"A": [100, 100], "B": [100, float("nan")]}, visible=2)
     with pytest.raises(UnknownSymbol):
         acc.place_order(buy("ZZZ"))
-    with pytest.raises(ToolError, match="no price"):
-        acc.place_order(buy("B"))
+    refused = acc.place_order(buy("B"))
+    assert (refused.status, refused.reason_code) == ("REJECTED", "NOT_TRADABLE")
 
 
 @pytest.mark.parametrize(
@@ -241,18 +266,9 @@ def test_malformed_tickets(extra: dict[str, object]) -> None:
         OrderTicket(**{"symbol": "A", "side": "BUY", "quantity": 1, **extra})
 
 
-def test_audit_log_records_and_verifies() -> None:
-    log = AuditLog()
-    acc = account({"A": [100]}, audit=log)
-    acc.place_order(buy())
-    acc.place_order(sell())
-    assert [e.event for e in log.entries()] == ["order.placed", "order.filled", "order.rejected"]
-    assert log.verify()
-
-
 def test_no_way_to_a_real_broker() -> None:
     source = inspect.getsource(harness.paper)
-    for word in ("AsyncBroker", "httpx", "requests", "socket", "urllib", "websocket"):
+    for word in ("oq_broker", "httpx", "requests", "socket", "urllib", "websocket"):
         assert f"import {word}" not in source
 
 
@@ -285,17 +301,16 @@ def test_books_always_reconcile(prices: list, actions: list, costs: str) -> None
             acc.provider.advance()
             acc.refresh()
         elif kind == "reload":
-            saved = json.loads(json.dumps(acc.to_state(), allow_nan=False))
             before = acc.snapshot()
-            acc = PaperAccount.from_state(saved, acc.provider)
-            assert acc.to_state() == saved
+            acc.drain_events()
+            acc = reload(acc)
             assert acc.snapshot() == before
         elif kind == "cancel":
             waiting = [o for o in acc.snapshot().orders if o.status == "OPEN"]
             if waiting:
                 acc.cancel_order(waiting[0].id)
         else:
-            near = max(round(columns[symbol][0] * ratio, 2), 0.05)
+            near = max(round(round(columns[symbol][0] * ratio / 0.05) * 0.05, 2), 0.05)
             extra = {}
             if order_type in ("LIMIT", "SL"):
                 extra["price"] = near

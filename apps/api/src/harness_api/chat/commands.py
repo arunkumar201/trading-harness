@@ -14,7 +14,8 @@ HELP = """Commands you can use:
 - `/price SYMBOL` recent prices
 - `/backtest momentum` test a strategy (`momentum`, `mean_reversion` or `equal_weight`)
 - `/portfolio` your paper account
-- `/buy SYMBOL 10` and `/sell SYMBOL 10` place a paper order. Add `limit 1500` for a limit order
+- `/buy SYMBOL 10` and `/sell SYMBOL 10` draft a paper order. You confirm it on the card.
+  Add `limit 1500` for a limit order
 - `/cancel ORDER_ID` cancel an open paper order
 - `/news` world events
 - `/services` what is connected
@@ -81,7 +82,7 @@ async def _order(turn: Turn, side: str) -> None:
     }
     if order.prices:
         arguments |= {"order_type": "LIMIT", "price": order.prices[0]}
-    await _call(turn, "place_paper_order", arguments)
+    await _call(turn, "draft_paper_order", arguments)
 
 
 async def _call(turn: Turn, tool: str, arguments: dict[str, object]) -> None:

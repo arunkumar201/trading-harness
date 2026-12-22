@@ -20,6 +20,7 @@ RedisState = Literal["ok", "down", "not_configured"]
 class Cache(Protocol):
     async def get(self, key: str) -> bytes | None: ...
     async def set(self, key: str, value: bytes, ttl: float) -> None: ...
+    async def hit(self, key: str, window: float) -> int: ...
     async def state(self) -> RedisState: ...
     async def close(self) -> None: ...
 
@@ -27,6 +28,7 @@ class Cache(Protocol):
 class MemoryCache:
     def __init__(self, max_items: int = 512) -> None:
         self._items: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
+        self._counts: OrderedDict[str, tuple[float, int]] = OrderedDict()
         self._max = max_items
 
     def peek(self, key: str) -> bytes | None:
@@ -50,6 +52,21 @@ class MemoryCache:
 
     async def set(self, key: str, value: bytes, ttl: float) -> None:
         self.put(key, value, ttl)
+
+    def count(self, key: str, window: float) -> int:
+        """How often ``key`` was counted in the current window, this time included."""
+        now = time.monotonic()
+        ends, seen = self._counts.get(key, (0.0, 0))
+        if ends <= now:
+            ends, seen = now + window, 0
+        self._counts[key] = (ends, seen + 1)
+        self._counts.move_to_end(key)
+        while len(self._counts) > self._max:
+            self._counts.popitem(last=False)
+        return seen + 1
+
+    async def hit(self, key: str, window: float) -> int:
+        return self.count(key, window)
 
     async def state(self) -> RedisState:
         return "not_configured"
@@ -97,6 +114,20 @@ class RedisCache:
                 await self._client.set(self.PREFIX + key, value, px=max(1, int(ttl * 1000)))
             except (RedisError, OSError, TimeoutError) as exc:
                 self._failed(exc)
+
+    async def hit(self, key: str, window: float) -> int:
+        """Counted in Redis, so all processes share it, and here as well in case Redis is lost."""
+        here = self._memory.count(key, window)
+        if time.monotonic() < self._retry_at:
+            return here
+        try:
+            async with self._client.pipeline(transaction=True) as pipe:
+                pipe.set(self.PREFIX + key, 0, px=max(1, int(window * 1000)), nx=True)
+                pipe.incr(self.PREFIX + key)
+                return max(here, int((await pipe.execute())[1]))
+        except (RedisError, OSError, TimeoutError) as exc:
+            self._failed(exc)
+            return here
 
     async def state(self) -> RedisState:
         try:

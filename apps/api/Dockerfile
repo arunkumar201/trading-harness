@@ -21,6 +21,9 @@ RUN useradd --system --uid 10001 --create-home app && install -d -o app -g app /
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+# Goes into every audit row: docker build --build-arg CODE_VERSION=$(git rev-parse --short HEAD)
+ARG CODE_VERSION=dev
+ENV CODE_VERSION=$CODE_VERSION
 USER app
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
