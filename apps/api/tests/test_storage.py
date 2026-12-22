@@ -49,6 +49,7 @@ async def test_everything_survives_a_restart(connect: Connect) -> None:
     async with connect() as client:
         order = {"symbol": "ZELQORA", "side": "BUY", "quantity": 4}
         await client.post("/api/v1/paper/orders", json=order)
+        await client.next_session()
         await client.post("/api/v1/paper/kill-switch", json={"engaged": True, "reason": "Stop"})
         await client.post("/api/v1/research/backtests", json={})
         await client.ask("/help")
@@ -69,8 +70,8 @@ async def test_concurrent_orders_all_count(client: Client) -> None:
     replies = await asyncio.gather(
         *(client.post("/api/v1/paper/orders", json=order) for _ in range(25))
     )
-    assert {r.json()["status"] for r in replies} == {"COMPLETE"}
-    account = (await client.get("/api/v1/paper/account")).json()
+    assert {r.json()["status"] for r in replies} == {"OPEN"}
+    account = await client.next_session()
     assert account["positions"][0]["quantity"] == 25
     assert len({o["id"] for o in account["orders"]}) == 25
     spent = sum(o["average_price"] + o["charges"] for o in account["orders"])
@@ -89,11 +90,12 @@ async def test_two_processes_share_one_account(database_url: str) -> None:
     for service in services:
         await service.recover()
     await asyncio.gather(*(services[i % 2].place(TICKET) for i in range(12)))
+    PROVIDER.next_session()
     for service in services:
         assert (await service.snapshot()).positions[0].quantity == 12
     async with create_sessions(engines[0])() as session:
         assert await session.scalar(select(func.count()).select_from(PaperOrderRow)) == 12
-        assert await session.scalar(select(PaperAccountRow.version)) == 12
+        assert await session.scalar(select(PaperAccountRow.version)) == 13  # 12 orders, 1 fill
     for engine in engines:
         await engine.dispose()
 
@@ -117,7 +119,6 @@ async def test_order_copy_follows_a_new_session(database_url: str) -> None:
     await migrate(engine)
     sessions = create_sessions(engine)
     friday = SyntheticProvider(end=date(2026, 12, 11))
-    last = friday.bars("ZELQORA")[0][-1].close
     low = min(b.close for b in PROVIDER.bars("ZELQORA", start=date(2026, 12, 12))[0])
     price = max(low, 0.05)
     ticket = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1, order_type="LIMIT", price=price)
@@ -125,7 +126,7 @@ async def test_order_copy_follows_a_new_session(database_url: str) -> None:
     before = PaperService(sessions, friday, audit, clock=SessionClock(friday))
     await before.recover()
     placed = await before.place(ticket)
-    assert (placed.status == "OPEN") == (last > price)
+    assert placed.status == "OPEN"
     later = PaperService(sessions, PROVIDER, audit, clock=SessionClock(PROVIDER))
     await later.recover()
     after = await later.snapshot()

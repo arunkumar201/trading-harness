@@ -59,7 +59,7 @@ async def test_command_orders(client: Client) -> None:
     assert "not placed" in said(events) and "confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
     placed = await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")
-    assert placed.json()["status"] == "COMPLETE"
+    assert placed.json()["status"] == "OPEN"
 
     (end,) = ended(await client.ask("/buy ZELQORA 1 limit 105"))
     draft = end["result"]["data"]["draft"]
@@ -67,7 +67,7 @@ async def test_command_orders(client: Client) -> None:
     assert (order["status"], order["order_type"], order["price"]) == ("OPEN", "LIMIT", 105.0)
     (end,) = ended(await client.ask(f"/cancel {order['id']}"))
     assert end["result"]["data"]["order"]["status"] == "CANCELLED"
-    account = (await client.get("/api/v1/paper/account")).json()
+    account = await client.next_session()
     assert [p["quantity"] for p in account["positions"]] == [2]
 
 

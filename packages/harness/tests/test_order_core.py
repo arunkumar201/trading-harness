@@ -14,7 +14,9 @@ from typing import Any
 
 import harness
 import pytest
+from harness.calendar import IST
 from harness.ledger import Entry, Ledger, UnbalancedEntry
+from harness.market import ShareAction
 from harness.orders import TRANSITIONS, VIEW_STATUS, IllegalTransition, Order, OrderState
 from harness.paper import DomainEvent, InstrumentRule, OrderTicket, PaperAccount, RiskLimits
 from harness.testing import FrameProvider, SessionClock, frame
@@ -170,17 +172,19 @@ def test_order_rate_never_blocks_a_cancel() -> None:
 
 
 def test_a_strategy_stops_after_its_automatic_fills() -> None:
-    acc = account(limits=RiskLimits(max_auto_fills_per_strategy=2))
+    acc = account({"A": [100] * 4}, limits=RiskLimits(max_auto_fills_per_strategy=2))
     waiting = acc.place_order(limit(95), strategy_id="s1")
     assert waiting.status == "OPEN"
     for _ in range(2):
-        assert acc.place_order(ticket(), strategy_id="s1").status == "COMPLETE"
+        acc.place_order(ticket(), strategy_id="s1")
+        acc.provider.advance()
+        acc.refresh()
     acc = load(saved(acc), acc)
     assert acc.place_order(ticket(), strategy_id="s1").reason_code == "STRATEGY_PAUSED"
-    assert acc.place_order(ticket(), strategy_id="s2").status == "COMPLETE"
-    assert acc.place_order(ticket()).status == "COMPLETE"
+    assert acc.place_order(ticket(), strategy_id="s2").status == "OPEN"
+    assert acc.place_order(ticket()).status == "OPEN"
     acc.resume_strategy("s1", **PERSON)
-    assert acc.place_order(ticket(), strategy_id="s1").status == "COMPLETE"
+    assert acc.place_order(ticket(), strategy_id="s1").status == "OPEN"
 
 
 def test_a_paused_strategy_has_no_more_waiting_fills() -> None:
@@ -193,9 +197,9 @@ def test_a_paused_strategy_has_no_more_waiting_fills() -> None:
 
 def test_drawdown_stops_trading_until_a_person_accepts_it() -> None:
     limits = RiskLimits(max_drawdown_pct=3, max_daily_loss=1e6)
-    acc = account({"A": [100, 90, 86]}, limits=limits)
+    acc = account({"A": [100, 100, 90, 86]}, limits=limits)
     acc.place_order(ticket(quantity=1990))
-    acc.provider.advance()
+    acc.provider.advance(2)
     assert acc.snapshot().trading_state == "ACTIVE"
     acc.provider.advance()
     assert acc.snapshot().trading_state == "ACTIVE"
@@ -205,7 +209,7 @@ def test_drawdown_stops_trading_until_a_person_accepts_it() -> None:
     assert denied.limits_version == 2
     assert acc.trading_state == "HALTED"
     acc.set_trading_state("ACTIVE", **PERSON)
-    assert acc.place_order(ticket(quantity=1)).status == "COMPLETE"
+    assert acc.place_order(ticket(quantity=1)).status == "OPEN"
 
 
 def test_waiting_buys_meet_the_newest_limits_before_they_fill() -> None:
@@ -218,12 +222,14 @@ def test_waiting_buys_meet_the_newest_limits_before_they_fill() -> None:
 
 
 def test_no_fill_on_the_locked_side_of_the_circuit() -> None:
-    acc = account({"A": [100, 80, 82]}, visible=1)
+    acc = account({"A": [100, 100, 100, 80, 82]})
     acc.place_order(ticket())
-    acc.provider.advance()
+    acc.provider.advance(2)
     order = acc.place_order(ticket(side="SELL"))
-    assert order.status == "OPEN"
-    assert acc.place_order(ticket()).status == "COMPLETE"  # there are plenty of sellers
+    buy = acc.place_order(ticket())
+    acc.provider.advance()
+    after = {o.id: o.status for o in acc.snapshot().orders}
+    assert (after[order.id], after[buy.id]) == ("OPEN", "COMPLETE")  # there are plenty of sellers
     acc.provider.advance()
     assert next(o for o in acc.snapshot().orders if o.id == order.id).average_price == 81.95
     assert acc.reconcile() == []
@@ -233,17 +239,17 @@ def test_no_fill_on_the_locked_side_of_the_circuit() -> None:
 
 
 def test_reducing_takes_only_sells_and_cancels() -> None:
-    acc = account()
+    acc = account({"A": [100] * 3})
     acc.place_order(ticket())
     acc.place_order(limit(95))
-    acc.provider.advance()
+    acc.provider.advance(2)
     stop = acc.place_order(ticket(side="SELL", quantity=5, order_type="SL-M", trigger_price=95))
     snapshot = acc.set_trading_state("REDUCING", **PERSON)
     assert (snapshot.trading_state, snapshot.kill_switch.engaged) == ("REDUCING", False)
     assert [o.status for o in snapshot.orders] == ["OPEN", "CANCELLED", "COMPLETE"]
     assert acc.place_order(ticket()).reason_code == "TRADING_REDUCING"
     assert acc.place_order(ticket(side="SELL", quantity=6)).reason_code == "NOT_SELLABLE"
-    assert acc.place_order(ticket(side="SELL", quantity=5)).status == "COMPLETE"
+    assert acc.place_order(ticket(side="SELL", quantity=5)).status == "OPEN"
     assert acc.cancel_order(stop.id).status == "CANCELLED"
 
 
@@ -321,6 +327,7 @@ def _tamper_fill(state: dict[str, Any]) -> None:
 def test_damaged_books_stay_stopped(damage: Callable[[dict[str, Any]], object]) -> None:
     acc = account()
     acc.place_order(ticket())
+    acc.provider.advance()
     acc.place_order(limit(95))
     state = saved(acc)
     damage(state)
@@ -339,6 +346,7 @@ def test_damaged_books_stay_stopped(damage: Callable[[dict[str, Any]], object]) 
 def test_books_can_be_rebuilt_from_a_sound_ledger() -> None:
     acc = account()
     acc.place_order(ticket())
+    acc.provider.advance()
     right, state = acc.snapshot(), saved(acc)
     state["cash"] = "5.00"
     state["positions"] = {}
@@ -367,21 +375,22 @@ def test_old_entries_fold_into_the_opening_balances(monkeypatch: pytest.MonkeyPa
     acc = account({"A": [100.0] * 12})
     for day in range(11):
         acc.place_order(ticket())
-        if day:
+        if day > 1:
             acc.place_order(ticket(side="SELL", quantity=5))
         acc.provider.advance()
         acc.refresh()
         assert acc.reconcile() == []
         acc = load(saved(acc), acc)
         assert acc.trading_state == "ACTIVE"
-    assert len(acc.ledger) == 3
-    assert acc.ledger[-1].sequence == 21
-    assert acc.snapshot().positions[0].quantity == 60
+    assert len(acc.ledger) == 5  # three kept from earlier sessions, two filled in this one
+    assert acc.ledger[-1].sequence == 20
+    assert acc.snapshot().positions[0].quantity == 65
 
 
 def test_saved_state_has_no_floats() -> None:
     acc = account()
     acc.place_order(ticket())
+    acc.provider.advance()
     acc.place_order(limit(95))
 
     def walk(value: Any) -> None:
@@ -462,7 +471,7 @@ def test_the_earlier_state_is_migrated() -> None:
     assert again.snapshot().positions[0].sellable_quantity == 0
     acc.provider.advance()
     assert [o.status for o in again.snapshot().orders] == ["COMPLETE", "COMPLETE"]
-    assert again.place_order(ticket(side="SELL")).status == "COMPLETE"
+    assert again.place_order(ticket(side="SELL")).status == "OPEN"
     assert saved(again)["version"] == 2
     assert load(saved(again), acc).trading_state == "ACTIVE"
 
@@ -485,6 +494,7 @@ def test_a_state_goes_only_to_its_own_account() -> None:
 def test_events_tell_the_story() -> None:
     acc = account({"A": [100, 100, 100]})
     acc.place_order(ticket())
+    acc.provider.advance()
     waiting = acc.place_order(limit(95))
     acc.place_order(ticket(side="SELL"))
     acc.cancel_order(waiting.id)
@@ -495,6 +505,7 @@ def test_events_tell_the_story() -> None:
     events = acc.drain_events()
     assert types(events) == [
         "OrderAccepted",
+        "SessionStarted",
         "OrderFilled",
         "OrderAccepted",
         "OrderDenied",
@@ -504,11 +515,11 @@ def test_events_tell_the_story() -> None:
         "SessionStarted",
         "TradingStateChanged",
     ]
-    assert [e.sequence for e in events] == list(range(1, 10))
-    assert len({e.id for e in events}) == 9
+    assert [e.sequence for e in events] == list(range(1, 11))
+    assert len({e.id for e in events}) == 10
     assert events[-1].payload["operator"] == "arun"
     assert events[-1].payload["from"] == "HALTED"
-    assert (events[5].payload["from"]["version"], events[5].payload["to"]["version"]) == (1, 2)
+    assert (events[6].payload["from"]["version"], events[6].payload["to"]["version"]) == (1, 2)
     assert acc.drain_events() == []
 
 
@@ -665,7 +676,7 @@ def test_no_buy_passes_a_broken_limit(seed: int) -> None:
 
 
 def test_preview_changes_nothing_even_in_a_new_session() -> None:
-    acc = account({"A": [100, 94]})
+    acc = account({"A": [100, 94, 94]})
     acc.place_order(limit(95))
     acc.drain_events()
     acc.provider.advance()
@@ -676,7 +687,9 @@ def test_preview_changes_nothing_even_in_a_new_session() -> None:
     assert preview.estimated_value == 940.5
     assert acc.to_state() == before
     assert acc.pending_events == ()
-    order = acc.place_order(ticket())
+    acc.place_order(ticket())
+    acc.provider.advance()
+    order = acc.snapshot().orders[0]
     assert (order.average_price, order.charges) == (94.05, preview.estimated_charges)
 
 
@@ -699,3 +712,89 @@ def test_the_package_imports_no_web_database_or_llm_library() -> None:
 
 def test_dates_come_from_the_provider() -> None:
     assert account().snapshot().as_of == date(2024, 1, 1)
+
+
+# --- an order never fills at a price that was known when it was placed --------------------------
+
+
+def test_an_order_waits_for_a_later_close() -> None:
+    acc = account({"A": [100, 104]})
+    placed = acc.place_order(ticket())
+    assert (placed.status, placed.filled_quantity) == ("OPEN", 0)
+    assert acc.snapshot().cash == 1_000_000
+    acc.provider.advance()
+    filled = acc.snapshot().orders[0]
+    assert (filled.status, filled.average_price) == ("COMPLETE", 104.1)
+
+
+@pytest.mark.parametrize("hour", [15, 16])
+def test_late_prices_do_not_let_an_order_fill_in_the_past(hour: int) -> None:
+    # Data still ends on Monday, but Tuesday's close (worked out from 15:00 IST) is already known.
+    now = datetime(2024, 1, 2, hour, 30, tzinfo=IST)
+    acc = account({"A": [100, 90, 104]}, clock=lambda: now)
+    acc.place_order(ticket())
+    acc.provider.advance()
+    assert acc.snapshot().orders[0].status == "OPEN"
+    acc.provider.advance()
+    assert acc.snapshot().orders[0].average_price == 104.1
+
+
+# --- splits and bonuses ------------------------------------------------------------------------
+
+
+def _split_account(
+    closes: list[float], on: int, ratio: float, **kwargs: Any
+) -> tuple[PaperAccount, FrameProvider]:
+    """``closes`` are as traded. The split takes effect on the session at index ``on``."""
+    prices = frame({"A": closes})
+    action = ShareAction(symbol="A", ex_date=prices.index[on].date(), ratio=ratio)
+    provider = FrameProvider(prices, 1, actions=[action])
+    return PaperAccount(provider, clock=SessionClock(provider), **kwargs), provider
+
+
+def test_a_split_keeps_the_account_whole() -> None:
+    limits = RiskLimits(max_daily_loss=1000)
+    acc, provider = _split_account([100, 100, 50], on=2, ratio=2, limits=limits)
+    acc.place_order(ticket(quantity=100))
+    provider.advance()
+    before = acc.snapshot()
+    provider.advance()
+    after = acc.snapshot()
+    assert after.trading_state == "ACTIVE"
+    assert after.positions[0].quantity == 200
+    assert after.positions[0].average_price == pytest.approx(50.03, abs=0.01)
+    assert after.equity == before.equity
+    assert after.cash == before.cash
+    assert acc.reconcile() == []
+    assert load(saved(acc), acc).snapshot() == after
+
+
+def test_a_bonus_pays_cash_for_part_of_a_share() -> None:
+    acc, provider = _split_account([150, 150, 100], on=2, ratio=1.5)
+    acc.place_order(ticket(quantity=5))
+    provider.advance()
+    before = acc.snapshot()
+    provider.advance()
+    after = acc.snapshot()
+    assert after.positions[0].quantity == 7
+    assert after.cash == pytest.approx(before.cash + 50)
+    assert acc.reconcile() == []
+    assert acc.place_order(ticket(side="SELL", quantity=7)).status == "OPEN"
+
+
+def test_a_split_cancels_orders_priced_before_it() -> None:
+    acc, provider = _split_account([100, 50], on=1, ratio=2)
+    acc.place_order(limit(95))
+    provider.advance()
+    order = acc.snapshot().orders[0]
+    assert (order.status, order.reason_code) == ("CANCELLED", "CORPORATE_ACTION")
+
+
+def test_a_split_is_applied_once_when_catching_up() -> None:
+    acc, provider = _split_account([100, 100, 100, 50, 50], on=3, ratio=2)
+    acc.place_order(ticket(quantity=10))
+    provider.advance()
+    assert acc.snapshot().positions[0].quantity == 10
+    provider.advance(3)
+    assert acc.snapshot().positions[0].quantity == 20
+    assert acc.reconcile() == []

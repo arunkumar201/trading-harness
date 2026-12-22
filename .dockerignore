@@ -1,0 +1,24 @@
+# Send only what the images need. Everything else, .env above all, stays out.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!LICENSE
+!NOTICE
+!apps
+!packages
+!vendor
+!infra/nginx
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/coverage
+**/playwright-report
+**/test-results
+**/data/*.db*

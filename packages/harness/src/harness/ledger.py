@@ -59,14 +59,19 @@ class Entry:
     at: datetime
     session: date
     postings: Postings
-    kind: Literal["FILL", "CORRECTION"]
+    kind: Literal["FILL", "CORRECTION", "SPLIT"]
     fill: Fill | None = None
     operator: str | None = None
     reason: str | None = None
+    symbol: str | None = None
+    """For a SPLIT, the stock and how many shares it added (or removed)."""
+    shares: int = 0
 
     def to_state(self) -> dict[str, Any]:
         f = self.fill
+        split = {} if self.symbol is None else {"symbol": self.symbol, "shares": self.shares}
         return {
+            **split,
             "sequence": self.sequence,
             "at": self.at.isoformat(),
             "session": self.session.isoformat(),
@@ -101,6 +106,8 @@ class Entry:
             fill=fill,
             operator=saved["operator"],
             reason=saved["reason"],
+            symbol=saved.get("symbol"),
+            shares=saved.get("shares", 0),
         )
 
 
@@ -117,13 +124,14 @@ class Balances:
     def apply(self, entry: Entry) -> None:
         for account, amount in entry.postings.items():
             self.accounts[account] = self.get(account) + amount
-        if entry.fill is not None:
-            f = entry.fill
-            change = f.quantity if f.side == "BUY" else -f.quantity
-            self.shares[f.symbol] = self.shares.get(f.symbol, 0) + change
-            if self.shares[f.symbol] == 0 and self.get(POSITION + f.symbol) == 0:
-                del self.shares[f.symbol]
-                self.accounts.pop(POSITION + f.symbol, None)
+        symbol, change = entry.symbol, entry.shares
+        if (f := entry.fill) is not None:
+            symbol, change = f.symbol, f.quantity if f.side == "BUY" else -f.quantity
+        if symbol is not None:
+            self.shares[symbol] = self.shares.get(symbol, 0) + change
+            if self.shares[symbol] == 0 and self.get(POSITION + symbol) == 0:
+                del self.shares[symbol]
+                self.accounts.pop(POSITION + symbol, None)
 
     def copy(self) -> Balances:
         return Balances(dict(self.accounts), dict(self.shares))

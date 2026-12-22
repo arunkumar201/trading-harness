@@ -7,7 +7,7 @@ from decimal import Decimal
 import harness.paper
 import pytest
 from harness.market import UnknownSymbol
-from harness.paper import OrderTicket, PaperAccount, RiskLimits
+from harness.paper import OrderTicket, OrderView, PaperAccount, RiskLimits
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
 from hypothesis import given, settings
@@ -50,6 +50,13 @@ def sell(symbol: str = "A", quantity: int = 10, **kwargs: object) -> OrderTicket
     return OrderTicket(symbol=symbol, side="SELL", quantity=quantity, **kwargs)
 
 
+def filled(acc: PaperAccount, ticket: OrderTicket) -> OrderView:
+    """Place an order, then let the next session's close try it."""
+    placed = acc.place_order(ticket)
+    acc.provider.advance()
+    return next(o for o in acc.snapshot().orders if o.id == placed.id)
+
+
 def reconcile(acc: PaperAccount) -> None:
     assert acc.reconcile() == []
     book = acc._book
@@ -63,8 +70,8 @@ def reconcile(acc: PaperAccount) -> None:
 
 
 def test_buy_pays_slippage_and_charges() -> None:
-    acc = account({"A": [100]})
-    order = acc.place_order(buy(quantity=100))
+    acc = account({"A": [100, 100]})
+    order = filled(acc, buy(quantity=100))
     assert order.status == "COMPLETE"
     assert order.average_price == 100.05
     # STT 10.005 + exchange 0.2971 + SEBI 0.01 + GST 0.0553 + stamp 1.5008
@@ -74,15 +81,15 @@ def test_buy_pays_slippage_and_charges() -> None:
 
 
 def test_shares_bought_today_settle_next_session() -> None:
-    acc = account({"A": [100, 110]})
-    acc.place_order(buy())
+    acc = account({"A": [100, 100, 110, 110]})
+    filled(acc, buy())
     assert acc.snapshot().positions[0].sellable_quantity == 0
     refused = acc.place_order(sell())
     assert refused.status == "REJECTED"
     assert "settle next session" in refused.reason
     acc.provider.advance()
     assert acc.snapshot().positions[0].sellable_quantity == 10
-    assert acc.place_order(sell()).status == "COMPLETE"
+    assert filled(acc, sell()).status == "COMPLETE"
     snapshot = acc.snapshot()
     assert snapshot.positions == []
     assert snapshot.realised_pnl == pytest.approx(10 * (109.9 - 100.05))
@@ -94,9 +101,9 @@ def test_cannot_sell_what_is_not_held() -> None:
 
 
 def test_waiting_sells_reserve_shares() -> None:
-    acc = account({"A": [100, 100]})
+    acc = account({"A": [100, 100, 100]})
     acc.place_order(buy())
-    acc.provider.advance()
+    acc.provider.advance(2)
     assert acc.place_order(sell(quantity=6, order_type="LIMIT", price=120)).status == "OPEN"
     assert "You can sell 4 of your 10" in acc.place_order(sell(quantity=5)).reason
 
@@ -106,7 +113,7 @@ def test_buying_power_includes_charges_and_waiting_orders() -> None:
     assert "with charges" in acc.place_order(buy(quantity=100)).reason
     assert acc.place_order(buy(quantity=60, order_type="LIMIT", price=90)).status == "OPEN"
     assert acc.place_order(buy(quantity=60)).status == "REJECTED"
-    assert acc.place_order(buy(quantity=40)).status == "COMPLETE"
+    assert acc.place_order(buy(quantity=40)).status == "OPEN"
 
 
 def test_limit_waits_then_fills_no_worse_than_limit() -> None:
@@ -129,9 +136,9 @@ def test_skipped_sessions_are_replayed_in_order() -> None:
 
 
 def test_stop_market_waits_for_trigger() -> None:
-    acc = account({"A": [100, 98, 94]})
+    acc = account({"A": [100, 100, 98, 94]})
     acc.place_order(buy())
-    acc.provider.advance()
+    acc.provider.advance(2)
     stop = acc.place_order(sell(order_type="SL-M", trigger_price=95))
     assert stop.status == "OPEN"
     acc.provider.advance()
@@ -176,11 +183,12 @@ def test_cancel() -> None:
 
 
 def test_same_client_id_returns_the_first_order() -> None:
-    acc = account({"A": [100]})
+    acc = account({"A": [100, 100]})
     first = acc.place_order(buy(client_order_id="x1"))
     assert acc.place_order(buy(client_order_id="x1")) == first
     again = reload(acc)
     assert again.place_order(buy(client_order_id="x1")) == first
+    again.provider.advance()
     assert again.snapshot().positions[0].quantity == 10
 
 
@@ -188,7 +196,7 @@ def test_risk_limits() -> None:
     prices = {s: [100.0] for s in "ABCDEFGHIJKL"}
     acc = account(prices, limits=RiskLimits(max_order_value=200_000))
     assert "limit for one order" in acc.place_order(buy(quantity=2001)).reason
-    assert acc.place_order(buy(quantity=1900)).status == "COMPLETE"
+    assert acc.place_order(buy(quantity=1900)).status == "OPEN"
     assert "25% limit" in acc.place_order(buy(quantity=1000)).reason
     for symbol in "BCDEFGHIJ":
         waiting = buy(symbol, 1, order_type="LIMIT", price=95)
@@ -197,8 +205,9 @@ def test_risk_limits() -> None:
 
 
 def test_daily_loss_stops_trading() -> None:
-    acc = account({"A": [100, 81, 81], "B": [100, 100, 100]}, limits=RiskLimits())
-    acc.place_order(buy(quantity=1900))
+    prices = {"A": [100, 100, 81, 81, 81], "B": [100] * 5}
+    acc = account(prices, limits=RiskLimits())
+    filled(acc, buy(quantity=1900))
     acc.place_order(buy("B", 1, order_type="LIMIT", price=95))
     acc.provider.advance()
     snapshot = acc.snapshot()
@@ -210,16 +219,16 @@ def test_daily_loss_stops_trading() -> None:
     with pytest.raises(ToolError, match="REDUCING now"):
         acc.set_kill_switch(False, "go on", operator="arun")
     acc.set_trading_state("REDUCING", operator="arun", reason="get out")
-    assert acc.place_order(sell(quantity=1)).status == "COMPLETE"
+    assert acc.place_order(sell(quantity=1)).status == "OPEN"
     assert acc.place_order(buy(quantity=1)).reason_code == "TRADING_REDUCING"
     acc.provider.advance()
     acc.set_trading_state("ACTIVE", operator="arun", reason="new day")
-    assert acc.place_order(buy(quantity=1)).status == "COMPLETE"
+    assert acc.place_order(buy(quantity=1)).status == "OPEN"
 
 
 def test_waiting_buys_do_not_fill_on_the_crash_that_stops_trading() -> None:
-    acc = account({"A": [100, 80], "B": [100, 90]}, limits=RiskLimits())
-    acc.place_order(buy(quantity=1900))
+    acc = account({"A": [100, 100, 80], "B": [100, 100, 90]}, limits=RiskLimits())
+    filled(acc, buy(quantity=1900))
     acc.place_order(buy("B", 1, order_type="LIMIT", price=95))
     acc.provider.advance()
     assert acc.snapshot().orders[0].status == "CANCELLED"
@@ -237,7 +246,7 @@ def test_kill_switch_by_hand() -> None:
             acc.set_kill_switch(False, reason, operator=operator)
     assert acc.trading_state == "HALTED"
     assert not acc.set_kill_switch(False, "back", operator="arun").kill_switch.engaged
-    assert acc.place_order(buy()).status == "COMPLETE"
+    assert acc.place_order(buy()).status == "OPEN"
 
 
 def test_symbol_problems() -> None:

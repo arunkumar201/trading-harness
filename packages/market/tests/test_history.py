@@ -120,3 +120,16 @@ def test_vibe_loader_rows_are_checked_before_use() -> None:
 def test_sample_source_ignores_real_tickers() -> None:
     names: Sequence[InstrumentId] = [INFY]
     assert SampleSource().daily(names, date(2026, 12, 1), DAY) == []
+
+
+def test_paper_trading_reads_traded_prices_and_splits(tmp_path: Path) -> None:
+    store = BarStore(tmp_path, synthetic=False)
+    store.write([daily(date(2026, 12, 18), 1000), daily(DAY, 500)])
+    actions = pd.DataFrame(
+        [{"symbol": "INFY", "ex_date": DAY, "action_type": "split", "ratio": 2.0, "amount": 0.0}]
+    )
+    history = StoredHistory(store, actions=actions)
+    assert history.raw_closes(["infy"])["INFY"].tolist() == [1000.0, 500.0]
+    (split,) = history.share_actions(["INFY"], DAY, DAY)
+    assert (split.symbol, split.ex_date, split.ratio) == ("INFY", DAY, 2.0)
+    assert history.share_actions(["INFY"], date(2026, 12, 18), date(2026, 12, 18)) == []

@@ -30,7 +30,7 @@ def test_synthetic_shape(demo: SyntheticProvider) -> None:
     assert len(instruments) == 40
     assert len({i.sector for i in instruments}) == 8
     bars, meta = demo.bars("zelqora")
-    assert 750 < len(bars) < 790
+    assert 730 < len(bars) < 780  # three years, less the listed NSE holidays
     assert bars[-1].date == END == meta.as_of
     assert meta.synthetic
     assert all(b.low <= min(b.open, b.close) <= max(b.open, b.close) <= b.high for b in bars)
@@ -134,3 +134,18 @@ def test_overview_numbers() -> None:
     assert overview.movers.losers[0].change_pct == -5
     assert overview.sectors[0].members == 3
     assert [p.value for p in overview.index.points] == [100, 101.67]
+
+
+def test_bhavcopy_keeps_the_traded_price_and_lists_splits(tmp_path: Path) -> None:
+    _store(tmp_path, "2024-01-02", 1000.0)
+    _store(tmp_path, "2024-01-03", 200.0)
+    actions = [
+        corporate_actions.CorporateAction("ACME", date(2024, 1, 3), "split", ratio=5),
+        corporate_actions.CorporateAction("ACME", date(2024, 1, 3), "dividend", amount=2),
+    ]
+    corporate_actions.add_actions(actions, paths=DataPaths(tmp_path))
+    provider = BhavcopyProvider(tmp_path)
+    assert provider.raw_closes(["ACME"])["ACME"].tolist() == [1000, 200]
+    found = provider.share_actions(["ACME"], date(2024, 1, 3), date(2024, 1, 3))
+    assert [(a.symbol, a.ex_date, a.ratio) for a in found] == [("ACME", date(2024, 1, 3), 5)]
+    assert provider.share_actions(["ACME"], date(2024, 1, 4), date(2024, 1, 5)) == []

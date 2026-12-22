@@ -26,6 +26,7 @@ EventType = Literal[
     "StrategyResumed",
     "LedgerCorrected",
     "BooksRebuilt",
+    "SharesSplit",
 ]
 
 

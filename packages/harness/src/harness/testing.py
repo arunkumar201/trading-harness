@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 import numpy as np
 import pandas as pd
@@ -14,17 +14,24 @@ from harness.market import (
     Instrument,
     MarketDataProvider,
     Panel,
+    ShareAction,
     _FrameProvider,
 )
 
 
 class FrameProvider(_FrameProvider):
-    """Closes given by the test. ``visible`` rows can grow to simulate new sessions."""
+    """Closes as traded, given by the test. ``visible`` rows can grow to simulate new sessions."""
 
     name = "test"
     synthetic = False
 
-    def __init__(self, close: pd.DataFrame, visible: int | None = None) -> None:
+    def __init__(
+        self,
+        close: pd.DataFrame,
+        visible: int | None = None,
+        actions: Sequence[ShareAction] = (),
+    ) -> None:
+        self.actions = list(actions)
         self.close = close.astype(float)
         self.visible = visible if visible is not None else len(close)
 
@@ -37,6 +44,9 @@ class FrameProvider(_FrameProvider):
     def _panel(self) -> Panel:
         close = self.close.iloc[: self.visible]
         return {f: close * 0 + 1000 if f == "volume" else close for f in FIELDS}
+
+    def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
+        return [a for a in self.actions if a.symbol in symbols and start <= a.ex_date <= end]
 
     def advance(self, sessions: int = 1) -> None:
         self.visible = min(self.visible + sessions, len(self.close))

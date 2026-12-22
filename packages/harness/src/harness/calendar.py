@@ -7,7 +7,7 @@ list for those years. This one refuses to answer for a year it has no list for.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from oq_core.calendar import HOLIDAYS_BY_YEAR, NSE_CLOSE, NSE_OPEN
@@ -15,6 +15,20 @@ from oq_core.calendar import HOLIDAYS_BY_YEAR, NSE_CLOSE, NSE_OPEN
 from harness.tools import ToolError
 
 IST = ZoneInfo("Asia/Kolkata")
+CLOSE_PRICE_FROM = time(15, 0)
+"""NSE works the closing price out from trades from this time on, so it is partly known."""
+
+
+# NSE circulars CMTR/71775 (12 December 2025) and CMTR/72260 (15 January 2026 added). The copied
+# oq_core list stops at 2025.
+_HOLIDAYS_2026 = (
+    "01-15 01-26 03-03 03-26 03-31 04-03 04-14 05-01 05-28 06-26 09-14 10-02 10-20 11-10 "
+    "11-24 12-25"
+)
+LISTED_HOLIDAYS: Mapping[int, frozenset[date]] = {
+    **HOLIDAYS_BY_YEAR,
+    2026: frozenset(date.fromisoformat(f"2026-{day}") for day in _HOLIDAYS_2026.split()),
+}
 
 
 class CalendarGap(ToolError):
@@ -34,7 +48,7 @@ class SessionCalendar:
         *,
         assume_weekdays: bool = False,
     ) -> None:
-        self._holidays: dict[int, frozenset[date]] = {**HOLIDAYS_BY_YEAR, **(extra_holidays or {})}
+        self._holidays: dict[int, frozenset[date]] = {**LISTED_HOLIDAYS, **(extra_holidays or {})}
         self.assume_weekdays = assume_weekdays
 
     def covers(self, year: int) -> bool:

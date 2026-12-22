@@ -1,0 +1,28 @@
+# Which Python package may import which. docs/standards.md has the same table in words.
+[importlinter]
+root_packages =
+    harness
+    harness_api
+    harness_market
+    harness_monitoring
+    harness_prediction
+include_external_packages = True
+
+[importlinter:contract:layers]
+name = Apps use packages, packages use the core, never the other way round
+type = layers
+layers =
+    harness_api
+    harness_market | harness_monitoring | harness_prediction
+    harness
+
+[importlinter:contract:core]
+name = The core knows nothing of web servers or Redis
+type = forbidden
+source_modules =
+    harness
+forbidden_modules =
+    fastapi
+    starlette
+    uvicorn
+    redis
