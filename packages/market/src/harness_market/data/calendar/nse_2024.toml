@@ -1,0 +1,72 @@
+# Added later:
+#   22 Jan: public holiday, trading shut. The equity circular could not be opened; NCL/CMPT/60345,
+#           NCL/DS/60355 and NCL/COM/60353 state it for lending, debt and commodities, and
+#           NSE/MSD/60340 moves the 22 January equity index expiry to Saturday 20 January.
+#   20 May: NSE/CMTR/61518 (8 April 2024), parliamentary elections.
+#   20 Nov: NSE/CMTR/64960 (8 November 2024), read through NCL/CMPT/64968, which cites it.
+# Left out because they fall on a weekend: 14 Apr, 21 Apr, 7 Sep, 12 Oct, 2 Nov.
+# Special sessions: 20 Jan NSE/MSD/60340 (regular hours, replaced the split session of NSE/MSD/59999),
+# 2 Mar NSE/MSD/60677, 18 May NSE/MSD/61893, muhurat NSE/CMTR/64628.
+# 2 March and 18 May ran 09:15-10:00 and 11:30-12:30; the shut time between is not modelled.
+# Settlement: NCL/CMPT/59941 (futures and options segment; the capital market copy was not found),
+# plus 20 May NCL/CMPT/61543, 18 Sep NCL/CMPT/63950, 20 Nov NCL/CMPT/64968.
+
+exchange = "NSE"
+year = 2024
+source_title = "NSE circular: Trading holidays for the calendar year 2024"
+circular_no = "NSE/CMTR/59722"
+circular_date = 2023-12-12
+checked_on = 2026-12-22
+
+holidays = [
+    { date = 2024-01-22, name = "Public holiday in Maharashtra" },
+    { date = 2024-01-26, name = "Republic Day" },
+    { date = 2024-03-08, name = "Mahashivratri" },
+    { date = 2024-03-25, name = "Holi" },
+    { date = 2024-03-29, name = "Good Friday" },
+    { date = 2024-04-11, name = "Id-Ul-Fitr" },
+    { date = 2024-04-17, name = "Shri Ram Navmi" },
+    { date = 2024-05-01, name = "Maharashtra Day" },
+    { date = 2024-05-20, name = "Parliamentary Elections" },
+    { date = 2024-06-17, name = "Bakri Id" },
+    { date = 2024-07-17, name = "Moharram" },
+    { date = 2024-08-15, name = "Independence Day / Parsi New Year" },
+    { date = 2024-10-02, name = "Mahatma Gandhi Jayanti" },
+    { date = 2024-11-01, name = "Diwali Laxmi Pujan" },
+    { date = 2024-11-15, name = "Gurunanak Jayanti" },
+    { date = 2024-11-20, name = "Maharashtra Assembly Elections" },
+    { date = 2024-12-25, name = "Christmas" },
+]
+
+special_sessions = [
+    { date = 2024-01-20, open = 09:15:00, close = 15:30:00, name = "Saturday session" },
+    { date = 2024-03-02, open = 09:15:00, close = 12:30:00, name = "Disaster recovery session" },
+    { date = 2024-05-18, open = 09:15:00, close = 12:30:00, name = "Disaster recovery session" },
+    { date = 2024-11-01, open = 18:00:00, close = 19:00:00, name = "Muhurat" },
+]
+
+settlement_holidays = [
+    { date = 2024-01-22, name = "Public holiday in Maharashtra" },
+    { date = 2024-01-26, name = "Republic Day" },
+    { date = 2024-02-19, name = "Chhatrapati Shivaji Maharaj Jayanti" },
+    { date = 2024-03-08, name = "Mahashivratri" },
+    { date = 2024-03-25, name = "Holi" },
+    { date = 2024-03-29, name = "Good Friday" },
+    { date = 2024-04-01, name = "Annual Bank Closing" },
+    { date = 2024-04-09, name = "Gudi Padwa" },
+    { date = 2024-04-11, name = "Id-Ul-Fitr" },
+    { date = 2024-04-17, name = "Shri Ram Navmi" },
+    { date = 2024-05-01, name = "Maharashtra Day" },
+    { date = 2024-05-20, name = "Parliamentary Elections" },
+    { date = 2024-05-23, name = "Buddha Pournima" },
+    { date = 2024-06-17, name = "Bakri Id" },
+    { date = 2024-07-17, name = "Moharram" },
+    { date = 2024-08-15, name = "Independence Day / Parsi New Year" },
+    { date = 2024-09-16, name = "Eid-e-Milad" },
+    { date = 2024-09-18, name = "Eid-e-Milad (revised)" },
+    { date = 2024-10-02, name = "Mahatma Gandhi Jayanti" },
+    { date = 2024-11-01, name = "Diwali Laxmi Pujan" },
+    { date = 2024-11-15, name = "Gurunanak Jayanti" },
+    { date = 2024-11-20, name = "Maharashtra Assembly Elections" },
+    { date = 2024-12-25, name = "Christmas" },
+]

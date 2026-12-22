@@ -118,7 +118,10 @@ class StoredHistory:
         instruments: dict[str, Instrument] | None = None,
         exchange: str = "NSE",
         calendar: MarketCalendar | None = None,
+        version: str | None = None,
     ) -> None:
+        """``version`` reads one stored dataset version for ever, so a result can be repeated."""
+        self._version = version
         self.synthetic = store.synthetic
         self._store = store
         self._actions = empty_actions() if actions is None else actions.copy()
@@ -216,9 +219,9 @@ class StoredHistory:
 
     def _load(self) -> _Cached:
         # Paper trading asks for the newest session on every order, so read only after a change.
-        stamp = self._store.stamp("1d")
+        stamp = self._version or self._store.stamp("1d")
         if self._cache is None or self._cache[0] != stamp:
-            frame = self._store.daily_frame()
+            frame = self._store.daily_frame(version=stamp or None)
             frame = frame[frame["exchange"] == self._exchange]
             frame = frame.sort_values(["symbol", "date"]).reset_index(drop=True)
             columns = frame[["date", "symbol", *FIELDS]]

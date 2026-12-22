@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from enum import StrEnum
+from statistics import median
 
 from harness_market.ids import InstrumentId
 from harness_market.reference import InstrumentMaster
@@ -54,6 +55,103 @@ class _Recent:
         self._order.append(key)
         self._seen.add(key)
         return True
+
+
+# Limits for ``QualityRules``. They are starting points: tune them on real market days.
+MAX_STALE = timedelta(seconds=60)  # even a thin stock is worth a warning after a minute
+GAP_MULTIPLE = 3  # stale after three times the usual gap between prices
+JUMP_MOVES = 10  # a jump is ten times the usual move
+MIN_JUMP_PCT = 1.0  # and at least 1%, so a flat stock's first real move is not flagged
+FUTURE_SKEW = timedelta(seconds=2)
+_ENOUGH = 10  # samples needed before a stock's own habits are used
+
+
+@dataclass(slots=True)
+class _Habits:
+    day: date
+    newest: datetime
+    reference: float
+    """The last price taken as true."""
+    pending: float | None
+    """A jumped price that no second tick has confirmed yet."""
+    gaps: deque[float]
+    moves: deque[float]
+
+
+class QualityRules:
+    """What makes one stock's price odd, judged against that stock's own day."""
+
+    def __init__(self, history: int = 50) -> None:
+        self._history = history
+        self._habits: dict[InstrumentId, _Habits] = {}
+
+    def observe(
+        self,
+        tick: Tick,
+        *,
+        continuous: bool = True,
+        band_pct: Decimal | None = None,
+        prev_close: Decimal | None = None,
+    ) -> frozenset[str]:
+        """Why an accepted tick is suspect: empty when it is not. Call once per tick.
+
+        Only continuous trading teaches a stock's habits: pre-open prices swing by design.
+        """
+        reasons = set()
+        if tick.exchange_ts - tick.received_ts > FUTURE_SKEW:
+            reasons.add("future_time")
+        outside = (
+            band_pct is not None
+            and prev_close is not None
+            and abs(tick.price - prev_close) * 100 > band_pct * prev_close
+        )
+        if outside:
+            reasons.add("outside_band")
+        if not continuous:
+            return frozenset(reasons)
+        value, day = float(tick.price), tick.exchange_ts.astimezone(IST).date()
+        habits = self._habits.get(tick.instrument)
+        if habits is None or habits.day != day:
+            self._habits[tick.instrument] = _Habits(
+                day,
+                tick.exchange_ts,
+                value,
+                None,
+                deque(maxlen=self._history),
+                deque(maxlen=self._history),
+            )
+            return frozenset(reasons)
+        if len(habits.moves) >= _ENOUGH:
+            limit = max(JUMP_MOVES * median(habits.moves), habits.reference * MIN_JUMP_PCT / 100)
+        else:
+            limit = float("inf")
+        if tick.exchange_ts < habits.newest:
+            reasons.add("backwards")  # checked, but a late price teaches nothing
+            if abs(value - habits.reference) > limit:
+                reasons.add("jump")
+            return frozenset(reasons)
+        if gap := (tick.exchange_ts - habits.newest).total_seconds():
+            habits.gaps.append(gap)  # prints of one instant say nothing about the pace
+        habits.newest = tick.exchange_ts
+        if abs(value - habits.reference) <= limit:
+            habits.moves.append(abs(value - habits.reference))
+            habits.reference, habits.pending = value, None
+        elif habits.pending is not None and abs(value - habits.pending) <= limit:
+            habits.reference, habits.pending = value, None  # a second tick agrees: it is real
+        else:
+            habits.pending = value
+            reasons.add("jump")
+        return frozenset(reasons)
+
+    def stale_limit(
+        self, instrument: InstrumentId, default: timedelta, *, cap: timedelta | None = MAX_STALE
+    ) -> timedelta:
+        """Never below ``default``: a shorter limit would call ordinary pauses stale."""
+        habits = self._habits.get(instrument)
+        if habits is None or len(habits.gaps) < _ENOUGH:
+            return default
+        usual = max(timedelta(seconds=GAP_MULTIPLE * median(habits.gaps)), default)
+        return usual if cap is None else min(usual, max(cap, default))
 
 
 class TickGate:
@@ -100,7 +198,8 @@ class TickGate:
         value = tick.price
         if not value.is_finite() or not 0 < value < MAX_PRICE or value != round(value, 4):
             return Rejected.BAD_PRICE
-        if not 0 <= tick.quantity < MAX_QUANTITY:
+        day_volume = tick.day_volume or 0
+        if not (0 <= tick.quantity < MAX_QUANTITY and 0 <= day_volume < MAX_QUANTITY):
             return Rejected.BAD_QUANTITY
         if tick.exchange_ts - tick.received_ts > self._skew:
             return Rejected.FUTURE

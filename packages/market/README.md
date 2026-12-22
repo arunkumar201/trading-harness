@@ -22,12 +22,15 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | File | Job |
 |---|---|
 | `ids.py` | `NSE:RELIANCE` everywhere |
-| `session.py` | Trading days and hours, closing auction, muhurat |
+| `session.py` | Trading days and hours, closing auction, muhurat, settlement days |
+| `data/calendar/` | One file per exchange and year, naming the circulars it came from |
 | `quality.py` | Rejects or flags each tick; lists missing bars |
 | `bars.py` | Bars that close by exchange time; late ticks make corrections |
 | `live.py` | Snapshot and deltas with bounded queues |
 | `feed.py` | Runs a provider, reconnects, saves bars, reports health |
-| `store.py` | Raw and adjusted, sample and real kept apart |
+| `store.py` | Raw and adjusted, sample and real kept apart; every write is a new dataset version |
+| `manifest.py` | Lists each version's files with their hashes, for `BarStore.verify()` |
+| `corporate_actions.py` | Splits, bonuses and dividends as events; prices adjusted for what was known |
 | `reference.py` | Instrument master with dates: tick, lot, band, sector, renames |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
 | `testing.py` | The checks every daily source must pass |
@@ -42,13 +45,19 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
   closing price from the auction. Pass their ids as `TickGate(closing_auction=...)`. The list
   comes from the exchange's security file, which this package does not download yet.
 - A closed bar only changes through a `correction` event with a higher `revision`.
-- `day_volume` counts what this service saw, so it is short after a late start.
+- `day_volume` is the provider's figure where it sends one, else what this service saw.
+- A quote is `ok`, `stale`, `suspect` or `simulated`. The stale limit is three times the stock's
+  usual gap, from 15 to 60 seconds. Suspect means outside the circuit band, a jump of ten usual
+  moves (at least 1%) that no second price confirms, or a time ahead of ours.
+- A daily bar built from minutes is marked `derived`; the exchange's daily file replaces it.
+- Read a fixed `store.dataset_version("1d")` (or `StoredHistory(version=...)`) to repeat a result.
 - A live run never builds a bar for a period that ended before it started.
 - A source that adjusts its own past prices must be re-fetched whole after a split, and new days
   are only added when they overlap the stored ones.
 - The feed reports itself degraded when it is silent for 30 seconds in market hours, when recent
   prices are all refused, or when the year has no holiday list.
-- `load_previous_closes` must be called again each day, or quotes carry no previous close.
+- `load_previous_closes` must be called again each day, or quotes carry no previous close. Pass
+  the day's corporate `actions` with it, or a split stock looks outside its circuit band.
 
 ## Daily files
 
@@ -81,9 +90,9 @@ provider = StoredHistory(BarStore(data_dir, synthetic=False))
 - No provider for live ticks except sample and replay. A broker feed needs a chosen provider and keys.
 - No Redis publish between processes and no PostgreSQL table for recent bars.
 - The feed keeps today's bars in memory; after a restart, today's live view starts empty.
-- The corporate action list has no `available_at`, only the ex-date.
+- `StoredHistory` still adjusts with the older float code, not `corporate_actions.py`.
 - Stores of adjusted prices are not point in time, so don't backtest on them.
-- Muhurat and budget sessions are listed only up to November 2026.
+- The calendar has no file for 2027, so every tick is refused from 1 January 2027.
 
 ## GitHub issues reserved for this branch
 
@@ -92,11 +101,11 @@ all in `packages/market`.
 
 | Issue | Covered | What it does | What is missing |
 |---|---|---|---|
-| #61 Calendar | Part | 2026 holidays and special sessions with sources, closing auction, unknown years refused | A data file per exchange and year, checked 2020 to 2025 lists, 2027, BSE's own circulars, settlement holidays, `add_sessions`, the list of differences from the copied calendar |
-| #62 Instrument master | Most | Dated records, lookup by symbol, ISIN and day, renames, delisting, list import, CSV, used by the tick gate | A real instrument list, the separate package the issue names, Parquet |
-| #63 Corporate actions | Small part | Applies the copied float adjustment up to the newest day asked for, with an actions hash | Event types, `available_at`, exact fractions, holdings |
+| #61 Calendar | Most | NSE files for 2022 to 2026 with circular numbers, special sessions, settlement days (not 2022), `add_sessions` | 2027, 2020 and 2021, any BSE file (BSE pages did not open); a person should compare the circulars once |
+| #62 Instrument master | Most | Dated records, lookup by symbol, ISIN and day, renames, delisting, list import, CSV, used by the tick gate | A real instrument list, Parquet |
+| #63 Corporate actions | Most | Split, bonus and cash dividend as events, exact fractions, known-at time, holdings | Rights, merger and symbol change raise an error; not yet used by `StoredHistory` |
 | #64 Daily file adapters | Most | NSE (both layouts) and BSE readers, row checks, missing or closed, file hash, contract checks | Never run against the exchanges, terms of use unchecked, BSE address unverified, no schedule |
-| #65 History store | Part | Parquet with `decimal(18,4)`, UTC, atomic writes, a dataset hash | Manifest, reading an old version, `verify`, the read timing for 10 years |
-| #67 Live prices | Part | Latest prices, newest wins for a slow reader, reconnect, sample and replay | Redis between processes, a sequence on each quote, drop and timing metrics, a property test |
-| #68 Bars | Part | Bars by exchange time, one interval at a time, late ticks make corrections, replay test | 15m and 1h built from 1m, 1d, old values in a correction, volume from day volume |
-| #69 Price quality | Part | Stale after 15 s, jump over 20%, future ticks, sample flag | Stale limit per stock, circuit band, `OK`/`SUSPECT` values, feed health events |
+| #65 History store | Most | Versions, old versions readable, `verify`, crash safety | `read()` of 10 years for 500 stocks takes about 15 s (`read_table` under 1 s); old versions are never cleaned up |
+| #67 Live prices | Most | Numbered quotes with quality, newest wins for a slow reader, drop and timing figures | Redis between processes (needs the four processes of #39) |
+| #68 Bars | Most | 1m live; 5m, 15m, 1h and daily from them; corrections with old values; volume from day volume | A recorded day from #36 to compare with |
+| #69 Price quality | Most | Stale limit per stock, circuit band, jump and time checks, `feed.stale` and `feed.recovered` | Limits are untested on real market days |

@@ -16,7 +16,7 @@ from typing import Any
 
 from harness_market.bars import BarEvent
 from harness_market.ids import InstrumentId
-from harness_market.types import Quote
+from harness_market.types import FeedEvent, Quote
 
 Frame = dict[str, Any]
 
@@ -36,6 +36,8 @@ class Subscription:
         self._max_bars = max_bars
         self._quotes: dict[InstrumentId, Quote] = {}
         self._bars: deque[BarEvent] = deque()
+        self._events: deque[FeedEvent] = deque(maxlen=20)
+        self._taken: list[FeedEvent] = []
         self._ready = asyncio.Event()
         self._seq = 0
         self._snapshot_due = True
@@ -46,6 +48,7 @@ class Subscription:
     def _quote(self, quote: Quote) -> None:
         if quote.instrument in self._quotes:
             self.dropped += 1
+            self._hub.quotes_dropped += 1
         self._quotes[quote.instrument] = quote
         self._ready.set()
 
@@ -54,6 +57,10 @@ class Subscription:
             self.close("too_slow")
             return
         self._bars.append(event)
+        self._ready.set()
+
+    def _event(self, event: FeedEvent) -> None:
+        self._events.append(event)
         self._ready.set()
 
     def close(self, reason: str = "closed") -> None:
@@ -67,7 +74,7 @@ class Subscription:
     async def take(self) -> tuple[str, int, list[Quote], list[BarEvent]]:
         """Waits, then gives everything that arrived since the last call."""
         if not self._snapshot_due:
-            while not (self._quotes or self._bars or self.closed_reason):
+            while not (self._quotes or self._bars or self._events or self.closed_reason):
                 self._ready.clear()
                 await self._ready.wait()
         if self.closed_reason:
@@ -80,24 +87,32 @@ class Subscription:
             }
         quotes, self._quotes = self._quotes, {}
         bars, self._bars = self._bars, deque()
+        self._taken = list(self._events)
+        self._events.clear()
         self._seq += 1
         return kind, self._seq, list(quotes.values()), list(bars)
 
     async def get(self) -> Frame:
         kind, seq, quotes, bars = await self.take()
-        return {
+        frame = {
             "type": kind,
             "seq": seq,
             "quotes": [q.as_json() for q in quotes],
-            "bars": [{"kind": e.kind, **e.bar.as_json()} for e in bars],
+            "bars": [e.as_json() for e in bars],
         }
+        if self._taken:
+            frame["events"] = [e.as_json() for e in self._taken]
+        return frame
 
     async def get_text(self) -> str:
         """The same frame as JSON. Each quote is encoded once for all listeners."""
         kind, seq, quotes, bars = await self.take()
         encoded = ",".join(self._hub.encode(q) for q in quotes)
-        events = json.dumps([{"kind": e.kind, **e.bar.as_json()} for e in bars])
-        return f'{{"type":"{kind}","seq":{seq},"quotes":[{encoded}],"bars":{events}}}'
+        closed = json.dumps([e.as_json() for e in bars])
+        health = ""
+        if self._taken:
+            health = f',"events":{json.dumps([e.as_json() for e in self._taken])}'
+        return f'{{"type":"{kind}","seq":{seq},"quotes":[{encoded}],"bars":{closed}{health}}}'
 
 
 class LiveHub:
@@ -106,6 +121,8 @@ class LiveHub:
     def __init__(self, max_bar_events: int = 5000) -> None:
         self.latest: dict[InstrumentId, Quote] = {}
         self.slow_disconnects = 0
+        self.quotes_dropped = 0
+        """Quotes replaced by a newer one before a slow listener read them."""
         self._max_bars = max_bar_events
         self._subscribers: set[Subscription] = set()
         self._encoded: dict[InstrumentId, tuple[Quote, str]] = {}
@@ -139,6 +156,10 @@ class LiveHub:
         for sub in self._subscribers:
             if sub.wants(quote.instrument):
                 sub._quote(quote)
+
+    def publish_event(self, event: FeedEvent) -> None:
+        for sub in list(self._subscribers):
+            sub._event(event)
 
     def publish_bar(self, event: BarEvent) -> None:
         for sub in list(self._subscribers):

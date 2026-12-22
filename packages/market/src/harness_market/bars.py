@@ -9,23 +9,32 @@ from __future__ import annotations
 
 import heapq
 import itertools
-from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
+from datetime import date, datetime, timedelta
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 
 from harness_market.ids import InstrumentId
 from harness_market.quality import Accepted
-from harness_market.session import Phase
+from harness_market.session import IST, OPEN, MarketCalendar, Phase
 from harness_market.types import Flag, Tick, TimeBar
 
-_INHERITED = frozenset({Flag.SYNTHETIC, Flag.PRICE_JUMP, Flag.AUCTION, Flag.OFF_TICK})
+_INHERITED = frozenset({Flag.SYNTHETIC, Flag.PRICE_JUMP, Flag.AUCTION, Flag.OFF_TICK, Flag.SUSPECT})
 
 
 @dataclass(frozen=True, slots=True)
 class BarEvent:
     kind: Literal["closed", "correction"]
     bar: TimeBar
+    previous: TimeBar | None = None
+    """For a correction, the bar as it was before."""
+
+    def as_json(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"kind": self.kind, **self.bar.as_json()}
+        if self.previous is not None:
+            out["previous"] = self.previous.as_json()
+        return out
 
 
 @dataclass(slots=True)
@@ -45,14 +54,14 @@ class _Building:
     closed: bool = False
     flags: set[Flag] = field(default_factory=set)
 
-    def add(self, tick: Tick) -> None:
+    def add(self, tick: Tick, volume: int) -> None:
         if tick.exchange_ts < self.first:
             self.first, self.open = tick.exchange_ts, tick.price
         if tick.exchange_ts >= self.last:
             self.last, self.close = tick.exchange_ts, tick.price
         self.high = max(self.high, tick.price)
         self.low = min(self.low, tick.price)
-        self.volume += tick.quantity
+        self.volume += volume
 
 
 def interval_name(interval: timedelta) -> str:
@@ -79,6 +88,26 @@ class BarBuilder:
         self._order = itertools.count()
         self._gaps: list[tuple[datetime, datetime]] = []
         self._lost: datetime | None = None
+        self._day_volume: dict[InstrumentId, tuple[datetime, int]] = {}
+
+    def _volume(self, tick: Tick, opened: datetime) -> tuple[int, bool]:
+        """Shares this tick adds, and whether the provider's day volume fell."""
+        if tick.day_volume is None:
+            return tick.quantity, False
+        before = self._day_volume.get(tick.instrument)
+        if before is not None and before[0].date() != tick.exchange_ts.date():
+            before = None
+        if before and tick.exchange_ts <= before[0] and tick.day_volume <= before[1]:
+            return 0, False  # arrived out of order: a newer tick's rise already holds it
+        newest = tick.exchange_ts if before is None else max(before[0], tick.exchange_ts)
+        self._day_volume[tick.instrument] = (newest, tick.day_volume)
+        if before is None:
+            # In the day's first minute the exchange's total is this bar, pre-open trades and
+            # all. Later, what came before belongs to minutes this builder did not see.
+            first_minute = tick.exchange_ts < opened + timedelta(minutes=1)
+            return (tick.day_volume if first_minute else tick.quantity), False
+        rise = tick.day_volume - before[1]
+        return (tick.quantity, True) if rise < 0 else (rise, False)
 
     def add(self, tick: Tick, accepted: Accepted) -> list[BarEvent]:
         """Pre-open prices move the quote but belong to no bar."""
@@ -102,8 +131,10 @@ class BarBuilder:
             self.too_late += 1
             return self.advance(tick.exchange_ts)
 
+        volume, reset = self._volume(tick, session.open)
         mine = self._bars.setdefault(tick.instrument, {})
         building = mine.get(start)
+        late_new = building is None
         if building is None:
             late = self.watermark is not None and end + self.lateness <= self.watermark
             building = _Building(
@@ -122,12 +153,15 @@ class BarBuilder:
             mine[start] = building
             if not late:
                 heapq.heappush(self._open, (end, next(self._order), building))
-        building.add(tick)
+        previous = self._publish(building) if building.closed and not late_new else None
+        building.add(tick, volume)
         building.flags |= accepted.flags & _INHERITED
+        if reset:
+            building.flags.add(Flag.FEED_RESET)
         if building.closed:
             building.revision += 1
             building.flags |= {Flag.CORRECTED, Flag.LATE}
-            events.append(BarEvent("correction", self._publish(building)))
+            events.append(BarEvent("correction", self._publish(building), previous))
         events.extend(self.advance(tick.exchange_ts))
         return events
 
@@ -202,3 +236,58 @@ class BarBuilder:
             for who, mine in self._bars.items()
         }
         self._gaps = [g for g in self._gaps if g[1] >= before]
+
+
+def _merge(parts: Sequence[TimeBar], interval: str, start: datetime) -> TimeBar:
+    flags = frozenset().union(*(p.flags for p in parts))
+    return TimeBar(
+        instrument=parts[0].instrument,
+        interval=interval,
+        start=start,
+        open=parts[0].open,
+        high=max(p.high for p in parts),
+        low=min(p.low for p in parts),
+        close=parts[-1].close,
+        volume=sum(p.volume for p in parts),
+        source=parts[-1].source,
+        revision=max(p.revision for p in parts),
+        flags=flags,
+    )
+
+
+def resample(bars: Sequence[TimeBar], minutes: int, calendar: MarketCalendar) -> list[TimeBar]:
+    """Larger bars from one-minute bars, counted from each session's open.
+
+    A minute without trades adds nothing. The closing auction keeps a bar of its own.
+    """
+    name = "1h" if minutes == 60 else f"{minutes}m"
+    size = timedelta(minutes=minutes)
+    opens: dict[date, datetime] = {}
+    groups: dict[tuple[InstrumentId, datetime, bool], list[TimeBar]] = {}
+    for bar in sorted(bars, key=lambda b: (b.instrument, b.start)):
+        day = bar.start.astimezone(IST).date()
+        if day not in opens:
+            session = calendar.session(day)
+            if session is None:
+                raise ValueError(f"There was no session on {day}.")
+            opens[day] = session.open
+        auction = Flag.AUCTION in bar.flags
+        start = bar.start if auction else opens[day] + (bar.start - opens[day]) // size * size
+        groups.setdefault((bar.instrument, start, auction), []).append(bar)
+    return [_merge(parts, name, start) for (_, start, _), parts in groups.items()]
+
+
+def daily_bars(bars: Sequence[TimeBar]) -> list[TimeBar]:
+    """One daily bar per instrument and day from its session's bars.
+
+    The close is the closing auction's where there was one, else the last trade. NSE's official
+    close for other stocks is an average of the last half hour, so use the daily file for that.
+    """
+    groups: dict[tuple[InstrumentId, date], list[TimeBar]] = {}
+    for bar in sorted(bars, key=lambda b: (b.instrument, b.start)):
+        groups.setdefault((bar.instrument, bar.start.astimezone(IST).date()), []).append(bar)
+    out = []
+    for (_, day), parts in groups.items():
+        merged = _merge(parts, "1d", datetime.combine(day, OPEN, IST))
+        out.append(replace(merged, flags=merged.flags - {Flag.AUCTION} | {Flag.DERIVED}))
+    return out

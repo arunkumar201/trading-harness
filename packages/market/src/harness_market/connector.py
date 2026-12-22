@@ -7,9 +7,11 @@ from collections.abc import Iterable
 from harness.tools import Health, Tool, ToolError, ToolInput, ToolResult
 from pydantic import Field
 
+from harness_market.bars import resample
 from harness_market.feed import MarketFeed
 from harness_market.ids import InstrumentId
 from harness_market.session import IST
+from harness_market.types import Quality
 
 
 class LiveQuoteInput(ToolInput):
@@ -19,6 +21,7 @@ class LiveQuoteInput(ToolInput):
 
 class IntradayInput(LiveQuoteInput):
     limit: int = Field(default=60, ge=1, le=400, description="Most bars to return, newest last.")
+    interval: str = Field(default="1m", pattern="^(1m|5m|15m|1h)$", description="Bar length.")
 
 
 class LiveMarketConnector:
@@ -39,7 +42,7 @@ class LiveMarketConnector:
             ),
             Tool(
                 name="get_intraday_bars",
-                description="Today's one-minute prices for one stock.",
+                description="Today's prices for one stock in 1m, 5m, 15m or 1h bars.",
                 input_model=IntradayInput,
                 handler=self._intraday,
             ),
@@ -68,6 +71,7 @@ class LiveMarketConnector:
         if quote is None:
             raise ToolError(f"No live price has arrived for {instrument}.")
         stale = self._feed.is_stale(instrument)
+        quality = self._feed.quality(instrument)
         when = quote.exchange_ts.astimezone(IST)
         summary = (
             f"{instrument.symbol} is at ₹{quote.price:,.2f} "
@@ -75,9 +79,11 @@ class LiveMarketConnector:
         )
         if stale:
             summary += " This price is stale."
+        elif quality is Quality.SUSPECT:
+            summary += " This price is suspect: check it before relying on it."
         return ToolResult(
             summary=summary,
-            data={**quote.as_json(), "stale": stale},
+            data={**quote.as_json(), "stale": stale, "quality": quality.value},
             source=quote.source,
             as_of=quote.exchange_ts.isoformat(),
             synthetic=self._feed.source.synthetic,
@@ -85,11 +91,15 @@ class LiveMarketConnector:
 
     async def _intraday(self, args: IntradayInput) -> ToolResult:
         instrument = self._instrument(args)
-        bars = self._feed.builder.current(instrument)[-args.limit :]
+        bars = self._feed.builder.current(instrument)
+        if bars and args.interval != "1m":
+            minutes = 60 if args.interval == "1h" else int(args.interval[:-1])
+            bars = resample(bars, minutes, self._feed.gate.calendar)
+        bars = bars[-args.limit :]
         if not bars:
             raise ToolError(f"No bars yet today for {instrument}.")
         return ToolResult(
-            summary=f"{len(bars)} one-minute bars for {instrument.symbol}, "
+            summary=f"{len(bars)} {args.interval} bars for {instrument.symbol}, "
             f"last close ₹{bars[-1].close:,.2f}.",
             data={"instrument": instrument, "bars": [b.as_json() for b in bars]},
             source=bars[-1].source,

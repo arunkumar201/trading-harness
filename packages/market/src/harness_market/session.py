@@ -1,24 +1,26 @@
-"""When NSE's cash market is open, and what each moment of the day is.
+"""When the cash market is open, and what each moment of the day is.
 
-The holiday lists and weekend rule come from ``harness.calendar``. This module adds what that
-calendar lacks: the closing auction that started on 3 August 2026, and the Diwali muhurat and
-Union Budget sessions. A year with no official list raises ``CalendarGap``.
+Holidays, special sessions and settlement holidays come from
+``data/calendar/<exchange>_<year>.toml``, one file per exchange and year, each naming its circular.
+A year with a file uses that file alone. An NSE year without one falls back to
+``harness.calendar``, and a year with no list there either raises ``CalendarGap``. To add a year,
+add its file; a list that can't be checked stays out.
 
-BSE is treated as sharing these dates and hours. Check BSE's own circulars before relying on that.
+There is no BSE file yet (BSE's pages could not be opened), so ``MarketCalendar(exchange="BSE")``
+refuses every day. The default NSE calendar is what the rest of the package uses for both exchanges.
 
-Sources, read on 22 December 2026:
-* NSE/CMTR/75479 (30 July 2026): closing auction session live from 3 August 2026.
-* NSE/CMTR/76941 (19 October 2026): muhurat session on 8 November 2026.
-* Budget day sessions on 1 February 2025 and 2026: news reports of the NSE circulars.
-NSE had not published a 2027 list that could be found on that date.
+The closing auction started on 3 August 2026: NSE/CMTR/75479 (30 July 2026).
 """
 
 from __future__ import annotations
 
+import tomllib
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from enum import StrEnum
+from pathlib import Path
+from typing import Any
 
 from harness.calendar import IST, CalendarGap, SessionCalendar
 from oq_core.calendar import MUHURAT_SESSIONS
@@ -32,12 +34,124 @@ CLOSE = time(15, 30)
 AUCTION_CONTINUOUS_CLOSE = time(15, 15)
 AUCTION_END = time(15, 35)
 
-# (open, close) on days outside the weekday calendar: Diwali muhurat and Union Budget days.
+EXCHANGES = ("NSE", "BSE")
+_FIELDS: Mapping[str, type] = {
+    "exchange": str,
+    "year": int,
+    "source_title": str,
+    "circular_no": str,
+    "circular_date": date,
+    "checked_on": date,
+    "holidays": list,
+    "special_sessions": list,
+    "settlement_holidays": list,
+}
+
+
+@dataclass(frozen=True, slots=True)
+class YearCalendar:
+    """One exchange's year, as its circulars give it. Holidays map each date to its name."""
+
+    exchange: str
+    year: int
+    source_title: str
+    circular_no: str
+    circular_date: date
+    checked_on: date
+    holidays: Mapping[date, str]
+    special_sessions: Mapping[date, tuple[time, time]]
+    settlement_holidays: Mapping[date, str] | None
+    """None when no official list could be opened. Unknown, not empty."""
+
+
+def _load_year(path: Path) -> YearCalendar:
+    """Read one file. Raises ``ValueError`` naming the file on anything doubtful."""
+
+    def need(ok: bool, problem: str) -> None:
+        if not ok:
+            raise ValueError(f"{path.name}: {problem}")
+
+    def typed(row: Mapping[str, Any], fields: Mapping[str, type]) -> None:
+        need(row.keys() <= fields.keys(), f"unknown fields {sorted(row.keys() - fields.keys())}")
+        for name, kind in fields.items():
+            # Exact types: a datetime is a date and True is an int, and neither belongs here.
+            need(type(row.get(name)) is kind, f"{name} is missing or not a {kind.__name__}")
+            need(kind is not str or bool(row[name].strip()), f"{name} is empty")
+
+    def by_date(field: str, extra: Mapping[str, type]) -> dict[date, dict[str, Any]]:
+        rows: dict[date, dict[str, Any]] = {}
+        for row in raw[field]:
+            need(type(row) is dict, f"{field} must hold tables")
+            typed(row, {"date": date, "name": str, **extra})
+            day = row["date"]
+            need(day.year == raw["year"], f"{field}: {day} is not in {raw['year']}")
+            need(day not in rows, f"{field}: {day} is listed twice")
+            rows[day] = row
+        return rows
+
+    def holidays(field: str) -> dict[date, str]:
+        rows = by_date(field, {})
+        for day in rows:
+            need(day.weekday() < 5, f"{field}: {day} is on a weekend")
+        return {day: row["name"] for day, row in rows.items()}
+
+    raw = tomllib.loads(path.read_text(encoding="utf-8"))
+    has_settlement = "settlement_holidays" in raw
+    typed(raw, {k: v for k, v in _FIELDS.items() if has_settlement or k != "settlement_holidays"})
+    need(raw["exchange"] in EXCHANGES, f"unknown exchange {raw['exchange']}")
+    need(
+        path.name == f"{raw['exchange'].lower()}_{raw['year']}.toml",
+        f"exchange {raw['exchange']} and year {raw['year']} don't match the file name",
+    )
+    need(raw["checked_on"] >= raw["circular_date"], "checked_on is before circular_date")
+
+    shut = holidays("holidays")
+    special: dict[date, tuple[time, time]] = {}
+    for day, row in by_date("special_sessions", {"open": time, "close": time}).items():
+        need(day.weekday() >= 5 or day in shut, f"special session {day} is a normal trading day")
+        need(row["open"] < row["close"], f"special session {day} opens after it closes")
+        special[day] = (row["open"], row["close"])
+    return YearCalendar(
+        **{k: raw[k] for k in list(_FIELDS)[:6]},
+        holidays=shut,
+        special_sessions=special,
+        settlement_holidays=holidays("settlement_holidays") if has_settlement else None,
+    )
+
+
+def load_calendars(folder: Path) -> dict[tuple[str, int], YearCalendar]:
+    """Every ``<exchange>_<year>.toml`` in ``folder``, by exchange and year."""
+    years = (_load_year(path) for path in sorted(folder.glob("*.toml")))
+    return {(year.exchange, year.year): year for year in years}
+
+
+CALENDARS: Mapping[tuple[str, int], YearCalendar] = load_calendars(
+    Path(__file__).parent / "data" / "calendar"
+)
+
+
+def _holidays(exchange: str) -> dict[int, frozenset[date]]:
+    return {y: frozenset(c.holidays) for (e, y), c in CALENDARS.items() if e == exchange}
+
+
+def _special(exchange: str) -> dict[date, tuple[time, time]]:
+    return {
+        day: hours
+        for (e, _), c in CALENDARS.items()
+        if e == exchange
+        for day, hours in c.special_sessions.items()
+    }
+
+
+EXTRA_HOLIDAYS: Mapping[int, frozenset[date]] = _holidays("NSE")
+# NSE's (open, close) on days outside the weekday calendar: muhurat, budget and test sessions.
 SPECIAL: Mapping[date, tuple[time, time]] = {
-    **{m.session_date: (m.open_time, m.close_time) for m in MUHURAT_SESSIONS},
-    date(2025, 2, 1): (OPEN, CLOSE),
-    date(2026, 2, 1): (OPEN, CLOSE),
-    date(2026, 11, 8): (time(14, 20), CLOSE),
+    **{
+        m.session_date: (m.open_time, m.close_time)
+        for m in MUHURAT_SESSIONS
+        if m.session_date.year not in EXTRA_HOLIDAYS
+    },
+    **_special("NSE"),
 }
 
 
@@ -71,13 +185,40 @@ class Session:
 
 
 class MarketCalendar:
-    """``closing_auction`` differs by instrument: only stocks in the auction stop at 15:15."""
+    """``closing_auction`` differs by instrument: only stocks in the auction stop at 15:15.
 
-    def __init__(self, base: SessionCalendar | None = None) -> None:
-        self.base = base or SessionCalendar()
+    A trading day is any day with a session, so muhurat and budget sessions count.
+    """
+
+    def __init__(self, base: SessionCalendar | None = None, *, exchange: str = "NSE") -> None:
+        if exchange not in EXCHANGES:
+            raise ValueError(f"Unknown exchange {exchange}")
+        self.exchange = exchange
+        self.base = base or SessionCalendar(_holidays(exchange))
+        self._special = SPECIAL if exchange == "NSE" else _special(exchange)
+
+    def covers(self, day: date) -> bool:
+        """True when there is a holiday list for the year of ``day``."""
+        # harness.calendar's own lists are NSE's, so they can't answer for another exchange.
+        listed = self.exchange == "NSE" or (self.exchange, day.year) in CALENDARS
+        return listed and self.base.covers(day.year)
 
     def is_trading_day(self, day: date) -> bool:
-        return day in SPECIAL or self.base.is_session(day)
+        if not self.covers(day):
+            raise CalendarGap(
+                f"There is no {self.exchange} holiday list for {day.year}, "
+                "so trading days can't be worked out."
+            )
+        return day in self._special or self.base.is_session(day)
+
+    def is_settlement_day(self, day: date) -> bool:
+        """True when trades can settle on ``day``. Weekends never settle, even with a session."""
+        year = CALENDARS.get((self.exchange, day.year))
+        if year is None or year.settlement_holidays is None:
+            raise CalendarGap(
+                f"There is no {self.exchange} settlement holiday list for {day.year}."
+            )
+        return day.weekday() < 5 and day not in year.settlement_holidays
 
     def session(self, day: date, *, closing_auction: bool = False) -> Session | None:
         """Hours on ``day``, or None when the market is shut. Raises ``CalendarGap``."""
@@ -86,14 +227,14 @@ class MarketCalendar:
             return datetime.combine(day, moment, IST)
 
         auction = closing_auction and day >= CLOSING_AUCTION_FROM
-        special = SPECIAL.get(day)
+        if not self.is_trading_day(day):
+            return None
+        special = self._special.get(day)
         if special is not None:
             opens, closes = special
             pre_open = at(PRE_OPEN) if opens == OPEN else None
-        elif self.base.is_session(day):
-            opens, closes, pre_open = OPEN, CLOSE, at(PRE_OPEN)
         else:
-            return None
+            opens, closes, pre_open = OPEN, CLOSE, at(PRE_OPEN)
         return Session(
             day=day,
             open=at(opens),
@@ -117,14 +258,37 @@ class MarketCalendar:
                 yield day
             day += timedelta(days=1)
 
+    def sessions_between(self, start: date, end: date) -> int:
+        """How many trading days there are from ``start`` to ``end``, both included."""
+        return sum(1 for _ in self.sessions(start, end))
+
+    def add_sessions(self, day: date, n: int) -> date:
+        """The ``n``-th trading day after ``day``, or before it when ``n`` is negative.
+
+        ``day`` itself may be shut. With ``n`` 0 it must be a trading day.
+        """
+        if n == 0 and not self.is_trading_day(day):
+            raise ValueError(f"{day} is not a trading day")
+        step = timedelta(days=1 if n > 0 else -1)
+        left = abs(n)
+        while left:
+            day += step
+            left -= self.is_trading_day(day)
+        return day
+
 
 __all__ = [
+    "CALENDARS",
     "CALENDAR_VERSION",
     "CLOSING_AUCTION_FROM",
+    "EXCHANGES",
+    "EXTRA_HOLIDAYS",
     "IST",
     "SPECIAL",
     "CalendarGap",
     "MarketCalendar",
     "Phase",
     "Session",
+    "YearCalendar",
+    "load_calendars",
 ]
