@@ -14,11 +14,18 @@ from uuid import NAMESPACE_URL, uuid5
 from pydantic import BaseModel, ConfigDict
 
 EventType = Literal[
+    "OrderInitialized",
     "OrderDenied",
+    "OrderSubmitted",
     "OrderAccepted",
+    "OrderRejected",
     "OrderTriggered",
     "OrderFilled",
+    "OrderCancelRequested",
+    "OrderCancelRejected",
     "OrderCanceled",
+    "OrderExpired",
+    "OrderUnknown",
     "TradingStateChanged",
     "LimitsChanged",
     "SessionStarted",
