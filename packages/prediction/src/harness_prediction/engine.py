@@ -143,8 +143,9 @@ def train(
     except LookaheadError as error:
         lookahead = str(error).splitlines()[0]
     calendar = data.sessions.to_numpy()
+    embargo = max(settings.embargo_sessions, spec.horizon)
     labels = build_labels(data, frame[["instrument_id", "session"]], spec)
-    tested = out_of_sample(frame, labels, names, calendar, settings, threads)
+    tested = out_of_sample(frame, labels, names, calendar, embargo, settings, threads)
     report = build_report(tested, spec, settings)
     checks = release_checks(data, report, lookahead)
 
@@ -157,7 +158,7 @@ def train(
         rows["session"].to_numpy(),
         calendar,
         calibration_blocks=settings.calibration_blocks,
-        embargo=settings.embargo_sessions,
+        embargo=embargo,
         method=settings.calibration_method,
     )
     artifacts = model.artifacts()

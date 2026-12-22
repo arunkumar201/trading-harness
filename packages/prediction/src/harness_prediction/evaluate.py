@@ -37,7 +37,7 @@ class TrainSettings(Record):
     min_train_sessions: int = Field(default=500, ge=20)
     test_sessions: int = Field(default=60, ge=1)
     max_train_sessions: int | None = Field(default=None, ge=20)
-    embargo_sessions: int = Field(default=5, ge=0)
+    embargo_sessions: int = Field(default=0, ge=0, description="Never less than the horizon")
     calibration_blocks: int = Field(default=3, ge=2, le=10)
     calibration_method: Literal["sigmoid", "isotonic"] = "sigmoid"
     lightgbm: LightGbmSettings = LightGbmSettings()
@@ -60,6 +60,7 @@ def out_of_sample(
     labels: pd.DataFrame,
     names: tuple[str, ...],
     calendar: np.ndarray,
+    embargo: int,
     settings: TrainSettings,
     threads: int,
 ) -> pd.DataFrame:
@@ -71,7 +72,7 @@ def out_of_sample(
         calendar,
         min_train=settings.min_train_sessions,
         test_size=settings.test_sessions,
-        embargo=settings.embargo_sessions,
+        embargo=embargo,
         max_train=settings.max_train_sessions,
     )
     x = frame.loc[:, list(names)]
@@ -86,7 +87,7 @@ def out_of_sample(
                 session[fold.train],
                 calendar,
                 calibration_blocks=1 if model_name == "base_rate" else settings.calibration_blocks,
-                embargo=settings.embargo_sessions,
+                embargo=embargo,
                 method=settings.calibration_method,
             )
             for head, values in model.predict(x.iloc[fold.test]).items():

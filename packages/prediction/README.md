@@ -22,11 +22,17 @@ The demo prices are invented. Its results say nothing about real stocks.
 ## Use it
 
 ```python
-from harness_prediction import FileModelRegistry, SqliteForecastStore, TrainSettings, forecast, train
+from harness_prediction import (
+    FileModelRegistry,
+    SqliteForecastStore,
+    TrainSettings,
+    forecast,
+    train,
+)
 from harness_prediction import DEFAULT_SPECS, PredictionTools
 
 registry, store = FileModelRegistry("var/models"), SqliteForecastStore("var/forecasts.sqlite")
-card = train(market_data, DEFAULT_SPECS[0], TrainSettings(), registry)       # slow, in a worker
+card = train(market_data, DEFAULT_SPECS[0], TrainSettings(), registry)  # slow, in a worker
 store.save(forecast(market_data, card.model_id, registry, next_session=day))  # after each close
 PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # fast read
 ```
@@ -77,7 +83,7 @@ How to score it. Let `t` be `as_of_session`:
   and compares them. Tests plant three kinds of leak and check that this catches them.
 - **No survivorship bias:** a stock that stops trading without a delisting record is an error.
 - **Walk-forward:** train on the past, test on the next block. Training rows whose result overlaps
-  the test block are purged, plus an embargo.
+  the test block are purged, plus an embargo at least as long as the horizon.
 - **Two baselines:** the historical average, and a small linear model on momentum and volatility.
 - **Calibration:** fitted on purged predictions inside the training period only.
 - **Costs:** STT, stamp duty, exchange and SEBI fees, GST, depository charge, spread and impact.
