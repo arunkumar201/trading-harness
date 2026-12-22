@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Checks style and types. CI runs the same commands.
 #
-#   scripts/lint.sh [python|web|infra]        one part, or all of them
-#   scripts/lint.sh --fix [python|web|infra]  fix what can be fixed first
+#   scripts/lint.sh [python|web|infra|secrets]  one part, or all of them
+#   scripts/lint.sh --fix [python|web]          fix what can be fixed first
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
@@ -22,6 +22,8 @@ python() {
     say "Types: $source"
     uv run --all-packages mypy "$source"
   done
+  # The rules are in .importlinter: which package may import which.
+  uv run --all-packages --with import-linter==2.18 lint-imports
 }
 
 web() {
@@ -34,15 +36,25 @@ web() {
 
 infra() {
   need uv "Run scripts/setup.sh first."
-  uvx --from shellcheck-py==0.12.0.1 shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/lib/*.sh
+  uvx --from shellcheck-py==0.12.0.1 shellcheck -x -P SCRIPTDIR scripts/*.sh scripts/lib/*.sh .githooks/pre-commit
   uvx --from actionlint-py==1.7.12.25 actionlint
+}
+
+# Looks for keys and passwords in every file that git tracks or would add.
+# If a finding is not a secret, end that line with: pragma: allowlist secret
+secrets() {
+  need uv "Run scripts/setup.sh first."
+  git ls-files -z --cached --others --exclude-standard -- ':!:*.lock' ':!:*lock.yaml' ':!:*.svg' ':!:vendor' |
+    while IFS= read -r -d '' file; do if [ -f "$file" ]; then printf '%s\0' "$file"; fi; done |
+    xargs -0 uvx --from detect-secrets==1.5.0 detect-secrets-hook --
 }
 
 case "${1:-all}" in
   python) python ;;
   web) web ;;
   infra) infra ;;
-  all) python; web; infra ;;
+  secrets) secrets ;;
+  all) python; web; infra; secrets ;;
   -h | --help) usage; exit 0 ;;
   *) die "Unknown part $1. See --help." ;;
 esac

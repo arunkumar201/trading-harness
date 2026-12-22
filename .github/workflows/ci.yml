@@ -65,6 +65,7 @@ jobs:
           version: ${{ env.UV_VERSION }}
           enable-cache: false
       - run: scripts/lint.sh infra
+      - run: scripts/lint.sh secrets
       - run: scripts/start.sh --metrics
       - run: scripts/seed.sh
       - run: scripts/check.sh

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gets this computer ready. Safe to run again: it never changes a value you have set.
 #
-#   scripts/setup.sh             make .env, install the Python and web packages
+#   scripts/setup.sh             make .env, install the packages, turn on the commit checks
 #   scripts/setup.sh --env-only  make .env only, which is all that Docker needs
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -25,11 +25,35 @@ done
 say "Local passwords are in .env, which git ignores"
 $env_only && exit 0
 
-need uv "See https://docs.astral.sh/uv/getting-started/installation/"
-need node "Install Node.js 24."
-need pnpm "See https://pnpm.io/installation"
-say "Installing Python packages"
+# List everything that is missing at once, not one per run.
+missing=""
+want() { missing="$missing
+  - $1"; }
+command -v git >/dev/null 2>&1 || want "Git: https://git-scm.com/downloads"
+command -v uv >/dev/null 2>&1 || want "uv: https://docs.astral.sh/uv/getting-started/installation/"
+if ! command -v node >/dev/null 2>&1; then
+  want "Node.js 24: https://nodejs.org/en/download"
+elif ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 12) ? 0 : 1)'; then
+  want "Node.js 22.12 or newer, 24 is best. This computer has $(node --version)."
+fi
+command -v pnpm >/dev/null 2>&1 || want "pnpm 10: https://pnpm.io/installation"
+[ -z "$missing" ] || die "Install these, then run scripts/setup.sh again:$missing"
+
+say "Installing Python packages (uv also gets the right Python)"
 uv sync --locked --all-packages
+if [ "$(uname)" = Darwin ] && ! uv run --no-sync python -c "import lightgbm" >/dev/null 2>&1; then
+  say "Note: forecasts need one more library on a Mac. Run: brew install libomp"
+fi
+
 say "Installing web packages"
 pnpm --dir apps/web install --frozen-lockfile
-say "Ready. Start the app with scripts/start.sh, or scripts/dev.sh to edit code."
+
+if [ -z "$(git config core.hooksPath || true)" ]; then
+  git config core.hooksPath .githooks
+  say "Turned on the checks that run before each commit"
+elif [ "$(git config core.hooksPath)" != .githooks ]; then
+  say "Note: you use your own Git hooks folder, so .githooks/pre-commit won't run by itself."
+fi
+
+docker info >/dev/null 2>&1 || say "Note: Docker is not running. scripts/start.sh needs it, scripts/dev.sh doesn't."
+say "Ready. Run scripts/dev.sh to write code, or scripts/start.sh for the whole app in Docker."
