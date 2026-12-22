@@ -1,10 +1,10 @@
 import json
 from collections.abc import Mapping
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pandas as pd
-from harness.market import MarketDataProvider, SyntheticProvider
+from harness.market import MarketDataProvider, ShareAction, SyntheticProvider
 from harness.paper import OrderTicket, PaperAccount, RiskLimits
 from harness.research import BacktestSpec
 from harness.testing import FrameProvider, SessionClock, frame
@@ -14,6 +14,7 @@ from harness_backtest import (
     PriceBands,
     RankedStrategy,
     ReplayProvider,
+    Strategy,
     TradingRun,
     build_report,
     check_lookahead,
@@ -22,6 +23,7 @@ from harness_backtest import (
     submit,
 )
 from harness_backtest.replay import sessions
+from harness_backtest.report import trades
 
 START = date(2024, 7, 1)
 SPEC = BacktestSpec(strategy="momentum", lookback=60, top_n=5, rebalance_days=21)
@@ -57,12 +59,12 @@ def test_nothing_fills_on_the_day_it_was_decided() -> None:
     assert [(s.day, s.ticket.symbol, s.ticket.side) for s in result.sent] == [
         (days[0], "A", "BUY"),
         (days[2], "A", "SELL"),
-        (days[3], "B", "BUY"),  # after the sale has filled
+        (days[2], "B", "BUY"),  # there is cash for it without the sale
     ]
     assert [(f.day, f.symbol, f.price) for f in result.fills] == [
         (days[1], "A", 101.0),
         (days[3], "A", 103.0),
-        (days[4], "B", 54.0),
+        (days[3], "B", 53.0),
     ]
 
 
@@ -71,8 +73,11 @@ def test_the_same_days_in_paper_give_the_same_orders(source: SyntheticProvider) 
 
     days = sessions(source, START, None)
     market = ReplayProvider(source, days[0])
-    account = DatedPaperAccount(market, account_id="paper", clock=SessionClock(market))
-    paper = TradingRun(account, market, RankedStrategy(SPEC))
+    limits = RiskLimits(max_auto_fills_per_strategy=10_000)  # as if a person kept resuming it
+    account = DatedPaperAccount(
+        market, limits=limits, account_id="paper", clock=SessionClock(market)
+    )
+    paper = TradingRun(account, market, RankedStrategy(SPEC), pause=lambda _: None)
     sent = []
     for day in days:
         market.advance_to(day)
@@ -181,3 +186,133 @@ class PeekingAtVolume:
 
 def test_a_strategy_that_reads_tomorrows_volume_is_caught(source: SyntheticProvider) -> None:
     assert check_lookahead(source, PeekingAtVolume, start=START, checks=3)
+
+
+# --- paper mode trades like the backtest ---------------------------------------------------------
+
+LOOSE = RiskLimits(
+    max_position_pct=100,
+    max_sector_pct=100,
+    max_order_value=2_000_000,
+    max_daily_loss=10_000_000,
+    max_drawdown_pct=100,
+)
+
+
+def _paper(
+    provider: MarketDataProvider, strategy: Strategy, days: list[date], **limits: object
+) -> tuple[ReplayProvider, TradingRun]:
+    market = ReplayProvider(provider, days[0])
+    account = DatedPaperAccount(
+        market,
+        limits=LOOSE.model_copy(update=limits),
+        account_id="paper",
+        clock=SessionClock(market),
+    )
+    return market, TradingRun(account, market, strategy, pause=lambda _: None)
+
+
+def test_a_restarted_paper_job_sends_the_same_orders(source: SyntheticProvider) -> None:
+    days = sessions(source, START, None)[:70]
+    market, steady = _paper(source, RankedStrategy(SPEC), days, max_auto_fills_per_strategy=10_000)
+    other, job = _paper(source, RankedStrategy(SPEC), days, max_auto_fills_per_strategy=10_000)
+    expected, got = [], []
+    for day in days:
+        market.advance_to(day)
+        other.advance_to(day)
+        expected += steady.step()[0]
+        got += job.step()[0]
+        saved = json.loads(json.dumps([job.account.to_state(), job.to_state()]))
+        account = DatedPaperAccount.from_state(saved[0], other, clock=SessionClock(other))
+        job = TradingRun(account, other, RankedStrategy(SPEC), pause=lambda _: None)
+        job.restore(saved[1])
+
+    assert _orders(got) == _orders(expected)
+
+
+def test_strategy_orders_are_marked_and_kept_under_the_rate_limit() -> None:
+    names = [f"S{i}" for i in range(8)]
+    provider = FrameProvider(frame({n: [100.0, 100.0] for n in names}), visible=1)
+    now = [datetime(2024, 1, 1, 11, tzinfo=UTC)]
+
+    def pause(seconds: float) -> None:
+        now[0] += timedelta(seconds=seconds)
+
+    account = PaperAccount(provider, clock=lambda: now[0])
+    run = TradingRun(account, provider, Scripted({n: 0.05 for n in names}), pause=pause)
+
+    sent, _ = run.step()
+
+    assert [s.reason for s in sent] == [None] * 8
+    assert {s.order.strategy_id for s in sent} == {"strategy"}
+
+
+def test_a_strategy_that_decides_daily_still_buys() -> None:
+    rising = [100.0 * 1.1**i for i in range(6)]
+    provider = FrameProvider(frame({"A": rising, "B": [50.0] * 6}))
+    daily = Scripted({"A": 0.3}, None, *[{"A": 0.3, "B": 0.3}] * 4)  # trims A every day
+
+    result = run_backtest(provider, daily, limits=LOOSE)
+
+    assert "B" in {f.symbol for f in result.fills}
+
+
+def test_buys_wait_for_a_late_sale() -> None:
+    # A closes at its lower limit twice, so its sale fills two days late.
+    provider = FrameProvider(
+        frame({"A": [100.0, 100.0, 100.0, 80.0, 64.0, 66.0, 66.0], "B": [50.0] * 7})
+    )
+    days = sessions(provider, None, None)
+
+    result = run_backtest(
+        provider, Scripted({"A": 0.9}, None, {"B": 0.9}), limits=LOOSE, slippage_bps=0
+    )
+
+    assert [(f.day, f.symbol, f.side) for f in result.fills] == [
+        (days[1], "A", "BUY"),
+        (days[5], "A", "SELL"),
+        (days[6], "B", "BUY"),
+    ]
+
+
+def test_a_new_decision_replaces_a_waiting_buy() -> None:
+    # B closes at its upper limit twice, so the buy is still waiting when the strategy drops it.
+    provider = FrameProvider(frame({"B": [100.0, 120.0, 144.0, 145.0, 145.0]}))
+
+    result = run_backtest(provider, Scripted({"B": 0.1}, None, {}), limits=LOOSE)
+
+    assert result.fills == []
+    assert result.cancelled == ["Replaced by a newer decision."]
+
+
+def test_a_split_does_not_spoil_the_trades() -> None:
+    close = frame({"A": [100.0, 100.0, 100.0, 55.0, 55.0, 55.0]})
+    split = ShareAction(symbol="A", ex_date=close.index[3].date(), ratio=2)
+    provider = FrameProvider(close, actions=[split])
+
+    result = run_backtest(
+        provider, Scripted({"A": 0.1}, None, None, {}), limits=LOOSE, slippage_bps=0
+    )
+    (trade,) = trades(result)
+
+    bought, sold = result.fills
+    assert trade.size == sold.quantity == 2 * bought.quantity
+    assert trade.entry_price == 50.0
+    assert trade.pnl > 0
+
+
+def test_a_band_listed_late_still_counts_as_assumed() -> None:
+    provider = FrameProvider(frame({"A": [100.0, 101.0, 102.0]}))
+    last = sessions(provider, None, None)[-1]
+    bands = PriceBands([BandRow("A", last, Decimal("0.10"))])
+
+    result = run_backtest(provider, Scripted({"A": 0.1}), bands=bands)
+
+    assert any("no price band listed" in w for w in build_report(result)["warnings"])
+
+
+def test_a_peek_through_the_original_source_is_caught(source: SyntheticProvider) -> None:
+    ignores_its_argument = lambda _: Peeking(source)  # noqa: E731
+
+    assert check_lookahead(source, ignores_its_argument, start=START, checks=3)
+    assert "panel" not in vars(source)  # the source is put back as it was

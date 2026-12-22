@@ -7,19 +7,27 @@ close, so a price is never traded on in the same bar that produced the signal.
 from __future__ import annotations
 
 import math
+import time
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
+import pandas as pd
 from harness.market import MarketDataProvider
 from harness.paper import AccountSnapshot, OrderTicket, OrderView, PaperAccount
 from harness.research import BacktestSpec, rebalance_weights
 
+STRATEGY_ID = "strategy"
+
 
 class Strategy(Protocol):
+    """A strategy that remembers something between sessions also has ``to_state()``, returning
+    plain JSON values, and ``restore(state)``, so that a paper job can be restarted.
+    """
+
     def decide(self, market: MarketDataProvider) -> Mapping[str, float] | None:
         """Target share of equity per stock, from prices up to ``market.last_session()``.
 
@@ -33,19 +41,28 @@ class RankedStrategy:
 
     def __init__(self, spec: BacktestSpec) -> None:
         self.spec = spec
-        self._waited: int | None = None
+        self._decided_on: date | None = None
+
+    def to_state(self) -> dict[str, Any]:
+        day = self._decided_on
+        return {"decided_on": None if day is None else day.isoformat()}
+
+    def restore(self, state: Mapping[str, Any]) -> None:
+        day = state["decided_on"]
+        self._decided_on = None if day is None else date.fromisoformat(day)
 
     def decide(self, market: MarketDataProvider) -> Mapping[str, float] | None:
-        if self._waited is not None and self._waited + 1 < self.spec.rebalance_days:
-            self._waited += 1
-            return None
         symbols = self.spec.symbols or [i.symbol for i in market.instruments()]
         close = market.panel(symbols)["close"]
+        if self._decided_on is not None:
+            since = int((close.index > pd.Timestamp(self._decided_on)).sum())
+            if since < self.spec.rebalance_days:
+                return None
         need = 0 if self.spec.strategy == "equal_weight" else self.spec.lookback
         if len(close) <= need:
             return None
         weights, _ = rebalance_weights(self.spec, close, np.array([len(close) - 1]))
-        self._waited = 0
+        self._decided_on = market.last_session()
         return {str(s): float(w) for s, w in zip(close.columns, weights[0], strict=True) if w > 0}
 
 
@@ -107,10 +124,45 @@ class Sent:
     reason: str | None
 
 
+class Pacer:
+    """Keeps a batch of orders under the account's limit per second, by waiting."""
+
+    def __init__(self, pause: Callable[[float], None] = time.sleep) -> None:
+        self._pause = pause
+        self._placed = 0
+
+    def reset(self) -> None:
+        self._placed = 0
+
+    def wait(self, account: PaperAccount) -> None:
+        """Call before an order is checked or placed."""
+        if self._placed >= account.limits.max_orders_per_second:
+            self._pause(1.05)
+            self._placed = 0
+
+    def placed(self) -> None:
+        self._placed += 1
+
+
 def submit(
-    account: PaperAccount, market: MarketDataProvider, tickets: list[OrderTicket]
+    account: PaperAccount,
+    market: MarketDataProvider,
+    tickets: list[OrderTicket],
+    *,
+    strategy_id: str | None = STRATEGY_ID,
+    pacer: Pacer | None = None,
 ) -> list[Sent]:
-    """Send ``tickets`` in the market's newest session. Each waits for a later close."""
+    """Send ``tickets`` in the market's newest session. Each waits for a later close.
+
+    ``strategy_id`` marks them as automatic, so the account pauses the strategy after its limit of
+    fills until a person resumes it.
+    """
     day = market.last_session()
-    orders = [(ticket, account.place_order(ticket)) for ticket in tickets]
-    return [Sent(day, ticket, order, order.reason) for ticket, order in orders]
+    pacer = pacer or Pacer()
+    sent = []
+    for ticket in tickets:
+        pacer.wait(account)
+        order = account.place_order(ticket, strategy_id=strategy_id)
+        pacer.placed()
+        sent.append(Sent(day, ticket, order, order.reason))
+    return sent

@@ -2,72 +2,157 @@
 
 :class:`TradingRun` is what a paper trading job calls once per new session. :func:`run_backtest`
 calls the same thing over past sessions. Each step moves the account to the new session, which fills
-what was waiting, then asks the strategy what to hold and sends the orders. When something has to be
-sold first, the buys go a session later, once the sales have brought in the cash.
+what was waiting, then asks the strategy what to hold and sends the orders. A buy that needs the
+cash from a sale waits until the sale has filled.
 """
 
 from __future__ import annotations
 
+import math
+import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
+from fractions import Fraction
+from typing import Any, cast
 
 import numpy as np
 import pandas as pd
 from harness.market import MarketDataProvider
-from harness.paper import AccountSnapshot, OrderTicket, PaperAccount, RiskLimits
+from harness.paper import AccountSnapshot, OrderTicket, OrderView, PaperAccount, RiskLimits
+from harness.risk import ReasonCode
 from harness.testing import SessionClock
 
 from harness_backtest.account import DatedPaperAccount
 from harness_backtest.bands import PriceBands
 from harness_backtest.replay import ReplayProvider, sessions
-from harness_backtest.strategy import Sent, Strategy, rebalance, submit
+from harness_backtest.strategy import STRATEGY_ID, Pacer, Sent, Strategy, rebalance, submit
 
 AccountFactory = Callable[[MarketDataProvider], PaperAccount]
 
 
 class TradingRun:
+    """One strategy trading one account. A paper job calls :meth:`step` once per new session.
+
+    A job that restarts saves ``account.to_state()`` and :meth:`to_state` together after each step,
+    and loads both before the next one.
+    """
+
     def __init__(
-        self, account: PaperAccount, market: MarketDataProvider, strategy: Strategy
+        self,
+        account: PaperAccount,
+        market: MarketDataProvider,
+        strategy: Strategy,
+        *,
+        strategy_id: str | None = STRATEGY_ID,
+        pause: Callable[[float], None] = time.sleep,
     ) -> None:
         self.account = account
         self.market = market
         self.strategy = strategy
-        self.pending: dict[str, float] | None = None  # decided, waiting for sales to fill
+        self.strategy_id = strategy_id
+        self._pacer = Pacer(pause)
         self._stepped: date | None = None
+        self._own: set[str] = set()  # ids of this run's orders that may still be waiting
+        # The last decision while some of its buys wait for sales, and the stocks already bought.
+        self._targets: dict[str, float] | None = None
+        self._bought: set[str] = set()
+
+    def to_state(self) -> dict[str, Any]:
+        keep = getattr(self.strategy, "to_state", None)
+        return {
+            "stepped": None if self._stepped is None else self._stepped.isoformat(),
+            "own": sorted(self._own),
+            "targets": self._targets,
+            "bought": sorted(self._bought),
+            "strategy": None if keep is None else keep(),
+        }
+
+    def restore(self, state: Mapping[str, Any]) -> None:
+        stepped = state["stepped"]
+        self._stepped = None if stepped is None else date.fromisoformat(stepped)
+        self._own = set(state["own"])
+        self._targets = state["targets"]
+        self._bought = set(state["bought"])
+        if state["strategy"] is not None:
+            cast("Any", self.strategy).restore(state["strategy"])
 
     def step(self) -> tuple[list[Sent], dict[str, float] | None]:
-        """Handle the market's newest session. Returns (orders sent now, targets decided now)."""
+        """Handle the market's newest session. Returns (orders sent now, targets decided now).
+
+        A new decision replaces the orders still waiting from the one before. Sales go first. A
+        buy the account can take now goes with them; the others wait until no sale is waiting.
+        """
         day = self.market.last_session()
         if day == self._stepped:
             return [], None
         self._stepped = day
+        self._pacer.reset()
         self.account.refresh()
         decided = self.strategy.decide(self.market)
-        if decided is None:
-            # The buys that waited for sales. A sale that was refused waits for the next decision.
-            waiting = [] if self.pending is None else self._tickets(self.pending)
-            tickets = [t for t in waiting if t.side == "BUY"]
-            self.pending = None
-        else:
-            targets = dict(decided)
-            tickets = self._tickets(targets)
-            sells = [t for t in tickets if t.side == "SELL"]
-            self.pending = targets if sells else None
-            tickets = sells or tickets
-        sent = submit(self.account, self.market, tickets)
+        sent: list[Sent] = []
+        if decided is not None:
+            self._targets, self._bought = dict(decided), set()
+            self._cancel_waiting(sorted(self._waiting_symbols() | set(self._targets)))
+            sent = self._send([t for t in self._tickets(self._targets) if t.side == "SELL"])
+        if self._targets is not None:
+            sent += self._buy(self._targets)
+        self._own = {o.id for o in self._waiting()}
         return sent, None if decided is None else dict(decided)
+
+    def _buy(self, targets: Mapping[str, float]) -> list[Sent]:
+        selling = any(o.side == "SELL" for o in self._waiting())
+        sent: list[Sent] = []
+        for ticket in self._tickets(targets):
+            if ticket.side != "BUY" or ticket.symbol in self._bought:
+                continue
+            if selling:
+                self._pacer.wait(self.account)
+                if not self.account.preview(ticket, strategy_id=self.strategy_id).allowed:
+                    continue  # try again once the sales have brought in cash
+            sent += self._send([ticket])
+            self._bought.add(ticket.symbol)
+        if not selling:
+            self._targets, self._bought = None, set()
+        return sent
+
+    def _send(self, tickets: list[OrderTicket]) -> list[Sent]:
+        sent = submit(
+            self.account,
+            self.market,
+            tickets,
+            strategy_id=self.strategy_id,
+            pacer=self._pacer,
+        )
+        self._own |= {s.order.id for s in sent}
+        return sent
+
+    def _waiting(self) -> list[OrderView]:
+        """This run's orders that haven't filled. A person's own orders are never touched."""
+        orders = self.account.snapshot().orders
+        return [o for o in orders if o.status == "OPEN" and o.id in self._own]
+
+    def _waiting_symbols(self) -> set[str]:
+        return {o.symbol for o in self._waiting()}
+
+    def _cancel_waiting(self, symbols: list[str]) -> None:
+        # A stock with no price today keeps its order: it could not be placed again.
+        prices = self._prices(symbols)
+        for order in self._waiting():
+            if math.isfinite(prices.get(order.symbol, math.nan)):
+                self.account.cancel_order(order.id)
+
+    def _prices(self, symbols: list[str]) -> dict[str, float]:
+        if not symbols:
+            return {}
+        closes = self.market.raw_closes(symbols, start=self.market.last_session())
+        return {} if closes.empty else {str(s): float(v) for s, v in closes.iloc[-1].items()}
 
     def _tickets(self, targets: Mapping[str, float]) -> list[OrderTicket]:
         snapshot = self.account.snapshot()
         symbols = sorted({p.symbol for p in snapshot.positions} | set(targets))
-        if not symbols:
-            return []
-        today = self.market.last_session()
-        closes = self.market.raw_closes(symbols, start=today)
-        prices = {} if closes.empty else {str(s): float(v) for s, v in closes.iloc[-1].items()}
-        return rebalance(snapshot, targets, prices)
+        return rebalance(snapshot, targets, self._prices(symbols))
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +165,15 @@ class Filled:
     quantity: int
     price: float
     charges: float
+
+
+@dataclass(frozen=True, slots=True)
+class Split:
+    """A split or bonus of a stock that was held."""
+
+    day: date
+    symbol: str
+    ratio: Fraction  # shares after for each share before
 
 
 @dataclass(frozen=True)
@@ -97,6 +191,7 @@ class RunResult:
     bands: PriceBands
     stopped_on: date | None  # the day a risk limit engaged the kill switch
     untraded: list[str]  # held at the end, with no price on the last day
+    splits: list[Split]
 
 
 def run_backtest(
@@ -114,6 +209,9 @@ def run_backtest(
     """Replay ``strategy`` on ``source`` through the paper account.
 
     ``start`` is the first session the strategy is asked. Earlier prices stay visible to it.
+
+    No person is there to resume a strategy, so the account's limit on automatic fills is not
+    applied here; the report says when paper trading would have paused.
     """
     days = sessions(source, start, end)
     if not days:
@@ -133,13 +231,16 @@ def run_backtest(
         )
     else:
         account = account_factory(market)
-    run = TradingRun(account, market, strategy)
+    # A replay clock spaces the orders by itself, so there is nothing to wait for.
+    pause: Callable[[float], None] = time.sleep if account_factory else lambda _: None
+    run = TradingRun(account, market, strategy, strategy_id=None, pause=pause)
 
     equity: list[float] = []
     decisions: dict[date, dict[str, float]] = {}
     sent: list[Sent] = []
     fills: list[Filled] = []
     cancelled: list[str] = []
+    splits: list[Split] = []
     stopped_on = None
     for day in days:
         market.advance_to(day)
@@ -151,7 +252,12 @@ def run_backtest(
         equity.append(snapshot.equity)
         for event in account.drain_events():
             if event.type == "OrderCanceled":
-                cancelled.append(event.payload["order"]["reason"])
+                order = event.payload["order"]
+                replaced = order["reason_code"] == ReasonCode.CANCELED_BY_USER
+                cancelled.append("Replaced by a newer decision." if replaced else order["reason"])
+            elif event.type == "SharesSplit":
+                symbol, ratio = event.payload["entry"]["symbol"], Fraction(event.payload["ratio"])
+                splits.append(Split(day=day, symbol=symbol, ratio=ratio))
             elif event.type == "OrderFilled":
                 order = event.payload["order"]
                 fills.append(
@@ -184,6 +290,7 @@ def run_backtest(
         bands=account.bands if isinstance(account, DatedPaperAccount) else PriceBands(),
         stopped_on=stopped_on,
         untraded=_untraded(source, final, days[-1]),
+        splits=splits,
     )
 
 
