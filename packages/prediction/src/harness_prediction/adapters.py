@@ -6,10 +6,17 @@ from collections.abc import Mapping
 
 import pandas as pd
 
-from .data import DELISTING_COLUMNS, MarketData
+from .data import DELISTING_COLUMNS, DataQualityError, MarketData
 from .types import DataKind
 
 FIELDS = ("open", "high", "low", "close", "volume")
+
+
+def _indian_dates(frame: pd.DataFrame) -> pd.DataFrame:
+    index = frame.index
+    if not isinstance(index, pd.DatetimeIndex) or index.tz is None:
+        return frame
+    return frame.set_axis(index.tz_convert("Asia/Kolkata").tz_localize(None).normalize())
 
 
 def market_data_from_panel(
@@ -21,15 +28,36 @@ def market_data_from_panel(
     exchange: str = "NSE",
     members: pd.DataFrame | None = None,
     delistings: pd.DataFrame | None = None,
+    point_in_time_universe: bool = False,
 ) -> MarketData:
     """``panel`` holds one frame per field, with sessions down and symbols across.
 
-    Without ``members`` every stock counts as a member while it has prices. That is a biased
-    universe unless the source also keeps stocks that left, so such a model is never approved.
+    A stock that did not trade on a session has NaN in all five frames. Anything else that is
+    missing is an error, because dropping it quietly would change the test results.
+
+    Without ``members`` every stock counts as a member while it has prices. Set
+    ``point_in_time_universe`` only when ``members`` includes the stocks that later left.
+    A model trained without it is never approved.
     """
     if not adjusted:
         raise ValueError("prices must be adjusted for splits and bonuses before training")
-    wide = {name: panel[name] for name in FIELDS}
+    if point_in_time_universe and members is None:
+        raise ValueError("a point-in-time universe needs a members table")
+    wide = {name: _indian_dates(panel[name]) for name in FIELDS}
+    close = wide["close"]
+    if any(
+        not (f.index.equals(close.index) and f.columns.equals(close.columns)) for f in wide.values()
+    ):
+        raise DataQualityError("the five frames must have the same sessions and symbols, in order")
+    present = sum(frame.notna().astype(int) for frame in wide.values())
+    partial = int(((present > 0) & (present < len(FIELDS))).to_numpy().sum())
+    if partial:
+        raise DataQualityError(f"{partial} bars have some values missing")
+    empty_sessions = close.index[(present == 0).all(axis=1)]
+    empty_symbols = close.columns[(present == 0).all(axis=0)] if members is None else []
+    if len(close) and (len(empty_sessions) or len(empty_symbols)):
+        examples = [str(x) for x in [*empty_sessions[:3], *empty_symbols[:3]]]
+        raise DataQualityError(f"sessions or symbols with no prices at all, for example {examples}")
     long = pd.concat({name: frame.stack() for name, frame in wide.items()}, axis=1).dropna()
     long.index.names = ["session", "symbol"]
     bars = long.reset_index()
@@ -48,5 +76,5 @@ def market_data_from_panel(
         else delistings,
         kind=DataKind.SAMPLE if synthetic else DataKind.REAL,
         source=source,
-        point_in_time_universe=members is not None,
+        point_in_time_universe=point_in_time_universe,
     )

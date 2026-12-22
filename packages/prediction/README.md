@@ -38,7 +38,8 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
 ```
 
 - `MarketData` (`data.py`) is the only input: daily bars, the point-in-time universe, delistings.
-- `adapters.market_data_from_panel` builds it from a `packages/harness` price panel.
+- `adapters.market_data_from_panel` builds it from a `packages/harness` price panel. Pass
+  `point_in_time_universe=True` only with a members table that includes stocks that left.
 - `connector.PredictionConnector(store, registry)` plugs into the app's `ToolRegistry`. It adds
   `get_stock_forecast`, `get_stock_rankings`, `get_forecast_history`, `list_prediction_models` and
   `get_prediction_model_report`. All are read-only and never train a model.
