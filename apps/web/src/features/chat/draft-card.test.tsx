@@ -209,6 +209,16 @@ it("hides the card on Dismiss, throws the draft away and places nothing", async 
   expect(dismissDraft).toHaveBeenCalledExactlyOnceWith(expect.any(String));
 });
 
+it("does not say nothing was sent when the draft was already confirmed elsewhere", async () => {
+  const dismissDraft = vi.fn(async (_id: string) => {
+    throw new ApiError("conflict", "This draft was already confirmed.", 409);
+  });
+  const { user } = await ask({ dismissDraft });
+  await user.click(within(card()).getByRole("button", { name: /Dismiss/ }));
+  await waitFor(() => expect(card()).toHaveTextContent(/may have gone through.*under Orders/));
+  expect(card()).not.toHaveTextContent("Nothing was sent");
+});
+
 it("shows why the kill switch or a rule refused it, and offers to ask again", async () => {
   const reason = "The kill switch is on.";
   const { user } = await ask({ confirmDraft: confirms(orderOf({ status: "REJECTED", reason })) });

@@ -79,10 +79,15 @@ function failure(error: unknown, unclear: boolean): DraftState {
 }
 
 /** Hides the card and tells the backend to throw the draft away. */
-export function dismissDraft({ api }: Backend, id: string): void {
+export function dismissDraft({ api, queries }: Backend, id: string): void {
   const before = useDrafts.getState().drafts[id];
   if (before && before.kind !== "failed") return;
   setDraft(id, { kind: "dismissed", unclear: before?.unclear ?? false });
   // If this is lost the draft still expires by itself, and this page no longer offers it.
-  api.dismissDraft(id).catch(() => {});
+  api.dismissDraft(id).catch((error: unknown) => {
+    // Confirmed somewhere else, for example in another tab: an order exists.
+    if (!(error instanceof ApiError && error.status === 409)) return;
+    setDraft(id, { kind: "gone", unclear: true });
+    void queries.invalidateQueries({ queryKey: keys.account });
+  });
 }
