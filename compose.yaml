@@ -1,0 +1,192 @@
+# The whole app on one machine. Start it with scripts/start.sh, which checks .env first.
+# Every port binds to this computer only, unless BIND_ADDRESS in .env says otherwise.
+name: trading-harness
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: "5" }
+
+# What every container of ours gets: no root powers and a read-only disk.
+x-hardened: &hardened
+  restart: unless-stopped
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: [/tmp]
+  logging: *logging
+
+x-backend: &backend
+  <<: *hardened
+  image: trading-harness/api:${IMAGE_TAG:-local}
+  build:
+    context: .
+    dockerfile: infra/docker/api.Dockerfile
+  env_file:
+    - path: .env
+      required: false
+  # These win over .env, where the same names point at a local file for scripts/dev.sh.
+  environment: &backend-env
+    DATABASE_URL: postgresql://harness_app:${APP_DB_PASSWORD:?run scripts/setup.sh first}@postgres:5432/harness
+    REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/setup.sh first}@redis:6379/0
+    # Where MARKET_PROVIDER=bhavcopy keeps the exchange's price files. The rest of the disk is read-only.
+    OPENQUANT_DATA_DIR: /data/openquant
+  volumes: [market-data:/data]
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  networks: [data, app, integrations]
+  stop_grace_period: 30s
+
+services:
+  web:
+    <<: *hardened
+    image: trading-harness/web:${IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: infra/docker/web.Dockerfile
+    ports: ["${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3100}:8080"]
+    # For infra/nginx/require-login.sh, which learns only whether each one is set.
+    environment:
+      BIND_ADDRESS: ${BIND_ADDRESS:-127.0.0.1}
+      LOGIN_SET: ${HARNESS_PASSWORD:+yes}
+      TOKEN_SET: ${HARNESS_API_TOKEN:+yes}
+    depends_on:
+      api: { condition: service_healthy }
+    networks: [app]
+    healthcheck:
+      test: [CMD, wget, -qO-, "http://127.0.0.1:8080/nginx-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    <<: *backend
+    ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+
+  # Slow work: research agents, forecasts and alert checks. Add more with --scale worker=3.
+  # Off until harness_api.worker exists. Delete the profiles line to turn it on.
+  worker:
+    <<: *backend
+    profiles: [worker]
+    command: [python, -m, harness_api.worker]
+    depends_on:
+      api: { condition: service_healthy } # the API applies the database migrations
+
+  postgres:
+    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: harness
+      POSTGRES_DB: harness
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/setup.sh first}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?run scripts/setup.sh first}
+      MONITOR_DB_PASSWORD: ${MONITOR_DB_PASSWORD:?run scripts/setup.sh first}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./infra/postgres/roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    shm_size: 256m
+    stop_grace_period: 60s
+    logging: *logging
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U harness -d harness -h 127.0.0.1"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  redis:
+    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?run scripts/setup.sh first}
+    # noeviction: a full Redis must fail loudly, not drop queued jobs.
+    command:
+      - sh
+      - -c
+      - exec redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
+    volumes: [redis-data:/data]
+    networks: [data]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+    healthcheck:
+      test: [CMD-SHELL, "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # ---- Optional: scripts/start.sh --metrics ----
+  prometheus:
+    <<: *hardened
+    profiles: [metrics]
+    image: prom/prometheus:v3.8.0@sha256:d936808bdea528155c0154a922cd42fd75716b8bb7ba302641350f9f3eaeba09
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=15d
+    ports: ["127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"]
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    networks: [app, data]
+
+  grafana:
+    <<: *hardened
+    profiles: [metrics]
+    image: grafana/grafana:12.3.0@sha256:70d9599b186ce287be0d2c5ba9a78acb2e86c1a68c9c41449454d0fc3eeb84e8
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run scripts/setup.sh first}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3001}:3000"]
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks: [app]
+
+  postgres-exporter:
+    <<: *hardened
+    profiles: [metrics]
+    image: prometheuscommunity/postgres-exporter:v0.18.1@sha256:fb96c4413985d4b23ab02b19022b3d70a86c8e0a62f41ab15ebb6f4673781a5d
+    environment:
+      DATA_SOURCE_URI: postgres:5432/harness?sslmode=disable
+      DATA_SOURCE_USER: harness_monitor
+      DATA_SOURCE_PASS: ${MONITOR_DB_PASSWORD:?run scripts/setup.sh first}
+    networks: [data]
+
+  redis-exporter:
+    <<: *hardened
+    profiles: [metrics]
+    image: oliver006/redis_exporter:v1.80.0@sha256:cd5fad1591e585db5b58beec7fca427027c61a4349f50109af67cf2f07964d02
+    environment:
+      REDIS_ADDR: redis://redis:6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/setup.sh first}
+    networks: [data]
+
+networks:
+  app:
+  data:
+    internal: true # the database and Redis can't reach the internet, and nothing outside reaches them
+  # WorldMonitor joins this one from its own Compose project. scripts/start.sh creates it.
+  integrations:
+    name: trading-harness-integrations
+    external: true
+
+volumes:
+  market-data:
+  postgres-data:
+  redis-data:
+  prometheus-data:
+  grafana-data:

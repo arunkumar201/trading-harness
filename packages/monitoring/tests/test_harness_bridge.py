@@ -1,0 +1,93 @@
+"""Runs only in the full workspace, where the app's core package is installed."""
+
+from __future__ import annotations
+
+import asyncio
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+from conftest import HOLIDAY, ist
+from harness_monitoring.calendar import CalendarError
+from harness_monitoring.clock import ManualClock
+from harness_monitoring.service import MonitoringService
+
+pytest.importorskip("harness")
+
+from harness.calendar import SessionCalendar as HarnessSessions
+from harness.market import SyntheticProvider
+from harness.tools import Effect, Health, ToolError, ToolRegistry
+
+from harness_monitoring.harness_bridge import (
+    HarnessCalendar,
+    MonitoringConnector,
+    ProviderHistory,
+)
+
+
+def test_the_connector_works_in_the_app_registry(db_path: Path, clock: ManualClock) -> None:
+    calendar = HarnessCalendar(HarnessSessions({2026: frozenset({HOLIDAY})}))
+    provider = SyntheticProvider()
+    service = MonitoringService(db_path, calendar, ProviderHistory(provider), clock=clock)
+    registry = ToolRegistry([MonitoringConnector(service, actor="arun")])
+    trigger = {"kind": "price_level", "side": "above", "level": "100"}
+
+    async def scenario() -> None:
+        made = await registry.run(
+            "create_alert", {"name": "x", "instrument_id": "NSE:TCS", "trigger": trigger}
+        )
+        assert made.data["alert"]["status"] == "active"
+        listed = await registry.run("list_alerts", {})
+        assert len(listed.data["alerts"]) == 1
+        with pytest.raises(ToolError):
+            await registry.run("delete_alert", {"alert_id": "nope"})
+        service.tick()
+        (status,) = await registry.statuses()
+        assert status.health is Health.DEGRADED, "no price has come yet"
+
+    asyncio.run(scenario())
+    assert registry.get("create_alert").effect is Effect.SIMULATE
+    assert registry.get("get_forecast_scorecard").effect is Effect.READ
+    service.close()
+
+
+def test_the_app_calendar() -> None:
+    calendar = HarnessCalendar(HarnessSessions({2026: frozenset({HOLIDAY})}))
+    assert calendar.session(HOLIDAY) is None
+    session = calendar.session(date(2026, 12, 24))
+    assert session is not None and session.open == ist(date(2026, 12, 24), 9, 15)
+    assert calendar.add_sessions(date(2026, 12, 24), 1) == date(2026, 12, 28)
+    assert calendar.sessions_between(date(2026, 12, 24), date(2026, 12, 28)) == 1
+    with pytest.raises(CalendarError):
+        calendar.session(date(2028, 1, 3))
+
+
+def test_sample_prices_stay_marked() -> None:
+    provider = SyntheticProvider()
+    symbol = provider.instruments()[0].symbol
+    bars, _ = provider.bars(symbol)
+    history = ProviderHistory(provider).daily(f"NSE:{symbol}", bars[-3].date, bars[-1].date)
+    assert len(history.bars) == 3 and history.is_sample
+
+
+def test_a_bse_forecast_is_not_scored_on_nse_prices() -> None:
+    provider = SyntheticProvider()
+    symbol = provider.instruments()[0].symbol
+    bars, _ = provider.bars(symbol)
+    history = ProviderHistory(provider).daily(f"BSE:{symbol}", bars[-3].date, bars[-1].date)
+    assert history.bars == () and history.is_sample
+
+
+def test_a_session_without_a_trade_has_no_price() -> None:
+    class Suspended(SyntheticProvider):
+        def bars(self, symbol: str, start: date | None = None, end: date | None = None):  # type: ignore[no-untyped-def]
+            bars, meta = super().bars(symbol, start, end)
+            bars[-2] = bars[-2].model_copy(update={"volume": 0})
+            return bars, meta
+
+    provider = Suspended()
+    symbol = provider.instruments()[0].symbol
+    bars, _ = provider.bars(symbol)
+    history = ProviderHistory(provider).daily(f"NSE:{symbol}", bars[-3].date, bars[-1].date)
+    assert [b.day for b in history.bars] == [bars[-3].date, bars[-1].date]

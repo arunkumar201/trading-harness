@@ -1,0 +1,411 @@
+"""The three built-in services: market data, research and paper trading."""
+
+from __future__ import annotations
+
+import asyncio
+import inspect
+from collections.abc import Awaitable, Callable, Iterable
+from contextlib import suppress
+from datetime import date, timedelta
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+from harness.market import (
+    DataMeta,
+    MarketDataProvider,
+    OverviewData,
+    market_overview,
+)
+from harness.paper import AccountSnapshot, OrderRefused, OrderTicket, PaperAccount
+from harness.research import BacktestReport, BacktestSpec, factor_ic, run_backtest
+from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
+
+STALE_AFTER_DAYS = 5
+OnRun = Callable[[BacktestReport], Awaitable[str | None] | str | None]
+OnChange = Callable[[PaperAccount], Awaitable[None] | None]
+
+
+def _result(summary: str, data: dict[str, Any], meta: DataMeta) -> ToolResult:
+    return ToolResult(
+        summary=summary,
+        data=data,
+        source=meta.source,
+        as_of=meta.as_of.isoformat() if meta.as_of else None,
+        synthetic=meta.synthetic,
+    )
+
+
+def _json(model: BaseModel) -> dict[str, Any]:
+    return model.model_dump(mode="json")
+
+
+def _percent(fraction: float | None) -> str:
+    return "unknown" if fraction is None else f"{fraction * 100:.1f}%"
+
+
+async def _provider_status(provider: MarketDataProvider) -> tuple[Health, str]:
+    try:
+        meta = await asyncio.to_thread(provider.meta)
+    except ToolError as exc:
+        return Health.NOT_CONFIGURED, str(exc)
+    detail = f"{meta.source}, up to {meta.as_of}."
+    if meta.as_of is None or (date.today() - meta.as_of).days > STALE_AFTER_DAYS:
+        return Health.DEGRADED, f"{detail} That is more than {STALE_AFTER_DAYS} days old."
+    return Health.OK, detail
+
+
+# --- market -----------------------------------------------------------------------------------
+
+
+class ListInstrumentsInput(ToolInput):
+    query: str | None = Field(
+        default=None, max_length=60, description="Part of a symbol or company name."
+    )
+    sector: str | None = Field(
+        default=None, max_length=40, description="Only this sector, such as IT or Banks."
+    )
+    limit: int = Field(default=100, ge=1, le=5000, description="Most stocks to return.")
+
+
+class PriceHistoryInput(ToolInput):
+    symbol: str = Field(min_length=1, max_length=32, description="Stock symbol.")
+    days: int = Field(
+        default=180, ge=1, le=7300, description="Calendar days back from the newest price."
+    )
+
+
+class OverviewInput(ToolInput):
+    """Takes no arguments."""
+
+
+class MarketConnector:
+    """Prices, the stock list and the state of the market."""
+
+    name = "market"
+    title = "Market data"
+
+    def __init__(self, provider: MarketDataProvider) -> None:
+        self._provider = provider
+
+    def tools(self) -> Iterable[Tool]:
+        return (
+            Tool(
+                name="list_instruments",
+                description="List the stocks that have prices here, with name and sector. "
+                "Use it to find a symbol.",
+                input_model=ListInstrumentsInput,
+                handler=self._list_instruments,
+            ),
+            Tool(
+                name="get_price_history",
+                description="Daily open, high, low, close and volume for one stock, in INR.",
+                input_model=PriceHistoryInput,
+                handler=self._price_history,
+            ),
+            Tool(
+                name="get_market_overview",
+                description="The newest session at a glance: how many stocks rose and fell, "
+                "sector moves, the biggest movers and an equal-weight index.",
+                input_model=OverviewInput,
+                handler=self._overview,
+            ),
+        )
+
+    async def status(self) -> tuple[Health, str]:
+        return await _provider_status(self._provider)
+
+    async def _list_instruments(self, args: ListInstrumentsInput) -> ToolResult:
+        # In a thread, because the first read of a real price store can take seconds.
+        found = await asyncio.to_thread(self._provider.instruments)
+        if args.query:
+            text = args.query.strip().lower()
+            found = [i for i in found if text in i.symbol.lower() or text in i.name.lower()]
+        if args.sector:
+            sector = args.sector.strip().lower()
+            found = [i for i in found if i.sector.lower() == sector]
+        shown = found[: args.limit]
+        meta = self._provider.meta()
+        summary = f"{len(found)} stocks match."
+        if len(shown) < len(found):
+            summary += f" Showing the first {len(shown)}."
+        return _result(
+            summary, {"instruments": [_json(i) for i in shown], "meta": _json(meta)}, meta
+        )
+
+    async def _price_history(self, args: PriceHistoryInput) -> ToolResult:
+        def read() -> ToolResult:
+            since = self._provider.last_session() - timedelta(days=args.days)
+            bars, meta = self._provider.bars(args.symbol, start=since)
+            first, last = bars[0], bars[-1]
+            symbol = args.symbol.strip().upper()
+            change = (last.close / first.close - 1.0) * 100.0 if first.close else 0.0
+            summary = (
+                f"{symbol} closed at ₹{last.close:,.2f} on {last.date}, "
+                f"{change:+.1f}% since {first.date}."
+            )
+            data = {"symbol": symbol, "bars": [_json(b) for b in bars], "meta": _json(meta)}
+            return _result(summary, data, meta)
+
+        return await asyncio.to_thread(read)
+
+    async def _overview(self, args: OverviewInput) -> ToolResult:
+        overview = await asyncio.to_thread(market_overview, self._provider)
+        return _result(_overview_summary(overview), _json(overview), overview.meta)
+
+
+def _overview_summary(overview: OverviewData) -> str:
+    breadth = overview.breadth
+    text = f"{breadth.advances} stocks rose and {breadth.declines} fell on {overview.meta.as_of}."
+    if len(overview.sectors) > 1:
+        best, worst = overview.sectors[0], overview.sectors[-1]
+        text += (
+            f" Best sector: {best.sector} ({best.change_pct:+.2f}%). "
+            f"Worst: {worst.sector} ({worst.change_pct:+.2f}%)."
+        )
+    return text
+
+
+# --- research ---------------------------------------------------------------------------------
+
+
+class FactorICInput(ToolInput):
+    factor: str = Field(
+        min_length=2,
+        max_length=40,
+        description="An Alpha158 factor: a name and a window of 5, 10, 20, 30 or 60, such as "
+        "roc20 (past price over price), ma60, std20, rsv10, beta30, corr20 or vma5.",
+    )
+    horizon: int = Field(
+        default=5, ge=1, le=60, description="Sessions over which the following return is measured."
+    )
+    symbols: list[str] | None = Field(
+        default=None, description="At least 5 stocks. Leave empty for the whole universe."
+    )
+    start: date | None = Field(default=None, description="First day, YYYY-MM-DD.")
+    end: date | None = Field(default=None, description="Last day, YYYY-MM-DD.")
+
+
+class ResearchConnector:
+    """Backtests and factor tests.
+
+    ``on_run`` is called with every backtest report, for example to save it. It may be async. If it
+    returns an id, the tool's data carries it as ``run_id``.
+    """
+
+    name = "research"
+    title = "Research"
+
+    def __init__(self, provider: MarketDataProvider, on_run: OnRun | None = None) -> None:
+        self._provider = provider
+        self._on_run = on_run
+
+    def tools(self) -> Iterable[Tool]:
+        return (
+            Tool(
+                name="run_backtest",
+                description="Test a simple long-only strategy on past prices, after Indian "
+                "charges and slippage, against an equal-weight benchmark. Trades happen at the "
+                "next session's close. Pass on the warnings with the result.",
+                input_model=BacktestSpec,
+                handler=self._run_backtest,
+            ),
+            Tool(
+                name="get_factor_ic",
+                description="Measure whether a factor ranked stocks by their next return (rank "
+                "IC). Judge it by t_stat_non_overlapping, not t_stat.",
+                input_model=FactorICInput,
+                handler=self._factor_ic,
+            ),
+        )
+
+    async def status(self) -> tuple[Health, str]:
+        return await _provider_status(self._provider)
+
+    async def _run_backtest(self, spec: BacktestSpec) -> ToolResult:
+        report = await asyncio.to_thread(run_backtest, self._provider, spec)
+        run_id = None
+        if self._on_run is not None:
+            saved = self._on_run(report)
+            run_id = await saved if inspect.isawaitable(saved) else saved
+        numbers = report.metrics
+        base = report.equity[-1].benchmark
+        base_return = None if base is None else base / spec.initial_capital - 1.0
+        net_return = (
+            None
+            if numbers.final_net_value is None
+            else numbers.final_net_value / spec.initial_capital - 1.0
+        )
+        summary = (
+            f"{spec.strategy.replace('_', ' ').capitalize()} from {report.equity[0].date} to "
+            f"{report.equity[-1].date} returned {_percent(net_return)} after costs, against "
+            f"{_percent(base_return)} for holding every stock equally. "
+            f"Worst fall: {_percent(numbers.net_max_drawdown)}."
+        )
+        return _result(summary, {"run_id": run_id, **_json(report)}, report.meta)
+
+    async def _factor_ic(self, args: FactorICInput) -> ToolResult:
+        report = await asyncio.to_thread(
+            factor_ic,
+            self._provider,
+            args.factor,
+            horizon=args.horizon,
+            symbols=args.symbols,
+            start=args.start,
+            end=args.end,
+        )
+        t_stat = report.t_stat_non_overlapping
+        clear = t_stat is not None and abs(t_stat) >= 3.0
+        summary = (
+            f"{args.factor} had an average rank IC of {report.ic_mean} over {args.horizon} "
+            f"sessions, with a t-stat of {t_stat} on {report.observations_non_overlapping} "
+            f"separate periods. That is {'unlikely to be' if clear else 'easily'} chance."
+        )
+        return _result(summary, _json(report), report.meta)
+
+
+# --- paper trading ----------------------------------------------------------------------------
+
+
+class PaperAccountInput(ToolInput):
+    """Takes no arguments."""
+
+
+class CancelOrderInput(ToolInput):
+    order_id: str = Field(
+        min_length=1, max_length=64, description="Id of the waiting order, from get_paper_account."
+    )
+
+
+class PaperConnector:
+    """The paper account. It has no way to place a real order.
+
+    Its tools can draft and cancel, but none can place an order, change a limit or start trading
+    again. Those belong to a logged-in person.
+
+    ``on_change`` is called after every change, for example to save the account and the events it
+    takes from ``account.drain_events()``. It may be async. If it fails, the change is undone, so
+    memory and storage can't drift apart. Without it nothing is saved and the events are dropped.
+    """
+
+    name = "paper"
+    title = "Paper trading"
+
+    def __init__(self, account: PaperAccount, on_change: OnChange | None = None) -> None:
+        self.account = account
+        self._on_change = on_change
+        self._lock = asyncio.Lock()
+
+    def tools(self) -> Iterable[Tool]:
+        return (
+            Tool(
+                name="get_paper_account",
+                description="The paper trading account: cash, positions, orders, profit and "
+                "loss, limits and whether trading is stopped. No real money.",
+                input_model=PaperAccountInput,
+                handler=self._get_account,
+            ),
+            Tool(
+                name="draft_paper_order",
+                description="Check a simulated order and draft it for the person to confirm. "
+                "It places nothing. No real money. Only use it when the person asked for this "
+                "exact order.",
+                input_model=OrderTicket,
+                handler=self._draft,
+                effect=Effect.SIMULATE,
+            ),
+            Tool(
+                name="cancel_paper_order",
+                description="Cancel a waiting order in the paper account.",
+                input_model=CancelOrderInput,
+                handler=self._cancel,
+                effect=Effect.SIMULATE,
+            ),
+        )
+
+    async def status(self) -> tuple[Health, str]:
+        health, detail = await _provider_status(self.account.provider)
+        if health in (Health.OK, Health.DEGRADED):
+            snapshot = await self.read(lambda account: account.snapshot())
+            if snapshot.trading_state != "ACTIVE":
+                return Health.DEGRADED, _state_sentence(snapshot)
+            detail = f"Simulated orders only. Prices: {detail}"
+        return health, detail
+
+    async def read[T](self, action: Callable[[PaperAccount], T]) -> T:
+        """Run ``action`` on the account while nothing else can change it."""
+        async with self._lock:
+            # Load any new prices off the event loop first; after that the account is quick.
+            await asyncio.to_thread(self.account.provider.last_session)
+            return action(self.account)
+
+    async def change[T](self, action: Callable[[PaperAccount], T]) -> T:
+        """Like :meth:`read`, for actions that change the account. Calls ``on_change``."""
+        async with self._lock:
+            # A price source that is down must not stop a cancel or the kill switch. Anything
+            # that does need prices will ask again and fail.
+            with suppress(ToolError, OSError):
+                await asyncio.to_thread(self.account.provider.last_session)
+            if self._on_change is None:
+                result = action(self.account)
+                self.account.drain_events()
+                return result
+            before, pending = self.account.to_state(), self.account.pending_events
+            try:
+                result = action(self.account)
+                saved = self._on_change(self.account)
+                if inspect.isawaitable(saved):
+                    await saved
+            except BaseException:  # including a cancelled request
+                self.account.restore(before, pending)
+                raise
+            return result
+
+    async def _get_account(self, args: PaperAccountInput) -> ToolResult:
+        snapshot = await self.read(lambda account: account.snapshot())
+        profit = snapshot.equity - snapshot.starting_cash
+        summary = (
+            f"The paper account is worth ₹{snapshot.equity:,.2f} ({profit:+,.2f} since the start), "
+            f"with ₹{snapshot.cash:,.2f} in cash and {len(snapshot.positions)} positions."
+        )
+        if snapshot.trading_state != "ACTIVE":
+            summary += f" {_state_sentence(snapshot)}"
+        return self._paper_result(summary, _json(snapshot))
+
+    async def _draft(self, ticket: OrderTicket) -> ToolResult:
+        preview = await self.read(lambda account: account.preview(ticket))
+        if not preview.allowed:
+            raise OrderRefused(preview.reason_code or "", preview.reason or "")
+        draft = {
+            "ticket": _json(ticket),
+            "estimated_value": preview.estimated_value,
+            "estimated_charges": preview.estimated_charges,
+        }
+        summary = (
+            f"Draft paper order, not placed: {ticket.side.lower()} {ticket.quantity} "
+            f"{ticket.symbol.strip().upper()}, about ₹{preview.estimated_value:,.2f} plus "
+            f"₹{preview.estimated_charges:,.2f} in charges. "
+            "The person must confirm it, and it then waits for the next session's close."
+        )
+        return self._paper_result(summary, {"draft": draft})
+
+    async def _cancel(self, args: CancelOrderInput) -> ToolResult:
+        order = await self.change(lambda account: account.cancel_order(args.order_id))
+        summary = (
+            f"Paper order cancelled ({order.side.lower()} {order.quantity} {order.symbol}). "
+            f"{order.reason}"
+        )
+        return self._paper_result(summary, {"order": _json(order)})
+
+    def _paper_result(self, summary: str, data: dict[str, Any]) -> ToolResult:
+        result = _result(summary, data, self.account.provider.meta())
+        result.source = f"Paper account on {result.source}"
+        return result
+
+
+def _state_sentence(snapshot: AccountSnapshot) -> str:
+    what = "Trading is stopped" if snapshot.trading_state == "HALTED" else "Only sells are allowed"
+    return f"{what}: {snapshot.trading_state_reason}"
+
+
+__all__ = ["MarketConnector", "PaperConnector", "ResearchConnector"]

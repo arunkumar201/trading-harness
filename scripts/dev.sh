@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Runs the API and the web app without Docker, and reloads them when you save a file.
+# Uses a local SQLite file and no Redis, unless .env sets DATABASE_URL and REDIS_URL.
+
+source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+case "${1:-}" in
+  "") ;;
+  -h | --help) usage; exit 0 ;;
+  *) die "Unknown option $1. See --help." ;;
+esac
+
+need uv "Run scripts/setup.sh first."
+need pnpm "Run scripts/setup.sh first."
+[ -d apps/web/node_modules ] || die "Run scripts/setup.sh first."
+mkdir -p data
+
+# scripts/worldmonitor.sh saves the address that containers use. From here it is localhost.
+if [ "$(env_get "$ENV_FILE" WORLDMONITOR_URL)" = http://worldmonitor:8080 ]; then
+  export WORLDMONITOR_URL="http://localhost:${WM_PORT:-3000}"
+fi
+
+# Vite adds the token to API calls on the server side, so it never reaches the browser.
+HARNESS_API_TOKEN="${HARNESS_API_TOKEN:-$(env_get "$ENV_FILE" HARNESS_API_TOKEN)}"
+export HARNESS_API_TOKEN
+
+api=""
+web=""
+# shellcheck disable=SC2329 # the trap calls it
+finish() {
+  trap - EXIT INT TERM
+  # shellcheck disable=SC2086 # either one may be empty
+  kill $api $web 2>/dev/null || true
+  wait 2>/dev/null || true
+}
+trap finish EXIT INT TERM
+
+uv run --all-packages uvicorn harness_api.main:app --port 8000 --reload \
+  --reload-dir apps/api --reload-dir packages &
+api=$!
+pnpm --dir apps/web dev &
+web=$!
+
+# Stop both as soon as one ends. bash 3.2 has no "wait -n".
+while kill -0 "$api" 2>/dev/null && kill -0 "$web" 2>/dev/null; do sleep 1; done
+die "One of the two stopped. Its message is above."

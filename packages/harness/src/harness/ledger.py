@@ -1,0 +1,236 @@
+"""The double-entry ledger behind a paper account.
+
+Accounts are ``cash``, ``charges``, ``realised``, ``capital`` and ``position:<SYMBOL>`` (at cost).
+A debit is positive and a credit negative, so every entry sums to zero, and so does the ledger.
+Entries are only ever added. A mistake is put right by a further entry.
+
+A long-lived account would grow without end, so entries from past sessions beyond ``KEEP_ENTRIES``
+are carried into the opening balances. Each was already handed out in an event, which is where the
+full history lives.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from decimal import Decimal
+from typing import Any, Literal
+
+from harness.money import ZERO, money
+from harness.orders import Side
+
+KEEP_ENTRIES = 250
+POSITION = "position:"
+Postings = dict[str, Decimal]
+
+
+class UnbalancedEntry(ValueError):
+    """The postings don't sum to zero, or aren't whole paise."""
+
+
+@dataclass(frozen=True, slots=True)
+class Fill:
+    order_id: str
+    symbol: str
+    side: Side
+    quantity: int
+    price: Decimal
+    charges: Decimal
+
+    def postings(self, held: int, cost: Decimal) -> Postings:
+        """The entry for this fill, given the holding just before it."""
+        value = self.price * self.quantity
+        if self.side == "BUY":
+            postings = {POSITION + self.symbol: value, "cash": -value - self.charges}
+        else:
+            released = money(cost * self.quantity / held)
+            postings = {
+                POSITION + self.symbol: -released,
+                "cash": value - self.charges,
+                "realised": released - value,
+            }
+        return {**postings, "charges": self.charges}
+
+
+@dataclass(frozen=True, slots=True)
+class Entry:
+    sequence: int
+    at: datetime
+    session: date
+    postings: Postings
+    kind: Literal["FILL", "CORRECTION", "SPLIT"]
+    fill: Fill | None = None
+    operator: str | None = None
+    reason: str | None = None
+    symbol: str | None = None
+    """For a SPLIT, the stock and how many shares it added (or removed)."""
+    shares: int = 0
+
+    def to_state(self) -> dict[str, Any]:
+        f = self.fill
+        split = {} if self.symbol is None else {"symbol": self.symbol, "shares": self.shares}
+        return {
+            **split,
+            "sequence": self.sequence,
+            "at": self.at.isoformat(),
+            "session": self.session.isoformat(),
+            "kind": self.kind,
+            "postings": {k: str(v) for k, v in self.postings.items()},
+            "fill": None
+            if f is None
+            else {
+                "order_id": f.order_id,
+                "symbol": f.symbol,
+                "side": f.side,
+                "quantity": f.quantity,
+                "price": str(f.price),
+                "charges": str(f.charges),
+            },
+            "operator": self.operator,
+            "reason": self.reason,
+        }
+
+    @classmethod
+    def from_state(cls, saved: Mapping[str, Any]) -> Entry:
+        f = saved["fill"]
+        fill = None
+        if f is not None:
+            fill = Fill(**{**f, "price": Decimal(f["price"]), "charges": Decimal(f["charges"])})
+        return cls(
+            sequence=saved["sequence"],
+            at=datetime.fromisoformat(saved["at"]),
+            session=date.fromisoformat(saved["session"]),
+            postings={k: Decimal(v) for k, v in saved["postings"].items()},
+            kind=saved["kind"],
+            fill=fill,
+            operator=saved["operator"],
+            reason=saved["reason"],
+            symbol=saved.get("symbol"),
+            shares=saved.get("shares", 0),
+        )
+
+
+@dataclass(slots=True)
+class Balances:
+    """A balance for every ledger account, and the shares behind each position."""
+
+    accounts: Postings = field(default_factory=dict)
+    shares: dict[str, int] = field(default_factory=dict)
+
+    def get(self, account: str) -> Decimal:
+        return self.accounts.get(account, ZERO)
+
+    def apply(self, entry: Entry) -> None:
+        for account, amount in entry.postings.items():
+            self.accounts[account] = self.get(account) + amount
+        symbol, change = entry.symbol, entry.shares
+        if (f := entry.fill) is not None:
+            symbol, change = f.symbol, f.quantity if f.side == "BUY" else -f.quantity
+        if symbol is not None:
+            self.shares[symbol] = self.shares.get(symbol, 0) + change
+            if self.shares[symbol] == 0 and self.get(POSITION + symbol) == 0:
+                del self.shares[symbol]
+                self.accounts.pop(POSITION + symbol, None)
+
+    def copy(self) -> Balances:
+        return Balances(dict(self.accounts), dict(self.shares))
+
+
+@dataclass(slots=True)
+class Ledger:
+    opening: Balances
+    opening_bought: dict[str, int] = field(default_factory=dict)
+    """Shares in the opening balance bought in ``opening_session``, so not yet settled then."""
+    opening_session: date | None = None
+    folded: int = 0
+    _entries: list[Entry] = field(default_factory=list)
+
+    @classmethod
+    def start(cls, capital: Decimal) -> Ledger:
+        return cls(Balances({"cash": capital, "capital": -capital}))
+
+    @property
+    def entries(self) -> tuple[Entry, ...]:
+        return tuple(self._entries)
+
+    @property
+    def next_sequence(self) -> int:
+        return self.folded + len(self._entries) + 1
+
+    def post(self, entry: Entry) -> None:
+        if entry.sequence != self.next_sequence:
+            raise ValueError(f"entry {entry.sequence} is out of order")
+        if sum(entry.postings.values(), ZERO) != 0:
+            raise UnbalancedEntry(f"entry {entry.sequence} doesn't sum to zero")
+        if any(v != money(v) for v in entry.postings.values()):
+            raise UnbalancedEntry(f"entry {entry.sequence} isn't in whole paise")
+        self._entries.append(entry)
+
+    def fold(self, session: date, keep: int = KEEP_ENTRIES) -> None:
+        """Carry the oldest entries into the opening balances, but none from ``session``."""
+        count = 0
+        for entry in self._entries[: max(len(self._entries) - keep, 0)]:
+            if entry.session >= session:
+                break
+            self.opening.apply(entry)
+            count += 1
+        del self._entries[:count]
+        self.folded += count
+
+    def replay(self) -> tuple[Balances, list[str]]:
+        """Balances worked out again from the fills, with a sentence for each entry that's wrong."""
+        balances, problems = self.opening.copy(), []
+        if sum(balances.accounts.values(), ZERO) != 0:
+            problems.append("The opening balances don't sum to zero.")
+        for place, entry in enumerate(self._entries, start=self.folded + 1):
+            if entry.sequence != place:
+                problems.append(f"Entry {place} is missing or out of order.")
+            if sum(entry.postings.values(), ZERO) != 0:
+                problems.append(f"Entry {entry.sequence} doesn't sum to zero.")
+            f = entry.fill
+            if f is not None:
+                held = balances.shares.get(f.symbol, 0)
+                if f.side == "SELL" and held < f.quantity:
+                    problems.append(f"Entry {entry.sequence} sells more {f.symbol} than was held.")
+                elif entry.postings != f.postings(held, balances.get(POSITION + f.symbol)):
+                    problems.append(f"Entry {entry.sequence} doesn't match its fill.")
+            balances.apply(entry)
+        problems += [f"It holds {n} {s} shares." for s, n in balances.shares.items() if n <= 0]
+        return balances, problems
+
+    def bought_in(self, session: date) -> dict[str, int]:
+        bought = dict(self.opening_bought) if self.opening_session == session else {}
+        for entry in self._entries:
+            f = entry.fill
+            if f is not None and f.side == "BUY" and entry.session == session:
+                bought[f.symbol] = bought.get(f.symbol, 0) + f.quantity
+        return bought
+
+    def to_state(self) -> dict[str, Any]:
+        return {
+            "opening": {
+                "accounts": {k: str(v) for k, v in self.opening.accounts.items()},
+                "shares": dict(self.opening.shares),
+                "bought": dict(self.opening_bought),
+                "session": self.opening_session.isoformat() if self.opening_session else None,
+            },
+            "folded": self.folded,
+            "entries": [e.to_state() for e in self._entries],
+        }
+
+    @classmethod
+    def from_state(cls, saved: Mapping[str, Any]) -> Ledger:
+        opening = saved["opening"]
+        return cls(
+            opening=Balances(
+                {k: Decimal(v) for k, v in opening["accounts"].items()}, dict(opening["shares"])
+            ),
+            opening_bought=dict(opening["bought"]),
+            opening_session=date.fromisoformat(opening["session"]) if opening["session"] else None,
+            folded=saved["folded"],
+            _entries=[Entry.from_state(e) for e in saved["entries"]],
+        )
+
+
+__all__ = ["POSITION", "Balances", "Entry", "Fill", "Ledger", "Postings", "UnbalancedEntry"]
