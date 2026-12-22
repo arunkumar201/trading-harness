@@ -10,7 +10,7 @@ avoided, mark it in the file and list it below.
 | `openquant/oq-data` | same, `packages/oq-data` | same | Apache-2.0 | NSE end-of-day files, Parquet store, corporate actions, index membership by date |
 | `openquant/oq-backtest` | same, `packages/oq-backtest` | same | Apache-2.0 | Backtest engine, Indian charges, slippage, walk-forward |
 | `openquant/oq-broker` | same, `packages/oq-broker` | same | Apache-2.0 | Order models, paper broker, audit log, kill switch |
-| `vibe-factors` | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) `agent/src/factors` | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT; `zoo/qlib158` is Apache-2.0 (after Microsoft Qlib) | Factor operators, IC analysis, Alpha158 features |
+| `vibe-factors` | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) `agent/src/factors` | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT; `zoo/qlib158` follows Microsoft Qlib, also MIT (`LICENSE-QLIB` there; its file headers wrongly say Apache-2.0) | Factor operators, IC analysis, Alpha158 features |
 
 Each folder keeps the upstream `LICENSE` and `NOTICE`.
 

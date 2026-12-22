@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "harness-prediction"
+version = "0.1.0"
+description = "Measurable, calibrated stock forecasts for NSE and BSE with honest walk-forward testing"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "lightgbm>=4.5",
+  "numpy>=2.0",
+  "pandas>=2.2",
+  "pydantic>=2.9",
+  "scikit-learn>=1.10",
+]
+
+[project.optional-dependencies]
+mlflow = ["mlflow-skinny>=3.0"]
+
+[dependency-groups]
+dev = ["mypy>=1.15", "pandas-stubs", "pytest>=8.3", "ruff>=0.11"]
+
+[project.scripts]
+harness-prediction = "harness_prediction.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/harness_prediction"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers --import-mode=importlib"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "PT", "DTZ", "ASYNC", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S105", "S106"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["harness.*", "lightgbm.*", "mlflow.*", "sklearn.*"]
+ignore_missing_imports = true
