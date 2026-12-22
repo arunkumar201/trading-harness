@@ -23,7 +23,7 @@ if [ ! -f "$ENV_FILE" ]; then
     say "Put that .env back, or run scripts/stop.sh --delete-data to start empty."
   fi
 fi
-for name in POSTGRES_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+for name in POSTGRES_PASSWORD APP_DB_PASSWORD MONITOR_DB_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD; do
   env_fill "$ENV_FILE" "$name" "$(random_secret)"
 done
 say "Local passwords are in .env, which git ignores"

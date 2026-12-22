@@ -52,6 +52,8 @@ jobs:
       - run: pnpm --dir apps/web install --frozen-lockfile
       - run: scripts/lint.sh web
       - run: scripts/test.sh web
+      - run: pnpm --dir apps/web exec playwright install --with-deps chromium
+      - run: scripts/test.sh e2e
 
   # Builds both images, starts the whole app with no keys and uses it.
   app:
@@ -70,6 +72,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0 # the secret scan reads past commits
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
