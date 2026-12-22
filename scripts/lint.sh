@@ -44,9 +44,21 @@ infra() {
 # If a finding is not a secret, end that line with: pragma: allowlist secret
 secrets() {
   need uv "Run scripts/setup.sh first."
-  git ls-files -z --cached --others --exclude-standard -- ':!:*.lock' ':!:*lock.yaml' ':!:*.svg' ':!:vendor' |
+  scan ':!:**/tests/**' ':!:**/*.test.ts*'
+  # Tests hold made-up passwords, so there only the shapes of real keys count.
+  scan ':(glob)**/tests/**' ':(glob)**/*.test.ts*' -- \
+    --disable-plugin KeywordDetector --disable-plugin BasicAuthDetector
+}
+
+# scan GIT_PATHS... [-- DETECT_SECRETS_OPTIONS...]
+scan() {
+  local paths=()
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do paths+=("$1"); shift; done
+  [ $# -eq 0 ] || shift
+  git ls-files -z --cached --others --exclude-standard -- "${paths[@]}" \
+    ':!:*.lock' ':!:*lock.yaml' ':!:*.svg' ':!:vendor' |
     while IFS= read -r -d '' file; do if [ -f "$file" ]; then printf '%s\0' "$file"; fi; done |
-    xargs -0 uvx --from detect-secrets==1.5.0 detect-secrets-hook --
+    xargs -0 uvx --from detect-secrets==1.5.0 detect-secrets-hook "$@" --
 }
 
 # Copied projects in vendor/ skip our style and type checks. They must have a license we may use.

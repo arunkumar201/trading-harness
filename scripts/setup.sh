@@ -18,6 +18,10 @@ need openssl "It creates the passwords for the local database."
 if [ ! -f "$ENV_FILE" ]; then
   (umask 077 && cp .env.example "$ENV_FILE")
   say "Made .env from .env.example"
+  if docker volume inspect trading-harness_postgres-data >/dev/null 2>&1; then
+    say "Note: a database from an earlier .env still exists and has another password."
+    say "Put that .env back, or run scripts/stop.sh --delete-data to start empty."
+  fi
 fi
 for name in POSTGRES_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD; do
   env_fill "$ENV_FILE" "$name" "$(random_secret)"
