@@ -1,0 +1,33 @@
+# Running the app
+
+You need Docker. To edit code you also need [uv](https://docs.astral.sh/uv/), Node.js 24 and [pnpm](https://pnpm.io/).
+
+| Command | What it does |
+|---|---|
+| `scripts/setup.sh` | Makes `.env` with local passwords and installs the packages |
+| `scripts/start.sh` | Builds and starts everything in Docker. Add `--metrics` or `--worldmonitor` |
+| `scripts/seed.sh` | Loads sample data into the running app |
+| `scripts/check.sh` | Checks that the running app works |
+| `scripts/stop.sh` | Stops everything and keeps your data |
+| `scripts/dev.sh` | Runs the API and web app without Docker, with live reload |
+| `scripts/test.sh` | Runs the tests |
+| `scripts/lint.sh` | Checks style and types. Add `--fix` to correct what it can |
+
+No keys are needed to start. `.env.example` lists each one and what it adds.
+
+| Address | What |
+|---|---|
+| http://localhost:3100 | The app |
+| http://localhost:8000/docs | API reference |
+| http://localhost:3001 | Grafana, with `--metrics` (user `admin`, password in `.env`) |
+| http://localhost:9090 | Prometheus, with `--metrics` |
+| http://localhost:3000 | WorldMonitor, with `--worldmonitor` |
+
+## Good to know
+
+- **Only this computer can open the app.** To let others in, set `HARNESS_API_TOKEN` and then `BIND_ADDRESS` in `.env`. Put a proxy with HTTPS in front before you open it to the internet.
+- **The background worker is off.** `compose.yaml` has it ready for when `harness_api.worker` exists. After that, `docker compose up --detach --scale worker=3` runs three.
+- **Logs:** `docker compose logs --follow api worker`. Each line is JSON.
+- **Database copy:** `docker compose exec -T postgres pg_dump -U harness -Fc harness > harness.dump`
+- **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.
+- **WorldMonitor** is AGPL-3.0. It runs as a separate stack with its own Redis, is downloaded into `.worldmonitor/`, and is reached over HTTP. After you change a key it uses, edit `.worldmonitor/.env` too and run `scripts/worldmonitor.sh start`.
