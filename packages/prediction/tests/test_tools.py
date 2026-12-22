@@ -131,8 +131,11 @@ def registry(tmp_path: Path) -> FileModelRegistry:
 
 
 @pytest.fixture
-def tools(store: SqliteForecastStore, registry: FileModelRegistry) -> PredictionTools:
-    return PredictionTools(store, registry, fake_rank)
+def tools(
+    store: SqliteForecastStore, registry: FileModelRegistry, monkeypatch: pytest.MonkeyPatch
+) -> PredictionTools:
+    monkeypatch.setattr("harness_prediction.tools.rank", fake_rank)
+    return PredictionTools(store, registry)
 
 
 def data(result: ToolResult) -> dict[str, Any]:
@@ -150,7 +153,7 @@ def code(result: ToolResult) -> ErrorCode:
     return result.error.code
 
 
-def test_specs_are_complete_read_only_and_json(tools: PredictionTools) -> None:
+def test_specs_are_complete_and_json(tools: PredictionTools) -> None:
     specs = {spec.name: spec for spec in tools.specs()}
     assert set(specs) == {
         "get_stock_forecast",
@@ -160,7 +163,6 @@ def test_specs_are_complete_read_only_and_json(tools: PredictionTools) -> None:
         "get_prediction_model_report",
     }
     for spec in specs.values():
-        assert spec.read_only
         assert spec.description
         schema = json.loads(json.dumps(spec.input_schema))
         assert schema["type"] == "object"
@@ -302,14 +304,18 @@ def test_invalid_arguments_name_every_problem(tools: PredictionTools) -> None:
 
 
 def test_unexpected_failure_is_logged_not_leaked(
-    store: SqliteForecastStore, registry: FileModelRegistry, caplog: pytest.LogCaptureFixture
+    store: SqliteForecastStore,
+    registry: FileModelRegistry,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def broken(*_: object) -> Ranking:
         raise RuntimeError("secret /srv/path")
 
+    monkeypatch.setattr("harness_prediction.tools.rank", broken)
     store.save([forecast()])
     with caplog.at_level(logging.ERROR):
-        result = PredictionTools(store, registry, broken).call("get_stock_rankings", {"horizon": 5})
+        result = PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})
     assert code(result) is ErrorCode.INTERNAL
     assert "secret" not in result.model_dump_json()
     assert "secret" in caplog.text
@@ -322,15 +328,6 @@ def test_damaged_model_is_reported(
     (tmp_path / "models" / "good" / "card.json").write_text("{}")
     result = tools.call("get_prediction_model_report", {"model_id": "good"})
     assert code(result) is ErrorCode.MODEL_DAMAGED
-
-
-def test_default_ranker_is_the_package_ranker(
-    store: SqliteForecastStore, registry: FileModelRegistry
-) -> None:
-    pytest.importorskip("harness_prediction.ranking")
-    store.save([forecast()])
-    result = PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})
-    assert data(result)["considered"] == 1
 
 
 def test_tool_calls_stay_fast_with_20k_forecasts(

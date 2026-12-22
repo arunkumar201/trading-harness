@@ -13,7 +13,7 @@ from .registry import FileModelRegistry
 from .sample import sample_market
 from .store import SqliteForecastStore
 from .tools import PredictionTools
-from .types import ForecastSpec
+from .types import DEFAULT_SPECS
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -38,10 +38,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0 if result.ok else 1
         data = sample_market(stocks=args.stocks, sessions=args.sessions, signal=args.signal)
         settings = TrainSettings(min_train_sessions=200)
-        for spec in (
-            ForecastSpec(horizon=5, target=0.03, loss=0.03),
-            ForecastSpec(horizon=20, target=0.08, loss=0.06),
-        ):
+        for spec in DEFAULT_SPECS:
             card = train(data, spec, settings, registry)
             print(summary(card))
             print(f"  saved {store.save(forecast(data, card.model_id, registry))} new forecasts")

@@ -1,6 +1,6 @@
 """Measurable, calibrated forecasts for NSE and BSE stocks. Never places a trade."""
 
-from .data import DataQualityError, MarketData, PriceSource, SurvivorshipError
+from .data import DataQualityError, MarketData, SurvivorshipError
 from .engine import ReproductionError, forecast, reproduce, train
 from .evaluate import TrainSettings
 from .ranking import rank
@@ -31,7 +31,6 @@ __all__ = [
     "ModelRegistry",
     "ModelStatus",
     "PredictionTools",
-    "PriceSource",
     "Ranking",
     "RankingPolicy",
     "ReproductionError",

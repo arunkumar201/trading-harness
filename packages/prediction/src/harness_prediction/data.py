@@ -9,7 +9,6 @@ import hashlib
 import re
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Protocol
 
 import numpy as np
 import pandas as pd
@@ -33,12 +32,6 @@ class DataQualityError(ValueError):
 
 class SurvivorshipError(DataQualityError):
     """A stock disappears from the data and nothing says what happened to it."""
-
-
-class PriceSource(Protocol):
-    """Anything that can supply market data, for example an adapter over packages/harness."""
-
-    def load(self, start: date, end: date) -> MarketData: ...
 
 
 def _frame(rows: pd.DataFrame, columns: tuple[str, ...], label: str) -> pd.DataFrame:

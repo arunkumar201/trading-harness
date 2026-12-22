@@ -16,6 +16,7 @@ from typing import Annotated, Any, Final, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, ValidationError
 
+from harness_prediction.ranking import rank
 from harness_prediction.registry import (
     MODEL_ID_PATTERN,
     ModelIntegrityError,
@@ -26,15 +27,11 @@ from harness_prediction.store import ForecastStore
 from harness_prediction.types import (
     DataKind,
     Forecast,
-    ForecastSpec,
     ModelCard,
     ModelStatus,
-    Ranking,
     RankingPolicy,
     Record,
 )
-
-type Ranker = Callable[[Sequence[Forecast], ForecastSpec, RankingPolicy], Ranking]
 
 MAX_HISTORY: Final = 250
 SAMPLE_WARNING: Final = (
@@ -69,7 +66,6 @@ class ToolSpec(Record):
     name: str
     description: str
     input_schema: dict[str, Any]
-    read_only: bool = True
 
 
 class ToolResult(Record):
@@ -155,17 +151,11 @@ class _NotFoundError(Exception):
 
 
 class PredictionTools:
-    """The prediction tools behind one ``specs`` and ``call`` interface. Safe to share by threads.
+    """The prediction tools behind one ``specs`` and ``call`` interface. Thread-safe."""
 
-    ``ranker`` defaults to ``harness_prediction.ranking.rank``.
-    """
-
-    def __init__(
-        self, store: ForecastStore, registry: ModelRegistry, ranker: Ranker | None = None
-    ) -> None:
+    def __init__(self, store: ForecastStore, registry: ModelRegistry) -> None:
         self._store = store
         self._registry = registry
-        self._ranker = ranker
         tools = (
             _tool(
                 "get_stock_forecast",
@@ -265,7 +255,7 @@ class PredictionTools:
                 f"No {args.data_kind} forecasts are saved for horizon {args.horizon}{session}."
             )
         policy = RankingPolicy(max_names=args.max_names, allow_experimental=args.allow_experimental)
-        ranking = (self._ranker or _default_ranker())(forecasts, forecasts[0].spec, policy)
+        ranking = rank(forecasts, forecasts[0].spec, policy)
         data = _to_json(ranking)
         for side, ranked in (("bullish", ranking.bullish), ("bearish", ranking.bearish)):
             data[side] = [
@@ -319,12 +309,6 @@ def _tool[A: _Arguments](
 
     spec = ToolSpec(name=name, description=description, input_schema=arguments.model_json_schema())
     return _Tool(spec, arguments, parse_and_run)
-
-
-def _default_ranker() -> Ranker:
-    from harness_prediction.ranking import rank
-
-    return rank
 
 
 def _explain(error: ValidationError) -> str:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from typing import Any, Protocol, Self
+from typing import Any, Protocol, Self, cast
 
 import lightgbm as lgb
 import numpy as np
@@ -58,7 +58,6 @@ class HeadModel(Protocol):
 
     def fit(self, x: pd.DataFrame, y: np.ndarray, head: Head) -> Self: ...
     def predict(self, x: pd.DataFrame) -> np.ndarray: ...
-    def dump(self) -> str: ...
 
 
 def _clip_tails(y: np.ndarray) -> np.ndarray:
@@ -122,9 +121,6 @@ class BaseRateHead:
     def predict(self, x: pd.DataFrame) -> np.ndarray:
         return np.full(len(x), self.value)
 
-    def dump(self) -> str:
-        return json.dumps({"value": self.value})
-
 
 @dataclass
 class LinearHead:
@@ -160,10 +156,6 @@ class LinearHead:
     def predict(self, x: pd.DataFrame) -> np.ndarray:
         value = self._matrix(x) @ self.state["coef"] + self.state["intercept"]
         return np.asarray(_sigmoid(value) if self.state["logistic"] else value)
-
-    def dump(self) -> str:
-        plain = {k: v.tolist() if isinstance(v, np.ndarray) else v for k, v in self.state.items()}
-        return json.dumps(plain, sort_keys=True)
 
 
 def _logit(p: Any) -> Any:
@@ -250,7 +242,11 @@ class ForecastModel:
         }
 
     def artifacts(self) -> dict[str, bytes]:
-        files = {f"{head.value}.txt": model.dump().encode() for head, model in self.heads.items()}
+        """Files to save. Only the LightGBM model is ever saved, never a baseline."""
+        files = {
+            f"{head.value}.txt": cast(LightGbmHead, model).dump().encode()
+            for head, model in self.heads.items()
+        }
         meta = {
             "features": list(self.features),
             "calibrators": {

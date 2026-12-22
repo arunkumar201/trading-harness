@@ -31,7 +31,6 @@ packages = ["src/harness_prediction"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q --strict-markers --import-mode=importlib"
-markers = ["slow: trains many models; takes longer than a few seconds"]
 
 [tool.ruff]
 line-length = 100
