@@ -67,6 +67,8 @@ export interface HarnessApi {
    * status 404 when the draft is not known and 410 when it has expired.
    */
   confirmDraft(id: string): Promise<OrderView>;
+  /** Throws a draft away, so it can't be confirmed from anywhere. */
+  dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
 

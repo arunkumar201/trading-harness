@@ -69,15 +69,20 @@ export async function confirmDraft({ api, queries }: Backend, id: string): Promi
 
 function failure(error: unknown, unclear: boolean): DraftState {
   const status = error instanceof ApiError ? error.status : 0;
+  if (error instanceof ApiError && error.code === "draft_dismissed") {
+    return { kind: "dismissed", unclear };
+  }
   if (status === 410) return { kind: "expired", unclear };
   if (status === 404 || status === 409) return { kind: "gone", unclear };
   const refused = status >= 400 && status < 500 && status !== 408;
   return { kind: "failed", message: errorMessage(error), unclear: unclear || !refused };
 }
 
-/** Hides the card. The backend is not told, and the draft expires there by itself. */
-export function dismissDraft(id: string): void {
+/** Hides the card and tells the backend to throw the draft away. */
+export function dismissDraft({ api }: Backend, id: string): void {
   const before = useDrafts.getState().drafts[id];
   if (before && before.kind !== "failed") return;
   setDraft(id, { kind: "dismissed", unclear: before?.unclear ?? false });
+  // If this is lost the draft still expires by itself, and this page no longer offers it.
+  api.dismissDraft(id).catch(() => {});
 }

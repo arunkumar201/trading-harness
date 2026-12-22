@@ -40,6 +40,11 @@ export class OrderDrafts {
     return draft;
   }
 
+  dismiss(id: string): void {
+    this.items = this.items.filter((item) => item.id !== id);
+    this.store.save(this.items);
+  }
+
   /** The draft's id is the order's `client_order_id`, so a draft becomes at most one order. */
   confirm(id: string): OrderView {
     const placed = this.account.placedAs(id);

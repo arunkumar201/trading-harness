@@ -110,6 +110,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getAccount: read(({ account }) => account.snapshot()),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
     confirmDraft: (id) => respond(({ drafts }) => drafts.confirm(id)),
+    dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
       respond(({ account }) => account.setKillSwitch(engaged, reason)),

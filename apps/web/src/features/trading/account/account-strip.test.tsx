@@ -92,3 +92,16 @@ it("stays open and says so when stopping fails", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("The backend can't be reached.");
   expect(screen.getByRole("alertdialog")).toBeVisible();
 });
+
+it("says to sign in again when allowing trades needs a recent sign-in", async () => {
+  const { user } = renderPanel(<AccountStrip />, {
+    getAccount: async () => makeAccount({ kill_switch: { engaged: true, reason: "Stopped" } }),
+    setKillSwitch: async () => {
+      throw new ApiError("fresh_login_required", "Log in again first.", 403);
+    },
+  });
+  await user.click(await screen.findByRole("button", { name: "Allow trading again" }));
+  const dialog = screen.getByRole("alertdialog");
+  await user.click(within(dialog).getByRole("button", { name: "Allow trading again" }));
+  expect(await within(dialog).findByRole("alert")).toHaveTextContent(/Sign out and sign in again/);
+});

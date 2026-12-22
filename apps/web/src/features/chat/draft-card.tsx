@@ -89,7 +89,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
             variant="outline"
             className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             aria-disabled={sending}
-            onClick={() => dismissDraft(id)}
+            onClick={() => dismissDraft({ api, queries }, id)}
           >
             Dismiss <span className="sr-only">{orderName(ticket)}</span>
           </Button>

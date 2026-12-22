@@ -1,7 +1,7 @@
 import { OctagonXIcon, PlayIcon } from "lucide-react";
 import { useState } from "react";
 
-import { errorMessage } from "@/api/client";
+import { ApiError, errorMessage } from "@/api/client";
 import { useKillSwitch } from "@/api/queries";
 import {
   AlertDialog,
@@ -30,6 +30,10 @@ const ALLOW = {
   description: "New paper orders will be accepted. Orders that were cancelled do not come back.",
   reason: "Allowed again by hand in the workspace.",
 };
+
+/** Allowing trades again asks for a sign-in from the last few minutes. */
+const needsNewLogin = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === "fresh_login_required";
 
 export function KillSwitch({ engaged }: { engaged: boolean }) {
   const [open, setOpen] = useState(false);
@@ -69,7 +73,9 @@ export function KillSwitch({ engaged }: { engaged: boolean }) {
         </AlertDialogHeader>
         {error && (
           <p role="alert" className="text-destructive">
-            {errorMessage(error)} Nothing was changed as far as we know. Try again.
+            {needsNewLogin(error)
+              ? "Nothing was changed. Sign out and sign in again, then allow trading. This needs a recent sign-in."
+              : `${errorMessage(error)} Nothing was changed as far as we know. Try again.`}
           </p>
         )}
         <AlertDialogFooter>

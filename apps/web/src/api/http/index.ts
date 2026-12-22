@@ -88,6 +88,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/paper/orders", orderView, { method: "POST", body: orderBody(ticket) }),
     confirmDraft: (draft) =>
       http.json(`/api/v1/paper/drafts/${id(draft)}/confirm`, orderView, { method: "POST" }),
+    dismissDraft: (draft) => http.send(`/api/v1/paper/drafts/${id(draft)}`, { method: "DELETE" }),
     cancelOrder: (order) =>
       http.json(`/api/v1/paper/orders/${id(order)}`, orderView, { method: "DELETE" }),
     setKillSwitch: (engaged, reason) =>

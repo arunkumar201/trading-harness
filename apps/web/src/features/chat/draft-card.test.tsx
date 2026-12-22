@@ -198,13 +198,15 @@ it("works from the keyboard", async () => {
   expect(confirmDraft).not.toHaveBeenCalled();
 });
 
-it("hides the card on Dismiss and sends nothing", async () => {
+it("hides the card on Dismiss, throws the draft away and places nothing", async () => {
   const confirmDraft = confirms();
-  const { user } = await ask({ confirmDraft });
+  const dismissDraft = vi.fn(async (_id: string) => {});
+  const { user } = await ask({ confirmDraft, dismissDraft });
   await user.click(button(/^Dismiss/));
   expect(card()).toHaveTextContent(/^You dismissed this draft\. Nothing was sent\.$/);
   expect(card()).toHaveFocus();
   expect(confirmDraft).not.toHaveBeenCalled();
+  expect(dismissDraft).toHaveBeenCalledExactlyOnceWith(expect.any(String));
 });
 
 it("shows why the kill switch or a rule refused it, and offers to ask again", async () => {
