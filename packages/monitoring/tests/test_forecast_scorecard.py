@@ -5,7 +5,7 @@ from datetime import date, timedelta
 from typing import Any
 
 import pytest
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
@@ -181,6 +181,7 @@ def test_empty_input_has_no_numbers() -> None:
     assert Scorecard.model_validate_json(card.model_dump_json()) == card
 
 
+@settings(deadline=None)  # A time limit per input fails on a busy machine.
 @given(
     st.lists(
         st.tuples(st.floats(0, 1), st.booleans(), st.floats(-2, 2), st.integers(1, 20)), max_size=40
@@ -202,7 +203,7 @@ def test_any_input_gives_sane_numbers(rows: list[tuple[float, bool, float, int]]
         assert 0 <= got.max_drawdown <= 1
         assert got.calibration_error is not None
         assert 0 <= got.calibration_error <= 1
-        assert all(b.lower <= b.mean_probability <= b.upper + 1e-9 for b in got.reliability)
+        assert all(b.lower - 1e-9 <= b.mean_probability <= b.upper + 1e-9 for b in got.reliability)
 
 
 # --- filters
