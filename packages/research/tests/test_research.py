@@ -456,17 +456,17 @@ class CappedModel(FakeListChatModel):
     max_output_tokens: int | None = None
 
 
-async def test_a_model_without_a_reply_cap_is_refused(tmp_path: Path) -> None:
+async def test_research_does_not_use_a_model_without_a_reply_cap(tmp_path: Path) -> None:
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'wired.db'}")
-    with pytest.raises(ValueError, match="caps a reply"):
-        build_research(
-            engine,
-            Tools().run,
-            chat_model=FakeListChatModel(responses=[]),
-            model_name="endless",
-            live_news=False,
-        )
+    research = build_research(
+        engine,
+        Tools().run,
+        chat_model=FakeListChatModel(responses=[]),
+        model_name="endless",
+        live_news=False,
+    )
     await engine.dispose()
+    assert research.service.model is None
 
 
 async def test_build_research_with_a_langchain_model(tmp_path: Path) -> None:
