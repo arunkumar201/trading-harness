@@ -21,11 +21,6 @@ done
 need_docker
 scripts/setup.sh --env-only
 
-setting() { # setting NAME DEFAULT: the shell wins over .env, as it does for Compose
-  local value=${!1:-}
-  [ -n "$value" ] || value="$(env_get "$ENV_FILE" "$1")"
-  printf '%s' "${value:-$2}"
-}
 address="$(setting BIND_ADDRESS 127.0.0.1)"
 if [ "$address" != 127.0.0.1 ] && [ -z "$(setting HARNESS_API_TOKEN "")" ]; then
   die "BIND_ADDRESS=$address lets other computers in, so set HARNESS_API_TOKEN in .env first."

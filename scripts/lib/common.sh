@@ -45,3 +45,10 @@ env_fill() {
 }
 
 random_secret() { openssl rand -hex 32; }
+
+# setting NAME DEFAULT: the shell wins over .env, as it does for Compose.
+setting() {
+  local value=${!1:-}
+  [ -n "$value" ] || value="$(env_get "$ENV_FILE" "$1")"
+  printf '%s' "${value:-$2}"
+}
