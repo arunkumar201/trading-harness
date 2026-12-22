@@ -23,10 +23,13 @@ if [ ! -f "$ENV_FILE" ]; then
     say "Put that .env back, or run scripts/stop.sh --delete-data to start empty."
   fi
 fi
-for name in POSTGRES_PASSWORD APP_DB_PASSWORD MONITOR_DB_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD; do
+# The login too: in Docker the browser reaches the API through nginx, which the API doesn't treat
+# as this computer, so with no password every call from the web app is refused.
+for name in POSTGRES_PASSWORD APP_DB_PASSWORD MONITOR_DB_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD \
+  HARNESS_PASSWORD HARNESS_API_TOKEN; do
   env_fill "$ENV_FILE" "$name" "$(random_secret)"
 done
-say "Local passwords are in .env, which git ignores"
+say "Passwords are in .env, which git ignores. Sign in to the app with HARNESS_PASSWORD"
 $env_only && exit 0
 
 # List everything that is missing at once, not one per run.
