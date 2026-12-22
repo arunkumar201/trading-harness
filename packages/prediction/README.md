@@ -61,11 +61,14 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
 | `round_trip_cost` | Charges and slippage for buying and selling |
 | `reference_close` | Close on `as_of_session`, on the adjusted scale of that day |
 | `median_turnover`, `daily_volatility`, `regime` | What the ranking and reports group by |
+| `regime` values | `up_calm`, `up_volatile`, `down_calm`, `down_volatile`, `unknown` |
 | `model_id`, `model_status` | `approved` or `experimental` |
 | `data_kind`, `data_fingerprint` | `real` or `sample`, and a hash of the exact input |
 
 How to score it. Let `t` be `as_of_session`. A bar with no volume is not a trade: ignore its prices.
 
+- **Locked:** a bar whose high equals its low and whose close moved 1.9% or more from the last
+  traded close. Up is the upper limit, down is the lower limit.
 - **Entry:** open of session `t+1`. No trade that day, or a stock locked at its upper limit: no entry,
   so there is nothing to score.
 - **Exit:** close of session `t+horizon`. Suspended or locked at the lower limit: the first later
