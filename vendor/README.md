@@ -13,6 +13,7 @@ avoided, mark it in the file and list it below.
 | `vibe-factors` | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) `agent/src/factors` | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT; `zoo/qlib158` follows Microsoft Qlib, also MIT (`LICENSE-QLIB` there; its file headers wrongly say Apache-2.0) | Factor operators, IC analysis, Alpha158 features |
 | `daily-stock-analysis` | [ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis) `src/core/candlestick_patterns.py`, `src/schemas/decision_scale.py` | `374cca796740bf75b098c72f5caf2db373a041c6` | MIT | Candlestick patterns and score bands for `packages/analysis` |
 | `vibe-trading` | same, parts of `agent/backtest` and `agent/src` (see its `UPSTREAM.md`) | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT | India equity engine, metrics, validation, Yahoo loader |
+| `vibe-trading-full/` | same, the whole `agent/` folder, older | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT | Nothing: an archive that is not installed and holds broker and live order code |
 
 Each folder keeps the upstream `LICENSE` and `NOTICE`.
 
