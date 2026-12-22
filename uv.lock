@@ -14,6 +14,7 @@ members = [
     "harness-analysis",
     "harness-api",
     "harness-market",
+    "harness-monitoring",
     "oq-backtest",
     "oq-broker",
     "oq-core",
@@ -479,7 +480,6 @@ source = { editable = "packages/harness" }
 dependencies = [
     { name = "numpy" },
     { name = "oq-backtest" },
-    { name = "oq-broker" },
     { name = "oq-core" },
     { name = "oq-data" },
     { name = "pandas" },
@@ -496,7 +496,6 @@ dev = [
 requires-dist = [
     { name = "numpy", specifier = ">=1.26" },
     { name = "oq-backtest", editable = "vendor/openquant/oq-backtest" },
-    { name = "oq-broker", editable = "vendor/openquant/oq-broker" },
     { name = "oq-core", editable = "vendor/openquant/oq-core" },
     { name = "oq-data", editable = "vendor/openquant/oq-data" },
     { name = "pandas", specifier = ">=2.2" },
@@ -547,6 +546,7 @@ dependencies = [
     { name = "langchain-google-genai" },
     { name = "langgraph" },
     { name = "orjson" },
+    { name = "prometheus-client" },
     { name = "pydantic-settings" },
     { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
@@ -568,6 +568,7 @@ requires-dist = [
     { name = "langchain-google-genai", specifier = ">=2.1" },
     { name = "langgraph", specifier = ">=0.3" },
     { name = "orjson", specifier = ">=3.10" },
+    { name = "prometheus-client", specifier = ">=0.21" },
     { name = "pydantic-settings", specifier = ">=2.7" },
     { name = "redis", specifier = ">=5.2" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0.36" },
@@ -598,6 +599,37 @@ requires-dist = [
     { name = "pandas", specifier = ">=2.2" },
     { name = "pyarrow", specifier = ">=16" },
     { name = "pydantic", specifier = ">=2.10" },
+]
+
+[[package]]
+name = "harness-monitoring"
+version = "0.1.0"
+source = { editable = "packages/monitoring" }
+dependencies = [
+    { name = "prometheus-client" },
+    { name = "pydantic" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "hypothesis" },
+    { name = "mypy" },
+    { name = "pytest" },
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "prometheus-client", specifier = ">=0.21,<1" },
+    { name = "pydantic", specifier = ">=2.9,<3" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "hypothesis", specifier = ">=6.112" },
+    { name = "mypy", specifier = ">=1.13" },
+    { name = "pytest", specifier = ">=8.3" },
+    { name = "ruff", specifier = ">=0.8" },
 ]
 
 [[package]]
@@ -1331,6 +1363,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/bf/db/7fc19e6f2dc92a966727031389fc2e08b558f0f25eb7403c1119ad4713cd/pluggy-1.7.0.tar.gz", hash = "sha256:d1eaa46ebb595891b860ab086b4d09c8588af65ebd4361b8e8f4bb8920b90ba8", size = 123304, upload-time = "2026-10-15T09:50:58.343Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/40/9e/2b38731e0fc536806f16490e1a12d7f0dc2a1235aa8cc07bcc75416a7daa/pluggy-1.7.0-py3-none-any.whl", hash = "sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec", size = 27082, upload-time = "2026-10-15T09:50:56.808Z" },
+]
+
+[[package]]
+name = "prometheus-client"
+version = "0.27.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/1d/30/09679b96a81c4a2e908013d5a55fbbcfa053879bc7d921a79242a1fcefa0/prometheus_client-0.27.0.tar.gz", hash = "sha256:31d444c2b0ede36066a749b48b81cd7ef7f9243a0b3a8a13834f1dd51ffb78d0", size = 103828, upload-time = "2026-12-15T21:17:30.356Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/05/34/796475cef46aab6d8090366a4a1518d3c4c4c468eeb1623c080198499603/prometheus_client-0.27.0-py3-none-any.whl", hash = "sha256:1698cdc725dec6256cc9e7080217907ac8dd6cc7fa580eefd11af72c9db10b78", size = 68529, upload-time = "2026-12-15T21:17:29.414Z" },
 ]
 
 [[package]]

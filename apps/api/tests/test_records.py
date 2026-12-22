@@ -13,6 +13,7 @@ import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from api_support import PROVIDER, Client, Connect, database_down, until
+from harness.tools import ToolError
 from harness_api import audit as audit_module
 from harness_api.audit import verify
 from harness_api.db import (
@@ -31,7 +32,8 @@ from harness_api.paper import PaperService
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisDown
 from sqlalchemy import Connection, func, select, text, update
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 2}
 ORDERS = "/api/v1/paper/orders"
@@ -47,7 +49,7 @@ async def test_one_change_writes_everything_together(connect: Connect) -> None:
         reply = await client.post(ORDERS, json=ORDER, headers={"X-Request-ID": "trace-0001"})
         assert reply.headers["x-request-id"] == "trace-0001"
         events = await rows(client, DomainEventRow)
-        assert [e.type for e in events] == ["OrderAccepted", "OrderFilled"]
+        assert [e.type for e in events] == ["OrderAccepted"]
         assert {e.trace_id for e in events} == {"trace-0001"}
         waiting = await rows(client, OutboxRow)
         assert [o.event_id for o in waiting] == [e.id for e in events]
@@ -80,7 +82,7 @@ async def test_a_failure_at_any_step_leaves_nothing(
         assert await rows(client, table) == []
     async with client.services.sessions() as session:
         assert await session.scalar(select(func.count()).select_from(PaperAccountRow)) == 0
-    assert (await client.post(ORDERS, json=ORDER)).json()["status"] == "COMPLETE"
+    assert (await client.post(ORDERS, json=ORDER)).json()["status"] == "OPEN"
 
 
 # --- audit ------------------------------------------------------------------------------------
@@ -178,6 +180,7 @@ async def redis_url(tmp_path: Path) -> AsyncIterator[str]:
 async def test_the_relay_publishes_after_the_commit(connect: Connect, redis_url: str) -> None:
     async with connect(redis_url=redis_url) as client:
         await client.post(ORDERS, json=ORDER)
+        await client.next_session()
         ids = [e.id for e in await rows(client, DomainEventRow)]
         redis = Redis.from_url(redis_url)
 
@@ -187,7 +190,7 @@ async def test_the_relay_publishes_after_the_commit(connect: Connect, redis_url:
         await until(all_marked)
         sent = await redis.xrange(STREAM)
         assert [fields[b"event_id"].decode() for _, fields in sent] == ids
-        assert json.loads(sent[1][1][b"data"])["type"] == "OrderFilled"
+        assert json.loads(sent[-1][1][b"data"])["type"] == "OrderFilled"
         # The limits are shared through Redis as well.
         assert await client.services.cache.hit("a", 60) == 1
         assert await client.services.cache.hit("a", 60) == 2
@@ -197,6 +200,7 @@ async def test_the_relay_publishes_after_the_commit(connect: Connect, redis_url:
 async def test_an_event_is_sent_again_if_marking_it_failed(
     client: Client, redis_url: str, monkeypatch: Any
 ) -> None:
+    await client.post(ORDERS, json=ORDER)
     await client.post(ORDERS, json=ORDER)
     redis = Redis.from_url(redis_url)
     relay = OutboxRelay(client.services.sessions, redis)
@@ -321,7 +325,7 @@ async def test_a_start_without_a_database_recovers(connect: Connect, monkeypatch
             return bool((await client.get("/readyz")).json()["status"] == "ok")
 
         await until(is_ready)
-        assert (await client.post(ORDERS, json=ORDER)).json()["status"] == "COMPLETE"
+        assert (await client.post(ORDERS, json=ORDER)).json()["status"] == "OPEN"
 
 
 # --- migration --------------------------------------------------------------------------------
@@ -380,6 +384,85 @@ async def test_migration_from_0001_keeps_the_data(connect: Connect, database_url
         account = (await client.get("/api/v1/paper/account")).json()
         assert (account["cash"], account["trading_state"]) == (999777.4, "ACTIVE")
         assert account["orders"][0]["id"] == "paper-aaaaaaaaaaaa"
-        assert (await client.post(ORDERS, json=ORDER)).json()["status"] == "COMPLETE"
+        assert (await client.post(ORDERS, json=ORDER)).json()["status"] == "OPEN"
         assert (await verify(client.services.sessions)).ok
         assert client.services.provider is PROVIDER
+
+
+async def test_the_kill_switch_works_when_prices_are_down(client: Client, monkeypatch: Any) -> None:
+    await client.post(ORDERS, json=ORDER)
+
+    def down(*_: Any, **__: Any) -> None:
+        raise ToolError("The price source is down.")
+
+    # Not last_session: the test clock follows it.
+    for read in ("bars", "panel", "raw_closes", "share_actions", "instruments", "meta"):
+        monkeypatch.setattr(PROVIDER, read, down)
+    stop = {"engaged": True, "reason": "Prices are gone"}
+    reply = await client.post("/api/v1/paper/kill-switch", json=stop)
+    assert reply.status_code == 200, reply.text
+    assert reply.json()["kill_switch"] == {"engaged": True, "reason": "Prices are gone"}
+    assert [o["status"] for o in reply.json()["orders"]] == ["CANCELLED"]
+
+
+async def test_a_timeout_after_the_commit_is_reported_as_unknown(
+    client: Client, monkeypatch: Any
+) -> None:
+    commit = AsyncSession.commit
+
+    async def commit_then_hang(session: AsyncSession) -> None:
+        await commit(session)
+        await asyncio.sleep(5)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("harness_api.paper._TIMEOUT", 0.5)
+        patch.setattr(AsyncSession, "commit", commit_then_hang)
+        reply = await client.post(ORDERS, json=ORDER)
+    assert (reply.status_code, reply.json()["error"]["code"]) == (503, "outcome_unknown")
+    assert "Check the account" in reply.json()["error"]["message"]
+    assert len((await client.get("/api/v1/paper/account")).json()["orders"]) == 1
+
+
+async def test_a_commit_that_breaks_is_reported_as_unknown(
+    client: Client, monkeypatch: Any
+) -> None:
+    async def broken(_: AsyncSession) -> None:
+        raise OperationalError("commit", None, OSError("connection lost"))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(AsyncSession, "commit", broken)
+        reply = await client.post(ORDERS, json=ORDER)
+    assert (reply.status_code, reply.json()["error"]["code"]) == (503, "outcome_unknown")
+
+
+async def test_a_timeout_before_the_save_says_nothing_was_saved(
+    client: Client, monkeypatch: Any
+) -> None:
+    async def slow(*_: Any) -> None:
+        await asyncio.sleep(5)
+
+    with monkeypatch.context() as patch:
+        patch.setattr("harness_api.paper._TIMEOUT", 0.5)
+        patch.setattr(PaperService, "_save", slow)
+        reply = await client.post(ORDERS, json=ORDER)
+    assert (reply.status_code, reply.json()["error"]["code"]) == (503, "unavailable")
+    assert "Nothing was changed" in reply.json()["error"]["message"]
+    assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
+
+
+async def test_a_commit_that_breaks_at_start_is_left_to_the_retry(
+    client: Client, monkeypatch: Any
+) -> None:
+    await client.post(ORDERS, json=ORDER)
+    async with client.services.sessions.begin() as session:
+        row = (await session.scalars(select(PaperAccountRow))).one()
+        row.state = {**row.state, "cash": "5000000.00"}  # so that the start has to save a halt
+
+    async def broken(_: AsyncSession) -> None:
+        raise OperationalError("commit", None, OSError("connection lost"))
+
+    client.services.paper._saved = None
+    with monkeypatch.context() as patch:
+        patch.setattr(AsyncSession, "commit", broken)
+        with pytest.raises(OperationalError):
+            await client.services.paper.recover()

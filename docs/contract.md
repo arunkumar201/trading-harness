@@ -17,6 +17,10 @@ class MarketDataProvider(Protocol):
     def instruments(self) -> list[Instrument]
     def bars(self, symbol: str, start: date | None = None, end: date | None = None) -> tuple[list[Bar], DataMeta]
     def panel(self, symbols: list[str], start=None, end=None) -> dict[str, pd.DataFrame]   # open/high/low/close/volume, wide
+    def raw_closes(self, symbols: list[str], start=None, end=None) -> pd.DataFrame   # as traded; paper trading prices at these
+    def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]   # splits and bonuses
+    def last_session(self) -> date
+class ShareAction(BaseModel): symbol, ex_date, ratio   # one share held before is `ratio` shares
 class SyntheticProvider    # seeded, repeatable, labelled synthetic
 class BhavcopyProvider     # reads the oq_data Parquet store; empty store -> ToolError that says how to load it
 class UnknownSymbol(ToolError)
@@ -29,19 +33,20 @@ class UnknownSymbol(ToolError)
 ```
 
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `run_backtest`,
-`get_factor_ic`, `get_paper_account`, `place_paper_order`, `cancel_paper_order`. WorldMonitor's
+`get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`.
 
 ## `apps/api` (FastAPI, port 8000)
 
 All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
-If `HARNESS_API_TOKEN` is set, `/api/v1/*` needs `Authorization: Bearer <token>`.
+`X-Request-ID` is the trace id. The OpenAPI document is at `/api/openapi.json`, behind login.
 
 | Method and path | Returns |
 |---|---|
 | `GET /healthz` | `{"status":"ok"}`, process is up |
-| `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok","redis":"ok"\|"down"\|"not_configured"}}` |
-| `GET /api/v1/services` | `{"services":[ConnectorStatus], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false}` |
+| `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}` |
+| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`. No login; nginx hides it |
+| `GET /api/v1/services` | `{"services":[ConnectorStatus], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}` |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
@@ -54,6 +59,9 @@ If `HARNESS_API_TOKEN` is set, `/api/v1/*` needs `Authorization: Bearer <token>`
 | `POST /api/v1/paper/orders` body `OrderTicket` | `OrderView` (a refused order is 200 with `status:"REJECTED"` and `reason`) |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
+| `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
+| `POST /api/v1/paper/drafts/{id}/confirm` | `OrderView`; see drafts below |
+| `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}` |
@@ -80,11 +88,16 @@ If `HARNESS_API_TOKEN` is set, `/api/v1/*` needs `Authorization: Bearer <token>`
 
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
 // OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
-//   "average_price","charges","reason":null,"placed_at"}
+//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at"}
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
 //   "positions":[{"symbol","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
-//   "orders":[OrderView],"limits":RiskLimits,"kill_switch":{"engaged":false,"reason":null},"synthetic":true,"as_of":"date"}
-// RiskLimits {"max_order_value","max_position_pct","max_open_positions","max_daily_loss"}
+//   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,
+//   "kill_switch":{"engaged":false,"reason":null},"synthetic":true,"as_of":"date"}
+// kill_switch.engaged is true exactly when trading_state is HALTED.
+// RiskLimits {"version","max_order_value","max_quantity","max_position_pct","max_sector_pct","max_gross_exposure_pct",
+//   "max_open_positions","max_daily_loss","max_drawdown_pct","price_collar_pct","circuit_band_pct","tick_size",
+//   "max_orders_per_second","max_auto_fills_per_strategy","max_price_age_sessions","instrument_rules"}
+// Books = "ok|pending|differences|unreadable|unknown"
 ```
 
 Chat stream. Each line is `event: <type>` and `data: <json>`:
@@ -111,7 +124,9 @@ sends a `: still working` comment line every 15 seconds.
 
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409,
-  bad input 422, `/readyz` 503 when the database is down.
+  bad input 422, `/readyz` 503 when the database is down, 429 with `Retry-After` when too fast.
+- 503 `unavailable` means nothing was changed. 503 `outcome_unknown` means the save may or may not have
+  happened: show it as unknown, not failed, and read the account before sending the order again.
 
 ## Real-time analysis (`packages/analysis`)
 
@@ -120,25 +135,36 @@ The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
 `LIVE_SAMPLE_TICKS_PER_SECOND` (default 40) sets the made-up price feed; 0 turns it off.
 
-## Login (being built, status: agreed, not merged)
+## When paper orders fill
+
+- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the close
+  of each later session, until it fills or is cancelled. Placed from 15:00 IST on, that day's close
+  doesn't count. Screens should say "waits for the next session's close".
+- A split or bonus changes the shares held, pays cash for any part of a share, and cancels orders placed
+  before it (`reason_code` `CORPORATE_ACTION`).
+
+## Login
 
 No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DIR` is set, serves the built web files.
 
 | Method and path | Body | Returns |
 |---|---|---|
 | `GET /api/v1/session` | | `{"required":bool,"authenticated":bool}`, always open |
-| `POST /api/v1/session` | `{"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 401 when wrong; 429 after too many tries |
+| `POST /api/v1/session` | `{"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 401 when wrong; 429 after too many tries; 409 `login_off` with no password set |
 | `DELETE /api/v1/session` | | 204, cookie cleared |
 
-- `HARNESS_PASSWORD` turns login on. Scripts keep using `Authorization: Bearer <HARNESS_API_TOKEN>`.
+- `HARNESS_PASSWORD` (12 characters or more) turns login on. Scripts use `Authorization: Bearer <HARNESS_API_TOKEN>`.
+- With neither set, only this machine can use the API.
 - With a cookie, every POST and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
+- Allowing more trading needs a person whose login is under 15 minutes old (403 `fresh_login_required`). Tokens can't.
 
-## Orders from chat: a draft, then a person confirms (being built, status: agreed, not merged)
+## Orders from chat: a draft, then a person confirms
 
-`place_paper_order` in chat becomes `draft_paper_order`. It checks the order and changes nothing. Its result data is
+The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is
 `{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","expires_at"}}`. The UI shows a card with
-Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and returns `OrderView` (404 unknown, 410 expired).
-`POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
+Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and returns `OrderView`; confirming again
+returns the same order. 404 unknown, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
+start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 
 ## `apps/web` (React, Vite, shadcn/ui; dev port 5173)
 

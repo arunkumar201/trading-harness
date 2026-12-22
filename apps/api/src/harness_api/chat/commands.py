@@ -15,7 +15,7 @@ HELP = """Commands you can use:
 - `/backtest momentum` test a strategy (`momentum`, `mean_reversion` or `equal_weight`)
 - `/portfolio` your paper account
 - `/buy SYMBOL 10` and `/sell SYMBOL 10` draft a paper order. You confirm it on the card.
-  Add `limit 1500` for a limit order
+  It fills at a later session's close. Add `limit 1500` for a limit order
 - `/cancel ORDER_ID` cancel an open paper order
 - `/news` world events
 - `/analyze SYMBOL` live technical reading of one stock
