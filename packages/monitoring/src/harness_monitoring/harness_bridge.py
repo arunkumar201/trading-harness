@@ -66,7 +66,8 @@ class MonitoringConnector:
         # The registry wants its own base class; the fields and checks stay those of the tool.
         model: Any = create_model(tool.input_model.__name__, __base__=(tool.input_model, ToolInput))
         effect = Effect.SIMULATE if tool.changes_state else Effect.READ
-        return Tool(tool.name, tool.description, model, run, effect)
+        # With the core installed, mypy sees what create_model returns and not ToolInput.
+        return Tool(tool.name, tool.description, model, run, effect)  # type: ignore[arg-type,unused-ignore]
 
     async def status(self) -> tuple[Health, str]:
         report = await self._service.health.readiness()
