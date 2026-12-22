@@ -8,10 +8,11 @@ requires-python = ">=3.12,<3.14"
 package = false
 
 [tool.uv.workspace]
-members = ["apps/api", "packages/harness", "vendor/openquant/oq-*", "vendor/vibe-factors"]
+members = ["apps/api", "packages/harness", "packages/market", "vendor/openquant/oq-*", "vendor/vibe-factors"]
 
 [tool.uv.sources]
 harness = { workspace = true }
+harness-market = { workspace = true }
 harness-api = { workspace = true }
 oq-core = { workspace = true }
 oq-data = { workspace = true }
