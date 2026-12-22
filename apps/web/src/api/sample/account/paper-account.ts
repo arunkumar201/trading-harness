@@ -1,0 +1,191 @@
+import type { AccountSnapshot, OrderDraft, OrderTicket, OrderView } from "../../types";
+import { ApiError } from "../../client";
+import { formatInrWhole } from "@/lib/format";
+import { toPaise, toRupees } from "../money";
+import type { JsonStore } from "../storage";
+import { fillPrice } from "./fills";
+import { applyFill, costToBuy, equityAt, freeCash, isWaiting, type PriceSource } from "./ledger";
+import { referencePrice, refusal } from "./rules";
+import { LIMITS, type AccountState, type StoredOrder } from "./state";
+import { accountView, orderView } from "./view";
+
+const MAX_ORDERS = 500;
+
+/** A refused order may hold any number, and only whole paise can be saved. */
+function inPaise(value: number | null): number | null {
+  const paise = toPaise(value ?? Number.NaN);
+  return Number.isSafeInteger(paise) ? paise : null;
+}
+
+/** The paper account: checks orders, fills them as prices move, and keeps the books. */
+export class PaperAccount {
+  private readonly prices: PriceSource;
+  private readonly store: JsonStore<AccountState>;
+  private readonly now: () => number;
+  private readonly state: AccountState;
+
+  constructor(
+    prices: PriceSource,
+    store: JsonStore<AccountState>,
+    now: () => number,
+    state: AccountState,
+  ) {
+    this.prices = prices;
+    this.store = store;
+    this.now = now;
+    this.state = state;
+    this.onPrices();
+    this.save();
+  }
+
+  snapshot(): AccountSnapshot {
+    return accountView(this.state, this.prices);
+  }
+
+  /** The same `client_order_id` gives back the first order, so a retry can't buy twice. */
+  place(ticket: OrderTicket): OrderView {
+    const known = ticket.client_order_id ? this.placedAs(ticket.client_order_id) : null;
+    if (known) return known;
+
+    const reason = refusal(this.state, ticket, this.prices);
+    const order = this.record(ticket, reason);
+    if (reason === null) {
+      this.tryFill(order);
+      this.checkDailyLoss();
+    }
+    this.save();
+    return orderView(order);
+  }
+
+  /** The order that was placed with this `client_order_id`. */
+  placedAs(clientOrderId: string): OrderView | null {
+    const order = this.state.orders.find((item) => item.clientOrderId === clientOrderId);
+    return order ? orderView(order) : null;
+  }
+
+  /** What an order would come to now, in rupees. Throws the reason when it would be refused. */
+  estimate(order: OrderDraft["ticket"]): { value: number; charges: number } {
+    const reason = refusal(this.state, order, this.prices);
+    if (reason !== null) throw new ApiError("order_refused", reason, 400);
+    const price = referencePrice(order, this.prices);
+    // Filled on a copy, so the estimate charges exactly what the order would.
+    const charges = applyFill(
+      structuredClone(this.state),
+      { ...order, price },
+      this.prices.session,
+    );
+    return { value: toRupees(price * order.quantity), charges: toRupees(charges) };
+  }
+
+  cancel(id: string): OrderView {
+    const order = this.state.orders.find((item) => item.id === id);
+    if (!order) throw new ApiError("order_not_found", `There is no order ${id}.`, 404);
+    if (!isWaiting(order)) {
+      throw new ApiError("order_not_open", `Order ${id} is no longer waiting.`, 409);
+    }
+    order.status = "CANCELLED";
+    order.reason = "You cancelled it.";
+    this.save();
+    return orderView(order);
+  }
+
+  setKillSwitch(engaged: boolean, reason: string): AccountSnapshot {
+    if (engaged) this.engageKillSwitch(reason.trim() || "Turned on by hand.");
+    else {
+      this.state.kill = { engaged: false, reason: null };
+      // Turning it off does not undo a day's loss, so past the limit it goes straight back on.
+      this.checkDailyLoss();
+    }
+    this.save();
+    return this.snapshot();
+  }
+
+  /** Call on every change of price. */
+  onPrices(): void {
+    const { state, prices } = this;
+    const newSession = state.dayStart.session !== prices.session;
+    if (newSession) {
+      state.dayStart = {
+        session: prices.session,
+        equity: equityAt(state, (symbol) => prices.previousClose(symbol)),
+      };
+    }
+    // Oldest first, so an earlier order is not overtaken by a later one.
+    const waiting = state.orders.filter(isWaiting).toReversed();
+    const changes = waiting.map((order) => this.tryFill(order));
+    const stopped = this.checkDailyLoss();
+    if (newSession || stopped || changes.includes(true)) this.save();
+  }
+
+  private record(ticket: OrderTicket, refused: string | null): StoredOrder {
+    const { state } = this;
+    const order: StoredOrder = {
+      id: `S-${state.nextOrder}`,
+      clientOrderId: ticket.client_order_id,
+      symbol: ticket.symbol,
+      side: ticket.side,
+      quantity: Number.isFinite(ticket.quantity) ? ticket.quantity : 0,
+      filled: 0,
+      type: ticket.order_type,
+      price: inPaise(ticket.price),
+      trigger: inPaise(ticket.trigger_price),
+      triggered: false,
+      status: refused === null ? "OPEN" : "REJECTED",
+      averagePrice: null,
+      charges: 0,
+      reason: refused,
+      placedAt: new Date(this.now()).toISOString(),
+    };
+    state.nextOrder += 1;
+    state.orders.unshift(order);
+    if (state.orders.length > MAX_ORDERS) {
+      state.orders = state.orders.filter((item, i) => i < MAX_ORDERS || isWaiting(item));
+    }
+    return order;
+  }
+
+  /** True when the order changed in any way. */
+  private tryFill(order: StoredOrder): boolean {
+    const wasTriggered = order.triggered;
+    const { session } = this.prices;
+    const price = fillPrice(order, this.prices.last(order.symbol));
+    if (price === null) return order.triggered !== wasTriggered;
+    // An SL-M order can fill above its trigger, so what was set aside for it may be too little.
+    if (
+      order.side === "BUY" &&
+      costToBuy(order.symbol, price, order.quantity, session) > freeCash(this.state, session, order)
+    ) {
+      order.status = "REJECTED";
+      order.reason = "The price moved past the trigger and there was not enough free cash.";
+      return true;
+    }
+    order.charges = applyFill(this.state, { ...order, price }, session);
+    order.averagePrice = price;
+    order.filled = order.quantity;
+    order.status = "COMPLETE";
+    return true;
+  }
+
+  private checkDailyLoss(): boolean {
+    const { state, prices } = this;
+    if (state.kill.engaged) return false;
+    const loss = state.dayStart.equity - equityAt(state, (symbol) => prices.last(symbol));
+    if (loss < LIMITS.max_daily_loss * 100) return false;
+    this.engageKillSwitch(
+      `Today's loss reached the limit of ${formatInrWhole(LIMITS.max_daily_loss)}.`,
+    );
+    return true;
+  }
+
+  private engageKillSwitch(reason: string): void {
+    this.state.kill = { engaged: true, reason };
+    for (const order of this.state.orders.filter(isWaiting)) {
+      order.status = "CANCELLED";
+      order.reason = "Cancelled by the kill switch.";
+    }
+  }
+
+  private save(): void {
+    this.store.save(this.state);
+  }
+}

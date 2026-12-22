@@ -1,0 +1,35 @@
+import type { AccountSnapshot } from "@/api/types";
+import { formatInr } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { selectLast, useQuoteValue } from "@/live/hooks";
+
+import type { OrderFields } from "./draft";
+import { freeCash, heldCash, referencePrice } from "./order-rules";
+
+/** Follows the live price on its own, so a tick never re-renders the fields being typed in. */
+export function ValueLines({ order, account }: { order: OrderFields; account: AccountSnapshot }) {
+  const last = useQuoteValue(order.symbol, selectLast);
+  const price = referencePrice(order, last);
+  const value = price !== null && order.quantity > 0 ? price * order.quantity : null;
+  const after = value === null ? null : freeCash(account) + (order.side === "BUY" ? -value : value);
+  const held = heldCash(account);
+
+  return (
+    <div className="flex flex-col gap-1">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+        <dt className="text-muted-foreground">
+          {order.order_type === "MARKET" ? "Order value, about" : "Order value"}
+        </dt>
+        <dd className="text-right font-medium">{formatInr(value)}</dd>
+        <dt className="text-muted-foreground">Free cash after</dt>
+        <dd className={cn("text-right", after !== null && after < 0 && "text-destructive")}>
+          {formatInr(after)}
+        </dd>
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        Charges are added by the backend.
+        {held > 0 && ` ${formatInr(held)} is held for waiting orders.`}
+      </p>
+    </div>
+  );
+}

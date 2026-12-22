@@ -1,0 +1,205 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+
+import { useApi } from "@/api/context";
+import type { OrderDraft, OrderType } from "@/api/types";
+import { SampleBadge } from "@/components/sample-badge";
+import { Button } from "@/components/ui/button";
+import { formatInr, formatQuantity, formatTime } from "@/lib/format";
+import { exchangeOf, tickerOf } from "@/lib/instrument";
+import { orderName, outcomeText, STATUS_WORD } from "@/lib/order-words";
+import { cn } from "@/lib/utils";
+import { useIntents } from "@/workspace/preferences";
+
+import { confirmDraft, dismissDraft, useDrafts, type DraftState } from "./drafts";
+
+type Ticket = OrderDraft["ticket"];
+type Shown = DraftState | { kind: "waiting" };
+
+const TYPE_WORD: Record<OrderType, string> = {
+  MARKET: "Market",
+  LIMIT: "Limit",
+  SL: "Stop-loss, then limit",
+  "SL-M": "Stop-loss, then market",
+};
+
+/** An order the chat proposes. Only a press on Confirm places it. */
+export function DraftCard({ draft }: { draft: OrderDraft }) {
+  const { id, ticket, expires_at } = draft;
+  const api = useApi();
+  const queries = useQueryClient();
+  const state = useDrafts(({ drafts }) => drafts[id]);
+  const askInChat = useIntents((intents) => intents.askInChat);
+  const expired = useExpired(expires_at);
+  const card = useRef<HTMLDivElement>(null);
+
+  const undecided = !state || state.kind === "failed";
+  const shown: Shown =
+    undecided && expired
+      ? { kind: "expired", unclear: state?.unclear ?? false }
+      : (state ?? { kind: "waiting" });
+  const sending = shown.kind === "sending";
+  const open = sending || shown.kind === "waiting" || shown.kind === "failed";
+  const refused = shown.kind === "answered" && shown.order.status === "REJECTED";
+  const { text, bad } = describe(shown, expires_at);
+
+  // The pressed button goes away with the answer, and the keyboard must not be left nowhere.
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (wasOpen.current && !open && document.activeElement === document.body) {
+      card.current?.focus({ preventScroll: true });
+    }
+    wasOpen.current = open;
+  }, [open]);
+
+  return (
+    <div
+      ref={card}
+      role="group"
+      aria-label={`Paper order: ${orderName(ticket)}`}
+      tabIndex={-1}
+      className="my-1 flex flex-col gap-2 rounded-md border bg-card p-2.5 text-card-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      {shown.kind !== "dismissed" && (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            <p className="min-w-0 font-semibold break-words">{orderName(ticket)}</p>
+            <SampleBadge label="Paper money" />
+          </div>
+          <Details draft={draft} atClose={api.kind === "api"} />
+        </>
+      )}
+      <p role="status" className={cn("break-words", bad && "text-destructive")}>
+        {text}
+      </p>
+      {open && (
+        <div className="flex gap-2">
+          {/* aria-disabled keeps the focus here, so the person can confirm again after a failure. */}
+          <Button
+            size="sm"
+            className="min-w-0 shrink aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-disabled={sending}
+            // The second click of a double click doesn't answer anything new.
+            onClick={(event) => event.detail < 2 && void confirmDraft({ api, queries }, id)}
+          >
+            {/* The order is named on the button: in a short panel the details can be scrolled away. */}
+            <span className="truncate">
+              {sending ? "Sending" : "Confirm"} {orderName(ticket)}
+            </span>
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            aria-disabled={sending}
+            onClick={() => dismissDraft({ api, queries }, id)}
+          >
+            Dismiss <span className="sr-only">{orderName(ticket)}</span>
+          </Button>
+        </div>
+      )}
+      {(refused || shown.kind === "expired" || shown.kind === "gone") && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="self-start"
+          onClick={() => askInChat(question(ticket))}
+        >
+          Ask again <span className="sr-only">for {orderName(ticket)}</span>
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Details({ draft, atClose }: { draft: OrderDraft; atClose: boolean }) {
+  const { ticket } = draft;
+  const lines: [string, string][] = [
+    ["Stock", `${tickerOf(ticket.symbol)}, ${exchangeOf(ticket.symbol)}`],
+    [
+      "Quantity",
+      `${formatQuantity(ticket.quantity)} ${ticket.quantity === 1 ? "share" : "shares"}`,
+    ],
+    ["Order type", TYPE_WORD[ticket.order_type]],
+  ];
+  if (ticket.trigger_price !== null) {
+    lines.push(["Trigger price", formatInr(ticket.trigger_price)]);
+  }
+  lines.push(
+    ["Price", ticket.price === null ? "The market price" : `${formatInr(ticket.price)} or better`],
+    ["Value, about", formatInr(draft.estimated_value)],
+    ["Charges, about", formatInr(draft.estimated_charges)],
+  );
+  // The backend never fills at the moment an order is placed. The sample market does.
+  if (atClose) lines.push(["Fills", "At the next session's close or later"]);
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
+      {lines.map(([name, value]) => (
+        <div key={name} className="contents">
+          <dt className="text-muted-foreground">{name}</dt>
+          <dd className="text-right">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const MAY_EXIST = "The order may have gone through. Look under Orders before you ask again.";
+
+function describe(shown: Shown, expiresAt: string): { text: string; bad?: boolean } {
+  switch (shown.kind) {
+    case "waiting":
+      // Also true for a draft that was confirmed somewhere else, which this page can't know.
+      return {
+        text: `Placed only if you confirm, and only once. Open until ${formatTime(expiresAt)} IST.`,
+      };
+    case "sending":
+      return { text: "Sending the paper order." };
+    case "answered": {
+      const { order } = shown;
+      return {
+        text: `${STATUS_WORD[order.status]}. ${outcomeText(order)} Order ${order.id}.`,
+        bad: order.status === "REJECTED",
+      };
+    }
+    case "failed":
+      return {
+        text: shown.unclear
+          ? `No clear answer. ${shown.message} You can confirm again: a draft is placed only once.`
+          : `Not placed. ${shown.message}`,
+        bad: true,
+      };
+    case "expired":
+      return {
+        text: `This draft has expired and can't be confirmed any more. ${
+          shown.unclear ? MAY_EXIST : "If you confirmed it before, its order is under Orders."
+        }`,
+      };
+    case "gone":
+      return { text: `The backend has no open draft like this any more. ${MAY_EXIST}` };
+    case "dismissed":
+      return {
+        text: `You dismissed this draft. ${shown.unclear ? MAY_EXIST : "Nothing was sent."}`,
+      };
+  }
+}
+
+/** A command where one can say it, because those work with and without a model. */
+function question({ symbol, side, quantity, price, trigger_price: trigger }: Ticket): string {
+  if (trigger === null) {
+    return `/${side.toLowerCase()} ${symbol} ${quantity}${price === null ? "" : ` limit ${price}`}`;
+  }
+  const limit = price === null ? "" : ` limit ${price}`;
+  return `${side === "BUY" ? "Buy" : "Sell"} ${quantity} ${symbol} stop loss trigger ${trigger}${limit}`;
+}
+
+/** Turns true at that time. The backend has the last word, since this device's clock may be off. */
+function useExpired(at: string): boolean {
+  const [expired, setExpired] = useState(() => Date.parse(at) <= Date.now());
+  useEffect(() => {
+    if (expired) return;
+    const timer = setTimeout(() => setExpired(true), Date.parse(at) - Date.now());
+    return () => clearTimeout(timer);
+  }, [at, expired]);
+  return expired;
+}

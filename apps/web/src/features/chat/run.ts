@@ -1,0 +1,221 @@
+import type { QueryClient } from "@tanstack/react-query";
+
+import { errorMessage, isAbort, type HarnessApi } from "@/api/client";
+import { keys } from "@/api/queries";
+import type { ChatEvent } from "@/api/types";
+
+import { EMPTY_CHAT, fromSaved, localId, updateMessage, useChatStore } from "./store";
+import type { MessageView, ToolCallView } from "./store";
+import { changesAccount, changesBacktests, mayHaveTraded, resultDraft } from "./tool-info";
+
+export interface Backend {
+  api: HarnessApi;
+  queries: QueryClient;
+}
+
+interface Run {
+  controller: AbortController;
+  answerId: string;
+  queries: QueryClient;
+  /** Text that has arrived and is not drawn yet. */
+  buffer: string;
+  cancelFlush: (() => void) | null;
+}
+
+const ENDED_EARLY = "The answer stopped before it was finished.";
+const HIDDEN_FLUSH_MS = 250;
+
+let current: Run | null = null;
+let loading = 0;
+
+/** Sends a message. Returns false when there is nothing to send or an answer is still coming. */
+export function sendMessage(backend: Backend, input: string): boolean {
+  const text = input.trim();
+  if (!text || current) return false;
+  loading += 1;
+  const answer = newMessage("assistant", "", "streaming");
+  const run: Run = {
+    controller: new AbortController(),
+    answerId: answer.id,
+    queries: backend.queries,
+    buffer: "",
+    cancelFlush: null,
+  };
+  current = run;
+  useChatStore.setState(({ messages }) => ({
+    messages: [...messages, newMessage("user", text, "done"), answer],
+    running: true,
+    announcement: "",
+  }));
+  void consume(run, backend.api, text);
+  return true;
+}
+
+export function stopAnswer(): void {
+  if (!current) return;
+  const run = current;
+  finish(run, "stopped", null);
+  run.controller.abort();
+}
+
+/** Sends the question of a failed answer again, in place of the first try. */
+export function retryAnswer(backend: Backend, answerId: string): void {
+  if (current) return;
+  const { messages } = useChatStore.getState();
+  const at = messages.findIndex((message) => message.id === answerId);
+  const question = messages[at - 1];
+  if (question?.role !== "user") return;
+  useChatStore.setState({ messages: messages.toSpliced(at - 1, 2) });
+  sendMessage(backend, question.content);
+}
+
+/** An empty chat. Call it on sign-out too, so the next person doesn't see this one. */
+export function resetChat(): void {
+  stopAnswer();
+  loading += 1;
+  useChatStore.setState(EMPTY_CHAT);
+}
+
+export async function openConversation({ api, queries }: Backend, id: string): Promise<void> {
+  const ticket = ++loading;
+  // The person may have sent something or picked another chat by the time this ends.
+  const stale = () => ticket !== loading;
+  const conversation = await queries
+    .fetchQuery({
+      queryKey: keys.conversation(id),
+      queryFn: ({ signal }) => api.getConversation(id, { signal }),
+      staleTime: 0,
+    })
+    .catch((error: unknown) => {
+      if (stale()) return null;
+      throw error;
+    });
+  if (!conversation || stale()) return;
+  stopAnswer();
+  useChatStore.setState({
+    ...EMPTY_CHAT,
+    conversationId: conversation.id,
+    messages: conversation.messages.map(fromSaved),
+  });
+}
+
+function newMessage(
+  role: MessageView["role"],
+  content: string,
+  state: MessageView["state"],
+): MessageView {
+  return { id: localId(), role, content, tools: [], state, error: null, mayHaveTraded: false };
+}
+
+async function consume(run: Run, api: HarnessApi, message: string): Promise<void> {
+  try {
+    const { conversationId: conversation_id } = useChatStore.getState();
+    const { signal } = run.controller;
+    for await (const event of api.streamChat({ conversation_id, message }, { signal })) {
+      if (current !== run) return;
+      if (event.type === "done") return finish(run, "done", null);
+      if (event.type === "error") return finish(run, "failed", event.message);
+      apply(run, event);
+    }
+    finish(run, "failed", ENDED_EARLY);
+  } catch (error) {
+    if (isAbort(error)) finish(run, "stopped", null);
+    else finish(run, "failed", errorMessage(error));
+  }
+}
+
+function apply(run: Run, event: Exclude<ChatEvent, { type: "done" | "error" }>): void {
+  if (event.type === "token") {
+    run.buffer += event.text;
+    run.cancelFlush ??= scheduleFlush(() => flush(run));
+    return;
+  }
+  flush(run);
+  if (event.type === "conversation") {
+    useChatStore.setState({ conversationId: event.id });
+  } else if (event.type === "tool_start") {
+    const { call_id, name, arguments: args } = event;
+    const tool: ToolCallView = {
+      call_id,
+      name,
+      arguments: args,
+      state: "running",
+      result: null,
+      error: null,
+    };
+    // Text from before and after a tool call are separate paragraphs.
+    updateMessage(run.answerId, (message) => ({
+      ...message,
+      content: message.content.trim() ? `${message.content.trimEnd()}\n\n` : "",
+      tools: [...message.tools, tool],
+    }));
+  } else {
+    const end: Partial<ToolCallView> = event.ok
+      ? { state: "done", result: event.result }
+      : { state: "failed", error: event.error };
+    updateMessage(run.answerId, (message) => ({
+      ...message,
+      tools: message.tools.map((tool) =>
+        tool.call_id === event.call_id ? { ...tool, ...end } : tool,
+      ),
+    }));
+    refresh(run.queries, event.name);
+  }
+}
+
+/** At most once a frame. Browsers draw no frames in a hidden tab, so a timer does it there. */
+function scheduleFlush(run: () => void): () => void {
+  if (document.hidden) {
+    const timer = setTimeout(run, HIDDEN_FLUSH_MS);
+    return () => clearTimeout(timer);
+  }
+  const frame = requestAnimationFrame(run);
+  return () => cancelAnimationFrame(frame);
+}
+
+function flush(run: Run): void {
+  run.cancelFlush?.();
+  run.cancelFlush = null;
+  const text = run.buffer;
+  run.buffer = "";
+  if (!text) return;
+  updateMessage(run.answerId, (message) => ({ ...message, content: message.content + text }));
+}
+
+function finish(run: Run, state: "done" | "stopped" | "failed", error: string | null): void {
+  if (current !== run) return;
+  flush(run);
+  current = null;
+  updateMessage(run.answerId, (message) => ({
+    ...message,
+    state,
+    error,
+    mayHaveTraded: state === "failed" && mayHaveTraded(message.tools),
+    tools: message.tools.map((tool) =>
+      tool.state === "running" ? { ...tool, state: "stopped" } : tool,
+    ),
+  }));
+  const answer = useChatStore.getState().messages.find(({ id }) => id === run.answerId);
+  // The server may have finished these all the same.
+  for (const tool of answer?.tools ?? []) {
+    if (tool.state === "stopped") refresh(run.queries, tool.name);
+  }
+  useChatStore.setState({ running: false, announcement: announce(answer) });
+  void run.queries.invalidateQueries({ queryKey: keys.conversations });
+}
+
+function announce(answer: MessageView | undefined): string {
+  if (!answer) return "";
+  if (answer.state === "failed") return `The answer failed. ${answer.error ?? ""}`;
+  if (answer.state === "stopped") return "Answer stopped.";
+  const summaries = answer.tools.map((tool) => tool.result?.summary ?? tool.error ?? "");
+  const drafted = answer.tools.some(resultDraft) ? " An order draft waits for you to confirm." : "";
+  return `Answer: ${answer.content || summaries.join(" ")}${drafted}`.replace(/[*`#|]/g, "");
+}
+
+function refresh(queries: QueryClient, toolName: string): void {
+  if (changesAccount(toolName)) void queries.invalidateQueries({ queryKey: keys.account });
+  if (changesBacktests(toolName)) {
+    void queries.invalidateQueries({ queryKey: keys.backtests, exact: true });
+  }
+}

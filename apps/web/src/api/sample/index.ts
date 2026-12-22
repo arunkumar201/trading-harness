@@ -1,0 +1,171 @@
+import { ApiError, type CallOptions, type HarnessApi } from "../client";
+import { OrderDrafts } from "./account/drafts";
+import { openAccount } from "./account/opening";
+import { PaperAccount } from "./account/paper-account";
+import { isAccountState, type AccountState } from "./account/state";
+import { wait } from "./async";
+import { runBacktest } from "./backtest/run";
+import { BacktestRuns } from "./backtest/runs";
+import { Conversations } from "./chat/conversations";
+import { streamChat } from "./chat/stream";
+import { sampleEvents } from "./events";
+import { barsFor } from "./market/bars";
+import { SampleMarket } from "./market/market";
+import { MarketViews } from "./market/views";
+import { sampleMeta } from "./meta";
+import { SAMPLE_SERVICES } from "./services";
+import { browserStorage, JsonStore } from "./storage";
+import { sampleTools } from "./tools";
+import { SampleMonitoring } from "./tools/monitoring";
+
+export interface SampleApiOptions {
+  /** The same seed always gives the same price history. */
+  seed?: number;
+  now?: () => number;
+  /** Time between price changes. */
+  tickMs?: number;
+  /** Where the account, chats and backtests are kept. Null keeps them for this visit only. */
+  storage?: Storage | null;
+  /** How long each answer takes, to look like a network. */
+  latencyMs?: number;
+}
+
+const DEFAULT_SEED = 2026;
+const MAX_PIECE_MS = 25;
+
+/** A whole backend in the browser: a simulated market, a paper account, backtests and commands. */
+export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
+  const { seed = DEFAULT_SEED, now = Date.now, tickMs = 250, latencyMs = 80 } = options;
+  const storage = options.storage === undefined ? browserStorage() : options.storage;
+  let started: World | null = null;
+  // Building three years of prices takes a moment, so it waits until something needs them.
+  const world = () => (started ??= createWorld(seed, now, tickMs, storage));
+
+  /** Every answer is late by the same delay, can be stopped, and sees prices as of now. */
+  async function respond<T>(
+    work: (world: World) => T | Promise<T>,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    await wait(latencyMs, signal);
+    const current = world();
+    current.market.sync();
+    return work(current);
+  }
+  const read =
+    <T>(work: (world: World) => T) =>
+    ({ signal }: CallOptions = {}) =>
+      respond(work, signal);
+
+  const api: HarnessApi = {
+    kind: "sample",
+    getServices: read(() => structuredClone(SAMPLE_SERVICES)),
+    runTool: (name, args, { signal } = {}) => respond(({ runTool }) => runTool(name, args), signal),
+
+    listInstruments: read(({ market }) => ({
+      instruments: market.instruments.map(({ symbol, name, sector, exchange, isin }) => ({
+        symbol,
+        name,
+        sector,
+        exchange,
+        isin,
+      })),
+      meta: sampleMeta(market.session),
+    })),
+    getOverview: read(({ views }) => views.overview()),
+    getScreener: read(({ views }) => views.screener()),
+    getBars: (symbol, timeframe, { signal } = {}) =>
+      respond(({ market }) => {
+        if (!market.has(symbol)) {
+          throw new ApiError("unknown_symbol", `${symbol} is not in the sample market.`, 404);
+        }
+        const bars = barsFor(market, symbol, timeframe);
+        return { symbol, timeframe, bars, meta: sampleMeta(market.session) };
+      }, signal),
+
+    streamQuotes: (symbols, { onQuotes, onState }) => {
+      const { market } = world();
+      market.sync();
+      const wanted = [...new Set(symbols)].filter((symbol) => market.has(symbol));
+      const send = (names: string[]) => {
+        if (!names.length) return;
+        const quotes = names.map((symbol) => market.quote(symbol));
+        onQuotes({ quotes, meta: sampleMeta(market.session) });
+      };
+      onState("live");
+      send(wanted);
+      return market.stream((changed) => send(wanted.filter((symbol) => changed.has(symbol))));
+    },
+
+    getEvents: (limit, { signal } = {}) =>
+      respond(({ market }) => sampleEvents(market.session, limit), signal),
+
+    runBacktest: (spec, { signal } = {}) =>
+      respond(
+        async ({ market, runs }) => runs.add(await runBacktest(market, spec, signal), now()),
+        signal,
+      ),
+    listBacktests: read(({ runs }) => runs.list()),
+    getBacktest: (id, { signal } = {}) => respond(({ runs }) => runs.get(id), signal),
+
+    getAccount: read(({ account }) => account.snapshot()),
+    placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
+    confirmDraft: (id) => respond(({ drafts }) => drafts.confirm(id)),
+    dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
+    cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
+    setKillSwitch: (engaged, reason) =>
+      respond(({ account }) => account.setKillSwitch(engaged, reason)),
+
+    streamChat: (request, { signal } = {}) =>
+      streamChat(
+        {
+          api: { ...api, draftOrder: (order) => respond(({ drafts }) => drafts.create(order)) },
+          conversations: world().conversations,
+          pieceMs: Math.min(latencyMs, MAX_PIECE_MS),
+        },
+        request,
+        signal,
+      ),
+    listConversations: read(({ conversations }) => conversations.list()),
+    getConversation: (id, { signal } = {}) =>
+      respond(({ conversations }) => conversations.get(id), signal),
+
+    // The sample lives in this browser, so there is nobody to keep out.
+    getSession: async () => ({ required: false, authenticated: false }),
+    signIn: () => respond(() => undefined),
+    signOut: () => respond(() => undefined),
+  };
+  return api;
+}
+
+type World = ReturnType<typeof createWorld>;
+
+function createWorld(seed: number, now: () => number, tickMs: number, storage: Storage | null) {
+  const market = new SampleMarket({ seed, now, tickMs });
+  const store = new JsonStore<AccountState>(
+    storage,
+    "harness.sample.account",
+    1,
+    // Another seed is another market, where the saved prices would make no sense.
+    (value): value is AccountState =>
+      isAccountState(value) &&
+      value.seed === seed &&
+      [...value.holdings, ...value.orders.filter((order) => order.status === "OPEN")].every(
+        ({ symbol }) => market.has(symbol),
+      ),
+  );
+  const state = store.load() ?? openAccount(market, seed);
+  const account = new PaperAccount(market, store, now, state);
+  // First in line, so an order that a price fills is filled before anyone sees that price.
+  market.onMove(() => account.onPrices());
+  const monitoring = new SampleMonitoring(market, storage, now);
+  market.onMove(() => monitoring.onPrices());
+  return {
+    market,
+    account,
+    drafts: new OrderDrafts(account, storage, now),
+    views: new MarketViews(market, now),
+    runTool: sampleTools(market, seed, monitoring),
+    runs: new BacktestRuns(storage),
+    conversations: new Conversations(storage, now),
+  };
+}

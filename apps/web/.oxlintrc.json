@@ -1,0 +1,25 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["react", "typescript", "oxc", "unicorn", "jsx-a11y", "import"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/exhaustive-deps": "error",
+    "react/react-in-jsx-scope": "off",
+    "react/no-array-index-key": "error",
+    "typescript/no-explicit-any": "error",
+    "typescript/no-non-null-assertion": "error",
+    "import/no-unassigned-import": "off",
+    "import/no-cycle": "error",
+    "unicorn/no-array-sort": "off",
+    "no-shadow": "off",
+    "jsx-a11y/prefer-tag-over-role": "off",
+    "no-console": ["error", { "allow": ["warn", "error"] }]
+  },
+  "overrides": [
+    {
+      "files": ["src/components/ui/**"],
+      "rules": { "jsx-a11y/label-has-associated-control": "off", "no-shadow": "off" }
+    }
+  ]
+}

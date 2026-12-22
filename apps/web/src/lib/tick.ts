@@ -1,0 +1,43 @@
+/**
+ * The smallest price step of an Indian cash share. It depends on the price band.
+ *
+ * NSE: the bands in force from 15 April 2025 (NSE circular CMTR67133, as set out in Zerodha's
+ * bulletin). BSE: 1 paisa below ₹100 and 5 paise from there, from Geojit's help page. Neither was
+ * checked against an exchange file, and BSE may have changed since. The exchange sets a stock's band
+ * from the previous month's last close, so near a band edge this can differ. The backend decides.
+ */
+import type { Exchange } from "./instrument";
+
+/** Highest price of each band, and its step, both in rupees. */
+const BANDS: Record<Exchange, readonly (readonly [upTo: number, step: number])[]> = {
+  NSE: [
+    [249.99, 0.01],
+    [1000, 0.05],
+    [5000, 0.1],
+    [10_000, 0.5],
+    [20_000, 1],
+    [Infinity, 5],
+  ],
+  BSE: [
+    [99.99, 0.01],
+    [Infinity, 0.05],
+  ],
+};
+
+const DEFAULT_STEP = 0.05;
+
+/** `reference` is a recent price of the stock. Without one the most common step is used. */
+export function tickSize(reference: number | null | undefined, exchange: Exchange): number {
+  if (!reference || reference <= 0) return DEFAULT_STEP;
+  return BANDS[exchange].find(([upTo]) => reference <= upTo)?.[1] ?? DEFAULT_STEP;
+}
+
+export function isOnTick(price: number, step: number): boolean {
+  const steps = price / step;
+  return Math.abs(steps - Math.round(steps)) < 1e-6;
+}
+
+/** The nearest price on a step, never below one step. */
+export function nearestPrice(price: number, step: number): number {
+  return Number((Math.max(1, Math.round(price / step)) * step).toFixed(2));
+}

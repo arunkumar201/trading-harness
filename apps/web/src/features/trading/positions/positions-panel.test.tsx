@@ -1,0 +1,117 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import * as format from "@/lib/format";
+import { makeAccount, makeQuote, renderPanel } from "@/test/render";
+import { useIntents, usePreferences } from "@/workspace/preferences";
+
+import { makePosition } from "../test-data";
+import { PositionsPanel } from "./positions-panel";
+
+vi.mock("@/lib/format", { spy: true });
+
+beforeEach(() => {
+  usePreferences.setState({ symbol: "RELIANCE" });
+  useIntents.setState({ ticket: null });
+});
+
+const HELD = [
+  makePosition(),
+  makePosition({ symbol: "TCS", quantity: 20, average_price: 50, last_price: 50 }),
+];
+
+async function setup(positions = HELD) {
+  const view = renderPanel(<PositionsPanel />, {
+    getAccount: async () => makeAccount({ positions }),
+  });
+  await waitFor(() => expect(screen.queryByText("Loading positions")).toBeNull());
+  return view;
+}
+
+const row = (symbol: string) => {
+  const found = screen.getByRole("button", { name: `${symbol} NSE` }).closest("tr");
+  if (!found) throw new Error(`No row for ${symbol}`);
+  return within(found);
+};
+
+it("shows live value and profit, and a live total", async () => {
+  const { tick } = await setup();
+  tick(makeQuote("RELIANCE", 110), makeQuote("TCS", 45));
+  expect(row("RELIANCE").getByText("+₹100.00")).toBeVisible();
+  expect(row("RELIANCE").getByText("+10.00%")).toBeVisible();
+  expect(row("TCS").getByText("-₹100.00")).toBeVisible();
+  expect(screen.getByText("₹2,000")).toBeVisible();
+  expect(screen.getByText("₹0.00")).toBeVisible();
+});
+
+it("redraws only the live cells of the symbol that ticked", async () => {
+  const { tick } = await setup();
+  tick(makeQuote("RELIANCE", 100), makeQuote("TCS", 50));
+  vi.mocked(format.formatPrice).mockClear();
+  vi.mocked(format.formatQuantity).mockClear();
+  vi.mocked(format.formatSignedInr).mockClear();
+
+  tick(makeQuote("RELIANCE", 101, { time: 2 }));
+  // Last and value of RELIANCE. The average and the other row are not drawn again.
+  expect(vi.mocked(format.formatPrice).mock.calls).toEqual([[101], [1010]]);
+  expect(format.formatQuantity).not.toHaveBeenCalled();
+  // One for the row and one for the total.
+  expect(vi.mocked(format.formatSignedInr).mock.calls).toEqual([[10], [10]]);
+});
+
+it("opens the ticket with what can be sold", async () => {
+  const { user } = await setup([makePosition({ symbol: "TCS", sellable_quantity: 6 })]);
+  await user.click(screen.getByRole("button", { name: "Sell TCS" }));
+  expect(useIntents.getState().ticket).toMatchObject({ symbol: "TCS", side: "SELL", quantity: 6 });
+  expect(usePreferences.getState().symbol).toBe("TCS");
+});
+
+it("explains why shares bought today can't be sold", async () => {
+  await setup([makePosition({ sellable_quantity: 0 })]);
+  const sell = screen.getByRole("button", { name: "Sell RELIANCE" });
+  expect(sell).toBeDisabled();
+  expect(sell).toHaveAccessibleDescription(/next session \(T\+1\).*RELIANCE 0 of 10/);
+});
+
+it("selects a symbol", async () => {
+  const { user } = await setup();
+  await user.click(screen.getByRole("button", { name: "TCS NSE" }));
+  expect(usePreferences.getState().symbol).toBe("TCS");
+  expect(screen.getByRole("button", { name: "TCS NSE" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("keeps the two listings of a company apart", async () => {
+  const { user, tick } = await setup([
+    makePosition(),
+    makePosition({ symbol: "BSE:RELIANCE", average_price: 90 }),
+  ]);
+  tick(makeQuote("RELIANCE", 110), makeQuote("BSE:RELIANCE", 111));
+  expect(row("RELIANCE").getByText("+₹100.00")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Sell RELIANCE BSE" }));
+  expect(useIntents.getState().ticket).toMatchObject({ symbol: "BSE:RELIANCE", side: "SELL" });
+  expect(screen.getByRole("button", { name: "RELIANCE BSE" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
+it("says what to do when nothing is held", async () => {
+  await setup([]);
+  expect(screen.getByText("You hold no shares yet")).toBeVisible();
+});
+
+it("shows an error", async () => {
+  renderPanel(<PositionsPanel />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("The test has no getAccount.");
+});
+
+it("works out profit from the exact cost, not the rounded average price", async () => {
+  // 300 shares that cost ₹30,100: the average, ₹100.33, has lost a third of a paisa.
+  const position = {
+    ...makePosition({ quantity: 300, average_price: 100.33, last_price: 110 }),
+    unrealised_pnl: 2900,
+  };
+  const { tick } = await setup([position]);
+  tick(makeQuote("RELIANCE", 110));
+  expect(row("RELIANCE").getByText("+₹2,900.00")).toBeVisible();
+});

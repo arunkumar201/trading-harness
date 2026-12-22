@@ -1,0 +1,383 @@
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode } from "react";
+import { beforeEach, expect, it, vi } from "vitest";
+
+import { ApiError, type HarnessApi } from "@/api/client";
+import { useAccount } from "@/api/queries";
+import type { ChatEvent, Conversation, ServicesData, ToolResult } from "@/api/types";
+import { makeAccount, renderPanel } from "@/test/render";
+import { useIntents, usePreferences } from "@/workspace/preferences";
+
+import { ChatPanel, resetChat } from ".";
+import { useChatStore } from "./store";
+
+const Account = () => <span>{useAccount().data?.cash}</span>;
+
+/** A stream the test feeds by hand. It stops with an AbortError, as the real one does. */
+function manualChat() {
+  const queue: (ChatEvent | Error)[] = [];
+  let wake: (() => void) | undefined;
+  const requests: { conversation_id: string | null; message: string }[] = [];
+  const streamChat: HarnessApi["streamChat"] = async function* (request, options) {
+    requests.push(request);
+    options?.signal?.addEventListener("abort", () => {
+      queue.push(new DOMException("Stopped", "AbortError"));
+      wake?.();
+    });
+    for (;;) {
+      const next = queue.shift();
+      if (next instanceof Error) throw next;
+      if (next) {
+        yield next;
+        if (next.type === "done" || next.type === "error") return;
+      } else {
+        await new Promise<void>((resolve) => (wake = resolve));
+      }
+    }
+  };
+  const emit = (...events: (ChatEvent | Error)[]) =>
+    act(async () => {
+      queue.push(...events);
+      wake?.();
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+  return { streamChat, emit, requests };
+}
+
+const services = (mode: "gemini" | "commands"): ServicesData => ({
+  services: [],
+  chat: { mode, model: null },
+  live_trading: false,
+});
+
+const result = (extra: Partial<ToolResult> = {}): ToolResult => ({
+  summary: "RELIANCE is at 2,900.00",
+  data: { symbol: "RELIANCE" },
+  source: "Simulated market",
+  as_of: "2026-12-22",
+  synthetic: true,
+  ...extra,
+});
+
+const box = () => screen.getByRole("textbox", { name: "Message" });
+const log = () => within(screen.getByRole("log"));
+
+beforeEach(() => {
+  resetChat();
+  useChatStore.setState({ draft: "", handledDraftId: 0 });
+  useIntents.setState({ chatDraft: null, backtestId: null });
+  usePreferences.setState({ symbol: "TCS", dockTab: "positions" });
+});
+
+it("sends a question, streams the answer and announces it once at the end", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(
+    <StrictMode>
+      <ChatPanel />
+    </StrictMode>,
+    { streamChat: chat.streamChat },
+  );
+  await user.type(box(), "How is TCS?{Enter}");
+  expect(chat.requests).toEqual([{ conversation_id: null, message: "How is TCS?" }]);
+  expect(box()).toHaveValue("");
+  await chat.emit(
+    { type: "conversation", id: "c1" },
+    { type: "token", text: "It is " },
+    { type: "token", text: "**up**." },
+  );
+  expect(log().getByText("up")).toBeVisible();
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  await chat.emit({ type: "done", message_id: "m1" });
+  expect(screen.getByRole("status")).toHaveTextContent("Answer: It is up.");
+  await user.type(box(), "And now?{Enter}");
+  expect(chat.requests[1]).toEqual({ conversation_id: "c1", message: "And now?" });
+});
+
+it("writes a new line on Shift+Enter and sends nothing while a word is being composed", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "one{Shift>}{Enter}{/Shift}two");
+  expect(box()).toHaveValue("one\ntwo");
+  const enter = createEvent.keyDown(box(), { key: "Enter", isComposing: true });
+  fireEvent(box(), enter);
+  expect(chat.requests).toHaveLength(0);
+});
+
+it("stops an answer and keeps what arrived", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "Long story{Enter}");
+  await chat.emit({ type: "token", text: "Once upon" });
+  // One answer at a time: the next question waits in the box.
+  await user.type(box(), "next{Enter}");
+  expect(chat.requests).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Stop" }));
+  expect(log().getByText("Once upon")).toBeVisible();
+  expect(screen.getByText("You stopped this answer.")).toBeVisible();
+  expect(box()).toHaveValue("next");
+  await chat.emit();
+  expect(screen.queryByText("Try again")).toBeNull();
+});
+
+it("keeps the answer coming while the panel is closed", async () => {
+  const chat = manualChat();
+  const first = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await first.user.type(box(), "Hi{Enter}");
+  first.unmount();
+  await chat.emit({ type: "token", text: "Hello there" }, { type: "done", message_id: null });
+  renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  expect(log().getByText("Hello there")).toBeVisible();
+});
+
+it("shows an error, keeps the question and tries again", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "Hi{Enter}");
+  await chat.emit(new ApiError("offline", "The backend did not answer."));
+  expect(log().getByText("The backend did not answer.")).toBeVisible();
+  expect(log().getByText("Hi")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(chat.requests.map((request) => request.message)).toEqual(["Hi", "Hi"]);
+  expect(log().getAllByText("Hi")).toHaveLength(1);
+  expect(log().queryByText("The backend did not answer.")).toBeNull();
+});
+
+it("warns before a retry that could place an order twice", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "Buy ten{Enter}");
+  await chat.emit(
+    { type: "tool_start", call_id: "1", name: "paper.place_order", arguments: {} },
+    { type: "tool_end", call_id: "1", name: "paper.place_order", ok: true, result: result() },
+    { type: "error", message: "The model failed." },
+  );
+  expect(screen.getByText(/Check your orders before you try again/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Try again anyway" })).toBeVisible();
+});
+
+it("warns before a retry when nobody knows if a tool that places orders finished", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "Buy ten{Enter}");
+  const call = { call_id: "1", name: "place_paper_order" };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: {} },
+    { type: "tool_end", ...call, ok: false, error: "It took longer than 20 seconds." },
+    { type: "error", message: "The answer stopped." },
+  );
+  expect(screen.getByRole("button", { name: "Try again anyway" })).toBeVisible();
+});
+
+it("has no order warning after a draft, which places nothing", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/buy TCS 10{Enter}");
+  const call = { call_id: "1", name: "draft_paper_order" };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: {} },
+    { type: "tool_end", ...call, ok: false, error: "You have too little cash." },
+    { type: "error", message: "The answer stopped." },
+  );
+  expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(screen.queryByText(/An order may have gone through/)).toBeNull();
+});
+
+it("keeps the keyboard focus when the pressed button goes away", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "Hi");
+  const send = screen.getByRole("button", { name: "Send" });
+  await user.click(send);
+  expect(box()).toHaveFocus();
+  // One element for both would send the draft with the click that stops the answer.
+  const stop = screen.getByRole("button", { name: "Stop" });
+  expect(stop).not.toBe(send);
+  await user.type(box(), "next");
+  await user.click(stop);
+  expect(box()).toHaveFocus();
+  expect(screen.getByRole("button", { name: "Send" })).not.toBe(stop);
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  expect(screen.getByRole("log")).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: /price/ }));
+  await chat.emit({ type: "error", message: "No." });
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(screen.getByRole("log")).toHaveFocus();
+});
+
+it("shows a tool call with its source, raw data and an action", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "price{Enter}");
+  const args = { symbol: "RELIANCE" };
+  await chat.emit({ type: "tool_start", call_id: "1", name: "get_quote", arguments: args });
+  expect(screen.getByText("Running")).toBeVisible();
+  const data = { symbol: "RELIANCE", note: "x".repeat(5000) };
+  await chat.emit(
+    { type: "tool_end", call_id: "1", name: "get_quote", ok: true, result: result({ data }) },
+    { type: "done", message_id: null },
+  );
+  expect(screen.getByText("Done")).toBeVisible();
+  expect(screen.getByText("Simulated market, 22 Dec 2026")).toBeVisible();
+  expect(screen.getByText("Sample data")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Raw data" }));
+  expect(screen.getByLabelText("Raw data")).toHaveTextContent(/cut here, \d+ more characters/);
+  await user.click(screen.getByRole("button", { name: "Open chart of RELIANCE" }));
+  expect(usePreferences.getState().symbol).toBe("RELIANCE");
+});
+
+it("opens a backtest, and says why a tool failed", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "test it{Enter}");
+  await chat.emit(
+    { type: "tool_start", call_id: "1", name: "run_backtest", arguments: {} },
+    {
+      type: "tool_end",
+      call_id: "1",
+      name: "run_backtest",
+      ok: true,
+      result: result({ data: { id: "bt-7" } }),
+    },
+    { type: "tool_start", call_id: "2", name: "get_news", arguments: {} },
+    {
+      type: "tool_end",
+      call_id: "2",
+      name: "get_news",
+      ok: false,
+      error: "News is not connected.",
+    },
+  );
+  expect(screen.getByText("Failed")).toBeVisible();
+  expect(screen.getByText("News is not connected.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Open backtest" }));
+  expect(useIntents.getState().backtestId).toBe("bt-7");
+});
+
+it("asks for the account again after a paper order", async () => {
+  const chat = manualChat();
+  const getAccount = vi.fn(async () => makeAccount());
+  const { user } = renderPanel(
+    <>
+      <ChatPanel />
+      <Account />
+    </>,
+    { streamChat: chat.streamChat, getAccount },
+  );
+  await user.type(box(), "buy{Enter}");
+  await waitFor(() => expect(getAccount).toHaveBeenCalledTimes(1));
+  await chat.emit(
+    { type: "tool_start", call_id: "1", name: "place_order", arguments: {} },
+    { type: "tool_end", call_id: "1", name: "place_order", ok: true, result: result() },
+  );
+  expect(getAccount).toHaveBeenCalledTimes(2);
+});
+
+it("works the command menu from the keyboard", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/");
+  expect(screen.getAllByRole("option")).toHaveLength(10);
+  await user.type(box(), "p");
+  await user.keyboard("{ArrowDown}");
+  const active = screen.getByRole("option", { selected: true });
+  expect(active).toHaveTextContent("/portfolio");
+  expect(box()).toHaveAttribute("aria-activedescendant", active.id);
+  await user.keyboard("{ArrowUp}{Tab}");
+  expect(box()).toHaveValue("/price TCS");
+  expect(chat.requests).toHaveLength(0);
+  // The symbol is selected, so typing replaces it.
+  await user.keyboard("INFY{Enter}");
+  expect(chat.requests[0]?.message).toBe("/price INFY");
+});
+
+it("closes the command menu with Escape and sends a complete command with one Enter", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/ma{Escape}");
+  expect(screen.queryByRole("listbox")).toBeNull();
+  await user.type(box(), "rket{Enter}");
+  expect(chat.requests[0]?.message).toBe("/market");
+});
+
+it("puts a question from another panel in the box and does not send it", async () => {
+  const chat = manualChat();
+  const { unmount } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  act(() => useIntents.getState().askInChat("Why did ITC fall?"));
+  expect(box()).toHaveValue("Why did ITC fall?");
+  expect(box()).toHaveFocus();
+  expect(chat.requests).toHaveLength(0);
+  unmount();
+  renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  expect(box()).toHaveValue("Why did ITC fall?");
+});
+
+it("offers questions for the chosen stock and says what works without a key", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, {
+    streamChat: chat.streamChat,
+    getServices: async () => services("commands"),
+  });
+  expect(await screen.findByText(/Free questions need a Gemini key/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "/price TCS" }));
+  expect(chat.requests[0]?.message).toBe("/price TCS");
+});
+
+it("opens an earlier chat and starts a new one", async () => {
+  const time = "2026-12-21T09:00:00Z";
+  const { user } = renderPanel(<ChatPanel />, {
+    listConversations: async () => [{ id: "c9", title: "Old", created_at: time, updated_at: time }],
+    getConversation: async () => ({
+      id: "c9",
+      title: "Old",
+      messages: [
+        { id: "a", role: "user", content: "Hello", tool_calls: [], created_at: time },
+        { id: "b", role: "assistant", content: "Welcome back", tool_calls: [], created_at: time },
+      ],
+    }),
+  });
+  await user.click(screen.getByRole("button", { name: "History" }));
+  await user.click(await screen.findByRole("menuitem", { name: /Old/ }));
+  expect(await log().findByText("Welcome back")).toBeVisible();
+  expect(useChatStore.getState().conversationId).toBe("c9");
+  await user.click(screen.getByRole("button", { name: "New chat" }));
+  expect(log().queryByText("Welcome back")).toBeNull();
+  expect(useChatStore.getState().conversationId).toBeNull();
+});
+
+it("says nothing about a chat that failed to open after another one opened", async () => {
+  const time = "2026-12-21T09:00:00Z";
+  const slow: { fail?: (error: Error) => void } = {};
+  const { user } = renderPanel(<ChatPanel />, {
+    listConversations: async () =>
+      ["Slow", "Quick"].map((id) => ({ id, title: id, created_at: time, updated_at: time })),
+    getConversation: (id) =>
+      id === "Slow"
+        ? new Promise<Conversation>((_resolve, reject) => (slow.fail = reject))
+        : Promise.resolve({ id, title: id, messages: [] }),
+  });
+  for (const name of [/Slow/, /Quick/]) {
+    await user.click(screen.getByRole("button", { name: "History" }));
+    await user.click(await screen.findByRole("menuitem", { name }));
+  }
+  await waitFor(() => expect(useChatStore.getState().conversationId).toBe("Quick"));
+  await act(async () => slow.fail?.(new ApiError("timeout", "Too slow.")));
+  expect(screen.queryByText("Too slow.")).toBeNull();
+});
+
+it("offers a way back down only when the reader has scrolled up", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "Hi{Enter}");
+  const list = screen.getByRole("log");
+  Object.defineProperties(list, {
+    scrollHeight: { value: 1000, configurable: true },
+    clientHeight: { value: 200, configurable: true },
+  });
+  list.scrollTop = 100;
+  fireEvent.scroll(list);
+  await chat.emit({ type: "token", text: "more" });
+  expect(list.scrollTop).toBe(100);
+  await user.click(screen.getByRole("button", { name: "Jump to latest" }));
+  expect(list.scrollTop).toBe(1000);
+  expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
+});

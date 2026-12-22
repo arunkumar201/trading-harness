@@ -1,0 +1,217 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { HarnessApi } from "../client";
+import type { FeedState, QuoteBatch } from "../types";
+import {
+  dailyBars,
+  eventStream,
+  fakeBackend,
+  json,
+  META,
+  notFound,
+  symbolOf,
+} from "./fake-backend";
+import { createHttpApi } from "./index";
+import { retryDelay } from "./quote-stream";
+
+const quote = (last: number, time: string | number = "2026-12-21T10:00:00+05:30") => ({
+  symbol: "TCS",
+  last,
+  open: 1,
+  high: 2,
+  low: 1,
+  prev_close: 1,
+  volume: 5,
+  time,
+});
+const batch = (last: number, time?: string | number) => ({
+  quotes: [quote(last, time)],
+  meta: META,
+});
+
+function listen(api: HarnessApi, symbols = ["TCS"]) {
+  const states: [FeedState, string?][] = [];
+  const batches: QuoteBatch[] = [];
+  const stop = api.streamQuotes(symbols, {
+    onQuotes: (next) => void batches.push(next),
+    onState: (state, detail) => void states.push(detail ? [state, detail] : [state]),
+  });
+  return { states, batches, stop, names: () => states.map(([state]) => state) };
+}
+
+const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+
+beforeEach(() => void vi.useFakeTimers({ now: Date.parse("2026-12-22T00:00:00Z") }));
+afterEach(() => void vi.useRealTimers());
+
+describe("the live stream", () => {
+  it("goes live with the first prices and gives times in Unix ms", async () => {
+    const stream = eventStream();
+    const { fetch, paths } = fakeBackend(() => stream.response);
+    const feed = listen(createHttpApi({ fetch }), ["TCS", "M&M"]);
+    await settle();
+    expect(feed.names()).toEqual(["connecting"]);
+    stream.raw(": keep-alive\n\n");
+    stream.send("quotes", batch(10));
+    stream.send("quotes", batch(11, 1_798_000_000_000));
+    await settle();
+    expect(feed.names()).toEqual(["connecting", "live"]);
+    expect(feed.batches.map(({ quotes }) => quotes[0]?.time)).toEqual([
+      Date.parse("2026-12-21T04:30:00Z"),
+      1_798_000_000_000,
+    ]);
+    expect(paths()).toEqual(["/api/v1/market/stream?symbols=TCS,M%26M"]);
+    feed.stop();
+  });
+
+  it("connects again after a drop, waiting longer each time", async () => {
+    const first = eventStream();
+    const last = eventStream();
+    const replies = [first.response, new TypeError("down"), new TypeError("down"), last.response];
+    const { fetch, calls } = fakeBackend(() => replies.shift() ?? "hang");
+    const feed = listen(createHttpApi({ fetch }));
+    first.send("quotes", batch(10));
+    await settle();
+    first.fail();
+    await settle();
+    expect(feed.states.at(-1)).toEqual(["offline", expect.stringMatching(/Trying again/)]);
+    await settle(1000);
+    expect(calls).toHaveLength(2);
+    await settle(2000);
+    expect(calls).toHaveLength(3);
+    await settle(4000);
+    last.send("quotes", batch(12));
+    await settle();
+    expect(calls).toHaveLength(4);
+    expect(feed.states.at(-1)).toEqual(["live"]);
+    expect(feed.names().filter((name) => name === "connecting")).toHaveLength(4);
+    feed.stop();
+  });
+
+  it("treats a bad price or a mistaken unit as a fault, not as a price", async () => {
+    for (const bad of [{ quotes: [{ symbol: "TCS" }], meta: META }, batch(1, 1_798_000_000)]) {
+      const stream = eventStream();
+      const { fetch } = fakeBackend(() => stream.response);
+      const feed = listen(createHttpApi({ fetch }));
+      stream.send("quotes", bad);
+      await settle();
+      expect(feed.batches).toEqual([]);
+      expect(feed.names().at(-1)).toBe("offline");
+      feed.stop();
+    }
+  });
+
+  it("connects again when the connection goes silent", async () => {
+    const streams = [eventStream(), eventStream()];
+    const { fetch, calls } = fakeBackend(() => streams[calls.length - 1]?.response ?? "hang");
+    const feed = listen(createHttpApi({ fetch }));
+    streams[0]?.send("quotes", batch(1));
+    await settle(59_000);
+    streams[0]?.raw(": ping\n\n");
+    await settle(59_000);
+    expect(calls).toHaveLength(1);
+    await settle(1001);
+    expect(streams[0]?.state.cancelled).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(feed.names()).toEqual(["connecting", "live", "connecting"]);
+    feed.stop();
+  });
+
+  it("leaves nothing behind after stop, whatever it was doing", async () => {
+    const live = eventStream();
+    const situations = [live.response, "hang" as const, new TypeError("down")];
+    for (const reply of situations) {
+      const { fetch, calls } = fakeBackend(() => reply);
+      const feed = listen(createHttpApi({ fetch }));
+      if (reply === live.response) live.send("quotes", batch(1));
+      await settle();
+      const seen = [feed.states.length, feed.batches.length];
+      feed.stop();
+      feed.stop();
+      await settle();
+      expect(vi.getTimerCount()).toBe(0);
+      await settle(120_000);
+      expect([feed.states.length, feed.batches.length]).toEqual(seen);
+      expect(calls).toHaveLength(1);
+    }
+    expect(live.state.cancelled).toBe(true);
+  });
+
+  it("does nothing for an empty list", () => {
+    const { fetch, calls } = fakeBackend(() => "hang");
+    const feed = listen(createHttpApi({ fetch }), []);
+    feed.stop();
+    expect([calls, feed.states]).toEqual([[], []]);
+  });
+
+  it("waits between half and all of a doubling time, up to 30 seconds", () => {
+    expect([1, 2, 3, 20].map((n) => retryDelay(n, () => 1))).toEqual([1000, 2000, 4000, 30_000]);
+    expect(retryDelay(20, () => 0)).toBe(15_000);
+  });
+});
+
+describe("without a stream", () => {
+  it("asks the quotes endpoint every 5 seconds", async () => {
+    const { fetch, paths } = fakeBackend(({ path }) =>
+      path.includes("/quotes") ? json(batch(10)) : notFound(),
+    );
+    const feed = listen(createHttpApi({ fetch }));
+    await settle(10_000);
+    expect(feed.states).toEqual([
+      ["connecting"],
+      ["delayed", expect.stringMatching(/every 5 seconds/)],
+    ]);
+    expect(feed.batches).toHaveLength(3);
+    expect(paths().filter((path) => path.includes("/stream"))).toHaveLength(1);
+    feed.stop();
+  });
+
+  it("uses the last daily closes, once a minute, and keeps them between subscriptions", async () => {
+    const { fetch, paths } = fakeBackend(({ path }) => {
+      if (!path.includes("/bars/")) return notFound();
+      const symbol = symbolOf(path);
+      if (symbol === "BAD") return json({}, 500);
+      return json(dailyBars(symbol, symbol === "NEW" ? [5] : [8, 9, 12]));
+    });
+    const api = createHttpApi({ fetch });
+    const feed = listen(api, ["TCS", "BAD", "NEW"]);
+    await settle();
+    expect(feed.states).toEqual([
+      ["connecting"],
+      ["delayed", "Prices are the last daily close. The backend has no live stream yet."],
+    ]);
+    expect(feed.batches[0]?.quotes).toEqual([
+      {
+        symbol: "TCS",
+        last: 12,
+        open: 11,
+        high: 14,
+        low: 10,
+        prev_close: 9,
+        volume: 1002,
+        time: Date.parse("2026-12-21T15:30:00+05:30"),
+        is_close: true,
+      },
+    ]);
+    const tcs = () => paths().filter((path) => path.includes("/TCS")).length;
+    const again = listen(api, ["TCS"]);
+    feed.stop();
+    await settle();
+    expect(again.batches).toHaveLength(1);
+    expect(tcs()).toBe(1);
+    await settle(60_000);
+    expect(tcs()).toBe(2);
+    expect(paths().filter((path) => !path.includes("/bars/"))).toHaveLength(2);
+    again.stop();
+  });
+
+  it("is offline when no symbol can be read", async () => {
+    const { fetch } = fakeBackend(({ path }) =>
+      path.includes("/bars/") ? new TypeError("down") : notFound(),
+    );
+    const feed = listen(createHttpApi({ fetch }));
+    await settle();
+    expect(feed.states.at(-1)).toEqual(["offline", expect.stringMatching(/isn't answering/)]);
+    feed.stop();
+  });
+});

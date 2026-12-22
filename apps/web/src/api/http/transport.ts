@@ -1,0 +1,140 @@
+import { ApiError } from "../client";
+import type { Decode } from "./decode";
+import {
+  abortError,
+  badResponse,
+  decoded,
+  fromFailure,
+  isStatus,
+  parseJson,
+  timedOut,
+  unreachable,
+} from "./errors";
+
+export const DEFAULT_TIMEOUT_MS = 20_000;
+
+export interface RequestOptions {
+  method?: "GET" | "POST" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal | undefined;
+  timeoutMs?: number;
+}
+
+type Fetch = typeof fetch;
+
+/** Every request goes through here: same-origin cookies, timeouts and one way of failing. */
+export class Transport {
+  private readonly baseUrl: string;
+  private readonly fetch: Fetch;
+  /** Parts of the contract this backend doesn't have yet. Kept until the page is loaded again. */
+  private readonly missing = new Set<string>();
+
+  constructor(baseUrl: string, fetchFn: Fetch) {
+    this.baseUrl = baseUrl.replace(/\/+$/, "");
+    this.fetch = fetchFn;
+  }
+
+  async json<T>(path: string, decode: Decode<T>, options: RequestOptions = {}): Promise<T> {
+    const { status, body } = await this.text(path, options);
+    const data = parseJson(body, status);
+    return decoded(() => decode(data, ""), status);
+  }
+
+  /** For calls whose answer has nothing to read. */
+  async send(path: string, options: RequestOptions): Promise<void> {
+    await this.text(path, options);
+  }
+
+  /** Opens an event stream. The signal closes it. There is no timeout. */
+  async stream(path: string, options: RequestOptions = {}): Promise<ReadableStream<Uint8Array>> {
+    const { signal } = options;
+    if (signal?.aborted) throw abortError();
+    try {
+      const response = await this.fetch(
+        this.baseUrl + path,
+        init(options, signal, "text/event-stream"),
+      );
+      if (!response.ok) throw fromFailure(response.status, await response.text());
+      const type = response.headers.get("content-type") ?? "";
+      if (!response.body || !type.toLowerCase().startsWith("text/event-stream")) {
+        void response.body?.cancel().catch(() => {});
+        throw badResponse(response.status);
+      }
+      return response.body;
+    } catch (error) {
+      if (signal?.aborted) throw abortError();
+      throw error instanceof ApiError ? error : unreachable();
+    }
+  }
+
+  /** Null when this backend has no such endpoint. After one 404 it isn't asked again. */
+  async optional<T>(name: string, call: () => Promise<T>): Promise<T | null> {
+    if (this.missing.has(name)) return null;
+    try {
+      return await call();
+    } catch (error) {
+      if (!isStatus(error, 404)) throw error;
+      this.missing.add(name);
+      return null;
+    }
+  }
+
+  isMissing(name: string): boolean {
+    return this.missing.has(name);
+  }
+
+  markMissing(name: string): void {
+    this.missing.add(name);
+  }
+
+  private async text(
+    path: string,
+    options: RequestOptions,
+  ): Promise<{ status: number; body: string }> {
+    const { signal, timeoutMs = DEFAULT_TIMEOUT_MS, method = "GET" } = options;
+    if (signal?.aborted) throw abortError();
+    const controller = new AbortController();
+    const stop = () => controller.abort();
+    signal?.addEventListener("abort", stop, { once: true });
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      stop();
+    }, timeoutMs);
+    try {
+      const response = await this.fetch(
+        this.baseUrl + path,
+        init(options, controller.signal, "application/json"),
+      );
+      // Read inside the try, so the timeout also covers a body that stalls.
+      const body = await response.text();
+      if (signal?.aborted) throw abortError();
+      if (!response.ok) throw fromFailure(response.status, body);
+      return { status: response.status, body };
+    } catch (error) {
+      if (signal?.aborted) throw abortError();
+      if (error instanceof ApiError) throw error;
+      throw late ? timedOut(method !== "GET") : unreachable();
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", stop);
+    }
+  }
+}
+
+function init(
+  { method = "GET", body }: RequestOptions,
+  signal: AbortSignal | undefined,
+  accept: string,
+): RequestInit {
+  return {
+    method,
+    credentials: "include",
+    headers: {
+      Accept: accept,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(signal ? { signal } : {}),
+  };
+}

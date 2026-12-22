@@ -35,6 +35,9 @@ finish() {
 }
 trap finish EXIT INT TERM
 
+# The web app talks to the API started below, whatever apps/web/.env.local says.
+export VITE_DATA_SOURCE="${VITE_DATA_SOURCE:-api}"
+
 uv run --all-packages uvicorn harness_api.main:app --port 8000 --reload \
   --reload-dir apps/api --reload-dir packages &
 api=$!
