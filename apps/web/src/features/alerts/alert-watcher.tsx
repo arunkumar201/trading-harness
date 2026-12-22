@@ -8,9 +8,8 @@ import { usePreferences } from "@/workspace/preferences";
 
 import { ALERTS_KEY, selectWaitingSymbols, useAlerts } from "./alert-store";
 import { firedText, isMet } from "./conditions";
+import { NotificationWatcher, TOAST_MS } from "./notification-watcher";
 import { showNotification } from "./notify";
-
-const TOAST_MS = 15_000;
 
 /** Fires every waiting alert that this quote makes true. The store says what still waits. */
 function check(quote: Quote): void {
@@ -33,7 +32,7 @@ function check(quote: Quote): void {
   }
 }
 
-/** Renders nothing. Mount it once, so alerts work whichever panel is open. */
+/** Shows nothing itself. Mount it once, so alerts work whichever panel is open. */
 export function AlertWatcher() {
   const { quotes } = useFeed();
   const waiting = useAlerts(selectWaitingSymbols);
@@ -59,5 +58,5 @@ export function AlertWatcher() {
     return () => window.removeEventListener("storage", onStorage);
   }, []);
 
-  return null;
+  return <NotificationWatcher />;
 }

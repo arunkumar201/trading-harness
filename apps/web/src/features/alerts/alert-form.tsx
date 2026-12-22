@@ -6,48 +6,42 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useFeed, useQuoteValue } from "@/live/hooks";
 
-import { useAlerts } from "./alert-store";
-import {
-  CONDITION_LABEL,
-  CONDITIONS,
-  isPriceCondition,
-  measure,
-  parseLevel,
-  whyNotNow,
-  type Condition,
-} from "./conditions";
+export interface AlertChoice<Id extends string> {
+  id: Id;
+  label: string;
+  /** Otherwise the level is in percent. */
+  isPrice: boolean;
+}
+
+interface Props<Id extends string> {
+  symbol: string;
+  choices: readonly [AlertChoice<Id>, ...AlertChoice<Id>[]];
+  /** What the level box starts with. Empty while there is no price to start from. */
+  startLevel: (id: Id, quote: Quote | undefined) => string;
+  /** Adds the alert, or says why it can't. */
+  onAdd: (id: Id, level: string, quote: Quote | undefined) => string | null;
+  adding?: boolean;
+  /** Why the last one was not added, when that came later. */
+  failure?: string | null;
+}
 
 const selectHasPrice = (quote: Quote | undefined) => (quote ? 1 : 0);
 
 /** Starts from the price when it opens, or from the first one to come. Later ticks don't change what is typed. */
-export function CreateAlertForm({ symbol }: { symbol: string }) {
+export function AlertForm<Id extends string>(props: Props<Id>) {
+  const { symbol, choices, startLevel, onAdd, adding = false, failure = null } = props;
   const { quotes } = useFeed();
-  const add = useAlerts((state) => state.add);
-  const startLevel = (condition: Condition) =>
-    measure(condition, quotes.get(symbol))?.toFixed(2) ?? "";
-  const [condition, setCondition] = useState<Condition>("price_above");
-  const [level, setLevel] = useState(() => startLevel("price_above"));
-  const [error, setError] = useState<string | null>(null);
+  const [choice, setChoice] = useState(choices[0]);
+  const [level, setLevel] = useState(() => startLevel(choices[0].id, quotes.get(symbol)));
+  const [problem, setProblem] = useState<string | null>(null);
   const hasPrice = useQuoteValue(symbol, selectHasPrice);
   const [hadPrice, setHadPrice] = useState(hasPrice);
   if (hasPrice !== hadPrice) {
     setHadPrice(hasPrice);
-    if (hasPrice && !level) setLevel(startLevel(condition));
+    if (hasPrice && !level) setLevel(startLevel(choice.id, quotes.get(symbol)));
   }
   const id = useId();
-  const isPrice = isPriceCondition(condition);
-
-  const submit = () => {
-    const value = parseLevel(condition, level);
-    if (value === null) {
-      setError(isPrice ? "Enter a price above 0." : "Enter a percentage, for example 2 or -1.5.");
-      return;
-    }
-    const rule = { symbol, condition, level: value };
-    const problem = whyNotNow(rule, quotes.get(symbol));
-    setError(problem);
-    if (!problem) add(rule);
-  };
+  const error = problem ?? failure;
 
   return (
     <form
@@ -56,7 +50,7 @@ export function CreateAlertForm({ symbol }: { symbol: string }) {
       className="flex flex-col gap-1.5 border-b px-2.5 py-2"
       onSubmit={(event) => {
         event.preventDefault();
-        submit();
+        if (!adding) setProblem(onAdd(choice.id, level, quotes.get(symbol)));
       }}
     >
       <div className="flex flex-wrap items-end gap-2">
@@ -64,28 +58,30 @@ export function CreateAlertForm({ symbol }: { symbol: string }) {
           <Label htmlFor={`${id}-condition`}>When {symbol}</Label>
           <select
             id={`${id}-condition`}
-            value={condition}
+            value={choice.id}
             className="h-8 rounded-md border border-input bg-card px-2 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             onChange={(event) => {
-              const next = event.target.value as Condition;
-              if (isPriceCondition(next) !== isPrice) setLevel(startLevel(next));
-              setCondition(next);
-              setError(null);
+              const next = choices.find((item) => item.id === event.target.value) ?? choice;
+              if (next.isPrice !== choice.isPrice) {
+                setLevel(startLevel(next.id, quotes.get(symbol)));
+              }
+              setChoice(next);
+              setProblem(null);
             }}
           >
-            {CONDITIONS.map((name) => (
-              <option key={name} value={name}>
-                {CONDITION_LABEL[name]}
+            {choices.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
               </option>
             ))}
           </select>
         </div>
         <div className="flex w-28 flex-col gap-1.5">
-          <Label htmlFor={`${id}-level`}>{isPrice ? "Price, ₹" : "Change, %"}</Label>
+          <Label htmlFor={`${id}-level`}>{choice.isPrice ? "Price, ₹" : "Change, %"}</Label>
           <Input
             id={`${id}-level`}
             value={level}
-            inputMode={isPrice ? "decimal" : "text"}
+            inputMode={choice.isPrice ? "decimal" : "text"}
             autoComplete="off"
             className="h-8 text-right shadow-none"
             aria-invalid={error ? true : undefined}
@@ -93,11 +89,11 @@ export function CreateAlertForm({ symbol }: { symbol: string }) {
             onFocus={(event) => event.target.select()}
             onChange={(event) => {
               setLevel(event.target.value);
-              setError(null);
+              setProblem(null);
             }}
           />
         </div>
-        <Button type="submit" size="sm">
+        <Button type="submit" size="sm" disabled={adding}>
           Add alert
         </Button>
       </div>

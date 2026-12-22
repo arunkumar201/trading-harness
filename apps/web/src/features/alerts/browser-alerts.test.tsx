@@ -6,7 +6,8 @@ import { makeQuote, renderPanel } from "@/test/render";
 import { usePreferences } from "@/workspace/preferences";
 
 import { useAlerts } from "./alert-store";
-import { AlertsPanel, AlertWatcher } from "./index";
+import { AlertWatcher } from "./alert-watcher";
+import { BrowserAlerts } from "./browser-alerts";
 
 beforeEach(() => {
   usePreferences.setState({ symbol: "TCS" });
@@ -16,7 +17,7 @@ beforeEach(() => {
 const App = () => (
   <>
     <AlertWatcher />
-    <AlertsPanel />
+    <BrowserAlerts />
     <Toaster />
   </>
 );

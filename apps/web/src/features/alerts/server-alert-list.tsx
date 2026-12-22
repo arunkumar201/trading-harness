@@ -1,0 +1,133 @@
+import { BellIcon, BellOffIcon, BellRingIcon, PauseIcon, PlayIcon, Trash2Icon } from "lucide-react";
+
+import { errorMessage } from "@/api/client";
+import {
+  LIST_LIMIT,
+  useDeleteAlert,
+  useServerAlerts,
+  useSetAlertEnabled,
+} from "@/api/tool-queries";
+import type { ServerAlert } from "@/api/types";
+import { ErrorState, LoadingState } from "@/components/panel-states";
+import { Button } from "@/components/ui/button";
+import { triggerText } from "@/lib/alert-trigger";
+import { formatDateTime } from "@/lib/format";
+import { toKey } from "@/lib/instrument";
+
+import { ownName } from "./server-rules";
+
+export function ServerAlertList() {
+  const { data, error, refetch } = useServerAlerts();
+  if (!data) {
+    return error ? (
+      <ErrorState error={error} onRetry={() => void refetch()} />
+    ) : (
+      <LoadingState label="Loading alerts" rows={3} />
+    );
+  }
+  const { alerts } = data.data;
+  return (
+    <>
+      {error && (
+        <p role="alert" className="px-2.5 py-1.5 text-xs text-destructive">
+          Last refresh failed. This list may be old.
+        </p>
+      )}
+      {alerts.length ? (
+        <ul aria-label="Alerts">
+          {alerts.map((alert) => (
+            <AlertRow key={alert.id} alert={alert} />
+          ))}
+        </ul>
+      ) : (
+        <p className="px-2.5 py-3 text-muted-foreground">
+          No alerts yet. Choose a condition above, and you get a message when it comes true.
+        </p>
+      )}
+      {alerts.length >= LIST_LIMIT && (
+        <p className="px-2.5 py-1.5 text-xs text-muted-foreground">
+          Only the newest {LIST_LIMIT} are shown.
+        </p>
+      )}
+    </>
+  );
+}
+
+const STATUS = {
+  active: { text: "Waiting", icon: BellIcon },
+  paused: { text: "Paused", icon: BellOffIcon },
+  done: { text: "Triggered and ended", icon: BellRingIcon },
+  archived: { text: "Deleted", icon: BellOffIcon },
+} as const;
+
+function AlertRow({ alert }: { alert: ServerAlert }) {
+  const setEnabled = useSetAlertEnabled();
+  const remove = useDeleteAlert();
+  const busy = setEnabled.isPending || remove.isPending;
+  const error = setEnabled.error ?? remove.error;
+  const { id, status, instrument_id, expires_at } = alert;
+  const { text, icon: Icon } = STATUS[status];
+  const stock = instrument_id ? toKey(instrument_id) : "Any stock";
+  const rule = triggerText(alert.trigger);
+  const name = ownName(alert);
+  const label = `${stock}, ${rule}`;
+  const isActive = status === "active";
+  const resume = status === "done" ? "Set again" : "Resume";
+
+  return (
+    <li className="border-b px-2.5 py-1.5">
+      <div className="flex items-center gap-2">
+        <Icon
+          aria-hidden
+          className={
+            status === "done"
+              ? "size-4 shrink-0 text-primary"
+              : "size-4 shrink-0 text-muted-foreground"
+          }
+        />
+        <div className="min-w-0 flex-1 break-words">
+          <p>
+            <span className="font-medium">{stock}</span> {rule}
+          </p>
+          {name && <p className="text-xs">{name}</p>}
+          <p className="text-xs text-muted-foreground">
+            {text}
+            {alert.repeat === "every" && ", every time"}
+            {expires_at && `, until ${formatDateTime(expires_at)}`}
+          </p>
+        </div>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          disabled={busy}
+          aria-label={`${isActive ? "Pause" : resume}: ${label}`}
+          title={isActive ? "Pause" : resume}
+          onClick={() => {
+            remove.reset();
+            setEnabled.mutate({ id, enabled: !isActive });
+          }}
+        >
+          {isActive ? <PauseIcon /> : <PlayIcon />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          disabled={busy}
+          aria-label={`Delete: ${label}`}
+          title="Delete"
+          onClick={() => {
+            setEnabled.reset();
+            remove.mutate(id);
+          }}
+        >
+          <Trash2Icon />
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="mt-1 text-xs text-destructive">
+          {errorMessage(error)}
+        </p>
+      )}
+    </li>
+  );
+}

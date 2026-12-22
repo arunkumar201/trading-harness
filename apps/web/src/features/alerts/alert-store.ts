@@ -26,7 +26,7 @@ interface AlertState {
 
 export const ALERTS_KEY = "harness.alerts";
 
-/** Alerts live in this browser until the backend can keep and check them. */
+/** Alerts live in this browser when the backend can't keep and check them. */
 export const useAlerts = create<AlertState>()(
   persist(
     (set) => {
