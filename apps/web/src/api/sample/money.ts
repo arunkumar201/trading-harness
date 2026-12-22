@@ -13,11 +13,6 @@ export const toPaise = (rupees: number): number => Math.round(rupees * 100);
 export const nearestTick = (paise: number): number =>
   Math.max(TICK, Math.round(paise / TICK) * TICK);
 
-export function isOnTick(rupees: number): boolean {
-  const paise = toPaise(rupees);
-  return Math.abs(rupees * 100 - paise) < 1e-6 && paise % TICK === 0;
-}
-
 /** What a market order pays or gets: a little worse than the last price, rounded against the trader. */
 export function withSlippage(last: number, side: Side): number {
   const step = BPS * TICK;

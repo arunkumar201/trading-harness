@@ -2,6 +2,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 
 import type { AccountSnapshot, OrderTicket } from "@/api/types";
 import { Button } from "@/components/ui/button";
+import { CloseNote } from "@/components/live-price";
 import { formatInr, formatQuantity } from "@/lib/format";
 import { exchangeOf, tickerOf } from "@/lib/instrument";
 import { orderName, SIDE_WORD } from "@/lib/order-words";
@@ -41,6 +42,7 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
           )}
           {ticket.price !== null && <Line name="Limit price" value={formatInr(ticket.price)} />}
         </dl>
+        <CloseNote symbol={ticket.symbol} />
         <div className="border-t pt-3">
           <ValueLines order={ticket} account={account} />
         </div>

@@ -65,7 +65,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
             ref={field}
             id={`${id}-password`}
             type="password"
-            autoComplete="off"
+            autoComplete="current-password"
             spellCheck={false}
             required
             readOnly={busy}

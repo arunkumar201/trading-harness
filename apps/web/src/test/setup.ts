@@ -6,6 +6,7 @@ import { afterEach, vi } from "vitest";
 afterEach(() => {
   cleanup();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 // jsdom has none of these, and Radix, the panels and the virtual lists need them.

@@ -25,20 +25,18 @@ export function ValueCell({ position }: { position: Position }) {
   return <>{formatPrice(useLast(position) * position.quantity)}</>;
 }
 
+/** What was paid, from the account's own figures. `average_price` is rounded and would drift. */
+const costOf = (position: Position): number => position.market_value - position.unrealised_pnl;
+
 export function PnlCell({ position }: { position: Position }) {
-  const last = useLast(position);
-  return (
-    <Pnl
-      amount={(last - position.average_price) * position.quantity}
-      cost={position.average_price * position.quantity}
-    />
-  );
+  const cost = costOf(position);
+  return <Pnl amount={useLast(position) * position.quantity - cost} cost={cost} />;
 }
 
 /** Kept apart from the rows: this one follows every symbol held. */
 export function TotalsBar({ positions }: { positions: readonly Position[] }) {
   const value = useLiveHoldings(positions);
-  const cost = positions.reduce((sum, item) => sum + item.average_price * item.quantity, 0);
+  const cost = positions.reduce((sum, item) => sum + costOf(item), 0);
   return (
     <dl className="flex flex-wrap items-baseline gap-x-5 gap-y-0.5 px-2.5 py-1.5">
       <div className="flex gap-1.5">

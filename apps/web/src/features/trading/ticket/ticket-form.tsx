@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { ORDER_TYPES, type AccountSnapshot, type OrderTicket, type Side } from "@/api/types";
+import {
+  ORDER_TYPES,
+  type AccountSnapshot,
+  type OrderTicket,
+  type Quote,
+  type Side,
+} from "@/api/types";
 import { Button } from "@/components/ui/button";
-import { selectLast, useFeed } from "@/live/hooks";
+import { exchangeOf } from "@/lib/instrument";
+import { tickSize } from "@/lib/tick";
+import { selectLast, useFeed, useQuoteValue } from "@/live/hooks";
 
 import {
   draftFrom,
@@ -29,7 +37,6 @@ const SIDES = [
 ] as const satisfies readonly { value: Side; label: string }[];
 const TYPES = ORDER_TYPES.map((value) => ({ value, label: value }));
 const PICKS = [25, 50, 100] as const;
-const TICK = 0.05;
 
 interface Props {
   symbol: string;
@@ -41,7 +48,14 @@ interface Props {
 
 export function TicketForm({ symbol, seed, account, placement }: Props) {
   const { quotes } = useFeed();
-  const [draft, setDraft] = useState(() => draftFrom(seed));
+  const exchange = exchangeOf(symbol);
+  const [draft, setDraft] = useState(() => draftFrom(seed, exchange));
+  // Changes only when the price moves into another band, so ticks don't redraw the form.
+  const selectStep = useCallback(
+    (quote: Quote | undefined) => tickSize(quote?.last, exchange),
+    [exchange],
+  );
+  const step = useQuoteValue(symbol, selectStep);
   const [errors, setErrors] = useState<FieldErrors | null>(null);
   const [reviewing, setReviewing] = useState<OrderTicket | null>(null);
   const [focusRequest, setFocusRequest] = useState(seed ? 1 : 0);
@@ -106,8 +120,8 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
 
   const stepPrice = (field: "price" | "trigger", direction: 1 | -1) => {
     const current = parsePrice(draft[field]);
-    const next = current === null ? readLast() : current + direction * TICK;
-    change({ ...draft, [field]: toTickText(Math.max(TICK, next ?? TICK)) });
+    const next = current === null ? readLast() : current + direction * step;
+    change({ ...draft, [field]: toTickText(Math.max(step, next ?? step), exchange) });
   };
 
   if (reviewing) {
@@ -150,7 +164,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
               value={draft.type}
               options={TYPES}
               className="text-xs"
-              onChange={(type) => change(withType(draft, type, readLast()))}
+              onChange={(type) => change(withType(draft, type, readLast(), exchange))}
             />
             <p className="text-xs text-muted-foreground">{TYPE_HELP[draft.type]}</p>
           </div>
@@ -186,7 +200,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
           {needsTrigger(draft.type) && (
             <NumberField
               label="Trigger price"
-              unit="₹, steps of 0.05"
+              unit={`₹, steps of ${step.toFixed(2)}`}
               inputMode="decimal"
               value={draft.trigger}
               error={errors?.trigger}
@@ -197,7 +211,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
           {needsPrice(draft.type) && (
             <NumberField
               label="Limit price"
-              unit="₹, steps of 0.05"
+              unit={`₹, steps of ${step.toFixed(2)}`}
               inputMode="decimal"
               value={draft.price}
               error={errors?.price}

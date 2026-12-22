@@ -163,3 +163,8 @@ it("stops in the middle and keeps what was done", async () => {
   const { messages } = await api.getConversation(id);
   expect(messages[1]?.tool_calls[0]?.name).toBe("draft_paper_order");
 });
+
+it("reads a stock written with its exchange in front", () => {
+  expect(parseCommand("/price nse:tcs")).toMatchObject({ symbol: "TCS" });
+  expect(parseCommand("/buy bse:tcs 1")).toMatchObject({ symbol: "BSE:TCS" });
+});

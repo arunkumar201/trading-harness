@@ -1,4 +1,6 @@
 import type { OrderTicket, OrderType, Side } from "@/api/types";
+import { nearestPrice, tickSize } from "@/lib/tick";
+import type { Exchange } from "@/lib/instrument";
 
 /** What is typed in the ticket. Text, so a half-typed "12." is not lost. */
 export interface Draft {
@@ -17,8 +19,6 @@ export interface TicketSeed {
 
 /** The order without its id. */
 export type OrderFields = Omit<OrderTicket, "client_order_id">;
-
-const TICKS_PER_RUPEE = 20;
 
 export const TYPE_HELP: Record<OrderType, string> = {
   MARKET: "Fills now at the current market price.",
@@ -44,35 +44,35 @@ export function parsePrice(text: string): number | null {
   return value > 0 ? value : null;
 }
 
-/** NSE prices move in steps of 5 paise. */
-export function isOnTick(price: number): boolean {
-  const ticks = price * TICKS_PER_RUPEE;
-  return Math.abs(ticks - Math.round(ticks)) < 1e-6;
-}
-
 /** The nearest valid price as text for a field, or nothing when no price is known yet. */
-export function toTickText(price: number | null | undefined): string {
+export function toTickText(price: number | null | undefined, exchange: Exchange = "NSE"): string {
   if (!price) return "";
-  return (Math.max(1, Math.round(price * TICKS_PER_RUPEE)) / TICKS_PER_RUPEE).toFixed(2);
+  return nearestPrice(price, tickSize(price, exchange)).toFixed(2);
 }
 
-export function draftFrom(seed: TicketSeed | null): Draft {
+export function draftFrom(seed: TicketSeed | null, exchange: Exchange = "NSE"): Draft {
   return {
     side: seed?.side ?? "BUY",
     type: seed?.price ? "LIMIT" : "MARKET",
     quantity: String(seed?.quantity ?? 1),
-    price: toTickText(seed?.price),
+    price: toTickText(seed?.price, exchange),
     trigger: "",
   };
 }
 
 /** Fills a price only at the moment its field appears. After that it belongs to the person. */
-export function withType(draft: Draft, type: OrderType, last: number | null): Draft {
+export function withType(
+  draft: Draft,
+  type: OrderType,
+  last: number | null,
+  exchange: Exchange = "NSE",
+): Draft {
   return {
     ...draft,
     type,
-    price: needsPrice(type) && !needsPrice(draft.type) ? toTickText(last) : draft.price,
-    trigger: needsTrigger(type) && !needsTrigger(draft.type) ? toTickText(last) : draft.trigger,
+    price: needsPrice(type) && !needsPrice(draft.type) ? toTickText(last, exchange) : draft.price,
+    trigger:
+      needsTrigger(type) && !needsTrigger(draft.type) ? toTickText(last, exchange) : draft.trigger,
   };
 }
 

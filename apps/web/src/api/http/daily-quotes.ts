@@ -31,6 +31,7 @@ export function quoteFromDaily(symbol: string, bars: readonly Bar[]): Quote | nu
     prev_close: previous.close,
     volume: last.volume,
     time: last.time * 1000 + CLOSE_AFTER_MIDNIGHT_MS,
+    is_close: true,
   };
 }
 

@@ -17,7 +17,7 @@ describe("SignIn", () => {
     const { user, field, signIn, onSignedIn } = setup();
     expect(field).toHaveFocus();
     expect(field).toHaveAttribute("type", "password");
-    expect(field).toHaveAttribute("autocomplete", "off");
+    expect(field).toHaveAttribute("autocomplete", "current-password");
     await user.type(field, " secret {Enter}");
     expect(signIn).toHaveBeenCalledExactlyOnceWith(" secret ");
     expect(onSignedIn).toHaveBeenCalledOnce();

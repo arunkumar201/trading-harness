@@ -1,7 +1,8 @@
 import type { OrderDraft } from "../../types";
 import { formatInr, formatInrWhole, formatQuantity } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
-import { isOnTick, toPaise, toRupees, withSlippage } from "../money";
+import { exchangeOf, labelOf } from "@/lib/instrument";
+import { isOnTick, tickSize } from "@/lib/tick";
+import { toPaise, toRupees, withSlippage } from "../money";
 import {
   costToBuy,
   equityAt,
@@ -39,10 +40,11 @@ function malformed(ticket: Order, prices: PriceSource): string | null {
   if (!needsPrice && price !== null) return `A ${type} order can't have a limit price.`;
   if (needsTrigger && trigger === null) return `A ${type} order needs a trigger price.`;
   if (!needsTrigger && trigger !== null) return `A ${type} order can't have a trigger price.`;
+  const step = tickSize(toRupees(prices.last(symbol)), exchangeOf(symbol));
   for (const value of [price, trigger]) {
     if (value === null) continue;
     if (!Number.isFinite(value) || value <= 0) return "Prices must be more than zero.";
-    if (!isOnTick(value)) return "Prices must be in steps of ₹0.05.";
+    if (!isOnTick(value, step)) return `Prices must be in steps of ₹${step.toFixed(2)}.`;
   }
   if (trigger === null) return null;
 

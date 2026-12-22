@@ -69,6 +69,8 @@ export interface Quote {
   volume: number;
   /** When the price was set, in Unix milliseconds. */
   time: number;
+  /** True when `last` is a day's close and not a current price. `time` then says which day. */
+  is_close?: boolean;
 }
 
 export interface QuoteBatch {

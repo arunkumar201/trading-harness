@@ -104,3 +104,14 @@ it("shows an error", async () => {
   renderPanel(<PositionsPanel />);
   expect(await screen.findByRole("alert")).toHaveTextContent("The test has no getAccount.");
 });
+
+it("works out profit from the exact cost, not the rounded average price", async () => {
+  // 300 shares that cost ₹30,100: the average, ₹100.33, has lost a third of a paisa.
+  const position = {
+    ...makePosition({ quantity: 300, average_price: 100.33, last_price: 110 }),
+    unrealised_pnl: 2900,
+  };
+  const { tick } = await setup([position]);
+  tick(makeQuote("RELIANCE", 110));
+  expect(row("RELIANCE").getByText("+₹2,900.00")).toBeVisible();
+});

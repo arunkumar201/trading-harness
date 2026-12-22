@@ -60,6 +60,16 @@ it("shows the real host when the label looks like another address", () => {
   expect(screen.getByRole("link")).toHaveTextContent(/^https:\/\/www\.nseindia\.com\/x$/);
 });
 
+it.each([
+  "[https://evil.example/ (sign in at zerodha.com)](https://evil.example/)",
+  "[zerodha.com\u202e](https://evil.example/)",
+])("always ends a worded link with its real host: %s", (text) => {
+  render(<Markdown text={text} />);
+  const link = screen.getByRole("link");
+  expect(link).toHaveTextContent(/\(evil\.example\)$/);
+  expect(link.textContent).not.toContain("\u202e");
+});
+
 it("draws text that is still arriving, and stays quick on hostile input", () => {
   const { container, rerender } = render(<Markdown text={"```\nhalf a bl"} />);
   expect(container.querySelector("pre")).toHaveTextContent("half a bl");

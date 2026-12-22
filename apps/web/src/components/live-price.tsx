@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 
-import { formatPercent, formatPrice, formatSignedPrice, toneClass } from "@/lib/format";
+import type { Quote } from "@/api/types";
+import { formatDate, formatPercent, formatPrice, formatSignedPrice, toneClass } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { selectChange, selectChangePct, selectLast, useQuoteValue } from "@/live/hooks";
 
@@ -48,4 +49,18 @@ export function LiveChangePct({ symbol, className }: LiveProps) {
 export function LiveChange({ symbol, className }: LiveProps) {
   const change = useQuoteValue(symbol, selectChange);
   return <span className={cn(toneClass(change), className)}>{formatSignedPrice(change)}</span>;
+}
+
+const selectCloseTime = (quote: Quote | undefined): number | null =>
+  quote?.is_close ? quote.time : null;
+
+/** Says so when the price shown is an old close, so it can't pass for the current price. */
+export function CloseNote({ symbol, className }: LiveProps) {
+  const time = useQuoteValue(symbol, selectCloseTime);
+  if (time === null) return null;
+  return (
+    <span className={cn("text-xs text-muted-foreground", className)}>
+      Close of {formatDate(time)}
+    </span>
+  );
 }

@@ -1,3 +1,5 @@
+import { toKey } from "@/lib/instrument";
+
 import { STRATEGIES, type Side, type Strategy } from "../../types";
 
 export type Command =
@@ -38,12 +40,12 @@ function order(side: Side, words: string[]): Command {
   const quantity = amount(quantityText);
   if (Number.isNaN(quantity)) return wrong(`${quantityText} is not a quantity. ${usage}`);
   if (limitWord === undefined) {
-    return { kind: "order", side, symbol: symbol.toUpperCase(), quantity, limit: null };
+    return { kind: "order", side, symbol: toKey(symbol), quantity, limit: null };
   }
   const limit = amount(limitText);
   // Never fall back to a market order: a mistyped limit would trade at a price nobody asked for.
   if (limitWord.toLowerCase() !== "limit" || Number.isNaN(limit)) return wrong(usage);
-  return { kind: "order", side, symbol: symbol.toUpperCase(), quantity, limit };
+  return { kind: "order", side, symbol: toKey(symbol), quantity, limit };
 }
 
 export function parseCommand(message: string): Command {
@@ -63,7 +65,7 @@ export function parseCommand(message: string): Command {
       return { kind: "services" };
     case "/price":
       return first
-        ? { kind: "price", symbol: first.toUpperCase() }
+        ? { kind: "price", symbol: toKey(first) }
         : wrong("Name a stock, like `/price RELIANCE`.");
     case "/backtest": {
       const strategy = STRATEGIES.find((item) => item === first?.toLowerCase().replace("-", "_"));

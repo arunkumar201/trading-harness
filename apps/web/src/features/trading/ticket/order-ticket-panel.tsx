@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useAccount } from "@/api/queries";
-import { LiveChangePct, LivePrice } from "@/components/live-price";
+import { CloseNote, LiveChangePct, LivePrice } from "@/components/live-price";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
@@ -61,6 +61,7 @@ export function OrderTicketPanel() {
           </h2>
           <LivePrice symbol={session.symbol} className="ml-auto text-base font-semibold" />
           <LiveChangePct symbol={session.symbol} />
+          <CloseNote symbol={session.symbol} className="w-full text-right" />
         </div>
       </header>
       {account.data?.kill_switch.engaged && (

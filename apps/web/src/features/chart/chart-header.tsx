@@ -1,6 +1,6 @@
 import { useInstruments } from "@/api/queries";
 import { TIMEFRAMES, type Side, type Timeframe } from "@/api/types";
-import { LiveChange, LiveChangePct, LivePrice } from "@/components/live-price";
+import { CloseNote, LiveChange, LiveChangePct, LivePrice } from "@/components/live-price";
 import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
@@ -38,6 +38,7 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHead
             <LiveChange symbol={symbol} />
             <LiveChangePct symbol={symbol} />
           </span>
+          <CloseNote symbol={symbol} />
           {synthetic && <SampleBadge label="Sample" className="self-center" />}
         </div>
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">

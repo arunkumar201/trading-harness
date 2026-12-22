@@ -190,6 +190,7 @@ describe("without a stream", () => {
         prev_close: 9,
         volume: 1002,
         time: Date.parse("2026-12-21T15:30:00+05:30"),
+        is_close: true,
       },
     ]);
     const tcs = () => paths().filter((path) => path.includes("/TCS")).length;

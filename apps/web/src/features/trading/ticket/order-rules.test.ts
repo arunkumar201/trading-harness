@@ -37,11 +37,15 @@ describe("prices", () => {
     expect(Object.keys(check({ type: "SL-M" }))).toEqual(["trigger"]);
   });
 
-  it("allows only steps of 0.05", () => {
-    expect(check({ type: "LIMIT", price: "100.03" }).price).toMatch(/0\.05/);
-    for (const price of ["100.05", "0.05", "2847.35", "19999.95"]) {
-      expect(check({ type: "LIMIT", price })).toEqual({});
-    }
+  it.each([
+    [100, "100.03", "100.031", "0.01"],
+    [500, "500.05", "500.01", "0.05"],
+    [1210, "1210.10", "1210.05", "0.10"],
+  ])("near ₹%d takes %s but not %s, in steps of ₹%s", (last, on, off, step) => {
+    expect(check({ type: "LIMIT", price: on }, makeAccount(), last).price).toBeUndefined();
+    expect(check({ type: "LIMIT", price: off }, makeAccount(), last).price).toBe(
+      `Prices move in steps of ₹${step}.`,
+    );
   });
 
   it("wants the SL limit at or past the trigger, on the side of the order", () => {
@@ -106,13 +110,15 @@ describe("money", () => {
 
 describe("filling in prices", () => {
   it("rounds to a valid step", () => {
-    expect(toTickText(2847.33)).toBe("2847.35");
+    expect(toTickText(2847.33)).toBe("2847.30");
+    expect(toTickText(847.33)).toBe("847.35");
+    expect(toTickText(101.023, "BSE")).toBe("101.00");
     expect(toTickText(null)).toBe("");
   });
 
   it("fills a price when its field appears and keeps it after that", () => {
     const limit = withType(draft({}), "LIMIT", 101.02);
-    expect(limit.price).toBe("101.00");
+    expect(limit.price).toBe("101.02");
     const stop = withType({ ...limit, price: "90" }, "SL", 110);
     expect(stop).toMatchObject({ price: "90", trigger: "110.00" });
   });

@@ -156,6 +156,32 @@ describe("placing", () => {
     );
   });
 
+  it("uses the same id again after the page was reloaded without an answer", async () => {
+    // What an earlier load of this page left behind.
+    sessionStorage.setItem(
+      "harness.unanswered-orders",
+      JSON.stringify([
+        {
+          symbol: "RELIANCE",
+          side: "BUY",
+          quantity: 1,
+          order_type: "MARKET",
+          price: null,
+          trigger_price: null,
+          client_order_id: "from-before-the-reload",
+        },
+      ]),
+    );
+    const { user, place } = await setup();
+    await user.click(button("Review order"));
+    await user.click(button("Buy 1 RELIANCE"));
+    expect(await screen.findByText("Filled: Buy 1 RELIANCE")).toBeVisible();
+    expect(place).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ client_order_id: "from-before-the-reload" }),
+    );
+    expect(sessionStorage.getItem("harness.unanswered-orders")).toBe("[]");
+  });
+
   it("works on a page opened over plain http, which has no crypto.randomUUID", async () => {
     vi.stubGlobal("crypto", { getRandomValues: crypto.getRandomValues.bind(crypto) });
     try {
@@ -199,6 +225,13 @@ describe("placing", () => {
 });
 
 describe("filling in", () => {
+  it("says when the price is an old close and not the current one", async () => {
+    const { tick } = await setup();
+    expect(screen.queryByText(/^Close of/)).toBeNull();
+    tick(makeQuote("RELIANCE", 100, { time: Date.UTC(2026, 11, 18, 10), is_close: true }));
+    expect(screen.getByText(/^Close of 18 Dec/)).toBeVisible();
+  });
+
   it("shows prices only when the type needs them, and later ticks don't change them", async () => {
     const { user, tick } = await setup();
     expect(screen.queryByRole("textbox", { name: /price/ })).toBeNull();
@@ -210,7 +243,7 @@ describe("filling in", () => {
     await user.click(screen.getByRole("radio", { name: "SL-M" }));
     expect(screen.queryByRole("textbox", { name: "Limit price" })).toBeNull();
     await user.click(button("Raise trigger price"));
-    expect(field("Trigger price")).toHaveValue("100.05");
+    expect(field("Trigger price")).toHaveValue("100.01");
   });
 
   it("puts each message next to its field and moves there", async () => {
@@ -261,7 +294,7 @@ describe("filling in", () => {
     expect(screen.getByRole("radio", { name: "LIMIT" })).toBeChecked();
     expect(field("Quantity")).toHaveValue("7");
     expect(field("Quantity")).toHaveFocus();
-    expect(field("Limit price")).toHaveValue("100.00");
+    expect(field("Limit price")).toHaveValue("99.98");
 
     await user.click(button("Review order"));
     const review = screen.getByRole("region", { name: "Review paper order" });

@@ -24,10 +24,29 @@ const wasRefused = (error: unknown): boolean =>
   error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
 
 /**
- * Orders that never got an answer. Kept outside the panel, which goes away when another tab opens:
- * coming back and sending the same order must not place it twice.
+ * Orders that never got an answer. Kept for this tab outside the panel, which goes away when another
+ * tab opens or the page reloads: sending the same order again must not place it twice.
  */
-const unanswered = new Set<OrderTicket>();
+const KEY = "harness.unanswered-orders";
+
+function unanswered(): OrderTicket[] {
+  try {
+    const saved: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "[]");
+    return Array.isArray(saved) ? (saved as OrderTicket[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Keeps `ticket` while its answer is awaited, and forgets it once one has come. */
+function remember(ticket: OrderTicket, waiting: boolean): void {
+  const others = unanswered().filter((item) => item.client_order_id !== ticket.client_order_id);
+  try {
+    sessionStorage.setItem(KEY, JSON.stringify(waiting ? [...others, ticket] : others));
+  } catch {
+    // Storage is full or blocked. The order still goes, without this protection across a reload.
+  }
+}
 
 /** Sends orders one at a time and makes sure that sending one again can't place it twice. */
 export function usePlacement() {
@@ -38,7 +57,7 @@ export function usePlacement() {
 
   /** Gives a reviewed order its id. An order that never got an answer keeps the id it had. */
   const prepare = useCallback((order: OrderFields): OrderTicket => {
-    const earlier = [...unanswered].find((ticket) => sameOrder(ticket, order));
+    const earlier = unanswered().find((ticket) => sameOrder(ticket, order));
     return earlier ?? { ...order, client_order_id: newUuid() };
   }, []);
 
@@ -47,15 +66,16 @@ export function usePlacement() {
     async (ticket: OrderTicket): Promise<boolean> => {
       if (sending.current) return false;
       sending.current = true;
-      unanswered.add(ticket);
+      remember(ticket, true);
       setOutcome(null);
       try {
         const order = await mutateAsync(ticket);
-        unanswered.delete(ticket);
+        remember(ticket, false);
         setOutcome({ kind: "answered", order });
         return true;
       } catch (error) {
         const placed = wasRefused(error) ? "no" : "unknown";
+        if (placed === "no") remember(ticket, false);
         setOutcome({ kind: "failed", ticket, message: errorMessage(error), placed });
         return false;
       } finally {

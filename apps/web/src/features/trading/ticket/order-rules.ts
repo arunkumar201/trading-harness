@@ -1,8 +1,9 @@
 import type { AccountSnapshot } from "@/api/types";
 import { formatInr, formatQuantity } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
+import { exchangeOf, labelOf } from "@/lib/instrument";
+import { isOnTick, tickSize } from "@/lib/tick";
 
-import { isOnTick, needsPrice, needsTrigger, type Draft, type OrderFields, toOrder } from "./draft";
+import { needsPrice, needsTrigger, type Draft, type OrderFields, toOrder } from "./draft";
 
 export type Field = "quantity" | "price" | "trigger";
 export type FieldErrors = Partial<Record<Field, string>>;
@@ -50,13 +51,15 @@ export function validate(
 ): FieldErrors {
   const order = toOrder(symbol, draft);
   const errors: FieldErrors = {};
+  // Without a live price, the order's own price says which band it is in.
+  const step = tickSize(last ?? order.price ?? order.trigger_price, exchangeOf(symbol));
 
   if (needsPrice(draft.type)) {
-    const problem = priceProblem(order.price, "limit price");
+    const problem = priceProblem(order.price, "limit price", step);
     if (problem) errors.price = problem;
   }
   if (needsTrigger(draft.type)) {
-    const problem = priceProblem(order.trigger_price, "trigger price");
+    const problem = priceProblem(order.trigger_price, "trigger price", step);
     if (problem) errors.trigger = problem;
   }
   if (order.order_type === "SL" && !errors.price && !errors.trigger) {
@@ -75,9 +78,9 @@ export function validate(
   return errors;
 }
 
-function priceProblem(price: number | null, name: string): string | null {
+function priceProblem(price: number | null, name: string, step: number): string | null {
   if (price === null) return `Enter a ${name}.`;
-  return isOnTick(price) ? null : "Prices move in steps of ₹0.05.";
+  return isOnTick(price, step) ? null : `Prices move in steps of ₹${step.toFixed(2)}.`;
 }
 
 function quantityProblem(

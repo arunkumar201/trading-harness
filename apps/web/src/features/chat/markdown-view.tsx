@@ -84,10 +84,11 @@ function BlockView({ block }: { block: Block }) {
   }
 }
 
-const showsHost = (label: string, host: string): boolean => {
-  const start = `https://${host}`;
-  return label.startsWith(start) && "/?#".includes(label.charAt(start.length));
-};
+/** Characters that reorder the text around them, which could turn the host backwards. */
+const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/** True only when the label is the address itself, so there is nothing more to say. */
+const isAddress = (label: string, url: string): boolean => label === url || `${label}/` === url;
 
 function renderInline(parts: readonly Inline[]): ReactNode {
   return parts.map((part) => {
@@ -115,9 +116,9 @@ function renderInline(parts: readonly Inline[]): ReactNode {
             rel="noopener noreferrer"
             className="text-primary underline underline-offset-2"
           >
-            {part.text}
+            <bdi>{part.text.replace(DIRECTION_MARKS, "")}</bdi>
             {/* The label can say anything, so show where the link really goes. */}
-            {!showsHost(part.text, part.host) && ` (${part.host})`}
+            {!isAddress(part.text, part.url) && ` (${part.host})`}
           </a>
         );
     }
