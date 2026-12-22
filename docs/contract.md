@@ -140,8 +140,8 @@ A score describes past prices. It is not a forecast, not advice, and never place
 - An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the close
   of each later session, until it fills or is cancelled. Placed from 15:00 IST on, that day's close
   doesn't count. Screens should say "waits for the next session's close".
-- A split or bonus changes the shares held, pays cash for any part of a share, and cancels orders placed
-  before it (`reason_code` `CORPORATE_ACTION`).
+- A split or bonus changes the shares held, pays cash for any part of a share, and cancels the stock's
+  waiting orders (`reason_code` `CORPORATE_ACTION`).
 
 ## Login
 

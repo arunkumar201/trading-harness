@@ -221,17 +221,6 @@ async def build_services(
         except ToolError:  # no prices loaded yet; the order itself will say so
             return {}
 
-    async def open_orders() -> Mapping[str, str]:
-        try:
-            snapshot = await paper.snapshot()
-        except ToolError:
-            return {}
-        return {
-            order.id: order.symbol
-            for order in snapshot.orders
-            if order.status in ("OPEN", "PARTIAL")
-        }
-
     chat = ChatService(
         conversations,
         runner,
@@ -239,7 +228,6 @@ async def build_services(
         total_timeout=settings.chat_total_timeout_seconds,
         history_messages=settings.chat_history_messages,
         names=names,
-        open_orders=open_orders,
     )
     services = Services(
         settings=settings,
