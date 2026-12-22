@@ -39,6 +39,38 @@ class Flag(StrEnum):
     """From the closing auction, not continuous trading."""
     OFF_TICK = "off_tick"
     """Not a multiple of the stock's tick size."""
+    SUSPECT = "suspect"
+    """Odd enough to check: see ``harness_market.quality.QualityRules``."""
+    FEED_RESET = "feed_reset"
+    """The provider's day volume fell, so volume here may be wrong."""
+
+
+class Quality(StrEnum):
+    """How far a price can be trusted right now."""
+
+    OK = "ok"
+    STALE = "stale"
+    SUSPECT = "suspect"
+    SIMULATED = "simulated"
+
+
+@dataclass(frozen=True, slots=True)
+class FeedEvent:
+    """The whole feed changed state."""
+
+    kind: str
+    """``feed.stale`` or ``feed.recovered``."""
+    at: datetime
+    stale: int
+    active: int
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "kind": self.kind,
+            "at": self.at.isoformat(),
+            "stale": self.stale,
+            "active": self.active,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,6 +86,8 @@ class Tick:
     seq: int | None = None
     """The provider's sequence or trade number. Without it, identical ticks count as repeats."""
     synthetic: bool = False
+    day_volume: int | None = None
+    """The exchange's volume so far today, where the provider sends it."""
 
     def __post_init__(self) -> None:
         if self.exchange_ts.utcoffset() is None or self.received_ts.utcoffset() is None:
@@ -104,9 +138,13 @@ class Quote:
     phase: Phase
     source: str
     day_volume: int
-    """Shares seen by this service today. Short of the exchange's figure after a late start."""
+    """The provider's figure where it sends one, else the shares this service saw today."""
     prev_close: Decimal | None = None
     flags: frozenset[Flag] = field(default_factory=frozenset)
+    seq: int = 0
+    """Goes up by one for each accepted price of this instrument."""
+    quality: Quality = Quality.OK
+    """As published. ``MarketFeed.quality`` also knows when it has since gone stale."""
 
     def age_seconds(self, now: datetime) -> float:
         return (now - self.exchange_ts).total_seconds()
@@ -122,4 +160,6 @@ class Quote:
             "day_volume": self.day_volume,
             "prev_close": None if self.prev_close is None else str(self.prev_close),
             "flags": sorted(self.flags),
+            "seq": self.seq,
+            "quality": self.quality.value,
         }

@@ -1,28 +1,28 @@
 """Bar history in Parquet, kept apart by sample or real and by raw or adjusted.
 
-Daily bars are one file a year, rewritten on a change. Minute bars arrive all day, so each write
-adds a small file to that day's folder and costs only as much as what it adds; ``compact`` merges
-them later. Reading merges everything with one rule (see ``_wins``), so repeating a write changes
-nothing. There must be only one writing process per folder.
+A file is never changed after it is written, and every write that changes something publishes a
+new dataset version (see ``manifest``), so any earlier version can still be read. Daily bars are
+one file a year, written again in full on a change. Minute bars arrive all day, so each write adds
+a small file and costs only as much as what it adds; ``compact`` merges them later. Reading merges
+everything with one rule (see ``_wins``), so repeating a write changes no bar.
 """
 
 from __future__ import annotations
 
 import hashlib
-import itertools
-import os
 import threading
-import time
-from collections.abc import Collection, Iterable
-from datetime import UTC, date, datetime
+from collections.abc import Collection, Iterable, Sequence
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from pathlib import Path
 
 import pandas as pd
 import pyarrow as pa  # type: ignore[import-untyped]  # ships no types
+import pyarrow.compute as pc  # type: ignore[import-untyped]  # ships no types
 import pyarrow.parquet as pq  # type: ignore[import-untyped]  # ships no types
 
 from harness_market.ids import InstrumentId
+from harness_market.manifest import DataFile, Manifests
 from harness_market.session import IST
 from harness_market.types import Flag, TimeBar
 
@@ -41,6 +41,8 @@ _SCHEMA = pa.schema(
         ("source", pa.string()),
     ]
 )
+_ROWS_PER_GROUP = 20_000
+"""Rows are sorted by instrument, so a read of a few instruments skips the other groups."""
 _Key = tuple[str, datetime]
 
 
@@ -48,29 +50,44 @@ class BarStore:
     def __init__(self, root: Path | str, *, synthetic: bool, adjusted: bool = False) -> None:
         self.synthetic = synthetic
         self.adjusted = adjusted
-        self.root = (
-            Path(root) / ("sample" if synthetic else "real") / ("adjusted" if adjusted else "raw")
-        )
+        self._kind = f"{'sample' if synthetic else 'real'}/{'adjusted' if adjusted else 'raw'}"
+        self.root = Path(root) / self._kind
         self._lock = threading.Lock()
-        self._part = itertools.count()
+        self._manifests: dict[str, Manifests] = {}
 
     def write(self, bars: Iterable[TimeBar]) -> int:
-        """Returns how many rows were written. For daily bars, only new or changed ones."""
-        groups: dict[tuple[str, date], list[TimeBar]] = {}
+        """Returns how many rows were written. For daily bars, only new or changed ones.
+
+        The bars of one interval become one new version, or none of them does.
+        """
+        groups: dict[str, dict[str, list[TimeBar]]] = {}
         for bar in bars:
             if not self.synthetic and Flag.SYNTHETIC in bar.flags:
                 raise ValueError("Sample bars can't go into the store of real prices.")
             day = bar.start.astimezone(IST).date()
-            period = date(day.year, 1, 1) if bar.interval == "1d" else day
-            groups.setdefault((bar.interval, period), []).append(bar)
+            period = f"{day.year:04d}" if bar.interval == "1d" else day.isoformat()
+            groups.setdefault(bar.interval, {}).setdefault(period, []).append(bar)
         written = 0
         with self._lock:
-            for (interval, period), new in groups.items():
-                if interval == "1d":
-                    written += self._update_year(period.year, new)
-                else:
-                    _save(self._new_part(interval, period), new)
-                    written += len(new)
+            for interval, periods in groups.items():
+                dataset = self._dataset(interval)
+                added: list[DataFile] = []
+                removed: list[DataFile] = []
+                with dataset.writing():
+                    for period, new in periods.items():
+                        if interval != "1d":
+                            added.append(dataset.add(f"parts/{period}", period, _parquet(new)))
+                            written += len(new)
+                            continue
+                        old = [f for f in self._files("1d") if f.period == period]
+                        rows = _load(dataset, old, "1d")
+                        if changed := sum(_merge(rows, bar) for bar in new):
+                            merged = [rows[k] for k in sorted(rows)]
+                            added.append(dataset.add(period, period, _parquet(merged)))
+                            removed += old
+                            written += changed
+                    if added:
+                        dataset.publish(added, removed)
         return written
 
     def read(
@@ -79,45 +96,44 @@ class BarStore:
         instruments: Collection[InstrumentId] | None = None,
         start: date | None = None,
         end: date | None = None,
+        *,
+        version: str | None = None,
     ) -> list[TimeBar]:
-        """Oldest first, by instrument. ``start`` and ``end`` are IST dates, both included."""
-        for attempt in itertools.count(1):
-            try:
-                rows = self._merged(interval, instruments, start, end)
-                break
-            except FileNotFoundError:  # another process compacted while we read: list again
-                if attempt == 5:
-                    raise
-        out = []
-        for bar in rows.values():
-            day = bar.start.astimezone(IST).date()
-            if not (start and day < start) and not (end and day > end):
-                out.append(bar)
-        return sorted(out, key=lambda b: (b.instrument, b.start))
+        """Oldest first, by instrument. ``start`` and ``end`` are IST dates, both included.
 
-    def _merged(
+        Without a ``version`` this reads the newest. To know which one that is, ask
+        ``dataset_version`` first and pass the answer here.
+        """
+        return _bars(self.read_table(interval, instruments, start, end, version=version), interval)
+
+    def read_table(
         self,
         interval: str,
-        instruments: Collection[InstrumentId] | None,
-        start: date | None,
-        end: date | None,
-    ) -> dict[_Key, TimeBar]:
-        rows: dict[_Key, TimeBar] = {}
-        with self._lock:
-            for path in self._files(interval):
-                if interval != "1d":
-                    day = date.fromisoformat(path.parent.name)
-                    if (start and day < start) or (end and day > end):
-                        continue
-                for bar in _load(path, interval, instruments):
-                    _merge(rows, bar)
-        return rows
-
-    def daily_frame(self) -> pd.DataFrame:
-        """Every daily bar as one frame with float prices, read without building objects."""
-        with self._lock:
-            tables = [pq.read_table(p, partitioning=None) for p in self._files("1d")]
+        instruments: Collection[InstrumentId] | None = None,
+        start: date | None = None,
+        end: date | None = None,
+        *,
+        version: str | None = None,
+    ) -> pa.Table:
+        """The same rows as ``read``, as an Arrow table with exact prices. Far faster for many."""
+        dataset = self._dataset(interval)
+        files = self._files(interval) if version is None else dataset.files(version)
+        rows = _filter(instruments, start, end)
+        periods: dict[str, list[pa.Table]] = {}
+        for file in files:
+            if _overlaps(file.period, start, end):
+                path = dataset.folder / file.path
+                table = pq.read_table(path, schema=_SCHEMA, filters=rows, partitioning=None)
+                periods.setdefault(file.period, []).append(table)
+        tables = [pa.concat_tables(t) for t in periods.values()]
+        if interval != "1d":  # a year's file holds each bar once, a small file may not
+            tables = [_winners(t) for t in tables]
         table = pa.concat_tables(tables) if tables else _SCHEMA.empty_table()
+        return table.sort_by([("instrument", "ascending"), ("start", "ascending")])
+
+    def daily_frame(self, *, version: str | None = None) -> pd.DataFrame:
+        """Every daily bar as one frame with float prices, read without building objects."""
+        table = self.read_table("1d", version=version)
         for name in ("open", "high", "low", "close"):
             column = table.column(name).cast(pa.float64())
             table = table.set_column(table.schema.get_field_index(name), name, column)
@@ -128,90 +144,150 @@ class BarStore:
         return frame
 
     def compact(self, interval: str, day: date) -> None:
-        """Merge one day's small files into one. Run it after the market closes."""
-        with self._lock:
-            parts = sorted((self.root / interval / day.isoformat()).glob("*.parquet"))
-            if len(parts) < 2:
-                return
-            rows: dict[_Key, TimeBar] = {}
-            for path in parts:
-                for bar in _load(path, interval):
-                    _merge(rows, bar)
-            # Written before the old files go, so a crash in between only leaves repeats.
-            _save(self._new_part(interval, day), [rows[k] for k in sorted(rows)])
-            for path in parts:
-                path.unlink()
+        """Merge one day's small files into one. Run it after the market closes.
 
-    def stamp(self, interval: str) -> tuple[tuple[str, int, int], ...]:
+        The small files stay on disk, because older versions are made of them.
+        """
+        period = day.isoformat()
+        dataset = self._dataset(interval)
+        with self._lock:
+            if not dataset.folder.exists():
+                return
+            with dataset.writing():
+                parts = [f for f in self._files(interval) if f.period == period]
+                if len(parts) < 2:
+                    return
+                rows = _load(dataset, parts, interval)
+                merged = [rows[k] for k in sorted(rows)]
+                dataset.publish([dataset.add(period, period, _parquet(merged))], parts)
+
+    def dataset_version(self, interval: str) -> str:
+        """The newest version: the hash of the manifest that lists its files. Cheap to ask.
+
+        It names the files, so ``compact`` gives a new one although no bar changes.
+        """
+        return self._dataset(interval).newest()
+
+    def verify(self) -> int:
+        """Check the hash of every file of every version. Raises ``DamagedStore`` naming what is
+        wrong. Returns how many data files were checked."""
+        if not self.root.exists():
+            return 0
+        intervals = sorted(p.name for p in self.root.iterdir() if p.is_dir())
+        return sum(self._dataset(interval).verify() for interval in intervals)
+
+    def stamp(self, interval: str) -> str:
         """Cheap to ask, and different after any write. For caches."""
-        stats = [(path, path.stat()) for path in self._files(interval)]
-        return tuple((str(path), s.st_mtime_ns, s.st_size) for path, s in stats)
+        return self.dataset_version(interval)
 
     def version(self, interval: str) -> str:
-        """Names this exact dataset. Any change to any bar gives a new one."""
+        """A short hash of the bars alone, the same however they are split into files. Reading an
+        old version needs ``dataset_version`` instead."""
         digest = hashlib.sha256()
         for bar in self.read(interval):
             digest.update(repr(sorted(_row(bar).items())).encode())
         return digest.hexdigest()[:16]
 
-    def _files(self, interval: str) -> list[Path]:
-        pattern = "*.parquet" if interval == "1d" else "*/*.parquet"
-        return sorted((self.root / interval).glob(pattern))
+    def _dataset(self, interval: str) -> Manifests:
+        new = Manifests(self.root / interval, f"{self._kind}/{interval}")
+        return self._manifests.setdefault(interval, new)
 
-    def _new_part(self, interval: str, day: date) -> Path:
-        name = f"{time.time_ns():020d}-{next(self._part):06d}.parquet"
-        return self.root / interval / day.isoformat() / name
-
-    def _update_year(self, year: int, new: list[TimeBar]) -> int:
-        path = self.root / "1d" / f"{year}.parquet"
-        rows: dict[_Key, TimeBar] = {}
-        for bar in _load(path, "1d") if path.exists() else []:
-            _merge(rows, bar)
-        changed = sum(_merge(rows, bar) for bar in new)
-        if changed:
-            _save(path, [rows[k] for k in sorted(rows)])
-        return changed
+    def _files(self, interval: str) -> tuple[DataFile, ...]:
+        dataset = self._dataset(interval)
+        return dataset.files(dataset.newest())
 
 
-def _wins(new: TimeBar, old: TimeBar) -> bool:
+def _wins(new_gap: bool, new_revision: int, old_gap: bool, old_revision: int) -> bool:
     """A higher or equal revision replaces, except that a bar with a gap never replaces a whole
     one: after a restart the service has only part of the minutes it came back into."""
-    if Flag.GAP in new.flags and Flag.GAP not in old.flags:
+    if new_gap and not old_gap:
         return False
-    return new.revision >= old.revision
+    return new_revision >= old_revision
 
 
 def _merge(rows: dict[_Key, TimeBar], bar: TimeBar) -> bool:
     key = (str(bar.instrument), bar.start.astimezone(UTC))
     old = rows.get(key)
-    if old is not None and (not _wins(bar, old) or _row(bar) == _row(old)):
+    if old is not None and (
+        not _wins(Flag.GAP in bar.flags, bar.revision, Flag.GAP in old.flags, old.revision)
+        or _row(bar) == _row(old)
+    ):
         return False
     rows[key] = bar
     return True
 
 
-def _load(
-    path: Path, interval: str, instruments: Collection[InstrumentId] | None = None
-) -> list[TimeBar]:
-    filters = None
+def _winners(table: pa.Table) -> pa.Table:
+    """The rows left when each is merged into the ones before it."""
+    keys = zip(
+        table["instrument"].to_pylist(), table["start"].cast(pa.int64()).to_pylist(), strict=True
+    )
+    gaps = [Flag.GAP in flags.split(",") for flags in table["flags"].to_pylist()]
+    revisions = table["revision"].to_pylist()
+    best: dict[tuple[str, int], int] = {}
+    for new, key in enumerate(keys):
+        old = best.setdefault(key, new)
+        if _wins(gaps[new], revisions[new], gaps[old], revisions[old]):
+            best[key] = new
+    return table.take(pa.array(best.values(), pa.int64()))
+
+
+def _overlaps(period: str, start: date | None, end: date | None) -> bool:
+    year = len(period) == 4
+    first = date(int(period), 1, 1) if year else date.fromisoformat(period)
+    last = date(int(period), 12, 31) if year else first
+    return not (start and last < start) and not (end and first > end)
+
+
+def _filter(
+    instruments: Collection[InstrumentId] | None, start: date | None, end: date | None
+) -> pc.Expression | None:
+    """The part of a read that Parquet does itself."""
+    wanted = []
     if instruments is not None:
-        filters = [("instrument", "in", [str(i) for i in instruments])]
-    table = pq.read_table(path, filters=filters, partitioning=None)
+        names = pa.array([str(i) for i in instruments], pa.string())
+        wanted.append(pc.field("instrument").isin(names))
+    # Dates at the far ends mean no limit, and have no day before or after them.
+    if start and start > date.min:
+        wanted.append(pc.field("start") >= _midnight(start))
+    if end and end < date.max:
+        wanted.append(pc.field("start") < _midnight(end + timedelta(days=1)))
+    both = None
+    for one in wanted:
+        both = one if both is None else both & one
+    return both
+
+
+def _midnight(day: date) -> pa.Scalar:
+    return pa.scalar(
+        datetime.combine(day, time(), IST).astimezone(UTC), _SCHEMA.field("start").type
+    )
+
+
+def _load(dataset: Manifests, files: Sequence[DataFile], interval: str) -> dict[_Key, TimeBar]:
+    """For writing a merged file. Checks the hashes, so damage never gets a fresh hash."""
+    rows: dict[_Key, TimeBar] = {}
+    for file in files:
+        data = pa.BufferReader(dataset.read_checked(file))
+        for bar in _bars(pq.read_table(data, schema=_SCHEMA), interval):
+            _merge(rows, bar)
+    return rows
+
+
+def _bars(table: pa.Table, interval: str) -> list[TimeBar]:
+    names = {n: InstrumentId(n) for n in table["instrument"].unique().to_pylist()}
+    flags = {
+        text: frozenset(Flag(f) for f in text.split(",") if f)
+        for text in table["flags"].unique().to_pylist()
+    }
+    # Many bars share a start, and turning one into a datetime is slow.
+    moments = table["start"].unique()
+    starts = dict(zip(moments.cast(pa.int64()).to_pylist(), moments.to_pylist(), strict=True))
+    table = table.set_column(1, "start", table["start"].cast(pa.int64()))
+    columns = [table[name].to_pylist() for name in _SCHEMA.names]
     return [
-        TimeBar(
-            instrument=InstrumentId(row["instrument"]),
-            interval=interval,
-            start=row["start"],
-            open=row["open"],
-            high=row["high"],
-            low=row["low"],
-            close=row["close"],
-            volume=row["volume"],
-            revision=row["revision"],
-            flags=frozenset(Flag(f) for f in row["flags"].split(",") if f),
-            source=row["source"],
-        )
-        for row in table.to_pylist()
+        TimeBar(names[n], interval, starts[at], o, h, lo, c, volume, source, revision, flags[text])
+        for n, at, o, h, lo, c, volume, revision, text, source in zip(*columns, strict=True)
     ]
 
 
@@ -230,9 +306,9 @@ def _row(bar: TimeBar) -> dict[str, str | int | Decimal | datetime]:
     }
 
 
-def _save(path: Path, bars: list[TimeBar]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+def _parquet(bars: list[TimeBar]) -> bytes:
     table = pa.Table.from_pylist([_row(b) for b in bars], schema=_SCHEMA)
-    temporary = path.with_suffix(".tmp")
-    pq.write_table(table, temporary)
-    os.replace(temporary, path)
+    out = pa.BufferOutputStream()
+    pq.write_table(table, out, row_group_size=_ROWS_PER_GROUP)
+    data: bytes = out.getvalue().to_pybytes()
+    return data
