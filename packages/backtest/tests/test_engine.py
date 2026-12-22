@@ -126,3 +126,45 @@ def test_a_sale_over_the_order_limit_goes_in_parts() -> None:
     sent = submit(account, provider, tickets, PriceBands(default=None))
     assert all(s.order and s.order.status == "COMPLETE" for s in sent)
     assert not account.snapshot().positions
+
+
+class Scripted:
+    """Decides what the test wrote for each call."""
+
+    def __init__(self, *targets: Mapping[str, float] | None) -> None:
+        self._targets = list(targets)
+
+    def decide(self, market: MarketDataProvider) -> Mapping[str, float] | None:
+        return self._targets.pop(0) if self._targets else None
+
+
+def test_a_sale_of_a_stock_that_stopped_trading_is_recorded_and_reported() -> None:
+    gone = float("nan")
+    provider = FrameProvider(
+        frame({"A": [100.0, 100.0, 100.0, gone, gone], "B": [50.0, 50.0, 50.0, 50.0, 50.0]})
+    )
+
+    result = run_backtest(provider, Scripted({"A": 0.1}, None, {}))
+
+    (sell,) = [s for s in result.sent if s.ticket.side == "SELL"]
+    assert sell.order is None
+    assert sell.reason == "The stock did not trade."
+    report = build_report(result)
+    assert report["orders_refused"] == {"The stock did not trade.": 1}
+    assert any("A did not trade" in w for w in report["warnings"])
+
+
+class PeekingAtVolume:
+    """Buys what will be traded most tomorrow."""
+
+    def __init__(self, source: MarketDataProvider) -> None:
+        symbols = [i.symbol for i in source.instruments()]
+        self._next = source.panel(symbols)["volume"].shift(-1)
+
+    def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
+        best = self._next.loc[pd.Timestamp(market.last_session())].nlargest(3)
+        return {str(s): 1 / 3 for s in best.index}
+
+
+def test_a_strategy_that_reads_tomorrows_volume_is_caught(source: SyntheticProvider) -> None:
+    assert check_lookahead(source, PeekingAtVolume, start=START, checks=3)

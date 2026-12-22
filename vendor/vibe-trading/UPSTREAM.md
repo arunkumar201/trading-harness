@@ -21,6 +21,8 @@ connectors, live order code, MCP server settings, skills, factors (see `vendor/v
 - `agent/src/config/__init__.py` and `agent/src/tools/__init__.py` are stubs. Upstream's load the
   agent, its MCP servers (broker ones included) and its tool registry.
 - Own `pyproject.toml` with only the packages these files use.
+- Tests moved from `agent/tests/` to `tests/`, so `scripts/test.sh vendor` finds them, and
+  `tests/conftest.py` points at `agent/` from there.
 - Tests: only those for the India engine, metrics and validation. Removed from them:
   `TestRouting` (needs the runner and other markets) and
   `test_unmeasurable_monte_carlo_has_no_numeric_result` (needs upstream's `evals/`).
@@ -31,7 +33,8 @@ Not everything that is here works: `validation.main` (a command line entry) and 
 ## Test
 
 ```sh
-cd vendor/vibe-trading/agent && python -m pytest -c /dev/null --rootdir . tests
+scripts/test.sh vendor
+cd vendor/vibe-trading && uv run --locked --all-packages pytest
 ```
 
 ## Before using numbers from the India engine

@@ -126,6 +126,11 @@ def _warnings(result: RunResult, filled: int, refused: Counter[str]) -> list[str
             f"A risk limit stopped trading on {result.stopped_on}. Nothing was bought or sold "
             "after that day, as in paper trading until a person releases the stop."
         )
+    if result.untraded:
+        out.append(
+            f"{', '.join(result.untraded)} did not trade on the last day, so the value counts a "
+            "last price that nobody may be able to get."
+        )
     if result.synthetic:
         out.append("These prices are made up. The result says nothing about a real market.")
     if not result.adjusted:

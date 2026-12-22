@@ -75,3 +75,22 @@ def test_the_account_pays_the_rates_of_its_day(day: str, buy_charges: str) -> No
     order = account.place_order(OrderTicket(symbol="A", side="BUY", quantity=1000))
     assert order.status == "COMPLETE"
     assert account.snapshot().charges_paid == float(buy_charges)
+
+
+def test_a_sale_in_parts_pays_the_depository_charge_once_a_day() -> None:
+    provider = FrameProvider(frame({"A": [100.0, 300.0, 300.0]}, start="2025-01-02"), visible=1)
+    account = DatedPaperAccount(provider, 1_000_000, slippage_bps=0, clock=SessionClock(provider))
+    account.place_order(OrderTicket(symbol="A", side="BUY", quantity=1500))
+    provider.advance()
+    bought = account.snapshot().charges_paid
+    sell = OrderTicket(symbol="A", side="SELL", quantity=500)
+
+    first = account.place_order(sell)
+    second = account.place_order(sell)
+
+    assert first.charges - second.charges == pytest.approx(15.34)
+    provider.advance()
+    assert account.place_order(sell).charges == first.charges  # a new day pays it again
+    assert account.snapshot().charges_paid == pytest.approx(
+        bought + 2 * first.charges + second.charges
+    )

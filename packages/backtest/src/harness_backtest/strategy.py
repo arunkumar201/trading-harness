@@ -62,7 +62,8 @@ def rebalance(
 
     Buys are sized a little low (``cash_buffer``) to leave room for slippage and charges, and never
     above the account's limit for one order. A sale over that limit is sent in parts, so that a
-    stock can always be sold out. A stock with no price today is left as it is.
+    stock can always be sold out. A holding that should be sold but has no price today still gets
+    its ticket, so that :func:`submit` records why it was not sold.
     """
     held = {p.symbol: p for p in snapshot.positions}
     investable = snapshot.equity * (1 - cash_buffer)
@@ -70,10 +71,13 @@ def rebalance(
     sells: list[OrderTicket] = []
     buys: list[OrderTicket] = []
     for symbol in sorted(set(held) | set(targets)):
+        have = held[symbol].quantity if symbol in held else 0
         price = prices.get(symbol)
         if price is None or not math.isfinite(price) or price <= 0:
+            if have and not targets.get(symbol) and held[symbol].sellable_quantity:
+                quantity = held[symbol].sellable_quantity
+                sells.append(OrderTicket(symbol=symbol, side="SELL", quantity=quantity))
             continue
-        have = held[symbol].quantity if symbol in held else 0
         want = math.floor(investable * targets.get(symbol, 0.0) / price)
         if want < have:
             quantity = min(have - want, held[symbol].sellable_quantity)

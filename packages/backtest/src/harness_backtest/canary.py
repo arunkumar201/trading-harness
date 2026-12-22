@@ -34,10 +34,14 @@ class ScrambledFuture:
         panel = source.panel(symbols)
         close = panel["close"]
         rng = np.random.default_rng(seed)
-        noise = np.exp(rng.normal(0.0, 0.5, close.shape))
-        noise[close.index <= pd.Timestamp(after)] = 1.0
+        # One factor per day and stock for the four prices, so a day's high stays above its low.
+        price_noise, volume_noise = np.exp(rng.normal(0.0, 0.5, (2, *close.shape)))
+        past = close.index <= pd.Timestamp(after)
+        price_noise[past] = volume_noise[past] = 1.0
         self._panel = {
-            name: frame if name == "volume" else (frame * noise).round(2)
+            name: (frame * volume_noise).round()
+            if name == "volume"
+            else (frame * price_noise).round(2)
             for name, frame in panel.items()
         }
 

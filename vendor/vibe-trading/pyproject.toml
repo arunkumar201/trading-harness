@@ -29,3 +29,7 @@ include = ["src*", "backtest*"]
 
 [tool.setuptools.package-data]
 "src" = ["data_gateway/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

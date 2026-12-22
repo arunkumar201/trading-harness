@@ -92,6 +92,7 @@ class RunResult:
     adjusted: bool
     bands: PriceBands
     stopped_on: date | None  # the day a risk limit engaged the kill switch
+    untraded: list[str]  # held at the end, with no price on the last day
 
 
 def run_backtest(
@@ -160,19 +161,29 @@ def run_backtest(
 
     index = pd.DatetimeIndex(days)
     meta = source.meta()
+    final = account.snapshot()
     return RunResult(
         equity=pd.Series(equity, index=index, dtype=float),
         benchmark=_benchmark(source, days),
         decisions=decisions,
         sent=sent,
         fills=fills,
-        account=account.snapshot(),
+        account=final,
         synthetic=meta.synthetic,
         source=meta.source,
         adjusted=meta.adjusted,
         bands=run.bands,
         stopped_on=stopped_on,
+        untraded=_untraded(source, final, days[-1]),
     )
+
+
+def _untraded(source: MarketDataProvider, account: AccountSnapshot, day: date) -> list[str]:
+    held = [p.symbol for p in account.positions]
+    if not held:
+        return []
+    close = source.panel(held, start=day, end=day)["close"]
+    return [s for s in held if close.empty or not np.isfinite(close[s].iloc[-1])]
 
 
 def _benchmark(source: MarketDataProvider, days: list[date]) -> pd.Series[float]:
