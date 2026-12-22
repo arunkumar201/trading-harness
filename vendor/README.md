@@ -11,8 +11,8 @@ avoided, mark it in the file and list it below.
 | `openquant/oq-backtest` | same, `packages/oq-backtest` | same | Apache-2.0 | Backtest engine, Indian charges, slippage, walk-forward |
 | `openquant/oq-broker` | same, `packages/oq-broker` | same | Apache-2.0 | Order models, paper broker, audit log, kill switch |
 | `vibe-factors` | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) `agent/src/factors` | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT; `zoo/qlib158` follows Microsoft Qlib, also MIT (`LICENSE-QLIB` there; its file headers wrongly say Apache-2.0) | Factor operators, IC analysis, Alpha158 features |
-
 | `daily-stock-analysis` | [ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis) `src/core/candlestick_patterns.py`, `src/schemas/decision_scale.py` | `374cca796740bf75b098c72f5caf2db373a041c6` | MIT | Candlestick patterns and score bands for `packages/analysis` |
+| `vibe-trading` | same, parts of `agent/backtest` and `agent/src` (see its `UPSTREAM.md`) | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT | India equity engine, metrics, validation, Yahoo loader |
 
 Each folder keeps the upstream `LICENSE` and `NOTICE`.
 
