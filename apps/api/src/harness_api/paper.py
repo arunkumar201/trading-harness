@@ -52,6 +52,9 @@ log = structlog.get_logger("harness_api.paper")
 
 _ATTEMPTS = 8
 _TIMEOUT = 20.0
+_UNKNOWN_OUTCOME = (
+    "We can't tell whether that was saved. Check the account before you try it again."
+)
 _FREEDOM = {"HALTED": 0, "REDUCING": 1, "ACTIVE": 2}
 State = dict[str, Any]
 Step = Callable[[AsyncSession], Awaitable[None]]
@@ -233,6 +236,7 @@ class PaperService:
         first: Step | None = None,
         last: Callable[[AsyncSession, R], Awaitable[None]] | None = None,
     ) -> R:
+        committing = False  # from here on, a failure no longer means nothing was saved
         try:
             async with asyncio.timeout(_TIMEOUT), self._lock:
                 for attempt in range(_ATTEMPTS):
@@ -251,6 +255,7 @@ class PaperService:
                                 await self._write_audit(session, action, reason, before, after)
                             if last is not None:
                                 await last(session, outcome)
+                            committing = True
                             await session.commit()
                             if changed:
                                 self._saved = (version + 1, after)
@@ -260,10 +265,15 @@ class PaperService:
                     log.info("paper_conflict", attempt=attempt)
                     self._saved = None
                     await asyncio.sleep(0.005 * 2**attempt)
-        except TimeoutError:
-            raise ApiError(
-                503, "unavailable", "Saving took too long. Check the account before trying again."
-            ) from None
+        except Exception as error:
+            if committing and (isinstance(error, TimeoutError) or is_database_down(error)):
+                log.error("paper_outcome_unknown", action=action)
+                raise ApiError(503, "outcome_unknown", _UNKNOWN_OUTCOME) from error
+            if isinstance(error, TimeoutError):
+                raise ApiError(
+                    503, "unavailable", "Saving took too long. Nothing was changed."
+                ) from None
+            raise
         raise ApiError(503, "unavailable", "The paper account is busy. Try again in a moment.")
 
     def _work[R](

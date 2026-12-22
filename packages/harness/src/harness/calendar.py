@@ -7,7 +7,7 @@ list for those years. This one refuses to answer for a year it has no list for.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from oq_core.calendar import HOLIDAYS_BY_YEAR, NSE_CLOSE, NSE_OPEN
@@ -15,6 +15,8 @@ from oq_core.calendar import HOLIDAYS_BY_YEAR, NSE_CLOSE, NSE_OPEN
 from harness.tools import ToolError
 
 IST = ZoneInfo("Asia/Kolkata")
+CLOSE_PRICE_FROM = time(15, 0)
+"""NSE works the closing price out from trades from this time on, so it is partly known."""
 
 
 class CalendarGap(ToolError):
