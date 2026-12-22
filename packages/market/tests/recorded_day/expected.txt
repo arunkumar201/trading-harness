@@ -1,0 +1,41 @@
+closed     1m NSE:INFY 09:15 1000 1002 998 1002 v70 r0 synthetic
+closed     1m NSE:TCS 09:15 2000 2000 2000 2000 v5 r0 synthetic
+correction 1m NSE:INFY 09:15 1000 1005 998 1005 v70 r1 corrected,late,synthetic was 1000 1002 998 1002 v70 r0 synthetic
+correction 1m NSE:TCS 09:15 2000 2001 2000 2001 v8 r1 corrected,late,synthetic was 2000 2000 2000 2000 v5 r0 synthetic
+closed     1m NSE:INFY 09:16 1001 1001 1001 1001 v7 r0 synthetic
+closed     1m NSE:INFY 09:18 1003 1004 1003 1004 v5 r0 feed_reset,synthetic
+closed     1m NSE:INFY 09:20 1002 1002 1002 1002 v10 r0 synthetic
+correction 1m NSE:INFY 09:19 1002 1002 1002 1002 v0 r1 corrected,late,synthetic
+closed     1m NSE:INFY 10:14 1006 1006 1006 1006 v1 r0 synthetic
+correction 1m NSE:INFY 10:14 1005 1006 1005 1006 v1 r1 corrected,late,synthetic was 1006 1006 1006 1006 v1 r0 synthetic
+closed     1m NSE:INFY 10:15 1007 1007 1007 1007 v2 r0 synthetic
+closed     1m NSE:TCS 10:15 2002 2002 2002 2002 v1 r0 synthetic
+closed     1m NSE:INFY 15:14 1010 1010 1010 1010 v2 r0 synthetic
+closed     1m NSE:TCS 15:29 2003 2003 2003 2003 v4 r0 synthetic
+closed     1m NSE:INFY 15:15 1012 1012 1012 1012 v500 r0 auction,synthetic
+bar        5m NSE:INFY 09:15 1000 1005 998 1002 v82 r1 corrected,feed_reset,late,synthetic
+bar        5m NSE:INFY 09:20 1002 1002 1002 1002 v10 r0 synthetic
+bar        5m NSE:INFY 10:10 1005 1006 1005 1006 v1 r1 corrected,late,synthetic
+bar        5m NSE:INFY 10:15 1007 1007 1007 1007 v2 r0 synthetic
+bar        5m NSE:INFY 15:10 1010 1010 1010 1010 v2 r0 synthetic
+bar        5m NSE:INFY 15:15 1012 1012 1012 1012 v500 r0 auction,synthetic
+bar        5m NSE:TCS 09:15 2000 2001 2000 2001 v8 r1 corrected,late,synthetic
+bar        5m NSE:TCS 10:15 2002 2002 2002 2002 v1 r0 synthetic
+bar        5m NSE:TCS 15:25 2003 2003 2003 2003 v4 r0 synthetic
+bar        15m NSE:INFY 09:15 1000 1005 998 1002 v92 r1 corrected,feed_reset,late,synthetic
+bar        15m NSE:INFY 10:00 1005 1006 1005 1006 v1 r1 corrected,late,synthetic
+bar        15m NSE:INFY 10:15 1007 1007 1007 1007 v2 r0 synthetic
+bar        15m NSE:INFY 15:00 1010 1010 1010 1010 v2 r0 synthetic
+bar        15m NSE:INFY 15:15 1012 1012 1012 1012 v500 r0 auction,synthetic
+bar        15m NSE:TCS 09:15 2000 2001 2000 2001 v8 r1 corrected,late,synthetic
+bar        15m NSE:TCS 10:15 2002 2002 2002 2002 v1 r0 synthetic
+bar        15m NSE:TCS 15:15 2003 2003 2003 2003 v4 r0 synthetic
+bar        1h NSE:INFY 09:15 1000 1006 998 1006 v93 r1 corrected,feed_reset,late,synthetic
+bar        1h NSE:INFY 10:15 1007 1007 1007 1007 v2 r0 synthetic
+bar        1h NSE:INFY 14:15 1010 1010 1010 1010 v2 r0 synthetic
+bar        1h NSE:INFY 15:15 1012 1012 1012 1012 v500 r0 auction,synthetic
+bar        1h NSE:TCS 09:15 2000 2001 2000 2001 v8 r1 corrected,late,synthetic
+bar        1h NSE:TCS 10:15 2002 2002 2002 2002 v1 r0 synthetic
+bar        1h NSE:TCS 15:15 2003 2003 2003 2003 v4 r0 synthetic
+bar        1d NSE:INFY 09:15 1000 1012 998 1012 v597 r1 corrected,derived,feed_reset,late,synthetic
+bar        1d NSE:TCS 09:15 2000 2003 2000 2003 v13 r1 corrected,derived,late,synthetic
