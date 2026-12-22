@@ -41,7 +41,8 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHead
           <CloseNote symbol={symbol} />
           {synthetic && <SampleBadge label="Sample" className="self-center" />}
         </div>
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+        {/* The basis sends the tools to their own line instead of squeezing them beside the price. */}
+        <div className="flex flex-1 basis-80 flex-wrap items-center gap-x-2 gap-y-1">
           <TimeframeToggle timeframe={timeframe} />
           <ViewControls onReset={onReset} />
           <div className="ml-auto flex gap-1">

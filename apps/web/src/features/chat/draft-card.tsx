@@ -77,12 +77,15 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
           {/* aria-disabled keeps the focus here, so the person can confirm again after a failure. */}
           <Button
             size="sm"
-            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            className="min-w-0 shrink aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             aria-disabled={sending}
             // The second click of a double click doesn't answer anything new.
             onClick={(event) => event.detail < 2 && void confirmDraft({ api, queries }, id)}
           >
-            {sending ? "Sending" : "Confirm"} <span className="sr-only">{orderName(ticket)}</span>
+            {/* The order is named on the button: in a short panel the details can be scrolled away. */}
+            <span className="truncate">
+              {sending ? "Sending" : "Confirm"} {orderName(ticket)}
+            </span>
           </Button>
           <Button
             size="sm"

@@ -102,7 +102,8 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
   return (
     <div ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
       <table
-        className="data-table table-fixed"
+        // Tighter in a narrow panel, so that symbols are not cut short.
+        className="data-table table-fixed [&_td]:px-1.5 @sm:[&_td]:px-2.5 [&_th]:px-1.5 @sm:[&_th]:px-2.5"
         aria-label="Screener results"
         aria-rowcount={items.length + 1}
       >

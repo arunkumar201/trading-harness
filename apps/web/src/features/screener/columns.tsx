@@ -37,7 +37,7 @@ export const COLUMNS: readonly Column[] = [
   {
     key: "last",
     label: "Last",
-    width: "w-20",
+    width: "w-[4.5rem]",
     from: "",
     cell: ({ symbol, last }) => (
       <LiveOr symbol={symbol} live={<LivePrice symbol={symbol} />}>
@@ -49,7 +49,7 @@ export const COLUMNS: readonly Column[] = [
     key: "change_pct",
     label: "Chg %",
     title: "Change today in percent",
-    width: "w-[4.25rem]",
+    width: "w-16",
     from: "",
     cell: ({ symbol, change_pct }) => (
       <LiveOr symbol={symbol} live={<LiveChangePct symbol={symbol} />}>

@@ -36,7 +36,7 @@ test("trades from the chat only after Confirm, and tests a strategy there", asyn
   await page.getByRole("tab", { name: "Orders" }).click();
   const orders = page
     .getByRole("tabpanel", { name: "Orders" })
-    .getByRole("row", { name: /Buy.*TCS/ });
+    .getByRole("row", { name: /TCS.*Buy/ });
   await expect(
     page.getByRole("tabpanel", { name: "Orders" }).getByRole("row").nth(1),
   ).toBeVisible();
@@ -115,4 +115,14 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
   }
   const stop = await page.getByRole("button", { name: /Stop/ }).boundingBox();
   expect((stop?.x ?? 0) + (stop?.width ?? 0)).toBeLessThanOrEqual(360);
+});
+
+test("keeps the chart's tools whole on a small laptop", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 });
+  await open(page);
+  const chart = await page.getByRole("region", { name: "Chart" }).boundingBox();
+  for (const name of ["Buy RELIANCE", "Sell RELIANCE"]) {
+    const button = await page.getByRole("button", { name }).boundingBox();
+    expect(button && chart && button.x + button.width <= chart.x + chart.width).toBe(true);
+  }
 });

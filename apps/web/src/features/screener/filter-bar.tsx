@@ -30,7 +30,7 @@ export function FilterBar({ filters, sectors, onChange }: Props) {
 
   return (
     <div className="shrink-0 border-b">
-      <div className="flex h-8 border-b">
+      <div className="flex flex-wrap border-b @sm:h-8 @sm:flex-nowrap">
         <input
           type="search"
           aria-label="Filter by symbol or company"
@@ -39,7 +39,7 @@ export function FilterBar({ filters, sectors, onChange }: Props) {
           spellCheck={false}
           value={filters.text}
           onChange={(event) => onChange({ ...filters, text: event.target.value })}
-          className="min-w-0 flex-1 bg-transparent px-3 outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+          className="h-8 min-w-0 basis-full border-b bg-transparent px-3 outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring @sm:h-auto @sm:flex-1 @sm:basis-0 @sm:border-b-0"
         />
         <FilterSelect
           label="Exchange"
@@ -96,7 +96,7 @@ function FilterSelect<T extends string>({
       <SelectTrigger
         size="sm"
         aria-label={label}
-        className="max-w-[45%] rounded-none border-0 border-l border-border px-2.5 shadow-none focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-ring data-[size=sm]:h-full dark:bg-transparent"
+        className="flex-1 rounded-none border-0 border-l border-border px-2.5 shadow-none focus-visible:ring-0 focus-visible:inset-ring-2 focus-visible:inset-ring-ring data-[size=sm]:h-8 @sm:max-w-[45%] @sm:flex-none dark:bg-transparent"
       >
         <SelectValue />
       </SelectTrigger>
