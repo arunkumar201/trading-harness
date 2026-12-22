@@ -6,7 +6,7 @@ import pytest
 
 pytest.importorskip("harness.tools")
 
-from harness.tools import Effect, Health, ToolError, ToolRegistry
+from harness.tools import Effect, Health, ToolError, ToolInput, ToolRegistry
 
 from harness_prediction.connector import PredictionConnector
 from harness_prediction.engine import forecast, train
@@ -23,6 +23,7 @@ def test_every_tool_works_through_the_app_registry(tmp_path):
     connector = PredictionConnector(store, models, data_kind=DataKind.SAMPLE)
     app = ToolRegistry([connector])
     assert all(t.effect is Effect.READ for t in app.tools())
+    assert all(issubclass(t.input_model, ToolInput) for t in app.tools())
     assert asyncio.run(connector.status())[0] is Health.NOT_CONFIGURED
     with pytest.raises(ToolError, match="No sample forecasts"):
         asyncio.run(app.run("get_stock_rankings", {"horizon": 5}))

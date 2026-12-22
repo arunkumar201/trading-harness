@@ -14,8 +14,13 @@ import lightgbm as lgb
 import numpy as np
 import pandas as pd
 from pydantic import Field
-from sklearn.isotonic import IsotonicRegression
-from sklearn.linear_model import LogisticRegression, Ridge
+
+# The workspace's mypy settings have no exception for scikit-learn, which ships no types.
+from sklearn.isotonic import IsotonicRegression  # type: ignore[import-untyped, unused-ignore]
+from sklearn.linear_model import (  # type: ignore[import-untyped, unused-ignore]
+    LogisticRegression,
+    Ridge,
+)
 
 from .splits import purged_blocks
 from .types import PROBABILITY_HEADS, Head, Record

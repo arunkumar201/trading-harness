@@ -10,9 +10,9 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterable
 from typing import Any
 
-from harness.tools import Health, Tool, ToolError
+from harness.tools import Health, Tool, ToolError, ToolInput
 from harness.tools import ToolResult as AppToolResult
-from pydantic import BaseModel
+from pydantic import BaseModel, create_model
 
 from .registry import ModelRegistry
 from .store import ForecastStore
@@ -92,14 +92,15 @@ class PredictionConnector:
 
         return run
 
+    def _input(self, name: str) -> type[ToolInput]:
+        """The tool's argument model, as the kind of model the app's registry asks for."""
+        model = self._tools.input_model(name)
+        made: Any = create_model(model.__name__, __base__=(model, ToolInput))
+        return made  # type: ignore[no-any-return, unused-ignore]
+
     def tools(self) -> Iterable[Tool]:
         return [
-            Tool(
-                spec.name,
-                spec.description,
-                self._tools.input_model(spec.name),
-                self._handler(spec.name),
-            )
+            Tool(spec.name, spec.description, self._input(spec.name), self._handler(spec.name))
             for spec in self._tools.specs()
         ]
 
