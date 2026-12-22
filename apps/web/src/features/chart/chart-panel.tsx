@@ -6,6 +6,7 @@ import { useAccount, useBars } from "@/api/queries";
 import type { AccountSnapshot, BarSeries } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
+import { labelOf } from "@/lib/instrument";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -67,9 +68,10 @@ function ChartStatus({ query }: { query: UseQueryResult<BarSeries> }) {
     );
   }
   if (error) return <ErrorState error={error} onRetry={() => void query.refetch()} />;
-  if (query.isPending) return <LoadingState label={`Loading the ${symbol} chart`} rows={8} />;
+  if (query.isPending)
+    return <LoadingState label={`Loading the ${labelOf(symbol)} chart`} rows={8} />;
   return (
-    <EmptyState title={`No prices for ${symbol} yet`}>
+    <EmptyState title={`No prices for ${labelOf(symbol)} yet`}>
       The data source has no bars for this timeframe. Try another timeframe or symbol.
     </EmptyState>
   );

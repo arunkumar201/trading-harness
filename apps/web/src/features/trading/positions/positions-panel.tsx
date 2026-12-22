@@ -5,6 +5,7 @@ import type { AccountSnapshot, Position } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { formatQuantity } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 import { useWatchSymbols } from "@/live/hooks";
 
 import { TotalsBar } from "./live-cells";
@@ -73,7 +74,7 @@ function PositionsTable({ positions }: { positions: Position[] }) {
             {locked
               .map(
                 ({ symbol, quantity, sellable_quantity }) =>
-                  `${symbol} ${formatQuantity(sellable_quantity)} of ${formatQuantity(quantity)}`,
+                  `${labelOf(symbol)} ${formatQuantity(sellable_quantity)} of ${formatQuantity(quantity)}`,
               )
               .join(", ")}
             .

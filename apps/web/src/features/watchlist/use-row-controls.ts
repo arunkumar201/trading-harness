@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 
+import { labelOf } from "@/lib/instrument";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import type { RowAction } from "./row-menu";
@@ -45,7 +46,7 @@ export function useRowControls(watchlist: readonly string[]) {
       if (index < 0) return;
       pending.current = list[index + 1] ?? list[index - 1] ?? "";
       removeFromWatchlist(symbol);
-      toast(`${symbol} removed from the watchlist`, {
+      toast(`${labelOf(symbol)} removed from the watchlist`, {
         // Sonner puts focus back where it was before the toast.
         action: { label: "Undo", onClick: () => restore(symbol, index) },
       });
@@ -54,7 +55,7 @@ export function useRowControls(watchlist: readonly string[]) {
       if (list[index + by] === undefined) return;
       pending.current = symbol;
       moveInWatchlist(symbol, by);
-      setAnnouncement(`${symbol} is now ${index + by + 1} of ${list.length}`);
+      setAnnouncement(`${labelOf(symbol)} is now ${index + by + 1} of ${list.length}`);
     }
   }, []);
 

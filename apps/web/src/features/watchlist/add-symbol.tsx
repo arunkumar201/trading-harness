@@ -3,6 +3,7 @@ import { useId, useMemo, useState, type KeyboardEvent, type RefObject } from "re
 
 import { useInstruments } from "@/api/queries";
 import type { Instrument } from "@/api/types";
+import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -150,7 +151,7 @@ function Option({
         active && "border-primary bg-accent",
       )}
     >
-      <span className="font-semibold">{instrument.symbol}</span>
+      <SymbolName symbol={instrument.symbol} className="shrink-0 font-semibold" />
       <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
         {instrument.name}
       </span>

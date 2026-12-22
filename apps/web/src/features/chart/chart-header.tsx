@@ -2,8 +2,10 @@ import { useInstruments } from "@/api/queries";
 import { TIMEFRAMES, type Side, type Timeframe } from "@/api/types";
 import { LiveChange, LiveChangePct, LivePrice } from "@/components/live-price";
 import { SampleBadge } from "@/components/sample-badge";
+import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { labelOf } from "@/lib/instrument";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ViewControls } from "./view-controls";
@@ -23,7 +25,9 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHead
     <header className="@container shrink-0 border-b">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-1">
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <h2 className="text-base font-semibold">{symbol}</h2>
+          <h2 className="text-base font-semibold">
+            <SymbolName symbol={symbol} />
+          </h2>
           {name && (
             <span className="max-w-56 truncate text-muted-foreground @3xl:hidden @5xl:inline">
               {name}
@@ -85,7 +89,7 @@ function TradeButton({ symbol, side }: { symbol: string; side: Side }) {
     <Button
       variant="outline"
       size="sm"
-      aria-label={`${label} ${symbol}`}
+      aria-label={`${label} ${labelOf(symbol)}`}
       className={buy ? "h-7 text-up" : "h-7 text-down"}
       onClick={() => openTicket({ symbol, side })}
     >

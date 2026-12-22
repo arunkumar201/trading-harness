@@ -1,8 +1,10 @@
 import { memo } from "react";
 
 import type { Position } from "@/api/types";
+import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { formatPrice, formatQuantity } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { LastCell, PnlCell, ValueCell } from "./live-cells";
@@ -31,7 +33,7 @@ export const PositionRow = memo(function PositionRow({ position, noteId }: Props
           className="font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
           onClick={() => selectSymbol(symbol)}
         >
-          {symbol}
+          <SymbolName symbol={symbol} />
         </button>
         <span className="block text-xs text-muted-foreground @lg:hidden">
           {formatQuantity(quantity)} at {formatPrice(average_price)}
@@ -54,7 +56,7 @@ export const PositionRow = memo(function PositionRow({ position, noteId }: Props
           size="xs"
           className="relative z-1"
           disabled={sellable_quantity === 0}
-          aria-label={`Sell ${symbol}`}
+          aria-label={`Sell ${labelOf(symbol)}`}
           aria-describedby={isPartlyLocked ? noteId : undefined}
           onClick={() => openTicket({ symbol, side: "SELL", quantity: sellable_quantity })}
         >

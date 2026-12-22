@@ -29,7 +29,7 @@ async function setup(positions = HELD) {
 }
 
 const row = (symbol: string) => {
-  const found = screen.getByRole("button", { name: symbol }).closest("tr");
+  const found = screen.getByRole("button", { name: `${symbol} NSE` }).closest("tr");
   if (!found) throw new Error(`No row for ${symbol}`);
   return within(found);
 };
@@ -75,9 +75,24 @@ it("explains why shares bought today can't be sold", async () => {
 
 it("selects a symbol", async () => {
   const { user } = await setup();
-  await user.click(screen.getByRole("button", { name: "TCS" }));
+  await user.click(screen.getByRole("button", { name: "TCS NSE" }));
   expect(usePreferences.getState().symbol).toBe("TCS");
-  expect(screen.getByRole("button", { name: "TCS" })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: "TCS NSE" })).toHaveAttribute("aria-pressed", "true");
+});
+
+it("keeps the two listings of a company apart", async () => {
+  const { user, tick } = await setup([
+    makePosition(),
+    makePosition({ symbol: "BSE:RELIANCE", average_price: 90 }),
+  ]);
+  tick(makeQuote("RELIANCE", 110), makeQuote("BSE:RELIANCE", 111));
+  expect(row("RELIANCE").getByText("+₹100.00")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Sell RELIANCE BSE" }));
+  expect(useIntents.getState().ticket).toMatchObject({ symbol: "BSE:RELIANCE", side: "SELL" });
+  expect(screen.getByRole("button", { name: "RELIANCE BSE" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
 });
 
 it("says what to do when nothing is held", async () => {

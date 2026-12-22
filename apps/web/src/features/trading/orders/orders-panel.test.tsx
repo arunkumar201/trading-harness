@@ -43,6 +43,16 @@ it("filters", async () => {
   expect(screen.queryByText("INFY")).toBeNull();
 });
 
+it("names the exchange of each order", async () => {
+  renderPanel(<OrdersPanel />, {
+    getAccount: async () =>
+      makeAccount({ orders: [makeOrder({ id: "2", symbol: "BSE:RELIANCE" }), makeOrder()] }),
+  });
+  expect(await screen.findByRole("row", { name: /RELIANCE BSE/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /RELIANCE NSE/ })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Cancel Buy 10 RELIANCE BSE" })).toBeVisible();
+});
+
 it("cancels a waiting order once and shows that it is under way", async () => {
   let answer: ((order: OrderView) => void) | undefined;
   const cancelOrder = vi.fn(() => new Promise<OrderView>((resolve) => (answer = resolve)));

@@ -3,6 +3,7 @@ import { useEffect, useRef, type KeyboardEvent } from "react";
 import type { AccountSnapshot, OrderTicket } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { formatInr, formatQuantity } from "@/lib/format";
+import { exchangeOf, tickerOf } from "@/lib/instrument";
 
 import { orderName, SIDE_WORD } from "../order-words";
 import { ValueLines } from "./value-lines";
@@ -31,7 +32,8 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
         <h3 className="font-semibold">Check this order</h3>
         <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
           <Line name="Side" value={SIDE_WORD[ticket.side]} />
-          <Line name="Symbol" value={ticket.symbol} />
+          <Line name="Symbol" value={tickerOf(ticket.symbol)} />
+          <Line name="Exchange" value={exchangeOf(ticket.symbol)} />
           <Line name="Quantity" value={formatQuantity(ticket.quantity)} />
           <Line name="Type" value={ticket.order_type} />
           {ticket.trigger_price !== null && (

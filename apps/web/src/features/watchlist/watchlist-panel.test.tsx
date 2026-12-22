@@ -57,6 +57,7 @@ afterEach(() => {
 
 const row = (symbol: string) => screen.getByRole("button", { name: new RegExp(`^${symbol}`) });
 const focusRow = (symbol: string) => act(() => row(symbol).focus());
+const found = () => screen.getAllByRole("option").map((option) => option.textContent);
 const watched = () => usePreferences.getState().watchlist;
 
 it("shows names, live prices and the market line", async () => {
@@ -163,8 +164,8 @@ it("finds a symbol by company name and adds it", async () => {
   await user.type(box, "tata");
   const options = within(screen.getByRole("listbox")).getAllByRole("option");
   expect(options.map((option) => option.textContent)).toEqual([
-    "TATASTEELTata Steel",
-    "TCSTata Consultancy ServicesIn list",
+    "TATASTEEL NSETata Steel",
+    "TCS NSETata Consultancy ServicesIn list",
   ]);
   await user.keyboard("{Enter}");
   expect(watched()).toEqual(["RELIANCE", "TCS", "INFY", "TATASTEEL"]);
@@ -172,6 +173,27 @@ it("finds a symbol by company name and adds it", async () => {
   expect(box).toHaveFocus();
   await user.type(box, "zzz");
   expect(screen.getByText("No symbol or company matches.")).toBeVisible();
+});
+
+it("finds both listings, NSE first, or those of the exchange that is typed", async () => {
+  const bse = instruments.map((nse) => ({ ...nse, symbol: `BSE:${nse.symbol}`, exchange: "BSE" }));
+  const { user } = renderPanel(<WatchlistPanel />, {
+    ...backend,
+    listInstruments: () =>
+      Promise.resolve({ instruments: [...bse, ...instruments], meta: SAMPLE_META }),
+  });
+  await screen.findByText("Infosys");
+  const box = screen.getByRole("combobox");
+  await user.type(box, "infy");
+  expect(found()).toEqual(["INFY NSEInfosysIn list", "INFY BSEInfosys"]);
+  for (const text of ["bse tata steel", "BSE:TATAS"]) {
+    await user.clear(box);
+    await user.type(box, text);
+    expect(found()).toEqual(["TATASTEEL BSETata Steel"]);
+  }
+  await user.keyboard("{Enter}");
+  expect(watched()).toContain("BSE:TATASTEEL");
+  expect(row("TATASTEEL BSE")).toHaveTextContent("Tata Steel");
 });
 
 it("says what to do when the list is empty and when lookups fail", async () => {

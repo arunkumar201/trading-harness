@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useCancelOrder } from "@/api/queries";
 import type { OrderView } from "@/api/types";
+import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, formatInr, formatPrice, formatQuantity, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -19,7 +20,7 @@ export const OrderRow = memo(function OrderRow({ order }: { order: OrderView }) 
         </time>
       </td>
       <td className="py-1 whitespace-normal!">
-        <span className="font-medium">{order.symbol}</span>
+        <SymbolName symbol={order.symbol} className="font-medium" />
         <span className="block min-w-28 text-xs text-muted-foreground @2xl:hidden">
           {SIDE_WORD[order.side]} {quantityText(order)}, {order.order_type}
         </span>

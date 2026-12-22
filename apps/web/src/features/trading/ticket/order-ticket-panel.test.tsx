@@ -58,6 +58,21 @@ describe("placing", () => {
     expect(field("Quantity")).toHaveFocus();
   });
 
+  it("shows the exchange before the order goes, and sends it there", async () => {
+    usePreferences.setState({ symbol: "BSE:RELIANCE" });
+    const { user, place, tick } = await setup();
+    tick(makeQuote("BSE:RELIANCE", 101));
+    expect(screen.getByRole("heading", { name: "RELIANCE BSE" })).toBeVisible();
+    await user.click(button("Review order"));
+    const review = screen.getByRole("region", { name: "Review paper order" });
+    expect(within(review).getByText("Exchange").nextSibling).toHaveTextContent("BSE");
+    await user.click(button("Buy 1 RELIANCE BSE"));
+    expect(await screen.findByText("Filled: Buy 1 RELIANCE BSE")).toBeVisible();
+    expect(place).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ symbol: "BSE:RELIANCE" }),
+    );
+  });
+
   it("goes back with Escape and places nothing", async () => {
     const { user, place } = await setup();
     await user.click(button("Review order"));
@@ -241,7 +256,7 @@ describe("filling in", () => {
     act(() =>
       useIntents.getState().openTicket({ symbol: "TCS", side: "SELL", quantity: 7, price: 99.98 }),
     );
-    expect(screen.getByRole("heading", { name: "TCS" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "TCS NSE" })).toBeVisible();
     expect(screen.getByRole("radio", { name: "Sell" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "LIMIT" })).toBeChecked();
     expect(field("Quantity")).toHaveValue("7");
@@ -258,7 +273,7 @@ describe("filling in", () => {
     await user.click(screen.getByRole("radio", { name: "LIMIT" }));
     act(() => usePreferences.getState().setSymbol("INFY"));
     expect(screen.queryByRole("textbox", { name: "Limit price" })).toBeNull();
-    expect(screen.getByRole("heading", { name: "INFY" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "INFY NSE" })).toBeVisible();
   });
 });
 
