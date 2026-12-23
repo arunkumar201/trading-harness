@@ -14,14 +14,14 @@ from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Literal, get_args
+from typing import Any, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from harness.money import PAISE, Rupees, WholePaise, exact, inr, money
 from harness.orders import Side
+from harness.risk.state import TradingState, allows
 
-TradingState = Literal["ACTIVE", "REDUCING", "HALTED"]
 log = logging.getLogger(__name__)
 
 
@@ -264,12 +264,11 @@ def _inputs(c: RiskContext) -> Denial | None:
 
 
 def _state(c: RiskContext) -> Denial | None:
-    if c.trading_state == "ACTIVE":
+    if allows(c.trading_state, c.side, c.quantity, c.sellable):
         return None
     if c.trading_state == "REDUCING":
-        if c.side == "SELL":  # the account can't go short, so every sell shrinks a position
-            return None
-        return Denial(
+        # For a sell of more than is free, the check of the shares says why.
+        return _shares(c) or Denial(
             ReasonCode.TRADING_REDUCING,
             f"Only sells are allowed now: {c.trading_state_reason}",
             actual=c.trading_state,

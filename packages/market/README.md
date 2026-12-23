@@ -35,6 +35,8 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `manifest.py` | Lists each version's files with their hashes, for `BarStore.verify()` |
 | `corporate_actions.py` | Splits, bonuses and dividends as events; prices adjusted for what was known |
 | `reference.py` | Instrument master with dates: tick, lot, band, sector, renames |
+| `indices.py` | Who was in an index on a day, as known at a moment, and how complete that list is |
+| `asof.py` | Prices, instruments, actions and index members as known at one moment |
 | `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
 | `testing.py` | The checks every daily source must pass |
@@ -51,8 +53,9 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 - A closed bar only changes through a `correction` event with a higher `revision`.
 - `day_volume` is the provider's figure where it sends one, else what this service saw.
 - A quote is `ok`, `stale`, `suspect` or `simulated`. The stale limit is three times the stock's
-  usual gap, from 15 to 60 seconds. Suspect means outside the circuit band, a jump of ten usual
-  moves (at least 1%) that no second price confirms, or a time ahead of ours.
+  usual gap, from 15 to 60 seconds. It is 60 seconds until the stock has shown ten gaps that day.
+  Suspect means outside the circuit band, a jump of ten usual moves (at least 1%) that no second
+  price confirms, or a time ahead of ours.
 - A daily bar built from minutes is marked `derived`; the exchange's daily file replaces it.
 - Read a fixed `store.dataset_version("1d")` (or `StoredHistory(version=...)`) to repeat a result.
 - A live run never builds a bar for a period that ended before it started.
@@ -89,6 +92,27 @@ listing.rejected  # rows that could not be read; those stocks stay as they were
 
 No real file has been read yet, and BSE's header has not been seen at all. No sector comes from
 these files, and no circuit band from BSE's.
+
+## What was known on a day
+
+```python
+view = AsOfView(at, prices=store, instruments=master.versions, actions=actions, indices=history)
+view.bars([InstrumentId("NSE:INFY")])  # a price corrected after `at` shows its old value
+view.index_members("NIFTY 100", day)  # members, coverage, first covered day, sources
+IndexHistory.from_csv("members.csv", "spans.csv")
+```
+
+- `members.csv` has one row per stay of a stock in an index: `index, instrument, valid_from,
+  valid_to, available_at, source, withdrawn`. Correct a row by adding one with a later
+  `available_at`. `valid_to` is the last day in the index.
+- `spans.csv` (`index, first, last, source`) says for which days `members.csv` has everyone. On
+  those days the coverage is `complete`. Elsewhere it is `partial`, or `none` with no member known.
+- A bar's first stored value counts as known when its day ended, even if it was loaded years later.
+  A changed value counts from when it was stored. Corrections stored before versions had a time
+  count from the next write.
+- An instrument record without `available_at` counts from the start of its `valid_from` day.
+- No index history comes with this package. The terms of niftyindices.com (read on 23 December
+  2026) don't allow copying its lists without written permission.
 
 ## Joining the API (not wired yet)
 
@@ -130,4 +154,4 @@ all in `packages/market`.
 | #65 History store | Most | Versions, old versions readable, `verify`, crash safety | `read()` of 10 years for 500 stocks takes about 15 s (`read_table` under 1 s); old versions are never cleaned up |
 | #67 Live prices | Most | Numbered quotes with quality, newest wins for a slow reader, drop and timing figures | Redis between processes (needs the four processes of #39) |
 | #68 Bars | Most | 1m live; 5m, 15m, 1h and daily from them; corrections with old values; volume from day volume | A recorded day from #36 to compare with |
-| #69 Price quality | Most | Stale limit per stock, circuit band, jump and time checks, `feed.stale` and `feed.recovered` | Limits are untested on real market days |
+| #69 Price quality | Most | Stale limit per stock, circuit band, jump and time checks, `feed.stale` and `feed.recovered`; no false flag on the sample day | Limits are untested on real market days |

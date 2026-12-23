@@ -1,17 +1,26 @@
 from __future__ import annotations
 
 import asyncio
+import copy
 import time
 from typing import Any
 
 import pytest
-from api_support import FakeWorldMonitor
-from harness.tools import Health, ToolError, ToolRegistry
+import structlog
+from api_support import PAYLOADS, FakeWorldMonitor
+from harness.tools import Health, ToolRegistry, ToolUnavailable
 from harness.tools.testing import assert_tool_contract
 from harness_api.cache import MemoryCache
+from harness_api.settings import Settings
 from harness_api.worldmonitor.client import CircuitBreaker, CircuitOpen, McpClient, UpstreamError
 from harness_api.worldmonitor.connector import EventsSnapshot, SnapshotCache, WorldMonitorConnector
-from harness_api.worldmonitor.normalise import clean_country, clean_text, clean_time, clean_url
+from harness_api.worldmonitor.normalise import (
+    clean_country,
+    clean_text,
+    clean_time,
+    clean_url,
+    news_events,
+)
 
 
 def make(fake: FakeWorldMonitor, **options: Any) -> McpClient:
@@ -64,6 +73,15 @@ async def test_only_connection_errors_are_retried() -> None:
         with pytest.raises(UpstreamError):
             await make(fake, retries=2).call_tool("get_market_data", {})
     assert (down.attempts, refused.attempts) == (3, 1)
+
+
+async def test_it_waits_5_seconds_and_retries_twice_unless_told_otherwise() -> None:
+    fake = FakeWorldMonitor("down")
+    client = McpClient("http://wm.test", None, transport=fake, backoff=0.001)
+    with pytest.raises(UpstreamError):
+        await client.call_tool("get_market_data", {})
+    assert fake.attempts == 3
+    assert Settings.model_fields["worldmonitor_timeout_seconds"].default == 5
 
 
 async def test_breaker_opens_tests_once_and_closes() -> None:
@@ -149,10 +167,70 @@ async def test_tools() -> None:
         }
     ]
     assert quotes.data["sentiment"] == {"score": 41.0, "label": "Fear"}
-    with pytest.raises(ToolError, match="WORLDMONITOR_URL"):
+    with pytest.raises(ToolUnavailable, match="WORLDMONITOR_URL"):
         await WorldMonitorConnector(None, MemoryCache())._world_market(
             next(iter(registry.tools()[1:])).input_model()
         )
+
+
+def stories(*categories: Any) -> dict[str, Any]:
+    rows = [{"primaryTitle": f"Story {n}", "category": c} for n, c in enumerate(categories)]
+    return {"data": {"insights": {"topStories": rows}}}
+
+
+def categories_of(payload: dict[str, Any], unknown: dict[str, str] | None = None) -> list[str]:
+    return [event.category for event in news_events(payload, unknown) if event is not None]
+
+
+def test_every_documented_category_is_known() -> None:
+    # The 14 in WorldMonitor's documentation, at the commit scripts/worldmonitor.sh pins.
+    violence = ("conflict", "protest", "terrorism", "military", "crime", "cyber")
+    society = ("diplomatic", "economic", "health", "tech", "general")
+    places = ("disaster", "environmental", "infrastructure")
+    unknown: dict[str, str] = {}
+    assert "other" not in categories_of(stories(*violence, *society, *places), unknown)
+    assert unknown == {}
+
+
+def test_a_new_category_becomes_other_and_a_missing_one_stays_news() -> None:
+    unknown: dict[str, str] = {}
+    payload = stories("Space\u202eweather", "CYBER", None, "", 7, "x" * 99)
+    payload["data"]["insights"]["topStories"].append({"category": "no-title"})
+    expected = ["other", "cyber", "news", "news", "other", "other"]
+    assert categories_of(payload, unknown) == expected
+    assert list(unknown.values()) == ["space weather", "7", "x" * 39 + "…"]
+
+
+async def test_unknown_categories_are_counted_once_per_story(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    news = copy.deepcopy(PAYLOADS["get_news_intelligence"])
+    rows = news["data"]["insights"]["topStories"]
+    rows[0]["category"] = "space"
+    monkeypatch.setitem(PAYLOADS, "get_news_intelligence", news)
+    wm = connector(FakeWorldMonitor())
+
+    def count() -> float:
+        return wm.unknown_categories.collect()[0].samples[0].value
+
+    with structlog.testing.capture_logs() as lines:
+        snapshot = await wm._fetch_events()  # the India feed repeats the same stories
+        await wm._fetch_events()  # a later refresh still has them
+    assert [e.category for e in snapshot.events if e.title.startswith("Oil")] == ["other"]
+    assert count() == 1
+    assert [(e["event"], e["categories"], e["count"]) for e in lines] == [
+        ("worldmonitor_unknown_category", ["space"], 1)
+    ]
+    rows.append({"primaryTitle": "Another", "category": "space"})
+    await wm._fetch_events()
+    assert count() == 2
+
+
+async def test_when_it_is_down_the_tool_says_so() -> None:
+    registry = ToolRegistry([connector(FakeWorldMonitor("down"))])
+    for name in ("get_world_events", "get_world_market_data"):
+        with pytest.raises(ToolUnavailable, match=r"can't be reached|not answering"):
+            await registry.run(name, {})
 
 
 async def test_cached_then_stale_when_it_goes_down() -> None:

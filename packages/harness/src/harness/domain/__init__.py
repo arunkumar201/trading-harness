@@ -6,7 +6,15 @@ A change here touches every package, so it needs its own pull request that names
 from harness.domain.charges import ChargeableTrade, ChargeBreakdown, Side
 from harness.domain.clock import Clock, UtcTime, as_utc
 from harness.domain.ids import EXCHANGES, InstrumentId
-from harness.domain.market import Bar, DataMeta, Instrument, Quality, Quote
+from harness.domain.market import (
+    Bar,
+    Coverage,
+    DataMeta,
+    IndexMembers,
+    Instrument,
+    Quality,
+    Quote,
+)
 from harness.domain.money import Money, Price, Quantity
 
 __all__ = [
@@ -15,7 +23,9 @@ __all__ = [
     "ChargeBreakdown",
     "ChargeableTrade",
     "Clock",
+    "Coverage",
     "DataMeta",
+    "IndexMembers",
     "Instrument",
     "InstrumentId",
     "Money",

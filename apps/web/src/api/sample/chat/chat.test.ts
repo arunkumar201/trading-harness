@@ -19,6 +19,8 @@ async function ask(api: HarnessApi, message: string, conversation_id: string | n
 it.each([
   ["/market", "get_market_overview"],
   ["/price tcs", "get_price_history"],
+  ["quote RELIANCE", "get_quote"],
+  ["/quote tcs", "get_quote"],
   ["/backtest momentum", "run_backtest"],
   ["/portfolio", "get_paper_account"],
   ["/buy RELIANCE 5", "draft_paper_order"],

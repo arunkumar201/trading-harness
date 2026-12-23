@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
     chat_max_steps: int = Field(default=6, ge=1, le=20)
+    # Counted over every model call of one answer. This is what bounds its cost.
+    chat_max_tokens: int = Field(default=200_000, ge=1)
     chat_tool_timeout_seconds: float = Field(default=30.0, gt=0)
     chat_total_timeout_seconds: float = Field(default=120.0, gt=0)
     chat_history_messages: int = Field(default=20, ge=0, le=200)
@@ -70,7 +72,7 @@ class Settings(BaseSettings):
 
     worldmonitor_url: str | None = None
     worldmonitor_api_key: SecretStr | None = None
-    worldmonitor_timeout_seconds: float = Field(default=8.0, gt=0)
+    worldmonitor_timeout_seconds: float = Field(default=5.0, gt=0)
     worldmonitor_page_wait_seconds: float = Field(default=2.5, gt=0)
     worldmonitor_cache_seconds: float = Field(default=60.0, ge=0)
 

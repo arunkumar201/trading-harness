@@ -34,7 +34,7 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
@@ -43,9 +43,10 @@ from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
+from harness.execution import market_price
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.market import MarketDataProvider, ShareAction
-from harness.money import PAISE, ZERO, Rupees, exact, money, to_tick
+from harness.money import ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
     IllegalTransition,
@@ -66,12 +67,13 @@ from harness.risk import (
     decide,
     loss_denial,
 )
+from harness.risk.state import Actor, ActorKind, change_state, require_allowed
 from harness.tools import ToolError
 
 KEEP_ORDERS = 1000
 SHOW_ORDERS = 100
 STATE_VERSION = 2
-SYSTEM = "system"
+SYSTEM = Actor(ActorKind.SYSTEM, "system")
 
 Clock = Callable[[], datetime]
 
@@ -269,7 +271,7 @@ class PaperAccount:
         order.id = f"paper-{stable_id(self.account_id, 'order', self._orders_made)[-12:]}"
         if denial is not None:
             if denial.code in (ReasonCode.DAILY_LOSS, ReasonCode.DRAWDOWN):
-                self._halt(denial.reason, SYSTEM)
+                self._halt(denial.reason, _rule(denial))
             order.move(OrderState.DENIED)
             order.reason, order.reason_code = denial.reason, denial.code.value
             self._emit("OrderDenied", {"order": order.to_state(), "denial": denial.to_state()})
@@ -322,28 +324,28 @@ class PaperAccount:
     # --- controls: for a logged-in person, never for a tool ---------------------------------------
 
     def set_kill_switch(
-        self, engaged: bool, reason: str | None = None, *, operator: str | None = None
+        self, engaged: bool, reason: str | None = None, *, actor: Actor | None = None
     ) -> AccountSnapshot:
-        """Stop all paper trading, or allow it again. Releasing needs an operator and a reason."""
+        """Stop all paper trading, or allow it again. Releasing needs an actor and a reason."""
+        actor = actor or Actor(ActorKind.PERSON, "user" if engaged else "")
         if engaged:
-            return self.set_trading_state(
-                "HALTED", operator=operator or "user", reason=reason or "Stopped by you."
-            )
-        return self.set_trading_state("ACTIVE", operator=operator, reason=reason)
+            return self.set_trading_state("HALTED", actor=actor, reason=reason or "Stopped by you.")
+        return self.set_trading_state("ACTIVE", actor=actor, reason=reason)
 
     def set_trading_state(
-        self, state: TradingState, *, operator: str | None, reason: str | None
+        self, state: TradingState, *, actor: Actor, reason: str | None
     ) -> AccountSnapshot:
-        """Change the trading state. Stopping always works; allowing more has conditions.
+        """Change the trading state, if ``actor`` may: :mod:`harness.risk.state` says who can.
 
         Going to ACTIVE is refused while the books don't match or the session's loss is over its
         limit. If the fall from the peak is over its limit, going to ACTIVE accepts today's equity
         as the new peak.
         """
-        who, why = _signed(operator, reason)
+        _, why = _signed(actor.id, reason)
+        require_allowed(self._state, state, actor)
         if state == "HALTED":
             # No prices are read here, so the switch works when the price source is down.
-            self._halt(why, who)
+            self._halt(why, actor)
             return self._snapshot()
         before = self._state
         self.refresh()
@@ -362,13 +364,7 @@ class PaperAccount:
                 )
             if breach is not None:
                 self._book.peak_equity = self._equity()
-        self._move_state(state, None if state == "ACTIVE" else why, why, who)
-        if state == "REDUCING":
-            self._cancel_all(
-                (o for o in self._working() if o.side == "BUY"),
-                ReasonCode.TRADING_REDUCING,
-                "Cancelled because only sells are allowed now.",
-            )
+        self._move_state(state, why, actor)
         return self._snapshot()
 
     def set_limits(
@@ -597,10 +593,7 @@ class PaperAccount:
         return self._sectors[1]
 
     def _market_price(self, symbol: str, last: Decimal, side: Side) -> Decimal:
-        tick, slippage = self._limits.tick(symbol), self._slippage_bps / 10_000
-        if side == "BUY":
-            return to_tick(last * (1 + slippage), tick, ROUND_CEILING)
-        return max(to_tick(last * (1 - slippage), tick, ROUND_FLOOR), PAISE)
+        return market_price(last, side, self._slippage_bps, self._limits.tick(symbol))
 
     def _expected_price(self, order: Order) -> Decimal:
         """The price used for limits and cash. For buys it is the most the order should pay."""
@@ -803,30 +796,39 @@ class PaperAccount:
 
     def _stop_on_loss(self) -> None:
         if self._state == "ACTIVE" and (breach := self._loss_breach()) is not None:
-            self._halt(breach.reason, SYSTEM)
+            self._halt(breach.reason, _rule(breach))
 
-    def _halt(self, reason: str, operator: str) -> None:
+    def _halt(self, reason: str, actor: Actor) -> None:
         if self._state != "HALTED" or self._state_reason != reason:
-            self._move_state("HALTED", reason, reason, operator)
-        self._cancel_all(
-            self._working(),
-            ReasonCode.TRADING_HALTED,
-            "Cancelled because paper trading was stopped.",
-        )
+            self._move_state("HALTED", reason, actor)
+        else:
+            self._cancel_untaken(self._working())
 
-    def _move_state(self, to: TradingState, shown: str | None, reason: str, operator: str) -> None:
-        before, self._state, self._state_reason = self._state, to, shown
+    def _move_state(self, to: TradingState, reason: str, actor: Actor) -> None:
+        """Every change of the state goes through here, and each one makes one event."""
+        change = change_state(self._state, to, actor=actor, reason=reason, working=self._working())
+        self._state, self._state_reason = to, None if to == "ACTIVE" else reason
         self._emit(
             "TradingStateChanged",
             {
-                "from": before,
+                "from": change.before,
                 "to": to,
                 "reason": reason,
-                "operator": operator,
+                "actor": actor.to_state(),
+                "operator": actor.id,  # what events saved before actors existed carry
                 "equity": str(self._equity()),
                 "peak_equity": str(self._book.peak_equity),
             },
         )
+        self._cancel_untaken(change.cancel)
+
+    def _cancel_untaken(self, orders: Iterable[Order]) -> None:
+        """Cancel waiting orders because the trading state doesn't take them."""
+        if self._state == "REDUCING":
+            code, why = ReasonCode.TRADING_REDUCING, "only sells are allowed now"
+        else:
+            code, why = ReasonCode.TRADING_HALTED, "paper trading was stopped"
+        self._cancel_all(orders, code, f"Cancelled because {why}.")
 
     # --- books ----------------------------------------------------------------------------------
 
@@ -918,7 +920,7 @@ class PaperAccount:
             raise ToolError(f"The ledger itself is damaged: {problems[0]}")
         if not differences:
             return []
-        self._halt(why, who)
+        self._halt(why, Actor(ActorKind.PERSON, who))
         book = self._book
         bought = self._ledger.bought_in(book.session)
         self.starting_cash = -balances.get("capital")
@@ -1190,6 +1192,11 @@ def _is_price(value: float) -> bool:
     return math.isfinite(value) and value > 0
 
 
+def _rule(denial: Denial) -> Actor:
+    """The limit that stopped trading, as the actor of the change."""
+    return Actor(ActorKind.RULE, denial.code.value)
+
+
 def _signed(operator: str | None, reason: str | None) -> tuple[str, str]:
     who, why = (operator or "").strip(), (reason or "").strip()
     if not who or not why:
@@ -1199,6 +1206,8 @@ def _signed(operator: str | None, reason: str | None) -> tuple[str, str]:
 
 __all__ = [
     "AccountSnapshot",
+    "Actor",
+    "ActorKind",
     "Clock",
     "Difference",
     "DomainEvent",
