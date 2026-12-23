@@ -45,7 +45,7 @@ from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings
 from harness.market import MarketDataProvider, ShareAction
-from harness.money import PAISE, ZERO, exact, money, to_tick
+from harness.money import PAISE, ZERO, Rupees, exact, money, to_tick
 from harness.orders import (
     IllegalTransition,
     Order,
@@ -83,10 +83,10 @@ def utc_now() -> datetime:
 class PositionView(BaseModel):
     symbol: str
     quantity: int
-    average_price: float
-    last_price: float
-    market_value: float
-    unrealised_pnl: float
+    average_price: Rupees
+    last_price: Rupees
+    market_value: Rupees
+    unrealised_pnl: Rupees
     sellable_quantity: int
 
 
@@ -98,12 +98,12 @@ class KillSwitchView(BaseModel):
 class AccountSnapshot(BaseModel):
     """The whole account. ``realised_pnl`` and ``unrealised_pnl`` are before charges."""
 
-    cash: float
-    equity: float
-    starting_cash: float
-    realised_pnl: float
-    unrealised_pnl: float
-    charges_paid: float
+    cash: Rupees
+    equity: Rupees
+    starting_cash: Rupees
+    realised_pnl: Rupees
+    unrealised_pnl: Rupees
+    charges_paid: Rupees
     positions: list[PositionView]
     orders: list[OrderView]
     limits: RiskLimits
@@ -121,9 +121,9 @@ class OrderPreview(BaseModel):
     allowed: bool
     reason_code: str | None
     reason: str | None
-    estimated_price: float
-    estimated_value: float
-    estimated_charges: float
+    estimated_price: Rupees
+    estimated_value: Rupees
+    estimated_charges: Rupees
     limits_version: int
 
 
@@ -290,9 +290,9 @@ class PaperAccount:
             allowed=denial is None,
             reason_code=denial.code.value if denial else None,
             reason=denial.reason if denial else None,
-            estimated_price=float(account._expected_price(order)),
-            estimated_value=float(context.value),
-            estimated_charges=float(context.charges),
+            estimated_price=account._expected_price(order),
+            estimated_value=context.value,
+            estimated_charges=context.charges,
             limits_version=account._limits.version,
         )
 
@@ -403,10 +403,10 @@ class PaperAccount:
             PositionView(
                 symbol=symbol,
                 quantity=p.quantity,
-                average_price=float(money(p.cost / p.quantity)) if p.quantity else 0.0,
-                last_price=float(p.last_price),
-                market_value=float(p.value),
-                unrealised_pnl=float(p.value - p.cost),
+                average_price=money(p.cost / p.quantity) if p.quantity else ZERO,
+                last_price=p.last_price,
+                market_value=p.value,
+                unrealised_pnl=p.value - p.cost,
                 sellable_quantity=self._sellable(symbol),
             )
             for symbol, p in sorted(book.positions.items())
@@ -415,12 +415,12 @@ class PaperAccount:
         shown = [o for i, o in enumerate(newest) if i < SHOW_ORDERS or o.working]
         halted = self._state == "HALTED"
         return AccountSnapshot(
-            cash=float(book.cash),
-            equity=float(self._equity()),
-            starting_cash=float(self.starting_cash),
-            realised_pnl=float(book.realised),
-            unrealised_pnl=float(sum((p.value - p.cost for p in book.positions.values()), ZERO)),
-            charges_paid=float(book.charges),
+            cash=book.cash,
+            equity=self._equity(),
+            starting_cash=self.starting_cash,
+            realised_pnl=book.realised,
+            unrealised_pnl=sum((p.value - p.cost for p in book.positions.values()), ZERO),
+            charges_paid=book.charges,
             positions=positions,
             orders=[o.view() for o in shown],
             limits=self._limits,
@@ -693,8 +693,8 @@ class PaperAccount:
             side=ticket.side,
             quantity=ticket.quantity,
             order_type=ticket.order_type,
-            price=_exact(ticket.price),
-            trigger_price=_exact(ticket.trigger_price),
+            price=ticket.price,
+            trigger_price=ticket.trigger_price,
             client_order_id=ticket.client_order_id,
             strategy_id=strategy_id,
             sector=self._sector_of().get(symbol, ""),
@@ -1160,10 +1160,6 @@ def _from_version_1(
 
 def _symbol(ticket: OrderTicket) -> str:
     return ticket.symbol.strip().upper()
-
-
-def _exact(price: float | None) -> Decimal | None:
-    return None if price is None else exact(price)
 
 
 def _decimal(value: Fraction) -> Decimal:

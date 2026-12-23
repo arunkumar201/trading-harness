@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from harness.money import ZERO
+from harness.money import ZERO, Rupees
 from harness.tools import ToolInput
 
 Side = Literal["BUY", "SELL"]
@@ -76,18 +76,18 @@ class OrderTicket(ToolInput):
         "takes that close. LIMIT waits for price. SL waits for trigger_price, then acts as "
         "LIMIT. SL-M waits for trigger_price, then acts as MARKET.",
     )
-    price: float | None = Field(
+    price: Rupees | None = Field(
         default=None,
         gt=0,
         le=10_000_000,
-        allow_inf_nan=False,
+        max_digits=24,
         description="Limit price in INR. Needed for LIMIT and SL, left out otherwise.",
     )
-    trigger_price: float | None = Field(
+    trigger_price: Rupees | None = Field(
         default=None,
         gt=0,
         le=10_000_000,
-        allow_inf_nan=False,
+        max_digits=24,
         description="Trigger price in INR. Needed for SL and SL-M, left out otherwise.",
     )
     client_order_id: str | None = Field(
@@ -124,11 +124,11 @@ class OrderView(BaseModel):
     quantity: int
     filled_quantity: int
     order_type: OrderType
-    price: float | None
-    trigger_price: float | None
+    price: Rupees | None
+    trigger_price: Rupees | None
     status: Status
-    average_price: float | None
-    charges: float
+    average_price: Rupees | None
+    charges: Rupees
     reason: str | None
     reason_code: str | None = None
     limits_version: int | None = None
@@ -185,11 +185,11 @@ class Order:
             quantity=self.quantity,
             filled_quantity=self.filled_quantity,
             order_type=self.order_type,
-            price=_float(self.price),
-            trigger_price=_float(self.trigger_price),
+            price=self.price,
+            trigger_price=self.trigger_price,
             status=VIEW_STATUS[self.state],
-            average_price=_float(self.average_price),
-            charges=float(self.charges),
+            average_price=self.average_price,
+            charges=self.charges,
             reason=self.reason,
             reason_code=self.reason_code,
             limits_version=self.limits_version,
@@ -238,10 +238,6 @@ class Order:
                 "state": OrderState(saved["state"]),
             }
         )
-
-
-def _float(value: Decimal | None) -> float | None:
-    return None if value is None else float(value)
 
 
 def _text(value: Decimal | None) -> str | None:

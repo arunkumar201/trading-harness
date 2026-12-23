@@ -1,6 +1,7 @@
 import type { OrderDraft } from "../../types";
 import { formatInr, formatInrWhole, formatQuantity } from "@/lib/format";
 import { exchangeOf, labelOf } from "@/lib/instrument";
+import { toNumber } from "@/lib/money";
 import { isOnTick, tickSize } from "@/lib/tick";
 import { toPaise, toRupees, withSlippage } from "../money";
 import {
@@ -29,7 +30,9 @@ export function refusal(state: AccountState, ticket: Order, prices: PriceSource)
 }
 
 function malformed(ticket: Order, prices: PriceSource): string | null {
-  const { symbol, side, quantity, order_type: type, price, trigger_price: trigger } = ticket;
+  const { symbol, side, quantity, order_type: type } = ticket;
+  const price = toNumber(ticket.price);
+  const trigger = toNumber(ticket.trigger_price);
   if (!prices.has(symbol)) return `${labelOf(symbol)} is not in the sample market.`;
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
     return "Quantity must be a whole number of 1 or more.";
@@ -61,7 +64,7 @@ function malformed(ticket: Order, prices: PriceSource): string | null {
 
 /** The price used for the checks: the limit or trigger, or what a market order would get now. */
 export function referencePrice(ticket: Order, prices: PriceSource): number {
-  const own = ticket.price ?? ticket.trigger_price;
+  const own = toNumber(ticket.price ?? ticket.trigger_price);
   return own === null ? withSlippage(prices.last(ticket.symbol), ticket.side) : toPaise(own);
 }
 

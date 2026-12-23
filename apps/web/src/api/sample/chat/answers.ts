@@ -200,7 +200,7 @@ const orderTool = (
       side,
       quantity,
       order_type: limit === null ? "MARKET" : "LIMIT",
-      price: limit,
+      price: limit === null ? null : String(limit),
       trigger_price: null,
     });
     return {
