@@ -1,6 +1,7 @@
 """End to end on SAMPLE data. These tests check the machinery, never whether a model is good."""
 
 import copy
+import itertools
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -12,6 +13,7 @@ from pydantic import ValidationError
 from harness_prediction import engine
 from harness_prediction.engine import (
     ReproductionError,
+    answer,
     forecast,
     release_checks,
     reproduce,
@@ -22,6 +24,7 @@ from harness_prediction.evaluate import (
     TrainSettings,
     build_report,
     out_of_sample,
+    past_range,
     simulate_picks,
 )
 from harness_prediction.features import build_features, feature_names
@@ -212,6 +215,7 @@ def _tested(ret, **changes):
             "entry_filled": True,
             "ret": ret,
             "cost": 0.004,
+            "unusual": False,
             "fold": 0,
             "train_start": pd.Timestamp("2023-01-02"),
             "train_end": pd.Timestamp("2023-12-01"),
@@ -316,6 +320,7 @@ def _walk_forward_rows(sessions=240, stocks=12):
             "loss_hit": 0.0,
             "label_end": days.repeat(stocks),
             "cost": 0.004,
+            "unusual": False,
             "fold": 0,
             "train_start": days[0],
             "train_end": days[0],
@@ -367,6 +372,90 @@ def test_a_forecast_is_backfill_when_the_data_has_later_sessions(noise, tmp_path
     assert not any(f.is_backfill for f in before)
     after = forecast(data, card.model_id, registry, as_of=day, now=lambda: close)
     assert all(f.is_backfill for f in after)
+
+
+@pytest.mark.parametrize("which", ["found", "noise"])
+def test_every_model_report_holds_the_calibration_table(which, request):
+    _, _, card = request.getfixturevalue(which)
+    for head in ("prob_positive", "prob_target", "prob_loss"):
+        scores = card.report["heads"][head]
+        table = scores["reliability"]
+        count = sum(row["count"] for row in table)
+        assert count == card.report["test_forecasts"]
+        gap = sum(row["count"] * abs(row["forecast"] - row["actual"]) for row in table) / count
+        assert scores["calibration_error"] == pytest.approx(gap)
+        hits = sum(row["count"] * row["actual"] for row in table) / count
+        assert scores["actual_rate"] == pytest.approx(hits)
+        for row in table:
+            assert row["from"] <= row["forecast"] <= row["to"]
+            assert row["low"] <= row["actual"] <= row["high"]
+        for before, after in itertools.pairwise(table):
+            assert before["to"] < after["from"]
+
+
+def test_a_forecast_says_its_range_and_what_weighed_most(found):
+    data, registry, card = found
+    rows = forecast(data, card.model_id, registry)
+    table = card.report["heads"]["prob_positive"]["reliability"]
+    for row in rows:
+        low, high = row.prob_positive_range
+        assert 0 <= low <= row.prob_positive <= high <= 1
+        assert low <= past_range(table, row.prob_positive)[0]
+        assert 1 <= len(row.top_features) <= 3
+        assert {f.name for f in row.top_features} <= set(card.feature_names)
+        sizes = [abs(f.weight) for f in row.top_features]
+        assert sizes == sorted(sizes, reverse=True)
+    # The planted pattern is momentum, so the stocks with the best chance get it from there.
+    best = max(rows, key=lambda row: row.prob_positive)
+    assert best.top_features[0].weight > 0
+
+
+def _unusual_day(data, name="NSE:SAMPLE001"):
+    """A move and a volume that the training data never had, on the last session."""
+    bars = data.bars.copy()
+    row = (bars["instrument_id"] == name) & (bars["session"] == data.sessions[-1])
+    for column in ("high", "close"):
+        bars.loc[row, column] = bars.loc[row, "open"] * 1.6
+    bars.loc[row, "volume"] *= 500
+    return replace(data, bars=bars)
+
+
+def test_an_unusual_input_gets_no_forecast_and_the_reason(found):
+    data, registry, card = found
+    before = {f.instrument_id: f for f in forecast(data, card.model_id, registry)}
+    got = answer(_unusual_day(data), card.model_id, registry)
+    refused = {r.instrument_id: r for r in got.refused}
+    assert "NSE:SAMPLE001" in before
+    assert refused["NSE:SAMPLE001"].reason.startswith("unusual input")
+    assert "candle_body" in refused["NSE:SAMPLE001"].reason
+    assert {f.instrument_id for f in got.forecasts} == set(before) - {"NSE:SAMPLE001"}
+
+
+def test_every_member_gets_a_forecast_or_a_reason(found):
+    data, registry, card = found
+    late = data.members.set_index("instrument_id").loc["NSE:SAMPLE003", "start"]
+    paused = "NSE:SAMPLE001"
+    day = late + pd.Timedelta(20, "D")
+    bars = data.bars
+    data = replace(
+        data,
+        bars=bars[(bars["instrument_id"] != paused) | (bars["session"] < day)],
+        suspended=frozenset({paused}),
+    ).truncated(day.date())
+    got = answer(data, card.model_id, registry)
+    reasons = {r.instrument_id: r.reason for r in got.refused}
+    names = [f.instrument_id for f in got.forecasts] + list(reasons)
+    assert sorted(names) == list(data.members_on(data.sessions[-1]))
+    assert reasons[paused] == f"no trade on {data.sessions[-1].date()}"
+    assert reasons["NSE:SAMPLE003"].startswith("not enough history: ")
+    assert reasons["NSE:SAMPLE003"].endswith(" of 61 sessions")
+
+
+def test_the_back_test_skips_unusual_inputs_too():
+    rows = _tested([0.10, 0.02, 0.03]).assign(unusual=[True, False, False])
+    day = simulate_picks(rows, SPEC, RankingPolicy(max_names=4)).iloc[0]
+    assert day["picks"] == 2
+    assert day["gross"] == pytest.approx(0.05 / 4)
 
 
 def test_the_bearish_list_is_tested_too():

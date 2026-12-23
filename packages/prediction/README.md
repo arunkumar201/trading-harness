@@ -37,6 +37,9 @@ store.save(forecast(market_data, card.model_id, registry, next_session=day))  # 
 PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # fast read
 ```
 
+- `answer(...)` gives the same forecasts and, for every other member stock, the reason it has none:
+  no trade that day, too little history, or an input far outside the training data. The store keeps
+  only forecasts, so keep `refused` yourself if you need it later.
 - `MarketData` (`data.py`) is the only input: daily bars, the point-in-time universe, delistings.
   Real data also needs the exchange calendar. It refuses overnight moves that look like an
   unadjusted split or bonus unless you list them in `real_moves`. Smaller unadjusted corporate
@@ -78,6 +81,8 @@ bars it needs and the columns it reads.
 | `spec.horizon`, `.target`, `.loss` | Sessions, gain level, loss level (positive number) |
 | `expected_return` | From entry to exit, before costs |
 | `prob_positive`, `prob_target`, `prob_loss` | Three separate chances. Target and loss can both happen |
+| `prob_positive_range` | How often a gain followed in the tests when the model gave about this chance. Empty when there were too few tests |
+| `top_features` | Up to three features that moved `prob_positive` most, with their direction |
 | `round_trip_cost` | Charges and slippage for buying and selling |
 | `reference_close` | Close on `as_of_session`, on the adjusted scale of that day |
 | `median_turnover`, `daily_volatility`, `regime` | What the ranking and reports group by |
@@ -126,7 +131,12 @@ trade: ignore its prices.
   rules may spend as much per session as the model and pay the same costs. `report["comparison"]`
   has the Brier score, log loss, daily rank correlation and return after costs of each, and
   `report["periods"][i]["compared"]` the same for every test period.
-- **Calibration:** fitted on purged predictions inside the training period only.
+- **Calibration:** fitted on purged predictions inside the training period only. With fewer than
+  1,000 rows it is always the two-parameter curve. Every report has the table of forecast against
+  actual in `report["heads"][...]["reliability"]`, with a range for each group.
+- **Unusual input:** a feature more than a quarter of its training width outside the training values,
+  or missing where it almost never was, gives no forecast. The test leaves such stocks out of its
+  lists too, and `report["unusual_inputs"]` counts them.
 - **Costs:** STT, stamp duty, exchange and SEBI fees, GST, depository charge, spread and impact.
   Rates carry a start date; the BSE rate from 1 January 2027 is in.
 - **Confidence ranges:** block bootstrap over sessions, because stocks on one day move together.
