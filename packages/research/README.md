@@ -44,6 +44,8 @@ allows them only when the person's own message asks.
 - The reviewer can lower or drop a claim, never add one. If it fails, every claim is an opinion.
 - Each run has limits on tokens, cost, steps and time (`Limits`). The default prices per token
   are assumed ceilings: set the real ones for your model.
+- A cancelled run starts no new call after 2 seconds, and a call under way is cut off in that
+  time. The worker looks for a cancel every half second (`heartbeat_seconds`).
 - The checkpoint is saved after every step, so a run picked up after a crash repeats nothing
   that finished.
 

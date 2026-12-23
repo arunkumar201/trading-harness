@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -31,8 +32,10 @@ from harness_research import (
     build_research,
     metadata,
 )
+from harness_research.checkpoint import Findings
 from harness_research.claims import unsupported_figure
 from harness_research.news import NewsFeed
+from harness_research.specialists import SPECIALISTS, Desk, Specialist
 from harness_research.types import RunRecord, RunStatus, Source
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from sqlalchemy.ext.asyncio import create_async_engine
@@ -369,6 +372,70 @@ async def test_cancel_a_running_run(store: SqlRunStore) -> None:
     assert await asyncio.wait_for(worker, 2)
     ended = await research.store.get(record.id)
     assert ended and ended.status is RunStatus.CANCELLED
+
+
+@pytest.mark.parametrize("blips", [0, 1])
+async def test_cancel_stops_calls_within_two_seconds_at_the_default_settings(
+    store: SqlRunStore, blips: int
+) -> None:
+    """At the worst moment: the worker has just looked for a cancel, and its next look may fail."""
+    calls: list[float] = []
+    looked = asyncio.Event()
+
+    class Busy(FakeModel):
+        stopped: float | None = None
+
+        async def complete(self, system: str, prompt: str) -> Reply:
+            try:
+                await asyncio.sleep(30)
+            finally:
+                self.stopped = time.monotonic()
+            raise AssertionError("the call should have been cut off")
+
+    async def never_done(desk: Desk) -> Findings:
+        for days in range(30, 7000):  # each a new question, so none comes from the checkpoint
+            calls.append(time.monotonic())
+            await desk.tool("get_price_history", {"symbol": desk.symbol, "days": days})
+            await asyncio.sleep(0.02)
+        raise AssertionError("the run should have been stopped")
+
+    look = store.heartbeat
+
+    failures = iter([True] * blips)
+
+    async def heartbeat(*args: Any, **kwargs: Any) -> Any:
+        if looked.is_set() and next(failures, False):
+            raise ConnectionError("database away")
+        beat = await look(*args, **kwargs)
+        looked.set()
+        return beat
+
+    store.heartbeat = heartbeat  # type: ignore[method-assign]
+    model = Busy()
+    research = ResearchService(
+        store,
+        Tools().run,
+        NEWS,
+        model,
+        limits=Limits(max_steps=10_000),
+        specialists=(*SPECIALISTS, Specialist("busy", "", never_done)),
+    )
+    record, _ = await research.start(SYMBOL)
+    worker = asyncio.create_task(research.run_one("worker-1"))
+    await asyncio.wait_for(looked.wait(), 5)
+
+    asked = time.monotonic()
+    assert await store.cancel(record.id)
+    assert await asyncio.wait_for(worker, 5)
+
+    assert calls[-1] > asked  # it was still calling when asked to stop
+    assert calls[-1] - asked < 2
+    assert model.stopped is not None and model.stopped - asked < 2
+    ended = await store.get(record.id)
+    assert ended and ended.status is RunStatus.CANCELLED
+    made = len(calls)
+    await asyncio.sleep(0.2)
+    assert len(calls) == made
 
 
 async def test_a_dead_workers_run_is_finished_without_repeating_work(store: SqlRunStore) -> None:
