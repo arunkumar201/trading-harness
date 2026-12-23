@@ -32,6 +32,7 @@ export function PanelTabs<Id extends PanelId>({ label, ids, value, onChange }: P
           <TabsTrigger
             key={id}
             value={id}
+            data-panel={id}
             className="h-full flex-none rounded-none border-0 px-3 after:bottom-0! after:bg-primary focus-visible:ring-2 focus-visible:ring-inset"
           >
             {panelTitle(id)}

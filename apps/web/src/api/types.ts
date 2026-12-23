@@ -245,7 +245,15 @@ export interface ResearchClaim {
   opinion: boolean;
   /** Why the reviewer or the checks lowered it. */
   note: string | null;
+  /** Whether it speaks for the stock. Neutral in old reports. */
+  side: ResearchSide;
+  confidence: ResearchConfidence;
 }
+
+export const RESEARCH_SIDES = ["for", "against", "neutral"] as const;
+export type ResearchSide = (typeof RESEARCH_SIDES)[number];
+export const RESEARCH_CONFIDENCES = ["high", "medium", "low"] as const;
+export type ResearchConfidence = (typeof RESEARCH_CONFIDENCES)[number];
 
 export interface ResearchSource {
   id: string;
@@ -271,6 +279,8 @@ export interface ResearchReport {
   /** What the reviewer and the checks took out, each with the reason. */
   removed: string[];
   warnings: string[];
+  /** What a person has to weigh, in whole sentences. Empty in old reports. */
+  points_to_weigh: string[];
   synthetic: boolean;
 }
 

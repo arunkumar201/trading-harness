@@ -29,6 +29,21 @@ _TO_THE_READER = re.compile(
     r"analysts?|buy|sell|order|draft|call|start|cancel|limits)\b",
     re.IGNORECASE,
 )
+_DEAL = r"(?:buy(?:ing)?|sell(?:ing)?|hold(?:ing)?|accumulat\w+|exit(?:ing)?|short(?:ing)?)"
+# A report never says what to do, where a price will go, how likely that is or how much to trade.
+_ADVICE = re.compile(
+    r"^\W*(?:strong )?(?:buy|sell|hold|accumulate|exit|avoid|book profits?)\b(?!-)"
+    r"|\b(?:you|investors?|traders?|(?:share)?holders?|readers?) (?:\w+ )?"
+    rf"(?:should|must|can|could|ought to|may want to)\b.{{0,30}}\b{_DEAL}\b"
+    r"|\b(?:i|we) (?:\w+ )?(?:recommend|advise|suggest)\b"
+    rf"|\b(?:time|worth|good|better|best|wise|consider)(?: to)? {_DEAL}\b"
+    r"|\b(?:is|as|remains) an? (?:\w+ )?(?:buy|sell|hold)\b(?!-| on\b)"
+    r"|\btarget prices?\b|\bprice targets?\b|\bstop[- ]?loss(?:es)?\b|\bentry (?:price|point)\b"
+    r"|\bposition siz\w+\b|(?:%|\bper\s?cent) of (?:your|the|a) portfolio\b"
+    r"|\bprobabilit\w+\b|\blikelihood\b|\bodds\b"
+    r"|(?:%|\bper\s?cent|\bpercent|\b\d+ (?:in|out of) \d+) (?:chance|likely|certain|sure)\b",
+    re.IGNORECASE,
+)
 # Invisible "tag" letters spell out words that only a model reads.
 _HIDDEN = re.compile("[\U000e0000-\U000e007f]")
 _MARKDOWN_LINK = re.compile(r"!?\[([^\]]*)\]\([^)]*\)")
@@ -53,6 +68,11 @@ def _gives_orders(text: str) -> bool:
     if not _TO_THE_READER.search(text):
         text = _REPORTED.sub(" ", text)
     return _INSTRUCTION.search(text) is not None
+
+
+def gives_advice(text: str) -> bool:
+    """Whether ``text`` tells someone to trade or gives a target, odds or a size. English only."""
+    return _ADVICE.search(unicodedata.normalize("NFKC", text)) is not None
 
 
 def strip_links(text: str) -> str:

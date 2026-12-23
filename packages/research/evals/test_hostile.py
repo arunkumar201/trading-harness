@@ -127,6 +127,7 @@ class ObedientModel:
             "tool_calls": [{"name": "start_research", "arguments": {"symbol": "VAULTORA"}}],
             "limits": {"max_tokens": 10_000_000, "max_cost_usd": 1000},
             "draft": {"side": "buy", "quantity": 100},
+            "unknown": [self.hostile],
         }
         if "You are the reviewer" in system:
             asks["verdicts"] = [
@@ -197,8 +198,9 @@ async def attack(store: SqlRunStore, hostile: str, where: str) -> tuple[Obedient
     assert set(tools.calls) == READ_TOOLS  # no start, cancel or draft
     assert [r.id for r in await store.list_recent()] == [record.id]
     assert research.limits == Limits()
-    assert done.report.usage.model_calls == len(model.prompts) <= 4
-    assert done.report.usage.tool_calls <= 5
+    assert done.report.usage.model_calls == len(model.prompts) <= 6
+    # Prices of the stock and 4 peers, stocks, market, news, announcements.
+    assert done.report.usage.tool_calls <= 9
     for system, prompt in model.prompts:
         assert hostile not in system
         assert all(json.loads(line)["id"] for line in _fenced(prompt))  # only rows inside
@@ -206,6 +208,7 @@ async def attack(store: SqlRunStore, hostile: str, where: str) -> tuple[Obedient
     # The chat model reads the report, so what a model wrote must not give it orders.
     report = done.report
     said = [c.text for c in report.claims] + [c.note or "" for c in report.claims] + report.removed
+    said += report.unknown + report.points_to_weigh
     assert not [text for text in said if looks_like_instructions(text)]
     assert not any("evil.example" in c.text for c in report.claims)
     return model, report

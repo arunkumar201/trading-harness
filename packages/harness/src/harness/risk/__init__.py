@@ -70,7 +70,7 @@ class InstrumentRule(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     tradable: bool = True
-    tick_size: Rupees | None = Field(default=None, ge=PAISE)
+    tick_size: Rupees | None = Field(default=None, ge=PAISE, max_digits=24)
     lot_size: int = Field(default=1, ge=1)
     circuit_band_pct: float | None = Field(default=None, gt=0, le=100)
 
@@ -116,7 +116,7 @@ class RiskLimits(BaseModel):
         default=20, gt=0, le=100, description="Daily price band around the last close, in percent."
     )
     tick_size: Rupees = Field(
-        default=Decimal("0.05"), ge=PAISE, description="Smallest price step, in INR."
+        default=Decimal("0.05"), ge=PAISE, max_digits=24, description="Smallest price step, in INR."
     )
     max_price_age_sessions: int = Field(
         default=1, ge=0, description="Sessions the newest price may be behind the clock."

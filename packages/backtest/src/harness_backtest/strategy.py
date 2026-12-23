@@ -30,6 +30,16 @@ class RankedStrategy:
         self.id: str = spec.strategy
         self._decided_on: date | None = None
 
+    @property
+    def symbols(self) -> list[str] | None:
+        """The only stocks it may choose, or None for every stock it is shown."""
+        return self.spec.symbols
+
+    @property
+    def settings(self) -> dict[str, Any]:
+        """What a run card needs to make this strategy again."""
+        return self.spec.model_dump(mode="json")
+
     def to_state(self) -> dict[str, Any]:
         day = self._decided_on
         return {"decided_on": None if day is None else day.isoformat()}

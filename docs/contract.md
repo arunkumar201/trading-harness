@@ -455,13 +455,18 @@ Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `lis
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. A run belongs to the person who started it. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
-the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id","status","symbol","claims":[{"text","sources","agent","opinion",
-"note"}],"sources":[{"id","title","quote","url","as_of","available_at","content_sha256",
+the research", `/stop ID`). `/report ID` reads a run. A done report is
+`{"run_id","status","symbol","claims":[{"text","sources","agent","side",
+"confidence","opinion","note"}],"sources":[{"id","title","quote","url","as_of","available_at","content_sha256",
 "provider","synthetic"}],"removed","warnings","synthetic",
-"usage","model"}`. `as_of` is the publisher's own time and
-`available_at` is when this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""`
-and `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement: it
-shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
+"usage","model","prompts","unknown","points_to_weigh"}`. `side` is `for`, `against` or `neutral` and
+`confidence` is `high`, `medium` or `low`; claims stored before they were kept read `neutral` and `low`. Show
+the claims against the stock beside those for it, and end with `points_to_weigh`, a list of plain sentences. A
+report holds no advice, price target or odds. `as_of` is the publisher's own time and `available_at` is when
+this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""` and
+`content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
+it shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed`
+or `cancelled`.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.

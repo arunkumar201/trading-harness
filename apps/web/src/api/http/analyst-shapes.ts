@@ -1,4 +1,6 @@
 import {
+  RESEARCH_CONFIDENCES,
+  RESEARCH_SIDES,
   RESEARCH_STATUSES,
   type ResearchAnswer,
   type ResearchReport,
@@ -26,7 +28,15 @@ const report = object<ResearchReport>({
   created_at: text,
   model: text,
   claims: list(
-    object({ text, sources: list(text), agent: text, opinion: flag, note: nullable(text) }),
+    object({
+      text,
+      sources: list(text),
+      agent: text,
+      opinion: flag,
+      note: nullable(text),
+      side: withDefault(oneOf(RESEARCH_SIDES), "neutral"),
+      confidence: withDefault(oneOf(RESEARCH_CONFIDENCES), "low"),
+    }),
   ),
   sources: list(
     object({
@@ -42,6 +52,7 @@ const report = object<ResearchReport>({
   ),
   removed: withDefault(list(text), []),
   warnings: withDefault(list(text), []),
+  points_to_weigh: withDefault(list(text), []),
   synthetic: flag,
 });
 

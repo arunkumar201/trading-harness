@@ -144,7 +144,9 @@ test("research: starts a run, shows its report and keeps it in the list", async 
   const research = await showTab(page, "Research");
   await expect(research).toContainText("No research to show");
   await research.getByRole("button", { name: "Research ZELQORA" }).click();
-  const claims = page.getByRole("region", { name: "Report" }).getByRole("list", { name: "Claims" });
+  const claims = page
+    .getByRole("region", { name: "Report" })
+    .getByRole("list", { name: "Other claims" });
   await expect(claims).toContainText("ZELQORA closed at", { timeout: 20_000 });
   await expect(research).toContainText("Sample data");
   await expect(research).toContainText("No AI model is connected");

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { fade, readColors, watchTheme } from "./colors";
 import { day, ist, makeBar } from "./fixtures";
 import { formatCrosshairTime, formatTick, toChartTime } from "./time";
-import { carryRange, zoomRange } from "./view-range";
+import { carryRange, revealBar, zoomRange } from "./view-range";
 
 const bars = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => makeBar(from + i, 1));
@@ -22,6 +22,13 @@ describe("carryRange", () => {
 it("zoomRange holds the right edge and stops at a few bars", () => {
   expect(zoomRange({ from: 0, to: 100 }, 0.5)).toEqual({ from: 50, to: 100 });
   expect(zoomRange({ from: 94, to: 100 }, 0.1)).toEqual({ from: 95, to: 100 });
+});
+
+it("revealBar slides only as far as the bar needs", () => {
+  const range = { from: 10, to: 20 };
+  expect(revealBar(range, 15)).toBe(range);
+  expect(revealBar(range, 7)).toEqual({ from: 7, to: 17 });
+  expect(revealBar(range, 24)).toEqual({ from: 14, to: 24 });
 });
 
 describe("times", () => {

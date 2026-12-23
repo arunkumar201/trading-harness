@@ -42,6 +42,8 @@ class Findings(BaseModel):
     sources: list[Source] = Field(default_factory=list)
     claims: list[Claim] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    unknown: list[str] = Field(default_factory=list)
+    prompts: list[str] = Field(default_factory=list)
     failed: str | None = None
 
 
@@ -49,6 +51,7 @@ class Review(BaseModel):
     claims: list[ReportClaim]
     removed: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    prompts: list[str] = Field(default_factory=list)
 
 
 class Checkpoint(BaseModel):

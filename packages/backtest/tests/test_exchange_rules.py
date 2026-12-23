@@ -11,7 +11,7 @@ from harness.paper import PaperAccount
 from harness.risk import InstrumentRule
 from harness.strategy import BarView, PortfolioView, Signal
 from harness.testing import FrameProvider, frame
-from harness_backtest import build_report, run_backtest
+from harness_backtest import build_report, rerun, run_backtest, run_card
 
 LOCKED = [100.0, 105.0, 105.0, 105.0]
 
@@ -88,6 +88,14 @@ def test_with_the_rules_a_fill_pays_their_charges() -> None:
 def test_the_rules_are_part_of_the_data_version() -> None:
     assert play(Rules()).versions == play(Rules()).versions
     assert len({play(r).versions.data for r in (None, Rules(), Rules(10))}) == 3
+
+
+def test_a_run_card_asks_for_the_rules_the_run_had() -> None:
+    card, source = run_card(play(Rules())), FrameProvider(frame({"A": LOCKED}))
+    with pytest.raises(ValueError, match="exchange's rules"):
+        rerun(card, source, strategy=BuyOnce(), sizing=a_tenth)
+    again = rerun(card, source, strategy=BuyOnce(), sizing=a_tenth, rules=Rules())
+    assert (again.same, again.changed) == (True, [])
 
 
 def test_an_account_of_one_s_own_brings_its_own_rules() -> None:
