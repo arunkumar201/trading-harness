@@ -4,6 +4,7 @@ import pytest
 from analysis_support import at
 from harness.market import SyntheticProvider
 from harness.tools import Health, ToolError, ToolRegistry
+from harness.tools.testing import assert_tool_contract
 from harness_analysis import AnalysisConnector, AnalysisService, LiveAnalysisEngine, LiveQuote
 
 
@@ -53,3 +54,15 @@ async def test_events_and_status(service: AnalysisService) -> None:
     assert "breakout" in [event["kind"] for event in changed.data["events"]]
     (status,) = await registry.statuses()
     assert status.health is Health.OK and "sample" in status.detail
+
+
+async def test_every_tool_keeps_the_contract(service: AnalysisService) -> None:
+    calls = {
+        "get_live_analysis": {"symbol": "ZELQORA"},
+        "scan_live_analysis": {},
+        "get_analysis_events": {},
+    }
+    tools = {tool.name: tool for tool in AnalysisConnector(service).tools()}
+    assert set(calls) == set(tools)
+    for name, arguments in calls.items():
+        await assert_tool_contract(tools[name], arguments)

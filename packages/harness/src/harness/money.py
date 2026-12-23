@@ -3,6 +3,17 @@
 from __future__ import annotations
 
 from decimal import ROUND_HALF_UP, Decimal
+from typing import Annotated
+
+from pydantic import AfterValidator, Field, PlainSerializer
+
+
+def _plain(value: Decimal) -> str:
+    return f"{value:f}"  # never 1E+3
+
+
+Rupees = Annotated[Decimal, PlainSerializer(_plain, return_type=str, when_used="json")]
+"""A model field for an amount or a price. It is text in JSON, so no reader rounds it."""
 
 PAISE = Decimal("0.01")
 ZERO = Decimal("0.00")
@@ -16,6 +27,10 @@ def exact(value: float | Decimal) -> Decimal:
 def money(value: float | Decimal) -> Decimal:
     """Rounded to paise, halves away from zero."""
     return exact(value).quantize(PAISE, rounding=ROUND_HALF_UP)
+
+
+WholePaise = Annotated[Rupees, Field(max_digits=24), AfterValidator(money)]
+"""Rupees that are rounded to paise when they are read. A number too long to round is invalid."""
 
 
 def to_tick(price: Decimal, tick: Decimal, rounding: str) -> Decimal:

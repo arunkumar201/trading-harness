@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import Decimal
 from typing import Any
 
 import pytest
 from api_support import Client, Connect, FakeWorldMonitor, ScriptedModel, Step
-from harness.tools import Tool, ToolInput, ToolResult
+from harness.tools import Effect, Tool, ToolInput, ToolResult
 from harness_api.chat.agent import DEMO_NOTE
 from harness_api.db import OrderDraftRow
 from sqlalchemy import select
@@ -55,7 +56,7 @@ async def test_command_orders(client: Client) -> None:
     (end,) = ended(events)
     draft = end["result"]["data"]["draft"]
     assert (draft["ticket"]["symbol"], draft["ticket"]["quantity"]) == ("ZELQORA", 2)
-    assert draft["estimated_value"] > 0 and draft["estimated_charges"] > 0
+    assert Decimal(draft["estimated_value"]) > 0 and Decimal(draft["estimated_charges"]) > 0
     assert "not placed" in said(events) and "confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
     placed = await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")
@@ -64,7 +65,7 @@ async def test_command_orders(client: Client) -> None:
     (end,) = ended(await client.ask("/buy ZELQORA 1 limit 105"))
     draft = end["result"]["data"]["draft"]
     order = (await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")).json()
-    assert (order["status"], order["order_type"], order["price"]) == ("OPEN", "LIMIT", 105.0)
+    assert (order["status"], order["order_type"], order["price"]) == ("OPEN", "LIMIT", "105.0")
     (end,) = ended(await client.ask(f"/cancel {order['id']}"))
     assert end["result"]["data"]["order"]["status"] == "CANCELLED"
     account = await client.next_session()
@@ -319,6 +320,33 @@ async def test_a_new_connector_works_and_calls_run_in_parallel(connect: Connect)
         ends = {end["name"]: end for end in ended(await client.ask("go"))}
     assert ends["left"]["ok"] and ends["right"]["ok"]
     assert "longer than 0.3 seconds" in ends["hang"]["error"]
+
+
+async def test_the_model_cannot_use_an_admin_tool(
+    connect: Connect, capfd: pytest.CaptureFixture[str]
+) -> None:
+    async def never(_: _Empty) -> ToolResult:
+        raise AssertionError
+
+    class Admin:
+        name = title = "admin"
+
+        def tools(self) -> list[Tool]:
+            return [Tool("raise_limit", "", _Empty, never, Effect.ADMIN)]
+
+    model = ScriptedModel(steps=[Step("", ("raise_limit", {})), Step("ok")])
+    async with connect(model) as client:
+        client.services.registry.register(Admin())
+        capfd.readouterr()
+        (end,) = ended(await client.ask("raise my limit"))
+        output = capfd.readouterr()
+        listed = (await client.get("/api/v1/tools")).json()["tools"]
+        direct = await client.post("/api/v1/tools/raise_limit", json={"arguments": {}})
+    assert end["ok"] is False and "Only a person" in end["error"]
+    assert "raise_limit" not in {tool["name"] for tool in listed} and direct.status_code == 404
+    lines = [json.loads(line) for line in output.err.splitlines() if line.startswith("{")]
+    (tried,) = [line for line in lines if line["event"] == "tool_forbidden"]
+    assert tried["tool"] == "raise_limit" and tried["level"] == "warning"
 
 
 async def test_leaving_early_stops_the_turn_and_keeps_it(connect: Connect) -> None:

@@ -55,7 +55,7 @@ const report = object<BacktestReport>({
     top_n: number,
     rebalance_days: number,
     initial_capital: number,
-    costs: text,
+    costs: oneOf(["zerodha", "upstox", "fyers", "dhan", "full_service", "zero"]),
     slippage_bps: number,
   }),
   metrics,
