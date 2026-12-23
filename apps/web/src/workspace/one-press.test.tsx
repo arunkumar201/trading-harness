@@ -102,6 +102,8 @@ it("sends no order from any entry of the search box", async () => {
 it("trades from the keyboard in two presses: B fills the ticket, then review and send", async () => {
   const { user, sent } = await open();
   await user.keyboard("{Control>}k{/Control}Open Chart{Enter}");
+  // The keyboard gets there a frame later. Until then it would be taken back from the ticket.
+  await waitFor(() => expect(document.querySelector("[data-panel=chart]")).toHaveFocus());
   act(() => screen.getByRole("application").focus());
   await user.keyboard("b");
   await waitFor(() => expect(screen.getByRole("textbox", { name: "Quantity" })).toHaveFocus());
