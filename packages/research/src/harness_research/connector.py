@@ -121,6 +121,13 @@ class AnalystConnector:
         outside: list[str] = []
         symbol = record.request.symbol
         if record.status is RunStatus.DONE and report is not None:
+            changed = [s.id for s in report.sources if s.changed]
+            if changed:
+                warning = (
+                    "The stored text of these sources changed after it was read, so don't rely "
+                    f"on the claims that cite them: {', '.join(changed)}."
+                )
+                report = report.model_copy(update={"warnings": [warning, *report.warnings]})
             proven = sum(not c.opinion for c in report.claims)
             summary = (
                 f"Research on {symbol}: {len(report.claims)} claims, {proven} shown by their "
