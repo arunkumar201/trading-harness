@@ -90,7 +90,8 @@ for (const theme of ["dark", "light"] as const) {
       "Screener",
     ]) {
       await page.getByRole("tab", { name: tab }).click();
-      await page.waitForTimeout(300);
+      await expect(page.getByRole("tabpanel", { name: tab })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(violations.map(({ id, nodes }) => [tab, id, nodes[0]?.html])).toEqual([]);
     }

@@ -80,7 +80,15 @@ def out_of_sample(
     x = frame.loc[:, list(names)]
     parts = []
     for number, fold in enumerate(folds):
-        part = pd.DataFrame({"row": fold.test, "fold": number})
+        part = pd.DataFrame(
+            {
+                "row": fold.test,
+                "fold": number,
+                "train_start": session[fold.train].min(),
+                "train_end": session[fold.train].max(),
+                "train_label_end": labels["label_end"].iloc[fold.train].max(),
+            }
+        )
         for model_name, factory in head_factories(settings, threads).items():
             model = fit_model(
                 factory,
@@ -256,6 +264,27 @@ def _squared_error(rows: pd.DataFrame, model: str, head: Head) -> pd.Series:
     return (rows[f"{model}.{head.value}"] - rows[LABEL_OF[head]]) ** 2
 
 
+def _period(
+    part: pd.DataFrame, rows: pd.DataFrame, correlation: pd.Series, daily: pd.DataFrame
+) -> dict[str, Any]:
+    """One walk-forward period: what was trained on, what was tested and how it went."""
+    first = part.iloc[0]
+    start, end = part["session"].min(), part["session"].max()
+    known = rows[rows["fold"] == first["fold"]]
+    base = Head.PROB_POSITIVE
+    gain = _squared_error(known, "base_rate", base) - _squared_error(known, MODEL, base)
+    return {
+        "period": int(first["fold"]),
+        **{k: first[k].date().isoformat() for k in ("train_start", "train_end", "train_label_end")},
+        "test_start": start.date().isoformat(),
+        "test_end": end.date().isoformat(),
+        "test_forecasts": len(known),
+        "rank_correlation": float(correlation.reindex(known["session"].unique()).mean()),
+        "prob_positive_improvement_over_base_rate": float(gain.mean()),
+        "net_per_period": float(daily.loc[start:end, "net"].mean()),
+    }
+
+
 def build_report(
     tested: pd.DataFrame, spec: ForecastSpec, settings: TrainSettings
 ) -> dict[str, Any]:
@@ -312,6 +341,7 @@ def build_report(
             "net_per_period": float(days["net"].mean()) if len(days) else None,
             "picks": int(days["picks"].sum()),
         }
+    periods = [_period(part, rows, correlation, daily) for _, part in tested.groupby("fold")]
     result: dict[str, Any] = clean_json(
         {
             "test_start": tested["session"].min().date().isoformat(),
@@ -329,6 +359,7 @@ def build_report(
             "portfolio": _portfolio(daily, spec.horizon, block, settings)
             | {"net_over_baseline": over_baseline},
             "regimes": regimes,
+            "periods": periods,
         }
     )
     return result

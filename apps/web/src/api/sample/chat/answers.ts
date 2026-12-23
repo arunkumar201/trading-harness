@@ -74,7 +74,9 @@ export async function answer(
     case "market":
       return { tool: marketTool(api) };
     case "price":
-      return { tool: priceTool(api, command.symbol) };
+      return { tool: priceTool(api, "get_price_history", command.symbol) };
+    case "quote":
+      return { tool: priceTool(api, "get_quote", command.symbol) };
     case "backtest":
       return { tool: backtestTool(api, command.strategy) };
     case "portfolio":
@@ -114,8 +116,8 @@ const marketTool = (api: ChatBackend): ToolAnswer => ({
   },
 });
 
-const priceTool = (api: ChatBackend, symbol: string): ToolAnswer => ({
-  name: "get_price_history",
+const priceTool = (api: ChatBackend, name: string, symbol: string): ToolAnswer => ({
+  name,
   arguments: { symbol, timeframe: "1d" },
   run: async (signal) => {
     const { bars, meta } = await api.getBars(symbol, "1d", { signal });

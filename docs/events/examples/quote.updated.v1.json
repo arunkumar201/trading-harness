@@ -1,0 +1,18 @@
+{
+  "event_id": "77d0277d-64d0-546b-bcb0-a8d7fc4c0786",
+  "type": "quote.updated.v1",
+  "occurred_at": "2026-12-22T04:31:15Z",
+  "producer": "market",
+  "stream_key": "NSE:RELIANCE",
+  "sequence": 1,
+  "trace_id": "example-trace",
+  "payload": {
+    "instrument_id": "NSE:RELIANCE",
+    "last": "1500.0500",
+    "exchange_ts": "2026-12-22T04:31:00Z",
+    "received_ts": "2026-12-22T04:31:00.120000Z",
+    "sequence": 1,
+    "provider": "sample",
+    "quality": "simulated"
+  }
+}

@@ -8,6 +8,9 @@ import type { components } from "./schema.gen";
 
 type Api = components["schemas"];
 
+/** What a route takes. Write `satisfies RequestBody<"...">` on each body this app sends. */
+export type RequestBody<Name extends keyof Api> = Api[Name];
+
 /**
  * The named fields of an API shape, none of them left out. Fields this app doesn't use stay
  * unnamed. `Nested` gives fields that hold one of this app's own shapes.
@@ -215,7 +218,10 @@ export type AlertTrigger =
       keywords: string[];
       min_severity: number;
       verified_only: boolean;
-    };
+    }
+  | { kind: "stale_feed"; seconds: number }
+  /** `pct_of_limit` is a percentage of the daily loss limit. */
+  | { kind: "daily_loss"; pct_of_limit: number };
 
 export interface ServerAlert {
   id: string;
@@ -223,7 +229,7 @@ export interface ServerAlert {
   status: "active" | "paused" | "done" | "archived";
   created_at: string;
   name: string;
-  /** Null for a news alert about any stock. */
+  /** Null for a daily loss alert, and for a news alert about any stock. */
   instrument_id: string | null;
   trigger: AlertTrigger;
   repeat: "once" | "every";

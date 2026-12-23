@@ -12,8 +12,8 @@ How it behaves:
   fill on the side that would have had nobody to trade with.
 * Shares bought in a session can't be sold until the next session (T+1). Shares and cash promised
   to waiting orders can't be used twice.
-* Every order passes the checks in :mod:`harness.risk`, and a waiting buy passes the cash and
-  exposure ones again before it fills.
+* Every order passes the checks in :mod:`harness.risk`, and a waiting buy passes the size, cash
+  and exposure ones again before it fills. No order fills in a stock that is switched off.
 * Every fill is a balanced entry in :mod:`harness.ledger`. :meth:`PaperAccount.reconcile` works the
   books out again from those entries and compares.
 
@@ -34,7 +34,7 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
@@ -43,11 +43,13 @@ from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
-from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings
+from harness.execution import market_price
+from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.limit_use import RiskView, limit_uses
 from harness.market import MarketDataProvider, ShareAction
-from harness.money import PAISE, ZERO, Rupees, exact, money, to_tick
+from harness.money import ZERO, Rupees, exact, money
 from harness.orders import (
+    TRANSITIONS,
     IllegalTransition,
     Order,
     OrderState,
@@ -56,23 +58,23 @@ from harness.orders import (
     Side,
 )
 from harness.risk import (
+    FILL_CHECKS,
     Denial,
     InstrumentRule,
     ReasonCode,
     RiskContext,
     RiskLimits,
     TradingState,
-    buy_denial,
     decide,
     loss_denial,
-    strategy_denial,
 )
+from harness.risk.state import Actor, ActorKind, change_state, require_allowed
 from harness.tools import ToolError
 
 KEEP_ORDERS = 1000
 SHOW_ORDERS = 100
 STATE_VERSION = 2
-SYSTEM = "system"
+SYSTEM = Actor(ActorKind.SYSTEM, "system")
 
 Clock = Callable[[], datetime]
 
@@ -222,6 +224,9 @@ class PaperAccount:
             peak_equity=self.starting_cash,
         )
         self._by_client_id: dict[str, str] = {}
+        # shortcut: only grows, move it to the database's unique key once orders are stored there
+        self._old_client_ids: dict[str, None] = {}
+        """Keys of orders that are no longer kept, oldest first."""
         self._orders_made = 0
         self._events_made = 0
         self._events: list[DomainEvent] = []
@@ -252,8 +257,12 @@ class PaperAccount:
         ``strategy_id`` marks an order that no person asked for one by one.
         """
         self.refresh()
+        if ticket.client_order_id in self._old_client_ids:
+            raise ToolError(
+                "That client_order_id was already used for an older order. Nothing was placed."
+            )
         if ticket.client_order_id in self._by_client_id:
-            return self._book.orders[self._by_client_id[ticket.client_order_id]].view()
+            return self._view(self._book.orders[self._by_client_id[ticket.client_order_id]])
         last = self._quote(_symbol(ticket))
         now = self._now()
         order = self._build(ticket, last, strategy_id, now)
@@ -263,15 +272,15 @@ class PaperAccount:
         order.id = f"paper-{stable_id(self.account_id, 'order', self._orders_made)[-12:]}"
         if denial is not None:
             if denial.code in (ReasonCode.DAILY_LOSS, ReasonCode.DRAWDOWN):
-                self._halt(denial.reason, SYSTEM)
+                self._halt(denial.reason, _rule(denial))
             order.move(OrderState.DENIED)
             order.reason, order.reason_code = denial.reason, denial.code.value
-            self._emit("OrderDenied", {"order": order.to_state()})
+            self._emit("OrderDenied", {"order": order.to_state(), "denial": denial.to_state()})
         else:
             order.move(OrderState.ACCEPTED)
             self._emit("OrderAccepted", {"order": order.to_state()})
         self._remember(order)
-        return order.view()
+        return self._view(order)
 
     def preview(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderPreview:
         """Run every check on an order and estimate its cost, without changing anything."""
@@ -298,42 +307,46 @@ class PaperAccount:
         )
 
     def cancel_order(self, order_id: str) -> OrderView:
-        """Cancel a waiting order, in any trading state. A finished order is an error."""
+        """Cancel a waiting order, in any trading state. A finished or unproven one is refused."""
         # A price source that is down must never stop a cancel.
         self._refresh_if_possible()
         order = self._book.orders.get(order_id)
         if order is None:
             raise ToolError(f"There is no paper order with the id {order_id}.")
-        if not order.working and order.state is not OrderState.UNKNOWN:
+        if not order.working:
+            if TRANSITIONS[order.state]:  # not finished: SUBMITTED or UNKNOWN
+                raise ToolError(
+                    "That order's outcome isn't confirmed yet, so it can't be cancelled."
+                )
             raise ToolError(f"That order is already {order.view().status.lower()}.")
         self._cancel(order, ReasonCode.CANCELED_BY_USER, "Cancelled by you.")
-        return order.view()
+        return self._view(order)
 
     # --- controls: for a logged-in person, never for a tool ---------------------------------------
 
     def set_kill_switch(
-        self, engaged: bool, reason: str | None = None, *, operator: str | None = None
+        self, engaged: bool, reason: str | None = None, *, actor: Actor | None = None
     ) -> AccountSnapshot:
-        """Stop all paper trading, or allow it again. Releasing needs an operator and a reason."""
+        """Stop all paper trading, or allow it again. Releasing needs an actor and a reason."""
+        actor = actor or Actor(ActorKind.PERSON, "user" if engaged else "")
         if engaged:
-            return self.set_trading_state(
-                "HALTED", operator=operator or "user", reason=reason or "Stopped by you."
-            )
-        return self.set_trading_state("ACTIVE", operator=operator, reason=reason)
+            return self.set_trading_state("HALTED", actor=actor, reason=reason or "Stopped by you.")
+        return self.set_trading_state("ACTIVE", actor=actor, reason=reason)
 
     def set_trading_state(
-        self, state: TradingState, *, operator: str | None, reason: str | None
+        self, state: TradingState, *, actor: Actor, reason: str | None
     ) -> AccountSnapshot:
-        """Change the trading state. Stopping always works; allowing more has conditions.
+        """Change the trading state, if ``actor`` may: :mod:`harness.risk.state` says who can.
 
         Going to ACTIVE is refused while the books don't match or the session's loss is over its
         limit. If the fall from the peak is over its limit, going to ACTIVE accepts today's equity
         as the new peak.
         """
-        who, why = _signed(operator, reason)
+        _, why = _signed(actor.id, reason)
+        require_allowed(self._state, state, actor)
         if state == "HALTED":
             # No prices are read here, so the switch works when the price source is down.
-            self._halt(why, who)
+            self._halt(why, actor)
             return self._snapshot()
         before = self._state
         self.refresh()
@@ -352,13 +365,7 @@ class PaperAccount:
                 )
             if breach is not None:
                 self._book.peak_equity = self._equity()
-        self._move_state(state, None if state == "ACTIVE" else why, why, who)
-        if state == "REDUCING":
-            self._cancel_all(
-                (o for o in self._working() if o.side == "BUY"),
-                ReasonCode.TRADING_REDUCING,
-                "Cancelled because only sells are allowed now.",
-            )
+        self._move_state(state, why, actor)
         return self._snapshot()
 
     def set_limits(
@@ -367,7 +374,10 @@ class PaperAccount:
         """Use new limits from now on. They get the next version number, whatever they carry."""
         who, why = _signed(operator, reason)
         before = self._limits
-        self._limits = limits.model_copy(update={"version": before.version + 1})
+        # Validated again: ``model_copy`` can build limits that were never checked.
+        self._limits = RiskLimits.model_validate(
+            {**limits.model_dump(), "version": before.version + 1}
+        )
         self._emit(
             "LimitsChanged",
             {
@@ -446,7 +456,7 @@ class PaperAccount:
             unrealised_pnl=sum((p.value - p.cost for p in book.positions.values()), ZERO),
             charges_paid=book.charges,
             positions=positions,
-            orders=[o.view() for o in shown],
+            orders=[self._view(o) for o in shown],
             limits=self._limits,
             trading_state=self._state,
             trading_state_reason=self._state_reason,
@@ -456,6 +466,9 @@ class PaperAccount:
             synthetic=self._synthetic,
             as_of=book.session,
         )
+
+    def _view(self, order: Order) -> OrderView:
+        return order.view(synthetic=self._synthetic)
 
     def drain_events(self) -> list[DomainEvent]:
         """The events since the last call, oldest first. Each is handed out once."""
@@ -604,10 +617,7 @@ class PaperAccount:
         return self._sectors[1]
 
     def _market_price(self, symbol: str, last: Decimal, side: Side) -> Decimal:
-        tick, slippage = self._limits.tick(symbol), self._slippage_bps / 10_000
-        if side == "BUY":
-            return to_tick(last * (1 + slippage), tick, ROUND_CEILING)
-        return max(to_tick(last * (1 - slippage), tick, ROUND_FLOOR), PAISE)
+        return market_price(last, side, self._slippage_bps, self._limits.tick(symbol))
 
     def _expected_price(self, order: Order) -> Decimal:
         """The price used for limits and cash. For buys it is the most the order should pay."""
@@ -646,11 +656,16 @@ class PaperAccount:
         now = self._now()
         # Prices, holdings and limits may have moved since the order was accepted.
         context = self._context(order, last, now, price=price)
-        denial = decide(context, (strategy_denial, buy_denial))
+        denial = decide(context, FILL_CHECKS)
         if denial is not None:
             self._cancel(order, denial.code, f"Not filled when it was due. {denial.reason}")
             return
-        fill = Fill(order.id, order.symbol, order.side, quantity, price, context.charges)
+        this_fill = fill_id(order.id, order.filled_quantity)
+        if self._ledger.has_fill(this_fill):
+            # The order has lost a fill that the books have. Book nothing twice, and stop.
+            self._halt(f"The books don't match: fill {this_fill} is already booked.", SYSTEM)
+            return
+        fill = Fill(order.id, order.symbol, order.side, quantity, price, context.charges, this_fill)
         position = book.positions.get(order.symbol) or _Position(sector=order.sector)
         entry = Entry(
             sequence=self._ledger.next_sequence,
@@ -660,7 +675,7 @@ class PaperAccount:
             kind="FILL",
             fill=fill,
         )
-        order.move(OrderState.FILLED)
+        order.fill(quantity, price, fill.charges, entry.sequence)
         self._ledger.post(entry)
         position.quantity += quantity if order.side == "BUY" else -quantity
         position.bought_this_session += quantity if order.side == "BUY" else 0
@@ -669,10 +684,6 @@ class PaperAccount:
         self._apply(entry.postings)
         if position.quantity == 0:
             del book.positions[order.symbol]
-        order.filled_quantity += quantity
-        order.average_price = price
-        order.charges += fill.charges
-        order.last_fill = entry.sequence
         self._emit("OrderFilled", {"order": order.to_state(), "entry": entry.to_state()})
         self._count_auto_fill(order.strategy_id)
 
@@ -816,30 +827,39 @@ class PaperAccount:
 
     def _stop_on_loss(self) -> None:
         if self._state == "ACTIVE" and (breach := self._loss_breach()) is not None:
-            self._halt(breach.reason, SYSTEM)
+            self._halt(breach.reason, _rule(breach))
 
-    def _halt(self, reason: str, operator: str) -> None:
+    def _halt(self, reason: str, actor: Actor) -> None:
         if self._state != "HALTED" or self._state_reason != reason:
-            self._move_state("HALTED", reason, reason, operator)
-        self._cancel_all(
-            self._working(),
-            ReasonCode.TRADING_HALTED,
-            "Cancelled because paper trading was stopped.",
-        )
+            self._move_state("HALTED", reason, actor)
+        else:
+            self._cancel_untaken(self._working())
 
-    def _move_state(self, to: TradingState, shown: str | None, reason: str, operator: str) -> None:
-        before, self._state, self._state_reason = self._state, to, shown
+    def _move_state(self, to: TradingState, reason: str, actor: Actor) -> None:
+        """Every change of the state goes through here, and each one makes one event."""
+        change = change_state(self._state, to, actor=actor, reason=reason, working=self._working())
+        self._state, self._state_reason = to, None if to == "ACTIVE" else reason
         self._emit(
             "TradingStateChanged",
             {
-                "from": before,
+                "from": change.before,
                 "to": to,
                 "reason": reason,
-                "operator": operator,
+                "actor": actor.to_state(),
+                "operator": actor.id,  # what events saved before actors existed carry
                 "equity": str(self._equity()),
                 "peak_equity": str(self._book.peak_equity),
             },
         )
+        self._cancel_untaken(change.cancel)
+
+    def _cancel_untaken(self, orders: Iterable[Order]) -> None:
+        """Cancel waiting orders because the trading state doesn't take them."""
+        if self._state == "REDUCING":
+            code, why = ReasonCode.TRADING_REDUCING, "only sells are allowed now"
+        else:
+            code, why = ReasonCode.TRADING_HALTED, "paper trading was stopped"
+        self._cancel_all(orders, code, f"Cancelled because {why}.")
 
     # --- books ----------------------------------------------------------------------------------
 
@@ -878,7 +898,8 @@ class PaperAccount:
                 order_id = entry.fill.order_id
                 filled[order_id] = filled.get(order_id, 0) + entry.fill.quantity
         for order in self._book.orders.values():
-            if order.state in (OrderState.INITIALIZED, OrderState.UNKNOWN):
+            unproven = (OrderState.INITIALIZED, OrderState.SUBMITTED, OrderState.UNKNOWN)
+            if order.state in unproven:
                 compare(f"order {order.id}", "a proven outcome", order.state.value)
             if order.last_fill is None or order.last_fill > self._ledger.folded:
                 compare(f"order {order.id} filled", filled.get(order.id, 0), order.filled_quantity)
@@ -930,7 +951,7 @@ class PaperAccount:
             raise ToolError(f"The ledger itself is damaged: {problems[0]}")
         if not differences:
             return []
-        self._halt(why, who)
+        self._halt(why, Actor(ActorKind.PERSON, who))
         book = self._book
         bought = self._ledger.bought_in(book.session)
         self.starting_cash = -balances.get("capital")
@@ -984,15 +1005,14 @@ class PaperAccount:
         if len(orders) <= KEEP_ORDERS:
             return
         # Refused orders go first, so a burst of them can't push out the record of a real one.
-        finished = [
-            o for o in orders.values() if not o.working and o.state is not OrderState.UNKNOWN
-        ]
+        finished = [o for o in orders.values() if not TRANSITIONS[o.state]]
         oldest = next((o for o in finished if o.state is OrderState.DENIED), None)
         oldest = oldest or next(iter(finished), None)
         if oldest is not None:
             del orders[oldest.id]
             if oldest.client_order_id is not None:
                 self._by_client_id.pop(oldest.client_order_id, None)
+                self._old_client_ids[oldest.client_order_id] = None
 
     def to_state(self) -> dict[str, Any]:
         """Everything needed to rebuild the account, as plain JSON values with money as strings.
@@ -1026,6 +1046,7 @@ class PaperAccount:
                 for symbol, p in book.positions.items()
             },
             "orders": [o.to_state() for o in book.orders.values()],
+            "old_client_ids": list(self._old_client_ids),
             "auto_fills": dict(book.auto_fills),
             "ledger": self._ledger.to_state(),
             "orders_made": self._orders_made,
@@ -1106,6 +1127,7 @@ class PaperAccount:
         self._limits = RiskLimits.model_validate(state["limits"])
         self.starting_cash = Decimal(state["starting_cash"])
         self._book = book
+        self._old_client_ids = dict.fromkeys(state.get("old_client_ids", ()))
         self._by_client_id = {
             o.client_order_id: o.id for o in book.orders.values() if o.client_order_id is not None
         }
@@ -1201,6 +1223,11 @@ def _is_price(value: float) -> bool:
     return math.isfinite(value) and value > 0
 
 
+def _rule(denial: Denial) -> Actor:
+    """The limit that stopped trading, as the actor of the change."""
+    return Actor(ActorKind.RULE, denial.code.value)
+
+
 def _signed(operator: str | None, reason: str | None) -> tuple[str, str]:
     who, why = (operator or "").strip(), (reason or "").strip()
     if not who or not why:
@@ -1210,6 +1237,8 @@ def _signed(operator: str | None, reason: str | None) -> tuple[str, str]:
 
 __all__ = [
     "AccountSnapshot",
+    "Actor",
+    "ActorKind",
     "Clock",
     "Difference",
     "DomainEvent",

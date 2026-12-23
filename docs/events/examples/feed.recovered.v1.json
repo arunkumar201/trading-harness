@@ -1,0 +1,14 @@
+{
+  "event_id": "532087e3-4155-552c-8204-ba28c1836b3a",
+  "type": "feed.recovered.v1",
+  "occurred_at": "2026-12-22T04:31:19Z",
+  "producer": "market",
+  "stream_key": "sample",
+  "sequence": 2,
+  "trace_id": "example-trace",
+  "payload": {
+    "provider": "sample",
+    "stale_instruments": 2,
+    "active_instruments": 50
+  }
+}

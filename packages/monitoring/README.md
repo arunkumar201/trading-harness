@@ -26,6 +26,7 @@ registry.register(MonitoringConnector(service))  # chat and API tools
 background = asyncio.create_task(service.run(stop))  # sending, bar closes, scoring
 service.on_quote(quote)  # each live price, on the same event loop
 service.on_event(event)  # each news item or filing; raises if it can't be saved: send it again
+service.on_account(account_day)  # after each change in the account's value, for daily_loss alerts
 service.record_forecast(record, actor="prediction")
 
 async with service.inbox.subscribe(after_seq=last_seen) as items:  # WebSocket or SSE
@@ -42,7 +43,7 @@ service.metrics.render()  # for /metrics, Prometheus text
 - `predictions.forecast_from_prediction(forecast.model_dump(mode="json"), calendar,
   rejection_reason=...)` turns a forecast of `packages/prediction` into a record. Save the ones the
   ranking dropped too, with the reason.
-- `notify.settings.NotifySettings(...).describe_missing()` lists what Telegram, email and web push need.
+- `notify.settings.NotifySettings(...).describe_missing()` lists what each outside channel needs.
 
 ## Where things are
 
@@ -50,7 +51,7 @@ service.metrics.render()  # for /metrics, Prometheus text
 |---|---|
 | `alerts/` | Rules, the check on each quote (`gate`), bars, indicators, and the engine |
 | `forecasts/` | The append-only record, scoring against real prices, scorecards, thesis checks |
-| `notify/` | Outbox, dispatcher, and the channels: in-app, Telegram, email, web push |
+| `notify/` | Outbox, dispatcher, and the channels: in-app, Telegram, email, web push, webhook |
 | `ops/` | Audit log, health checks, metrics |
 | `tools.py` | Every tool the chat and the API can call |
 | `service.py` | Wires it all together |
@@ -64,6 +65,12 @@ service.metrics.render()  # for /metrics, Prometheus text
 | `volume_jump` | the current bar's volume is a multiple of today's recent average |
 | `indicator` | RSI, SMA, EMA or MACD histogram crosses its limit, judged only when a bar closes |
 | `event` | news matches the kinds, tags, whole words, severity or stock you gave |
+| `stale_feed` | the market is open and no price has come for longer than your limit, 30 s to 1 h |
+| `daily_loss` | the day's loss is 80% (or your share) of the daily loss limit; once a session |
+
+`quiet` (`start` and `end`, in IST) keeps an alert to the in-app inbox inside that window, unless it
+is `critical`. Nothing is sent to the other channels later. A forecast change needs no rule: the
+thesis check already raises it once.
 
 - **Once per occurrence.** A rule fires, then waits until the condition has clearly ended. The firing,
   the rule's state, the notification and the audit entry are saved in one transaction, and the
@@ -73,6 +80,23 @@ service.metrics.render()  # for /metrics, Prometheus text
   After a hole in the data, volume and indicators start over.
 - **Sample data** is marked `[SAMPLE]` and never uses up an alert that waits for real prices.
 - If prices stop, the `price_feed` health check says so.
+
+## Webhook
+
+Each alert is posted as JSON to one `https` address of yours. It is off until
+`HARNESS_NOTIFY_WEBHOOK_ENABLED`, `_URL` and `_SIGNING_KEY` are all set, and the app that creates the
+service passes `WebhookChannel(settings.webhook, clock)` in `channels`.
+
+- **Signed** as in [Standard Webhooks](https://www.standardwebhooks.com), so its libraries can check
+  the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers.
+- **Repeats** have the same `webhook-id`. Drop an id that you have already seen. A crash during a send
+  causes at most one repeat.
+- **Public addresses only.** A name that leads to a private, local or link-local address is refused,
+  and so is a redirect. The alert is then given up, and the `deliveries` health check says so.
+- **5 seconds** for the whole send. Errors of the server (5xx), 408, 429 and lost connections are tried
+  again; any other answer than 2xx is given up.
+- `title` and `body` are plain text and can quote news headlines. Escape them before you show them.
+- It connects directly, not through a proxy, and doesn't speak the formats of Slack or Discord.
 
 ## Forecast record
 
@@ -104,4 +128,4 @@ service.metrics.render()  # for /metrics, Prometheus text
 - On unadjusted history, a real overnight move above 20 percent looks like a split, so it stays
   unresolved. Use adjusted history to score it.
 - The web push channel has no sender yet. It needs a tested encryption library.
-- Real Telegram, mail and push servers, a real price feed and real NSE holidays haven't been tried.
+- Real Telegram, mail, push and webhook servers, a real price feed and real NSE holidays haven't been tried.

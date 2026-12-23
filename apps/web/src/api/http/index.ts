@@ -1,5 +1,5 @@
 import type { HarnessApi } from "../client";
-import type { OrderTicket } from "../types";
+import type { OrderTicket, RequestBody } from "../types";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
@@ -48,7 +48,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     runTool: (name, args, { signal } = {}) =>
       http.json(`/api/v1/tools/${id(name)}`, toolResult, {
         method: "POST",
-        body: { arguments: args },
+        body: { arguments: { ...args } } satisfies RequestBody<"ToolRunRequest">,
         signal,
       }),
 
@@ -73,7 +73,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     runBacktest: (spec, { signal } = {}) =>
       http.json("/api/v1/research/backtests", backtestRun, {
         method: "POST",
-        body: spec,
+        body: spec satisfies RequestBody<"BacktestSpec">,
         signal,
         timeoutMs: BACKTEST_TIMEOUT_MS,
       }),
@@ -99,7 +99,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     setKillSwitch: (engaged, reason) =>
       http.json("/api/v1/paper/kill-switch", accountSnapshot, {
         method: "POST",
-        body: { engaged, reason },
+        body: { engaged, reason } satisfies RequestBody<"KillSwitchRequest">,
       }),
 
     streamChat: (request, call) => streamChat(http, request, call),

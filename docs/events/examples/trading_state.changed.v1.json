@@ -1,0 +1,18 @@
+{
+  "event_id": "0fcc2159-2286-5210-b5d9-e832861aae08",
+  "type": "trading_state.changed.v1",
+  "occurred_at": "2026-12-22T04:31:14Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 15,
+  "trace_id": "example-trace",
+  "payload": {
+    "actor": {
+      "kind": "RULE",
+      "id": "DAILY_LOSS"
+    },
+    "reason": "Lost ₹30,000.00 today, which is the limit.",
+    "before": "ACTIVE",
+    "after": "REDUCING"
+  }
+}

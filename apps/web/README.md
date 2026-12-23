@@ -24,7 +24,14 @@ development. For a backend that has only `HARNESS_API_TOKEN`, set the same varia
 which then adds it to each call.
 
 `pnpm check` runs the format check, lint, types, unit tests and the build. `pnpm test:e2e` runs the
-browser tests (`CHROMIUM_PATH` points it at a browser you already have).
+browser tests (`CHROMIUM_PATH` points it at a browser you already have, `E2E_PORT` moves the sample
+app off port 3100). There are two sets:
+
+- `tests/workspace.spec.ts` drives the web app alone, on its sample data.
+- `tests/stack/` drives it as the backend serves it: every screen, the main path from sign-in to a
+  fill, and the failures. Each test starts its own backend with its own database, on a free port and
+  with no key. It needs the Python environment from `scripts/setup.sh`. `server.py` there holds the
+  prices on a fixed day until a test closes the next one.
 
 ## Where things are
 
