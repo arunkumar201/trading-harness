@@ -4,8 +4,16 @@ import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
-import { eventsData, instrumentList, marketOverview, servicesData } from "./market-shapes";
-import { accountSnapshot, auditPage, orderView, riskData } from "./paper-shapes";
+import {
+  announcementsData,
+  eventsData,
+  impactsData,
+  instrumentList,
+  marketOverview,
+  marketRegime,
+  servicesData,
+} from "./market-shapes";
+import { accountSnapshot, auditPage, orderView, paperPerformance, riskData } from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import { backtestRules, backtestRun, backtestRuns } from "./research-shapes";
 import { fetchScreener } from "./screener";
@@ -14,6 +22,8 @@ import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
 const MAX_EVENTS = 100;
+const ANNOUNCEMENTS = 30;
+const IMPACTS = 30;
 
 export interface HttpApiOptions {
   /** Empty for the page's own origin, which the session cookie needs. */
@@ -56,6 +66,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/market/instruments", instrumentList, { signal }),
     getOverview: ({ signal } = {}) =>
       http.json("/api/v1/market/overview", marketOverview, { signal }),
+    getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),
     getBars: (symbol, timeframe, call) => fetchBars(http, symbol, timeframe, call),
     getScreener: (call) => fetchScreener(http, call),
     streamQuotes: (symbols, handlers) => {
@@ -69,6 +80,19 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       const count = Math.min(MAX_EVENTS, Math.max(1, Math.round(limit)));
       return http.json(`/api/v1/intelligence/events?limit=${count}`, eventsData, { signal });
     },
+
+    getAnnouncements: (ticker, { signal } = {}) =>
+      http.json(
+        `/api/v1/market/announcements/${id(ticker)}?limit=${ANNOUNCEMENTS}`,
+        announcementsData,
+        { signal },
+      ),
+    getImpacts: (ticker, { signal } = {}) =>
+      http.json(
+        `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,
+        impactsData,
+        { signal },
+      ),
 
     getBacktestRules: ({ signal } = {}) => http.json("/api/v1/tools", backtestRules, { signal }),
     runBacktest: (spec, { signal } = {}) =>
@@ -85,6 +109,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     getAccount: ({ signal } = {}) =>
       http.json("/api/v1/paper/account", accountSnapshot, { signal }),
+    getPerformance: ({ signal } = {}) =>
+      http.json("/api/v1/paper/performance", paperPerformance, { signal }),
     getRisk: ({ signal } = {}) => http.json("/api/v1/paper/risk", riskData, { signal }),
     getAudit: (before, { signal } = {}) =>
       http.json(`/api/v1/audit${before === null ? "" : `?before=${before}`}`, auditPage, {

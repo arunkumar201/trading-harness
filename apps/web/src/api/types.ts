@@ -99,6 +99,23 @@ export type MarketOverview = From<
   { meta: DataMeta; movers: From<"Movers", never, { gainers: Mover[]; losers: Mover[] }> }
 >;
 
+/**
+ * What the market has been doing, by fixed rules on past closes. Not a forecast. The figures are in
+ * percent, and null while the state is "unknown".
+ */
+export type MarketRegime = From<
+  "MarketRegime",
+  | "state"
+  | "index"
+  | "trend_pct"
+  | "volatility_pct"
+  | "usual_volatility_pct"
+  | "volatility_ratio"
+  | "sessions"
+  | "members",
+  { meta: DataMeta }
+>;
+
 export interface ScreenerRow {
   symbol: string;
   name: string;
@@ -128,6 +145,56 @@ export type EventsData = From<
   "EventList",
   never,
   { events: WorldEvent[]; meta: From<"EventsMeta", "source" | "as_of" | "health" | "detail"> }
+>;
+
+/** `category`, `subject` and `attachment` are outside text: show them as plain text only. */
+export type Announcement = From<
+  "CompanyAnnouncement",
+  "date" | "category" | "subject" | "attachment"
+>;
+
+/** What a company told NSE, newest first. */
+export type AnnouncementsData = From<
+  "AnnouncementList",
+  "symbol",
+  {
+    announcements: Announcement[];
+    meta: From<"AnnouncementsMeta", "source" | "as_of" | "synthetic" | "rejected" | "issues">;
+  }
+>;
+
+/** One rule, written by hand, that ties a headline to stocks. `direction` 0 is unclear. */
+export type EventLink = From<
+  "EventLink",
+  | "basis"
+  | "rule_ids"
+  | "what"
+  | "reason"
+  | "direction"
+  | "strength"
+  | "source"
+  | "stocks"
+  | "stocks_total"
+  | "stocks_without_prices"
+>;
+
+export type LinkedEvent = From<
+  "LinkedEvent",
+  "id" | "title" | "source" | "url" | "country" | "occurred_at",
+  { links: EventLink[] }
+>;
+
+/** `synthetic`: the headlines are made up. `stocks_synthetic`: the stocks are. */
+export type ImpactsData = From<
+  "EventImpactList",
+  "note",
+  {
+    events: LinkedEvent[];
+    meta: From<
+      "EventImpactsMeta",
+      "source" | "as_of" | "synthetic" | "stocks_synthetic" | "detail"
+    >;
+  }
 >;
 
 // Services and tools -----------------------------------------------------------------------------
@@ -484,6 +551,24 @@ export type RiskData = From<
   | "synthetic"
   | "as_of",
   { limits: LimitUse[] }
+>;
+
+/** A fraction or a ratio. When `value` is null, `reason` says why. */
+export type Metric = From<"Metric", "value" | "reason">;
+
+/** The account at each close, after charges. `benchmark` starts at 100. */
+export type PaperPerformance = From<
+  "PaperPerformance",
+  "since" | "as_of" | "sessions" | "source" | "synthetic",
+  {
+    points: From<"PerformancePoint", "date" | "equity" | "benchmark">[];
+    total_return: Metric;
+    max_drawdown: Metric;
+    volatility: Metric;
+    sharpe: Metric;
+    benchmark: From<"Benchmark", "name" | "note", { total_return: Metric }>;
+    excess_return: Metric;
+  }
 >;
 
 export type AuditEntry = From<

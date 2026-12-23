@@ -1,4 +1,4 @@
-import { ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
+import { MessageSquareIcon } from "lucide-react";
 import { useId } from "react";
 
 import type { WorldEvent } from "@/api/types";
@@ -7,6 +7,7 @@ import { formatDateTime } from "@/lib/format";
 import { useIntents } from "@/workspace/preferences";
 
 import { CATEGORY_LABELS, chatQuestion, countryName, safeUrl, SEVERITY_LABELS } from "./event-text";
+import { OutsideLink } from "./outside-link";
 
 const SEVERITY_CLASS: Record<WorldEvent["severity"], string> = {
   high: "font-semibold text-destructive",
@@ -18,30 +19,14 @@ const SEVERITY_CLASS: Record<WorldEvent["severity"], string> = {
 export function EventRow({ event }: { event: WorldEvent }) {
   const id = useId();
   const askInChat = useIntents((state) => state.askInChat);
-  const url = safeUrl(event.url);
-  const title = <bdi className="font-medium break-words">{event.title}</bdi>;
 
   return (
     <li className="flex items-start gap-2 border-b py-1.5 pr-2 pl-3 hover:bg-accent">
       <div className="min-w-0 flex-1">
         <p id={id}>
-          {url ? (
-            <a
-              href={url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="rounded-xs underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              {title}
-              <ExternalLinkIcon
-                aria-hidden
-                className="ml-1 inline size-3 align-baseline text-muted-foreground"
-              />
-              <span className="sr-only"> (opens in a new tab)</span>
-            </a>
-          ) : (
-            title
-          )}
+          <OutsideLink href={safeUrl(event.url)}>
+            <bdi className="font-medium break-words">{event.title}</bdi>
+          </OutsideLink>
         </p>
         <ul className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
           <li className={SEVERITY_CLASS[event.severity]}>

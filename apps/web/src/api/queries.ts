@@ -22,11 +22,15 @@ export const keys = {
   services: ["services"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
+  regime: ["market", "regime"],
   screener: ["market", "screener"],
   bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
   events: ["events"],
+  announcements: (ticker: string) => ["announcements", ticker],
+  impacts: (ticker: string | null) => ["impacts", ticker],
   account: ["paper", "account"],
   risk: ["paper", "risk"],
+  performance: ["paper", "performance"],
   audit: ["audit"],
   backtests: ["backtests"],
   // Not under "backtests", which a new run refreshes.
@@ -84,6 +88,16 @@ export const useOverview = () => {
   });
 };
 
+export const useRegime = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.regime,
+    queryFn: ({ signal }) => api.getRegime({ signal }),
+    // It changes once a day, but a page can stay open for longer than that.
+    refetchInterval: 5 * MINUTE,
+  });
+};
+
 export const useScreener = () => {
   const api = useApi();
   return useQuery({
@@ -114,6 +128,25 @@ export const useEvents = (limit = 50) => {
   });
 };
 
+export const useAnnouncements = (ticker: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.announcements(ticker),
+    queryFn: ({ signal }) => api.getAnnouncements(ticker, { signal }),
+    staleTime: 5 * MINUTE,
+  });
+};
+
+/** Every stock when `ticker` is null. */
+export const useImpacts = (ticker: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.impacts(ticker),
+    queryFn: ({ signal }) => api.getImpacts(ticker, { signal }),
+    refetchInterval: 2 * MINUTE,
+  });
+};
+
 /** The account as of its last change. Live profit and loss comes from quotes, not from polling this. */
 export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapshot) => T) => {
   const api = useApi();
@@ -123,6 +156,16 @@ export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapsh
     // Waiting orders fill on the server without this page asking, so look again now and then.
     refetchInterval: 5 * SECOND,
     ...(select ? { select } : {}),
+  });
+};
+
+/** Grows by one point for each session, so there is no need to ask often. */
+export const usePerformance = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.performance,
+    queryFn: ({ signal }) => api.getPerformance({ signal }),
+    refetchInterval: MINUTE,
   });
 };
 

@@ -1,5 +1,6 @@
 import type {
   AccountSnapshot,
+  AnnouncementsData,
   AuditPage,
   BacktestRun,
   BacktestRunSummary,
@@ -11,10 +12,13 @@ import type {
   ConversationSummary,
   EventsData,
   FeedState,
+  ImpactsData,
   InstrumentList,
   MarketOverview,
+  MarketRegime,
   OrderTicket,
   OrderView,
+  PaperPerformance,
   QuoteBatch,
   RiskData,
   ScreenerData,
@@ -49,6 +53,7 @@ export interface HarnessApi {
 
   listInstruments(options?: CallOptions): Promise<InstrumentList>;
   getOverview(options?: CallOptions): Promise<MarketOverview>;
+  getRegime(options?: CallOptions): Promise<MarketRegime>;
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
   getBars(symbol: string, timeframe: Timeframe, options?: CallOptions): Promise<BarSeries>;
   getScreener(options?: CallOptions): Promise<ScreenerData>;
@@ -56,6 +61,10 @@ export interface HarnessApi {
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 
   getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
+  /** `ticker` has no exchange in front: these are the company's own words to NSE. */
+  getAnnouncements(ticker: string, options?: CallOptions): Promise<AnnouncementsData>;
+  /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
+  getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
@@ -65,6 +74,8 @@ export interface HarnessApi {
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
 
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
+  /** The account at each close, with its return, its risk and a benchmark. */
+  getPerformance(options?: CallOptions): Promise<PaperPerformance>;
   /** Every risk limit and how much of it is used now. */
   getRisk(options?: CallOptions): Promise<RiskData>;
   /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */

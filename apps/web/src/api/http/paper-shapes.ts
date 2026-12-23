@@ -1,8 +1,10 @@
 import {
   type AccountSnapshot,
   type AuditPage,
+  type Metric,
   ORDER_TYPES,
   type OrderView,
+  type PaperPerformance,
   type RiskData,
 } from "../types";
 import { flag, list, money, nullable, number, object, oneOf, text, withDefault } from "./decode";
@@ -87,6 +89,23 @@ export const riskData = object<RiskData>({
   trading_state_reason: nullable(text),
   synthetic: flag,
   as_of: text,
+});
+
+const metric = object<Metric>({ value: nullable(number), reason: nullable(text) });
+
+export const paperPerformance = object<PaperPerformance>({
+  since: text,
+  as_of: text,
+  sessions: number,
+  points: list(object({ date: text, equity: money, benchmark: nullable(number) })),
+  total_return: metric,
+  max_drawdown: metric,
+  volatility: metric,
+  sharpe: metric,
+  benchmark: object({ name: text, note: text, total_return: metric }),
+  excess_return: metric,
+  source: text,
+  synthetic: flag,
 });
 
 export const auditPage = object<AuditPage>({

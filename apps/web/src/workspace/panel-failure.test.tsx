@@ -23,6 +23,7 @@ const IDS = [
   "screener",
   "chart",
   "positions",
+  "performance",
   "orders",
   "risk",
   "alerts",
@@ -80,9 +81,11 @@ it("keeps every other panel when one crashes, and brings it back on a retry", as
 
 it.each([
   ["getRisk", ["risk"]],
+  ["getPerformance", ["performance"]],
   ["getAudit", ["audit"]],
   ["getAccount", ["positions", "orders", "trade"]],
   ["getScreener", ["screener"]],
+  ["getRegime", ["watchlist"]],
   ["getEvents", ["data"]],
   ["listBacktests", ["backtests"]],
 ] satisfies [keyof HarnessApi, PanelId[]][])(

@@ -24,6 +24,7 @@ const PANELS: [LeftTab | DockTab, string][] = [
   ["watchlist", "Watchlist"],
   ["screener", "Screener"],
   ["positions", "Positions"],
+  ["performance", "Performance"],
   ["orders", "Orders"],
   ["risk", "Risk"],
   ["alerts", "Alerts"],

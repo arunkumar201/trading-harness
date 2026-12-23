@@ -10,6 +10,10 @@ export interface PriceSource {
   has(symbol: string): boolean;
   last(symbol: string): number;
   previousClose(symbol: string): number;
+  /** Completed sessions, oldest first. */
+  readonly days: ArrayLike<number>;
+  /** The close of one of `days`. */
+  closeOn(symbol: string, day: number): number;
 }
 
 export const isWaiting = (order: StoredOrder): boolean => order.status === "OPEN";
@@ -61,6 +65,19 @@ export function equityAt(state: AccountState, price: (symbol: string) => number)
     (sum, holding) => sum + holding.quantity * price(holding.symbol),
     state.cash,
   );
+}
+
+/** Notes the equity at each close since the last one noted. Call before anything trades after them. */
+export function recordCloses(state: AccountState, prices: PriceSource): void {
+  const closes = (state.closes ??= []);
+  const known = closes.at(-1)?.session ?? state.dayStart.session - 1;
+  for (const day of Array.from(prices.days)) {
+    if (day <= known) continue;
+    closes.push({
+      session: day,
+      equity: equityAt(state, (symbol) => prices.closeOn(symbol, day)),
+    });
+  }
 }
 
 /** Holdings plus waiting buys, by stock: what the limits on size count. */

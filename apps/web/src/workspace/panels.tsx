@@ -17,6 +17,9 @@ const BacktestsPanel = lazy(async () => ({
 const PredictionsPanel = lazy(async () => ({
   default: (await import("@/features/predictions")).PredictionsPanel,
 }));
+const PerformancePanel = lazy(async () => ({
+  default: (await import("@/features/performance")).PerformancePanel,
+}));
 const RiskPanel = lazy(async () => ({ default: (await import("@/features/risk")).RiskPanel }));
 const AuditPanel = lazy(async () => ({ default: (await import("@/features/audit")).AuditPanel }));
 const DataStatusPanel = lazy(async () => ({
@@ -28,6 +31,7 @@ const PANELS = {
   screener: { title: "Screener", content: <ScreenerPanel /> },
   chart: { title: "Chart", content: <ChartPanel /> },
   positions: { title: "Positions", content: <PositionsPanel /> },
+  performance: { title: "Performance", content: <PerformancePanel /> },
   orders: { title: "Orders", content: <OrdersPanel /> },
   risk: { title: "Risk", content: <RiskPanel /> },
   alerts: { title: "Alerts", content: <AlertsPanel /> },

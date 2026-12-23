@@ -29,6 +29,16 @@ test("watchlist: opens a stock on the chart and keeps the choice after a reload"
   await expect(heading).toContainText("NIMBRASK");
 });
 
+test("market regime: says what the market is doing and that it is sample data", async ({
+  page,
+}) => {
+  await open(page);
+  const regime = page.getByRole("region", { name: "Market regime" });
+  await expect(regime).toContainText(/Market (Bullish|Bearish|Sideways|Volatile)/);
+  await expect(regime).toContainText("Close of 18 Dec 2026");
+  await expect(regime).toContainText("Sample");
+});
+
 test("screener: filters the stocks and adds one to the watchlist", async ({ page }) => {
   await open(page);
   const screener = await showTab(page, "Screener");
@@ -83,6 +93,19 @@ test("positions: shows the shares once the order fills", async ({ page, stack })
   await checkAccessibility(page);
 });
 
+test("performance: explains what is missing, then draws the curve", async ({ page, stack }) => {
+  await open(page);
+  const performance = await showTab(page, "Performance");
+  await expect(performance).toContainText("Needs 2 sessions, and there is 1.");
+  await stack.command("next-session");
+  await page.reload();
+  await expect(await showTab(page, "Performance")).toContainText("2 sessions");
+  await expect(
+    page.getByRole("figure", { name: "Value of the paper account over time" }),
+  ).toBeVisible();
+  await checkAccessibility(page);
+});
+
 test("alerts: keeps an alert and refuses one that is already true", async ({ page }) => {
   await open(page);
   const alerts = await showTab(page, "Alerts");
@@ -120,6 +143,31 @@ test("news: says that world events are not connected", async ({ page }) => {
   await open(page);
   const news = await showTab(page, "News");
   await expect(news).toContainText("WorldMonitor isn't connected");
+  await checkAccessibility(page);
+});
+
+test("news: links headlines to stocks by rule, and filters them by the stock", async ({ page }) => {
+  await open(page);
+  const news = await showTab(page, "News");
+  await news.getByRole("radio", { name: "Stock impacts" }).click();
+  await expect(news).toContainText("Rule-based links, not forecasts");
+  await expect(news).toContainText("Sample headlines");
+  await expect(news).toContainText("Crude rises");
+  await checkAccessibility(page);
+  await news.getByRole("combobox", { name: "Stocks" }).click();
+  await page.getByRole("option", { name: "Only ZELQORA" }).click();
+  await expect(news).toContainText("Zelqora Systems");
+  await expect(news).not.toContainText("Crude rises");
+});
+
+test("news: shows a company's announcements as plain text", async ({ page }) => {
+  await open(page);
+  const news = await showTab(page, "News");
+  await news.getByRole("radio", { name: "Announcements" }).click();
+  await expect(news.getByRole("region", { name: "Announcements by ZELQORA" })).toContainText(
+    "Board to consider an interim dividend",
+  );
+  await expect(news).toContainText("Sample data");
   await checkAccessibility(page);
 });
 

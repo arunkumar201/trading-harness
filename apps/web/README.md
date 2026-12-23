@@ -1,7 +1,7 @@
 # Trading workspace (web)
 
 React, Vite, TypeScript, Tailwind and shadcn/ui. One screen with a watchlist, a chart, a screener,
-paper trading, risk limits, alerts, news, backtests, an audit log, the state of the data and a chat
+paper trading and how it performed, risk limits, alerts, news, backtests, an audit log, the state of the data and a chat
 beside them. Paper trading only: nothing here can reach a broker.
 
 ## Run it
@@ -59,6 +59,13 @@ tests/            browser tests against the production build
   price counts from the exchange's time, a simulated one from its arrival.
 - When prices come back after a lost connection, or after a minute of silence, the chart loads its bars
   again. The backend's bars fill the hole and replace the candles that were built here.
+
+## News that isn't ours
+
+The news panel has three views: headlines, the stocks that headlines could touch, and what the company on
+the chart told NSE. All of that text comes from outside, so it is shown as plain text. A link needs https,
+and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
+rules written by hand, and the view always says so.
 
 ## NSE and BSE
 
