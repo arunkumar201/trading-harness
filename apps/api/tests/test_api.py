@@ -341,6 +341,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/paper/account",
         "GET /api/v1/paper/risk",
         "GET /api/v1/audit",
+        "GET /api/v1/paper/orders",
         "POST /api/v1/paper/orders",
         "DELETE /api/v1/paper/orders/{order_id}",
         "POST /api/v1/paper/kill-switch",
@@ -359,7 +360,7 @@ def test_the_contract_lists_every_route() -> None:
     text = (Path(__file__).parents[3] / "docs/contract.md").read_text()
     written = set()
     for method, path, more in re.findall(
-        r"^\| `(GET|POST|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
+        r"^\| `(GET|POST|PATCH|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
     ):
         written |= {f"{method} {path}"} | ({f"{method} {path}{more}"} if more else set())
     paths = create_app(Settings()).openapi()["paths"]
@@ -376,7 +377,7 @@ _MONEY = {
     ),
     "PositionView": ("average_price", "last_price", "market_value", "unrealised_pnl"),
     "OrderView": ("price", "trigger_price", "average_price", "charges"),
-    "RiskLimits": ("max_order_value", "max_daily_loss", "tick_size"),
+    "RiskLimits-Output": ("max_order_value", "max_daily_loss", "tick_size"),
 }
 
 
@@ -392,7 +393,7 @@ async def test_money_is_text(client: Client) -> None:
         "AccountSnapshot": [account],
         "PositionView": account["positions"],
         "OrderView": account["orders"],
-        "RiskLimits": [account["limits"]],
+        "RiskLimits-Output": [account["limits"]],
     }
     schemas = create_app(Settings()).openapi()["components"]["schemas"]
 

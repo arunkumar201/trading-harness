@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
 from harness.market import Bar, DataMeta, Instrument
-from harness.paper import TradingState
+from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
@@ -22,11 +22,12 @@ from pydantic import (
 )
 
 from harness_api.context import Role
+from harness_api.errors import ErrorCode
 from harness_api.worldmonitor.normalise import Event
 
 
 class ErrorDetail(BaseModel):
-    code: str
+    code: ErrorCode
     message: str
 
 
@@ -239,6 +240,28 @@ class UserChangeRequest(_Body):
         if self.role is None and self.password is None:
             raise ValueError("give a role or a password")
         return self
+
+
+class PlaceOrderRequest(OrderTicket):
+    """An order from the ticket. The id is needed here, so that a retry can't buy twice."""
+
+    client_order_id: str = Field(
+        min_length=1,
+        max_length=64,
+        description="An id of your own. Sending the same one again returns the first order.",
+    )
+
+    @field_validator("client_order_id")
+    @classmethod
+    def _not_a_drafts(cls, value: str) -> str:
+        if value.startswith("draft-"):
+            raise ValueError("it can't start with draft-")
+        return value
+
+
+class OrderList(BaseModel):
+    orders: list[OrderView]
+    next_cursor: str | None = Field(description="Send it as cursor for older ones. Null at the end")
 
 
 class LimitsRequest(_Body):

@@ -17,7 +17,7 @@ from harness.market import (
     OverviewData,
     market_overview,
 )
-from harness.paper import AccountSnapshot, OrderRefused, OrderTicket, PaperAccount
+from harness.paper import AccountSnapshot, OrderRefused, OrderTicket, OrderView, PaperAccount
 from harness.research import BacktestReport, BacktestSpec, factor_ic, run_backtest
 from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
 
@@ -386,8 +386,11 @@ class PaperConnector:
         )
         return self._paper_result(summary, {"draft": draft})
 
+    async def cancel(self, order_id: str) -> OrderView:
+        return await self.change(lambda account: account.cancel_order(order_id))
+
     async def _cancel(self, args: CancelOrderInput) -> ToolResult:
-        order = await self.change(lambda account: account.cancel_order(args.order_id))
+        order = await self.cancel(args.order_id)
         summary = (
             f"Paper order cancelled ({order.side.lower()} {order.quantity} {order.symbol}). "
             f"{order.reason}"
