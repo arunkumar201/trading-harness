@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     market_provider: Literal["synthetic", "bhavcopy"] = "synthetic"
     market_cache_seconds: float = Field(default=60.0, ge=0)
     # Made-up live prices for the real-time analysis, across all stocks. 0 turns them off.
-    # Only used with the synthetic market provider.
+    # Only used with the synthetic market provider. With Redis the market process makes them.
     live_sample_ticks_per_second: float = Field(default=40.0, ge=0, le=5000)
 
     gemini_api_key: SecretStr | None = None

@@ -134,6 +134,9 @@ class OrderView(BaseModel):
     limits_version: int | None = None
     strategy_id: str | None = None
     placed_at: datetime
+    synthetic: bool | None = None
+    """True when its prices are made up. None when that isn't known, as on orders saved before
+    this field existed."""
 
 
 @dataclass(slots=True)
@@ -177,7 +180,7 @@ class Order:
             raise IllegalTransition(f"order {self.id} can't go from {self.state} to {to}")
         self.state = to
 
-    def view(self) -> OrderView:
+    def view(self, *, synthetic: bool | None = None) -> OrderView:
         return OrderView(
             id=self.id,
             symbol=self.symbol,
@@ -195,6 +198,7 @@ class Order:
             limits_version=self.limits_version,
             strategy_id=self.strategy_id,
             placed_at=self.placed_at,
+            synthetic=synthetic,
         )
 
     def to_state(self) -> dict[str, Any]:

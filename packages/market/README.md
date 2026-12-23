@@ -9,6 +9,9 @@ uv run --all-packages python -m harness_market --replay day.jsonl  # replay a re
 uv run --all-packages pytest packages/market
 ```
 
+One recorded sample day is in `packages/harness/src/harness/sample/recorded_day/ticks.jsonl`, with its
+planted faults listed beside it in `faults.txt`. Pass it to `--replay` or to `ReplaySource`.
+
 Outside market hours the sample stream pretends it is 10:00 on the last trading day
 (`practice_clock`). Real feeds never do this.
 
@@ -26,7 +29,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `data/calendar/` | One file per exchange and year, naming the circulars it came from |
 | `quality.py` | Rejects or flags each tick; lists missing bars |
 | `bars.py` | Bars that close by exchange time; late ticks make corrections |
-| `live.py` | Snapshot and deltas with bounded queues |
+| `live.py` | Snapshot and deltas with bounded queues. `harness_api.market` passes it on to other processes |
 | `feed.py` | Runs a provider, reconnects, saves bars, reports health |
 | `store.py` | Raw and adjusted, sample and real kept apart; every write is a new dataset version |
 | `manifest.py` | Lists each version's files with their hashes, for `BarStore.verify()` |
@@ -47,8 +50,9 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 - A closed bar only changes through a `correction` event with a higher `revision`.
 - `day_volume` is the provider's figure where it sends one, else what this service saw.
 - A quote is `ok`, `stale`, `suspect` or `simulated`. The stale limit is three times the stock's
-  usual gap, from 15 to 60 seconds. Suspect means outside the circuit band, a jump of ten usual
-  moves (at least 1%) that no second price confirms, or a time ahead of ours.
+  usual gap, from 15 to 60 seconds. It is 60 seconds until the stock has shown ten gaps that day.
+  Suspect means outside the circuit band, a jump of ten usual moves (at least 1%) that no second
+  price confirms, or a time ahead of ours.
 - A daily bar built from minutes is marked `derived`; the exchange's daily file replaces it.
 - Read a fixed `store.dataset_version("1d")` (or `StoredHistory(version=...)`) to repeat a result.
 - A live run never builds a bar for a period that ended before it started.
@@ -108,4 +112,4 @@ all in `packages/market`.
 | #65 History store | Most | Versions, old versions readable, `verify`, crash safety | `read()` of 10 years for 500 stocks takes about 15 s (`read_table` under 1 s); old versions are never cleaned up |
 | #67 Live prices | Most | Numbered quotes with quality, newest wins for a slow reader, drop and timing figures | Redis between processes (needs the four processes of #39) |
 | #68 Bars | Most | 1m live; 5m, 15m, 1h and daily from them; corrections with old values; volume from day volume | A recorded day from #36 to compare with |
-| #69 Price quality | Most | Stale limit per stock, circuit band, jump and time checks, `feed.stale` and `feed.recovered` | Limits are untested on real market days |
+| #69 Price quality | Most | Stale limit per stock, circuit band, jump and time checks, `feed.stale` and `feed.recovered`; no false flag on the sample day | Limits are untested on real market days |

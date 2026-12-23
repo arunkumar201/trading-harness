@@ -29,6 +29,7 @@ class UnknownSymbol(ToolError)
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), purged_walk_forward(...), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
+# harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
 # harness/connectors.py  MarketConnector(provider), ResearchConnector(provider, on_run=None), PaperConnector(account)
 ```
 
@@ -88,7 +89,7 @@ All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sen
 
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
 // OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
-//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at"}
+//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at","synthetic":true}
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
 //   "positions":[{"symbol","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
 //   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,
@@ -120,6 +121,7 @@ sends a `: still working` comment line every 15 seconds.
 // ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at"}
 // Conversations list {"conversations":[{"id","title","created_at","updated_at"}]}
 // OrderTicket also takes "client_order_id" (same id returns the first order). OrderView also has "price","trigger_price".
+// OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
 ```
 
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
@@ -189,8 +191,12 @@ The API runs queued research itself. Where `python -m harness_api.worker` runs, 
 `python -m harness_api.market` (port 8002), `.core` (8001) and `.worker` (8003). SIGTERM ends each one, and the API,
 within 30 seconds with exit code 0. `market` and `core` never import an AI client.
 
+`market` sends live prices on the Redis channel `harness:quotes`. Read them with `QuoteReader` from
+`harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
+`market` or Redis is gone. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
+
 | Method and path | Returns |
 |---|---|
 | `GET /healthz` | 200 `{"status":"ok"}`, process is up |
-| `GET /readyz` | `{"ready": bool}`: 200 when it can do its job, else 503. `core` is ready only after recovery |
+| `GET /readyz` | `{"ready": bool}`: 200 when it can do its job, else 503. `market` is ready while prices come in and go out, or when it has no feed to run. `core` is ready only after recovery |
 | `GET /metrics` | Prometheus text |

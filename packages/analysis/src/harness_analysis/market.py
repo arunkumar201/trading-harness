@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Sequence
 from datetime import date, time
+from typing import Protocol
 
 from harness.calendar import IST
-from harness_market import Flag, MarketFeed, Quote, TimeBar
+from harness_market import Flag, LiveHub, Quote, TimeBar
 
 from harness_analysis.engine import SESSION_MINUTES
 from harness_analysis.types import LiveQuote, Quality
@@ -30,11 +31,16 @@ def to_live_quote(quote: Quote, sequence: int) -> LiveQuote:
     )
 
 
-class MarketQuotes:
-    """A :class:`~harness_analysis.service.QuoteFeed` over a running ``MarketFeed``."""
+class HasHub(Protocol):
+    """A ``MarketFeed`` in this process, or a reader of the one in the market process."""
 
-    def __init__(self, feed: MarketFeed) -> None:
-        self._feed = feed
+    hub: LiveHub
+
+
+class MarketQuotes:
+    """A :class:`~harness_analysis.service.QuoteFeed` over live prices."""
+
+    def __init__(self, feed: HasHub) -> None:
         # Listen from now, so nothing published before ``quotes`` is first read is missed.
         self._listening = feed.hub.subscribe()
 
