@@ -208,7 +208,7 @@ class _Recorded(ToolRunner):
     """Answers reading tools from the case. Everything else runs for real."""
 
     def __init__(self, real: ToolRunner, results: dict[str, dict[str, Any]]) -> None:
-        super().__init__(real.registry, 30.0)
+        super().__init__(real.registry)
         self._results = results
 
     async def run(self, name: str, arguments: dict[str, Any]) -> ToolResult:

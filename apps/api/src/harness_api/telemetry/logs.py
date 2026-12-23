@@ -79,7 +79,10 @@ def configure_logging(level: str, secrets: Iterable[str], process: str) -> None:
     handler.setFormatter(
         structlog.stdlib.ProcessorFormatter(
             # The packages use plain logging, so name the details they may add to a line.
-            foreign_pre_chain=[structlog.stdlib.ExtraAdder(allow={"run", "status", "tool"}), *shared],
+            foreign_pre_chain=[
+                structlog.stdlib.ExtraAdder(allow={"run", "status", "tool"}),
+                *shared,
+            ],
             processors=[
                 structlog.stdlib.ProcessorFormatter.remove_processors_meta,
                 structlog.processors.JSONRenderer(serializer=dumps),

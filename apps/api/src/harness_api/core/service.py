@@ -45,9 +45,9 @@ from harness_api.core.commands import (
 from harness_api.core.lease import Lease, LeaseLost
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
-from harness_api.telemetry import configure_logging, configure_tracing
 from harness_api.paper import PaperService
 from harness_api.settings import Settings
+from harness_api.telemetry import configure_logging, configure_tracing
 
 log = structlog.get_logger("harness_api.core")
 
