@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 from harness.domain import Coverage
@@ -20,7 +21,7 @@ from harness_market import (
 )
 from harness_market.corporate_actions import ActionType, CorporateAction, adjust
 from harness_market.session import IST
-from hypothesis import given
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 A, B, C, D = (InstrumentId(f"NSE:{name}") for name in ("ALPHA", "BETA", "GAMMA", "DELTA"))
@@ -318,3 +319,87 @@ def test_asof_versions_know_when_they_were_published(store: BarStore, now: Now) 
     store.write([bar(1, "100")])
     times = [at for _, at in store._dataset("1d").versions()]
     assert times == [None, now.at.astimezone(UTC)]
+
+
+# ---- a later fact never changes an earlier answer: the other three kinds of fact -----------------
+
+CLOSES = st.integers(50, 60).map(str)
+DATES = st.integers(1, 9)
+
+
+@settings(max_examples=40, deadline=None)
+@given(
+    first=st.dictionaries(st.tuples(st.sampled_from([A, B]), DATES), CLOSES, min_size=1),
+    fixes=st.lists(st.tuples(st.sampled_from([A, B]), DATES, CLOSES), max_size=6),
+    ask=st.integers(1, 28),
+)
+def test_asof_a_later_correction_never_changes_an_earlier_price(
+    first: dict[tuple[InstrumentId, int], str],
+    fixes: list[tuple[InstrumentId, int, str]],
+    ask: int,
+) -> None:
+    now = Now()
+    with TemporaryDirectory() as folder:
+        store = BarStore(Path(folder), synthetic=False, clock=now)
+
+        def seen(at: int) -> list[TimeBar]:
+            return AsOfView(evening(at), prices=store).bars([A, B])
+
+        now.at = evening(10)
+        store.write([bar(n, close, who) for (who, n), close in first.items()])
+        earlier = {}
+        for number, (who, n, close) in enumerate(fixes):
+            if (who, n) not in first:
+                continue
+            now.at = evening(11 + number)
+            store.write([bar(n, close, who, revision=1 + number)])
+            earlier[11 + number] = seen(11 + number)
+            assert [b.close for b in seen(9)] == [
+                Decimal(first[key]) for key in sorted(first, key=lambda k: (str(k[0]), k[1]))
+            ]
+        for at, then in earlier.items():
+            assert seen(at) == then  # every later correction left it alone
+        assert all(b.start <= evening(ask) for b in seen(ask))
+
+
+@given(
+    lots=st.lists(st.integers(1, 50), min_size=1, max_size=4),
+    ratios=st.lists(st.integers(2, 9), min_size=1, max_size=4),
+    ask=st.integers(5, 14),
+)
+def test_asof_a_later_instrument_or_action_record_never_changes_an_earlier_answer(
+    lots: list[int], ratios: list[int], ask: int
+) -> None:
+    with TemporaryDirectory() as folder:
+        store = BarStore(Path(folder), synthetic=False)
+        stocks = [
+            replace(GAMMA, lot_size=lot, available_at=evening(5 + 2 * n))
+            for n, lot in enumerate(lots)
+        ]
+        splits = [
+            CorporateAction(
+                instrument=A,
+                type=ActionType.SPLIT,
+                ex_date=day(3),
+                record_date=None,
+                announced_at=evening(1),
+                available_at=evening(5 + 2 * n),
+                source="test",
+                ratio=(ratio, 1),
+                action_id="split-1",
+            )
+            for n, ratio in enumerate(ratios)
+        ]
+
+        def answer(stocks: list[InstrumentVersion], splits: list[CorporateAction]) -> object:
+            view = AsOfView(evening(ask), prices=store, instruments=stocks, actions=splits)
+            return view.master.versions, view.actions
+
+        assert answer(stocks, splits) == answer(
+            [s for s in stocks if s.known_from() <= evening(ask)],
+            [s for s in splits if s.available_at <= evening(ask)],
+        )
+        versions, actions = answer(stocks, splits)  # type: ignore[misc]
+        newest = (ask - 5) // 2
+        assert [v.lot_size for v in versions] == [lots[min(newest, len(lots) - 1)]]
+        assert [a.ratio for a in actions] == [(ratios[min(newest, len(ratios) - 1)], 1)]
