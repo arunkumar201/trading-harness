@@ -31,8 +31,8 @@ class Settings(BaseSettings):
     login_attempts_per_client: int = Field(default=5, ge=1)  # in 15 minutes
     login_attempts_total: int = Field(default=100, ge=1)
     cors_origins: Annotated[list[str], NoDecode] = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
+        "http://localhost:3100",
+        "http://127.0.0.1:3100",
     ]
     web_dist_dir: Path | None = None
     code_version: str = Field(default="dev", max_length=64)

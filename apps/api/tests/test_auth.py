@@ -178,7 +178,7 @@ async def test_login_needs_a_password_to_be_set(connect: Connect) -> None:
     [
         ("http://localhost", 200),
         ("http://localhost:80", 200),
-        ("http://localhost:5173", 200),  # in CORS_ORIGINS
+        ("http://localhost:3100", 200),  # in CORS_ORIGINS
         (None, 403),
         ("null", 403),
         ("", 403),

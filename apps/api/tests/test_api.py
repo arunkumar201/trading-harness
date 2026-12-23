@@ -253,12 +253,12 @@ async def test_body_limit(client: Client) -> None:
 async def test_headers(client: Client) -> None:
     reply = await client.get(
         "/api/v1/market/overview",
-        headers={"X-Request-ID": "my-request-1", "Origin": "http://localhost:5173"},
+        headers={"X-Request-ID": "my-request-1", "Origin": "http://localhost:3100"},
     )
     assert reply.headers["x-request-id"] == "my-request-1"
     assert reply.headers["server-timing"].startswith("app;dur=")
     assert reply.headers["content-encoding"] == "gzip"
-    assert reply.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert reply.headers["access-control-allow-origin"] == "http://localhost:3100"
     other = await client.get(
         "/healthz", headers={"X-Request-ID": "bad id\t", "Origin": "http://evil.example"}
     )

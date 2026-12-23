@@ -259,7 +259,7 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`
 (503) means this process doesn't own the account and nothing was changed.
 
-## `apps/web` (React, Vite, shadcn/ui; dev port 5173)
+## `apps/web` (React, Vite, shadcn/ui; dev port 3100)
 
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
 The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
