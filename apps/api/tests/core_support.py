@@ -59,8 +59,13 @@ class ReplayedCore:
         self.process: subprocess.Popen[bytes] | None = None
         self.newest: dict[str, Any] | None = None
 
+    async def feed(self) -> None:
+        """Called while a start waits for prices. Sends the newest one again."""
+        if self.newest is not None:
+            await self.send(self.newest)
+
     async def start(self, *, price_wait: float = 30, feed: bool = True) -> None:
-        """Until it is ready. ``feed`` sends the newest trade meanwhile, as a price feed does."""
+        """Until it is ready. ``feed`` is whether prices go on meanwhile."""
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
@@ -91,9 +96,10 @@ class ReplayedCore:
             assert self.process is not None
             assert self.process.poll() is None, self.log.read_text()
             try:
-                if feed and self.newest is not None:
-                    await self.send(self.newest)
-                return (await self.http.get("/readyz")).status_code == 200
+                reply = await self.http.get("/readyz")
+                if feed and reply.json()["state"] == "recovering":
+                    await self.feed()
+                return reply.status_code == 200
             except httpx.TransportError:
                 return False
 

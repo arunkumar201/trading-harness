@@ -6,6 +6,7 @@
 #   scripts/test.sh web      the web app
 #   scripts/test.sh vendor   the copied projects, with their own tests
 #   scripts/test.sh e2e      the web app in a real browser
+#   scripts/test.sh crash    kills core in a replayed day, 10 times or as in: crash --kills 100
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
@@ -50,11 +51,18 @@ e2e() {
   pnpm --dir apps/web test:e2e
 }
 
+# Needs Docker, and a few minutes. Not part of "everything".
+crash() {
+  need uv "Run scripts/setup.sh first."
+  uv run --locked --all-packages pytest tests/crash "$@"
+}
+
 case "${1:-all}" in
   python) python ;;
   web) web ;;
   vendor) vendor ;;
   e2e) e2e ;;
+  crash) shift; crash "$@" ;;
   all) python; vendor; web ;;
   -h | --help) usage; exit 0 ;;
   *) die "Unknown part $1. See --help." ;;

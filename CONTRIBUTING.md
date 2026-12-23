@@ -23,6 +23,7 @@ The scripts work on macOS and Linux. On Windows, use WSL.
 | Run everything as in production | `scripts/start.sh`, then `scripts/stop.sh` |
 | Fix formatting and check style and types | `scripts/lint.sh --fix` |
 | Run the tests | `scripts/test.sh`, or `scripts/test.sh python` or `web` |
+| Kill `core` in a replayed day | `scripts/test.sh crash`, or `scripts/test.sh crash --kills 100`. Needs Docker |
 | Test the web app in a browser | `scripts/test.sh e2e`, after `pnpm --dir apps/web exec playwright install chromium` |
 | Test the database rights and partitions | `uv run --all-packages pytest apps/api -m integration`. It starts its own PostgreSQL in Docker, and is skipped without Docker |
 | Run one Python test | `cd packages/harness && uv run --all-packages pytest -k kill_switch` |
