@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections import Counter
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
 
@@ -108,7 +109,7 @@ async def test_it_fits_the_ports_and_everything_is_marked(market: SampleMarket) 
 def test_the_rules_look_like_the_exchanges(market: SampleMarket) -> None:
     rules = market.rules()
     assert set(rules) == {i.symbol for i in market.instruments()}
-    assert {r.tick_size for r in rules.values()} == {0.01, 0.05}
+    assert {r.tick_size for r in rules.values()} == {Decimal("0.01"), Decimal("0.05")}
     assert {r.circuit_band_pct for r in rules.values()} == {10, 20}
     assert RiskLimits(instrument_rules=rules).rule("ZELQORA") == rules["ZELQORA"]
 
