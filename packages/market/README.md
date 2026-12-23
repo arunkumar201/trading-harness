@@ -107,7 +107,7 @@ all in `packages/market`.
 | #61 Calendar | Most | NSE files for 2022 to 2027 and BSE files for 2025 to 2027 with circular numbers, special sessions, settlement days (not NSE 2022 or BSE 2025), `add_sessions` | 2027 muhurat hours, 2020 and 2021, BSE 2022 to 2024; a person should compare the circulars once |
 | #62 Instrument master | Most | Dated records, lookup by symbol, ISIN and day, renames, delisting, list import, CSV, used by the tick gate | A real instrument list, Parquet |
 | #63 Corporate actions | Most | Split, bonus and cash dividend as events, exact fractions, known-at time, holdings | Rights, merger and symbol change raise an error; not yet used by `StoredHistory` |
-| #64 Daily file adapters | Most | NSE (both layouts) and BSE readers, row checks, missing or closed, file hash, contract checks | Never run against the exchanges, terms of use unchecked, BSE address unverified, no schedule |
+| #64 Daily file adapters | Most | NSE (both layouts) and BSE readers, row checks, missing or closed, file hash, contract checks | Never run against the exchanges, terms of use unchecked, BSE address unverified |
 | #65 History store | Most | Versions, old versions readable, `verify`, crash safety | `read()` of 10 years for 500 stocks takes about 15 s (`read_table` under 1 s); old versions are never cleaned up |
 | #67 Live prices | Most | Numbered quotes with quality, newest wins for a slow reader, drop and timing figures | Redis between processes (needs the four processes of #39) |
 | #68 Bars | Most | 1m live; 5m, 15m, 1h and daily from them; corrections with old values; volume from day volume | A recorded day from #36 to compare with |

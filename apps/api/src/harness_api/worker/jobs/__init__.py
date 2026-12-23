@@ -6,9 +6,20 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from harness_api.services import Services
+from harness_api.worker.jobs.ingest import DailyPrices, daily_source
+from harness_api.worker.queue import JobQueue
 from harness_api.worker.runner import JobFunction
 from harness_api.worker.scheduler import Plan
 
 
-def all_jobs(services: Services) -> tuple[Mapping[str, JobFunction], Sequence[Plan]]:
-    return {}, ()
+def all_jobs(
+    services: Services, queue: JobQueue
+) -> tuple[Mapping[str, JobFunction], Sequence[Plan]]:
+    settings = services.settings
+    functions: dict[str, JobFunction] = {}
+    plans: list[Plan] = []
+    for name in settings.daily_prices:
+        prices = DailyPrices(daily_source(name, settings.market_data_dir), queue, services.sessions)
+        functions.update(prices.functions())
+        plans.append(prices.plan)
+    return functions, plans

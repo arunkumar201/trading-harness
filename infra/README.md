@@ -32,6 +32,7 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 - **Four processes, one image:** `api`, `market`, `core` and `worker`. Each one stops and restarts alone, for example `docker compose stop worker`. `market` and `core` are empty for now (issues #67 and #50). Never start a second `core`.
 - **The worker runs queued research and the background jobs of the `jobs` table.** For more at once: `docker compose up --detach --scale worker=3`. With no worker, both wait in the queue. A job of a worker that died starts again within a minute.
 - **A failed job** stays in the table with its `error`: `SELECT id, attempts, error FROM jobs WHERE status = 'failed'`.
+- **Daily prices:** the worker collects them for each source in `DAILY_PRICES`, from 18:00 IST on session days. It looks every 15 minutes, raises `DailyPricesLate` if they are still missing at 08:00, and fills older gaps every session evening. For past sessions: `docker compose exec worker python -m harness_api.worker.backfill nse 2026-01-01 2026-12-18`. `GET /api/v1/data/status` lists what is there and what is missing. The app does not show these prices yet.
 - **Logs:** `docker compose logs --follow api market core worker`. Each line is JSON.
 - **Database copy:** `docker compose exec -T postgres pg_dump -U harness -Fc harness > harness.dump`
 - **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.

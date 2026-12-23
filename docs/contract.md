@@ -52,6 +52,7 @@ All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sen
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180` | `{"symbol","bars":[Bar],"meta":DataMeta}` |
+| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
@@ -70,6 +71,13 @@ All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sen
 // Event
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
  "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
+
+// DailySourceStatus: the daily prices that the worker collects. Dates are sessions. One is expected from 08:00 IST
+// the next day, and "late" means that the expected one is not complete. "rows" and the rejected rows are those of
+// the last complete session. "problem" is set when a year has no holiday list, and then the gaps are not known.
+{"source":"sample|nse|bse","synthetic":false,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
+ "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
+ "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},

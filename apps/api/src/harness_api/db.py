@@ -398,6 +398,22 @@ class JobRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class DailyPriceDayRow(Base):
+    """What one source gave for one trading day. See ``harness_api.data_status``."""
+
+    __tablename__ = "daily_price_days"
+
+    source: Mapped[str] = mapped_column(String(16), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    status: Mapped[str] = mapped_column(String(16))  # ok, missing or failed
+    rows: Mapped[int]
+    rejected_rows: Mapped[int]
+    rejected: Mapped[list[dict[str, Any]]] = mapped_column(JsonColumn)  # the first of them
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class ForecastRow(Base):
     """The columns of the forecast ledger in ``harness_monitoring``, which is still in SQLite.
 

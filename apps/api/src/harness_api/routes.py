@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.market import OverviewData, UnknownSymbol
-from harness.paper import AccountSnapshot, OrderTicket, OrderView, TradingState
+from harness.paper import AccountSnapshot, OrderTicket, OrderView, TradingState, utc_now
 from harness.research import BacktestSpec
 from harness.tools import ToolError, ToolResult
 from sqlalchemy.exc import SQLAlchemyError
@@ -21,6 +21,7 @@ from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
 from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
 from harness_api.context import Caller
+from harness_api.data_status import daily_status
 from harness_api.db import is_database_down, is_up
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.services import Services
@@ -226,6 +227,13 @@ async def bars(app: App, symbol: Id, days: Annotated[int, Query(ge=1, le=3650)] 
         return json_response(await app.market_cache.get(f"bars:{symbol}:{days}", compute))
     except UnknownSymbol as error:
         raise ApiError(404, "unknown_symbol", str(error)) from error
+
+
+@api.get("/data/status", response_model=schemas.DataStatus, tags=["market"])
+async def data_status(app: App) -> Response:
+    return json_response(
+        {"sources": await daily_status(app.sessions, app.settings.daily_prices, utc_now())}
+    )
 
 
 @api.get("/intelligence/events", response_model=schemas.EventList, tags=["intelligence"])
