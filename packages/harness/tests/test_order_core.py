@@ -238,6 +238,16 @@ def test_no_fill_on_the_locked_side_of_the_circuit() -> None:
     assert acc.reconcile() == []
 
 
+def test_a_circuit_limit_is_rounded_to_the_tick_and_counted() -> None:
+    # 20% above 101.30 is 121.56, but the highest price that can trade is 121.55.
+    acc = account({"A": [101.3, 121.55, 121.6]})
+    acc.place_order(ticket())
+    acc.place_order(limit(101))  # not reached, so no limit held it back
+    acc.provider.advance()
+    assert {o.status for o in acc.snapshot().orders} == {"OPEN"}
+    assert acc.blocked == {"UPPER_BAND": 1}
+
+
 # --- trading states ---------------------------------------------------------------------------
 
 

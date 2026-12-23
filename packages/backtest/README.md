@@ -30,7 +30,8 @@ report = build_report(result)  # JSON-ready, with warnings
   started is not caught.
 - Charges are the NSE rates of the day, and dated price bands hold back fills at a circuit limit
   (`DatedPaperAccount`). Load the exchange's list with `PriceBands.from_csv`; without it every stock
-  is assumed to have a 20% band.
+  is assumed to have a 20% band. The report counts the fills held back, by reason, under
+  `fills_blocked`.
 - Every order passes the paper account's risk checks. A refused or cancelled order is counted in the
   report.
 - A risk limit that engages the kill switch stays engaged, and the report says from which day.

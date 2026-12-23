@@ -11,7 +11,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -192,6 +192,8 @@ class RunResult:
     stopped_on: date | None  # the day a risk limit engaged the kill switch
     untraded: list[str]  # held at the end, with no price on the last day
     splits: list[Split]
+    blocked: dict[str, int] = field(default_factory=dict)
+    """Fills that a circuit limit held back, by reason. An order counts again on each such day."""
 
 
 def run_backtest(
@@ -291,6 +293,7 @@ def run_backtest(
         stopped_on=stopped_on,
         untraded=_untraded(source, final, days[-1]),
         splits=splits,
+        blocked={reason.value: count for reason, count in account.blocked.items()},
     )
 
 
