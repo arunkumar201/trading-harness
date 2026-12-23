@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from harness.market import Instrument
-from harness_research.mapping import explain_events, load_exposures, map_events
+from harness_research.mapping import explain_events, load_exposures, map_events, rule_lines
 from harness_research.news import NewsItem
 
 NEW_FACTORS = {
@@ -174,3 +174,58 @@ def test_our_own_sentences_never_carry_the_headlines_words() -> None:
     (event,) = explain_events([headline(title)], STOCKS)
     for link in event.links:
         assert "evil" not in link.model_dump_json()
+
+
+# --- the reason fits the direction ------------------------------------------------------------
+
+# Facts that hold whichever way the factor moves. A new reason either joins them or gets a
+# ``reason_down``.
+TRUE_BOTH_WAYS = {
+    "paint inputs come from crude",
+    "jet fuel is a large airline cost",
+    "tyre inputs and freight depend on crude",
+    "cement relies on fuel-heavy transport",
+    "earnings in dollars, costs in rupees",
+    "exports to the US",
+    "imports priced in dollars",
+    "airline depends on imports",
+    "imported raw materials",
+    "rate-sensitive technology exporters",
+    "rural demand",
+    "two-wheeler demand",
+    "tractor sales",
+    "hydro power output",
+    "fertiliser demand",
+    "large order book in the Middle East",
+    "buys crude straight from Rosneft under a long contract",
+    "textile exporter that sells to the US",
+    "shrimp goes to the US",
+    "engineering exporter that sells to the US",
+    # A headline about an election has no up or down.
+    "prices swing more around national results, and the direction has differed each time",
+}
+
+
+def test_every_reason_for_a_rise_only_has_one_for_a_fall() -> None:
+    assert {row.reason for row in load_exposures() if row.reason_down is None} == TRUE_BOTH_WAYS
+
+
+@pytest.mark.parametrize(
+    ("title", "direction", "reason"),
+    [
+        ("Steel prices rise", 1, "mills earn more per tonne"),
+        ("Steel prices fall", -1, "mills earn less per tonne"),
+        (
+            "Steel prices in focus",
+            0,
+            "steel prices up: mills earn more per tonne; "
+            "steel prices down: mills earn less per tonne",
+        ),
+    ],
+)
+def test_the_reason_fits_the_direction(title: str, direction: int, reason: str) -> None:
+    mill = Instrument(symbol="TATASTEEL", name="Tata Steel", sector="Metals")
+    (event,) = explain_events([headline(title)], [mill], symbol="TATASTEEL")
+    assert [(link.direction, link.reason) for link in event.links] == [(direction, reason)]
+    (line,) = rule_lines([headline(title)], mill)["e1"]
+    assert f"TATASTEEL: {reason} (rule steel-tatasteel" in line

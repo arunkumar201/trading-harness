@@ -73,7 +73,7 @@ def explain_events(
             continue
         # The path of a bare name repeats words of the title, so say it in our own.
         what = impact.path[0] if rule else "the title names the company"
-        reason = rule.reason if rule else "news about the company itself"
+        reason = impact.path[1] if rule else "news about the company itself"
         link = found.setdefault(impact.event_id, {}).setdefault(
             (what, reason, impact.direction, impact.strength),
             EventLink(
@@ -111,13 +111,12 @@ def explain_events(
 
 def rule_lines(items: Sequence[NewsItem], stock: Instrument) -> dict[str, list[str]]:
     """What the rules say about ``stock``, by item id: a sentence for each link, in our words."""
-    rules = {row.id: row for row in load_exposures()}
     out: dict[str, list[str]] = {}
     for impact in map_events(items, [stock]):
         if impact.rule_id != NAMED:
             out.setdefault(impact.event_id, []).append(
                 f"Rule-based link, not a forecast: {impact.path[0]} {COULD[impact.direction]} "
-                f"{stock.symbol}: {rules[impact.rule_id].reason} "
+                f"{stock.symbol}: {impact.path[1]} "
                 f"(rule {impact.rule_id}, strength {impact.strength})."
             )
     return out

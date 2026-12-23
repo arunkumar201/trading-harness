@@ -1,7 +1,9 @@
 # Which stocks a factor bears on. `direction` is the effect when the factor goes up: crude oil,
 # steel or gold prices rise, the rupee weakens (usd_inr), US rates rise, or the monsoon is good. For
 # events, up is the event growing: fighting spreads, sanctions, tariffs or a duty are imposed.
-# A fall is read as the mirror image. `sector: market` means every stock.
+# A fall is read as the mirror image: the direction turns around, and `reason_down` is the reason to show.
+# Leave `reason_down` out only when `reason` is true whichever way the factor moves ("imports priced
+# in dollars"). It says no more than the mirror of `reason`. `sector: market` means every stock.
 # Every row is a rule written by hand, not a forecast: it says how a factor could bear on a stock.
 # `strength` is a judgement, not a measurement. Where a source speaks of an industry ("paint
 # makers") without naming a company, the choice of company is ours.
@@ -11,6 +13,7 @@
   direction: -1
   strength: high
   reason: "fuel retailer can't always pass costs on"
+  reason_down: "cheaper crude eases costs that a fuel retailer can't always pass on"
   source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
   checked_on: 2026-12-23
 - id: crude-bpcl
@@ -19,6 +22,7 @@
   direction: -1
   strength: high
   reason: "fuel retailer can't always pass costs on"
+  reason_down: "cheaper crude eases costs that a fuel retailer can't always pass on"
   source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
   checked_on: 2026-12-23
 - id: crude-hpcl
@@ -27,6 +31,7 @@
   direction: -1
   strength: high
   reason: "fuel retailer can't always pass costs on"
+  reason_down: "cheaper crude eases costs that a fuel retailer can't always pass on"
   source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
   checked_on: 2026-12-23
 - id: crude-ongc
@@ -35,6 +40,7 @@
   direction: 1
   strength: medium
   reason: "upstream producer may gain for a while"
+  reason_down: "upstream producer may lose for a while"
   source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
   checked_on: 2026-12-23
 - id: crude-reliance
@@ -43,6 +49,7 @@
   direction: 0
   strength: medium
   reason: "dearer feedstock against stronger refining margins"
+  reason_down: "cheaper feedstock against weaker refining margins"
   source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
   checked_on: 2026-12-23
 - id: crude-asianpaint
@@ -99,6 +106,7 @@
   direction: -1
   strength: low
   reason: "dearer logistics and packaging"
+  reason_down: "cheaper logistics and packaging"
   source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
   checked_on: 2026-12-23
 - id: usdinr-it
@@ -187,6 +195,7 @@
   direction: -1
   strength: low
   reason: "lower returns in Indian shares"
+  reason_down: "less of a drag on returns in Indian shares"
   source: "https://newsonair.gov.in/us-monetary-policy-developments-impact-indian-financial-markets-says-rbi/"
   checked_on: 2026-12-23
 - id: monsoon-fmcg
@@ -243,6 +252,7 @@
   direction: -1
   strength: low
   reason: "less coal power is needed"
+  reason_down: "more coal power is needed"
   source: "https://www.businesstoday.in/amp/markets/stocks/story/below-normal-monsoon-stocks-likely-to-be-impacted-as-el-nino-odds-rise-525774-2026-04-15"
   checked_on: 2026-12-23
 - id: monsoon-chambal
@@ -267,6 +277,7 @@
   direction: 1
   strength: high
   reason: "mills earn more per tonne"
+  reason_down: "mills earn less per tonne"
   source: "https://www.engineeringnews.co.za/article/indian-steel-prices-set-to-rise-further-on-coking-coal-costs-demand-revival-2026-09-08"
   checked_on: 2026-12-23
 - id: steel-jswsteel
@@ -275,6 +286,7 @@
   direction: 1
   strength: high
   reason: "mills earn more per tonne"
+  reason_down: "mills earn less per tonne"
   source: "https://www.engineeringnews.co.za/article/indian-steel-prices-set-to-rise-further-on-coking-coal-costs-demand-revival-2026-09-08"
   checked_on: 2026-12-23
 - id: steel-sail
@@ -283,6 +295,7 @@
   direction: 1
   strength: high
   reason: "mills earn more per tonne"
+  reason_down: "mills earn less per tonne"
   source: "https://www.engineeringnews.co.za/article/indian-steel-prices-set-to-rise-further-on-coking-coal-costs-demand-revival-2026-09-08"
   checked_on: 2026-12-23
 - id: steel-auto
@@ -291,6 +304,7 @@
   direction: -1
   strength: medium
   reason: "dearer input for vehicle makers"
+  reason_down: "cheaper input for vehicle makers"
   source: "https://www.autocarpro.in/news/subtle-steel-price-increases-add-fresh-pressure-on-auto-costs-130712"
   checked_on: 2026-12-23
 - id: steel-infra
@@ -299,6 +313,7 @@
   direction: -1
   strength: low
   reason: "dearer input for construction"
+  reason_down: "cheaper input for construction"
   source: "https://www.engineeringnews.co.za/article/indian-steel-prices-set-to-rise-further-on-coking-coal-costs-demand-revival-2026-09-08"
   checked_on: 2026-12-23
 - id: gold-muthoot
@@ -307,6 +322,7 @@
   direction: 1
   strength: high
   reason: "pledged gold is worth more, so loans grow"
+  reason_down: "pledged gold is worth less, so it backs smaller loans"
   source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
   checked_on: 2026-12-23
 - id: gold-manappuram
@@ -315,6 +331,7 @@
   direction: 1
   strength: high
   reason: "pledged gold is worth more, so loans grow"
+  reason_down: "pledged gold is worth less, so it backs smaller loans"
   source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
   checked_on: 2026-12-23
 - id: gold-titan
@@ -323,6 +340,7 @@
   direction: -1
   strength: medium
   reason: "buyers put off jewellery"
+  reason_down: "buyers have less reason to put off jewellery"
   source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
   checked_on: 2026-12-23
 - id: gold-kalyan
@@ -331,6 +349,7 @@
   direction: -1
   strength: medium
   reason: "buyers put off jewellery"
+  reason_down: "buyers have less reason to put off jewellery"
   source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
   checked_on: 2026-12-23
 - id: gold-senco
@@ -339,6 +358,7 @@
   direction: -1
   strength: medium
   reason: "buyers put off jewellery"
+  reason_down: "buyers have less reason to put off jewellery"
   source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
   checked_on: 2026-12-23
 - id: west-asia-ioc
@@ -347,6 +367,7 @@
   direction: -1
   strength: medium
   reason: "fuel retailer may struggle to pass on dearer crude"
+  reason_down: "less risk of dearer crude that a fuel retailer may struggle to pass on"
   source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
   checked_on: 2026-12-23
 - id: west-asia-bpcl
@@ -355,6 +376,7 @@
   direction: -1
   strength: medium
   reason: "fuel retailer may struggle to pass on dearer crude"
+  reason_down: "less risk of dearer crude that a fuel retailer may struggle to pass on"
   source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
   checked_on: 2026-12-23
 - id: west-asia-hpcl
@@ -363,6 +385,7 @@
   direction: -1
   strength: medium
   reason: "fuel retailer may struggle to pass on dearer crude"
+  reason_down: "less risk of dearer crude that a fuel retailer may struggle to pass on"
   source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
   checked_on: 2026-12-23
 - id: west-asia-indigo
@@ -371,6 +394,7 @@
   direction: -1
   strength: medium
   reason: "flight cancellations and dearer jet fuel"
+  reason_down: "less risk of flight cancellations and dearer jet fuel"
   source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
   checked_on: 2026-12-23
 - id: west-asia-ongc
@@ -379,6 +403,7 @@
   direction: 1
   strength: low
   reason: "upstream producer may earn more, less any windfall tax"
+  reason_down: "upstream producer may earn less"
   source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
   checked_on: 2026-12-23
 - id: west-asia-lt
@@ -395,6 +420,7 @@
   direction: 1
   strength: medium
   reason: "hopes of more aircraft orders as defence spending rises"
+  reason_down: "less hope of more aircraft orders from higher defence spending"
   source: "https://www.motilaloswal.com/learning-centre/2026/3/top-indian-stock-market-sectors-that-benefit-from-war"
   checked_on: 2026-12-23
 - id: west-asia-bel
@@ -403,6 +429,7 @@
   direction: 0
   strength: medium
   reason: "hopes of more defence orders against parts bought from Israel"
+  reason_down: "less hope of more defence orders against less risk to parts bought from Israel"
   source: "https://www.businesstoday.in/amp/markets/stocks/story/stock-impact-winners-losers-from-iran-war-primary-secondary-effects-across-10-sectors-518715-2026-03-02"
   checked_on: 2026-12-23
 - id: west-asia-bdl
@@ -411,6 +438,7 @@
   direction: 0
   strength: medium
   reason: "hopes of more defence orders against parts bought from Israel"
+  reason_down: "less hope of more defence orders against less risk to parts bought from Israel"
   source: "https://www.businesstoday.in/amp/markets/stocks/story/stock-impact-winners-losers-from-iran-war-primary-secondary-effects-across-10-sectors-518715-2026-03-02"
   checked_on: 2026-12-23
 - id: pakistan-hal
@@ -419,6 +447,7 @@
   direction: 1
   strength: medium
   reason: "attention on defence orders and how fast they are met"
+  reason_down: "less attention on defence orders and how fast they are met"
   source: "https://www.business-standard.com/markets/news/defence-stocks-in-focus-hal-grse-gain-as-india-conducts-operation-sindoor-125050700321_1.html"
   checked_on: 2026-12-23
 - id: pakistan-bel
@@ -427,6 +456,7 @@
   direction: 1
   strength: medium
   reason: "attention on defence orders and how fast they are met"
+  reason_down: "less attention on defence orders and how fast they are met"
   source: "https://www.business-standard.com/markets/news/defence-stocks-in-focus-hal-grse-gain-as-india-conducts-operation-sindoor-125050700321_1.html"
   checked_on: 2026-12-23
 - id: pakistan-bdl
@@ -435,6 +465,7 @@
   direction: 1
   strength: medium
   reason: "attention on defence orders and how fast they are met"
+  reason_down: "less attention on defence orders and how fast they are met"
   source: "https://www.business-standard.com/markets/news/defence-stocks-in-focus-hal-grse-gain-as-india-conducts-operation-sindoor-125050700321_1.html"
   checked_on: 2026-12-23
 - id: pakistan-indigo
@@ -443,6 +474,7 @@
   direction: -1
   strength: high
   reason: "airports shut and flights stop"
+  reason_down: "less risk that airports shut and flights stop"
   source: "https://www.business-standard.com/amp/markets/news/indigo-spicejet-aviation-stocks-fly-amid-easing-tensions-between-ind-pak-125051200270_1.html"
   checked_on: 2026-12-23
 - id: sanctions-reliance
@@ -459,6 +491,7 @@
   direction: -1
   strength: low
   reason: "other crude, shipping and insurance cost more, though Fitch expects little effect on margins"
+  reason_down: "less need for dearer crude, shipping and insurance, though Fitch expects little effect on margins"
   source: "https://www.business-standard.com/industry/news/india-omcs-impact-us-sanctions-russian-oil-fitch-ratings-125111701402_1.html"
   checked_on: 2026-12-23
 - id: sanctions-bpcl
@@ -467,6 +500,7 @@
   direction: -1
   strength: low
   reason: "other crude, shipping and insurance cost more, though Fitch expects little effect on margins"
+  reason_down: "less need for dearer crude, shipping and insurance, though Fitch expects little effect on margins"
   source: "https://www.business-standard.com/industry/news/india-omcs-impact-us-sanctions-russian-oil-fitch-ratings-125111701402_1.html"
   checked_on: 2026-12-23
 - id: sanctions-hpcl
@@ -475,6 +509,7 @@
   direction: -1
   strength: low
   reason: "other crude, shipping and insurance cost more, though Fitch expects little effect on margins"
+  reason_down: "less need for dearer crude, shipping and insurance, though Fitch expects little effect on margins"
   source: "https://www.business-standard.com/industry/news/india-omcs-impact-us-sanctions-russian-oil-fitch-ratings-125111701402_1.html"
   checked_on: 2026-12-23
 - id: tariff-gokex
@@ -523,6 +558,7 @@
   direction: -1
   strength: low
   reason: "car parts exporter whose margins come under pressure"
+  reason_down: "car parts exporter whose margins come under less pressure"
   source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
   checked_on: 2026-12-23
 - id: tariff-motherson
@@ -531,6 +567,7 @@
   direction: -1
   strength: low
   reason: "car parts exporter whose margins come under pressure"
+  reason_down: "car parts exporter whose margins come under less pressure"
   source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
   checked_on: 2026-12-23
 - id: tariff-sonacoms
@@ -539,6 +576,7 @@
   direction: -1
   strength: low
   reason: "car parts exporter whose margins come under pressure"
+  reason_down: "car parts exporter whose margins come under less pressure"
   source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
   checked_on: 2026-12-23
 - id: steel-duty-tatasteel
@@ -547,6 +585,7 @@
   direction: 1
   strength: medium
   reason: "shields local mills from cheap imports"
+  reason_down: "leaves local mills less shielded from cheap imports"
   source: "https://www.businesstoday.in/markets/stocks/story/tata-steel-jspl-jsw-steel-sail-shares-gain-as-govt-imposes-12-safeguard-duty-472970-2025-04-22"
   checked_on: 2026-12-23
 - id: steel-duty-jswsteel
@@ -555,6 +594,7 @@
   direction: 1
   strength: medium
   reason: "shields local mills from cheap imports"
+  reason_down: "leaves local mills less shielded from cheap imports"
   source: "https://www.businesstoday.in/markets/stocks/story/tata-steel-jspl-jsw-steel-sail-shares-gain-as-govt-imposes-12-safeguard-duty-472970-2025-04-22"
   checked_on: 2026-12-23
 - id: steel-duty-sail
@@ -563,6 +603,7 @@
   direction: 1
   strength: medium
   reason: "shields local mills from cheap imports"
+  reason_down: "leaves local mills less shielded from cheap imports"
   source: "https://www.businesstoday.in/markets/stocks/story/tata-steel-jspl-jsw-steel-sail-shares-gain-as-govt-imposes-12-safeguard-duty-472970-2025-04-22"
   checked_on: 2026-12-23
 - id: steel-duty-jindalstel
@@ -571,6 +612,7 @@
   direction: 1
   strength: medium
   reason: "shields local mills from cheap imports"
+  reason_down: "leaves local mills less shielded from cheap imports"
   source: "https://www.businesstoday.in/markets/stocks/story/tata-steel-jspl-jsw-steel-sail-shares-gain-as-govt-imposes-12-safeguard-duty-472970-2025-04-22"
   checked_on: 2026-12-23
 - id: election-market

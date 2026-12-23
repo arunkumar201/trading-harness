@@ -69,7 +69,7 @@ researcher adds the links of its stock to the headline they come from, so a repo
 - A factor (those, and crude oil, rupee, US rates, monsoon, steel, gold) links to stocks through
   `data/exposures.yaml`. A row with no `https` source is refused. `strength` is a judgement.
 - Direction is read only from words next to the factor. A question, a denial or two opposite
-  moves give 0, and a fall is read as the mirror of a rise.
+  moves give 0, and a fall is read as the mirror of a rise, with the row's `reason_down`.
 - A title that only names a company links to it with direction 0.
 - The 40 examples in `tests/test_mapping.py` were written with the rules, so they show what the
   rules cover, not how often they are right on new headlines.

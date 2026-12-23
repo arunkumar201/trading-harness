@@ -42,6 +42,7 @@ class Exposure(BaseModel):
     direction: Direction
     strength: Strength
     reason: str = Field(min_length=1)
+    reason_down: str | None = Field(default=None, min_length=1)  # none: ``reason`` holds both ways
     source: str = Field(pattern=r"^https://\S+$")
     checked_on: date
 

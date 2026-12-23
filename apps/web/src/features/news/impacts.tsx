@@ -68,10 +68,7 @@ export function Impacts() {
               {data.meta.detail}
             </EmptyState>
           )}
-          <p className="px-3 py-2 text-xs text-muted-foreground">
-            {data.note} A rule about a price gives its reason for a rise. When the headline is about
-            a fall, the effect turns around.
-          </p>
+          <p className="px-3 py-2 text-xs text-muted-foreground">{data.note}</p>
         </div>
       ) : (
         <div className="min-h-0 flex-1">
