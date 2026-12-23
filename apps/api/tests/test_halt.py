@@ -161,7 +161,7 @@ async def test_a_waiting_command_cannot_undo_a_halt() -> None:
 class Paper:
     """The paper account as ``core`` calls it, without the database."""
 
-    account_id = "test"
+    account_id, sessions = "test", None
 
     def __init__(self) -> None:
         self.state = "ACTIVE"
@@ -172,6 +172,9 @@ class Paper:
 
     async def set_trading_state(self, state: str, reason: str) -> None:
         self.state = state
+
+    async def placed(self, key: str | None) -> None:
+        """No order was placed before."""
 
     async def place(self, ticket: OrderTicket) -> None:
         self.placed_while.append(self.state)
@@ -272,8 +275,8 @@ class Core:
 
     def start(self) -> None:
         with self.log.open("ab") as out:
-            self.process = subprocess.Popen(
-                [sys.executable, "-m", "harness_api.core"],
+            self.process = subprocess.Popen(  # noqa: S603 - our own file
+                [sys.executable, str(Path(__file__).with_name("sample_core.py"))],
                 env=os.environ | self._env,
                 cwd=self.folder,
                 stdout=out,

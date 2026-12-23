@@ -316,11 +316,21 @@ The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an S
 
 ## When paper orders fill
 
-- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the close
-  of each later session, until it fills or is cancelled. Placed from 15:00 IST on, that day's close
-  doesn't count. Screens should say "waits for the next session's close".
-- A split or bonus changes the shares held, pays cash for any part of a share, and cancels the stock's
-  waiting orders (`reason_code` `CORPORATE_ACTION`).
+- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the next
+  close. If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour
+  of a session (from 15:00 IST on a normal day) or later, it is for the next session. Screens should
+  say "waits for the next session's close".
+- On a day without a session an order is `REJECTED` with `reason_code` `NO_SESSION`. The reason names
+  the holiday and the next session. Weekends count too, and so does a year with no holiday list,
+  unless the prices are sample prices.
+- With `MARKET_PROVIDER=bhavcopy` and `INSTRUMENTS_FILE`, tick, lot and price band are those of the day
+  the order is for (`TICK_SIZE`, `LOT_SIZE`, `CIRCUIT_BAND`), and a stock that isn't in the file is
+  refused (`NOT_TRADABLE`). A narrower band in the account's limits still counts. Without the file,
+  the account's limits count alone.
+- Each fill pays the NSE delivery charges of its day, each item rounded to the paisa. The DP charge
+  is taken once for each stock and day.
+- A split or bonus changes the shares held from the morning of its ex-date, pays cash for any part of
+  a share, and cancels the orders placed before it (`reason_code` `CORPORATE_ACTION`).
 
 ## Login
 
@@ -400,7 +410,9 @@ account itself, so never run `core` beside such an API: that would be two writer
 
 ```
 GET  /healthz    200 while the process runs
-GET  /readyz     200 when it owns the account and takes commands, else 503
+GET  /readyz     200 when it owns the account and takes commands, else 503, with
+                 {"ready", "state": "waiting" | "recovering" | "ready", "books", "limits_version"}
+GET  /metrics    Prometheus text. `outbox_lag_seconds` is the age of the oldest event not yet published
 POST /commands   Authorization: Bearer $CORE_SECRET
                  Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
                  {"command": {...}, "sender": {"kind", "role", "user", "session", "fresh", "conversation", "trace_id", "user_id"}}
@@ -416,7 +428,21 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 | `Refresh` | | `AccountSnapshot`. `core` sends it to itself every 5 seconds, to book what new prices fill |
 
 Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`
-(503) means this process doesn't own the account and nothing was changed.
+(503) means this process doesn't own the account and nothing was changed. While PostgreSQL can't
+be reached, every command gets 503 `unavailable`.
+
+The account, the order's events, fills, ledger entries, positions and outgoing events are one
+transaction. With `REDIS_URL`, `core` then publishes the events on the topic `orders`
+(`docs/events/README.md`). While Redis is away they wait in the table `outbox`.
+
+Every start checks the account first: cash and holdings are worked out again from the fills and
+compared with what is stored, and every held stock needs a price within 30 seconds. If that passes,
+trading goes on in its earlier state. If not, the account is `HALTED` with the reason,
+`reconciliation_differences_total` rises by the number of differences, and each one is logged with
+the expected and the stored value. Going back to `ACTIVE` is refused with 409 until the books agree.
+
+An order that was on its way when `core` stopped is never sent again. It ends `REJECTED` with
+`reason_code` `NOT_SENT`, or with the outcome that the execution adapter knows.
 
 ## `apps/web` (React, Vite, shadcn/ui; dev port 3100)
 

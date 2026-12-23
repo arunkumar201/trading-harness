@@ -223,6 +223,7 @@ async def test_a_research_run_keeps_the_trace_of_its_request(
 async def test_the_viewer_gets_one_trace_and_no_text_from_errors(
     client: Client, spans: InMemorySpanExporter, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    await client.get("/healthz")  # the first call makes a second app, which turns tracing off
     use_processor("api", SimpleSpanProcessor(spans))
 
     async def broken(*_: Any, **__: Any) -> Any:

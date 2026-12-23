@@ -41,9 +41,39 @@ report = build_report(result)  # JSON-ready, with warnings
 - `run_backtest(..., universe=IndexUniverse("NIFTY 100", history))` gives the strategy only the
   members of each day, as known at that day's close (`harness_market.IndexHistory` holds them). Days
   with no known list use every stock, and the report says so. It also counts members without prices.
+- `run_backtest(..., rules=...)` takes the exchange's rules that paper trading runs with, from
+  `harness_api.core.india.indian_rules`. An order then ends with its session, one on a day without a
+  session is refused, and tick, lot, band and charges are those of the day. Without them an order
+  waits until it fills, which paper trading in the app never does. `tests/parity` plays the same
+  sessions both ways and compares every signal, order, refusal, fill and ledger entry.
 - Every order passes the paper account's risk checks. A refused or cancelled order is counted in the
   report.
 - A risk limit that engages the kill switch stays engaged, and the report says from which day.
+
+## What a run hands back
+
+`run_backtest` returns a `RunResult`: the equity and the decisions of each session, every order as it
+ended (refused ones with their reason), the fills, every ledger entry, `refusals` by reason code, and
+the `versions` of the data, code, limits and charges. Each version is a hash of the content, so an
+uncommitted change or a corrected price shows too. The same run gives the same bytes from
+`result.to_json()`.
+
+## Why the quick version gives another number
+
+`harness.research.run_backtest`, behind the app's API, works a backtest out with arrays. It is for
+trying ideas. On the same strategy it differs from this package in these ways:
+
+| | Quick (`harness.research`) | This package |
+|---|---|---|
+| Shares | parts of a share | whole shares; what is left stays in cash |
+| Cash | all of it invested | 2% kept back for slippage and charges |
+| Sales and buys | at the same moment | a buy that needs a sale's cash waits for it |
+| Risk limits, price bands | none | the paper account's; an order can be refused or wait |
+| Charges | one broker's rates for every year | the rates of the day, and the depository charge |
+| Small changes | traded | left out under ₹1,000, unless they sell the last of a stock |
+
+With no charges, one purchase and wide limits, the two agree to within one share of each stock after
+the 2% is taken into account. A test checks that.
 
 ## Month-end and other calendar rules
 
@@ -72,8 +102,7 @@ the last two dates in `bars.panel(...)`.
 
 ## Not done yet
 
-- Paper trading charges the dated rates only if it uses `DatedPaperAccount`. The API still builds a
-  plain `PaperAccount`.
+- `check_lookahead` runs without `rules`.
 - Fills are at the close, not the next open, because the paper account works on daily closes.
 - Without a `universe` the stock list is today's, so delisted companies are missing. No index history
   comes with the repo.

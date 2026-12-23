@@ -20,6 +20,7 @@ from typing import Any, Literal, cast
 
 import structlog
 from harness.connectors import PaperAccountInput, PaperConnector
+from harness.exchange import ExchangeRules
 from harness.limit_use import RiskView
 from harness.market import MarketDataProvider
 from harness.orders import Order
@@ -36,14 +37,17 @@ from harness.paper import (
 from harness.performance import PaperPerformance, paper_performance
 from harness.risk import RiskLimits
 from harness.tools import Health, Tool, ToolError, ToolResult
-from sqlalchemy import insert, select, tuple_, update
+from sqlalchemy import func, insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
 from harness_api.auth.roles import check_fresh_login, check_role
 from harness_api.context import Role, caller
+from harness_api.core.points import reach
+from harness_api.core.repository import Repository
 from harness_api.db import (
+    NEWS,
     DomainEventRow,
     OutboxRow,
     PaperAccountRow,
@@ -98,7 +102,9 @@ class PaperService:
         clock: Clock = utc_now,
         draft_minutes: float = 5,
         on_commit: Callable[[], None] = lambda: None,
+        rules: ExchangeRules | None = None,
     ) -> None:
+        """``rules`` is what the exchange has set for each day: ``core.india`` in the app."""
         self._sessions = sessions
         self.provider = provider
         # Demo and real prices never share an account.
@@ -107,11 +113,25 @@ class PaperService:
         self.books = _PENDING
         self._audit = audit
         self._clock = clock
+        self.rules = rules
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
         # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
         self.fence: Step | None = None
+        # Set by ``core``: the order tables, written in the same transaction as the account.
+        self.repository: Repository | None = None
+        # Set by ``core`` when an execution adapter fills the orders: gives the account its prices.
+        self.prepare: Callable[[PaperAccount], None] | None = None
+
+    @property
+    def sessions(self) -> Sessions:
+        return self._sessions
+
+    @property
+    def saved(self) -> tuple[int, State] | None:
+        """Version and state of the account as this process last read or saved it."""
+        return self._saved
 
     # --- starting -------------------------------------------------------------------------------
 
@@ -216,6 +236,14 @@ class PaperService:
             ]
         page = found[:limit]
         return page, page[-1].id if len(found) > limit else None
+
+    async def placed(self, key: str | None) -> OrderView | None:
+        """The order that this idempotency key placed, also one the account has forgotten."""
+        if self.repository is None or key is None:
+            return None
+        async with self._sessions() as session:
+            order = await self.repository.placed(session, key)
+        return None if order is None else order.view(synthetic=self.provider.synthetic)
 
     async def has_order(self, order_id: str) -> bool:
         async with self._sessions() as session:
@@ -353,8 +381,10 @@ class PaperService:
                                 await last(session, outcome)
                             if self.fence is not None:
                                 await self.fence(session)
+                            reach("before_commit")
                             committing = True
                             await session.commit()
+                            reach("after_commit")
                             if changed:
                                 self._saved = (version + 1, after)
                                 self._on_commit()
@@ -377,14 +407,22 @@ class PaperService:
         self, before: State | None, change: Callable[[PaperAccount], R]
     ) -> tuple[R, State, list[DomainEvent]]:
         if before is None:
-            account = PaperAccount(self.provider, account_id=self.account_id, clock=self._clock)
+            account = PaperAccount(
+                self.provider, account_id=self.account_id, clock=self._clock, rules=self.rules
+            )
         else:
             try:
                 account = PaperAccount.from_state(
-                    before, self.provider, account_id=self.account_id, clock=self._clock
+                    before,
+                    self.provider,
+                    account_id=self.account_id,
+                    clock=self._clock,
+                    rules=self.rules,
                 )
             except (ValueError, KeyError, TypeError, ArithmeticError) as error:
                 raise _Unreadable(str(error)) from error
+        if self.prepare is not None:
+            self.prepare(account)
         outcome = change(account)
         return outcome, account.to_state(), account.drain_events()
 
@@ -441,10 +479,12 @@ class PaperService:
         events: list[DomainEvent],
     ) -> None:
         await self._copy_orders(session, before, after)
+        trace_id = caller().trace_id or None
+        if self.repository is not None:
+            await self.repository.save(session, version, before, after, events, trace_id)
         if not events:
             return
         now = datetime.now(UTC)
-        trace_id = caller().trace_id or None
         await session.execute(
             insert(DomainEventRow),
             [
@@ -472,6 +512,8 @@ class PaperService:
                 for event in events
             ],
         )
+        if session.get_bind().dialect.name == "postgresql":  # wakes the relay after the commit
+            await session.execute(select(func.pg_notify(NEWS, "")))
 
     async def _write_audit(
         self,

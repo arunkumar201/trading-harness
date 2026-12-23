@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 from pathlib import Path
+from typing import Any
 
 from harness.domain import Side
 from harness.execution.rules.reasons import BlockReason
@@ -66,6 +67,18 @@ class PriceBands:
                 for r in csv.DictReader(handle)
             ]
         return cls(rows, default)
+
+    def to_state(self) -> dict[str, Any]:
+        """Plain JSON values, with every band as text."""
+
+        def text(band: Decimal | None) -> str | None:
+            return None if band is None else str(band)
+
+        rows = [row for rows in self._rows.values() for row in rows]
+        return {
+            "default": text(self.default),
+            "rows": [[r.symbol, r.valid_from.isoformat(), text(r.band)] for r in rows],
+        }
 
     def _row(self, symbol: str, day: date) -> BandRow | None:
         rows = self._rows.get(symbol, [])

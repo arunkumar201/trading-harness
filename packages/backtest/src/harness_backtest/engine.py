@@ -9,10 +9,12 @@ the sale has filled.
 
 from __future__ import annotations
 
+import json
 import math
 import time
+from collections import Counter
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -22,7 +24,11 @@ import numpy as np
 import pandas as pd
 from harness.construction import Sizing, TargetPortfolio, build_targets, diff, equal_weight
 from harness.domain import IndexMembers
+from harness.events import DomainEvent
+from harness.exchange import ExchangeRules
+from harness.ledger import Entry
 from harness.market import MarketDataProvider
+from harness.orders import Order
 from harness.paper import AccountSnapshot, OrderTicket, OrderView, PaperAccount, RiskLimits
 from harness.risk import ReasonCode
 from harness.strategy import BarView, PortfolioView, Strategy
@@ -32,6 +38,7 @@ from harness_backtest.account import DatedPaperAccount
 from harness_backtest.bands import PriceBands
 from harness_backtest.replay import IndexUniverse, ReplayProvider, members_of, sessions
 from harness_backtest.strategy import Pacer, Sent, submit
+from harness_backtest.versions import Versions, versions_of
 
 AccountFactory = Callable[[MarketDataProvider], PaperAccount]
 
@@ -216,10 +223,48 @@ class RunResult:
     stopped_on: date | None  # the day a risk limit engaged the kill switch
     untraded: list[str]  # held at the end, with no price on the last day
     splits: list[Split]
+    orders: list[OrderView]  # every order as it ended, refused ones too, in the order placed
+    ledger: list[Entry]  # every entry, from the first session on
+    versions: Versions
     members: dict[date, IndexMembers] = field(default_factory=dict)  # empty without a universe
     unpriced: list[str] = field(default_factory=list)  # members the source has no prices for
     blocked: dict[str, int] = field(default_factory=dict)
     """Fills that a circuit limit held back, by reason. An order counts again on each such day."""
+    events: list[DomainEvent] = field(default_factory=list)
+    """Everything the account did, in order. ``orders``, ``fills`` and ``ledger`` come from it."""
+    rules: ExchangeRules | None = None
+
+    @property
+    def refusals(self) -> dict[str, int]:
+        """How many orders the risk checks refused, by :class:`harness.risk.ReasonCode`."""
+        codes = Counter(o.reason_code or "" for o in self.orders if o.status == "REJECTED")
+        return dict(sorted(codes.items()))
+
+    def to_state(self) -> dict[str, Any]:
+        """Plain JSON values. Ledger money is exact, as strings."""
+        days = [d.date().isoformat() for d in cast("pd.DatetimeIndex", self.equity.index)]
+        return {
+            "versions": asdict(self.versions),
+            "source": self.source,
+            "synthetic": self.synthetic,
+            "adjusted": self.adjusted,
+            "equity": dict(zip(days, self.equity.tolist(), strict=True)),
+            "benchmark": dict(zip(days, self.benchmark.tolist(), strict=True)),
+            "decisions": {d.isoformat(): weights for d, weights in self.decisions.items()},
+            "orders": [o.model_dump(mode="json") for o in self.orders],
+            "refusals": self.refusals,
+            "ledger": [entry.to_state() for entry in self.ledger],
+            "account": self.account.model_dump(mode="json", exclude={"orders"}),
+            "stopped_on": None if self.stopped_on is None else self.stopped_on.isoformat(),
+            "untraded": self.untraded,
+            "members": {d.isoformat(): m.model_dump(mode="json") for d, m in self.members.items()},
+            "unpriced": self.unpriced,
+            "blocked": self.blocked,
+        }
+
+    def to_json(self) -> str:
+        """The same run gives the same text, byte for byte."""
+        return json.dumps(self.to_state(), sort_keys=True, allow_nan=False)
 
 
 def run_backtest(
@@ -235,6 +280,7 @@ def run_backtest(
     slippage_bps: float = 5.0,
     account_factory: AccountFactory | None = None,
     universe: IndexUniverse | None = None,
+    rules: ExchangeRules | None = None,
 ) -> RunResult:
     """Replay ``strategy`` on ``source`` through the paper account.
 
@@ -243,9 +289,15 @@ def run_backtest(
     With a ``universe``, ``market.instruments()`` gives the strategy only the index's members of
     each day. A strategy that names its own stocks is not limited by it; the report says so.
 
+    ``rules`` are the exchange's rules that paper trading runs with. Give the same ones to get the
+    same orders: with them an order ends with its session, and tick, lot, band and charges are those
+    of the day. They can't be given with an ``account_factory``, which makes its own account.
+
     No person is there to resume a strategy, so the account's limit on automatic fills is not
     applied here; the report says when paper trading would have paused.
     """
+    if rules is not None and account_factory is not None:
+        raise ValueError("give the rules to the account that account_factory makes")
     days = sessions(source, start, end)
     if not days:
         raise ValueError("there are no sessions of prices in that range")
@@ -268,6 +320,7 @@ def run_backtest(
             account_id="backtest",
             clock=SessionClock(market),
             bands=bands,
+            rules=rules,
         )
     else:
         account = account_factory(market)
@@ -281,6 +334,9 @@ def run_backtest(
     fills: list[Filled] = []
     cancelled: list[str] = []
     splits: list[Split] = []
+    orders: dict[str, OrderView] = {}
+    ledger: list[Entry] = []
+    events: list[DomainEvent] = []
     stopped_on = None
     for day in days:
         market.advance_to(day)
@@ -292,23 +348,31 @@ def run_backtest(
         snapshot = account.snapshot()
         equity.append(float(snapshot.equity))
         for event in account.drain_events():
+            events.append(event)
+            if "order" in event.payload:
+                state = event.payload["order"]
+                orders[state["id"]] = Order.from_state(state).view(synthetic=snapshot.synthetic)
+            if "entry" in event.payload:
+                ledger.append(Entry.from_state(event.payload["entry"]))
             if event.type == "OrderCanceled":
                 order = event.payload["order"]
                 replaced = order["reason_code"] == ReasonCode.CANCELED_BY_USER
                 cancelled.append("Replaced by a newer decision." if replaced else order["reason"])
+            elif event.type == "OrderExpired":
+                cancelled.append("It didn't fill in the session it was for.")
             elif event.type == "SharesSplit":
                 symbol, ratio = event.payload["entry"]["symbol"], Fraction(event.payload["ratio"])
                 splits.append(Split(day=day, symbol=symbol, ratio=ratio))
             elif event.type == "OrderFilled":
-                order = event.payload["order"]
+                fill = event.payload["entry"]["fill"]
                 fills.append(
                     Filled(
                         day=day,
-                        symbol=order["symbol"],
-                        side=order["side"],
-                        quantity=order["filled_quantity"],
-                        price=float(order["average_price"]),
-                        charges=float(order["charges"]),
+                        symbol=fill["symbol"],
+                        side=fill["side"],
+                        quantity=fill["quantity"],
+                        price=float(fill["price"]),
+                        charges=float(fill["charges"]),
                     )
                 )
         if stopped_on is None and snapshot.trading_state == "HALTED":
@@ -317,6 +381,7 @@ def run_backtest(
     index = pd.DatetimeIndex(days)
     meta = source.meta()
     final = account.snapshot()
+    used = account.bands if isinstance(account, DatedPaperAccount) else PriceBands()
     return RunResult(
         equity=pd.Series(equity, index=index, dtype=float),
         benchmark=_benchmark(source, days, members),
@@ -328,16 +393,21 @@ def run_backtest(
         source=meta.source,
         adjusted=meta.adjusted,
         cancelled=cancelled,
-        bands=account.bands if isinstance(account, DatedPaperAccount) else PriceBands(),
+        bands=used,
         stopped_on=stopped_on,
         untraded=_untraded(source, final, days[-1]),
         splits=splits,
+        orders=list(orders.values()),
+        ledger=ledger,
+        versions=versions_of(source, account, days, used, members, rules),
         members=members,
         unpriced=sorted(
             {str(m) for known in members.values() for m in known.members}
             - {f"{i.exchange}:{i.symbol}" for i in listed}
         ),
         blocked={reason.value: count for reason, count in account.blocked.items()},
+        events=events,
+        rules=rules,
     )
 
 

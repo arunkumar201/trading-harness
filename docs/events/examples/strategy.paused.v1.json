@@ -1,0 +1,13 @@
+{
+  "event_id": "c24f6d6a-5cd3-52c3-be45-895b64e73c06",
+  "type": "strategy.paused.v1",
+  "occurred_at": "2026-12-22T04:31:26Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 18,
+  "trace_id": "example-trace",
+  "payload": {
+    "strategy_id": "momentum",
+    "fills": 20
+  }
+}

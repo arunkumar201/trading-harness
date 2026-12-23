@@ -7,6 +7,7 @@ from harness.execution.adapter import (
     OrderExpired,
     OrderFilled,
     OrderTriggered,
+    VenueOrder,
 )
 from harness.execution.paper import PaperExecution
 from harness.execution.rules import (
@@ -31,5 +32,6 @@ __all__ = [
     "PaperExecution",
     "RuleSettings",
     "StockDay",
+    "VenueOrder",
     "market_price",
 ]

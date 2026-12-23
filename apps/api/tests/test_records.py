@@ -4,19 +4,19 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from api_support import PROVIDER, Client, Connect, database_down, until
+from harness.events import parse
 from harness.tools import ToolError
 from harness_api import audit as audit_module
 from harness_api.audit import verify
+from harness_api.bus import RedisBus
+from harness_api.core.relay import OutboxRelay
 from harness_api.db import (
     AuditHeadRow,
     AuditRow,
@@ -28,7 +28,6 @@ from harness_api.db import (
     create_sessions,
     migrate,
 )
-from harness_api.outbox import STREAM, OutboxRelay
 from harness_api.paper import PaperService
 from harness_research import metadata as research_metadata
 from redis.asyncio import Redis
@@ -279,53 +278,40 @@ async def test_parallel_changes_keep_one_chain(client: Client) -> None:
 # --- outbox -----------------------------------------------------------------------------------
 
 
-@pytest.fixture
-async def redis_url(tmp_path: Path) -> AsyncIterator[str]:
-    program = shutil.which("redis-server")
-    if program is None:
-        pytest.skip("redis-server is not installed")
-    socket = tmp_path / "r.sock"
-    process = await asyncio.create_subprocess_exec(
-        program, "--port", "0", "--unixsocket", str(socket), "--save", "", "--dir", str(tmp_path),
-        stdout=asyncio.subprocess.DEVNULL,
-    )  # fmt: skip
-
-    async def listening() -> bool:
-        return socket.exists()
-
-    await until(listening)
-    yield f"unix://{socket}"
-    process.terminate()
-    await process.wait()
+async def sent_events(redis: Redis) -> list[Any]:
+    return [parse(fields[b"data"]) for _, fields in await redis.xrange("harness:bus:orders")]
 
 
-async def test_the_relay_publishes_after_the_commit(connect: Connect, redis_url: str) -> None:
-    async with connect(redis_url=redis_url) as client:
+@pytest.mark.integration
+async def test_the_relay_publishes_after_the_commit(connect: Connect, redis_server: Any) -> None:
+    async with connect(redis_url=redis_server.url) as client:
         await client.post(ORDERS, json=ORDER)
         await client.next_session()
         ids = [e.id for e in await rows(client, DomainEventRow)]
-        redis = Redis.from_url(redis_url)
+        redis = Redis.from_url(redis_server.url)
 
         async def all_marked() -> bool:
             return all(o.published_at for o in await rows(client, OutboxRow))
 
         await until(all_marked)
-        sent = await redis.xrange(STREAM)
-        assert [fields[b"event_id"].decode() for _, fields in sent] == ids
-        assert json.loads(sent[-1][1][b"data"])["type"] == "OrderFilled"
+        sent = await sent_events(redis)
+        assert [str(event.event_id) for event in sent] == ids
+        assert [event.sequence for event in sent] == [1, 2, 3]
+        assert sent[-1].type == "order.filled.v1"
         # The limits are shared through Redis as well.
         assert await client.services.cache.hit("a", 60) == 1
         assert await client.services.cache.hit("a", 60) == 2
         await redis.aclose()
 
 
+@pytest.mark.integration
 async def test_an_event_is_sent_again_if_marking_it_failed(
-    client: Client, redis_url: str, monkeypatch: Any
+    client: Client, redis_server: Any, monkeypatch: Any
 ) -> None:
     await client.post(ORDERS, json=ORDER)
     await client.post(ORDERS, json=ORDER)
-    redis = Redis.from_url(redis_url)
-    relay = OutboxRelay(client.services.sessions, redis)
+    redis = Redis.from_url(redis_server.url)
+    relay = OutboxRelay(client.services.sessions, RedisBus.from_url(redis_server.url))
 
     class Stopped(Exception):
         pass
@@ -334,19 +320,20 @@ async def test_an_event_is_sent_again_if_marking_it_failed(
         raise Stopped
 
     with monkeypatch.context() as patch:
-        patch.setattr("harness_api.outbox.update", stop)
+        patch.setattr("harness_api.core.relay.update", stop)
         with pytest.raises(Stopped):
             await relay.publish()
     assert await relay.publish() == 2
     assert await relay.publish() == 0
-    sent = [fields[b"event_id"] for _, fields in await redis.xrange(STREAM)]
+    sent = [event.event_id for event in await sent_events(redis)]
     assert len(sent) == 4 and sent[:2] == sent[2:]
+    await redis.aclose()
     await relay.close()
 
 
 async def test_nothing_is_marked_when_redis_is_lost(client: Client) -> None:
     await client.post(ORDERS, json=ORDER)
-    relay = OutboxRelay(client.services.sessions, Redis.from_url("redis://127.0.0.1:1/0"))
+    relay = OutboxRelay(client.services.sessions, RedisBus.from_url("redis://127.0.0.1:1/0"))
     with pytest.raises(RedisDown):
         await relay.publish()
     assert all(o.published_at is None for o in await rows(client, OutboxRow))

@@ -1,0 +1,14 @@
+{
+  "event_id": "2ce09da1-f91e-562d-ad26-b58a5451706e",
+  "type": "shares.split.v1",
+  "occurred_at": "2026-12-22T04:31:28Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 20,
+  "trace_id": "example-trace",
+  "payload": {
+    "instrument_id": "NSE:RELIANCE",
+    "ratio": "2",
+    "shares": 100
+  }
+}
