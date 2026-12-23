@@ -154,7 +154,6 @@ The adapter in `api/http` uses these when they exist and falls back until then. 
 | ---------------------------------------------- | --------------------------------------------------------- |
 | `GET /api/v1/market/stream`                    | prices are the last daily close, marked as delayed        |
 | `GET /api/v1/market/bars/{symbol}?interval=5m` | intraday charts say they aren't available                 |
-| `GET /api/v1/market/screener`                  | built in the browser from daily bars, at most 250 stocks  |
 | `/api/v1/session`                              | no sign-in screen, see Run it                             |
 | `POST /api/v1/paper/drafts/{id}/confirm`       | nothing to confirm: older backends place orders from chat |
 | `BSE:` in a symbol                             | only NSE stocks work with the backend                     |
