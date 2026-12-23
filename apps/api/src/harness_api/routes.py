@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.market import OverviewData, UnknownSymbol
-from harness.paper import AccountSnapshot, OrderTicket, OrderView, TradingState
+from harness.paper import AccountSnapshot, OrderView, TradingState
 from harness.research import BacktestSpec
 from harness.tools import ToolError, ToolResult
 from sqlalchemy import text
@@ -24,6 +24,7 @@ from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_s
 from harness_api.auth.roles import caller_of, require_fresh_login, require_role
 from harness_api.context import Role
 from harness_api.db import UserRow, is_database_down
+from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.services import Services
 
@@ -36,9 +37,15 @@ def _services(request: Request) -> Services:
 App = Annotated[Services, Depends(_services)]
 Id = Annotated[str, Path(max_length=64)]
 
-_ERRORS: dict[int | str, dict[str, Any]] = {
-    status: {"model": schemas.ErrorBody} for status in (400, 401, 403, 404, 413, 422, 429, 500, 503)
-}
+
+def _errors(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    return {
+        status: {"model": schemas.ErrorBody, "description": describe(status)} for status in statuses
+    }
+
+
+_ERRORS = _errors(400, 401, 403, 404, 413, 422, 429, 500, 503)
+_CONFLICT = _errors(409)
 health = APIRouter(tags=["health"])
 
 # What each route asks for. Only the login itself asks for no role.
@@ -56,10 +63,7 @@ api = APIRouter(
 )
 
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
-_CONFLICT: dict[int | str, dict[str, Any]] = {409: {"model": schemas.ErrorBody}}
-_CONFIRM_ERRORS: dict[int | str, dict[str, Any]] = {
-    status: {"model": schemas.ErrorBody} for status in (409, 410)
-}
+_CONFIRM_ERRORS = _errors(409, 410)
 
 
 async def _trading(app: Services) -> dict[str, Any]:
@@ -136,7 +140,7 @@ async def session(app: App, request: Request) -> Response:
     )
 
 
-@api.post("/session", status_code=204, tags=["session"])
+@api.post("/session", status_code=204, responses=_CONFLICT, tags=["session"])
 async def log_in(app: App, request: Request, body: schemas.LoginRequest) -> Response:
     session_id = await app.logins.login(
         body.password.get_secret_value(),
@@ -363,10 +367,19 @@ async def paper_account(app: App) -> Response:
     return json_response(await app.paper.snapshot())
 
 
+@api.get("/paper/orders", response_model=schemas.OrderList, tags=["paper"], dependencies=[VIEWER])
+async def list_orders(
+    app: App,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    cursor: Annotated[str | None, Query(max_length=64)] = None,
+) -> Response:
+    """Newest first."""
+    found, following = await app.paper.orders(limit, cursor)
+    return json_response(schemas.OrderList(orders=found, next_cursor=following))
+
+
 @api.post("/paper/orders", response_model=OrderView, tags=["paper"], dependencies=[TRADER])
-async def place_order(app: App, ticket: OrderTicket) -> Response:
-    if (ticket.client_order_id or "").startswith("draft-"):
-        raise ApiError(422, "invalid_request", "client_order_id can't start with draft-.")
+async def place_order(app: App, ticket: schemas.PlaceOrderRequest) -> Response:
     try:
         return json_response(await app.paper.place(ticket))
     except UnknownSymbol as error:
@@ -374,7 +387,11 @@ async def place_order(app: App, ticket: OrderTicket) -> Response:
 
 
 @api.delete(
-    "/paper/orders/{order_id}", response_model=OrderView, tags=["paper"], dependencies=[TRADER]
+    "/paper/orders/{order_id}",
+    response_model=OrderView,
+    responses=_CONFLICT,
+    tags=["paper"],
+    dependencies=[TRADER],
 )
 async def cancel_order(app: App, order_id: Id) -> Response:
     if not await app.paper.has_order(order_id):
@@ -386,7 +403,11 @@ async def cancel_order(app: App, order_id: Id) -> Response:
 
 
 @api.post(
-    "/paper/kill-switch", response_model=AccountSnapshot, tags=["paper"], dependencies=[TRADER]
+    "/paper/kill-switch",
+    response_model=AccountSnapshot,
+    responses=_CONFLICT,
+    tags=["paper"],
+    dependencies=[TRADER],
 )
 async def kill_switch(app: App, body: schemas.KillSwitchRequest) -> Response:
     reason = body.reason.strip() or "Stopped by you."
@@ -394,7 +415,11 @@ async def kill_switch(app: App, body: schemas.KillSwitchRequest) -> Response:
 
 
 @api.post(
-    "/paper/trading-state", response_model=AccountSnapshot, tags=["paper"], dependencies=[TRADER]
+    "/paper/trading-state",
+    response_model=AccountSnapshot,
+    responses=_CONFLICT,
+    tags=["paper"],
+    dependencies=[TRADER],
 )
 async def trading_state(app: App, body: schemas.TradingStateRequest) -> Response:
     return await _set_state(app, body.state, body.reason)

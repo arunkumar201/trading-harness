@@ -347,7 +347,7 @@ export const ORDER_TYPES = [
 export type OrderStatus = Api["OrderView"]["status"];
 
 export type OrderTicket = From<
-  "OrderTicket",
+  "PlaceOrderRequest",
   "symbol" | "side" | "quantity" | "order_type",
   {
     /** Set for LIMIT and SL only. The API also takes a number, but this app always sends text. */

@@ -64,7 +64,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
-| `POST /api/v1/paper/orders` body `OrderTicket` | `OrderView` (a refused order is 200 with `status:"REJECTED"` and `reason`) |
+| `GET /api/v1/paper/orders?limit=50&cursor=` | `{"orders":[OrderView],"next_cursor":str\|null}`, newest first. Send `next_cursor` as `cursor` for older ones; null means there are none. `limit` is at most 200 |
+| `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
@@ -97,7 +98,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
 // OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
-//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at"}
+//   "state":OrderState,"average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at"}
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
 //   "positions":[{"symbol","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
 //   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,
@@ -128,15 +129,26 @@ sends a `: still working` comment line every 15 seconds.
 ```jsonc
 // ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at"}
 // Conversations list {"conversations":[{"id","title","created_at","updated_at"}]}
-// OrderTicket also takes "client_order_id" (same id returns the first order). OrderView also has "price","trigger_price".
+// OrderTicket also takes "client_order_id". It is required when you place an order. OrderView also has "price","trigger_price".
 ```
 
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),
   bad input 422, `/readyz` 503 when the database is down, 429 with `Retry-After` when too fast.
-- 503 `unavailable` means nothing was changed. 503 `outcome_unknown` means the save may or may not have
-  happened: show it as unknown, not failed, and read the account before sending the order again.
+- 503 `unavailable`, `core_unavailable` and `not_writer` mean nothing was changed. 503 `outcome_unknown` means the save
+  may or may not have happened: show it as unknown, not failed, and read the account before sending the order again.
+- Every code is in `harness_api/errors.py`, and the OpenAPI document lists for each route which ones it can send.
+
+`status` is a short form of `state`, the exact one (`harness.orders.VIEW_STATUS`):
+
+| `status` | `state` |
+|---|---|
+| `OPEN` | `INITIALIZED`, `SUBMITTED`, `ACCEPTED`, `CANCEL_PENDING`, `UNKNOWN` |
+| `PARTIAL` | `PARTIALLY_FILLED` |
+| `COMPLETE` | `FILLED` |
+| `CANCELLED` | `CANCELED`, `EXPIRED` |
+| `REJECTED` | `DENIED` (by our own limits), `REJECTED` (by the venue) |
 
 ## Real-time analysis (`packages/analysis`)
 
@@ -199,23 +211,28 @@ start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, whe
 ## Core process (internal, port 8001)
 
 `python -m harness_api.core`, one per account, on PostgreSQL only. It holds a row in
-`account_leases` and fences every write with its token. A second one waits. The API doesn't send
-it commands yet: `harness_api.core.commands.CoreClient` is ready for that.
+`account_leases` and fences every write with its token. A second one waits.
+
+With `CORE_URL` set, the API sends every change of the account there and saves none itself. Reads come from the
+database and go on while `core` is stopped; writes then get 503 `core_unavailable`. Without `CORE_URL` the API writes the
+account itself, so never run `core` beside such an API: that would be two writers.
 
 ```
 GET  /healthz    200 while the process runs
 GET  /readyz     200 when it owns the account and takes commands, else 503
 POST /commands   Authorization: Bearer $CORE_SECRET
                  Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
-                 {"command": {...}, "sender": {"kind", "session", "fresh", "conversation", "trace_id"}}
+                 {"command": {...}, "sender": {"kind", "role", "user", "session", "fresh", "conversation", "trace_id"}}
 ```
 
 | `command.type` | Fields | Reply |
 |---|---|---|
 | `PlaceOrder` | `ticket` (an `OrderTicket`) | `OrderView` |
 | `CancelOrder` | `order_id` | `OrderView` |
-| `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in |
-| `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs a person who just logged in |
+| `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in, and `ACTIVE` an admin |
+| `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs an admin who just logged in |
+| `ConfirmDraft` | `draft_id` | `OrderView`. A second one returns the same order |
+| `Refresh` | | `AccountSnapshot`. `core` sends it to itself every 5 seconds, to book what new prices fill |
 
 Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`
 (503) means this process doesn't own the account and nothing was changed.

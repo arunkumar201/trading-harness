@@ -25,11 +25,12 @@ from starlette.websockets import WebSocket
 
 from harness_api.context import Caller, set_caller
 from harness_api.db import is_database_down
+from harness_api.errors import ErrorCode
 
 log = structlog.get_logger("harness_api.http")
 
 _REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
-_CODES = {
+_CODES: dict[int, ErrorCode] = {
     400: "invalid_request",
     401: "unauthorized",
     403: "forbidden",
@@ -64,7 +65,11 @@ class ApiError(Exception):
     """A failure with a code and a sentence that are both safe to send to the client."""
 
     def __init__(
-        self, status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+        self,
+        status: int,
+        code: ErrorCode,
+        message: str,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.headers = headers or {}
@@ -88,7 +93,7 @@ def json_response(value: Any, status: int = 200) -> Response:
     return Response(body, status_code=status, media_type="application/json")
 
 
-def error_response(status: int, code: str, message: str) -> Response:
+def error_response(status: int, code: ErrorCode, message: str) -> Response:
     return json_response({"error": {"code": code, "message": message}}, status)
 
 

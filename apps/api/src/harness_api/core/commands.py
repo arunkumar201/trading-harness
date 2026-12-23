@@ -44,8 +44,20 @@ class SetLimits(_Model):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class ConfirmDraft(_Model):
+    type: Literal["ConfirmDraft"] = "ConfirmDraft"
+    draft_id: str = Field(min_length=1, max_length=64)
+
+
+class Refresh(_Model):
+    """Load new prices and book what they fill. ``core`` sends this to itself."""
+
+    type: Literal["Refresh"] = "Refresh"
+
+
 Command = Annotated[
-    PlaceOrder | CancelOrder | SetTradingState | SetLimits, Field(discriminator="type")
+    PlaceOrder | CancelOrder | SetTradingState | SetLimits | ConfirmDraft | Refresh,
+    Field(discriminator="type"),
 ]
 
 
@@ -169,7 +181,9 @@ class CoreClient:
             )
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             raise ApiError(
-                503, "unavailable", "Trading can't be reached, so nothing was changed."
+                503,
+                "core_unavailable",
+                "Trading can't be reached, so nothing was changed. The account can still be read.",
             ) from error
         except httpx.HTTPError as error:
             raise ApiError(
@@ -181,7 +195,9 @@ class CoreClient:
             failure = reply.json()["error"]
             code, message = failure["code"], failure["message"]
         except (ValueError, KeyError, TypeError):  # not core's answer: a wrong URL or a proxy
-            code, message = "outcome_unknown", "We can't tell whether that was done."
+            raise ApiError(
+                503, "outcome_unknown", "We can't tell whether that was done. Check the account."
+            ) from None
         raise ApiError(reply.status_code, code, message)
 
     async def close(self) -> None:

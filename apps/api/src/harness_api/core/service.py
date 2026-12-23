@@ -31,13 +31,15 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from harness_api.audit import Audit
-from harness_api.auth.roles import check_fresh_login, check_role
-from harness_api.context import Role, set_caller
+from harness_api.context import set_caller
 from harness_api.core.commands import (
     CancelOrder,
     CommandLoop,
+    ConfirmDraft,
     PlaceOrder,
+    Refresh,
     Request,
+    Sender,
     SetTradingState,
 )
 from harness_api.core.lease import Lease, LeaseLost
@@ -53,8 +55,9 @@ _MAX_BODY = 64 * 1024
 
 
 class Core:
-    def __init__(self, paper: PaperService, lease: Lease) -> None:
+    def __init__(self, paper: PaperService, lease: Lease, refresh_every: float = 5.0) -> None:
         self.paper = paper
+        self.refresh_every = refresh_every
         self.lease = lease
         self.limits_version: int | None = None
         """Set once the account is checked and its limits are loaded. Orders wait for that."""
@@ -72,6 +75,7 @@ class Core:
         log.info("lease_taken", account=self.lease.account_id, token=self.lease.token)
         renewing = asyncio.create_task(self._renew(stop))
         working: asyncio.Task[None] | None = None
+        refreshing: asyncio.Task[None] | None = None
         try:
             books = await self.paper.recover()
             if books.status == "unreadable":
@@ -81,10 +85,13 @@ class Core:
             )
             log.info("core_ready", limits_version=self.limits_version, books=books.status)
             working = asyncio.create_task(self.commands.run())
+            refreshing = asyncio.create_task(self._refresh())
             stopping = asyncio.create_task(stop.wait())
             await asyncio.wait({working, renewing, stopping}, return_when=asyncio.FIRST_COMPLETED)
             stopping.cancel()
         finally:
+            if refreshing is not None:
+                refreshing.cancel()
             self.commands.stop()
             # The command being run is finished first: the fence decides whether it is saved.
             try:
@@ -133,19 +140,23 @@ class Core:
             return await self.paper.cancel(command.order_id)
         if isinstance(command, SetTradingState):
             return await self.paper.set_trading_state(command.state, command.reason)
-        # New limits can allow more, so they take what turning trading back on takes.
-        check_role(who, Role.ADMIN)
-        check_fresh_login(who)
-        limits, reason = command.limits, command.reason
-        current = await self.paper.apply(lambda account: account.limits, "limits.load")
-        if limits.model_copy(update={"version": current.version}) != current:  # a repeat is a no-op
-            current = await self.paper.apply(
-                lambda account: account.set_limits(limits, operator=who.actor, reason=reason),
-                "limits.set",
-                reason,
-            )
-        self.limits_version = current.version
-        return current
+        if isinstance(command, ConfirmDraft):
+            return await self.paper.confirm(command.draft_id)
+        if isinstance(command, Refresh):
+            return await self.paper.snapshot()
+        limits = (await self.paper.set_limits(command.limits, command.reason)).limits
+        self.limits_version = limits.version
+        return limits
+
+    async def _refresh(self) -> None:
+        """Book the fills that new prices bring, also when nobody is looking at the account."""
+        request = Request(command=Refresh(), sender=Sender(kind="system"))
+        while True:
+            await asyncio.sleep(self.refresh_every)
+            try:
+                await self.commands.submit(request)
+            except (ApiError, ToolError, SQLAlchemyError) as error:
+                log.warning("refresh_failed", error=type(error).__name__)
 
 
 def create_app(core: Core, secret: str) -> FastAPI:
@@ -185,6 +196,8 @@ def create_app(core: Core, secret: str) -> FastAPI:
         except UnknownSymbol as error:
             return error_response(404, "unknown_symbol", str(error))
         except ToolError as error:
+            if isinstance(request.command, PlaceOrder | ConfirmDraft):  # as the API itself answers
+                return error_response(400, "tool_error", str(error))
             return error_response(409, "conflict", str(error))
         except SQLAlchemyError as error:
             if not is_database_down(error):

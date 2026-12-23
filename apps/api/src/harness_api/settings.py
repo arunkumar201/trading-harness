@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -63,6 +63,8 @@ class Settings(BaseSettings):
 
     # The core process, which needs PostgreSQL. It takes commands on this port.
     core_secret: SecretStr | None = None
+    # Where the API sends orders, such as http://core:8001. Empty: it writes the account itself.
+    core_url: str | None = None
     core_host: str = "127.0.0.1"
     core_port: int = Field(default=8001, ge=1, le=65535)
     # A lease is renewed every third of this.
@@ -114,14 +116,21 @@ class Settings(BaseSettings):
             raise ValueError("WEB_DIST_DIR has no index.html. Build the web app first.")
         return None if value is None else value.resolve()
 
-    @field_validator("worldmonitor_url")
+    @field_validator("worldmonitor_url", "core_url")
     @classmethod
-    def _http_only(cls, value: str | None) -> str | None:
+    def _http_only(cls, value: str | None, info: ValidationInfo) -> str | None:
         if value is None:
             return None
         if not value.startswith(("http://", "https://")):
-            raise ValueError("WORLDMONITOR_URL must start with http:// or https://")
+            name = str(info.field_name).upper()
+            raise ValueError(f"{name} must start with http:// or https://")
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _core_needs_its_secret(self) -> Self:
+        if self.core_url is not None and self.core_secret is None:
+            raise ValueError("CORE_URL needs CORE_SECRET")
+        return self
 
     @model_validator(mode="after")
     def _no_wildcard(self) -> Self:

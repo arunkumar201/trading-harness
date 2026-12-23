@@ -35,6 +35,8 @@ from harness_api.chat.agent import Agent
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.context import Caller, set_caller
+from harness_api.core.commands import CoreClient
+from harness_api.core.paper import CorePaperService
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
@@ -62,6 +64,7 @@ class Overrides:
     warm_up: bool = True
     chat_model: BaseChatModel | None = None
     worldmonitor_transport: httpx.AsyncBaseTransport | None = None
+    core_transport: httpx.AsyncBaseTransport | None = None
 
 
 @dataclass(slots=True)
@@ -100,6 +103,7 @@ class Services:
         if self.relay is not None:
             await self.relay.close()
         await self.worldmonitor.close()
+        await self.paper.close()
         await self.cache.close()
         await self.engine.dispose()
 
@@ -166,14 +170,19 @@ async def build_services(
         if settings.redis_url
         else None
     )
-    paper = PaperService(
-        sessions,
-        provider,
-        audit,
-        clock=overrides.clock,
-        draft_minutes=settings.draft_minutes,
-        on_commit=relay.wake if relay is not None else lambda: None,
-    )
+    paper_options: dict[str, Any] = {
+        "clock": overrides.clock,
+        "draft_minutes": settings.draft_minutes,
+        "on_commit": relay.wake if relay is not None else lambda: None,
+    }
+    paper = PaperService(sessions, provider, audit, **paper_options)
+    if settings.core_url is not None and settings.core_secret is not None:
+        core = CoreClient(
+            settings.core_url,
+            settings.core_secret.get_secret_value(),
+            transport=overrides.core_transport,
+        )
+        paper = CorePaperService(sessions, provider, audit, core=core, **paper_options)
     pool = BacktestPool(
         overrides.provider_factory or partial(_provider, settings.market_provider),
         workers=settings.backtest_workers,
