@@ -17,7 +17,14 @@ from harness_prediction.engine import (
     reproduce,
     train,
 )
-from harness_prediction.evaluate import TrainSettings, build_report, simulate_picks
+from harness_prediction.evaluate import (
+    TrainSettings,
+    build_report,
+    out_of_sample,
+    simulate_picks,
+)
+from harness_prediction.features import build_features, feature_names
+from harness_prediction.labels import build_labels
 from harness_prediction.models import LightGbmSettings
 from harness_prediction.registry import FileModelRegistry, ModelNotFoundError
 from harness_prediction.sample import sample_market
@@ -68,6 +75,60 @@ def test_nothing_is_found_in_noise(noise):
     assert abs(card.report["rank_correlation"]["mean"]) < 0.04
     assert not check(card, "ranks_stocks").passed
     assert not check(card, "profitable_after_costs").passed
+
+
+def test_every_test_period_is_reported(found):
+    data, _, card = found
+    periods = card.report["periods"]
+    assert [p["period"] for p in periods] == list(range(card.report["folds"]))
+    sessions = [day.date().isoformat() for day in data.sessions]
+    for p in periods:
+        assert p["train_start"] <= p["train_end"] <= p["train_label_end"]
+        # The embargo: at least the horizon between the last training label and the test.
+        gap = sessions.index(p["test_start"]) - sessions.index(p["train_label_end"])
+        assert gap > SPEC.horizon
+        assert p["test_start"] <= p["test_end"]
+        assert p["rank_correlation"] is not None
+        assert p["net_per_period"] is not None
+    assert sum(p["test_forecasts"] for p in periods) == card.report["test_forecasts"]
+
+
+def _rank_correlation(data, change=lambda frame, labels, names: (frame, labels)):
+    """Walk-forward score after tampering with the features or the labels."""
+    frame = build_features(data)
+    names = feature_names(frame)
+    labels = build_labels(data, frame[["instrument_id", "session"]], SPEC)
+    frame, labels = change(frame, labels, names)
+    calendar = data.sessions.to_numpy()
+    tested = out_of_sample(frame, labels, names, calendar, SPEC.horizon, FAST, 2)
+    return build_report(tested, SPEC, FAST)["rank_correlation"]["mean"]
+
+
+def test_shuffled_labels_give_no_skill(found):
+    def shuffle(frame, labels, names):
+        order = np.random.default_rng(0).permutation(len(labels))
+        mixed = labels.iloc[order].set_axis(labels.index)
+        return frame, mixed.assign(label_end=labels["label_end"])
+
+    assert abs(_rank_correlation(found[0], shuffle)) < 0.04
+
+
+def test_features_are_not_dated_a_session_too_early(found):
+    """The planted pattern is slow, so honest features lose almost nothing a session late.
+
+    Features that already hold the next session lose a lot, because the delay takes it away.
+    """
+
+    def score(sessions_late):
+        def moved(frame, labels, names):
+            columns = frame.groupby("instrument_id")[list(names)].shift(sessions_late)
+            return frame.assign(**{name: columns[name] for name in names}), labels
+
+        return _rank_correlation(found[0], moved)
+
+    leaking, dated, late = score(-1), score(0), score(1)
+    assert dated - late < 0.03
+    assert leaking - dated > 0.03  # the same comparison does see a planted leak
 
 
 def test_sample_data_can_never_be_approved(found):
@@ -151,6 +212,9 @@ def _tested(ret, **changes):
             "ret": ret,
             "cost": 0.004,
             "fold": 0,
+            "train_start": pd.Timestamp("2023-01-02"),
+            "train_end": pd.Timestamp("2023-12-01"),
+            "train_label_end": pd.Timestamp("2023-12-15"),
             "lightgbm.expected_return": 0.05,
             "lightgbm.prob_positive": 0.7,
             "lightgbm.prob_loss": 0.1,
@@ -252,6 +316,9 @@ def _walk_forward_rows(sessions=240, stocks=12):
             "label_end": days.repeat(stocks),
             "cost": 0.004,
             "fold": 0,
+            "train_start": days[0],
+            "train_end": days[0],
+            "train_label_end": days[0],
         }
     )
     for model, chosen in (("lightgbm", wins), ("linear", ~wins), ("base_rate", wins & False)):
