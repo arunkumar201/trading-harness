@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# Runs the API and the web app without Docker, and reloads them when you save a file.
+# Runs the API, market, core, worker and the web app without Docker, and reloads them when you save a file.
 # Uses a local SQLite file and no Redis, unless .env sets DATABASE_URL and REDIS_URL.
+#
+#   scripts/dev.sh             without Docker
+#   scripts/dev.sh --postgres  on a PostgreSQL of its own in Docker, which keeps its data
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
+postgres=false
 case "${1:-}" in
   "") ;;
+  --postgres) postgres=true ;;
   -h | --help) usage; exit 0 ;;
   *) die "Unknown option $1. See --help." ;;
 esac
@@ -30,26 +35,46 @@ else
   export HARNESS_API_TOKEN
 fi
 
+# Its own project, so it never touches the database of scripts/start.sh.
+dev_db=(--project-name trading-harness-dev --file compose.yaml --file infra/postgres/dev.yaml)
+if $postgres; then
+  need_docker
+  scripts/setup.sh --env-only
+  start_database "${dev_db[@]}"
+  DATABASE_URL="postgresql://harness_app:$(setting APP_DB_PASSWORD "")@127.0.0.1:$(setting DEV_DB_PORT 5433)/harness"
+  export DATABASE_URL
+fi
+
 api=""
 web=""
+others=""
 # shellcheck disable=SC2329 # the trap calls it
 finish() {
   trap - EXIT INT TERM
-  # shellcheck disable=SC2086 # either one may be empty
-  kill $api $web 2>/dev/null || true
+  # shellcheck disable=SC2086 # any of them may be empty
+  kill $api $web $others 2>/dev/null || true
   wait 2>/dev/null || true
+  if $postgres; then docker compose "${dev_db[@]}" stop postgres >/dev/null 2>&1 || true; fi
 }
 trap finish EXIT INT TERM
 
 # The web app talks to the API started below, whatever apps/web/.env.local says.
 export VITE_DATA_SOURCE="${VITE_DATA_SOURCE:-api}"
 
+# The worker does it.
+export RESEARCH_IN_API=false
+
 uv run --all-packages uvicorn harness_api.main:app --port 8000 --reload \
   --reload-dir apps/api --reload-dir packages &
 api=$!
 pnpm --dir apps/web dev &
 web=$!
+for name in market core worker; do
+  uv run --all-packages watchfiles --filter python --verbosity warning \
+    "python -m harness_api.$name" apps/api/src packages &
+  others="$others $!"
+done
 
-# Stop both as soon as one ends. bash 3.2 has no "wait -n".
+# Stop all as soon as one of these two ends. bash 3.2 has no "wait -n".
 while kill -0 "$api" 2>/dev/null && kill -0 "$web" 2>/dev/null; do sleep 1; done
-die "One of the two stopped. Its message is above."
+die "The API or the web app stopped. Its message is above."

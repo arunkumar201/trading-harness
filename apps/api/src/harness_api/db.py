@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,9 @@ from alembic.config import Config
 from sqlalchemy import (
     JSON,
     BigInteger,
+    CheckConstraint,
     Connection,
+    Date,
     DateTime,
     Dialect,
     ForeignKey,
@@ -25,12 +28,13 @@ from sqlalchemy import (
     String,
     Text,
     TypeDecorator,
+    UniqueConstraint,
     event,
     make_url,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError, SQLAlchemyError
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -68,6 +72,7 @@ JsonColumn = _json()
 OptionalJson = _json(none_as_null=True)
 # SQLite only auto-increments a plain INTEGER primary key.
 Sequence64 = BigInteger().with_variant(Integer(), "sqlite")
+Amount = Numeric(20, 4)
 
 
 class Base(DeclarativeBase):
@@ -234,6 +239,204 @@ class LoginAttemptRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+# The order core. ``harness_core`` writes these and the other roles only read them (migration 0006).
+# Today's paper account is still the ``paper_accounts`` document until core moves over.
+
+
+class AccountRow(Base):
+    __tablename__ = "accounts"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class OrderRow(Base):
+    """The newest state of an order. How it got there is in ``order_events``."""
+
+    __tablename__ = "orders"
+    __table_args__ = (
+        UniqueConstraint("account_id", "idempotency_key", name="uq_orders_account_idempotency_key"),
+        CheckConstraint("quantity > 0", name="ck_orders_quantity"),
+        Index("ix_orders_account_created", "account_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    idempotency_key: Mapped[str] = mapped_column(String(64))
+    instrument_id: Mapped[str] = mapped_column(String(40))
+    side: Mapped[str] = mapped_column(String(8))
+    order_type: Mapped[str] = mapped_column(String(8))
+    quantity: Mapped[int] = mapped_column(BigInteger)
+    limit_price: Mapped[Decimal | None] = mapped_column(Amount)
+    trigger_price: Mapped[Decimal | None] = mapped_column(Amount)
+    state: Mapped[str] = mapped_column(String(20))  # harness.orders.OrderState
+    filled_quantity: Mapped[int] = mapped_column(BigInteger)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class OrderEventRow(Base):
+    """Every step of an order, numbered. The database refuses UPDATE and DELETE here."""
+
+    __tablename__ = "order_events"
+
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), primary_key=True)
+    sequence: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    event_id: Mapped[str] = mapped_column(String(64), unique=True)
+    type: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
+    trace_id: Mapped[str | None] = mapped_column(String(64))
+    at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class FillRow(Base):
+    """One execution. The database refuses UPDATE and DELETE here."""
+
+    __tablename__ = "fills"
+    __table_args__ = (CheckConstraint("quantity > 0", name="ck_fills_quantity"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    order_id: Mapped[str] = mapped_column(ForeignKey("orders.id"), index=True)
+    quantity: Mapped[int] = mapped_column(BigInteger)
+    price: Mapped[Decimal] = mapped_column(Amount)
+    charges: Mapped[Decimal] = mapped_column(Amount)
+    at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class LedgerEntryRow(Base):
+    """See ``harness.ledger.Entry``. The database refuses UPDATE and DELETE here."""
+
+    __tablename__ = "ledger_entries"
+    __table_args__ = (
+        UniqueConstraint("account_id", "sequence", name="uq_ledger_entries_account_sequence"),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"))
+    sequence: Mapped[int] = mapped_column(BigInteger)
+    kind: Mapped[str] = mapped_column(String(16))
+    session: Mapped[date] = mapped_column(Date)  # the trading day it belongs to
+    fill_id: Mapped[str | None] = mapped_column(ForeignKey("fills.id"), unique=True)
+    instrument_id: Mapped[str | None] = mapped_column(String(40))  # with shares, for a SPLIT
+    shares: Mapped[int] = mapped_column(BigInteger)
+    operator: Mapped[str | None] = mapped_column(String(64))
+    reason: Mapped[str | None] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class LedgerLineRow(Base):
+    """One posting: a debit is positive. The lines of an entry sum to zero.
+
+    The database refuses UPDATE and DELETE here.
+    """
+
+    __tablename__ = "ledger_lines"
+
+    entry_id: Mapped[str] = mapped_column(ForeignKey("ledger_entries.id"), primary_key=True)
+    ledger_account: Mapped[str] = mapped_column(String(64), primary_key=True)
+    amount: Mapped[Decimal] = mapped_column(Amount)
+
+
+class PositionRow(Base):
+    """What an account holds now, at cost. It can be rebuilt from the ledger."""
+
+    __tablename__ = "positions"
+
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    instrument_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    quantity: Mapped[int] = mapped_column(BigInteger)
+    cost: Mapped[Decimal] = mapped_column(Amount)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class RiskLimitsRow(Base):
+    """Each version of an account's limits, as ``harness.risk.RiskLimits``. A change adds a row."""
+
+    __tablename__ = "risk_limits"
+
+    account_id: Mapped[str] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    version: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    limits: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
+    set_by: Mapped[str] = mapped_column(String(64))
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class ProcessedEventRow(Base):
+    """Events a consumer has handled. Insert here in the same transaction as the work."""
+
+    __tablename__ = "processed_events"
+
+    consumer: Mapped[str] = mapped_column(String(64), primary_key=True)
+    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    processed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class JobRow(Base):
+    """Background work. The id comes from who asks, so asking twice makes one job."""
+
+    __tablename__ = "jobs"
+    __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(64))
+    payload: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
+    status: Mapped[str] = mapped_column(String(16))
+    attempts: Mapped[int]
+    run_after: Mapped[datetime] = mapped_column(UtcDateTime)
+    owner: Mapped[str | None] = mapped_column(String(200))
+    lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class ForecastRow(Base):
+    """The columns of the forecast ledger in ``harness_monitoring``, which is still in SQLite.
+
+    ``payload`` is text, not JSONB, because ``hash`` covers its exact bytes.
+    """
+
+    __tablename__ = "forecasts"
+    __table_args__ = (Index("ix_forecasts_instrument_made", "instrument_id", "made_at"),)
+
+    seq: Mapped[int] = mapped_column(Sequence64, primary_key=True, autoincrement=False)
+    id: Mapped[str] = mapped_column(String(64), unique=True)
+    instrument_id: Mapped[str] = mapped_column(String(40))
+    model_version: Mapped[str] = mapped_column(String(64))
+    decision: Mapped[str] = mapped_column(String(16))
+    made_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    recorded_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    base_day: Mapped[date] = mapped_column(Date)
+    target_day: Mapped[date] = mapped_column(Date, index=True)
+    late: Mapped[bool]
+    is_sample: Mapped[bool]
+    payload: Mapped[str] = mapped_column(Text)
+    previous_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+
+
+class BarRow(Base):
+    """Price bars, see ``harness.domain.Bar``. PostgreSQL keeps one partition per UTC month.
+
+    Before the first bar of a month, run ``SELECT add_bars_month(day)``, or the insert is refused.
+    """
+
+    __tablename__ = "bars"
+    __table_args__ = ({"postgresql_partition_by": "RANGE (start)"},)
+
+    instrument_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    interval: Mapped[str] = mapped_column(String(8), primary_key=True)
+    provider: Mapped[str] = mapped_column(String(40), primary_key=True)
+    start: Mapped[datetime] = mapped_column(UtcDateTime, primary_key=True)
+    open: Mapped[Decimal] = mapped_column(Amount)
+    high: Mapped[Decimal] = mapped_column(Amount)
+    low: Mapped[Decimal] = mapped_column(Amount)
+    close: Mapped[Decimal] = mapped_column(Amount)
+    volume: Mapped[int] = mapped_column(BigInteger)
+
+
 def is_database_down(error: BaseException) -> bool:
     """True when the database can't be reached, as opposed to a mistake in a query."""
     if isinstance(error, DBAPIError) and error.connection_invalidated:
@@ -301,6 +504,16 @@ def alembic_config(connection: Connection | None = None) -> Config:
     return config
 
 
+async def is_up(engine: AsyncEngine) -> bool:
+    """Whether the database answers within two seconds."""
+    try:
+        async with asyncio.timeout(2), engine.connect() as connection:
+            await connection.execute(text("SELECT 1"))
+    except (SQLAlchemyError, OSError, TimeoutError):
+        return False
+    return True
+
+
 async def migrate(engine: AsyncEngine, revision: str = "head") -> None:
     await _run(engine, lambda config: command.upgrade(config, revision))
 
@@ -317,4 +530,7 @@ async def _run(engine: AsyncEngine, action: Callable[[Config], None]) -> None:
             await connection.execute(
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": _MIGRATION_LOCK}
             )
+        else:
+            # The same for SQLite, which lets a second writer wait here for its busy_timeout.
+            await connection.exec_driver_sql("BEGIN IMMEDIATE")
         await connection.run_sync(lambda sync: action(alembic_config(sync)))
