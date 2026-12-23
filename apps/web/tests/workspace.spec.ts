@@ -54,6 +54,24 @@ test("trades from the chat only after Confirm, and tests a strategy there", asyn
   await expect(result).toContainText("Return each month");
 });
 
+test("runs two backtests and compares them", async ({ page }) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Backtests" }).click();
+  const run = page.getByRole("button", { name: "Run backtest" });
+  const result = page.getByRole("region", { name: "Result" });
+  const runs = page.getByRole("list", { name: "Earlier backtests" }).getByRole("listitem");
+  await run.click();
+  await expect(result.getByRole("list", { name: "Warnings" })).toContainText("simulated");
+  await expect(result.getByRole("table", { name: "Run card" })).toBeVisible();
+  await expect(runs).toHaveCount(1);
+  await page.getByLabel("Slippage, bps").fill("50");
+  await run.click();
+  await expect(runs).toHaveCount(2);
+  for (const box of await runs.getByRole("checkbox").all()) await box.check();
+  await page.getByRole("button", { name: "Compare 2 runs" }).click();
+  await expect(result.getByRole("note", { name: "Different tests" })).toContainText("slippage");
+});
+
 test("draws every timeframe and keeps the choice after a reload", async ({ page }) => {
   await open(page);
   for (const name of ["1m", "5m", "15m", "1h", "1W"]) {
@@ -80,14 +98,18 @@ for (const theme of ["dark", "light"] as const) {
     for (const tab of [
       "Positions",
       "Orders",
+      "Risk",
       "Alerts",
       "Predictions",
       "Backtests",
       "News",
+      "Audit",
+      "Data",
       "Screener",
     ]) {
       await page.getByRole("tab", { name: tab }).click();
-      await page.waitForTimeout(300);
+      await expect(page.getByRole("tabpanel", { name: tab })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(violations.map(({ id, nodes }) => [tab, id, nodes[0]?.html])).toEqual([]);
     }
@@ -101,6 +123,9 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
     "Watchlist",
     "Trade",
     "Positions",
+    "Risk",
+    "Audit",
+    "Data",
     "Chat",
     "Screener",
     "Alerts",
@@ -115,6 +140,33 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
   }
   const stop = await page.getByRole("button", { name: /Stop/ }).boundingBox();
   expect((stop?.x ?? 0) + (stop?.width ?? 0)).toBeLessThanOrEqual(360);
+});
+
+test("says that prices stopped, and how old each one is", async ({ page }) => {
+  // The sample market moves on its own timer and whenever something is read from it. So every
+  // timer is held here but the feed's own clock, which moves once a second.
+  await page.addInitScript(() => {
+    const start = window.setInterval;
+    window.setInterval = ((run: () => void, ms: number) =>
+      start(() => {
+        if (ms === 1000 || !document.documentElement.dataset.stopped) run();
+      }, ms)) as typeof window.setInterval;
+  });
+  await open(page);
+  const banner = page.getByRole("banner");
+  const row = page.getByRole("button", { name: /^TCS.*Tata Consultancy/ });
+  await expect(row).not.toContainText("Stale");
+  const market = (stopped: boolean) =>
+    page.evaluate((stop) => {
+      if (stop) document.documentElement.dataset.stopped = "yes";
+      else delete document.documentElement.dataset.stopped;
+    }, stopped);
+  await market(true);
+  await expect(banner).toContainText("Prices stopped", { timeout: 10_000 });
+  await expect(row).toContainText(/Stale \d+ s/);
+  await market(false);
+  await expect(banner).toContainText("Prices live");
+  await expect(row).not.toContainText("Stale");
 });
 
 test("keeps the chart's tools whole on a small laptop", async ({ page }) => {

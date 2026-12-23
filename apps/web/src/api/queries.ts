@@ -1,10 +1,13 @@
 import {
   queryOptions,
+  useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import type { HarnessApi } from "./client";
 import { useApi } from "./context";
@@ -23,7 +26,11 @@ export const keys = {
   bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
   events: ["events"],
   account: ["paper", "account"],
+  risk: ["paper", "risk"],
+  audit: ["audit"],
   backtests: ["backtests"],
+  // Not under "backtests", which a new run refreshes.
+  backtestRules: ["backtest-rules"],
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   conversations: ["conversations"],
@@ -87,6 +94,15 @@ export const useScreener = () => {
 export const useBars = (symbol: string, timeframe: Timeframe) =>
   useQuery(barsQuery(useApi(), symbol, timeframe));
 
+/** Bars that were loaded before a break in the prices can miss some, or hold one that has changed. */
+export const useRefreshBars = () => {
+  const client = useQueryClient();
+  return useCallback(
+    () => void client.invalidateQueries({ queryKey: ["market", "bars"] }),
+    [client],
+  );
+};
+
 export const useEvents = (limit = 50) => {
   const api = useApi();
   return useQuery({
@@ -108,8 +124,31 @@ export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapsh
   });
 };
 
+export const useRisk = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.risk,
+    queryFn: ({ signal }) => api.getRisk({ signal }),
+    refetchInterval: 5 * SECOND,
+  });
+};
+
+export const useAudit = () => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: keys.audit,
+    queryFn: ({ pageParam, signal }) => api.getAudit(pageParam, { signal }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (page) => page.next,
+    refetchInterval: 15 * SECOND,
+  });
+};
+
+/** Everything that an order or a stop changes: the account, the use of its limits and the log. */
 const refreshAccount = (client: QueryClient) =>
-  client.invalidateQueries({ queryKey: keys.account });
+  Promise.all(
+    [keys.account, keys.risk, keys.audit].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
 
 export const usePlaceOrder = () => {
   const api = useApi();
@@ -136,7 +175,7 @@ export const useKillSwitch = () => {
     mutationFn: ({ engaged, reason }: { engaged: boolean; reason: string }) =>
       api.setKillSwitch(engaged, reason),
     onSuccess: (account) => client.setQueryData(keys.account, account),
-    onError: () => refreshAccount(client),
+    onSettled: () => refreshAccount(client),
   });
 };
 
@@ -148,14 +187,30 @@ export const useBacktests = () => {
   });
 };
 
-export const useBacktest = (id: string | null) => {
+/** Asked once: the rules change only when the backend does. */
+export const useBacktestRules = () => {
   const api = useApi();
   return useQuery({
-    queryKey: keys.backtest(id ?? ""),
-    queryFn: ({ signal }) => api.getBacktest(id ?? "", { signal }),
-    enabled: id !== null,
+    queryKey: keys.backtestRules,
+    queryFn: ({ signal }) => api.getBacktestRules({ signal }),
     staleTime: Infinity,
   });
+};
+
+const backtestQuery = (api: HarnessApi, id: string) =>
+  queryOptions({
+    queryKey: keys.backtest(id),
+    queryFn: ({ signal }) => api.getBacktest(id, { signal }),
+    staleTime: Infinity,
+  });
+
+export const useBacktest = (id: string | null) =>
+  useQuery({ ...backtestQuery(useApi(), id ?? ""), enabled: id !== null });
+
+/** Whole reports, in the order of `ids`. */
+export const useBacktestReports = (ids: readonly string[]) => {
+  const api = useApi();
+  return useQueries({ queries: ids.map((id) => backtestQuery(api, id)) });
 };
 
 export const useRunBacktest = () => {

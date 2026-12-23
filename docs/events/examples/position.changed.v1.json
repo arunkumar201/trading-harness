@@ -1,0 +1,15 @@
+{
+  "event_id": "9c476a15-77c3-5402-a01d-65392eeb1284",
+  "type": "position.changed.v1",
+  "occurred_at": "2026-12-22T04:31:06Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 7,
+  "trace_id": "example-trace",
+  "payload": {
+    "instrument_id": "NSE:RELIANCE",
+    "quantity": 100,
+    "sellable_quantity": 0,
+    "cost": "149980.00"
+  }
+}

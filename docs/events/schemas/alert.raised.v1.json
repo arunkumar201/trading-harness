@@ -1,0 +1,119 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "AlertRaised": {
+      "properties": {
+        "alert_id": {
+          "minLength": 1,
+          "title": "Alert Id",
+          "type": "string"
+        },
+        "rule_id": {
+          "minLength": 1,
+          "title": "Rule Id",
+          "type": "string"
+        },
+        "instrument_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Instrument Id"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "body": {
+          "title": "Body",
+          "type": "string"
+        },
+        "is_sample": {
+          "title": "Is Sample",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "alert_id",
+        "rule_id",
+        "severity",
+        "title",
+        "body",
+        "is_sample"
+      ],
+      "title": "AlertRaised",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "alert.raised.v1",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "producer": {
+      "enum": [
+        "market",
+        "core",
+        "api",
+        "worker"
+      ],
+      "title": "Producer",
+      "type": "string"
+    },
+    "stream_key": {
+      "minLength": 1,
+      "title": "Stream Key",
+      "type": "string"
+    },
+    "sequence": {
+      "minimum": 1,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "trace_id": {
+      "minLength": 1,
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/AlertRaised"
+    }
+  },
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "producer",
+    "stream_key",
+    "sequence",
+    "trace_id",
+    "payload"
+  ],
+  "title": "alert.raised.v1",
+  "type": "object"
+}

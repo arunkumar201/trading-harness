@@ -17,7 +17,7 @@ beforeEach(() => {
 
 const HELD = [
   makePosition(),
-  makePosition({ symbol: "TCS", quantity: 20, average_price: 50, last_price: 50 }),
+  makePosition({ symbol: "TCS", quantity: 20, average_price: "50", last_price: "50" }),
 ];
 
 async function setup(positions = HELD) {
@@ -83,7 +83,7 @@ it("selects a symbol", async () => {
 it("keeps the two listings of a company apart", async () => {
   const { user, tick } = await setup([
     makePosition(),
-    makePosition({ symbol: "BSE:RELIANCE", average_price: 90 }),
+    makePosition({ symbol: "BSE:RELIANCE", average_price: "90" }),
   ]);
   tick(makeQuote("RELIANCE", 110), makeQuote("BSE:RELIANCE", 111));
   expect(row("RELIANCE").getByText("+₹100.00")).toBeVisible();
@@ -108,8 +108,8 @@ it("shows an error", async () => {
 it("works out profit from the exact cost, not the rounded average price", async () => {
   // 300 shares that cost ₹30,100: the average, ₹100.33, has lost a third of a paisa.
   const position = {
-    ...makePosition({ quantity: 300, average_price: 100.33, last_price: 110 }),
-    unrealised_pnl: 2900,
+    ...makePosition({ quantity: 300, average_price: "100.33", last_price: "110" }),
+    unrealised_pnl: "2900.00",
   };
   const { tick } = await setup([position]);
   tick(makeQuote("RELIANCE", 110));

@@ -1,0 +1,38 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "API",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["harness_api.main:app", "--port", "8000"],
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Current test file",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["${file}"],
+      "cwd": "${fileDirname}",
+      "envFile": "",
+      "justMyCode": false
+    },
+    {
+      "name": "Web",
+      "type": "chrome",
+      "request": "launch",
+      "url": "http://localhost:3100",
+      "webRoot": "${workspaceFolder}/apps/web",
+      "preLaunchTask": "web: dev server"
+    },
+    {
+      "name": "Attach to process",
+      "type": "debugpy",
+      "request": "attach",
+      "connect": { "host": "localhost", "port": 5678 }
+    }
+  ],
+  "compounds": [{ "name": "App", "configurations": ["API", "Web"], "stopAll": true }]
+}

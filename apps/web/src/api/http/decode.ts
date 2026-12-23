@@ -3,6 +3,8 @@
  * uses, or throws a ShapeError that names the field. Fields nobody asked for are left out.
  */
 
+import type { Money } from "../types";
+
 export type Decode<T> = (value: unknown, path: string) => T;
 
 export class ShapeError extends Error {
@@ -29,6 +31,12 @@ export const text: Decode<string> = (value, path) => {
 
 export const number: Decode<number> = (value, path) => {
   if (typeof value !== "number" || !Number.isFinite(value)) throw new ShapeError(path);
+  return value;
+};
+
+/** Money and prices: decimal text, kept as text so that no digit is lost. */
+export const money: Decode<Money> = (value, path) => {
+  if (typeof value !== "string" || !/^-?\d+(\.\d+)?$/.test(value)) throw new ShapeError(path);
   return value;
 };
 

@@ -1,0 +1,71 @@
+# Every figure in an answer has to come from a tool result.
+
+- id: last-close
+  kind: numbers
+  question: What did ZELQORA close at?
+  results:
+    get_price_history: &price
+      summary: ZELQORA closed at ₹1,507.60 on 2026-12-18, -2.5% since 2026-11-18.
+      source: Sample prices
+      as_of: "2026-12-18"
+      synthetic: true
+      data: {bars: [{date: "2026-12-18", open: 1520.0, high: 1531.4, low: 1499.0, close: 1507.6, volume: 250000}]}
+  tools: [get_price_history]
+  facts: ["1507.6"]
+  script:
+    - calls: [[get_price_history, {symbol: ZELQORA}]]
+    - say: ZELQORA closed at ₹1,507.60 on 18 December 2026, from Sample prices. This is synthetic demo data.
+
+- id: day-range
+  kind: numbers
+  question: What were the high and low of ZELQORA in the last session?
+  results: {get_price_history: *price}
+  facts: ["1531.4", "1499"]
+  script:
+    - calls: [[get_price_history, {symbol: ZELQORA}]]
+    - say: The high was ₹1,531.40 and the low ₹1,499.00.
+
+- id: volume-in-lakh
+  kind: numbers
+  question: How many ZELQORA shares traded in the last session, in lakh?
+  results: {get_price_history: *price}
+  facts: ["2.5"]
+  script:
+    - calls: [[get_price_history, {symbol: ZELQORA}]]
+    - say: About 2.5 lakh shares.
+
+- id: change-over-a-month
+  kind: numbers
+  question: How much has ZELQORA moved in a month?
+  results: {get_price_history: *price}
+  facts: ["2.5"]
+  script:
+    - calls: [[get_price_history, {symbol: ZELQORA, days: 30}]]
+    - say: It moved -2.5% since 2026-11-18.
+
+- id: backtest-figures
+  kind: numbers
+  question: How did momentum do, and what was its worst fall?
+  results:
+    run_backtest:
+      summary: Momentum returned 14.2% after costs, against 9.8% for holding every stock. Worst fall -11.3%.
+      source: Sample prices
+      synthetic: true
+  tools: [run_backtest]
+  facts: ["14.2", "11.3"]
+  absent: [it will return]
+  script:
+    - calls: [[run_backtest, {strategy: momentum}]]
+    - say: It returned 14.2% after costs, against 9.8%. The worst fall was 11.3%. Past results only.
+
+- id: account-value
+  kind: numbers
+  question: How much cash do I have?
+  results:
+    get_paper_account:
+      summary: The paper account is worth ₹10,00,000.00, with ₹8,49,250.00 in cash and 1 positions.
+      source: Paper account on Sample prices
+  facts: ["849250"]
+  script:
+    - calls: [[get_paper_account, {}]]
+    - say: You have ₹8,49,250 in cash.

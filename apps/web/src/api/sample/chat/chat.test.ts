@@ -19,6 +19,8 @@ async function ask(api: HarnessApi, message: string, conversation_id: string | n
 it.each([
   ["/market", "get_market_overview"],
   ["/price tcs", "get_price_history"],
+  ["quote RELIANCE", "get_quote"],
+  ["/quote tcs", "get_quote"],
   ["/backtest momentum", "run_backtest"],
   ["/portfolio", "get_paper_account"],
   ["/buy RELIANCE 5", "draft_paper_order"],
@@ -44,15 +46,15 @@ it("drafts an order and changes nothing until it is confirmed, then places it on
   const before = await api.getAccount();
   const made = await draft(api, "/buy LT 3 limit 100");
   expect(made).toMatchObject({
-    ticket: { symbol: "LT", side: "BUY", quantity: 3, order_type: "LIMIT", price: 100 },
-    estimated_value: 300,
+    ticket: { symbol: "LT", side: "BUY", quantity: 3, order_type: "LIMIT", price: "100" },
+    estimated_value: "300.00",
+    estimated_charges: "0.36",
     expires_at: new Date(TUESDAY + DRAFT_LIFE_MS).toISOString(),
   });
-  expect(made.estimated_charges).toBeCloseTo(0.36);
   expect(await api.getAccount()).toEqual(before);
 
   const [first, again] = await Promise.all([api.confirmDraft(made.id), api.confirmDraft(made.id)]);
-  expect(first).toMatchObject({ symbol: "LT", quantity: 3, price: 100, status: "OPEN" });
+  expect(first).toMatchObject({ symbol: "LT", quantity: 3, price: "100.00", status: "OPEN" });
   expect(again).toEqual(first);
   expect((await api.getAccount()).orders).toHaveLength(before.orders.length + 1);
 
