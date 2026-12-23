@@ -44,7 +44,7 @@ service.metrics.render()  # for /metrics, Prometheus text
 - `predictions.forecast_from_prediction(forecast.model_dump(mode="json"), calendar,
   rejection_reason=...)` turns a forecast of `packages/prediction` into a record. Save the ones the
   ranking dropped too, with the reason.
-- `notify.settings.NotifySettings(...).describe_missing()` lists what Telegram, email and web push need.
+- `notify.settings.NotifySettings(...).describe_missing()` lists what each outside channel needs.
 
 ## Where things are
 
@@ -52,7 +52,7 @@ service.metrics.render()  # for /metrics, Prometheus text
 |---|---|
 | `alerts/` | Rules, the check on each quote (`gate`), bars, indicators, and the engine |
 | `forecasts/` | The append-only record, scoring against real prices, scorecards, thesis checks |
-| `notify/` | Outbox, dispatcher, and the channels: in-app, Telegram, email, web push |
+| `notify/` | Outbox, dispatcher, and the channels: in-app, Telegram, email, web push, webhook |
 | `ops/` | Audit log, health checks, metrics |
 | `tools.py` | Every tool the chat and the API can call |
 | `service.py` | Wires it all together |
@@ -81,6 +81,23 @@ thesis check already raises it once.
   After a hole in the data, volume and indicators start over.
 - **Sample data** is marked `[SAMPLE]` and never uses up an alert that waits for real prices.
 - If prices stop, the `price_feed` health check says so.
+
+## Webhook
+
+Each alert is posted as JSON to one `https` address of yours. It is off until
+`HARNESS_NOTIFY_WEBHOOK_ENABLED`, `_URL` and `_SIGNING_KEY` are all set, and the app that creates the
+service passes `WebhookChannel(settings.webhook, clock)` in `channels`.
+
+- **Signed** as in [Standard Webhooks](https://www.standardwebhooks.com), so its libraries can check
+  the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers.
+- **Repeats** have the same `webhook-id`. Drop an id that you have already seen. A crash during a send
+  causes at most one repeat.
+- **Public addresses only.** A name that leads to a private, local or link-local address is refused,
+  and so is a redirect. The alert is then given up, and the `deliveries` health check says so.
+- **5 seconds** for the whole send. Errors of the server (5xx), 408, 429 and lost connections are tried
+  again; any other answer than 2xx is given up.
+- `title` and `body` are plain text and can quote news headlines. Escape them before you show them.
+- It connects directly, not through a proxy, and doesn't speak the formats of Slack or Discord.
 
 ## Forecast record
 
@@ -112,4 +129,4 @@ thesis check already raises it once.
 - On unadjusted history, a real overnight move above 20 percent looks like a split, so it stays
   unresolved. Use adjusted history to score it.
 - The web push channel has no sender yet. It needs a tested encryption library.
-- Real Telegram, mail and push servers, a real price feed and real NSE holidays haven't been tried.
+- Real Telegram, mail, push and webhook servers, a real price feed and real NSE holidays haven't been tried.
