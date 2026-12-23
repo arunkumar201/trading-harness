@@ -1,0 +1,81 @@
+name: Release
+
+# On a pull request: only the local release and rollback test, which publishes nothing.
+# On main: build once, test those images, then publish and sign the same digests. That part stays off
+# until the owner sets the repository variable RELEASE_ENABLED to true. Nothing here touches a server.
+on:
+  pull_request:
+    paths: [".github/workflows/release.yml", "infra/**", "compose.yaml", "scripts/**"]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: infra/deploy/test.sh
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.RELEASE_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+      id-token: write # keyless signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+
+      # Into a registry on the runner first, so that nothing untested is ever published.
+      - name: Build each image once, with its SBOM
+        run: |
+          docker run --detach --publish 127.0.0.1:5000:5000 \
+            registry@sha256:a3d8aaa63ed8681a604f1dea0aa03f100d5895b6a58ace528858a7b332415373
+          docker buildx create --name release --driver docker-container --driver-opt network=host
+          for part in api web; do
+            docker buildx build --builder release --file "infra/docker/$part.Dockerfile" \
+              --sbom=true --provenance=mode=max --push --metadata-file "$part.json" \
+              --tag "localhost:5000/$part:$GITHUB_SHA" .
+            echo "${part}_digest=$(jq -r '."containerimage.digest"' "$part.json")" >>"$GITHUB_ENV"
+          done
+
+      - name: Release and roll back these digests
+        run: infra/deploy/test.sh "localhost:5000/api@$api_digest" "localhost:5000/web@$web_digest"
+
+      - name: Publish and sign the tested digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          echo "COMMIT=$GITHUB_SHA" >release.env
+          for part in api web; do
+            digest_name="${part}_digest"
+            digest="${!digest_name}"
+            docker buildx imagetools create --builder release \
+              --tag "$repo/$part:sha-$GITHUB_SHA" "localhost:5000/$part@$digest"
+            # Fails if the copy changed the digest.
+            docker buildx imagetools inspect --builder release "$repo/$part@$digest" >/dev/null
+            cosign sign --yes "$repo/$part@$digest"
+            echo "${part^^}_IMAGE=$repo/$part@$digest" >>release.env
+          done
+          cat release.env >>"$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ github.sha }}
+          path: release.env
+          if-no-files-found: error
+          retention-days: 90

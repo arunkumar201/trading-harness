@@ -122,8 +122,11 @@ sends a `: still working` comment line every 15 seconds.
 // OrderTicket also takes "client_order_id" (same id returns the first order). OrderView also has "price","trigger_price".
 ```
 
+- A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
+  and places nothing.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
-- Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409,
+- Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
+  outcome isn't confirmed),
   bad input 422, `/readyz` 503 when the database is down, 429 with `Retry-After` when too fast.
 - 503 `unavailable` means nothing was changed. 503 `outcome_unknown` means the save may or may not have
   happened: show it as unknown, not failed, and read the account before sending the order again.
