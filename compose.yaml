@@ -31,6 +31,8 @@ x-backend: &backend
     REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/setup.sh first}@redis:6379/0
     # Where MARKET_PROVIDER=bhavcopy keeps the exchange's price files. The rest of the disk is read-only.
     OPENQUANT_DATA_DIR: /data/openquant
+    # The forecast models, and the prices behind each forecast.
+    FORECAST_DIR: /data/forecasts
     # The worker does it.
     RESEARCH_IN_API: "false"
     # The health checks below and infra/observability/prometheus.yml use these.

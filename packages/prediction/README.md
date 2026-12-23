@@ -38,8 +38,8 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
 ```
 
 - `answer(...)` gives the same forecasts and, for every other member stock, the reason it has none:
-  no trade that day, too little history, or an input far outside the training data. The store keeps
-  only forecasts, so keep `refused` yourself if you need it later.
+  no trade that day, too little history, or an input far outside the training data. The SQLite store
+  keeps only forecasts. The app's table keeps the reasons too.
 - `MarketData` (`data.py`) is the only input: daily bars, the point-in-time universe, delistings.
   Real data also needs the exchange calendar. It refuses overnight moves that look like an
   unadjusted split or bonus unless you list them in `real_moves`. Smaller unadjusted corporate
@@ -160,6 +160,23 @@ with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
 Any edit to `features.py` changes the feature fingerprint, and `forecast` then refuses older models.
 Retrain models saved before the lookahead check began to name the leaking columns.
 
+## Make a forecast again
+
+```bash
+python -m harness_prediction.rebuild <forecast-id> --dir /tmp/prediction
+```
+
+It runs the saved model on the saved prices and fails if any number differs. For that, save the
+input next to the forecasts: `InputStore("var/inputs").save(data.truncated(day))`. Each forecast
+names its input in `data_fingerprint`. After an edit to `features.py` an old forecast needs the code
+of its time.
+
+In the app the worker does this every evening. Its record is the table `forecasts`, which also has
+the stocks without a forecast and those that a ranking limit removed, each with the reason. The
+database refuses changes, and rows whose target session has closed. The table `models` says what
+each model is used for: `candidate`, `shadow`, `active` or `retired`. See
+`apps/api/src/harness_api/forecasts.py`.
+
 ## Limits
 
 - No real price data has been through it yet, so **nothing here shows that it can predict stocks**.
@@ -168,5 +185,5 @@ Retrain models saved before the lookahead check began to name the leaking column
   the dated table in `packages/backtest`. BSE groups with higher fees are not modelled.
 - Trying many settings and keeping the best one makes any report look too good. Keep a final
   period that nobody has looked at.
-- Saved forecasts use SQLite on one machine. Many API servers would need a Postgres `ForecastStore`.
+- `SqliteForecastStore` is for one machine. `PredictionTools` can't read the app's table yet.
 - Forecasts are information, not investment advice.

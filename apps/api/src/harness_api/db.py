@@ -398,14 +398,57 @@ class JobRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class ForecastRow(Base):
-    """The columns of the forecast ledger in ``harness_monitoring``, which is still in SQLite.
+class ModelRow(Base):
+    """What a trained model is and what it is used for, see ``harness_api.forecasts.Models``.
 
-    ``payload`` is text, not JSONB, because ``hash`` covers its exact bytes.
+    Only the stage columns change after the row is written.
+    """
+
+    __tablename__ = "models"
+    __table_args__ = (
+        CheckConstraint("stage <> 'active' OR approved", name="ck_models_active_is_approved"),
+        Index(
+            "uq_models_one_active",
+            "spec",
+            "is_sample",
+            unique=True,
+            postgresql_where=text("stage = 'active'"),
+            sqlite_where=text("stage = 'active'"),
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    artifact_hash: Mapped[str] = mapped_column(String(64))
+    spec: Mapped[str] = mapped_column(String(40))  # harness_prediction.ForecastSpec.key
+    horizon: Mapped[int]
+    is_sample: Mapped[bool]
+    feature_version: Mapped[str] = mapped_column(String(64))
+    data_version: Mapped[str] = mapped_column(String(64))
+    code_version: Mapped[str] = mapped_column(String(64))
+    train_start: Mapped[date] = mapped_column(Date)
+    train_end: Mapped[date] = mapped_column(Date)
+    scores: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
+    approved: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    stage: Mapped[str] = mapped_column(String(16))  # harness_api.forecasts.Stage
+    stage_by: Mapped[str] = mapped_column(String(64))
+    stage_reason: Mapped[str] = mapped_column(Text)
+    stage_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class ForecastRow(Base):
+    """See ``harness_api.forecasts.ForecastRecord``. The database refuses UPDATE and DELETE here,
+    and a row whose target session has closed.
+
+    ``payload`` is text, not JSONB, because ``hash`` covers its exact bytes. The probability is in
+    it, because a column would round it.
     """
 
     __tablename__ = "forecasts"
-    __table_args__ = (Index("ix_forecasts_instrument_made", "instrument_id", "made_at"),)
+    __table_args__ = (
+        Index("ix_forecasts_instrument_made", "instrument_id", "made_at"),
+        Index("ix_forecasts_model_day", "model_version", "base_day"),
+    )
 
     seq: Mapped[int] = mapped_column(Sequence64, primary_key=True, autoincrement=False)
     id: Mapped[str] = mapped_column(String(64), unique=True)
@@ -418,6 +461,10 @@ class ForecastRow(Base):
     target_day: Mapped[date] = mapped_column(Date, index=True)
     late: Mapped[bool]
     is_sample: Mapped[bool]
+    horizon: Mapped[int | None]
+    input_hash: Mapped[str | None] = mapped_column(String(64))
+    stage: Mapped[str | None] = mapped_column(String(16))  # what the model was used for then
+    reason: Mapped[str | None] = mapped_column(Text)
     payload: Mapped[str] = mapped_column(Text)
     previous_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))

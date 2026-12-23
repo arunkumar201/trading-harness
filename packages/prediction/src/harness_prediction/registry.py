@@ -153,6 +153,12 @@ class FileModelRegistry:
         }
         return card, artifacts
 
+    def digest(self, model_id: str) -> str:
+        """One hash over the card and all artifacts, after checking each of them."""
+        self.load(model_id)
+        manifest = self._read_manifest(model_id)
+        return _sha256(_json_bytes(manifest.model_dump(mode="json")))
+
     def list(
         self,
         horizon: int | None = None,

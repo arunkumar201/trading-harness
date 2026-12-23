@@ -133,7 +133,13 @@ class NoForecast(Record):
     spec: ForecastSpec
     model_id: str
     data_kind: DataKind
+    data_fingerprint: str = Field(description="Hash of the exact bars that were looked at")
     reason: str = Field(description="Safe to show to a user")
+
+    @property
+    def forecast_id(self) -> str:
+        """The id that the forecast would have had."""
+        return Forecast.make_id(self.model_id, self.instrument_id, self.as_of_session, self.spec)
 
 
 class ReleaseCheck(Record):

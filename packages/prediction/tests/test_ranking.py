@@ -5,7 +5,7 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from harness_prediction.ranking import rank, select
+from harness_prediction.ranking import failed_limits, rank, select
 from harness_prediction.types import (
     DataKind,
     Forecast,
@@ -120,3 +120,17 @@ def test_a_missing_number_never_ranks_a_stock(column):
 def test_a_forecast_cannot_hold_nan_or_infinity(value):
     with pytest.raises(ValidationError):
         make("A", value, 0.6)
+
+
+def test_the_failed_limit_of_each_forecast():
+    forecasts = [
+        make("GOOD", 0.02, 0.6, status=ModelStatus.EXPERIMENTAL),
+        make("COSTLY", 0.02, 0.6, round_trip_cost=0.03),
+        make("THIN", 0.09, 0.9, median_turnover=100.0),
+    ]
+    assert failed_limits(forecasts, SPEC, RankingPolicy()) == [
+        None,
+        "return_too_small_after_costs",
+        "low_liquidity",
+    ]
+    assert failed_limits([], SPEC, RankingPolicy()) == []
