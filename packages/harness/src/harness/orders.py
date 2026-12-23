@@ -286,6 +286,9 @@ class Order:
         if self.state is OrderState.UNKNOWN and event.payload.get("reconciled") is not True:
             raise IllegalTransition(f"order {self.id} is UNKNOWN until it is reconciled")
         order = replace(self, events=(*self.events, event))
+        filled = self.state in (OrderState.PARTIALLY_FILLED, OrderState.FILLED)
+        if event.type == "OrderCancelRejected" and filled and self._cancel_unanswered():
+            return order  # a fill overtook the cancel, so there is nothing to undo
         if event.type == "OrderFilled":
             entry = event.payload["entry"]
             done = entry["fill"]
@@ -311,6 +314,12 @@ class Order:
             if not TRANSITIONS[to]:
                 order.reason, order.reason_code = facts.get("reason"), facts.get("reason_code")
         return order
+
+    def _cancel_unanswered(self) -> bool:
+        """Whether the venue still owes an answer to a cancel request."""
+        answers = ("OrderCancelRequested", "OrderCancelRejected")
+        last = next((e.type for e in reversed(self.events) if e.type in answers), None)
+        return last == "OrderCancelRequested"
 
     def fill(self, quantity: int, price: Decimal, charges: Decimal, sequence: int | None) -> None:
         """Add one fill to this order, in place. ``sequence`` is its ledger entry's number."""

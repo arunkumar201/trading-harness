@@ -127,6 +127,17 @@ def test_a_refused_cancel_goes_back_to_where_the_order_was() -> None:
         assert pending.apply(event("OrderCancelRejected", number + 1)).state is before.state
 
 
+@pytest.mark.parametrize(("quantity", "state"), [(40, "PARTIALLY_FILLED"), (100, "FILLED")])
+def test_a_cancel_refused_after_a_fill_overtook_it_is_recorded(quantity: int, state: str) -> None:
+    pending = accepted().apply(event("OrderCancelRequested", 3))
+    filled = pending.apply(fill(4, quantity, "100"))
+    refused = filled.apply(event("OrderCancelRejected", 5))
+    assert (refused.state, refused.filled_quantity) == (OrderState(state), quantity)
+    assert Order.from_events(refused.events) == refused
+    with pytest.raises(IllegalTransition):  # one request gets one answer
+        refused.apply(event("OrderCancelRejected", 6))
+
+
 def test_a_late_acknowledgement_does_not_drop_a_pending_cancel() -> None:
     pending = accepted().apply(event("OrderCancelRequested", 3))
     with pytest.raises(IllegalTransition):
