@@ -17,6 +17,8 @@ def run(connection: Connection) -> None:
         connection=connection,
         target_metadata=[Base.metadata, research_metadata],
         compare_type=True,
+        # The monthly partitions of bars are made by add_bars_month, not by a migration.
+        include_name=lambda name, kind, _: kind != "table" or not (name or "").startswith("bars_"),
         render_as_batch=connection.dialect.name == "sqlite",
     )
     with context.begin_transaction():
