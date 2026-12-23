@@ -12,8 +12,8 @@ How it behaves:
   fill on the side that would have had nobody to trade with.
 * Shares bought in a session can't be sold until the next session (T+1). Shares and cash promised
   to waiting orders can't be used twice.
-* Every order passes the checks in :mod:`harness.risk`, and a waiting buy passes the cash and
-  exposure ones again before it fills.
+* Every order passes the checks in :mod:`harness.risk`, and a waiting buy passes the size, cash
+  and exposure ones again before it fills. No order fills in a stock that is switched off.
 * Every fill is a balanced entry in :mod:`harness.ledger`. :meth:`PaperAccount.reconcile` works the
   books out again from those entries and compares.
 
@@ -56,16 +56,15 @@ from harness.orders import (
     Side,
 )
 from harness.risk import (
+    FILL_CHECKS,
     Denial,
     InstrumentRule,
     ReasonCode,
     RiskContext,
     RiskLimits,
     TradingState,
-    buy_denial,
     decide,
     loss_denial,
-    strategy_denial,
 )
 from harness.tools import ToolError
 
@@ -222,6 +221,9 @@ class PaperAccount:
             peak_equity=self.starting_cash,
         )
         self._by_client_id: dict[str, str] = {}
+        # shortcut: only grows, move it to the database's unique key once orders are stored there
+        self._old_client_ids: dict[str, None] = {}
+        """Keys of orders that are no longer kept, oldest first."""
         self._orders_made = 0
         self._events_made = 0
         self._events: list[DomainEvent] = []
@@ -252,6 +254,10 @@ class PaperAccount:
         ``strategy_id`` marks an order that no person asked for one by one.
         """
         self.refresh()
+        if ticket.client_order_id in self._old_client_ids:
+            raise ToolError(
+                "That client_order_id was already used for an older order. Nothing was placed."
+            )
         if ticket.client_order_id in self._by_client_id:
             return self._book.orders[self._by_client_id[ticket.client_order_id]].view()
         last = self._quote(_symbol(ticket))
@@ -266,7 +272,7 @@ class PaperAccount:
                 self._halt(denial.reason, SYSTEM)
             order.move(OrderState.DENIED)
             order.reason, order.reason_code = denial.reason, denial.code.value
-            self._emit("OrderDenied", {"order": order.to_state()})
+            self._emit("OrderDenied", {"order": order.to_state(), "denial": denial.to_state()})
         else:
             order.move(OrderState.ACCEPTED)
             self._emit("OrderAccepted", {"order": order.to_state()})
@@ -371,7 +377,10 @@ class PaperAccount:
         """Use new limits from now on. They get the next version number, whatever they carry."""
         who, why = _signed(operator, reason)
         before = self._limits
-        self._limits = limits.model_copy(update={"version": before.version + 1})
+        # Validated again: ``model_copy`` can build limits that were never checked.
+        self._limits = RiskLimits.model_validate(
+            {**limits.model_dump(), "version": before.version + 1}
+        )
         self._emit(
             "LimitsChanged",
             {
@@ -627,7 +636,7 @@ class PaperAccount:
         now = self._now()
         # Prices, holdings and limits may have moved since the order was accepted.
         context = self._context(order, last, now, price=price)
-        denial = decide(context, (strategy_denial, buy_denial))
+        denial = decide(context, FILL_CHECKS)
         if denial is not None:
             self._cancel(order, denial.code, f"Not filled when it was due. {denial.reason}")
             return
@@ -962,6 +971,7 @@ class PaperAccount:
             del orders[oldest.id]
             if oldest.client_order_id is not None:
                 self._by_client_id.pop(oldest.client_order_id, None)
+                self._old_client_ids[oldest.client_order_id] = None
 
     def to_state(self) -> dict[str, Any]:
         """Everything needed to rebuild the account, as plain JSON values with money as strings.
@@ -995,6 +1005,7 @@ class PaperAccount:
                 for symbol, p in book.positions.items()
             },
             "orders": [o.to_state() for o in book.orders.values()],
+            "old_client_ids": list(self._old_client_ids),
             "auto_fills": dict(book.auto_fills),
             "ledger": self._ledger.to_state(),
             "orders_made": self._orders_made,
@@ -1075,6 +1086,7 @@ class PaperAccount:
         self._limits = RiskLimits.model_validate(state["limits"])
         self.starting_cash = Decimal(state["starting_cash"])
         self._book = book
+        self._old_client_ids = dict.fromkeys(state.get("old_client_ids", ()))
         self._by_client_id = {
             o.client_order_id: o.id for o in book.orders.values() if o.client_order_id is not None
         }
