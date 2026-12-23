@@ -184,7 +184,11 @@ class PaperService:
                     raise ApiError(422, "invalid_request", "There is no such cursor.")
                 query = query.where(tuple_(row.placed_at, row.id) < tuple_(last.placed_at, last.id))
             query = query.order_by(row.placed_at.desc(), row.id.desc()).limit(limit + 1)
-            found = [Order.from_state(r.detail).view() for r in await session.scalars(query)]
+            synthetic = self.provider.synthetic  # the account is per price source
+            found = [
+                Order.from_state(r.detail).view(synthetic=synthetic)
+                for r in await session.scalars(query)
+            ]
         page = found[:limit]
         return page, page[-1].id if len(found) > limit else None
 

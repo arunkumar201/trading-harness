@@ -139,7 +139,7 @@ def test_a_stock_at_its_circuit_limit_does_not_fill() -> None:
 def test_the_report_counts_the_fills_a_circuit_limit_held_back() -> None:
     provider = FrameProvider(frame({"A": [100.0, 110.0, 121.0, 121.0, 121.0]}))
     bands = PriceBands([BandRow("A", date(2020, 1, 1), Decimal("0.10"))])
-    result = run_backtest(provider, Scripted({"A": 0.1}), bands=bands)
+    result = run_backtest(provider, Scripted({"A": 0.1}), bands=bands, sizing=as_written)
     assert build_report(result)["fills_blocked"] == {"UPPER_BAND": 2}
     assert [f.price for f in result.fills] == [121.1]
 
