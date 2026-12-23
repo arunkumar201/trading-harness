@@ -3,6 +3,7 @@ import type {
   AuditPage,
   BacktestRun,
   BacktestRunSummary,
+  BacktestRules,
   BacktestSpec,
   BarSeries,
   ChatEvent,
@@ -56,6 +57,8 @@ export interface HarnessApi {
 
   getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
 
+  /** What the backtest form may offer: strategies, brokers and the range of each number. */
+  getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
   runBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestRun>;
   /** Newest first. */
   listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
