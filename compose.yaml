@@ -77,6 +77,13 @@ services:
   api:
     <<: *backend
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
+    environment:
+      <<: *backend-env
+      # The core process is the one writer of the paper account. The API only forwards to it.
+      CORE_URL: http://core:8001
+      # Take the browser's address from the web container, which overwrites X-Forwarded-For. The
+      # published port is for this computer only. Without it, all browsers share one login limit.
+      FORWARDED_ALLOW_IPS: "*"
     healthcheck:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
@@ -92,10 +99,13 @@ services:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8002/readyz', timeout=3)"]
 
-  # The one writer of an account, so never start a second copy. Empty until issue #50.
+  # The one writer of an account, so never start a second copy.
   core:
     <<: *backend
     command: [python, -m, harness_api.core]
+    environment:
+      <<: *backend-env
+      CORE_HOST: 0.0.0.0 # the API calls it over the app network. No port is published.
     healthcheck:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/readyz', timeout=3)"]

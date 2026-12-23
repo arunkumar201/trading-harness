@@ -11,6 +11,14 @@ services:
     image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
     build: !reset null
     environment: *environment
+  core:
+    image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
+    environment: *environment
+  market:
+    image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
+    environment: *environment
   worker:
     image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
     build: !reset null
