@@ -245,8 +245,9 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `Role = "viewer"|"trader"|"admin"`, `User = {"name","role","created_at"}`. Each role may also do what the ones before
 it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users`.
-- **trader** also writes: orders, drafts, stopping trading, chat, tools and backtests. Scripts with the token are traders.
+- **viewer** reads: every GET but `/users`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
+  added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
 - **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
 
 Who is who:

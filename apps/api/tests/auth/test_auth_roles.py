@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
@@ -12,11 +13,19 @@ from api_support import Client, Connect, client_for
 from fastapi import Depends, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import iter_route_contexts
+from harness.tools import Effect, Tool, ToolInput
 from harness_api.app import create_app
-from harness_api.auth.roles import RoleCheck, require_fresh_login, require_role
+from harness_api.auth.roles import (
+    VIEWER_TOOLS,
+    RoleCheck,
+    require_fresh_login,
+    require_role,
+    role_for,
+)
 from harness_api.context import Caller, Role, set_caller
 from harness_api.db import AuditRow, LoginSessionRow
 from harness_api.http import ApiError
+from harness_api.routes import may_run_tool
 from harness_api.settings import Settings
 from sqlalchemy import select, update
 
@@ -36,6 +45,7 @@ PUBLIC = {
     "POST /api/v1/session",
     "DELETE /api/v1/session",
 }
+RUN_TOOL = "POST /api/v1/tools/{name}"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
 
 
@@ -108,10 +118,11 @@ def test_no_write_is_open_to_a_viewer() -> None:
     writes = [
         roles_in(checks)
         for name, checks in routes().items()
-        if name not in PUBLIC and not name.startswith(("GET ", "HEAD "))
+        if name not in PUBLIC | {RUN_TOOL} and not name.startswith(("GET ", "HEAD "))
     ]
     assert len(writes) > 10
     assert all(Role.VIEWER not in roles for roles in writes)
+    assert may_run_tool in routes()[RUN_TOOL]  # it asks for a role by tool, tested below
 
 
 def test_what_needs_a_recent_login() -> None:
@@ -175,6 +186,81 @@ async def test_a_script_is_a_trader(connect: Connect) -> None:
         assert (session["authenticated"], session["role"]) == (True, "trader")
         assert code(await client.get("/api/v1/users", headers=TOKEN)) == (403, "forbidden")
         assert code(await client.post(LIMITS, json={}, headers=TOKEN)) == (403, "forbidden")
+
+
+# --- tools ------------------------------------------------------------------------------------
+
+# Every tool the app has is in one of these two. A new one fails the test until someone decides.
+READS: dict[str, dict[str, Any]] = {
+    "list_instruments": {},
+    "get_price_history": {"symbol": "ZELQORA"},
+    "get_market_overview": {},
+    "get_market_regime": {},
+    "get_quote": {"symbol": "ZELQORA"},
+    "get_live_analysis": {"symbol": "ZELQORA"},
+    "scan_live_analysis": {},
+    "get_analysis_events": {},
+    "get_company_announcements": {"symbol": "ZELQORA"},
+    "get_world_events": {},
+    "get_world_market_data": {},
+    "get_stock_news": {"symbol": "ZELQORA"},
+    "get_event_impacts": {},
+    "get_research_report": {"run_id": "nosuch"},
+    "list_research_runs": {},
+    "get_paper_account": {},
+    "get_paper_performance": {},
+    "get_service_status": {},
+}
+WRITES: dict[str, dict[str, Any]] = {
+    "run_backtest": {},
+    "get_factor_ic": {},
+    "draft_paper_order": ORDER,
+    "cancel_paper_order": {"order_id": "nosuch"},
+    "start_research": {"symbol": "ZELQORA"},
+    "cancel_research": {"run_id": "nosuch"},
+}
+
+
+async def test_a_viewer_runs_the_tools_that_only_read(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD, research_in_api=False) as client:
+        found = [tool.name for tool in client.services.registry.tools()]
+        assert sorted(found) == sorted([*READS, *WRITES])
+        assert set(READS) == VIEWER_TOOLS
+
+        who = await people(client)
+
+        async def run(role: str, name: str, arguments: dict[str, Any]) -> Any:
+            body = {"arguments": arguments}
+            return await who[role].post(f"/api/v1/tools/{name}", json=body)
+
+        for name, arguments in READS.items():
+            reply = await run("viewer", name, arguments)
+            # 400 is the tool's own answer, such as a service that isn't connected: it did run.
+            assert reply.status_code in (200, 400), (name, reply.text)
+        for name, arguments in WRITES.items():
+            assert code(await run("viewer", name, arguments)) == (403, "forbidden"), name
+            assert code(await run("viewer", name, {"no": 1})) == (403, "forbidden"), name
+        assert (await run("viewer", "list_research_runs", {})).json()["data"]["runs"] == []
+        for role in ("trader", "admin"):
+            for name in ("start_research", "draft_paper_order"):
+                assert (await run(role, name, WRITES[name])).status_code == 200, (role, name)
+        assert code(await run("viewer", "nosuch", {})) == (403, "forbidden")
+        assert code(await run("trader", "nosuch", {})) == (404, "not_found")
+
+        # The chat can run any tool and costs model money, so it stays with traders.
+        ask = {"conversation_id": None, "message": "/research ZELQORA"}
+        assert code(await who["viewer"].post("/api/v1/chat", json=ask)) == (403, "forbidden")
+
+
+@pytest.mark.parametrize("effect", [Effect.SIMULATE, Effect.ACT, Effect.ADMIN])
+def test_a_tool_that_starts_to_write_is_closed_to_viewers(effect: Effect) -> None:
+    async def never(_: Any) -> Any:
+        raise AssertionError
+
+    tool = Tool("get_quote", "", ToolInput, never)
+    assert role_for(tool) is Role.VIEWER
+    assert role_for(replace(tool, effect=effect)) is Role.TRADER
+    assert role_for(replace(tool, name="get_new_thing")) is Role.TRADER
 
 
 # --- limits -----------------------------------------------------------------------------------
