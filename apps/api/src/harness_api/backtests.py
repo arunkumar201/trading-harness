@@ -97,6 +97,9 @@ class Worker:
         if self._pid is not None:
             with suppress(ProcessLookupError):
                 os.kill(self._pid, signal.SIGKILL)
+        # Killed half way through sending a result, a worker leaves the pool's thread reading the
+        # rest for ever, because our own copy of the pipe's writing end keeps it open.
+        self._pool._result_queue._writer.close()  # type: ignore[attr-defined] # no public way
         self._pool.shutdown(wait=wait, cancel_futures=True)
         self._pool = self._pid = None
 
