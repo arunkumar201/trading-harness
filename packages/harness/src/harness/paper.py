@@ -264,7 +264,7 @@ class PaperAccount:
                 self._halt(denial.reason, SYSTEM)
             order.move(OrderState.DENIED)
             order.reason, order.reason_code = denial.reason, denial.code.value
-            self._emit("OrderDenied", {"order": order.to_state()})
+            self._emit("OrderDenied", {"order": order.to_state(), "denial": denial.to_state()})
         else:
             order.move(OrderState.ACCEPTED)
             self._emit("OrderAccepted", {"order": order.to_state()})
