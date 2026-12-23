@@ -87,7 +87,9 @@ class AlertStore:
 
     def create(self, spec: AlertSpec, actor: str) -> StoredRule:
         """Save a rule. An active rule with the same content is returned instead of a copy."""
-        body = canonical_json(spec.model_dump(mode="json"))
+        # Rules saved before quiet times existed have no such key, and must still match.
+        unset = {"quiet"} if spec.quiet is None else None
+        body = canonical_json(spec.model_dump(mode="json", exclude=unset))
         with self.db.transaction(durable=True):
             same = self.db.one(
                 "SELECT * FROM alert_rules WHERE status='active' AND spec=?", (body,)
