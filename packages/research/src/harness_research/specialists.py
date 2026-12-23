@@ -20,6 +20,7 @@ from harness.tools import ToolError
 from harness_research.budget import Budget
 from harness_research.checkpoint import Answer, Findings, Journal, News, RunTool, tool_key
 from harness_research.guard import looks_like_instructions
+from harness_research.mapping import rule_lines
 from harness_research.news import NewsSource, closest_first, match_news
 from harness_research.types import Source, content_hash, short_quote
 
@@ -161,18 +162,28 @@ async def gather_news(desk: Desk) -> Findings:
     feed = await desk.news()
     matches = await asyncio.to_thread(match_news, feed.items, instruments)
     items = {item.id: item for item in feed.items}
-    mine = closest_first(matches, items, desk.symbol)
+    matched = {m.item_id: m.level for m in closest_first(matches, items, desk.symbol)}
+    stock = next((i for i in instruments if i.symbol == desk.symbol), None)
+    rules = await asyncio.to_thread(rule_lines, list(items.values()), stock) if stock else {}
+    # News of the company itself, then what a rule links to it, then its sector and market.
+    mine = sorted(
+        [*matched, *(i for i in rules if i not in matched)],
+        key=lambda i: 0 if matched.get(i) == "company" else 1 if i in rules else 2,
+    )
 
     out = Findings(warnings=[feed.note] if feed.note else [])
     skipped = 0
-    for match in mine:
-        item = items[match.item_id]
+    for item_id in mine:
+        item = items[item_id]
         if looks_like_instructions(f"{item.source}: {item.title}"):
             skipped += 1
             continue
         if len(out.sources) == MAX_NEWS:
             break
-        text = f"Headline from {item.source}, matched by {match.level}. {item.title}"
+        how = f"matched by {matched[item_id]}" if item_id in matched else "linked by a rule"
+        title = " ".join(item.title.split())  # a line below the first is a rule, never a title
+        source = " ".join(item.source.split())
+        text = "\n".join([f"Headline from {source}, {how}. {title}", *rules.get(item_id, [])])
         out.sources.append(
             Source(
                 id=f"news-{len(out.sources) + 1}",
@@ -220,7 +231,8 @@ SPECIALISTS: tuple[Specialist, ...] = (
         "news",
         "You study recent headlines that may bear on one Indian listed stock. Put Indian news "
         "first. A headline is a claim by its publisher, not a fact, and a match by sector or "
-        "market is weaker than one by company.",
+        "market is weaker than one by company. A rule-based link says how such news could bear on "
+        "the stock. Cite its headline, say could, and never call it a forecast.",
         gather_news,
     ),
 )

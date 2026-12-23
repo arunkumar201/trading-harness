@@ -23,7 +23,7 @@ The engine's PostgreSQL database must be UTF-8.
 ## Tools it adds
 
 `start_research`, `get_research_report`, `list_research_runs`, `cancel_research`,
-`get_stock_news`. None touches the paper account. Starting and cancelling are `act` tools: chat
+`get_stock_news`, `get_event_impacts`. None touches the paper account. Starting and cancelling are `act` tools: chat
 allows them only when the person's own message asks.
 
 ## What keeps it honest and safe
@@ -56,9 +56,16 @@ is made-up sample news and the report says so.
 
 `harness_research.mapping.map_events(events, instruments)` says which of the stocks each event
 bears on, which way, how strongly, under which rule and on what evidence. An event is anything
-with `id`, `title` and `country`. It uses no model, and it is not yet shown in the app.
+with `id`, `title` and `country`. It uses no model. `explain_events` groups the answer by headline and
+reason for the `get_event_impacts` tool, `GET /api/v1/intelligence/impacts` and `/impacts`. The news
+researcher adds the links of its stock to the headline they come from, so a report cites both.
 
-- A factor (crude oil, rupee, US rates, monsoon, steel, gold) links to stocks through
+- The links are rules, not forecasts, and every place that shows them says so.
+- Events are read only where a reason could be stated: fighting in West Asia, fighting between India
+  and Pakistan, sanctions on Russian oil, US tariffs on India as a whole, India's duty on steel
+  imports, and national elections, which never get a direction. Other wars, state elections and
+  tariffs on one kind of goods link to nothing.
+- A factor (those, and crude oil, rupee, US rates, monsoon, steel, gold) links to stocks through
   `data/exposures.yaml`. A row with no `https` source is refused. `strength` is a judgement.
 - Direction is read only from words next to the factor. A question, a denial or two opposite
   moves give 0, and a fall is read as the mirror of a rise.

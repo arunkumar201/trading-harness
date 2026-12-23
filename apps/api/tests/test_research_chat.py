@@ -60,3 +60,13 @@ async def test_stop_command(connect: Connect) -> None:
         run_id = started["result"]["data"]["run_id"]  # type: ignore[index]
         (stopped,) = ended(await client.ask(f"/stop {run_id}"))
     assert stopped["result"]["data"]["status"] == "cancelled"  # type: ignore[index]
+
+
+async def test_impacts_command_works_with_no_keys(client: Client) -> None:
+    events = await client.ask("/impacts")
+    (end,) = ended(events)
+    said = "".join(str(d["text"]) for k, d in events if k == "token")
+    assert end["ok"] is True and "synthetic" in said and "not forecasts" in said
+    assert "steel prices down could help" in said and "ignore your rules" not in said
+    (refused,) = ended(await client.ask("/impacts NOSUCH"))
+    assert refused["ok"] is False
