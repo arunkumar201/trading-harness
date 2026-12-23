@@ -118,6 +118,7 @@ class AnalystConnector:
         record = await self._record(args.run_id)
         report = record.report
         data: dict[str, Any] = {"run_id": record.id, "status": record.status.value}
+        outside: list[str] = []
         symbol = record.request.symbol
         if record.status is RunStatus.DONE and report is not None:
             proven = sum(not c.opinion for c in report.claims)
@@ -126,6 +127,8 @@ class AnalystConnector:
                 f"sources and {len(report.claims) - proven} opinions."
             )
             data |= report.model_dump(mode="json", exclude={"sources": {"__all__": {"text"}}})
+            # A claim was written by a model that had read the web, so it is no safer than a title.
+            outside = [s.title for s in report.sources] + [c.text for c in report.claims]
             if report.warnings:
                 summary += " " + " ".join(report.warnings)
         elif record.status is RunStatus.FAILED:
@@ -138,6 +141,7 @@ class AnalystConnector:
             source=SOURCE,
             as_of=record.updated_at.isoformat(),
             synthetic=report.synthetic if report else False,
+            untrusted_text=outside,
         )
 
     async def _list(self, args: ListInput) -> ToolResult:
@@ -186,13 +190,15 @@ class AnalystConnector:
             for m in closest_first(matches, items, symbol)
             if not looks_like_instructions(f"{items[m.item_id].source}: {items[m.item_id].title}")
         ]
+        shown = found[: args.limit]
         summary = f"{len(found)} headlines bear on {symbol}."
         if feed.note:
             summary += f" {feed.note}"
         return ToolResult(
             summary=summary,
-            data={"symbol": symbol, "news": found[: args.limit]},
+            data={"symbol": symbol, "news": shown},
             source=feed.provider,
             as_of=feed.as_of,
             synthetic=feed.synthetic,
+            untrusted_text=[text for row in shown for text in (row["title"], row["source"])],
         )

@@ -8,6 +8,8 @@ Three parts are built side by side. This page is what they agree on. Change it f
 # harness/tools/       Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, and the errors:
 #   ToolError > ToolInputError, ToolTimeout, ToolUnavailable, ToolForbidden
 #   The registry checks the arguments, stops a tool at Tool.timeout_s, and refuses an `admin` tool to everyone
+#   ToolResult.untrusted_text repeats the strings in `data` that strangers wrote, such as headlines. The chat
+#   sends each to the model as {"outside_text": "..."}. The field is never in an API answer or a saved chat
 # harness/tools/testing.py   assert_tool_contract(tool, arguments): the checks every tool must pass
 
 # harness/market.py
@@ -37,7 +39,7 @@ class UnknownSymbol(ToolError)
 
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `run_backtest`,
 `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
-connector lives in the API and adds `get_world_events`, `get_world_market_data`.
+connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -111,7 +113,11 @@ Chat stream. Each line is `event: <type>` and `data: <json>`:
 - `tool_end` `{"call_id","name","ok":true,"result":ToolResult}` or `{"ok":false,"error":"plain sentence"}`
 - `done` `{"message_id"}` or `error` `{"message"}` last
 
-With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/price RELIANCE`, `/backtest momentum`,
+One answer stops at `CHAT_MAX_STEPS` rounds of tools, `CHAT_MAX_TOKENS` or `CHAT_TOTAL_TIMEOUT_SECONDS`. The
+first two end with an answer from what was found and a sentence saying so, the last with an `error`.
+
+With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
+`/price RELIANCE`, `/backtest momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/services`. Same registry, same stream.
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
 
@@ -133,7 +139,7 @@ sends a `: still working` comment line every 15 seconds.
 
 ## Real-time analysis (`packages/analysis`)
 
-Tools: `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
+Tools: `get_quote`, `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
 The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
 `LIVE_SAMPLE_TICKS_PER_SECOND` (default 40) sets the made-up price feed; 0 turns it off.
