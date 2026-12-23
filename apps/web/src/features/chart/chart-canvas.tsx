@@ -14,10 +14,15 @@ import { formatPrice } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { useFeed } from "@/live/hooks";
+import { useIntents } from "@/workspace/preferences";
 
 import { ChartEngine } from "./chart-engine";
 import { ChartLegend, type LegendState } from "./chart-legend";
 import { readColors, watchTheme } from "./colors";
+import type { Drawing } from "./drawings/drawing";
+import { PlacingStatus } from "./drawings/placing-status";
+import { useSymbolDrawings } from "./drawings/store";
+import { usePlacing } from "./drawings/use-placing";
 import { useChartSettings } from "./settings";
 import { TIMEFRAME_NAME } from "./time";
 import type { PaperActivity } from "./trades";
@@ -27,6 +32,7 @@ const ZOOM_STEP = 1.25;
 
 export interface ChartHandle {
   reset: () => void;
+  canShow: (drawing: Drawing) => boolean;
 }
 
 interface ChartCanvasProps {
@@ -47,7 +53,18 @@ export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps)
   const style = useChartSettings((state) => state.style);
   const indicators = useChartSettings((state) => state.indicators);
 
-  useImperativeHandle(ref, () => ({ reset: () => engine.current?.reset() }), []);
+  const drawings = useSymbolDrawings(series?.symbol);
+  const placing = usePlacing(engine, series?.symbol);
+  const latestPlacing = useRef(placing);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      reset: () => engine.current?.reset(),
+      canShow: (drawing) => engine.current?.canShow(drawing) ?? false,
+    }),
+    [],
+  );
 
   // This effect must stay first: the ones below use the engine it creates.
   useEffect(() => {
@@ -56,6 +73,11 @@ export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps)
     const chart = new ChartEngine(element, {
       colors: readColors(),
       onReading: (reading) => legend.setState({ reading }),
+      onPoint: (point, pressed) => {
+        const { hover, place } = latestPlacing.current;
+        if (pressed) place(point);
+        else hover(point);
+      },
     });
     engine.current = chart;
     const recolour = () => chart.setColors(readColors());
@@ -90,11 +112,34 @@ export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps)
     engine.current?.setActivity(activity ?? { trades: [], levels: [] });
   }, [activity]);
 
+  useEffect(() => engine.current?.setDrawings(drawings), [drawings]);
+
+  useEffect(() => {
+    latestPlacing.current = placing;
+  }, [placing]);
+
+  // The points can be placed with the keyboard, so a chosen tool brings it here.
+  useEffect(() => {
+    if (placing.tool) container.current?.focus();
+  }, [placing.tool]);
+
+  /** Fills in the ticket. The person still reviews the order and sends it from there. */
+  const tradeAction = ({ key, repeat }: KeyboardEvent): (() => void) | null => {
+    const side = ({ b: "BUY", s: "SELL" } as const)[key.toLowerCase()];
+    if (!side || !series || repeat || placing.tool) return null;
+    return () => useIntents.getState().openTicket({ symbol: series.symbol, side });
+  };
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const chart = engine.current;
     if (!chart || event.target !== event.currentTarget) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    const act = keyAction(event.key, chart);
+    // Enter held down after choosing a tool must not also place its points.
+    if (placing.tool && event.key === "Enter" && event.repeat) return event.preventDefault();
+    const act =
+      placing.keyAction(event.key, event.shiftKey) ??
+      keyAction(event.key, chart) ??
+      tradeAction(event);
     if (!act) return;
     event.preventDefault();
     act();
@@ -103,7 +148,8 @@ export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps)
   return (
     <div className={cn("absolute inset-0", hidden && "invisible")}>
       <p id={helpId} className="sr-only">
-        Left and right arrows move, plus and minus zoom, 0 resets the view.
+        Left and right arrows move, plus and minus zoom, 0 resets the view. B and S fill in the
+        order ticket and send nothing.
       </p>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions */}
       <div
@@ -120,6 +166,7 @@ export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps)
         className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       />
       <ChartLegend store={legend} />
+      {series && <PlacingStatus tool={placing.tool} store={placing.store} />}
     </div>
   );
 }

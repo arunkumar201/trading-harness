@@ -34,6 +34,7 @@ export function ChartPanel() {
         timeframe={timeframe}
         synthetic={syntheticFeed || (bars.data?.meta.synthetic ?? false)}
         onReset={() => chart.current?.reset()}
+        canShow={(drawing) => chart.current?.canShow(drawing) ?? false}
       />
       {ready && bars.isError && <RefreshFailed onRetry={() => void bars.refetch()} />}
       <div className="relative min-h-0 flex-1 overflow-hidden">

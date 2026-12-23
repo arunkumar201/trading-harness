@@ -126,3 +126,36 @@ test("keeps the chart's tools whole on a small laptop", async ({ page }) => {
     expect(button && chart && button.x + button.width <= chart.x + chart.width).toBe(true);
   }
 });
+
+test("saves a layout and draws a level without a mouse, and keeps both after a reload", async ({
+  page,
+}) => {
+  await open(page);
+  const run = async (action: string) => {
+    await page.keyboard.press("Control+K");
+    await page.getByPlaceholder("Stock, panel or action").fill(action);
+    await page.keyboard.press("Enter");
+  };
+  await run("Open Orders");
+  await expect(page.getByRole("tab", { name: "Orders" })).toBeFocused();
+  await run("Save or manage layouts");
+  await expect(page.getByRole("textbox", { name: "Save this layout as" })).toBeFocused();
+  await page.keyboard.type("Morning");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Saved Morning.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await run("Draw a level");
+  await expect(page.getByRole("application")).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("status", { name: "Drawing" })).toContainText("Added: Level at");
+
+  await run("Open News");
+  await page.reload();
+  await expect(page.locator("canvas").first()).toBeVisible();
+  await run("Open the layout Morning");
+  await expect(page.getByRole("tab", { name: "Orders" })).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("button", { name: "Draw" }).press("Enter");
+  await expect(page.getByRole("list", { name: /Drawings on/ })).toContainText("Level at");
+});

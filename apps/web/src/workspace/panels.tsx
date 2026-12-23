@@ -36,6 +36,8 @@ export type PanelId = keyof typeof PANELS;
 
 export const panelTitle = (id: PanelId): string => PANELS[id].title;
 
+export const isPanelId = (id: string): id is PanelId => Object.hasOwn(PANELS, id);
+
 /** One panel, loaded when needed and fenced off so its crash stays its own. */
 export function PanelView({ id }: { id: PanelId }) {
   const { title, content } = PANELS[id];
