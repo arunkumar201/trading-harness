@@ -27,7 +27,7 @@ class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
-# harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), purged_walk_forward(...), factor_ic(...)
+# harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
 # harness/connectors.py  MarketConnector(provider), ResearchConnector(provider, on_run=None), PaperConnector(account)
 ```

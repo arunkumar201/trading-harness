@@ -151,4 +151,20 @@ def assert_no_lookahead(
             pd.testing.assert_frame_equal(now, then, rtol=1e-6, atol=1e-9)
         except AssertionError as error:
             day = pd.Timestamp(session).date()
-            raise LookaheadError(f"features on {day} depend on later data: {error}") from error
+            raise LookaheadError(
+                f"look-ahead in {_leaking(now, then)}: values on {day} change when later bars "
+                f"are removed: {error}"
+            ) from error
+
+
+def _leaking(cut: pd.DataFrame, whole: pd.DataFrame) -> str:
+    """Which part of the features used later data."""
+    if list(cut["instrument_id"]) != list(whole["instrument_id"]):
+        return "which stocks are listed"
+    names = []
+    for name in whole.columns.union(cut.columns, sort=False):
+        try:
+            pd.testing.assert_series_equal(cut[name], whole[name], rtol=1e-6, atol=1e-9)
+        except (AssertionError, KeyError):
+            names.append(str(name))
+    return ", ".join(names) or "the column order"
