@@ -65,7 +65,7 @@ class Settings(BaseSettings):
 
     worldmonitor_url: str | None = None
     worldmonitor_api_key: SecretStr | None = None
-    worldmonitor_timeout_seconds: float = Field(default=8.0, gt=0)
+    worldmonitor_timeout_seconds: float = Field(default=5.0, gt=0)
     worldmonitor_page_wait_seconds: float = Field(default=2.5, gt=0)
     worldmonitor_cache_seconds: float = Field(default=60.0, ge=0)
 

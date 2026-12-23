@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from typing import Any
 
 import pytest
@@ -336,6 +337,24 @@ async def test_text_from_outside_is_marked_for_the_model_only(connect: Connect) 
     assert [e["title"] for e in told] == [{"outside_text": e["title"]} for e in shown]
     assert [e["source"] for e in told] == [{"outside_text": e["source"]} for e in shown]
     assert [e["id"] for e in told] == [e["id"] for e in shown]
+
+
+@pytest.mark.parametrize(
+    ("mode", "problem"),
+    [(None, "isn't connected"), ("down", "can't be reached|not answering")],
+)
+async def test_the_chat_goes_on_without_worldmonitor(
+    connect: Connect, mode: str | None, problem: str
+) -> None:
+    calls = (("get_world_events", {}), ("get_quote", {"symbol": "ZELQORA"}))
+    model = ScriptedModel(steps=[Step("", *calls), Step("No world news now.")])
+    async with connect(model, FakeWorldMonitor(mode) if mode else None) as client:
+        events = await client.ask("Any news on ZELQORA?")
+    ends = {end["name"]: end for end in ended(events)}
+    assert not ends["get_world_events"]["ok"]
+    assert re.search(problem, ends["get_world_events"]["error"])
+    assert ends["get_quote"]["ok"] and "No world news now." in said(events)
+    assert events[-1][0] == "done"
 
 
 async def test_the_agent_can_read_what_is_connected(connect: Connect) -> None:
