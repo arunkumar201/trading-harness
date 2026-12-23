@@ -26,6 +26,14 @@ ensure_network() {
     docker network create trading-harness-integrations >/dev/null
 }
 
+# start_database [COMPOSE_OPTIONS...]: starts PostgreSQL and adds the roles that an older database lacks.
+start_database() {
+  docker compose "$@" up --detach --wait postgres || die "PostgreSQL did not start."
+  # Through stdin: a container that was already running may still hold the old copy of the file.
+  docker compose "$@" exec -T postgres sh <infra/postgres/roles.sh >/dev/null ||
+    die "Could not make the database roles. Look at: docker compose logs postgres"
+}
+
 # env_get FILE NAME: the value as written, without running the file as code.
 env_get() { [ ! -f "$1" ] || sed -n "s/^$2=//p" "$1" | tail -n 1; }
 

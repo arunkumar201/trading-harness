@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import os
+import shutil
+import subprocess
 import sys
-from collections.abc import AsyncIterator
+import time
+from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -47,6 +50,58 @@ async def database_url(tmp_path: Path) -> str:
         await connection.execute(text("CREATE SCHEMA public"))
     await engine.dispose()
     return url
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    config.addinivalue_line(
+        "markers",
+        "integration: needs PostgreSQL. Uses TEST_DATABASE_URL, or else a container of its own",
+    )
+
+
+# The same image as in compose.yaml.
+_POSTGRES = (
+    "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
+)
+
+
+@pytest.fixture(scope="session")
+def postgres_server() -> Iterator[str]:
+    """The address of a PostgreSQL that these tests may empty, signed in as its superuser."""
+    if url := os.environ.get("TEST_DATABASE_URL"):
+        if not url.startswith("postgresql"):
+            pytest.skip("TEST_DATABASE_URL is not a PostgreSQL database")
+        yield url
+        return
+    started = _docker(
+        *("run", "--detach", "--rm", "--publish", "127.0.0.1::5432"),
+        *("--env", "POSTGRES_HOST_AUTH_METHOD=trust", _POSTGRES),
+    )
+    if started.returncode != 0:
+        reason = f"no PostgreSQL: {(started.stderr.strip() or 'no output').splitlines()[-1]}"
+        # CI has Docker, so there a skip would hide that nothing was tested.
+        (pytest.fail if os.environ.get("CI") else pytest.skip)(reason)
+    container = started.stdout.strip()
+    try:
+        # Over TCP: while the image sets itself up, PostgreSQL answers on its socket only.
+        ready = ("exec", container, "pg_isready", "--host", "127.0.0.1", "--username", "postgres")
+        deadline = time.monotonic() + 60
+        while _docker(*ready).returncode != 0:
+            assert time.monotonic() < deadline, _docker("logs", container).stderr
+            time.sleep(0.2)
+        port = _docker("port", container, "5432/tcp").stdout.strip().rpartition(":")[2]
+        yield f"postgresql+asyncpg://postgres@127.0.0.1:{port}/postgres"
+    finally:
+        _docker("rm", "--force", "--volumes", container)
+
+
+def _docker(*arguments: str) -> subprocess.CompletedProcess[str]:
+    docker = shutil.which("docker")
+    if docker is None:
+        return subprocess.CompletedProcess(arguments, 1, "", "Docker is not installed")
+    return subprocess.run(  # noqa: S603 - fixed commands
+        [docker, *arguments], capture_output=True, text=True, timeout=300
+    )
 
 
 @pytest.fixture
