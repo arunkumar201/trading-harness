@@ -65,6 +65,29 @@ const run: BacktestRun = {
     warnings: ["Short history"],
     meta: META,
     engine: "paper",
+    strategy_version: 1,
+    figures: {
+      orders_filled: 78,
+      orders_refused: { "Paper trading is stopped.": 212 },
+      orders_cancelled: { "Replaced by a newer decision.": 2 },
+      stopped_on: "2026-05-27",
+    },
+    run_card: {
+      versions: { data: "d1", code: "c1", limits: "1-l1", charges: "NSE-2024-10-01-r1" },
+      commit: null,
+      uncommitted: null,
+      result_hash: "h1",
+      spec: {
+        limits: {
+          max_order_value: "200000.00",
+          max_position_pct: 25,
+          max_sector_pct: 50,
+          max_open_positions: 10,
+          max_daily_loss: "30000.00",
+          max_drawdown_pct: 20,
+        },
+      },
+    },
   },
 };
 
@@ -214,6 +237,19 @@ describe("answers from the backend", () => {
       ...answer.report,
       equity: report.equity,
     });
+  });
+
+  it("reads a quick estimate, which has no orders and no run card", async () => {
+    const { strategy_version, figures, run_card, ...quick } = run.report;
+    expect([strategy_version, figures, run_card]).not.toContain(undefined);
+    const report = { ...quick, engine: "quick" };
+    const none = { strategy_version: null, figures: null, run_card: null };
+    for (const answer of [report, { ...report, ...none }]) {
+      expect((await apiFor({ ...run, report: answer }).api.getBacktest("r1")).report).toEqual({
+        ...report,
+        ...none,
+      });
+    }
   });
 
   it("keeps every field of the account, also after the kill switch", async () => {

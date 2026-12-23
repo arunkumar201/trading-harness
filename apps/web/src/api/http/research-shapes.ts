@@ -1,11 +1,13 @@
 import {
   BACKTEST_NUMBERS,
   BACKTEST_STATES,
+  type BacktestFigures,
   type BacktestJob,
   type BacktestMetrics,
   type BacktestReport,
   type BacktestRules,
   type BacktestRun,
+  type BacktestRunCard,
   type BacktestRunSummary,
   type BacktestStarted,
   BROKER_COSTS,
@@ -17,6 +19,7 @@ import {
   type Decode,
   flag,
   list,
+  money,
   nullable,
   number,
   object,
@@ -53,6 +56,38 @@ const equityCurve: Decode<EquityPoint[]> = (value, path) =>
   list(curvePoint)(value, path).flatMap(({ date, gross, net, benchmark }) =>
     gross === null || net === null || benchmark === null ? [] : [{ date, gross, net, benchmark }],
   );
+
+const counts: Decode<Record<string, number>> = (value, path) =>
+  Object.fromEntries(
+    Object.entries(record(value, path)).map(([key, count]) => [
+      key,
+      number(count, `${path}.${key}`),
+    ]),
+  );
+
+const figures = object<BacktestFigures>({
+  orders_filled: number,
+  orders_refused: counts,
+  orders_cancelled: counts,
+  stopped_on: nullable(text),
+});
+
+const runCard = object<BacktestRunCard>({
+  versions: object({ data: text, code: text, limits: text, charges: text }),
+  commit: nullable(text),
+  uncommitted: nullable(flag),
+  result_hash: text,
+  spec: object({
+    limits: object({
+      max_order_value: money,
+      max_position_pct: number,
+      max_sector_pct: number,
+      max_open_positions: number,
+      max_daily_loss: money,
+      max_drawdown_pct: number,
+    }),
+  }),
+});
 
 const report = object<Required<BacktestReport>>({
   spec: object({
@@ -92,6 +127,9 @@ const report = object<Required<BacktestReport>>({
   warnings: withDefault(list(text), []),
   meta: dataMeta,
   engine: withDefault(oneOf(["quick", "paper"]), "quick"),
+  strategy_version: nullable(number),
+  figures: nullable(figures),
+  run_card: nullable(runCard),
 });
 
 export const backtestRun = object<BacktestRun>({ id: text, created_at: text, report });
