@@ -19,6 +19,9 @@ python() {
     uv run --all-packages ruff check --fix .
     uv run --all-packages ruff format .
   fi
+  # The rules are in .importlinter: which package may import which. First, because a banned import is
+  # often an unused or an unknown one too, and those messages don't name the rule.
+  uv run --all-packages --with import-linter==2.18 lint-imports
   uv run --all-packages ruff check .
   uv run --all-packages ruff format --check .
   local source
@@ -26,8 +29,6 @@ python() {
     say "Types: $source"
     uv run --all-packages mypy "$source"
   done
-  # The rules are in .importlinter: which package may import which.
-  uv run --all-packages --with import-linter==2.18 lint-imports
 }
 
 web() {
