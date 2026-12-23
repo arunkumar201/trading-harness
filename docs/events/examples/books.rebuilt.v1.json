@@ -1,0 +1,19 @@
+{
+  "event_id": "87d15afd-60ae-5bff-977d-aee37c87b91f",
+  "type": "books.rebuilt.v1",
+  "occurred_at": "2026-12-22T04:31:29Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 21,
+  "trace_id": "example-trace",
+  "payload": {
+    "actor": {
+      "kind": "PERSON",
+      "id": "admin"
+    },
+    "reason": "The stored cash was wrong.",
+    "differences": [
+      "cash should be 850063.77, but is 5.00"
+    ]
+  }
+}

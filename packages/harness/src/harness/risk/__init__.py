@@ -48,6 +48,7 @@ class ReasonCode(StrEnum):
     MAX_GROSS = "MAX_GROSS"
     CANCELED_BY_USER = "CANCELED_BY_USER"
     CORPORATE_ACTION = "CORPORATE_ACTION"
+    NOT_SENT = "NOT_SENT"
 
 
 def _whole_paise(tick: float) -> float:

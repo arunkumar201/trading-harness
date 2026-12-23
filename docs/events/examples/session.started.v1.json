@@ -1,0 +1,15 @@
+{
+  "event_id": "7c56f566-7ea7-5a63-a2ff-21985b6c7ab5",
+  "type": "session.started.v1",
+  "occurred_at": "2026-12-22T04:31:25Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 17,
+  "trace_id": "example-trace",
+  "payload": {
+    "session": "2026-12-23",
+    "equity": "1000250.00",
+    "day_start_equity": "1000100.00",
+    "peak_equity": "1000250.00"
+  }
+}

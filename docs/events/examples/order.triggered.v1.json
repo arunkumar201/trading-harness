@@ -1,0 +1,12 @@
+{
+  "event_id": "e868b31c-4014-535b-a4e5-31b76e75a1a4",
+  "type": "order.triggered.v1",
+  "occurred_at": "2026-12-22T04:31:24Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 16,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-7"
+  }
+}

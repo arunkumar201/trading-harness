@@ -23,23 +23,23 @@ from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
 from harness_research import Research, build_research
 from langchain_core.language_models import BaseChatModel
-from redis.asyncio import Redis
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from harness_api.audit import Audit
 from harness_api.auth import Logins
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
+from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.context import Caller, set_caller
+from harness_api.core.relay import OutboxRelay
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis
-from harness_api.outbox import OutboxRelay
 from harness_api.paper import PaperService, StoredPaperConnector
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
@@ -157,12 +157,7 @@ async def build_services(
     )
 
     relay = (
-        OutboxRelay(
-            sessions,
-            Redis.from_url(
-                settings.redis_url.get_secret_value(), socket_timeout=5, socket_connect_timeout=5
-            ),
-        )
+        OutboxRelay(sessions, RedisBus.from_url(settings.redis_url.get_secret_value()))
         if settings.redis_url
         else None
     )
@@ -274,7 +269,7 @@ async def _start(services: Services, trading: bool) -> None:
             return
         await services.paper.recover()
         if services.relay is not None:
-            _in_background(services, services.relay.run())
+            _in_background(services, services.relay.run(services.engine))
 
     async def keep_trying() -> None:
         while True:

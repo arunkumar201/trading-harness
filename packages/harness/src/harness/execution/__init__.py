@@ -6,6 +6,7 @@ from harness.execution.adapter import (
     OrderExpired,
     OrderFilled,
     OrderTriggered,
+    VenueOrder,
 )
 from harness.execution.paper import PaperExecution, market_price
 
@@ -16,5 +17,6 @@ __all__ = [
     "OrderFilled",
     "OrderTriggered",
     "PaperExecution",
+    "VenueOrder",
     "market_price",
 ]

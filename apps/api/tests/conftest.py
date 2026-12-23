@@ -126,6 +126,47 @@ class RedisServer:
         _docker("rm", "--force", "--volumes", self._container)
 
 
+class PostgresServer:
+    """A PostgreSQL of its own, for a test that stops it. It keeps its data and its address."""
+
+    def __init__(self) -> None:
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        self.url = f"postgresql+asyncpg://postgres@127.0.0.1:{port}/postgres"
+        started = _docker(
+            *("run", "--detach", "--publish", f"127.0.0.1:{port}:5432"),
+            *("--env", "POSTGRES_HOST_AUTH_METHOD=trust", _POSTGRES),
+        )
+        self._container = _container("PostgreSQL", started)
+
+    def stop(self) -> None:
+        assert _docker("stop", self._container).returncode == 0
+
+    def start(self) -> None:
+        assert _docker("start", self._container).returncode == 0
+
+    def wait(self) -> None:
+        ready = ("pg_isready", "--host", "127.0.0.1", "--username", "postgres")
+        deadline = time.monotonic() + 60
+        while _docker("exec", self._container, *ready).returncode != 0:
+            assert time.monotonic() < deadline, _docker("logs", self._container).stderr
+            time.sleep(0.2)
+
+    def remove(self) -> None:
+        _docker("rm", "--force", "--volumes", self._container)
+
+
+@pytest.fixture
+def own_postgres() -> Iterator[PostgresServer]:
+    server = PostgresServer()
+    try:
+        server.wait()
+        yield server
+    finally:
+        server.remove()
+
+
 @pytest.fixture(scope="session")
 def _redis() -> Iterator[RedisServer]:
     server = RedisServer()

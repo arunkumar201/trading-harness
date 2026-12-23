@@ -24,6 +24,10 @@ Trading states:
 * ``HALTED`` takes cancels and questions. The kill switch, a loss limit or books that don't match
   lead here, and waiting orders are cancelled. Only a named person can leave it.
 
+Orders can also be filled by an :class:`~harness.execution.ExecutionAdapter` during the day. After
+:meth:`PaperAccount.use_trades` an accepted order is SUBMITTED, daily closes fill nothing, and the
+caller sends the order to the adapter and books what comes back with :meth:`PaperAccount.book`.
+
 A saved account always starts ``HALTED`` and goes back to its earlier state only if the books agree.
 """
 
@@ -36,14 +40,21 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
-from typing import Any
+from typing import Any, Literal
 
 from oq_backtest.costs import compute_costs, resolve_config
 from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
-from harness.execution import market_price
+from harness.execution import (
+    ExecutionEvent,
+    OrderExpired,
+    OrderFilled,
+    OrderTriggered,
+    VenueOrder,
+    market_price,
+)
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.market import MarketDataProvider, ShareAction
 from harness.money import ZERO, exact, money
@@ -228,6 +239,9 @@ class PaperAccount:
         self._events_made = 0
         self._events: list[DomainEvent] = []
         self._sectors: tuple[date, dict[str, str]] | None = None
+        self._fills_from: Literal["closes", "trades"] = "closes"
+        self._traded: Mapping[str, Decimal] = {}
+        self._traded_on: date | None = None
 
     # --- orders ---------------------------------------------------------------------------------
 
@@ -249,7 +263,7 @@ class PaperAccount:
         return self._ledger.entries
 
     def place_order(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderView:
-        """Place an order. It waits for a later close, or comes back REJECTED with the reason.
+        """Place an order. It waits for a later price, or comes back REJECTED with the reason.
 
         ``strategy_id`` marks an order that no person asked for one by one.
         """
@@ -258,6 +272,7 @@ class PaperAccount:
             return self._view(self._book.orders[self._by_client_id[ticket.client_order_id]])
         last = self._quote(_symbol(ticket))
         now = self._now()
+        self._mark()
         order = self._build(ticket, last, strategy_id, now)
         context = self._context(order, last, now)
         denial = decide(context)
@@ -269,6 +284,9 @@ class PaperAccount:
             order.move(OrderState.DENIED)
             order.reason, order.reason_code = denial.reason, denial.code.value
             self._emit("OrderDenied", {"order": order.to_state()})
+        elif self._fills_from == "trades":
+            order.move(OrderState.SUBMITTED)
+            self._emit("OrderSubmitted", {"order": order.to_state()})
         else:
             order.move(OrderState.ACCEPTED)
             self._emit("OrderAccepted", {"order": order.to_state()})
@@ -282,6 +300,7 @@ class PaperAccount:
             account = type(self).from_state(
                 self.to_state(), self._provider, clock=self._clock, calendar=self._calendar
             )
+            account._traded, account._traded_on = self._traded, self._traded_on
             account.refresh()
         last = account._quote(_symbol(ticket))
         now = account._now()
@@ -314,6 +333,100 @@ class PaperAccount:
             raise ToolError(f"That order is already {order.view().status.lower()}.")
         self._cancel(order, ReasonCode.CANCELED_BY_USER, "Cancelled by you.")
         return self._view(order)
+
+    # --- orders filled by an execution adapter ----------------------------------------------------
+
+    def use_trades(self, prices: Mapping[str, Decimal], on: date | None) -> None:
+        """Take prices from trades, not closes, and leave the fills to an execution adapter.
+
+        ``prices`` is the last trade of each symbol whose price is still fresh, and ``on`` the
+        session of the newest one. The choice is saved with the account, the prices are not.
+        """
+        self._fills_from, self._traded_on = "trades", on
+        self._traded = {symbol: money(price) for symbol, price in prices.items()}
+
+    def use_closes(self) -> None:
+        """Go back to filling at daily closes, as a new account does."""
+        self._fills_from, self._traded, self._traded_on = "closes", {}, None
+
+    @property
+    def unproven(self) -> list[Order]:
+        """Orders that were sent, or about to be, and have no answer saved."""
+        states = (OrderState.SUBMITTED, OrderState.UNKNOWN)
+        return [o for o in self._book.orders.values() if o.state in states]
+
+    def accept_order(self, order_id: str) -> None:
+        """The adapter took a SUBMITTED order. Changes nothing for one that has moved on."""
+        order = self._book.orders[order_id]
+        if order.state is OrderState.SUBMITTED:
+            order.move(OrderState.ACCEPTED)
+            self._emit("OrderAccepted", {"order": order.to_state()})
+            if self._state == "HALTED" or (self._state == "REDUCING" and order.side == "BUY"):
+                self._cancel_untaken([order])  # trading was stopped while it was on its way
+
+    def book(self, report: ExecutionEvent) -> None:
+        """Record what an adapter did to an order. The same report again changes nothing.
+
+        A fill has happened, so no limit can refuse it. One that doesn't fit the books stops
+        trading.
+        """
+        self.refresh()
+        self._mark()
+        order = self._book.orders.get(report.order_id)
+        if isinstance(report, OrderFilled):
+            if self._ledger.has_fill(report.fill_id):
+                return
+            if order is None or not order.working:
+                self._halt(f"Fill {report.fill_id} is for an order that isn't waiting.", SYSTEM)
+                return
+            if report.fill_id != fill_id(order.id, order.filled_quantity):
+                self._halt(f"Fill {report.fill_id} came out of order.", SYSTEM)
+                return
+            quantity, price = int(report.quantity), money(report.price)
+            charges = self._charges(order.side, price * quantity)
+            last = self._traded.get(order.symbol, price)
+            self._book_fill(order, quantity, price, charges, last)
+            self._stop_on_loss()
+        elif order is None or not order.working:
+            return
+        elif isinstance(report, OrderExpired):
+            order.move(OrderState.EXPIRED)
+            self._emit("OrderExpired", {"order": order.to_state()})
+        elif isinstance(report, OrderTriggered) and not order.triggered:
+            order.triggered = True
+            self._emit("OrderTriggered", {"order": order.to_state()})
+
+    def settle(self, order_id: str, record: VenueOrder | None) -> None:
+        """Give an unproven order the outcome in ``record``, which is the adapter's own.
+
+        None means that the adapter never got the order. It is not sent again.
+        """
+        order = self._book.orders[order_id]
+        if order.state is OrderState.SUBMITTED:
+            order.move(OrderState.UNKNOWN)
+            why = "The app stopped before the answer was saved."
+            self._emit("OrderUnknown", {"order": order.to_state(), "reason": why})
+        if order.state is not OrderState.UNKNOWN:
+            return
+        if record is None or record.state is OrderState.REJECTED:
+            order.move(OrderState.REJECTED)
+            order.reason = "It never reached the market. Place it again if you still want it."
+            order.reason_code = ReasonCode.NOT_SENT.value
+            self._emit("OrderRejected", {"order": order.to_state(), "reconciled": True})
+            return
+        filled = order.filled_quantity > 0
+        order.move(OrderState.PARTIALLY_FILLED if filled else OrderState.ACCEPTED)
+        self._emit("OrderAccepted", {"order": order.to_state(), "reconciled": True})
+        for fill in record.fills:
+            self.book(fill)
+        if order.working and record.state is OrderState.CANCELED:
+            self._cancel(order, ReasonCode.CANCELED_BY_USER, "Cancelled before the app stopped.")
+        elif order.working and record.state is OrderState.EXPIRED:
+            self.book(OrderExpired(order_id=order.id, at=self._now()))
+
+    def _mark(self) -> None:
+        for symbol, position in self._book.positions.items():
+            position.last_price = self._traded.get(symbol, position.last_price)
 
     # --- controls: for a logged-in person, never for a tool ---------------------------------------
 
@@ -454,7 +567,7 @@ class PaperAccount:
         Each step settles shares, marks prices, tries waiting orders and checks the losses.
         """
         book = self._book
-        newest = self._provider.last_session()
+        newest = max(self._provider.last_session(), self._traded_on or book.session)
         if newest <= book.session:
             return
         symbols = sorted({o.symbol for o in self._working()} | set(book.positions))
@@ -509,7 +622,7 @@ class PaperAccount:
         known_from = datetime.combine(day, CLOSE_PRICE_FROM, tzinfo=IST)
         for order in self._working():
             price = prices.get(order.symbol)
-            if price is not None and order.working:
+            if price is not None and order.working and self._fills_from == "closes":
                 previous, order.last_price = order.last_price, price
                 if order.placed_at < known_from:
                     self._try_fill(order, price, previous)
@@ -556,7 +669,12 @@ class PaperAccount:
     # --- prices and fills -----------------------------------------------------------------------
 
     def _quote(self, symbol: str) -> Decimal | None:
-        """The close in the newest session, or None if the stock didn't trade then."""
+        """The close in the newest session, or None if the stock didn't trade then.
+
+        With :meth:`use_trades`, its last trade, or None if that is missing or too old.
+        """
+        if self._fills_from == "trades":
+            return self._traded.get(symbol)
         session = self._book.session
         closes = self._provider.raw_closes([symbol], start=session, end=session)
         for price in closes.to_numpy(dtype=float)[:, 0]:
@@ -619,8 +737,7 @@ class PaperAccount:
         price = self._fill_price(order, last, previous)
         if price is None:
             return
-        book, quantity = self._book, order.remaining
-        now = self._now()
+        quantity, now = order.remaining, self._now()
         # Prices, holdings and limits may have moved since the order was accepted.
         context = self._context(order, last, now, price=price)
         denial = decide(context, (strategy_denial, buy_denial))
@@ -632,7 +749,14 @@ class PaperAccount:
             # The order has lost a fill that the books have. Book nothing twice, and stop.
             self._halt(f"The books don't match: fill {this_fill} is already booked.", SYSTEM)
             return
-        fill = Fill(order.id, order.symbol, order.side, quantity, price, context.charges, this_fill)
+        self._book_fill(order, quantity, price, context.charges, last)
+
+    def _book_fill(
+        self, order: Order, quantity: int, price: Decimal, charges: Decimal, last: Decimal
+    ) -> None:
+        book, now = self._book, self._now()
+        this_fill = fill_id(order.id, order.filled_quantity)
+        fill = Fill(order.id, order.symbol, order.side, quantity, price, charges, this_fill)
         position = book.positions.get(order.symbol) or _Position(sector=order.sector)
         entry = Entry(
             sequence=self._ledger.next_sequence,
@@ -858,7 +982,8 @@ class PaperAccount:
                 order_id = entry.fill.order_id
                 filled[order_id] = filled.get(order_id, 0) + entry.fill.quantity
         for order in self._book.orders.values():
-            unproven = (OrderState.INITIALIZED, OrderState.SUBMITTED, OrderState.UNKNOWN)
+            # SUBMITTED is normal while core waits for the adapter. A start settles what is left.
+            unproven = (OrderState.INITIALIZED, OrderState.UNKNOWN)
             if order.state in unproven:
                 compare(f"order {order.id}", "a proven outcome", order.state.value)
             if order.last_fill is None or order.last_fill > self._ledger.folded:
@@ -979,7 +1104,10 @@ class PaperAccount:
         Events not yet drained are not included. Store them beside this, in one transaction.
         """
         book = self._book
+        # Only when it isn't the default, so an account that never used it is saved as before.
+        source = {} if self._fills_from == "closes" else {"fills_from": self._fills_from}
         return {
+            **source,
             "version": STATE_VERSION,
             "account_id": self.account_id,
             "synthetic": self._synthetic,
@@ -1092,6 +1220,7 @@ class PaperAccount:
         if trading not in ("ACTIVE", "REDUCING", "HALTED"):
             raise ValueError(f"unknown trading state {trading!r}")
         self._state, self._state_reason = trading, state["trading_state"]["reason"]
+        self._fills_from = state.get("fills_from", "closes")
         self._orders_made, self._events_made = state["orders_made"], state["events_made"]
         self._events = list(pending)
 

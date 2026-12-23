@@ -1,5 +1,8 @@
 """The core process: take the lease, then run commands on the account until stopped.
 
+Orders, fills, the ledger, positions and outgoing events are saved in one transaction with the
+account. The relay then publishes the events.
+
 It waits while another process holds the lease, and exits when the lease is lost.
 """
 
@@ -12,34 +15,43 @@ import secrets
 import signal
 import socket
 import uuid
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 import structlog
 import uvicorn
 from fastapi import FastAPI
 from fastapi import Request as HttpRequest
+from harness.domain import Quantity, Quote
 from harness.market import (
     BhavcopyProvider,
     MarketDataProvider,
     SyntheticProvider,
     UnknownSymbol,
 )
-from harness.paper import OrderTicket
+from harness.paper import Clock, OrderTicket, utc_now
 from harness.tools import ToolError
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from harness_api.audit import Audit
-from harness_api.context import set_caller
+from harness_api.bus import RedisBus
+from harness_api.context import Caller, caller, set_caller
 from harness_api.core.commands import (
     CancelOrder,
     CommandLoop,
     PlaceOrder,
     Request,
     SetTradingState,
+    not_writer,
 )
+from harness_api.core.execution import Execution
 from harness_api.core.lease import Lease, LeaseLost
+from harness_api.core.relay import OutboxRelay
+from harness_api.core.repository import Repository
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
 from harness_api.logs import configure_logging
@@ -51,17 +63,47 @@ log = structlog.get_logger("harness_api.core")
 _MAX_BODY = 64 * 1024
 
 
+@dataclass(frozen=True, slots=True)
+class MarketTrade:
+    """A trade that may fill orders. It has no place in ``Command``: no caller can send a price."""
+
+    quote: Quote
+    quantity: Quantity | None
+
+
+class _Expire:
+    """Look for orders whose session is over."""
+
+
 class Core:
-    def __init__(self, paper: PaperService, lease: Lease) -> None:
+    def __init__(
+        self, paper: PaperService, lease: Lease, execution: Execution | None = None
+    ) -> None:
         self.paper = paper
         self.lease = lease
+        self.execution = execution
+        self._database_down = False
+        paper.repository = Repository(paper.account_id)
         self.limits_version: int | None = None
         """Set once the account is checked and its limits are loaded. Orders wait for that."""
-        self.commands = CommandLoop(self._handle, self.ready)
+        self.commands = CommandLoop(self._step, self.ready, self._refusal)
         paper.fence = lease.fence
 
     def ready(self) -> bool:
         return self.limits_version is not None and self.lease.holds()
+
+    def _refusal(self) -> ApiError:
+        if self._database_down:
+            return ApiError(503, "unavailable", DATABASE_DOWN)
+        return not_writer()
+
+    async def trade(self, quote: Quote, quantity: Quantity | None = None) -> None:
+        """Let a trade fill the waiting orders. Before recovery is done it is only a price."""
+        if self.execution is None:
+            return
+        self.execution.see(quote)
+        if self.ready():
+            await self.commands.submit(MarketTrade(quote, quantity))
 
     async def run(self, stop: asyncio.Event) -> None:
         """Until ``stop``. Raises ``LeaseLost``."""
@@ -71,19 +113,26 @@ class Core:
         log.info("lease_taken", account=self.lease.account_id, token=self.lease.token)
         renewing = asyncio.create_task(self._renew(stop))
         working: asyncio.Task[None] | None = None
+        expiring: asyncio.Task[None] | None = None
         try:
             books = await self.paper.recover()
             if books.status == "unreadable":
                 raise RuntimeError(books.detail)
+            if self.execution is not None:
+                await self.execution.recover()
             self.limits_version = await self.paper.apply(
                 lambda account: account.limits.version, "limits.load"
             )
             log.info("core_ready", limits_version=self.limits_version, books=books.status)
             working = asyncio.create_task(self.commands.run())
+            if self.execution is not None:
+                expiring = asyncio.create_task(self._expire())
             stopping = asyncio.create_task(stop.wait())
             await asyncio.wait({working, renewing, stopping}, return_when=asyncio.FIRST_COMPLETED)
             stopping.cancel()
         finally:
+            if expiring is not None:
+                expiring.cancel()
             self.commands.stop()
             # The command being run is finished first: the fence decides whether it is saved.
             try:
@@ -116,15 +165,48 @@ class Core:
             try:
                 async with asyncio.timeout(self.lease.renew_every):
                     await self.lease.renew()
+                self._database_down = False
             except LeaseLost:
                 raise
             except Exception as error:  # ``holds`` turns False by itself; try again meanwhile
+                self._database_down = isinstance(error, TimeoutError) or is_database_down(error)
                 log.warning("lease_renewal_missed", error=type(error).__name__)
+
+    async def _expire(self) -> None:
+        while True:
+            await asyncio.sleep(1)
+            try:
+                await self.commands.submit(_Expire())
+            except (ApiError, SQLAlchemyError, OSError) as error:  # tried again in a second
+                log.warning("expire_missed", error=type(error).__name__)
+
+    async def _step(self, request: Request | MarketTrade | _Expire) -> Any:
+        """One turn of the command loop: the command, and what the execution adapter has to do."""
+        execution = self.execution
+        if execution is None:
+            assert isinstance(request, Request)  # noqa: S101 - nothing else is sent without one
+            return await self._handle(request)
+        set_caller(Caller())  # reports are core's own work, whoever sent the last command
+        if isinstance(request, MarketTrade):
+            return await execution.on_trade(request.quote, request.quantity)
+        if isinstance(request, _Expire):
+            return await execution.expire()
+        await execution.sync()  # an order is checked against every fill there is
+        result = await self._handle(request)
+        set_caller(Caller(trace_id=caller().trace_id))
+        try:
+            await execution.sync()
+        except (ApiError, SQLAlchemyError, OSError) as error:
+            # The command itself is saved. The rest is tried again before anything else is done.
+            log.warning("execution_behind", error=type(error).__name__)
+        return result
 
     async def _handle(self, request: Request) -> Any:
         command, who = request.command, request.sender.caller()
         set_caller(who)
         if isinstance(command, PlaceOrder):
+            if (first := await self.paper.placed(command.ticket.client_order_id)) is not None:
+                return first
             return await self.paper.place(command.ticket)
         if isinstance(command, CancelOrder):
             if not await self.paper.has_order(command.order_id):
@@ -161,6 +243,10 @@ def create_app(core: Core, secret: str) -> FastAPI:
         ready = core.ready()
         body = {"ready": ready, "limits_version": core.limits_version}
         return json_response(body, 200 if ready else 503)
+
+    @app.get("/metrics")
+    async def metrics() -> Response:
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     @app.post("/commands")
     async def command(http: HttpRequest) -> Response:
@@ -225,6 +311,22 @@ def _provider(kind: str) -> MarketDataProvider:
 
 async def main() -> int:
     settings = Settings()
+    return await serve(settings, _provider(settings.market_provider))
+
+
+async def serve(
+    settings: Settings,
+    provider: MarketDataProvider,
+    *,
+    clock: Clock = utc_now,
+    execution: Callable[[PaperService], Execution] | None = None,
+    extend: Callable[[FastAPI, Core], None] = lambda app, core: None,
+) -> int:
+    """Run ``core`` until it is told to stop. Returns the exit code.
+
+    The app uses the first two only. A replayed day gives its own clock and ``execution``, and
+    ``extend`` adds the route that its trades come in by.
+    """
     configure_logging(settings.log_level, settings.secret_values())
     url = settings.database_url.get_secret_value()
     if settings.core_secret is None or not url.startswith("postgresql"):
@@ -235,14 +337,27 @@ async def main() -> int:
         if settings.auto_migrate:
             await migrate(engine)
         sessions = create_sessions(engine)
+        relay = None
+        if settings.redis_url is not None:
+            relay = OutboxRelay(sessions, RedisBus.from_url(settings.redis_url.get_secret_value()))
         paper = PaperService(
-            sessions, _provider(settings.market_provider), Audit(settings.code_version)
+            sessions,
+            provider,
+            Audit(settings.code_version),
+            clock=clock,
+            on_commit=relay.wake if relay is not None else lambda: None,
         )
         holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
-        core = Core(paper, Lease(sessions, paper.account_id, holder, settings.core_lease_seconds))
+        core = Core(
+            paper,
+            Lease(sessions, paper.account_id, holder, settings.core_lease_seconds),
+            None if execution is None else execution(paper),
+        )
+        app = create_app(core, settings.core_secret.get_secret_value())
+        extend(app, core)
         server = _Server(
             uvicorn.Config(
-                create_app(core, settings.core_secret.get_secret_value()),
+                app,
                 host=settings.core_host,
                 port=settings.core_port,
                 log_config=None,
@@ -255,6 +370,7 @@ async def main() -> int:
             loop.add_signal_handler(number, stop.set)
         serving = asyncio.create_task(server.serve())
         running = asyncio.create_task(core.run(stop))
+        sending = None if relay is None else asyncio.create_task(relay.run(engine))
         await asyncio.wait({serving, running}, return_when=asyncio.FIRST_COMPLETED)
         stop.set()
         try:
@@ -265,9 +381,13 @@ async def main() -> int:
         finally:
             server.should_exit = True  # after the last replies are sent
             await serving
+            if relay is not None and sending is not None:
+                sending.cancel()  # what isn't sent yet is saved, and goes out after the next start
+                await asyncio.gather(sending, return_exceptions=True)
+                await relay.close()
         return 0
     finally:
         await engine.dispose()
 
 
-__all__ = ["Core", "create_app", "main"]
+__all__ = ["Core", "create_app", "main", "serve"]

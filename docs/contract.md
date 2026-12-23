@@ -178,6 +178,7 @@ it commands yet: `harness_api.core.commands.CoreClient` is ready for that.
 ```
 GET  /healthz    200 while the process runs
 GET  /readyz     200 when it owns the account and takes commands, else 503
+GET  /metrics    Prometheus text. `outbox_lag_seconds` is the age of the oldest event not yet published
 POST /commands   Authorization: Bearer $CORE_SECRET
                  Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
                  {"command": {...}, "sender": {"kind", "session", "fresh", "conversation", "trace_id"}}
@@ -191,7 +192,15 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 | `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs a person who just logged in |
 
 Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`
-(503) means this process doesn't own the account and nothing was changed.
+(503) means this process doesn't own the account and nothing was changed. While PostgreSQL can't
+be reached, every command gets 503 `unavailable`.
+
+The account, the order's events, fills, ledger entries, positions and outgoing events are one
+transaction. With `REDIS_URL`, `core` then publishes the events on the topic `orders`
+(`docs/events/README.md`). While Redis is away they wait in the table `outbox`.
+
+An order that was on its way when `core` stopped is never sent again. It ends `REJECTED` with
+`reason_code` `NOT_SENT`, or with the outcome that the execution adapter knows.
 
 ## `apps/web` (React, Vite, shadcn/ui; dev port 5173)
 
