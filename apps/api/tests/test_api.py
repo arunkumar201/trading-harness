@@ -349,3 +349,32 @@ def test_settings(monkeypatch: pytest.MonkeyPatch) -> None:
         Settings(cors_origins="*")
     with pytest.raises(ValueError, match="http"):
         Settings(worldmonitor_url="file:///etc/passwd")
+
+
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", "/api/v1/chat/conversations/%00", ""),
+        ("GET", "/api/v1/research/backtests/a%00", ""),
+        ("DELETE", "/api/v1/paper/orders/%00", ""),
+        ("GET", "/api/v1/analysis/stream?symbols=%00", ""),
+        ("POST", "/api/v1/paper/kill-switch", r'{"engaged":true,"reason":"a\u0000b"}'),
+        ("POST", "/api/v1/chat", r'{"message":"\\\u0000"}'),
+    ],
+)
+async def test_a_null_character_is_bad_input(
+    client: Client, method: str, path: str, body: str
+) -> None:
+    """PostgreSQL refuses one, which was a 500."""
+    reply = await client.request(
+        method, path, content=body, headers={"Content-Type": "application/json"}
+    )
+    assert (reply.status_code, reply.json()["error"]["code"]) == (422, "invalid_request")
+
+
+async def test_text_about_a_null_character_is_fine(client: Client) -> None:
+    body = r'{"engaged":true,"reason":"it sent \\u0000"}'
+    reply = await client.post(
+        "/api/v1/paper/kill-switch", content=body, headers={"Content-Type": "application/json"}
+    )
+    assert reply.json()["kill_switch"] == {"engaged": True, "reason": r"it sent \u0000"}
