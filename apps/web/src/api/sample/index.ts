@@ -101,11 +101,15 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ market }) => sampleEvents(market.session, limit), signal),
 
     getBacktestRules: read(() => structuredClone(SAMPLE_RULES)),
-    runBacktest: (spec, { signal } = {}) =>
-      respond(
-        async ({ market, runs }) => runs.add(await runBacktest(market, spec, signal), now()),
-        signal,
-      ),
+    startBacktest: (spec, { signal } = {}) =>
+      respond(async ({ market, runs }) => {
+        const run = runs.add(await runBacktest(market, spec, signal), now());
+        return { id: run.id, run };
+      }, signal),
+    // This backend works a run out while it is asked, so none is ever waiting.
+    listBacktestJobs: async () => [],
+    cancelBacktest: () =>
+      Promise.reject(new ApiError("conflict", "This backtest has already ended.", 409)),
     listBacktests: read(({ runs }) => runs.list()),
     getBacktest: (id, { signal } = {}) => respond(({ runs }) => runs.get(id), signal),
 

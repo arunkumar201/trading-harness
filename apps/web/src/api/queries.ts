@@ -9,7 +9,7 @@ import {
 
 import type { HarnessApi } from "./client";
 import { useApi } from "./context";
-import type { AccountSnapshot, BacktestSpec, OrderTicket, Timeframe } from "./types";
+import type { AccountSnapshot, BacktestJob, BacktestSpec, OrderTicket, Timeframe } from "./types";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -25,6 +25,7 @@ export const keys = {
   events: ["events"],
   account: ["paper", "account"],
   backtests: ["backtests"],
+  backtestJobs: ["backtest-jobs"],
   // Not under "backtests", which a new run refreshes.
   backtestRules: ["backtest-rules"],
   backtest: (id: string) => ["backtests", id],
@@ -177,15 +178,52 @@ export const useBacktestReports = (ids: readonly string[]) => {
   return useQueries({ queries: ids.map((id) => backtestQuery(api, id)) });
 };
 
+/** Both lists: a run that ends moves from one to the other. */
+export const refreshBacktests = (client: QueryClient) =>
+  Promise.all([
+    client.invalidateQueries({ queryKey: keys.backtestJobs }),
+    client.invalidateQueries({ queryKey: keys.backtests, exact: true }),
+  ]);
+
+export const isActive = ({ state }: BacktestJob) => state === "queued" || state === "running";
+
+/** Runs without a report. Asked every second while one of them waits or runs. */
+export const useBacktestJobs = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: keys.backtestJobs,
+    queryFn: async ({ signal }) => {
+      const before = client.getQueryData<BacktestJob[]>(keys.backtestJobs) ?? [];
+      const jobs = await api.listBacktestJobs({ signal });
+      if (before.some(({ id }) => !jobs.some((job) => job.id === id))) {
+        // One is done, so it is in the other list now.
+        void client.invalidateQueries({ queryKey: keys.backtests, exact: true });
+      }
+      return jobs;
+    },
+    refetchInterval: ({ state }) => (state.data?.some(isActive) ? SECOND : false),
+  });
+};
+
+export const useCancelBacktest = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.cancelBacktest(id),
+    onSettled: () => refreshBacktests(client),
+  });
+};
+
 export const useRunBacktest = () => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
     mutationKey: keys.runBacktest,
-    mutationFn: (spec: BacktestSpec) => api.runBacktest(spec),
-    onSuccess: (run) => {
-      client.setQueryData(keys.backtest(run.id), run);
-      return client.invalidateQueries({ queryKey: keys.backtests, exact: true });
+    mutationFn: (spec: BacktestSpec) => api.startBacktest(spec),
+    onSuccess: ({ id, run }) => {
+      if (run) client.setQueryData(keys.backtest(id), run);
+      return refreshBacktests(client);
     },
   });
 };

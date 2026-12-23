@@ -7,7 +7,13 @@ import { DailyQuotes } from "./daily-quotes";
 import { eventsData, instrumentList, marketOverview, servicesData } from "./market-shapes";
 import { accountSnapshot, orderView } from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
-import { backtestRules, backtestRun, backtestRuns } from "./research-shapes";
+import {
+  backtestJobs,
+  backtestRules,
+  backtestRun,
+  backtestRuns,
+  backtestStarted,
+} from "./research-shapes";
 import { fetchScreener } from "./screener";
 import { getSession, signIn, signOut } from "./session";
 import { Transport } from "./transport";
@@ -71,8 +77,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     },
 
     getBacktestRules: ({ signal } = {}) => http.json("/api/v1/tools", backtestRules, { signal }),
-    runBacktest: (spec, { signal } = {}) =>
-      http.json("/api/v1/research/backtests", backtestRun, {
+    startBacktest: (spec, { signal } = {}) =>
+      http.json("/api/v1/research/backtests", backtestStarted, {
         method: "POST",
         body: spec,
         signal,
@@ -80,6 +86,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       }),
     listBacktests: async ({ signal } = {}) =>
       (await http.json("/api/v1/research/backtests", backtestRuns, { signal })).runs,
+    listBacktestJobs: async ({ signal } = {}) =>
+      (await http.json("/api/v1/research/backtests", backtestJobs, { signal })).jobs,
+    cancelBacktest: (run) =>
+      http.send(`/api/v1/research/backtests/${id(run)}/cancel`, { method: "POST" }),
     getBacktest: (run, { signal } = {}) =>
       http.json(`/api/v1/research/backtests/${id(run)}`, backtestRun, { signal }),
 

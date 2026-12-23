@@ -7,14 +7,21 @@ from __future__ import annotations
 
 import asyncio
 import json
+import resource
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
-from contextlib import AbstractAsyncContextManager, contextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from datetime import date
 from typing import Any
 
 import httpx
 from harness.market import SyntheticProvider
+from harness_api.backtest_runs import KIND
 from harness_api.services import Services
+from harness_api.store import BacktestStore
+from harness_api.worker.jobs.backtest import BacktestJob
+from harness_api.worker.queue import JobQueue
+from harness_api.worker.runner import JobRunner
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessageChunk, BaseMessage
@@ -44,6 +51,26 @@ def make_provider() -> DemoProvider:
 
 
 PROVIDER = make_provider()
+
+
+class SlowProvider(DemoProvider):
+    """Every read of a year of prices or more takes a moment, so a backtest takes many seconds."""
+
+    def panel(self, *args: Any, **kwargs: Any) -> Any:
+        time.sleep(0.003)
+        return super().panel(*args, **kwargs)
+
+
+def make_hungry_provider() -> DemoProvider:
+    """Runs out of memory at once, if its process has a limit. Really using that much would end
+    Python on some systems before it can say why."""
+    if resource.getrlimit(resource.RLIMIT_DATA)[0] == resource.RLIM_INFINITY:
+        return make_provider()
+    raise MemoryError
+
+
+def make_slow_provider() -> SlowProvider:
+    return SlowProvider(end=LAST_SESSION)
 
 
 class Step:
@@ -284,6 +311,43 @@ async def until(ready: Callable[[], Awaitable[bool]], seconds: float = 10) -> No
     async with asyncio.timeout(seconds):
         while not await ready():  # noqa: ASYNC110 - what we wait for is in another process
             await asyncio.sleep(0.02)
+
+
+@asynccontextmanager
+async def backtest_worker(
+    client: Client,
+    factory: Callable[[], SyntheticProvider] = make_provider,
+    *,
+    seconds: float = 60,
+    memory_mb: int = 2048,
+    **options: Any,
+) -> AsyncIterator[None]:
+    """A worker beside the app that runs one backtest at a time, as the real one does."""
+    sessions, stop = client.services.sessions, asyncio.Event()
+    job = BacktestJob(BacktestStore(sessions), factory, seconds=seconds, memory_mb=memory_mb)
+    runner = JobRunner(JobQueue(sessions), {KIND: job}, slots=1, **options)
+    working = asyncio.create_task(runner.work(stop))
+    try:
+        yield
+    finally:
+        stop.set()
+        await working
+
+
+BACKTESTS = "/api/v1/research/backtests"
+
+
+async def backtest_in(client: Client, run_id: str, *states: str, seconds: float = 60) -> Any:
+    """The run, once it is in one of these states."""
+    found: Any = None
+
+    async def there() -> bool:
+        nonlocal found
+        found = (await client.get(f"{BACKTESTS}/{run_id}")).json()
+        return found["state"] in states
+
+    await until(there, seconds)
+    return found
 
 
 @contextmanager

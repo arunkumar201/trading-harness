@@ -1,4 +1,6 @@
-"""Heavy research runs in other processes, so it can't slow a request down.
+"""Quick research runs in other processes, so it can't slow a request down.
+
+Whole backtests run in the worker instead: see ``harness_api.backtest_runs``.
 
 Each worker is a pool of one process. A run that takes too long, or a worker that dies, then costs
 only that worker: it is stopped and a fresh one takes its place.
@@ -10,23 +12,33 @@ import asyncio
 import multiprocessing
 import os
 import signal
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 import structlog
 from harness.connectors import ResearchConnector
 from harness.market import MarketDataProvider
-from harness.research import BacktestReport, BacktestSpec, run_backtest
+from harness.research import BacktestSpec
 from harness.tools import Tool, ToolError, ToolInput, ToolResult
+from harness_backtest import plan_run
 
 log = structlog.get_logger("harness_api.backtests")
 
 ProviderFactory = Callable[[], MarketDataProvider]  # sent to the workers, so it must pickle
 _WAITING_PER_WORKER = 8
+
+
+@dataclass(frozen=True, slots=True)
+class RunPlan:
+    spec: BacktestSpec
+    version: int  # of the strategy
+    sessions: int
+    fingerprint: str
+
 
 # --- inside a worker --------------------------------------------------------------------------
 
@@ -50,8 +62,9 @@ def _warm() -> None:
         _loaded().last_session()
 
 
-def _backtest(spec: BacktestSpec) -> BacktestReport:
-    return run_backtest(_loaded(), spec)
+def _plan(spec: BacktestSpec, version: int | None) -> RunPlan:
+    plan = plan_run(_loaded(), spec, version)
+    return RunPlan(plan.spec, plan.strategy.version, plan.sessions, plan.fingerprint)
 
 
 def _tool(name: str, arguments: ToolInput) -> ToolResult:
@@ -105,8 +118,9 @@ class BacktestPool:
             self._free.put_nowait(worker)
         self._running: set[asyncio.Task[Any]] = set()
 
-    async def backtest(self, spec: BacktestSpec) -> BacktestReport:
-        return await self._run(_backtest, spec)
+    async def plan(self, spec: BacktestSpec, version: int | None = None) -> RunPlan:
+        """Check a spec for a background run. It reads every price, so not in this process."""
+        return await self._run(_plan, spec, version)
 
     async def tool(self, name: str, arguments: ToolInput) -> ToolResult:
         return await self._run(_tool, name, arguments)
@@ -165,15 +179,18 @@ class PooledResearchConnector(ResearchConnector):
         provider: MarketDataProvider,
         pool: BacktestPool,
         before_run: Callable[[], Awaitable[None]],
-        save: Callable[[BacktestReport], Awaitable[str]],
+        save: Callable[[dict[str, Any]], Awaitable[str]],
+        more: Iterable[Tool] = (),
     ) -> None:
         super().__init__(provider)
         self._pool = pool
         self._before_run = before_run
         self._save = save
+        self._more = tuple(more)
 
     def tools(self) -> list[Tool]:
-        return [replace(tool, handler=self._handler(tool.name)) for tool in super().tools()]
+        quick = [replace(tool, handler=self._handler(tool.name)) for tool in super().tools()]
+        return [*quick, *self._more]
 
     def _handler(self, name: str) -> Callable[[Any], Awaitable[ToolResult]]:
         async def handle(arguments: ToolInput) -> ToolResult:
@@ -181,7 +198,7 @@ class PooledResearchConnector(ResearchConnector):
             result = await self._pool.tool(name, arguments)
             if name == "run_backtest":
                 data = {k: v for k, v in result.data.items() if k != "run_id"}
-                run_id = await self._save(BacktestReport.model_validate(data))
+                run_id = await self._save(data)
                 result.data = {"run_id": run_id, **data}
             return result
 

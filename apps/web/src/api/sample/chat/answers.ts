@@ -1,4 +1,4 @@
-import type { HarnessApi } from "../../client";
+import { ApiError, type HarnessApi } from "../../client";
 import type { AccountSnapshot, BacktestSpec, OrderDraft, ToolResult } from "../../types";
 import {
   formatDateTime,
@@ -28,7 +28,7 @@ export type ChatBackend = Pick<
   | "getOverview"
   | "getBars"
   | "getEvents"
-  | "runBacktest"
+  | "startBacktest"
   | "getAccount"
   | "cancelOrder"
 > & { draftOrder: (order: OrderDraft["ticket"]) => Promise<OrderDraft> };
@@ -138,8 +138,9 @@ const backtestTool = (api: ChatBackend, strategy: BacktestSpec["strategy"]): Too
   name: "run_backtest",
   arguments: { strategy },
   run: async (signal) => {
-    const { id, report } = await api.runBacktest({ ...CHAT_BACKTEST, strategy }, { signal });
-    const { metrics, meta, spec } = report;
+    const { id, run } = await api.startBacktest({ ...CHAT_BACKTEST, strategy }, { signal });
+    if (!run) throw new ApiError("not_done", "The backtest is still running.");
+    const { metrics, meta, spec } = run.report;
     return {
       result: result(
         `${strategy} made ${percent(metrics.net_cagr)} a year after costs.`,

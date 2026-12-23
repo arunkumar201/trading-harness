@@ -88,8 +88,9 @@ def limits_version(limits: RiskLimits) -> str:
 
 def charges_version(account: PaperAccount) -> str:
     if isinstance(account, DatedPaperAccount):
-        return f"NSE-{SCHEDULES['NSE'][-1].valid_from}-{digest(repr(SCHEDULES['NSE']))}"
-    return str(account.to_state()["costs"])
+        dated = f"NSE-{SCHEDULES['NSE'][-1].valid_from}-{digest(repr(SCHEDULES['NSE']))}"
+        return dated if account.costs == "zerodha" else f"{dated}-{account.costs}"
+    return account.costs
 
 
 def versions_of(

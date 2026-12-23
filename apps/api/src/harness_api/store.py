@@ -6,8 +6,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from harness.research import BacktestReport
 from sqlalchemy import insert, select, update
+from sqlalchemy.dialects import postgresql, sqlite
 
 from harness_api.db import BacktestRow, ConversationRow, MessageRow, Sessions
 
@@ -117,19 +117,27 @@ class BacktestStore:
     def __init__(self, sessions: Sessions) -> None:
         self._sessions = sessions
 
-    async def save(self, report: BacktestReport) -> dict[str, Any]:
-        body = report.model_dump(mode="json")
-        row = BacktestRow(
-            id=new_id(),
-            created_at=datetime.now(UTC),
-            strategy=report.spec.strategy,
-            synthetic=report.meta.synthetic,
-            metrics=body["metrics"],
-            report=body,
-        )
+    async def save(self, report: dict[str, Any], run_id: str | None = None) -> str:
+        """Returns the run's id. A ``run_id`` that has a report keeps the one it has."""
+        run_id = run_id or new_id()
+        values = {
+            "id": run_id,
+            "created_at": datetime.now(UTC),
+            "strategy": report["spec"]["strategy"],
+            "synthetic": report["meta"]["synthetic"],
+            "metrics": report["metrics"],
+            "report": report,
+        }
         async with self._sessions.begin() as session:
-            session.add(row)
-        return {"id": row.id, "created_at": row.created_at, "report": body}
+            on_postgres = session.get_bind().dialect.name == "postgresql"
+            add = postgresql.insert if on_postgres else sqlite.insert
+            await session.execute(add(BacktestRow).values(values).on_conflict_do_nothing())
+        return run_id
+
+    async def exists(self, run_id: str) -> bool:
+        async with self._sessions() as session:
+            found = await session.scalar(select(BacktestRow.id).where(BacktestRow.id == run_id))
+            return found is not None
 
     async def list_recent(self, limit: int = 50) -> list[dict[str, Any]]:
         # The report column can be large, so the list leaves it out.

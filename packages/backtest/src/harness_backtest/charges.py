@@ -135,6 +135,16 @@ SCHEDULES: dict[Exchange, tuple[Rates, ...]] = {
 }
 
 
+# On a delivery trade, as in ``oq_backtest.costs``. The discount brokers charge none.
+BROKERAGE: dict[str, Decimal] = {
+    "zerodha": ZERO,
+    "upstox": ZERO,
+    "fyers": ZERO,
+    "dhan": ZERO,
+    "full_service": Decimal("0.005"),
+}
+
+
 class NoRates(LookupError):
     """There is no charge row for that day."""
 
@@ -194,6 +204,20 @@ def charges_for(
         gst=to_step((brokerage + on_exchange + sebi) * r.gst),
         stamp_duty=to_step(value * r.stamp_buy) if buying else ZERO,
         dp=r.dp_per_sell if dp and not buying else ZERO,
+    )
+
+
+def broker_charges(
+    day: date, side: Side, value: Decimal, costs: str = "zerodha", *, dp: bool = True
+) -> Charges:
+    """NSE charges of ``day`` plus the brokerage of the broker named by ``costs``.
+
+    ``zero`` charges nothing at all. A day before the table starts pays its first row.
+    """
+    if costs == "zero":
+        return Charges()
+    return charges_for(
+        max(day, earliest_day()), side, value, brokerage_rate=BROKERAGE[costs], dp=dp
     )
 
 

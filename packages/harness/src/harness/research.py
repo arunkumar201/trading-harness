@@ -102,6 +102,7 @@ class CostTotals(BaseModel):
     gst: float
     stamp_duty: float
     slippage: float
+    dp: float = Field(default=0.0, description="The depository charge on sales.")
 
 
 class EquityPoint(BaseModel):
@@ -125,6 +126,10 @@ class BacktestReport(BaseModel):
 
     The strategies have fixed settings, so nothing is fitted in the training windows. If someone
     picks settings by looking at these folds, they stop being out-of-sample.
+
+    ``engine`` says who worked it out: ``quick`` is :func:`run_backtest` here, and ``paper`` is
+    ``harness_backtest``, which sends whole-share orders through the paper account. Their numbers
+    differ, so don't compare one with the other. Only ``paper`` fills in the last three.
     """
 
     spec: BacktestSpec
@@ -134,6 +139,10 @@ class BacktestReport(BaseModel):
     folds: list[FoldReport]
     warnings: list[str]
     meta: DataMeta
+    engine: Literal["quick", "paper"] = "quick"
+    strategy_version: int | None = None
+    figures: dict[str, Any] | None = None
+    run_card: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,7 +294,7 @@ def run_backtest(
         metrics=_metrics(result, spec.initial_capital),
         costs=CostTotals(**{k: round(v, 2) for k, v in result.costs.items()}),
         equity=equity,
-        folds=_folds(index, result.net, benchmark.net, spec.rebalance_days),
+        folds=fold_reports(index, result.net, benchmark.net, spec.rebalance_days),
         warnings=_warnings(provider, spec, raw, filled, first_trade, result.trades),
         meta=meta,
     )
@@ -322,9 +331,10 @@ def _with_start(curve: np.ndarray, capital: float) -> pd.Series[float]:
     return cast("pd.Series[float]", pd.Series(np.r_[capital, curve]))
 
 
-def _folds(
+def fold_reports(
     index: pd.DatetimeIndex, net: np.ndarray, benchmark: np.ndarray, horizon: int
 ) -> list[FoldReport]:
+    """The test windows of a walk-forward split, each by itself."""
     horizon = min(horizon, FOLD_TRAIN - 1)
     out = []
     for fold in purged_walk_forward(index, FOLD_TRAIN, FOLD_TEST, horizon=horizon, embargo=0):
@@ -541,6 +551,7 @@ __all__ = [
     "PurgedFold",
     "factor_ic",
     "factor_ids",
+    "fold_reports",
     "load_factor",
     "purged_walk_forward",
     "run_backtest",

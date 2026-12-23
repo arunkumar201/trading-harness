@@ -7,7 +7,7 @@ from typing import Any, Literal, Self
 
 from harness.market import Bar, DataMeta, Instrument
 from harness.paper import TradingState
-from harness.research import BacktestMetrics, BacktestReport
+from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
 
@@ -98,10 +98,32 @@ class EventList(BaseModel):
     meta: EventsMeta
 
 
-class BacktestRun(BaseModel):
+class BacktestRequest(BacktestSpec):
+    """A strategy is chosen by name and version. The API runs no code that a caller sends."""
+
+    strategy_version: int | None = Field(
+        default=None, ge=1, description="Leave empty for the newest."
+    )
+    force: bool = Field(default=False, description="Run it again, although a report exists.")
+
+
+class BacktestProgress(BaseModel):
+    done: int
+    total: int  # sessions
+
+
+class BacktestJob(BaseModel):
     id: str
     created_at: datetime
-    report: BacktestReport
+    state: Literal["queued", "running", "done", "failed", "canceled"]
+    strategy: str
+    progress: BacktestProgress
+    cancel_requested: bool
+    error: str | None
+
+
+class BacktestRun(BacktestJob):
+    report: BacktestReport | None  # once the state is done
 
 
 class BacktestRunSummary(BaseModel):
@@ -114,6 +136,7 @@ class BacktestRunSummary(BaseModel):
 
 class BacktestRunList(BaseModel):
     runs: list[BacktestRunSummary]
+    jobs: list[BacktestJob]
 
 
 class ChatToolCall(BaseModel):
