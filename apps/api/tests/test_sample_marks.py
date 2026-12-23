@@ -61,6 +61,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": SYMBOL},
     "get_quote": {"symbol": SYMBOL},
     "get_event_impacts": {},
+    "get_company_announcements": {"symbol": SYMBOL},
 }
 
 
@@ -80,6 +81,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "overview": (await ask("GET", "/api/v1/market/overview"))["meta"],
         "regime": (await ask("GET", "/api/v1/market/regime"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
+        "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
+            "meta"
+        ],
     }
 
     runs = "/api/v1/research/backtests"

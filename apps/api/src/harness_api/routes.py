@@ -311,6 +311,27 @@ async def bars(app: App, symbol: Id, days: Annotated[int, Query(ge=1, le=3650)] 
 
 
 @api.get(
+    "/market/announcements/{symbol}",
+    response_model=schemas.AnnouncementList,
+    tags=["market"],
+    dependencies=[VIEWER],
+)
+async def announcements(
+    app: App,
+    symbol: Id,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+    as_of: date | None = None,
+) -> Response:
+    symbol = symbol.strip().upper()
+    if not _SYMBOL.fullmatch(symbol):
+        raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
+    found = await app.runner.run(
+        "get_company_announcements", {"symbol": symbol, "limit": limit, "as_of": as_of}
+    )
+    return json_response(found.data)
+
+
+@api.get(
     "/intelligence/events",
     response_model=schemas.EventList,
     tags=["intelligence"],

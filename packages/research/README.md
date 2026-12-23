@@ -28,7 +28,7 @@ allows them only when the person's own message asks.
 
 ## What keeps it honest and safe
 
-- Researchers gather their data in code, from four read-only tools. The model picks no tool and
+- Researchers gather their data in code, from five read-only tools. The model picks no tool and
   sends nothing, so web text it reads can't make it act.
 - Headlines that read like instructions never reach the model. A claim or a reviewer's note that
   reads like one is left out of the report, which the chat model reads. The check is by English
@@ -50,7 +50,8 @@ allows them only when the person's own message asks.
 ## Without keys
 
 No model key: reports list facts and headlines, marked as not analysed. No WorldMonitor: the news
-is made-up sample news and the report says so.
+is made-up sample news and the report says so. The same goes for company announcements until
+`oq sync-announcements` has saved some.
 
 ## From an event to stocks
 

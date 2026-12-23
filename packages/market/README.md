@@ -42,7 +42,8 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `testing.py` | The checks every daily source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
 | `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
-| `connector.py` | `get_live_quote`, `get_intraday_bars` |
+| `announcements.py` | What companies told NSE, from the files of `oq sync-announcements`, as known at a moment |
+| `connector.py` | `get_live_quote`, `get_intraday_bars`, `get_company_announcements` |
 
 ## Rules
 

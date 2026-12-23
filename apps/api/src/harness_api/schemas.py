@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
 
 from harness.market import Bar, DataMeta, Instrument
@@ -109,6 +109,29 @@ class BarSeries(BaseModel):
     symbol: str
     bars: list[Bar]
     meta: DataMeta
+
+
+class CompanyAnnouncement(BaseModel):
+    """The text is the company's own, so it is untrusted."""
+
+    date: date
+    category: str
+    subject: str
+    attachment: str | None
+
+
+class AnnouncementsMeta(BaseModel):
+    source: str
+    as_of: datetime
+    synthetic: bool
+    rejected: int
+    issues: list[str]
+
+
+class AnnouncementList(BaseModel):
+    symbol: str
+    announcements: list[CompanyAnnouncement]
+    meta: AnnouncementsMeta
 
 
 class EventsMeta(BaseModel):

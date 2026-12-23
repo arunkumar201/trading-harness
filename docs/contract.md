@@ -43,6 +43,7 @@ Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get
 `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
 and `get_paper_performance`, which reads the saved history.
+`packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -69,6 +70,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/bars/{symbol}?days=180` | `{"symbol","bars":[Bar],"meta":DataMeta}` |
+| `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
@@ -117,6 +119,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   volatile: volatility >= 1.5 x usual | bullish: trend > +2% | bearish: trend < -2% | sideways: the rest
 //   unknown: under 100 sessions of history. The figures are then null, and `meta.as_of` too if there is no session at all.
 //   A past day with real prices still holds today's stocks, not those that left the market since. `meta.issues` says so.
+
+// AnnouncementList: what a company told NSE. "category", "subject" and "attachment" are untrusted text.
+{"symbol":"INFY","announcements":[{"date":"2026-12-21","category":"Board Meeting","subject":"...","attachment":null|"https://..."}],
+ "meta":{"source":"...","as_of":"ISO","synthetic":false,"rejected":0,"issues":[str]}}
+// It comes from the files of `oq sync-announcements`; with none, it is a made-up sample. "rejected" counts the invalid rows
+// of the files. They hold a day and no time, so a row counts as public from the end of its day in India, or from when its
+// file was written if that was earlier.
 
 // BacktestSpec
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,
@@ -307,7 +316,8 @@ the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id
 "provider","synthetic"}],"removed","warnings","synthetic",
 "usage","model"}`. `as_of` is the publisher's own time and
 `available_at` is when this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""`
-and `content_sha256` is null in reports stored before they were kept. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
+and `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement: it
+shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.
