@@ -332,6 +332,36 @@ async def events(app: App, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> R
     )
 
 
+@api.get(
+    "/intelligence/impacts",
+    response_model=schemas.EventImpactList,
+    tags=["intelligence"],
+    dependencies=[VIEWER],
+)
+async def event_impacts(
+    app: App,
+    symbol: Annotated[str | None, Query(min_length=1, max_length=32)] = None,
+    limit: Annotated[int, Query(ge=1, le=30)] = 10,
+) -> Response:
+    try:
+        found = await app.runner.run("get_event_impacts", {"symbol": symbol, "limit": limit})
+    except UnknownSymbol as error:
+        raise ApiError(404, "unknown_symbol", str(error)) from error
+    return json_response(
+        {
+            "events": found.data["events"],
+            "note": found.data["note"],
+            "meta": {
+                "source": found.source,
+                "as_of": found.as_of,
+                "synthetic": found.synthetic,
+                "stocks_synthetic": found.data["stocks_synthetic"],
+                "detail": found.summary,
+            },
+        }
+    )
+
+
 @api.post(
     "/research/backtests",
     response_model=schemas.BacktestRun,

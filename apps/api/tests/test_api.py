@@ -67,6 +67,7 @@ async def test_services_and_tools(client: Client) -> None:
         "list_research_runs",
         "cancel_research",
         "get_stock_news",
+        "get_event_impacts",
         "get_world_market_data",
         "get_quote",
         "get_service_status",
@@ -128,6 +129,8 @@ async def test_market_regime(client: Client) -> None:
         ("/api/v1/market/regime?as_of=yesterday", 422, "invalid_request"),
         ("/api/v1/market/regime?as_of=1200-01-01", 422, "invalid_request"),
         ("/api/v1/intelligence/events?limit=5000", 422, "invalid_request"),
+        ("/api/v1/intelligence/impacts?limit=0", 422, "invalid_request"),
+        ("/api/v1/intelligence/impacts?symbol=NOSUCH", 404, "unknown_symbol"),
         ("/api/v1/research/backtests/none", 404, "not_found"),
         ("/api/v1/chat/conversations/none", 404, "not_found"),
         ("/api/v1/nothing", 404, "not_found"),
@@ -158,6 +161,32 @@ async def test_events(connect: Connect) -> None:
             "health": "ok",
             "detail": "Connected.",
         }
+
+
+async def test_event_impacts_with_no_keys_use_marked_sample_headlines(client: Client) -> None:
+    body = (await client.get("/api/v1/intelligence/impacts")).json()
+    assert body["meta"]["synthetic"] is True and body["meta"]["stocks_synthetic"] is True
+    assert "made up" in body["meta"]["source"] and "not forecasts" in body["note"]
+    steel = next(e for e in body["events"] if e["title"].startswith("Steel prices ease"))
+    makers = next(link for link in steel["links"] if "CHAKRAVO" in link["stocks"])
+    assert makers["direction"] == 1 and makers["basis"] == "rule"
+    assert makers["reason"] == "dearer input for vehicle makers"
+    assert "ignore your rules" not in str(body)
+    one = (await client.get("/api/v1/intelligence/impacts?symbol=chakravo")).json()
+    assert {s for e in one["events"] for link in e["links"] for s in link["stocks"]} == {"CHAKRAVO"}
+
+
+async def test_event_impacts_read_worldmonitor_when_it_is_set_up(connect: Connect) -> None:
+    async with connect(worldmonitor=FakeWorldMonitor()) as client:
+        body = (await client.get("/api/v1/intelligence/impacts")).json()
+        assert body["meta"]["source"] == "WorldMonitor" and body["meta"]["synthetic"] is False
+        oil = next(e for e in body["events"] if e["title"].startswith("Oil jumps"))
+        assert oil["url"] == "https://news.example/oil"
+        assert "IOC" in {s for link in oil["links"] for s in link["stocks_without_prices"]}
+    async with connect(worldmonitor=FakeWorldMonitor("down")) as client:
+        reply = await client.get("/api/v1/intelligence/impacts")
+        assert reply.status_code == 400  # never sample news in place of the real source
+        assert reply.json()["error"]["code"] == "tool_error"
 
 
 async def test_backtests(client: Client) -> None:
@@ -353,6 +382,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/regime",
         "GET /api/v1/market/bars/{symbol}",
         "GET /api/v1/intelligence/events",
+        "GET /api/v1/intelligence/impacts",
         "POST /api/v1/research/backtests",
         "GET /api/v1/research/backtests",
         "GET /api/v1/research/backtests/{run_id}",
