@@ -52,10 +52,13 @@ test("asks to sign in again when the session expires", async ({ page, stack }) =
 test("stops trading, refuses orders and allows them again only when asked", async ({ page }) => {
   await open(page);
   await page.getByRole("button", { name: "Stop trading" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Stop trading" }).click();
-  await expect(banner(page)).toContainText("Trading stopped");
+  // The stop takes effect at once. The reason is asked for afterwards.
+  const why = page.getByRole("dialog", { name: "Trading is stopped. Why?" });
+  await why.getByRole("button", { name: "Done for now" }).click();
+  await expect(why).toBeHidden();
+  await expect(banner(page)).toContainText("Halted");
   await page.reload();
-  await expect(banner(page)).toContainText("Trading stopped");
+  await expect(banner(page)).toContainText("Halted");
   await expect(page.getByRole("button", { name: "Review order" })).toBeDisabled();
 
   // The screen is not the only guard: the backend refuses the same order sent straight to it.
@@ -73,6 +76,6 @@ test("stops trading, refuses orders and allows them again only when asked", asyn
 
   await page.getByRole("button", { name: "Allow trading again" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Allow trading again" }).click();
-  await expect(banner(page)).not.toContainText("Trading stopped");
+  await expect(banner(page)).not.toContainText("Halted");
   await expect(page.getByRole("button", { name: "Review order" })).toBeEnabled();
 });

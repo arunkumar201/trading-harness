@@ -290,9 +290,8 @@ test("opens as usual for an address with values it doesn't know", async ({ page 
   await expect(page.getByRole("region", { name: "Chart" }).getByRole("heading")).toContainText(
     "RELIANCE",
   );
-  await expect(page.getByRole("tab", { name: "Positions" })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  // Sample data has no logins, so no panel is kept from anyone.
+  await expect(page.getByRole("tab", { name: "Admin" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Positions" })).toBeVisible();
   expect(failures).toEqual([]);
 });
