@@ -382,6 +382,8 @@ export interface OrderDraft {
   ticket: Omit<OrderTicket, "client_order_id">;
   estimated_value: Money | null;
   estimated_charges: Money | null;
+  /** Names the order as shown. Confirm sends it back, so a changed draft is never placed. */
+  draft_hash: string;
   expires_at: string;
 }
 

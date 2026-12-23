@@ -212,7 +212,9 @@ async def test_errors_are_the_same_with_either_writer(start: Start) -> None:
         cancelled = (await client.delete(f"{ORDERS}/{order_id}")).json()
         assert (cancelled["status"], cancelled["state"]) == ("CANCELLED", "CANCELED")
         assert code(await client.delete(f"{ORDERS}/{order_id}")) == (409, "conflict")
-        assert code(await client.post("/api/v1/paper/drafts/nope/confirm")) == (404, "not_found")
+        seen = {"draft_hash": "0" * 64}
+        gone = await client.post("/api/v1/paper/drafts/nope/confirm", json=seen)
+        assert code(gone) == (404, "not_found")
 
 
 async def test_the_chat_drafts_and_cancels(start: Start) -> None:
@@ -220,9 +222,12 @@ async def test_the_chat_drafts_and_cancels(start: Start) -> None:
         events = await client.ask("/buy ZELQORA 2")
         draft = next(d["result"]["data"]["draft"] for kind, d in events if kind == "tool_end")
         confirm = f"/api/v1/paper/drafts/{draft['id']}/confirm"
-        order = (await client.post(confirm)).json()
+        other = await client.post(confirm, json={"draft_hash": "0" * 64})
+        assert code(other) == (409, "draft_changed")
+        seen = {"draft_hash": draft["draft_hash"]}
+        order = (await client.post(confirm, json=seen)).json()
         assert (order["quantity"], order["state"]) == (2, "ACCEPTED")
-        assert (await client.post(confirm)).json()["id"] == order["id"]
+        assert (await client.post(confirm, json=seen)).json()["id"] == order["id"]
         events = await client.ask(f"/cancel {order['id']}")
         assert next(d for kind, d in events if kind == "tool_end")["ok"] is True
         (listed,) = (await client.get(ORDERS)).json()["orders"]
@@ -290,7 +295,10 @@ async def test_with_core_stopped_writes_give_503_and_reads_work(
             await client.post(STATE, json={"state": "HALTED", "reason": "x"}),
             await client.post("/api/v1/paper/kill-switch", json={"engaged": True}),
             await client.post(LIMITS, json={"limits": limits, "reason": "x"}),
-            await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm"),
+            await client.post(
+                f"/api/v1/paper/drafts/{draft['id']}/confirm",
+                json={"draft_hash": draft["draft_hash"]},
+            ),
         ):
             assert code(reply) == (503, "core_unavailable")
             assert "nothing was changed" in reply.json()["error"]["message"]

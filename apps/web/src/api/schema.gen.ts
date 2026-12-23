@@ -744,6 +744,14 @@ export interface components {
             /** Error */
             error?: string | null;
         };
+        /**
+         * ConfirmDraftRequest
+         * @description ``draft_hash`` comes from the draft on the person's screen.
+         */
+        ConfirmDraftRequest: {
+            /** Draft Hash */
+            draft_hash: string;
+        };
         /** ConnectorStatus */
         ConnectorStatus: {
             /** Name */
@@ -849,7 +857,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "conflict" | "core_unavailable" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_password";
+            code: "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_password";
             /** Message */
             message: string;
         };
@@ -1818,6 +1826,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -2186,6 +2195,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -2316,6 +2326,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -2452,6 +2463,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4143,6 +4155,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4277,6 +4290,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4411,6 +4425,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4545,6 +4560,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4616,7 +4632,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmDraftRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -4677,6 +4697,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4819,6 +4840,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft isn't the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {

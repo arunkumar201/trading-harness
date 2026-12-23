@@ -51,7 +51,10 @@ it("drafts an order and changes nothing until it is confirmed, then places it on
   });
   expect(await api.getAccount()).toEqual(before);
 
-  const [first, again] = await Promise.all([api.confirmDraft(made.id), api.confirmDraft(made.id)]);
+  const [first, again] = await Promise.all([
+    api.confirmDraft(made.id, made.draft_hash),
+    api.confirmDraft(made.id, made.draft_hash),
+  ]);
   expect(first).toMatchObject({ symbol: "LT", quantity: 3, price: "100.00", status: "OPEN" });
   expect(again).toEqual(first);
   expect((await api.getAccount()).orders).toHaveLength(before.orders.length + 1);
@@ -68,9 +71,9 @@ it("makes no draft of an order that would be refused, and says why", async () =>
 
 it("refuses a confirmed draft while the kill switch is on", async () => {
   const api = testApi();
-  const { id } = await draft(api, "/buy LT 3");
+  const { id, draft_hash } = await draft(api, "/buy LT 3");
   await api.setKillSwitch(true, "Stop");
-  expect(await api.confirmDraft(id)).toMatchObject({
+  expect(await api.confirmDraft(id, draft_hash)).toMatchObject({
     status: "REJECTED",
     reason: expect.stringMatching(/kill switch is on/),
   });
@@ -81,19 +84,29 @@ it("lets a draft expire, but still gives back an order that was placed in time",
   const api = testApi({ now: clock.now });
   const late = await draft(api, "/buy LT 3");
   const inTime = await draft(api, "/buy LT 2");
-  const order = await api.confirmDraft(inTime.id);
+  const order = await api.confirmDraft(inTime.id, inTime.draft_hash);
   clock.forward(DRAFT_LIFE_MS);
-  await expect(api.confirmDraft(late.id)).rejects.toMatchObject({ status: 410 });
-  expect((await api.confirmDraft(inTime.id)).id).toBe(order.id);
-  await expect(api.confirmDraft("gone")).rejects.toMatchObject({ status: 404 });
+  await expect(api.confirmDraft(late.id, late.draft_hash)).rejects.toMatchObject({ status: 410 });
+  expect((await api.confirmDraft(inTime.id, inTime.draft_hash)).id).toBe(order.id);
+  await expect(api.confirmDraft("gone", "h")).rejects.toMatchObject({ status: 404 });
+});
+
+it("refuses a draft that is not the order that was shown", async () => {
+  const api = testApi();
+  const { id } = await draft(api, "/buy LT 3");
+  const other = await draft(api, "/buy LT 4");
+  await expect(api.confirmDraft(id, other.draft_hash)).rejects.toMatchObject({
+    code: "draft_changed",
+    status: 409,
+  });
 });
 
 const reload = () => testApi({ storage: localStorage });
 
 it("keeps drafts over a reload, still for one order each", async () => {
-  const { id } = await draft(reload(), "/buy LT 3");
-  const order = await reload().confirmDraft(id);
-  expect((await reload().confirmDraft(id)).id).toBe(order.id);
+  const { id, draft_hash } = await draft(reload(), "/buy LT 3");
+  const order = await reload().confirmDraft(id, draft_hash);
+  expect((await reload().confirmDraft(id, draft_hash)).id).toBe(order.id);
 });
 
 it("says what went wrong when a tool fails", async () => {

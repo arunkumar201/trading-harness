@@ -269,6 +269,12 @@ class LimitsRequest(_Body):
         return value
 
 
+class ConfirmDraftRequest(_Body):
+    """``draft_hash`` comes from the draft on the person's screen."""
+
+    draft_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)

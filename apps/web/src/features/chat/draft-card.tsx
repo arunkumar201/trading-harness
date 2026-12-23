@@ -80,7 +80,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
             className="min-w-0 shrink aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
             aria-disabled={sending}
             // The second click of a double click doesn't answer anything new.
-            onClick={(event) => event.detail < 2 && void confirmDraft({ api, queries }, id)}
+            onClick={(event) => event.detail < 2 && void confirmDraft({ api, queries }, draft)}
           >
             {/* The order is named on the button: in a short panel the details can be scrolled away. */}
             <span className="truncate">
@@ -98,7 +98,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
           </Button>
         </div>
       )}
-      {(refused || shown.kind === "expired" || shown.kind === "gone") && (
+      {(refused || ["expired", "changed", "gone"].includes(shown.kind)) && (
         <Button
           size="sm"
           variant="outline"
@@ -174,6 +174,13 @@ function describe(shown: Shown, expiresAt: string): { text: string; bad?: boolea
         text: `This draft has expired and can't be confirmed any more. ${
           shown.unclear ? MAY_EXIST : "If you confirmed it before, its order is under Orders."
         }`,
+      };
+    case "changed":
+      return {
+        text: `This draft changed after it was shown here, so your press placed nothing.${
+          shown.unclear ? ` ${MAY_EXIST}` : ""
+        }`,
+        bad: true,
       };
     case "gone":
       return { text: `The backend has no open draft like this any more. ${MAY_EXIST}` };
