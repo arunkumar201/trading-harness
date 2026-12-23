@@ -12,7 +12,7 @@ import { ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 import { triggerText } from "@/lib/alert-trigger";
 import { formatDateTime } from "@/lib/format";
-import { toKey } from "@/lib/instrument";
+import { labelOf } from "@/lib/instrument";
 
 import { ownName } from "./server-rules";
 
@@ -67,7 +67,7 @@ function AlertRow({ alert }: { alert: ServerAlert }) {
   const error = setEnabled.error ?? remove.error;
   const { id, status, instrument_id, expires_at } = alert;
   const { text, icon: Icon } = STATUS[status];
-  const stock = instrument_id ? toKey(instrument_id) : "Any stock";
+  const stock = instrument_id ? labelOf(instrument_id) : "Any stock";
   const rule = triggerText(alert.trigger);
   const name = ownName(alert);
   const label = `${stock}, ${rule}`;

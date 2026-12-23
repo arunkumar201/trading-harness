@@ -72,6 +72,8 @@ export const useOverview = () => {
     queryKey: keys.overview,
     queryFn: ({ signal }) => api.getOverview({ signal }),
     staleTime: MINUTE,
+    // It stands beside prices that move, so it can't stay as it was when the page opened.
+    refetchInterval: MINUTE,
   });
 };
 

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 import { useIntents } from "@/workspace/preferences";
 
-import { CATEGORY_LABELS, chatQuestion, safeUrl, SEVERITY_LABELS } from "./event-text";
+import { CATEGORY_LABELS, chatQuestion, countryName, safeUrl, SEVERITY_LABELS } from "./event-text";
 
 const SEVERITY_CLASS: Record<WorldEvent["severity"], string> = {
   high: "font-semibold text-destructive",
@@ -49,7 +49,7 @@ export function EventRow({ event }: { event: WorldEvent }) {
             {SEVERITY_LABELS[event.severity]}
           </li>
           <li>{CATEGORY_LABELS[event.category]}</li>
-          {event.country && <li>{event.country}</li>}
+          {event.country && <li>{countryName(event.country)}</li>}
           <li className="max-w-48 truncate">{event.source}</li>
           <li>
             {event.occurred_at ? (
