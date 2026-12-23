@@ -1,17 +1,31 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import type { HarnessApi } from "@/api/client";
-import type { DataMeta, FeedState } from "@/api/types";
+import type { DataMeta, FeedState, Quote } from "@/api/types";
 
 import { QuoteStore } from "./quote-store";
 
+/** `stopped`: the connection is open, but no price has changed for a while. */
+export type LiveState = FeedState | "stopped";
+
 export interface FeedStatus {
-  state: FeedState;
+  state: LiveState;
   detail: string | null;
   meta: DataMeta | null;
+  /** The time as of the last second, in Unix ms, so that ages grow while no price comes. */
+  now: number;
+  /** How often prices came back after a break. What was built from prices may then have holes. */
+  recoveries: number;
 }
 
 const RESUBSCRIBE_DELAY_MS = 50;
+const CLOCK_MS = 1000;
+/** With a clock that moves once a second, the top bar tells of a stopped feed within 5 seconds. */
+const SILENT_MS = 4000;
+/** While other prices move, a thin stock may be quiet for a minute. The market service agrees. */
+const QUIET_MS = 60_000;
+
+const STOPPED = "No price has changed for some seconds. The prices on screen may be old.";
 
 /**
  * One price stream for the whole workspace. Panels say which symbols they show with `watch`, and
@@ -23,6 +37,8 @@ export class LiveFeed {
     state: "connecting",
     detail: null,
     meta: null,
+    now: 0,
+    recoveries: 0,
   }));
 
   private readonly api: HarnessApi;
@@ -30,6 +46,12 @@ export class LiveFeed {
   private subscribed = "";
   private stop: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private clock: ReturnType<typeof setInterval> | null = null;
+  /** When a price last changed, or the first ones came. */
+  private movedAt = 0;
+  /** What the backend adapter says, which knows of the connection and not of silence. */
+  private reported: Pick<FeedStatus, "state" | "detail"> = { state: "connecting", detail: null };
+  private broken = false;
 
   constructor(api: HarnessApi, quotes = new QuoteStore()) {
     this.api = api;
@@ -58,6 +80,19 @@ export class LiveFeed {
     this.stop?.();
     this.stop = null;
     this.subscribed = "";
+    this.stopClock();
+  }
+
+  /** How old a price is in ms, once that is worth a mark. Null for a fresh one and for a day's close. */
+  staleFor(symbol: string): number | null {
+    const quote = this.quotes.get(symbol);
+    if (!quote || quote.is_close) return null;
+    const { state, meta, now } = this.status.getState();
+    const sinceSeen = now - this.quotes.movedAt(symbol);
+    // A made-up market may run on a clock of its own, so only a real price is held to its own time.
+    const age = Math.max(0, sinceSeen, meta?.synthetic === false ? now - quote.time : 0);
+    const running = state === "live" || state === "delayed";
+    return quote.quality === "stale" || age >= (running ? QUIET_MS : SILENT_MS) ? age : null;
   }
 
   /** Panels mount and scroll in bursts, so changes are gathered into one new subscription. */
@@ -75,20 +110,63 @@ export class LiveFeed {
     if (key === this.subscribed) return;
     this.subscribed = key;
     const previous = this.stop;
-    this.stop = symbols.length
-      ? this.api.streamQuotes(symbols, {
-          onQuotes: ({ quotes, meta }) => {
-            const status = this.status.getState();
-            if (status.meta?.source !== meta.source || status.meta.synthetic !== meta.synthetic) {
-              this.status.setState({ meta });
-            }
-            this.quotes.push(quotes);
-          },
-          onState: (state, detail) => this.status.setState({ state, detail: detail ?? null }),
-        })
-      : null;
+    this.stop = symbols.length ? this.subscribe(symbols) : null;
     // After the new one has started, so prices don't pause while the list changes.
     previous?.();
     this.quotes.keepOnly(symbols);
+    if (this.stop) this.clock ??= setInterval(this.tick, CLOCK_MS);
+    else this.stopClock();
+  }
+
+  private subscribe(symbols: readonly string[]): () => void {
+    let delivered = false;
+    return this.api.streamQuotes(symbols, {
+      onQuotes: ({ quotes, meta }) => {
+        delivered = true;
+        const status = this.status.getState();
+        if (status.meta?.source !== meta.source || status.meta.synthetic !== meta.synthetic) {
+          this.status.setState({ meta });
+        }
+        this.receive(quotes);
+      },
+      onState: (state, detail) => {
+        // A new subscription starts with "connecting" too, but that is not a break.
+        if (delivered && (state === "connecting" || state === "offline")) this.broken = true;
+        this.reported = { state, detail: detail ?? null };
+        this.showState();
+      },
+    });
+  }
+
+  private receive(quotes: readonly Quote[]): void {
+    const moved = this.quotes.push(quotes);
+    const now = Date.now();
+    if (moved && this.movedAt && now - this.movedAt >= QUIET_MS) this.broken = true;
+    if (moved || !this.movedAt) this.movedAt = now;
+    this.showState();
+    if (!this.broken) return;
+    this.broken = false;
+    this.status.setState(({ recoveries }) => ({ recoveries: recoveries + 1 }));
+  }
+
+  private readonly tick = (): void => {
+    this.status.setState({ now: Date.now() });
+    this.showState();
+  };
+
+  private showState(): void {
+    const silent = this.movedAt > 0 && Date.now() - this.movedAt >= SILENT_MS;
+    const { state, detail } =
+      this.reported.state === "live" && silent
+        ? { state: "stopped" as const, detail: STOPPED }
+        : this.reported;
+    const shown = this.status.getState();
+    if (shown.state !== state || shown.detail !== detail) this.status.setState({ state, detail });
+  }
+
+  private stopClock(): void {
+    if (this.clock) clearInterval(this.clock);
+    this.clock = null;
+    this.movedAt = 0;
   }
 }

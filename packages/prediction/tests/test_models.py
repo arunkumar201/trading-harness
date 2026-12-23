@@ -1,8 +1,11 @@
+from decimal import Decimal
+
 import numpy as np
 import pandas as pd
 import pytest
+from harness_backtest.charges import SCHEDULES, charges_for
 
-from harness_prediction.costs import CostSettings, round_trip_cost
+from harness_prediction.costs import EXCHANGE_FEES, CostSettings, round_trip_cost
 from harness_prediction.evaluate import block_bootstrap, reliability
 from harness_prediction.models import _FEW, Calibrator, LinearHead, fit_model
 from harness_prediction.types import Head
@@ -59,6 +62,22 @@ def test_charges_match_a_hand_calculation():
     # BSE: exchange fee 7.5 until the end of 2026, then 6.0
     old, new = _cost("BSE:X", "2026-12-31"), _cost("BSE:X", "2027-01-01")
     assert (old - new) * 1e5 == pytest.approx(1.5 * 1.18)
+
+
+@pytest.mark.parametrize("exchange", ["NSE", "BSE"])
+def test_the_exchange_fees_are_those_of_the_dated_charge_table(exchange):
+    """The sourced table is in packages/backtest, which this package may not import."""
+    ours = {day: fee for day, fee in EXCHANGE_FEES[exchange] if day != "1900-01-01"}
+    first, *later = SCHEDULES[exchange]
+    assert ours == {row.valid_from.isoformat(): float(row.exchange) for row in later}
+    for row in (first, *later):
+        value = Decimal(100_000)
+        exact = sum(
+            charges_for(row.valid_from, side, value, exchange=exchange, rounded=False).total
+            for side in ("BUY", "SELL")
+        )
+        got = _cost(f"{exchange}:X", row.valid_from) * float(value)
+        assert got == pytest.approx(float(exact), abs=1e-6)
 
 
 def test_impact_grows_with_order_size_and_unknown_exchange_fails():

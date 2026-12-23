@@ -117,6 +117,21 @@ def as_text(notification: Notification) -> str:
     return f"{notification.title}\n{raised}\n\n{notification.body}".strip()
 
 
+def as_fields(notification: Notification) -> dict[str, str | bool | None]:
+    """For channels that send JSON. The texts are plain text, whatever a quoted headline holds."""
+    return {
+        "id": notification.notification_id,
+        "kind": notification.kind,
+        "severity": notification.severity,
+        "title": notification.title,
+        "body": notification.body,
+        "instrument_id": notification.instrument_id,
+        "ref_id": notification.ref_id,
+        "is_sample": notification.is_sample,
+        "created_at": notification.created_at.isoformat(),
+    }
+
+
 def _title(title: str, is_sample: bool) -> str:
     if is_sample and not title.startswith(SAMPLE_PREFIX):
         title = SAMPLE_PREFIX + title

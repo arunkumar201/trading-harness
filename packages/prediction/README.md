@@ -47,6 +47,23 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
   `get_stock_forecast`, `get_stock_rankings`, `get_forecast_history`, `list_prediction_models` and
   `get_prediction_model_report`. All are read-only and never train a model.
 
+## Features and labels
+
+`features.FEATURES` is the one registry. Each `FeatureSpec` has a name, a version, the number of
+bars it needs and the columns it reads.
+
+- `build_features(data)` makes the training rows. `compute(spec, data)` answers for the newest
+  session. Both run the same formula, and a test compares them for a replayed day.
+- With too little history the answer is `<NA>`: not available. It is never zero.
+- Raise the version when a formula changes. A test compares each version with saved values.
+- `alpha158.alpha158()` gives the 154 features copied in `vendor/vibe-factors` behind the same
+  interface. The models don't use them yet.
+- `as_of.market_data(view, "NIFTY 100", start)` makes a `MarketData` from an `AsOfView` of
+  `packages/market`: prices, corporate actions and index members as known at that moment.
+- `dataset.build_dataset(data)` adds the labels: the return after charges over the next 1, 5 and
+  20 sessions, from the next open. Each row holds `available_at`, `feature_version` and
+  `dataset_version`, and each label the time it became known.
+
 ## The forecast record
 
 `types.Forecast` is the contract with `packages/monitoring`. All fractions: 0.05 is 5%.
@@ -90,17 +107,25 @@ trade: ignore its prices.
 ## How it is kept honest
 
 - **No lookahead:** every training run rebuilds the features from data cut at several past sessions
-  and compares them. Tests plant three kinds of leak and check that this catches them.
+  and compares them. A failure names the columns that changed. Tests plant leaks and check that
+  this catches them, that shuffled labels give no skill and that features a session late lose
+  almost nothing (a big loss would mean they held the next session).
 - **No survivorship bias:** a stock that stops trading without a delisting record is an error, and
   so is a universe member with no prices.
 - **Walk-forward:** train on the past, test on the next block. Training rows whose result overlaps
-  the test block are purged, plus an embargo at least as long as the horizon.
+  the test block are purged, plus an embargo at least as long as the horizon. A property test
+  checks this over many horizons and period lengths. `report["periods"]` lists each period's
+  training and test dates and results.
 - **Bearish list:** tested on its own, as "these do worse than the rest". The tools show it only
   when that test passed, or when experimental models are asked for. Serving uses the same ranking
   limits and costs as the test.
 - **Live before backfill:** a later backfill never replaces a live ranking, and results that
   include backfill carry a warning.
-- **Two baselines:** the historical average, and a small linear model on momentum and volatility.
+- **Six baselines:** the historical average, last return, 12-1 month momentum, short-term reversal,
+  a small linear model on momentum and volatility, and holding every stock in equal parts. The
+  rules may spend as much per session as the model and pay the same costs. `report["comparison"]`
+  has the Brier score, log loss, daily rank correlation and return after costs of each, and
+  `report["periods"][i]["compared"]` the same for every test period.
 - **Calibration:** fitted on purged predictions inside the training period only.
 - **Costs:** STT, stamp duty, exchange and SEBI fees, GST, depository charge, spread and impact.
   Rates carry a start date; the BSE rate from 1 January 2027 is in.
@@ -109,10 +134,10 @@ trade: ignore its prices.
 - **Regimes:** results are also split by up or down market and calm or volatile market.
 
 A model is `approved` only when every check in `engine.release_checks` passes: real data, a
-point-in-time universe, 250 test sessions (800 for the 20-session horizon), better than both
-baselines (in forecast error and in net return after costs), calibrated, ranks stocks, and
-profitable after costs. Otherwise it stays `experimental`, and rankings stay empty unless the
-caller asks for experimental ones. Sample data can never be approved.
+point-in-time universe, 250 test sessions (800 for the 20-session horizon), better than every
+baseline (in forecast error, in net return after costs, and after costs in most test periods),
+calibrated, ranks stocks, and profitable after costs. Otherwise it stays `experimental`, and
+rankings stay empty unless the caller asks for experimental ones. Sample data can never be approved.
 
 ## Repeat a model
 
@@ -122,11 +147,15 @@ code gives a new model and never reuses an old approval. `reproduce(data, model_
 trains again, saves nothing, and fails if the model or the report differs. Files are text and JSON
 with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
 
+Any edit to `features.py` changes the feature fingerprint, and `forecast` then refuses older models.
+Retrain models saved before the lookahead check began to name the leaking columns.
+
 ## Limits
 
 - No real price data has been through it yet, so **nothing here shows that it can predict stocks**.
 - Prices only: no fundamentals, news or events yet. Dividends count only if the bars include them.
-- Charges for past years use today's rates. BSE groups with higher fees are not modelled.
+- STT, stamp duty and the depository charge of past years use today's rates. The exchange fees follow
+  the dated table in `packages/backtest`. BSE groups with higher fees are not modelled.
 - Trying many settings and keeping the best one makes any report look too good. Keep a final
   period that nobody has looked at.
 - Saved forecasts use SQLite on one machine. Many API servers would need a Postgres `ForecastStore`.

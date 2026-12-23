@@ -18,7 +18,6 @@ import pandas as pd
 from .costs import round_trip_cost
 from .data import MarketData
 from .evaluate import (
-    BASELINES,
     MIN_BLOCKS,
     MODEL,
     TrainSettings,
@@ -26,6 +25,7 @@ from .evaluate import (
     build_report,
     head_factories,
     out_of_sample,
+    promotion_checks,
 )
 from .features import (
     CONTEXT_COLUMNS,
@@ -40,7 +40,6 @@ from .models import ForecastModel, fit_model
 from .registry import ModelExistsError, ModelNotFoundError, ModelRegistry
 from .tracking import NullTracker, RunTracker
 from .types import (
-    PROBABILITY_HEADS,
     DataKind,
     Forecast,
     ForecastSpec,
@@ -57,7 +56,6 @@ MARKET_OPEN = time(9, 15)
 MARKET_CLOSE = time(15, 30)
 _LIBRARIES = ("lightgbm", "numpy", "pandas", "scikit-learn")
 MIN_TEST_SESSIONS = 250
-MAX_CALIBRATION_ERROR = 0.05
 
 
 class ReproductionError(RuntimeError):
@@ -115,34 +113,7 @@ def release_checks(
         sessions >= needed,
         f"{sessions:.0f} test sessions, need {needed}",
     )
-    for head in PROBABILITY_HEADS:
-        for baseline in BASELINES:
-            low = number("heads", head.value, "improvement", baseline, "low")
-            add(
-                f"{head.value}_beats_{baseline}",
-                low > 0,
-                f"low end of the improvement in squared error is {low:.6f}, need above 0",
-            )
-        error = number("heads", head.value, "calibration_error")
-        add(
-            f"{head.value}_calibrated",
-            error <= MAX_CALIBRATION_ERROR,
-            f"average gap between forecast and actual is {error:.3f}, "
-            f"limit {MAX_CALIBRATION_ERROR}",
-        )
-    for baseline in BASELINES:
-        low = number("heads", Head.EXPECTED_RETURN.value, "improvement", baseline, "low")
-        add(
-            f"expected_return_beats_{baseline}",
-            low > 0,
-            f"low end of the improvement in squared error is {low:.8f}, need above 0",
-        )
-        low = number("portfolio", "net_over_baseline", baseline, "low")
-        add(
-            f"beats_{baseline}_after_costs",
-            low > 0,
-            f"low end of net return per period over the baseline is {low:.5f}, need above 0",
-        )
+    checks += promotion_checks(report)
     low = number("rank_correlation", "low")
     add("ranks_stocks", low > 0, f"low end of the rank correlation is {low:.4f}, need above 0")
     low = number("portfolio", "net_per_period", "low")

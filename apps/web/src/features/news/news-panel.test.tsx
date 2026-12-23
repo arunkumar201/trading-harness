@@ -24,7 +24,7 @@ const backend = (events: WorldEvent[], meta: Partial<EventsData["meta"]> = {}) =
   getEvents: () =>
     Promise.resolve({
       events,
-      meta: { source: "WorldMonitor", as_of: null, health: "ok" as const, detail: null, ...meta },
+      meta: { source: "WorldMonitor", as_of: null, health: "ok" as const, detail: "", ...meta },
     }),
 });
 

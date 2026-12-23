@@ -1,8 +1,9 @@
-import { MoonIcon, SearchIcon, SunIcon } from "lucide-react";
+import { LayoutDashboardIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { AccountStrip } from "@/features/trading";
 
+import { openLayouts } from "./layouts/store";
 import { openPalette } from "./palette-store";
 import { usePreferences } from "./preferences";
 import { StatusMenu } from "./status-menu";
@@ -31,6 +32,15 @@ export function TopBar() {
       <div className="ml-auto min-w-0">
         <AccountStrip />
       </div>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className="hidden sm:inline-flex"
+        onClick={openLayouts}
+        aria-label="Layouts"
+      >
+        <LayoutDashboardIcon aria-hidden />
+      </Button>
       <Button
         variant="ghost"
         size="icon-sm"

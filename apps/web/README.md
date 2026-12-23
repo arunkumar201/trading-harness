@@ -1,8 +1,8 @@
 # Trading workspace (web)
 
 React, Vite, TypeScript, Tailwind and shadcn/ui. One screen with a watchlist, a chart, a screener,
-paper trading, alerts, news, backtests and a chat beside them. Paper trading only: nothing here can
-reach a broker.
+paper trading, risk limits, alerts, news, backtests, an audit log, the state of the data and a chat
+beside them. Paper trading only: nothing here can reach a broker.
 
 ## Run it
 
@@ -24,7 +24,14 @@ development. For a backend that has only `HARNESS_API_TOKEN`, set the same varia
 which then adds it to each call.
 
 `pnpm check` runs the format check, lint, types, unit tests and the build. `pnpm test:e2e` runs the
-browser tests (`CHROMIUM_PATH` points it at a browser you already have).
+browser tests (`CHROMIUM_PATH` points it at a browser you already have, `E2E_PORT` moves the sample
+app off port 3100). There are two sets:
+
+- `tests/workspace.spec.ts` drives the web app alone, on its sample data.
+- `tests/stack/` drives it as the backend serves it: every screen, the main path from sign-in to a
+  fill, and the failures. Each test starts its own backend with its own database, on a free port and
+  with no key. It needs the Python environment from `scripts/setup.sh`. `server.py` there holds the
+  prices on a fixed day until a test closes the next one.
 
 ## Where things are
 
@@ -42,6 +49,29 @@ src/
 tests/            browser tests against the production build
 ```
 
+## When prices stop
+
+- `live/feed.ts` looks at the clock once a second. When the stream is open but no watched price has
+  changed for 4 seconds, the top bar says "Prices stopped" and every price shows its age. The same
+  ages show while the connection is down. It can't tell a broken feed from a closed market or from a
+  list of quiet stocks, so it says so there too.
+- While other prices move, one price is marked after 60 seconds, as in the market service. A real
+  price counts from the exchange's time, a simulated one from its arrival.
+- When prices come back after a lost connection, or after a minute of silence, the chart loads its bars
+  again. The backend's bars fill the hole and replace the candles that were built here.
+
+## Layouts, drawings and keys
+
+- A layout (`workspace/layouts`) is JSON with a `version`: the open tabs, the panel sizes and how the
+  chart looks. It holds no stock, watchlist or order. A panel that this version doesn't have is skipped
+  with a notice. A layout from a newer `version` is refused.
+- Drawings (`features/chart/drawings`) are kept by symbol with time and price, never pixels, so they stay
+  in place at any zoom and on every timeframe. A trend line shows only where both its points are loaded.
+- Both stay in this browser. A layout can be downloaded and added on another computer.
+- <kbd>Ctrl K</kbd> finds stocks, panels, layouts and chart actions. <kbd>B</kbd> and <kbd>S</kbd> on the
+  chart or a watchlist row fill in the ticket. No key and no entry of the search box may send an order:
+  that takes Review, and then a second press. `workspace/one-press.test.tsx` checks it.
+
 ## NSE and BSE
 
 The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock
@@ -58,6 +88,8 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
    and not the table. Call `useWatchSymbols` for the symbols a panel shows.
 3. Panels talk through `workspace/preferences.ts` (what is selected) and `useIntents` (fill the ticket,
    ask the chat, open a backtest).
+   Put `<PriceMarks>` beside every live price. It says in words when a price is old, suspect or
+   simulated, so that a frozen number can't pass for a current one.
 4. Anything with `synthetic: true` shows a `<SampleBadge>`.
 5. Every panel has a loading, an empty and an error state, and fills the space it is given
    (`h-full min-h-0`, its own scrolling). It must work from 280px wide.

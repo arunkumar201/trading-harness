@@ -1,4 +1,13 @@
-import { type Decode, nullable, number, object, oneOf, isoInstant, text } from "./http/decode";
+import {
+  type Decode,
+  money,
+  nullable,
+  number,
+  object,
+  oneOf,
+  isoInstant,
+  text,
+} from "./http/decode";
 import { ORDER_TYPES, type OrderDraft } from "./types";
 
 const instant: Decode<string> = (value, path) => {
@@ -13,11 +22,11 @@ const orderDraft = object<OrderDraft>({
     side: oneOf(["BUY", "SELL"]),
     quantity: number,
     order_type: oneOf(ORDER_TYPES),
-    price: nullable(number),
-    trigger_price: nullable(number),
+    price: nullable(money),
+    trigger_price: nullable(money),
   }),
-  estimated_value: nullable(number),
-  estimated_charges: nullable(number),
+  estimated_value: nullable(money),
+  estimated_charges: nullable(money),
   expires_at: instant,
 });
 

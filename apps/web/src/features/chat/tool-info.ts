@@ -6,6 +6,7 @@ import type { ToolCallView } from "./store";
 /** Tool names are in docs/contract.md. A tool added later still gets a readable name below. */
 const NAMES: Record<string, string> = {
   list_instruments: "Stock list",
+  get_quote: "Price",
   get_price_history: "Price history",
   get_market_overview: "Market overview",
   run_backtest: "Backtest",
@@ -16,6 +17,7 @@ const NAMES: Record<string, string> = {
   cancel_paper_order: "Cancel paper order",
   get_world_events: "News and events",
   get_world_market_data: "World markets",
+  get_service_status: "Services",
 };
 
 /** `market.get_quote`, `market__get_quote` and `get_quote` are all "Price". */
