@@ -376,3 +376,47 @@ def test_every_error_code_is_documented() -> None:
             given = [a.value for a in call.args[:2] if isinstance(a, ast.Constant)]
             if len(given) == 2:
                 assert given[1] in MEANINGS[given[0]], f"{file.name}:{call.lineno} {given}"
+
+
+# --- performance ------------------------------------------------------------------------------
+
+PERFORMANCE = "/api/v1/paper/performance"
+
+
+async def test_performance_follows_the_account(start: Start) -> None:
+    async with start() as client:
+        await client.post(ORDERS, json={**ORDER, "quantity": 10})
+        accounts = [(await client.get(ACCOUNT)).json()]
+        accounts += [await client.next_session() for _ in range(3)]
+        found = (await client.get(PERFORMANCE)).json()
+        assert [(p["date"], p["equity"]) for p in found["points"]] == [
+            (a["as_of"], a["equity"]) for a in accounts
+        ]
+        assert accounts[-1]["positions"]
+        worth, began = (float(accounts[i]["equity"]) for i in (-1, 0))
+        assert found["total_return"]["value"] == pytest.approx(worth / began - 1, abs=1e-6)
+        assert found["volatility"] == {
+            "value": None,
+            "reason": "Needs 21 sessions, and there are 4.",
+        }
+        assert found["points"][0]["benchmark"] == 100.0
+        assert "sample data" in found["benchmark"]["name"] and found["synthetic"] is True
+
+        tool = await client.post("/api/v1/tools/get_paper_performance", json={"arguments": {}})
+        assert tool.json()["data"] == found
+
+
+async def test_performance_before_any_trade(start: Start) -> None:
+    async with start() as client:
+        found = (await client.get(PERFORMANCE)).json()
+        assert [p["equity"] for p in found["points"]] == ["1000000.00"]
+        assert found["total_return"] == {
+            "value": None,
+            "reason": "Needs 2 sessions, and there is 1.",
+        }
+
+
+async def test_performance_needs_a_login(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        assert (await client.get(ACCOUNT)).status_code == 401
+        assert (await client.get(PERFORMANCE)).status_code == 401
