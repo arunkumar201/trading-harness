@@ -28,6 +28,7 @@ from harness_api.core.commands import (
     SetTradingState,
 )
 from harness_api.core.halt import Halt, ask, clean, main
+from harness_api.core.service import Core as CoreService
 from harness_api.db import create_engine
 from harness_api.http import ApiError
 from sqlalchemy import text
@@ -154,6 +155,55 @@ async def test_a_waiting_command_cannot_undo_a_halt() -> None:
         await second
     assert len(ran) == 1
     loop.stop()
+    await worker
+
+
+class Paper:
+    """The paper account as ``core`` calls it, without the database."""
+
+    account_id = "test"
+
+    def __init__(self) -> None:
+        self.state = "ACTIVE"
+        self.placed_while: list[str] = []
+
+    async def look(self) -> tuple[str, None, None]:
+        return self.state, None, None
+
+    async def set_trading_state(self, state: str, reason: str) -> None:
+        self.state = state
+
+    async def place(self, ticket: OrderTicket) -> None:
+        self.placed_while.append(self.state)
+
+
+class HeldLease:
+    account_id, fence = "test", None
+
+    def holds(self) -> bool:
+        return True
+
+
+async def test_core_looks_for_the_file_before_each_command_and_refuses_the_waiting_ones(
+    tmp_path: Path,
+) -> None:
+    paper, person = Paper(), Sender(kind="session", fresh=True)
+    core: Any = CoreService(paper, HeldLease(), tmp_path)  # type: ignore[arg-type]  # stand-ins
+    core.limits_version = 1  # ready for commands
+    order = PlaceOrder(ticket=OrderTicket(symbol="ZELQORA", side="BUY", quantity=1))
+    start = SetTradingState(state="ACTIVE", reason="go on")
+    first = asyncio.create_task(core.commands.submit(Request(command=order, sender=person)))
+    second = asyncio.create_task(core.commands.submit(Request(command=start, sender=person)))
+    await asyncio.sleep(0)
+    (tmp_path / "HALT").touch()  # nothing has looked for it yet
+
+    worker = asyncio.create_task(core.commands.run())
+    await first
+    assert paper.placed_while == ["HALTED"]  # so the account refuses the order
+    with pytest.raises(ApiError, match="Trading was stopped first"):
+        await second
+    assert paper.state == "HALTED"
+    core.commands.stop()
     await worker
 
 
