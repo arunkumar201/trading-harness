@@ -11,9 +11,12 @@ interface PanelTabsProps<Id extends PanelId> {
 
 /** Panels that share one space. Only the open one is mounted, so hidden panels cost nothing. */
 export function PanelTabs<Id extends PanelId>({ label, ids, value, onChange }: PanelTabsProps<Id>) {
+  // The kept choice can be a panel that this version doesn't have.
+  const open = ids.find((id) => id === value) ?? ids[0];
+  if (!open) return null;
   return (
     <Tabs
-      value={value}
+      value={open}
       onValueChange={(next) => {
         const id = ids.find((item) => item === next);
         if (id) onChange(id);
@@ -35,8 +38,8 @@ export function PanelTabs<Id extends PanelId>({ label, ids, value, onChange }: P
           </TabsTrigger>
         ))}
       </TabsList>
-      <TabsContent value={value} className="min-h-0">
-        <PanelView id={value} />
+      <TabsContent value={open} className="min-h-0">
+        <PanelView id={open} />
       </TabsContent>
     </Tabs>
   );
