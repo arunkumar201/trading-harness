@@ -65,7 +65,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
 | `GET /api/v1/market/overview` | `OverviewData` below |
-| `GET /api/v1/market/bars/{symbol}?days=180` | `{"symbol","bars":[Bar],"meta":DataMeta}` |
+| `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
+| `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
+| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
@@ -89,6 +91,19 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
  "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
 // "other" is a WorldMonitor category this app doesn't know. The API counts and logs each such story once.
+
+// QuoteBatch
+{"quotes":[{"symbol":"ZELQORA","last":101.5,"open":100.0,"high":102.0,"low":99.5,"prev_close":100.5,"volume":1200,
+ "time":"ISO, UTC","quality":"ok|stale|suspect|simulated"}],"meta":DataMeta}
+// Live prices. With no live feed all three answers are 404 `not_found`: use daily prices. `symbols` takes `INFY`,
+// `NSE:INFY` or `BSE:INFY`. A stock that is unknown, has no live price yet or has no known previous close is left out,
+// so `quotes` can be empty. `open`, `high`, `low` and `volume` count from when the feed started.
+// The stream has no sequence numbers: a new connection starts with every price again. A slow reader skips to the newest
+// price. A price that grows old is sent again with `quality:"stale"`. A comment line comes at least every 15 seconds.
+// Intraday bars are {"time":"ISO, UTC","open","high","low","close","volume"}, counted from 09:15 IST, the last one still
+// open. They cover the newest day the feed saw and `days` is ignored. They start with the feed, or with the API where
+// prices come over Redis, and there a high or low that lasted under 0.05 seconds can be missing. `meta.issues` says when
+// the first bar is after the open and when trades may be missing.
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
@@ -257,7 +272,7 @@ Who is who:
 - With neither set and no users, only this machine can use the API.
 - The cookie is `Secure` on every host but localhost, so a browser on a plain http address drops it. After a 204, ask
   `GET /session`: `authenticated` false means that the browser didn't keep the cookie.
-- An open stream (`/analysis/stream`, `/chat`) ends within about 5 seconds of a sign-out, the end of the session or the
+- An open stream (`/analysis/stream`, `/market/stream`, `/chat`) ends within about 5 seconds of a sign-out, the end of the session or the
   loss of the role. It doesn't count as use of the session.
 - `X-Forwarded-For` counts only from the host in `TRUSTED_PROXY`, which is the web container in Docker.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
@@ -330,7 +345,8 @@ within 30 seconds with exit code 0. `market` and `core` never import an AI clien
 
 `market` sends live prices on the Redis channel `harness:quotes`. Read them with `QuoteReader` from
 `harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
-`market` or Redis is gone. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
+`market` or Redis is gone. `reader.quality()` also knows which prices are old, and `reader.builder` holds the one-minute
+bars made from the prices heard. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
 
 | Method and path | Returns |
 |---|---|

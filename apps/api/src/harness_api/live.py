@@ -1,8 +1,9 @@
-"""Finds the live prices, and connects them to the real-time analysis.
+"""Finds the live prices, and connects them to the analysis and the price endpoints that read them.
 
 With Redis, the prices come from the market process. Without it, as in ``scripts/dev.sh``, the API
 runs the sample feed itself. With real history there is no live provider yet, so the analysis
-covers the last finished day. Made-up prices are never put on top of real ones.
+covers the last finished day and the price endpoints answer that there is no feed.
+Made-up prices are never put on top of real ones.
 """
 
 from __future__ import annotations
@@ -20,17 +21,18 @@ from harness_market.providers import practice_clock
 
 from harness_api.market.channel import QuoteReader, connect
 from harness_api.market.feed import sample_feed
+from harness_api.quotes import LivePrices
 
 log = structlog.get_logger("harness_api.live")
 
 
-LivePrices = MarketFeed | QuoteReader
-"""Both have a ``hub`` to listen to and the ``clock`` of the feed."""
+Feed = MarketFeed | QuoteReader
+"""The one source of prices. Both have a ``hub`` to listen to and the ``clock`` of the feed."""
 
 
 async def live_prices(
     provider: MarketDataProvider, sample_ticks_per_second: float, redis_url: str | None = None
-) -> LivePrices | None:
+) -> Feed | None:
     """The app's one source of live prices, or None. ``build_analysis`` returns the work that
     runs it."""
     if not isinstance(provider, SyntheticProvider) or sample_ticks_per_second <= 0:
@@ -41,18 +43,18 @@ async def live_prices(
 
 
 async def build_analysis(
-    provider: MarketDataProvider, prices: LivePrices | None
-) -> tuple[AnalysisService, Coroutine[Any, Any, None] | None]:
-    """The service, and the work to run in the background if there are live prices.
+    provider: MarketDataProvider, prices: Feed | None
+) -> tuple[AnalysisService, LivePrices | None, Coroutine[Any, Any, None] | None]:
+    """The service, the price endpoints' view of the feed, and the work to run in the background.
 
-    With them, every stock's history is loaded here, before the app takes requests, so that
+    With live prices, every stock's history is loaded here, before the app takes requests, so that
     loading never competes with them.
     """
     if prices is None:
-        return AnalysisService(provider, LiveAnalysisEngine()), None
+        return AnalysisService(provider, LiveAnalysisEngine()), None, None
     service = AnalysisService(provider, LiveAnalysisEngine(), clock=prices.clock)
     await asyncio.to_thread(service.watch_all)
-    return service, _run(service, prices)
+    return service, LivePrices(prices, provider), _run(service, prices)
 
 
 def _reader(redis_url: str) -> QuoteReader | None:
@@ -63,7 +65,7 @@ def _reader(redis_url: str) -> QuoteReader | None:
         return None
 
 
-async def _run(service: AnalysisService, prices: LivePrices) -> None:
+async def _run(service: AnalysisService, prices: Feed) -> None:
     try:
         quotes = MarketQuotes(prices)  # listen before the first price
         await asyncio.gather(prices.run(), service.run(quotes))

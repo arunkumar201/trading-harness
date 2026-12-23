@@ -29,6 +29,8 @@ NO_PRICES = {
 }
 # Chat passes on tool results. Its own words are covered in test_chat.py.
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
+# These need a live feed, which this app runs without. test_quotes.py checks that they are marked.
+LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
 NO_PRICE_TOOLS = {
     "get_world_events",
@@ -129,7 +131,8 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         for path, methods in app.openapi()["paths"].items()
         for method in methods
     }
-    assert routes == checked | NO_PRICES | CHAT, "say here whether a new endpoint shows prices"
+    known = checked | NO_PRICES | CHAT | LIVE
+    assert routes == known, "say here whether a new endpoint shows prices"
 
 
 async def test_every_tool_is_known_here(client: Client) -> None:

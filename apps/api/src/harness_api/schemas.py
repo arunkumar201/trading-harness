@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
 
+from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
 from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport
@@ -104,9 +105,41 @@ class InstrumentList(BaseModel):
     meta: DataMeta
 
 
+Interval = Literal["1m", "5m", "15m", "1h"]
+
+
+class IntradayBar(BaseModel):
+    time: datetime
+    """When the period opens, in UTC."""
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+
 class BarSeries(BaseModel):
     symbol: str
-    bars: list[Bar]
+    interval: Literal["1d", Interval]
+    bars: list[Bar] | list[IntradayBar]
+    """``Bar`` for ``1d``, else ``IntradayBar``."""
+    meta: DataMeta
+
+
+class LiveQuote(BaseModel):
+    symbol: str
+    last: float
+    open: float
+    high: float
+    low: float
+    prev_close: float
+    volume: int
+    time: datetime
+    quality: Quality
+
+
+class QuoteBatch(BaseModel):
+    quotes: list[LiveQuote]
     meta: DataMeta
 
 

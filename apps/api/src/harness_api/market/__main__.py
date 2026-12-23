@@ -48,7 +48,7 @@ async def stream_prices(process: Process, feed: MarketFeed, redis: Redis) -> Non
     Closed bars and feed events are on ``feed.hub`` too. To put them on the event bus (issue #40),
     start one more task here that reads its own ``feed.hub.subscribe()``.
     """
-    sender = QuoteSender(feed.hub, redis, feed.clock)
+    sender = QuoteSender(feed.hub, redis, feed.clock, feed.is_stale)
     started = feed.clock()
     FEED_AGE.set_function(lambda: (feed.clock() - (feed.last_received or started)).total_seconds())
 

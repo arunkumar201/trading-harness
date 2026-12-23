@@ -32,7 +32,7 @@ from harness_monitoring.service import MonitoringService
 from harness_monitoring.types import Quote
 
 from harness_api.context import caller
-from harness_api.live import LivePrices
+from harness_api.live import Feed
 
 log = structlog.get_logger("harness_api.alerts")
 
@@ -54,7 +54,7 @@ class FeedClock:
 
 
 class Alerts:
-    def __init__(self, path: Path, service: MonitoringService, prices: LivePrices | None) -> None:
+    def __init__(self, path: Path, service: MonitoringService, prices: Feed | None) -> None:
         self.service = service
         not_fed = dict(_NOT_FED)
         if prices is None:
@@ -107,7 +107,7 @@ class Alerts:
                 return True
         return False
 
-    async def _feed(self, prices: LivePrices) -> None:
+    async def _feed(self, prices: Feed) -> None:
         try:
             listening = prices.hub.subscribe(bars=False)
             while True:
@@ -147,7 +147,7 @@ def _channels(settings: NotifySettings) -> tuple[Channel, ...]:
 def open_alerts(
     path: Path,
     provider: MarketDataProvider,
-    prices: LivePrices | None,
+    prices: Feed | None,
     notify: NotifySettings,
 ) -> Alerts:
     path.parent.mkdir(parents=True, exist_ok=True)

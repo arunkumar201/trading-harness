@@ -45,6 +45,7 @@ from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.outbox import OutboxRelay
 from harness_api.paper import PaperService, StoredPaperConnector
+from harness_api.quotes import LivePrices
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
@@ -85,6 +86,7 @@ class Services:
     provider: MarketDataProvider
     analysis: AnalysisService
     alerts: Alerts | None
+    live: LivePrices | None
     registry: ToolRegistry
     runner: ToolRunner
     worldmonitor: WorldMonitorConnector
@@ -211,7 +213,7 @@ async def build_services(
         settings.live_sample_ticks_per_second,
         settings.redis_url.get_secret_value() if settings.redis_url else None,
     )
-    analysis, live = await build_analysis(provider, prices)
+    analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(AnalysisConnector(analysis))
     alerts = None
     if trading:
@@ -274,6 +276,7 @@ async def build_services(
         provider=provider,
         analysis=analysis,
         alerts=alerts,
+        live=live,
         registry=registry,
         runner=runner,
         worldmonitor=worldmonitor,
@@ -287,8 +290,8 @@ async def build_services(
     await _start(services, trading)
     if overrides.warm_up:
         _warm_up(services)
-    if live is not None:
-        _in_background(services, live)
+    if feeding is not None:
+        _in_background(services, feeding)
     if alerts is not None:
         alerts.start()
     return services
