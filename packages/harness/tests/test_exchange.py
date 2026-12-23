@@ -23,5 +23,5 @@ def test_the_exchange_s_list_never_loosens_a_rule_that_a_person_set() -> None:
     limits = RiskLimits(instrument_rules={"A": own})
     joined = with_rule(limits, "A", InstrumentRule(tick_size=0.01, circuit_band_pct=20)).rule("A")
     assert (joined.tradable, joined.lot_size, joined.circuit_band_pct) == (False, 10, 2)
-    assert joined.tick_size == 0.01
+    assert joined.tick_size == Decimal("0.01")
     assert limits.rule("A") == own
