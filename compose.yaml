@@ -94,6 +94,9 @@ services:
   core:
     <<: *backend
     command: [python, -m, harness_api.core]
+    environment:
+      <<: *backend-env
+      HEALTH_HOST: 0.0.0.0 # Prometheus reads its metrics
     healthcheck:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/readyz', timeout=3)"]
@@ -204,6 +207,7 @@ services:
     image: oliver006/redis_exporter:v1.80.0@sha256:cd5fad1591e585db5b58beec7fca427027c61a4349f50109af67cf2f07964d02
     environment:
       REDIS_ADDR: redis://redis:6379
+      REDIS_EXPORTER_CHECK_STREAMS: harness:bus:*.dead # how many messages were given up on
       REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/setup.sh first}
     networks: [data]
 

@@ -34,5 +34,5 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 - **The worker runs queued research.** For more at once: `docker compose up --detach --scale worker=3`. With no worker, research waits in the queue.
 - **Logs:** `docker compose logs --follow api market core worker`. Each line is JSON.
 - **Database copy:** `docker compose exec -T postgres pg_dump -U harness -Fc harness > harness.dump`
-- **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.
+- **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up. Each one links to its page in [docs/runbooks](../docs/runbooks/README.md), and `scripts/test.sh alerts` tests the rules.
 - **WorldMonitor** is AGPL-3.0. It runs as a separate stack with its own Redis, is downloaded into `.worldmonitor/`, and is reached over HTTP. After you change a key it uses, edit `.worldmonitor/.env` too and run `scripts/worldmonitor.sh start`.

@@ -80,6 +80,7 @@ jobs:
       - run: scripts/lint.sh infra
       - run: scripts/lint.sh secrets
       - run: scripts/lint.sh licenses
+      - run: scripts/test.sh alerts
       - run: scripts/start.sh --metrics
       - run: scripts/seed.sh
       - run: scripts/check.sh
