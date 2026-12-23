@@ -42,6 +42,6 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 - **Logs:** `docker compose logs --follow api market core worker`. Each line is JSON. `scripts/trace.sh <trace-id>` prints what one request caused, in every process: see [docs/tracing.md](../docs/tracing.md).
 - **Backups:** run `scripts/backup.sh` daily. [Backup and restore](../docs/runbooks/restore.md) says how.
 - **Price alerts** run in `api` and stay in `/data/monitoring.db` in the `market-data` volume. To get them by Telegram, e-mail or webhook too, fill in `HARNESS_NOTIFY_*` in `.env`.
-- **Alerts about the servers** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.
+- **Alerts about the servers** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up. Each one links to its page in [docs/runbooks](../docs/runbooks/README.md), and `scripts/test.sh alerts` tests the rules.
 - **Was the audit log changed?** `docker compose exec api python -m harness_api.audit verify` checks every row and prints the first one that doesn't fit. It can run while the app is in use. It can't see a change by someone who removes the trigger and works out every later hash again, so keep a copy of the newest hash somewhere else if that matters to you.
 - **WorldMonitor** is AGPL-3.0. It runs as a separate stack with its own Redis, is downloaded into `.worldmonitor/`, and is reached over HTTP. After you change a key it uses, edit `.worldmonitor/.env` too and run `scripts/worldmonitor.sh start`.
