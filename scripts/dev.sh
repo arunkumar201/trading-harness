@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
 # Runs the API and the web app without Docker, and reloads them when you save a file.
 # Uses a local SQLite file and no Redis, unless .env sets DATABASE_URL and REDIS_URL.
+#
+#   scripts/dev.sh             without Docker
+#   scripts/dev.sh --postgres  on a PostgreSQL of its own in Docker, which keeps its data
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
+postgres=false
 case "${1:-}" in
   "") ;;
+  --postgres) postgres=true ;;
   -h | --help) usage; exit 0 ;;
   *) die "Unknown option $1. See --help." ;;
 esac
@@ -30,6 +35,16 @@ else
   export HARNESS_API_TOKEN
 fi
 
+# Its own project, so it never touches the database of scripts/start.sh.
+dev_db=(--project-name trading-harness-dev --file compose.yaml --file infra/postgres/dev.yaml)
+if $postgres; then
+  need_docker
+  scripts/setup.sh --env-only
+  start_database "${dev_db[@]}"
+  DATABASE_URL="postgresql://harness_app:$(setting APP_DB_PASSWORD "")@127.0.0.1:$(setting DEV_DB_PORT 5433)/harness"
+  export DATABASE_URL
+fi
+
 api=""
 web=""
 # shellcheck disable=SC2329 # the trap calls it
@@ -38,6 +53,7 @@ finish() {
   # shellcheck disable=SC2086 # either one may be empty
   kill $api $web 2>/dev/null || true
   wait 2>/dev/null || true
+  if $postgres; then docker compose "${dev_db[@]}" stop postgres >/dev/null 2>&1 || true; fi
 }
 trap finish EXIT INT TERM
 

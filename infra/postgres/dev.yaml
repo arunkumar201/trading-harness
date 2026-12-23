@@ -1,0 +1,11 @@
+# The database of scripts/dev.sh --postgres, laid over compose.yaml. It has its own data volume, and
+# only this computer can reach it.
+services:
+  postgres:
+    command: [postgres]
+    ports: ["127.0.0.1:${DEV_DB_PORT:-5433}:5432"]
+    networks: !override [default]
+
+volumes:
+  postgres-data:
+    name: trading-harness-dev_postgres-data
