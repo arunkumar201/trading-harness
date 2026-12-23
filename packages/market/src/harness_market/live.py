@@ -27,9 +27,14 @@ class Closed(Exception):
 
 class Subscription:
     def __init__(
-        self, hub: LiveHub, instruments: Collection[InstrumentId] | None, max_bars: int
+        self,
+        hub: LiveHub,
+        instruments: Collection[InstrumentId] | None,
+        max_bars: int,
+        bars: bool = True,
     ) -> None:
         self.instruments = None if instruments is None else frozenset(instruments)
+        self.wants_bars = bars
         self.dropped = 0
         self.closed_reason: str | None = None
         self._hub = hub
@@ -131,8 +136,12 @@ class LiveHub:
     def subscribers(self) -> int:
         return len(self._subscribers)
 
-    def subscribe(self, instruments: Collection[InstrumentId] | None = None) -> Subscription:
-        sub = Subscription(self, instruments, self._max_bars)
+    def subscribe(
+        self, instruments: Collection[InstrumentId] | None = None, *, bars: bool = True
+    ) -> Subscription:
+        """With ``bars=False`` a listener can fall behind for any time: it only ever holds one
+        quote per instrument."""
+        sub = Subscription(self, instruments, self._max_bars, bars)
         self._subscribers.add(sub)
         return sub
 
@@ -163,7 +172,7 @@ class LiveHub:
 
     def publish_bar(self, event: BarEvent) -> None:
         for sub in list(self._subscribers):
-            if sub.wants(event.bar.instrument):
+            if sub.wants_bars and sub.wants(event.bar.instrument):
                 sub._bar(event)
 
 

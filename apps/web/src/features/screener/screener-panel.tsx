@@ -92,7 +92,7 @@ export function ScreenerPanel() {
         <span className="min-w-0 flex-1" role={refreshFailed ? "alert" : undefined}>
           {refreshFailed && "Refresh failed. "}
           Filters and order use prices from {formatDate(meta?.as_of ?? loadedAt)}, loaded{" "}
-          {formatTime(loadedAt)}.
+          {formatTime(loadedAt)}.{meta?.issues.map((issue) => ` ${issue}`)}
         </span>
         <Button
           variant="ghost"

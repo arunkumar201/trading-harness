@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import { fakeBackend, json, notFound } from "./fake-backend";
 import { createHttpApi } from "./index";
-import { alertNotifications, serverAlerts, stockRankings } from "./tool-shapes";
+import { alertNotifications, serverAlerts } from "./tool-shapes";
 
 /** As Python writes it: a Decimal is text, and every default is filled in. */
 const ALERT = {
@@ -42,7 +42,7 @@ it("runs a tool by its name and keeps the answer", async () => {
 
 it("says when the backend has no such tool, and passes on why a tool refused", async () => {
   const missing = createHttpApi({ fetch: fakeBackend(notFound).fetch });
-  await expect(missing.runTool("get_stock_rankings", {})).rejects.toMatchObject({ status: 404 });
+  await expect(missing.runTool("list_alerts", {})).rejects.toMatchObject({ status: 404 });
   const refusal = json({ error: { code: "tool_error", message: "No alert 5f0c." } }, 400);
   const refusing = createHttpApi({ fetch: fakeBackend(() => refusal).fetch });
   await expect(refusing.runTool("delete_alert", {})).rejects.toMatchObject({
@@ -68,6 +68,14 @@ it.each([
     { kind: "event", kinds: [], tags: ["rbi"], keywords: [], min_severity: 0, verified_only: true },
     { kind: "event", kinds: [], tags: ["rbi"], keywords: [], min_severity: 0, verified_only: true },
   ],
+  [
+    { kind: "stale_feed", seconds: 60 },
+    { kind: "stale_feed", seconds: 60 },
+  ],
+  [
+    { kind: "daily_loss", pct_of_limit: "80" },
+    { kind: "daily_loss", pct_of_limit: 80 },
+  ],
 ])("reads the trigger %o", (sent, expected) => {
   expect(serverAlerts(withTrigger(sent), "data").alerts[0]?.trigger).toEqual(expected);
 });
@@ -82,8 +90,5 @@ it("reads levels that are text and names the field that changed", () => {
     "data.alerts[0].trigger.level",
   );
   expect(read({ kind: "moon_phase" })).toThrow("data.alerts[0].trigger.kind");
-  expect(() => stockRankings({ bullish: [{ rank: 1, score: 2 }] }, "data")).toThrow(
-    "data.bullish[0].forecast",
-  );
   expect(() => alertNotifications({ notifications: [] }, "data")).toThrow("data.unread");
 });

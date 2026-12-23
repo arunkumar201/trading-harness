@@ -1,24 +1,38 @@
 import type {
   AccountSnapshot,
+  AnnouncementsData,
+  AuditPage,
   BacktestRun,
   BacktestRunSummary,
+  BacktestRules,
   BacktestSpec,
   BarSeries,
   ChatEvent,
   Conversation,
   ConversationSummary,
   EventsData,
+  ForecastHistory,
+  ForecastRankings,
   FeedState,
+  ImpactsData,
   InstrumentList,
+  LimitSet,
   MarketOverview,
+  MarketRegime,
+  NewUser,
   OrderTicket,
   OrderView,
+  PaperPerformance,
   QuoteBatch,
+  RiskData,
   ScreenerData,
   ServicesData,
   Session,
+  StockForecasts,
   Timeframe,
   ToolResult,
+  User,
+  UserChange,
 } from "./types";
 
 /** Each call can be stopped. A stopped call rejects with an AbortError. */
@@ -46,6 +60,7 @@ export interface HarnessApi {
 
   listInstruments(options?: CallOptions): Promise<InstrumentList>;
   getOverview(options?: CallOptions): Promise<MarketOverview>;
+  getRegime(options?: CallOptions): Promise<MarketRegime>;
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
   getBars(symbol: string, timeframe: Timeframe, options?: CallOptions): Promise<BarSeries>;
   getScreener(options?: CallOptions): Promise<ScreenerData>;
@@ -53,13 +68,44 @@ export interface HarnessApi {
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 
   getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
+  /** `ticker` has no exchange in front: these are the company's own words to NSE. */
+  getAnnouncements(ticker: string, options?: CallOptions): Promise<AnnouncementsData>;
+  /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
+  getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 
+  /** The newest session. Only a model in use is ranked, unless experimental ones are allowed. */
+  getForecastRankings(
+    horizon: number,
+    allowExperimental: boolean,
+    options?: CallOptions,
+  ): Promise<ForecastRankings>;
+  /** The newest forecast, with the track record of its model. A null horizon asks for every one. */
+  getForecasts(
+    symbol: string,
+    horizon: number | null,
+    options?: CallOptions,
+  ): Promise<StockForecasts>;
+  /** Past forecasts for a stock and what followed each. */
+  getForecastHistory(
+    symbol: string,
+    horizon: number,
+    options?: CallOptions,
+  ): Promise<ForecastHistory>;
+
+  /** What the backtest form may offer: strategies, brokers and the range of each number. */
+  getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
   runBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestRun>;
   /** Newest first. */
   listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
 
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
+  /** The account at each close, with its return, its risk and a benchmark. */
+  getPerformance(options?: CallOptions): Promise<PaperPerformance>;
+  /** Every risk limit and how much of it is used now. */
+  getRisk(options?: CallOptions): Promise<RiskData>;
+  /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
+  getAudit(before: number | null, options?: CallOptions): Promise<AuditPage>;
   /** A refused order resolves with status REJECTED and a reason. It does not reject. */
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
   /**
@@ -80,9 +126,22 @@ export interface HarnessApi {
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
 
   getSession(options?: CallOptions): Promise<Session>;
-  /** Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it. */
-  signIn(password: string): Promise<void>;
+  /**
+   * Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it.
+   * Without a name it is the owner, whose password is in the backend's settings.
+   */
+  signIn(password: string, name?: string): Promise<void>;
   signOut(): Promise<void>;
+
+  // For admins only. A change rejects with code "fresh_login_required" when the sign-in is too old.
+  listUsers(options?: CallOptions): Promise<User[]>;
+  addUser(user: NewUser): Promise<User>;
+  /** A new password signs that person out everywhere. */
+  changeUser(name: string, change: UserChange): Promise<User>;
+  removeUser(name: string): Promise<void>;
+  getLimits(options?: CallOptions): Promise<LimitSet>;
+  /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
+  setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;
 }
 
 export class ApiError extends Error {

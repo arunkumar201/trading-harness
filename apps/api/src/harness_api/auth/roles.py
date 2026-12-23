@@ -1,0 +1,91 @@
+"""What a route asks of its caller. Every route names a role, and a test fails on one without."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from harness.tools import Effect, Tool
+from starlette.requests import HTTPConnection
+
+from harness_api.context import Caller, Role
+from harness_api.http import ApiError
+
+# The tools a viewer may run: they only look something up. Any other tool needs a trader, a new one
+# too until it is added here. ``Effect.READ`` alone is not enough: ``run_backtest`` and
+# ``get_factor_ic`` have it, yet they take a backtest worker, and the first one saves a run.
+VIEWER_TOOLS = frozenset(
+    {
+        "list_instruments",
+        "get_price_history",
+        "get_market_overview",
+        "get_market_regime",
+        "get_quote",
+        "get_live_analysis",
+        "scan_live_analysis",
+        "get_analysis_events",
+        "get_company_announcements",
+        "get_world_events",
+        "get_world_market_data",
+        "get_stock_news",
+        "get_event_impacts",
+        "get_research_report",
+        "list_research_runs",
+        "get_paper_account",
+        "get_paper_performance",
+        "get_service_status",
+        "list_alerts",
+        "list_notifications",
+        "list_forecasts",
+        "get_forecast",
+        "get_forecast_scorecard",
+        "list_model_states",
+        "get_stock_forecast",
+    }
+)
+
+
+def role_for(tool: Tool | None) -> Role:
+    """Who may run ``tool`` by name. A tool that isn't there needs a trader too."""
+    if tool is not None and tool.effect is Effect.READ and tool.name in VIEWER_TOOLS:
+        return Role.VIEWER
+    return Role.TRADER
+
+
+def caller_of(connection: HTTPConnection) -> Caller:
+    """The caller that the middleware found. This refuses a request that somehow missed it."""
+    who = connection.scope.get("state", {}).get("caller")
+    if not isinstance(who, Caller):
+        raise ApiError(401, "unauthorized", "Log in or send a valid token.")
+    return who
+
+
+def check_role(who: Caller, needed: Role) -> None:
+    if who.role is None or not who.role.covers(needed):
+        raise ApiError(403, "forbidden", f"Your login can't do this. It needs {needed} rights.")
+
+
+def check_fresh_login(who: Caller) -> None:
+    if not who.is_person:
+        raise ApiError(403, "forbidden", "Only a person who is logged in can do this.")
+    if not who.fresh:
+        raise ApiError(
+            403, "fresh_login_required", "Log in again first. This needs a recent login."
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RoleCheck:
+    needed: Role
+
+    def __call__(self, connection: HTTPConnection) -> None:
+        check_role(caller_of(connection), self.needed)
+
+
+def require_role(needed: Role) -> RoleCheck:
+    """``Depends(require_role(Role.TRADER))`` on a route or a WebSocket."""
+    return RoleCheck(needed)
+
+
+def require_fresh_login(connection: HTTPConnection) -> None:
+    """A person who signed in a few minutes ago (``FRESH_LOGIN_MINUTES``), at the screen now."""
+    check_fresh_login(caller_of(connection))

@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
@@ -7,8 +8,11 @@ import { renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { BacktestsPanel } from ".";
-import { compare } from "./comparison";
-import { DEFAULTS, toSpec, useFormValues, validate } from "./form-state";
+import { useComparedRuns } from "./compared-runs";
+import { compare, drawdowns } from "./comparison";
+import { formValues, toSpec, useChanges, USUAL_RULES, validate } from "./form-state";
+
+const DEFAULTS = formValues({}, USUAL_RULES);
 
 const chart = vi.hoisted(() => ({ remove: vi.fn(), setData: vi.fn(), color: vi.fn() }));
 
@@ -81,7 +85,8 @@ const summary = (id: string): BacktestRunSummary => ({
 });
 
 beforeEach(() => {
-  useFormValues.setState(DEFAULTS);
+  useChanges.setState({}, true);
+  useComparedRuns.setState({ ids: [], open: false });
   useIntents.setState({ backtestId: null });
   usePreferences.setState({ dockTab: "backtests" });
 });
@@ -116,7 +121,7 @@ it("runs a backtest with the values in the form and shows the result", async () 
   expect(result.getByText("Sample data")).toBeVisible();
   expect(result.getByRole("row", { name: /\+5.00% \+8.00% -3.00% 0.40/ })).toBeVisible();
   expect(result.getByRole("row", { name: "Slippage ₹20,000 44.44%" })).toBeVisible();
-  const legend = within(result.getByRole("figure"));
+  const legend = within(result.getByRole("figure", { name: "Value of the portfolio over time" }));
   for (const name of ["After costs", "Before costs", "Benchmark"]) {
     expect(legend.getByText(name)).toBeVisible();
   }
@@ -146,7 +151,7 @@ it("accepts every value that the backend accepts", () => {
     initial_capital: "1000000000000",
   };
   for (const values of [smallest, largest]) {
-    expect(validate({ ...DEFAULTS, ...values }, "2026-12-22")).toEqual({});
+    expect(validate({ ...DEFAULTS, ...values }, "2026-12-22", USUAL_RULES)).toEqual({});
   }
 });
 
@@ -172,6 +177,45 @@ it("shows why a run failed and lets the person run again", async () => {
   expect(screen.getByRole("button", { name: "Run backtest" })).toBeEnabled();
 });
 
+function Tabs() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button onClick={() => setOpen(!open)}>Other tab</button>
+      {open && <BacktestsPanel />}
+    </>
+  );
+}
+
+it("shows how a run ended when the person looked at another tab meanwhile", async () => {
+  let end: { ok: (run: BacktestRun) => void; fail: (error: Error) => void } | undefined;
+  const runs = [summary("old"), summary("older")];
+  const { user } = renderPanel(<Tabs />, {
+    listBacktests: async () => [...runs],
+    getBacktest: async (id) => makeRun(id),
+    runBacktest: () => new Promise((ok, fail) => (end = { ok, fail })),
+  });
+  const other = screen.getByRole("button", { name: "Other tab" });
+  const list = await screen.findByRole("list", { name: "Earlier backtests" });
+  const rows = within(list).getAllByRole("button");
+  await user.click(rows.at(-1) as HTMLElement);
+
+  await user.click(screen.getByRole("button", { name: "Run backtest" }));
+  await user.click(other);
+  await act(async () => end?.fail(new ApiError("offline", "The backend isn't answering.")));
+  await user.click(other);
+  expect(screen.getByRole("alert")).toHaveTextContent("The backend isn't answering.");
+
+  await user.click(screen.getByRole("button", { name: "Run backtest" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(other);
+  runs.unshift(summary("new"));
+  await act(async () => end?.ok(makeRun("new")));
+  await user.click(other);
+  expect(await screen.findByRole("row", { name: "Run id new" })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("opens the newest run, one from the list, and one another panel asks for", async () => {
   const getBacktest = vi.fn(async (id: string) => makeRun(id));
   const { user } = renderPanel(<BacktestsPanel />, {
@@ -193,10 +237,10 @@ it("repaints the chart when the theme changes and removes it at the end", async 
     listBacktests: async () => [summary("a")],
     getBacktest: async (id) => makeRun(id),
   });
-  await screen.findByRole("figure");
+  await screen.findAllByRole("figure");
   const before = chart.color.mock.calls.length;
   document.documentElement.classList.add("dark");
-  await waitFor(() => expect(chart.color.mock.calls.length).toBe(before + 3));
+  await waitFor(() => expect(chart.color.mock.calls.length).toBe(before + 5));
   document.documentElement.classList.remove("dark");
   unmount();
   expect(chart.remove).toHaveBeenCalled();
@@ -212,6 +256,161 @@ it("gives the same benchmark numbers for a curve in rupees and in multiples", ()
   }));
   const plain = compare(report);
   expect(plain.benchmarkFinal).toBeCloseTo(1_100_000);
-  expect(plain.benchmarkCagr).toBeCloseTo(0.0488, 3);
   expect(compare({ ...report, equity: inRupees }).benchmarkFinal).toBeCloseTo(1_100_000);
+});
+
+it("works out the benchmark's yearly return over the same 252-session year as the run's", () => {
+  const { report } = makeRun("a");
+  // Two years of sessions, spread over a little more than two calendar years.
+  const equity = Array.from({ length: 504 }, (_, i) => {
+    const value = 1 + (0.21 * i) / 503;
+    const date = new Date(Date.UTC(2024, 0, 1) + i * 1.5 * 86_400_000).toISOString();
+    return { date: date.slice(0, 10), gross: value, net: value, benchmark: value };
+  });
+  expect(compare({ ...report, equity }).benchmarkCagr).toBeCloseTo(0.1, 10);
+});
+
+it("puts the warnings before the numbers, and keeps their count in view", async () => {
+  const run = makeRun("a");
+  run.report.meta = { ...SAMPLE_META, issues: ["INFY has a gap in March."] };
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  const warnings = await screen.findByRole("list", { name: "Warnings" });
+  const inOrder = [
+    warnings,
+    screen.getByText("Yearly return after costs"),
+    screen.getByRole("figure", { name: "Value of the portfolio over time" }),
+    screen.getByRole("figure", { name: "Fall from the highest value so far" }),
+    screen.getByRole("table", { name: "Each test period on its own" }),
+    screen.getByRole("table", { name: "Where the costs went" }),
+    screen.getByRole("table", { name: "Run card" }),
+  ];
+  inOrder.reduce((above, below) => {
+    expect(above.compareDocumentPosition(below)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    return below;
+  });
+  await user.click(screen.getByRole("button", { name: "2 warnings" }));
+  expect(screen.getByRole("note", { name: "Before you read the numbers" })).toHaveFocus();
+});
+
+it("says in the run card how to run the same test again", async () => {
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => makeRun("a", { costs: "zero", symbols: ["TCS", "INFY"] }),
+  });
+  const card = within(await screen.findByRole("table", { name: "Run card" }));
+  for (const name of [
+    "Lookback 126 sessions",
+    "Charges No charges",
+    "Stocks to pick from INFY, TCS",
+    "Dates 20 Dec 2024 to 20 Dec 2026",
+    "Run id a",
+  ]) {
+    expect(card.getByRole("row", { name })).toBeVisible();
+  }
+  expect(
+    card.getByRole("row", { name: /Test data, up to 22 Dec 2026.*sample data/ }),
+  ).toBeVisible();
+});
+
+const compareAll = async (runs: BacktestRun[]) => {
+  const view = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => runs.map(({ id }) => summary(id)),
+    getBacktest: async (id) => runs.find((run) => run.id === id) ?? makeRun(id),
+  });
+  const boxes = await screen.findAllByRole("checkbox");
+  for (const box of boxes) await view.user.click(box);
+  await view.user.click(screen.getByRole("button", { name: `Compare ${runs.length} runs` }));
+  await screen.findByRole("table");
+  return view;
+};
+
+it("compares runs of the same test without a notice", async () => {
+  const other = makeRun("b", { lookback: 60 });
+  other.report.metrics.net_cagr = 0.2;
+  other.report.warnings.push("Few trades.");
+  const { user } = await compareAll([makeRun("a"), other]);
+  expect(screen.queryByRole("note", { name: "Different tests" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "Result" })).toHaveFocus();
+  expect(
+    screen.getByRole("row", { name: /Yearly return after costs \+12.00%.*\+20.00%/ }),
+  ).toBeVisible();
+  expect(screen.getByRole("row", { name: "Lookback 126 sessions 60 sessions" })).toBeVisible();
+  const warnings = within(screen.getByRole("list", { name: "Warnings" }));
+  expect(warnings.getByText("All runs:").parentElement).toHaveTextContent(/failed companies/);
+  expect(warnings.getByText("Run 2:").parentElement).toHaveTextContent("Few trades.");
+  await user.click(screen.getByRole("button", { name: "Back to one run" }));
+  expect(await screen.findByRole("table", { name: "Run card" })).toBeVisible();
+});
+
+const changed: [string, (run: BacktestRun) => void][] = [
+  ["prices", ({ report }) => (report.meta = { ...report.meta, source: "NSE files" })],
+  ["prices", ({ report }) => (report.meta = { ...report.meta, as_of: "2026-12-21" })],
+  ["prices", ({ report }) => (report.meta = { ...report.meta, synthetic: false })],
+  ["stocks to pick from", ({ report }) => (report.spec.symbols = ["TCS"])],
+  ["dates", ({ report }) => report.equity.shift()],
+  ["charges", ({ report }) => (report.spec.costs = "zero")],
+  ["slippage", ({ report }) => (report.spec.slippage_bps = 50)],
+  ["starting capital", ({ report }) => (report.spec.initial_capital = 500_000)],
+];
+
+it.each(changed)("says so when two runs differ in %s", async (name, change) => {
+  const other = makeRun("b");
+  change(other);
+  await compareAll([makeRun("a"), other]);
+  expect(screen.getByRole("note", { name: "Different tests" })).toHaveTextContent(
+    `Different: ${name}.`,
+  );
+  expect(screen.getAllByText("Different")).toHaveLength(1);
+});
+
+it("compares four runs at most, and leaves the comparison for a run that is asked for", async () => {
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => ["a", "b", "c", "d", "e"].map(summary),
+    getBacktest: async (id) => makeRun(id),
+  });
+  const boxes = await screen.findAllByRole("checkbox");
+  expect(screen.getByRole("button", { name: "Compare" })).toBeDisabled();
+  for (const box of boxes.slice(0, 4)) await user.click(box);
+  expect(boxes[4]).toBeDisabled();
+  await user.click(screen.getByRole("button", { name: "Compare 4 runs" }));
+  expect(await screen.findAllByRole("columnheader", { name: /^Run \d: Momentum/ })).toHaveLength(4);
+  act(() => useIntents.getState().openBacktest("a"));
+  expect(await screen.findByRole("table", { name: "Run card" })).toBeVisible();
+  expect(boxes[0]).toBeChecked();
+});
+
+it("builds the form from the limits that the backend gives", async () => {
+  const runBacktest = vi.fn(async (spec: BacktestSpec) => makeRun("new", spec));
+  const { lookback } = USUAL_RULES.numbers;
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    runBacktest,
+    getBacktestRules: async () => ({
+      strategies: ["mean_reversion"],
+      costs: ["dhan", "zero"],
+      numbers: { ...USUAL_RULES.numbers, lookback: { ...lookback, max: 90, start: 30 } },
+    }),
+  });
+  const field = screen.getByLabelText("Lookback, sessions");
+  await waitFor(() => expect(field).toHaveValue("30"));
+  expect(screen.getByRole("combobox", { name: "Strategy" })).toHaveTextContent("Mean reversion");
+  expect(screen.getByRole("combobox", { name: "Charges" })).toHaveTextContent("Dhan");
+  await user.clear(field);
+  await user.type(field, "91");
+  await user.click(screen.getByRole("button", { name: "Run backtest" }));
+  expect(field).toHaveAccessibleDescription("Enter a whole number from 2 to 90.");
+  await user.clear(field);
+  await user.type(field, "45");
+  await user.click(screen.getByRole("button", { name: "Run backtest" }));
+  expect(runBacktest).toHaveBeenCalledWith(
+    expect.objectContaining({ strategy: "mean_reversion", costs: "dhan", lookback: 45 }),
+  );
+});
+
+it("measures each fall from the highest value before it", () => {
+  const falls = drawdowns([100, 80, 120, 90]);
+  [0, -0.2, 0, -0.25].forEach((fall, i) => expect(falls[i]).toBeCloseTo(fall, 10));
 });

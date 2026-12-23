@@ -3,7 +3,16 @@ import { useEffect, useRef } from "react";
 import type { Quote } from "@/api/types";
 import { formatDate, formatPercent, formatPrice, formatSignedPrice, toneClass } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { selectChange, selectChangePct, selectLast, useQuoteValue } from "@/live/hooks";
+import {
+  selectChange,
+  selectChangePct,
+  selectLast,
+  useFeedStatus,
+  useQuoteValue,
+  useStaleAge,
+} from "@/live/hooks";
+
+import { SampleBadge } from "./sample-badge";
 
 interface LiveProps {
   symbol: string;
@@ -61,6 +70,42 @@ export function CloseNote({ symbol, className }: LiveProps) {
   return (
     <span className={cn("text-xs text-muted-foreground", className)}>
       Close of {formatDate(time)}
+    </span>
+  );
+}
+
+const selectQuality = (quote: Quote | undefined) => quote?.quality ?? null;
+
+/**
+ * Says in words when a price is old, odd or made up. Nothing for a price that is none of these.
+ * Show it beside every live price, so a frozen number can't pass for a current one.
+ */
+export function PriceMarks({ symbol, className }: LiveProps) {
+  const age = useStaleAge(symbol);
+  const quality = useQuoteValue(symbol, selectQuality);
+  // A feed that is made up as a whole has its badge on the panel already.
+  const badged = useFeedStatus((status) => status.meta?.synthetic ?? false);
+  const simulated = quality === "simulated" && !badged;
+  if (age === null && quality !== "suspect" && !simulated) return null;
+  return (
+    <span className={cn("inline-flex shrink-0 gap-1 text-2xs whitespace-nowrap", className)}>
+      {age !== null && (
+        <span
+          title="This price has not changed for this long. It may be old."
+          className="rounded-sm bg-secondary px-1 font-semibold text-secondary-foreground"
+        >
+          Stale {age}
+        </span>
+      )}
+      {quality === "suspect" && (
+        <span
+          title="This price looks odd. Check it before you rely on it."
+          className="rounded-sm px-1 font-semibold text-destructive inset-ring inset-ring-destructive"
+        >
+          Suspect
+        </span>
+      )}
+      {simulated && <SampleBadge label="Simulated" className="h-4" />}
     </span>
   );
 }

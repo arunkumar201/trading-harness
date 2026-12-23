@@ -100,13 +100,13 @@ class AnalysisService:
     async def ensure(self, symbol: str) -> str:
         """Load ``SYMBOL`` or ``EXCHANGE:SYMBOL`` if needed and return its full name."""
         exchange, _, bare = symbol.strip().upper().rpartition(":")
-        found = [
-            i
-            for i in await asyncio.to_thread(self.provider.instruments)
-            if i.symbol == bare and exchange in ("", i.exchange)
-        ]
+        instruments = await asyncio.to_thread(self.provider.instruments)
+        found = [i for i in instruments if i.symbol == bare and exchange in ("", i.exchange)]
         if not found:
-            raise UnknownSymbol(f"There is no stock named {symbol.strip().upper()}.")
+            demo = ""
+            if self.provider.synthetic:
+                demo = f" Sample data has only made-up companies, such as {instruments[0].symbol}."
+            raise UnknownSymbol(f"There is no stock named {symbol.strip().upper()}.{demo}")
         chosen = min(found, key=lambda i: i.exchange != "NSE")
         name = _name(chosen)
         session = self.engine.session_of(name)

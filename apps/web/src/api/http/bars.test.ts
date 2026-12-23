@@ -10,6 +10,8 @@ const setup = (route: Parameters<typeof fakeBackend>[0]) => {
   const backend = fakeBackend(route);
   return { ...backend, api: createHttpApi({ fetch: backend.fetch }) };
 };
+const failing = (code: string) =>
+  setup(() => json({ error: { code, message: "No such thing." } }, 404)).api;
 const prices = { open: 1, high: 3, low: 1, close: 2, volume: 10 };
 
 const bar = (date: string, values: Partial<Bar>): Bar => ({
@@ -99,9 +101,22 @@ describe("intraday bars", () => {
   it("are refused when the backend ignored the interval, and not asked for again", async () => {
     const { api, calls } = setup(() => json(dailyBars("TCS", [1, 2, 3])));
     await expect(api.getBars("TCS", "5m")).rejects.toMatchObject({ code: "unsupported_timeframe" });
-    await expect(api.getBars("TCS", "1h")).rejects.toMatchObject({ code: "unsupported_timeframe" });
+    // A 4xx status, because the app tries anything else twice more and the person waits for it.
+    await expect(api.getBars("TCS", "1h")).rejects.toMatchObject({
+      code: "unsupported_timeframe",
+      status: 404,
+    });
     expect(calls).toHaveLength(1);
     expect((await api.getBars("TCS", "1d")).bars).toHaveLength(3);
+  });
+
+  it("are refused when there is no live feed, but an unknown stock is its own error", async () => {
+    await expect(failing("not_found").getBars("TCS", "5m")).rejects.toMatchObject({
+      code: "unsupported_timeframe",
+    });
+    await expect(failing("unknown_symbol").getBars("TCS", "5m")).rejects.toMatchObject({
+      code: "unknown_symbol",
+    });
   });
 
   it("are refused for a different interval or a time with no offset", async () => {

@@ -49,5 +49,11 @@ export function triggerText(trigger: AlertTrigger | NewAlert["trigger"]): string
       const about = words.length ? ` about ${words.join(", ")}` : "";
       return `${trigger.verified_only ? "Confirmed news" : "News"}${about}`;
     }
+    case "stale_feed":
+      return `No price for over ${span(trigger.seconds)}`;
+    case "daily_loss": {
+      const share = formatPercent(trigger.pct_of_limit, { signed: false });
+      return `Today's loss reaches ${share} of the daily limit`;
+    }
   }
 }

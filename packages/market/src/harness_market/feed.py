@@ -12,6 +12,7 @@ from collections import Counter, deque
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from time import perf_counter
 
 from harness_market.bars import BarBuilder, BarEvent
@@ -72,6 +73,7 @@ class MarketFeed:
         self._unwritten: list[TimeBar] = []
         self._max_unwritten = max_unwritten
         self._volume: dict[InstrumentId, tuple[date, int]] = {}
+        self._range: dict[InstrumentId, tuple[date, Decimal, Decimal, Decimal]] = {}
         self.rules = QualityRules()
         self.events: deque[FeedEvent] = deque(maxlen=100)
         self._feed_stale = False
@@ -124,6 +126,7 @@ class MarketFeed:
         if tick.day_volume is not None:
             volume = tick.day_volume
         self._volume[tick.instrument] = (day, volume)
+        first, high, low = self._day_range(tick, day, verdict.phase)
         self._quote_seq[tick.instrument] += 1
         self.hub.publish_quote(
             Quote(
@@ -138,10 +141,28 @@ class MarketFeed:
                 flags=verdict.flags,
                 seq=self._quote_seq[tick.instrument],
                 quality=quality,
+                day_open=first,
+                day_high=high,
+                day_low=low,
             )
         )
         self._publish_times.append((perf_counter() - began) * 1000)
         self._emit(self.builder.add(tick, verdict))
+
+    def _day_range(
+        self, tick: Tick, day: date, phase: Phase
+    ) -> tuple[Decimal, Decimal, Decimal] | tuple[None, None, None]:
+        """Today's open, high and low so far. Like the bars, they leave out pre-open prices."""
+        if phase is Phase.PRE_OPEN:
+            return None, None, None
+        seen_day, first, high, low = self._range.get(
+            tick.instrument, (day, tick.price, tick.price, tick.price)
+        )
+        if seen_day != day:
+            first = high = low = tick.price
+        high, low = max(high, tick.price), min(low, tick.price)
+        self._range[tick.instrument] = (day, first, high, low)
+        return first, high, low
 
     def _judge(self, tick: Tick, verdict: Accepted) -> tuple[Accepted, Quality]:
         day = verdict.session.day

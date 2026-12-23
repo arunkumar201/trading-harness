@@ -134,3 +134,16 @@ it("draws a price change in a small part of the page, not the whole workspace", 
   expect(drawn.size).toBeGreaterThan(0);
   expect(drawn.size).toBeLessThan(15);
 });
+
+it("opens the first panel when the kept one is not in this version", async () => {
+  wide(true);
+  localStorage.setItem(
+    "harness.preferences",
+    JSON.stringify({ state: { dockTab: "gone", leftTab: "gone" }, version: 1 }),
+  );
+  await usePreferences.persist.rehydrate();
+  renderPanel(<Workspace onSignedOut={() => {}} />, sample());
+  for (const name of ["Watchlist", "Positions"]) {
+    expect(screen.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
+  }
+});

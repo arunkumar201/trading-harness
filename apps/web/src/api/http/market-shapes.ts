@@ -1,8 +1,12 @@
 import type {
+  AnnouncementsData,
   DataMeta,
+  EventLink,
   EventsData,
+  ImpactsData,
   InstrumentList,
   MarketOverview,
+  MarketRegime,
   Mover,
   QuoteBatch,
   ScreenerData,
@@ -74,6 +78,18 @@ export const marketOverview = object<MarketOverview>({
   index: object({ name: text, points: list(object({ date: text, value: number })) }),
 });
 
+export const marketRegime = object<MarketRegime>({
+  state: oneOf(["bullish", "bearish", "sideways", "volatile", "unknown"]),
+  index: text,
+  trend_pct: nullable(number),
+  volatility_pct: nullable(number),
+  usual_volatility_pct: nullable(number),
+  volatility_ratio: nullable(number),
+  sessions: number,
+  members: number,
+  meta: dataMeta,
+});
+
 export const screenerData = object<ScreenerData>({
   rows: list(
     object({
@@ -113,6 +129,8 @@ export const quoteBatch = object<QuoteBatch>({
       prev_close: number,
       volume: number,
       time: quoteTime,
+      // A word this version doesn't know is a warning, never a clean price.
+      quality: withDefault(oneOf(["ok", "stale", "suspect", "simulated"], "suspect"), "ok"),
     }),
   ),
   meta: dataMeta,
@@ -131,5 +149,60 @@ export const eventsData = object<EventsData>({
       occurred_at: nullable(text),
     }),
   ),
-  meta: object({ source: text, as_of: nullable(text), health, detail: nullable(text) }),
+  meta: object({ source: text, as_of: nullable(text), health, detail: withDefault(text, "") }),
+});
+
+export const announcementsData = object<AnnouncementsData>({
+  symbol: text,
+  announcements: list(
+    object({ date: text, category: text, subject: text, attachment: nullable(text) }),
+  ),
+  meta: object({
+    source: text,
+    as_of: text,
+    synthetic: flag,
+    rejected: number,
+    issues: list(text),
+  }),
+});
+
+const direction: Decode<EventLink["direction"]> = (value, path) => {
+  if (value !== -1 && value !== 0 && value !== 1) throw new ShapeError(path);
+  return value;
+};
+
+export const impactsData = object<ImpactsData>({
+  events: list(
+    object({
+      id: text,
+      title: text,
+      source: text,
+      url: nullable(text),
+      country: nullable(text),
+      occurred_at: nullable(text),
+      links: list(
+        object({
+          // The screen says that a rule made the link, so any other basis must not pass for one.
+          basis: oneOf(["rule"]),
+          rule_ids: list(text),
+          what: text,
+          reason: text,
+          direction,
+          strength: oneOf(["low", "medium", "high"]),
+          source: nullable(text),
+          stocks: list(stockKey),
+          stocks_total: number,
+          stocks_without_prices: list(stockKey),
+        }),
+      ),
+    }),
+  ),
+  note: text,
+  meta: object({
+    source: text,
+    as_of: nullable(text),
+    synthetic: flag,
+    stocks_synthetic: flag,
+    detail: text,
+  }),
 });

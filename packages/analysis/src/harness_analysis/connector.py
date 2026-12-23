@@ -15,7 +15,7 @@ from harness_analysis.types import Analysis
 NOT_ADVICE = "This is a technical reading of past prices, not a forecast or advice."
 
 
-class LiveAnalysisInput(ToolInput):
+class SymbolInput(ToolInput):
     symbol: str = Field(
         min_length=1, max_length=40, description="Stock symbol, such as INFY or BSE:INFY."
     )
@@ -36,11 +36,15 @@ def _words(value: str) -> str:
     return value.replace("_", " ")
 
 
-def describe(a: Analysis) -> str:
+def describe_price(a: Analysis) -> str:
     symbol = a.instrument.partition(":")[2]
     change = "" if a.change_pct is None else f" ({a.change_pct:+.2f}%)"
     when = {"live": "now", "stale": "at the last update", "closed": f"on {a.session}"}[a.status]
-    text = f"{symbol} is {a.price:.2f}{change} {when}."
+    return f"{symbol} is {a.price:.2f}{change} {when}."
+
+
+def describe(a: Analysis) -> str:
+    text = describe_price(a)
     t = a.technicals
     if t is None:
         return f"{text} There is too little history to score it."
@@ -49,6 +53,11 @@ def describe(a: Analysis) -> str:
         text += f" Main risk: {t.risks[0]}"
     elif t.reasons:
         text += f" {t.reasons[0]}"
+    if a.patterns:
+        newest = a.patterns[0]  # the engine puts the newest first
+        text += (
+            f" Newest candlestick pattern: {newest.name} ({newest.direction}, on {newest.date})."
+        )
     return text
 
 
@@ -62,11 +71,19 @@ class AnalysisConnector:
     def tools(self) -> Iterable[Tool]:
         return [
             Tool(
+                "get_quote",
+                "The newest price of one NSE or BSE stock, with its change since the last close, "
+                "the day's open, high, low and volume, and whether it is live. Use this when only "
+                "the price is asked for.",
+                SymbolInput,
+                self._quote,
+            ),
+            Tool(
                 "get_live_analysis",
                 "Up-to-the-second technical analysis of one NSE or BSE stock: price, score out "
                 "of 100, trend, moving averages, MACD, RSI, volume against usual, support, "
                 "resistance, VWAP and candlestick patterns. Not a forecast or advice.",
-                LiveAnalysisInput,
+                SymbolInput,
                 self._one,
             ),
             Tool(
@@ -96,7 +113,25 @@ class AnalysisConnector:
             return Health.OK, f"Following {live} stocks on {kind}."
         return Health.DEGRADED, "No live prices. Figures are for the last finished day."
 
-    async def _one(self, args: LiveAnalysisInput) -> ToolResult:
+    async def _quote(self, args: SymbolInput) -> ToolResult:
+        view = self._service.engine.view(await self._service.ensure(args.symbol))
+        fields = {
+            "instrument",
+            "status",
+            "session",
+            "price_time",
+            "price",
+            "change_pct",
+            "open",
+            "high",
+            "low",
+            "volume_traded",
+        }
+        data = view.model_dump(mode="json", include=fields)
+        symbol = view.instrument.partition(":")[2]
+        return self._result(describe_price(view), {"symbol": symbol, **data}, [view])
+
+    async def _one(self, args: SymbolInput) -> ToolResult:
         name = await self._service.ensure(args.symbol)
         view = self._service.engine.view(name)
         return self._result(

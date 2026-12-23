@@ -12,6 +12,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     Column,
+    ColumnElement,
     DateTime,
     Dialect,
     Index,
@@ -62,6 +63,8 @@ runs = Table(
     "research_runs",
     metadata,
     Column("id", String(32), primary_key=True),
+    # Who asked. ``owner`` below is the worker that holds the run.
+    Column("requested_by", String(32), nullable=False, server_default="owner"),
     Column("symbol", String(32), nullable=False),
     Column("question", String(300), nullable=False),
     Column("status", String(16), nullable=False),
@@ -78,6 +81,7 @@ runs = Table(
 _is_active = text("status IN ('queued', 'running')")
 Index(
     "uq_research_runs_active_request",
+    runs.c.requested_by,
     runs.c.symbol,
     runs.c.question,
     unique=True,
@@ -135,9 +139,15 @@ class SqlRunStore:
             yield connection
 
     async def create(
-        self, request: RunRequest, *, max_active: int, max_per_day: int
+        self,
+        request: RunRequest,
+        *,
+        max_active: int,
+        max_per_day: int,
+        trace_id: str = "",
+        requested_by: str = "",
     ) -> tuple[RunRecord, bool]:
-        wanted = _without_nul(request.model_dump())
+        wanted = {**_without_nul(request.model_dump()), "requested_by": requested_by}
         async with self._write_first() as connection:
             if connection.dialect.name == "postgresql":
                 # One create at a time, or two could both count the last free place as theirs.
@@ -170,7 +180,7 @@ class SqlRunStore:
                     id=uuid4().hex,
                     **wanted,
                     status=RunStatus.QUEUED.value,
-                    state={},
+                    state={"trace_id": trace_id} if trace_id else {},
                     attempts=0,
                     cancel_requested=False,
                     created_at=now,
@@ -180,14 +190,22 @@ class SqlRunStore:
             )
             return _record(created.mappings().one()), True
 
-    async def get(self, run_id: str) -> RunRecord | None:
+    async def get(self, run_id: str, *, requested_by: str | None = None) -> RunRecord | None:
+        wanted = select(runs).where(runs.c.id == run_id, *_asked_by(requested_by))
         async with self._engine.connect() as connection:
-            found = await connection.execute(select(runs).where(runs.c.id == run_id))
+            found = await connection.execute(wanted)
             row = found.mappings().first()
         return None if row is None else _record(row)
 
-    async def list_recent(self, limit: int = 20) -> list[RunRecord]:
-        newest = select(runs).order_by(runs.c.created_at.desc(), runs.c.id.desc()).limit(limit)
+    async def list_recent(
+        self, limit: int = 20, *, requested_by: str | None = None
+    ) -> list[RunRecord]:
+        newest = (
+            select(runs)
+            .where(*_asked_by(requested_by))
+            .order_by(runs.c.created_at.desc(), runs.c.id.desc())
+            .limit(limit)
+        )
         async with self._engine.connect() as connection:
             return [_record(row) for row in (await connection.execute(newest)).mappings()]
 
@@ -268,16 +286,16 @@ class SqlRunStore:
         )
         return row is not None
 
-    async def cancel(self, run_id: str) -> RunRecord | None:
+    async def cancel(self, run_id: str, *, requested_by: str | None = None) -> RunRecord | None:
         # One statement, so a claim can't slip in between a look at the status and the write.
         ended = case((runs.c.status == "queued", RunStatus.CANCELLED.value), else_=runs.c.status)
         async with self._engine.begin() as connection:
             await connection.execute(
                 update(runs)
-                .where(runs.c.id == run_id, _is_active)
+                .where(runs.c.id == run_id, _is_active, *_asked_by(requested_by))
                 .values(status=ended, cancel_requested=True, updated_at=self._clock())
             )
-        return await self.get(run_id)
+        return await self.get(run_id, requested_by=requested_by)
 
     async def _write_as(self, run_id: str, owner: str, **values: Any) -> Mapping[Any, Any] | None:
         """Write only if ``owner`` holds the run: check and write are one statement."""
@@ -289,6 +307,10 @@ class SqlRunStore:
                 .returning(runs.c.cancel_requested)
             )
             return changed.mappings().first()
+
+
+def _asked_by(person: str | None) -> list[ColumnElement[bool]]:
+    return [] if person is None else [runs.c.requested_by == person]
 
 
 def _lease(seconds: float) -> timedelta:

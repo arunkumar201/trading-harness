@@ -16,6 +16,8 @@ const sell = (quantity: string, position?: Parameters<typeof makePosition>[0]) =
     makeAccount({ positions: position ? [makePosition(position)] : [] }),
   ).quantity;
 
+const priceOf = (symbol: string) => (symbol === "TCS" ? 200 : 100);
+
 const most = (extra: Parameters<typeof makeAccount>[0]) =>
   maxBuyQuantity(makeAccount(extra), "RELIANCE", 100);
 
@@ -48,6 +50,16 @@ describe("prices", () => {
     );
   });
 
+  it("never offers or takes a finer step than the account's own", () => {
+    const base = makeAccount();
+    const account = { ...base, limits: { ...base.limits, tick_size: "0.05" } };
+    expect(check({ type: "LIMIT", price: "65.86" }, account, 65.85).price).toBe(
+      "Prices move in steps of ₹0.05.",
+    );
+    expect(check({ type: "LIMIT", price: "65.90" }, account, 65.85).price).toBeUndefined();
+    expect(withType(draft({}), "LIMIT", 65.86, "NSE", 0.05).price).toBe("65.85");
+  });
+
   it("wants the SL limit at or past the trigger, on the side of the order", () => {
     const account = makeAccount({ positions: [makePosition()] });
     const sl = (side: Draft["side"], price: string) =>
@@ -71,6 +83,22 @@ describe("selling", () => {
     expect(sell("5", { sellable_quantity: 4 })).toMatch(/can sell 4 today/);
     expect(sell("4", { sellable_quantity: 4 })).toBeUndefined();
   });
+
+  it("says so when a waiting sell order already covers the shares", () => {
+    const orders = [
+      makeOrder({ side: "SELL", quantity: 6 }),
+      makeOrder({ side: "SELL", quantity: 9, status: "CANCELLED" }),
+    ];
+    const why = (sellable_quantity: number) =>
+      check(
+        { side: "SELL", quantity: "5" },
+        makeAccount({ positions: [makePosition({ sellable_quantity })], orders }),
+      ).quantity;
+    expect(why(4)).toBe("You can sell 4 now. 6 are in waiting sell orders.");
+    expect(why(1)).toBe(
+      "You can sell 1 now. 6 are in waiting sell orders. 3 were bought today (T+1).",
+    );
+  });
 });
 
 describe("money", () => {
@@ -81,11 +109,11 @@ describe("money", () => {
 
   it("needs enough cash, less what waiting buy orders hold", () => {
     const account = makeAccount({
-      cash: 10_000,
+      cash: "10000",
       orders: [
-        makeOrder({ quantity: 50, price: 100 }),
-        makeOrder({ quantity: 50, price: 100, status: "CANCELLED" }),
-        makeOrder({ quantity: 50, price: 100, side: "SELL" }),
+        makeOrder({ quantity: 50, price: "100" }),
+        makeOrder({ quantity: 50, price: "100", status: "CANCELLED" }),
+        makeOrder({ quantity: 50, price: "100", side: "SELL" }),
       ],
     });
     expect(heldCash(account)).toBe(5_000);
@@ -94,17 +122,27 @@ describe("money", () => {
     expect(check({ quantity: "51" }, account).quantity).toMatch(/You have ₹5,000\.00 free/);
   });
 
+  it("counts waiting market orders at the price now", () => {
+    const orders = [makeOrder({ symbol: "TCS", quantity: 30, order_type: "MARKET", price: null })];
+    const account = makeAccount({ cash: "10000", orders });
+    expect(freeCash(account, priceOf)).toBe(4_000);
+    expect(maxBuyQuantity(account, "RELIANCE", 100, priceOf)).toBe(39);
+    expect(validate("RELIANCE", draft({ quantity: "41" }), account, 100, priceOf).quantity).toMatch(
+      /You have ₹4,000\.00 free/,
+    );
+  });
+
   it("leaves the check to the backend while there is no price", () => {
     expect(check({ quantity: "999999" }, makeAccount(), null)).toEqual({});
   });
 
   it("works out the most to buy from cash, the order limit and the position limit", () => {
     expect(most({})).toBe(1990);
-    expect(most({ cash: 1_000 })).toBe(9);
+    expect(most({ cash: "1000" })).toBe(9);
     expect(most({ positions: [makePosition({ quantity: 2_400 })] })).toBe(99);
     expect(most({ positions: [makePosition({ quantity: 9_000 })] })).toBe(0);
     // A waiting buy of ₹1,00,000 leaves ₹1,50,000 of the ₹2,50,000 allowed in one symbol.
-    expect(most({ orders: [makeOrder({ quantity: 1_000, price: 100 })] })).toBe(1492);
+    expect(most({ orders: [makeOrder({ quantity: 1_000, price: "100" })] })).toBe(1492);
   });
 });
 

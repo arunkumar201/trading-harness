@@ -8,6 +8,7 @@ import {
   formatQuantity,
   formatSignedInr,
 } from "@/lib/format";
+import { recordText } from "@/lib/forecast-words";
 import { orderName } from "@/lib/order-words";
 import { SAMPLE_SOURCE } from "../meta";
 import { changePct } from "../market/views";
@@ -28,6 +29,7 @@ export type ChatBackend = Pick<
   | "getOverview"
   | "getBars"
   | "getEvents"
+  | "getForecasts"
   | "runBacktest"
   | "getAccount"
   | "cancelOrder"
@@ -74,7 +76,11 @@ export async function answer(
     case "market":
       return { tool: marketTool(api) };
     case "price":
-      return { tool: priceTool(api, command.symbol) };
+      return { tool: priceTool(api, "get_price_history", command.symbol) };
+    case "quote":
+      return { tool: priceTool(api, "get_quote", command.symbol) };
+    case "forecast":
+      return { tool: forecastTool(api, command.symbol) };
     case "backtest":
       return { tool: backtestTool(api, command.strategy) };
     case "portfolio":
@@ -114,8 +120,8 @@ const marketTool = (api: ChatBackend): ToolAnswer => ({
   },
 });
 
-const priceTool = (api: ChatBackend, symbol: string): ToolAnswer => ({
-  name: "get_price_history",
+const priceTool = (api: ChatBackend, name: string, symbol: string): ToolAnswer => ({
+  name,
   arguments: { symbol, timeframe: "1d" },
   run: async (signal) => {
     const { bars, meta } = await api.getBars(symbol, "1d", { signal });
@@ -130,6 +136,23 @@ const priceTool = (api: ChatBackend, symbol: string): ToolAnswer => ({
         meta.as_of,
       ),
       text: `**${symbol}** is at ${formatInr(today.close)}, ${change} from the last close. Today it opened at ${formatInr(today.open)} and traded from ${formatInr(today.low)} to ${formatInr(today.high)}.`,
+    };
+  },
+});
+
+const forecastTool = (api: ChatBackend, symbol: string): ToolAnswer => ({
+  name: "get_stock_forecast",
+  arguments: { symbol },
+  run: async (signal) => {
+    const found = await api.getForecasts(symbol, null, { signal });
+    const lines = found.forecasts.map((forecast) => {
+      const model = found.models.find(({ id }) => id === forecast.model_id);
+      const said = `${symbol} over ${forecast.horizon} sessions: ${formatPercent(forecast.probability * 100, { signed: false })} chance of a gain before costs. Model ${forecast.model_id}, on trial and not proven, made it on ${formatDateTime(forecast.made_at)}.`;
+      return `${said} ${model ? recordText(model.track_record) : ""}`;
+    });
+    return {
+      result: result(lines.join(" "), found, found.forecasts[0]?.as_of ?? null),
+      text: `${lines.map((line) => `- ${line}`).join("\n")}\n\nThe chances are random numbers, so they say nothing about real stocks.`,
     };
   },
 });
@@ -200,7 +223,7 @@ const orderTool = (
       side,
       quantity,
       order_type: limit === null ? "MARKET" : "LIMIT",
-      price: limit,
+      price: limit === null ? null : String(limit),
       trigger_price: null,
     });
     return {

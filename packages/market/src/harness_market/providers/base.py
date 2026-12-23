@@ -26,5 +26,9 @@ class TickSource(Protocol):
     synthetic: bool
 
     def stream(self, instruments: Sequence[InstrumentId]) -> AsyncIterator[Tick]:
-        """Live ticks until the source ends or fails. The feed reconnects after a failure."""
+        """Live ticks until the source ends or fails. The feed then calls this again.
+
+        Each call subscribes anew. Where the provider can send a snapshot, ask for it and yield it
+        first: the feed refuses the prices it already had.
+        """
         ...

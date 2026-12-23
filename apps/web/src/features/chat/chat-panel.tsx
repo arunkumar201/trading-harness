@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { ArrowDownIcon, PlusIcon } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useServices } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -12,7 +13,7 @@ import { starters } from "./commands";
 import { Composer } from "./composer";
 import { HistoryMenu } from "./history-menu";
 import { Message } from "./message";
-import { openConversation, resetChat, retryAnswer, sendMessage } from "./run";
+import { openConversation, reopenChat, resetChat, retryAnswer, sendMessage } from "./run";
 import { useChatStore } from "./store";
 import { useStickToBottom } from "./use-stick-to-bottom";
 
@@ -25,6 +26,17 @@ export function ChatPanel() {
   const chat = useServices().data?.chat;
   const [openError, setOpenError] = useState<string | null>(null);
   const { viewport, onScroll, away, jump } = useStickToBottom();
+
+  useEffect(() => {
+    let shown = true;
+    reopenChat(backend).then(
+      () => shown && jump(),
+      (error: unknown) => shown && setOpenError(errorMessage(error)),
+    );
+    return () => {
+      shown = false;
+    };
+  }, [backend, jump]);
 
   const send = useCallback(
     (text: string) => {
@@ -133,6 +145,9 @@ interface StartersProps {
 
 function Starters({ mode, onPick }: StartersProps) {
   const symbol = usePreferences((state) => state.symbol);
+  if (useRefusal("trader", "Asking in the chat")) {
+    return <p className="mt-auto text-muted-foreground">Open an earlier chat under History.</p>;
+  }
   return (
     <div className="mt-auto flex flex-col gap-2">
       <p className="text-muted-foreground">

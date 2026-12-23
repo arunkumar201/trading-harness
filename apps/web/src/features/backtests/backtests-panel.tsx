@@ -1,4 +1,4 @@
-import { useIsMutating } from "@tanstack/react-query";
+import { useMutationState } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { keys, useBacktest, useBacktests, useRunBacktest } from "@/api/queries";
@@ -6,28 +6,45 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states"
 import { useIntents } from "@/workspace/preferences";
 
 import { BacktestForm } from "./backtest-form";
+import { CompareView } from "./compare-view";
+import { useComparedRuns } from "./compared-runs";
 import { ResultView } from "./result-view";
 import { RunList } from "./run-list";
 
 /** Not `openBacktest`: a run that ends must not pull the person back from another tab. */
-const select = (backtestId: string) => useIntents.setState({ backtestId });
+const select = (backtestId: string) => {
+  useIntents.setState({ backtestId });
+  useComparedRuns.setState({ open: false });
+};
 
 export function BacktestsPanel() {
   const wanted = useIntents((state) => state.backtestId);
-  const newest = useBacktests().data?.[0]?.id ?? null;
+  const { data: runs } = useBacktests();
+  const newest = runs?.[0]?.id ?? null;
   const selectedId = wanted ?? newest;
-  const { mutate, error } = useRunBacktest();
-  // Not `isPending`: that is lost when the person looks at another tab during a run.
-  const isPending = useIsMutating({ mutationKey: keys.runBacktest }) > 0;
+  const ticked = useComparedRuns((state) => state.ids);
+  // The backend keeps a limited number of runs, so a ticked one may be gone.
+  const compared = ticked.filter((id) => runs?.some((run) => run.id === id));
+  const isComparing = useComparedRuns((state) => state.open) && compared.length > 1;
+  const { mutateAsync } = useRunBacktest();
+  // Not from `useRunBacktest`: that forgets a run when the person looks at another tab.
+  const lastRun = useMutationState({ filters: { mutationKey: keys.runBacktest } }).at(-1);
+  const isPending = lastRun?.status === "pending";
   const page = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLElement>(null);
 
+  /** The button that was pressed may be gone after this, so the focus goes to what it opened. */
+  const showComparison = (open: boolean) => {
+    useComparedRuns.setState({ open });
+    result.current?.focus();
+  };
+
   // On a narrow panel the result is below the form, so go to it. A wide panel has nothing to scroll.
   useEffect(() => {
-    if (!wanted || !page.current || !result.current) return;
+    if (!(wanted || isComparing) || !page.current || !result.current) return;
     page.current.scrollTop = result.current.offsetTop;
     result.current.scrollTop = 0;
-  }, [wanted]);
+  }, [wanted, isComparing]);
 
   return (
     <div className="@container h-full min-h-0">
@@ -38,15 +55,26 @@ export function BacktestsPanel() {
         <section aria-label="Set up" className="border-b @3xl:overflow-y-auto @3xl:border-b-0">
           <BacktestForm
             running={isPending}
-            error={error}
-            onRun={(spec) => mutate(spec, { onSuccess: (run) => select(run.id) })}
+            error={lastRun?.error ?? null}
+            // A promise, because `mutate` drops its callbacks when this panel closes during the run.
+            onRun={(spec) =>
+              void mutateAsync(spec).then(
+                (run) => select(run.id),
+                () => {}, // shown above the button
+              )
+            }
           />
         </section>
         <section
           aria-label="Runs"
           className="max-h-48 overflow-y-auto border-b @3xl:max-h-none @3xl:border-b-0"
         >
-          <RunList selectedId={selectedId} onSelect={select} />
+          <RunList
+            selectedId={isComparing ? null : selectedId}
+            compared={compared}
+            onSelect={select}
+            onCompare={() => showComparison(true)}
+          />
         </section>
         <section
           ref={result}
@@ -59,7 +87,11 @@ export function BacktestsPanel() {
           <p role="status" className="sr-only">
             {isPending ? "Running the backtest" : ""}
           </p>
-          <Result id={selectedId} />
+          {isComparing ? (
+            <CompareView ids={compared} onClose={() => showComparison(false)} />
+          ) : (
+            <Result id={selectedId} />
+          )}
         </section>
       </div>
     </div>

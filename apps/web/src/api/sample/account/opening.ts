@@ -1,7 +1,7 @@
 import type { SampleMarket } from "../market/market";
 import { openTime } from "../market/session";
 import { at, withSlippage } from "../money";
-import { applyFill, equityAt } from "./ledger";
+import { applyFill, equityAt, recordCloses } from "./ledger";
 import { STARTING_CASH, type AccountState } from "./state";
 
 const OPENING = ["HDFCBANK", "TCS", "ITC"];
@@ -24,6 +24,12 @@ export function openAccount(market: SampleMarket, seed: number): AccountState {
     nextOrder: 1,
     kill: { engaged: false, reason: null },
     dayStart: { session: 0, equity: STARTING_CASH },
+    closes: [
+      {
+        session: at(market.days, market.days.length - SESSIONS_AGO - 1),
+        equity: STARTING_CASH,
+      },
+    ],
   };
   OPENING.forEach((symbol, i) => {
     const index = market.days.length - SESSIONS_AGO + i;
@@ -32,6 +38,7 @@ export function openAccount(market: SampleMarket, seed: number): AccountState {
     const price = withSlippage(last, "BUY");
     const quantity = Math.max(1, Math.floor(OPENING_VALUE / price));
     const charges = applyFill(state, { symbol, side: "BUY", quantity, price }, day);
+    const placedAt = new Date((openTime(day) + MINUTES_AFTER_OPEN * 60 + 30) * 1000).toISOString();
     state.orders.unshift({
       id: `S-${state.nextOrder}`,
       clientOrderId: `opening-${symbol}`,
@@ -47,10 +54,16 @@ export function openAccount(market: SampleMarket, seed: number): AccountState {
       averagePrice: price,
       charges,
       reason: null,
-      placedAt: new Date((openTime(day) + MINUTES_AFTER_OPEN * 60 + 30) * 1000).toISOString(),
+      placedAt,
+      filledAt: placedAt,
     });
     state.nextOrder += 1;
+    state.closes?.push({
+      session: day,
+      equity: equityAt(state, (held) => market.closeOn(held, day)),
+    });
   });
+  recordCloses(state, market);
   state.dayStart = {
     session: market.session,
     equity: equityAt(state, (symbol) => market.previousClose(symbol)),

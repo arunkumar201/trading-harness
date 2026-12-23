@@ -1,6 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import type { AccountSnapshot, BacktestRun, Conversation, MarketOverview } from "../types";
+import type {
+  AccountSnapshot,
+  AnnouncementsData,
+  AuditPage,
+  BacktestRun,
+  Conversation,
+  EventLink,
+  ImpactsData,
+  ForecastHistory,
+  ForecastModel,
+  ForecastRankings,
+  ForecastView,
+  MarketOverview,
+  MarketRegime,
+  PaperPerformance,
+  RiskData,
+  StockForecasts,
+} from "../types";
+import { formatInr } from "@/lib/format";
 import { fakeBackend, json, META } from "./fake-backend";
 import { createHttpApi } from "./index";
 
@@ -30,7 +48,7 @@ const run: BacktestRun = {
       top_n: 5,
       rebalance_days: 21,
       initial_capital: 100_000,
-      costs: "nse_delivery",
+      costs: "zerodha",
       slippage_bps: 5,
     },
     metrics,
@@ -52,20 +70,20 @@ const run: BacktestRun = {
 };
 
 const account: AccountSnapshot = {
-  cash: 1,
-  equity: 2,
-  starting_cash: 3,
-  realised_pnl: -4,
-  unrealised_pnl: 5,
-  charges_paid: 6,
+  cash: "1",
+  equity: "2",
+  starting_cash: "3",
+  realised_pnl: "-4",
+  unrealised_pnl: "5",
+  charges_paid: "6",
   positions: [
     {
       symbol: "TCS",
       quantity: 2,
-      average_price: 10,
-      last_price: 11,
-      market_value: 22,
-      unrealised_pnl: 2,
+      average_price: "10",
+      last_price: "11",
+      market_value: "22",
+      unrealised_pnl: "2",
       sellable_quantity: 0,
     },
   ],
@@ -77,19 +95,27 @@ const account: AccountSnapshot = {
       quantity: 2,
       filled_quantity: 2,
       order_type: "SL",
-      price: 10,
-      trigger_price: 9,
+      price: "10",
+      trigger_price: "9",
       status: "COMPLETE",
-      average_price: 10,
-      charges: 1,
+      average_price: "10",
+      charges: "1",
       reason: null,
-      placed_at: "2026-12-21T10:00:00Z",
+      placed_at: "2026-12-21T05:00:00Z",
+      filled_at: "2026-12-21T10:00:00Z",
+      state: "FILLED",
     },
   ],
-  limits: { max_order_value: 1, max_position_pct: 2, max_open_positions: 3, max_daily_loss: 4 },
+  limits: {
+    max_order_value: "1",
+    max_position_pct: 2,
+    max_open_positions: 3,
+    max_daily_loss: "4",
+    tick_size: "0.05",
+  },
   kill_switch: { engaged: true, reason: "Stop" },
   synthetic: true,
-  as_of: null,
+  as_of: "2026-12-21",
 };
 
 const conversation: Conversation = {
@@ -117,6 +143,68 @@ const overview: MarketOverview = {
   index: { name: "Equal weight", points: [{ date: "2026-12-21", value: 100 }] },
 };
 
+const forecast: ForecastView = {
+  id: "fc_1",
+  symbol: "TCS",
+  model_id: "m1",
+  model_retired: false,
+  horizon: 5,
+  as_of: "2026-12-21",
+  target_day: "2026-12-29",
+  made_at: "2026-12-21T13:30:00Z",
+  late: false,
+  probability: 0.573,
+  probability_target: 0.4,
+  probability_loss: 0.2,
+  target: 0.03,
+  loss: 0.03,
+  expected_return: 0.02,
+  round_trip_cost: 0.002,
+  net_expected_return: 0.018,
+  left_out: null,
+  result: "waiting",
+  actual_return: null,
+  synthetic: true,
+};
+const model: ForecastModel = {
+  id: "m1",
+  stage: "active",
+  approved: true,
+  trained_until: "2026-06-30",
+  synthetic: true,
+  track_record: {
+    finished: 132,
+    right: 71,
+    right_share: 0.54,
+    gain_share: 0.52,
+    sessions: 14,
+    since: "2026-11-01",
+    needed: 100,
+    enough: true,
+    waiting: 40,
+    without_result: 1,
+    late: 2,
+    calibration: [
+      {
+        low: 0.5,
+        high: 0.6,
+        forecasts: 80,
+        mean_probability: 0.55,
+        gain_share: 0.51,
+        gain_low: 0.4,
+        gain_high: 0.62,
+      },
+    ],
+  },
+};
+const stockForecasts: StockForecasts = {
+  symbol: "TCS",
+  forecasts: [forecast],
+  without: [{ model_id: "m2", horizon: 20, as_of: "2026-12-21", made_at: "x", reason: "no trade" }],
+  models: [model],
+  synthetic: true,
+};
+
 const apiFor = (answer: unknown) => {
   const { fetch, calls } = fakeBackend(() => json(answer));
   return { api: createHttpApi({ fetch }), calls };
@@ -129,6 +217,38 @@ describe("answers from the backend", () => {
     expect(await api.getBacktest("r1")).toEqual(run);
     const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics, synthetic: true };
     expect(await apiFor({ runs: [summary] }).api.listBacktests()).toEqual([summary]);
+  });
+
+  it("reads the limits of a backtest from the tool's schema", async () => {
+    const whole = { type: "integer", minimum: 1, maximum: 9, default: 5 };
+    const properties = {
+      strategy: { enum: ["momentum", "one_we_dont_know"] },
+      costs: { enum: ["zerodha", "zero"] },
+      lookback: whole,
+      top_n: whole,
+      rebalance_days: whole,
+      initial_capital: { type: "number", minimum: 10_000, maximum: 1e12, default: 1_000_000 },
+      slippage_bps: whole,
+    };
+    const tools = [
+      { name: "other", input_schema: {} },
+      { name: "run_backtest", input_schema: { properties } },
+    ];
+    const { api, calls } = apiFor({ tools });
+    const rule = { min: 1, max: 9, whole: true, start: 5 };
+    expect(await api.getBacktestRules()).toEqual({
+      strategies: ["momentum"],
+      costs: ["zerodha", "zero"],
+      numbers: {
+        lookback: rule,
+        top_n: rule,
+        rebalance_days: rule,
+        initial_capital: { min: 10_000, max: 1e12, whole: false, start: 1_000_000 },
+        slippage_bps: rule,
+      },
+    });
+    expect(calls[0]?.path).toBe("/api/v1/tools");
+    await expect(apiFor({ tools: [] }).api.getBacktestRules()).rejects.toThrow(/run_backtest/);
   });
 
   it("reads a backtest where a number can't be worked out", async () => {
@@ -155,6 +275,180 @@ describe("answers from the backend", () => {
       path: "/api/v1/paper/kill-switch",
       body: { engaged: true, reason: "Stop" },
     });
+  });
+
+  it("keeps every field of the risk limits and the audit log", async () => {
+    const use = { unit: "inr", limit: "30000.00", used: "1200.50", used_pct: 4 } as const;
+    const risk: RiskData = {
+      limits_version: 2,
+      limits: [
+        { name: "max_daily_loss", ...use, subject: null },
+        { name: "max_order_value", ...use, used: null, used_pct: null, subject: "TCS" },
+      ],
+      exceptions: ["TCS"],
+      trading_state: "REDUCING",
+      trading_state_reason: "Careful",
+      synthetic: true,
+      as_of: "2026-12-21",
+    };
+    expect(await apiFor(risk).api.getRisk()).toEqual(risk);
+    const page: AuditPage = {
+      entries: [
+        {
+          seq: 9,
+          at: "2026-12-21T10:00:00Z",
+          actor: "session:1a2b3c4d/chat",
+          action: "order.place",
+          reason: "Why",
+          limits_version: 2,
+          trace_id: "t",
+        },
+      ],
+      next: 9,
+    };
+    const { api, calls } = apiFor(page);
+    expect(await api.getAudit(null)).toEqual(page);
+    await api.getAudit(9);
+    expect(calls.map(({ path }) => path)).toEqual(["/api/v1/audit", "/api/v1/audit?before=9"]);
+  });
+
+  it("keeps every field of the market regime, also while it is unknown", async () => {
+    const regime: MarketRegime = {
+      state: "volatile",
+      index: "Equal-weight universe",
+      trend_pct: -3.1,
+      volatility_pct: 1.6,
+      usual_volatility_pct: 0.8,
+      volatility_ratio: 2,
+      sessions: 272,
+      members: 40,
+      meta: META,
+    };
+    const { api, calls } = apiFor(regime);
+    expect(await api.getRegime()).toEqual(regime);
+    expect(calls[0]?.path).toBe("/api/v1/market/regime");
+    const unknown = { ...regime, state: "unknown", trend_pct: null, volatility_pct: null };
+    expect(await apiFor(unknown).api.getRegime()).toEqual(unknown);
+    await expect(apiFor({ ...regime, state: "great" }).api.getRegime()).rejects.toThrow(/state/);
+  });
+
+  it("keeps every field of the paper performance", async () => {
+    const known = { value: 0.05, reason: null };
+    const missing = { value: null, reason: "Needs 21 sessions, and there are 2." };
+    const performance: PaperPerformance = {
+      since: "2026-12-18",
+      as_of: "2026-12-21",
+      sessions: 2,
+      points: [
+        { date: "2026-12-18", equity: "100000000.01", benchmark: 100 },
+        { date: "2026-12-21", equity: "105000000.00", benchmark: null },
+      ],
+      total_return: known,
+      max_drawdown: known,
+      volatility: missing,
+      sharpe: missing,
+      benchmark: { name: "All", note: "No charges.", total_return: known },
+      excess_return: known,
+      source: "NSE",
+      synthetic: false,
+    };
+    const { api, calls } = apiFor(performance);
+    expect(await api.getPerformance()).toEqual(performance);
+    expect(calls[0]?.path).toBe("/api/v1/paper/performance");
+  });
+
+  it("keeps every field of announcements and impacts, and asks for one stock", async () => {
+    const said: AnnouncementsData = {
+      symbol: "M&M",
+      announcements: [
+        { date: "2026-12-21", category: "Board Meeting", subject: "Results", attachment: null },
+      ],
+      meta: { source: "NSE", as_of: "x", synthetic: false, rejected: 2, issues: ["Old"] },
+    };
+    const first = apiFor(said);
+    expect(await first.api.getAnnouncements("M&M")).toEqual(said);
+    expect(first.calls[0]?.path).toBe("/api/v1/market/announcements/M%26M?limit=30");
+
+    const link: EventLink = {
+      basis: "rule",
+      rule_ids: ["crude-ioc"],
+      what: "crude oil up",
+      reason: "costs",
+      direction: -1,
+      strength: "high",
+      source: "https://example.com/why",
+      stocks: ["IOC"],
+      stocks_total: 1,
+      stocks_without_prices: ["BPCL"],
+    };
+    const event = { id: "e", title: "T", source: "S", url: null, country: null, occurred_at: null };
+    const impacts: ImpactsData = {
+      events: [{ ...event, links: [link] }],
+      note: "Not forecasts.",
+      meta: { source: "W", as_of: null, synthetic: false, stocks_synthetic: true, detail: "d" },
+    };
+    const second = apiFor(impacts);
+    expect(await second.api.getImpacts(null)).toEqual(impacts);
+    await second.api.getImpacts("M&M");
+    expect(second.calls.map(({ path }) => path)).toEqual([
+      "/api/v1/intelligence/impacts?limit=30",
+      "/api/v1/intelligence/impacts?limit=30&symbol=M%26M",
+    ]);
+    for (const wrong of [{ basis: "model" }, { direction: 2 }]) {
+      const answer = { ...impacts, events: [{ ...event, links: [{ ...link, ...wrong }] }] };
+      await expect(apiFor(answer).api.getImpacts(null)).rejects.toThrow(/links\[0\]/);
+    }
+  });
+
+  it("keeps every field of the forecasts and their track record", async () => {
+    const { api, calls } = apiFor(stockForecasts);
+    expect(await api.getForecasts("BSE:TCS", 5)).toEqual(stockForecasts);
+    await api.getForecasts("TCS", null);
+    const history: ForecastHistory = {
+      symbol: "TCS",
+      horizon: 5,
+      forecasts: [{ ...forecast, result: "right", actual_return: 0.01, left_out: "low_liquidity" }],
+      models: [{ ...model, stage: "retired" }],
+      synthetic: true,
+    };
+    expect(await apiFor(history).api.getForecastHistory("TCS", 5)).toEqual(history);
+    const rankings: ForecastRankings = {
+      horizon: 5,
+      as_of: "2026-12-21",
+      model,
+      held_back: false,
+      bearish_tested: true,
+      bullish: [{ rank: 1, score: 0.4, forecast }],
+      bearish: [],
+      considered: 4,
+      left_out: { direction_unclear: 3 },
+      without_forecast: 2,
+      synthetic: true,
+    };
+    const ranked = apiFor(rankings);
+    expect(await ranked.api.getForecastRankings(5, false)).toEqual(rankings);
+    expect([...calls, ...ranked.calls].map(({ path }) => path)).toEqual([
+      "/api/v1/forecasts/stocks/BSE%3ATCS?horizon=5",
+      "/api/v1/forecasts/stocks/TCS",
+      "/api/v1/forecasts/rankings?horizon=5&allow_experimental=false",
+    ]);
+  });
+
+  it("never takes a stage it doesn't know for a model in use", async () => {
+    const odd = { ...stockForecasts, models: [{ ...model, stage: "paused" }] };
+    expect((await apiFor(odd).api.getForecasts("TCS", 5)).models[0]?.stage).toBe("candidate");
+    const lacking = { ...stockForecasts, models: [{ ...model, track_record: null }] };
+    await expect(apiFor(lacking).api.getForecasts("TCS", 5)).rejects.toThrow(/track_record/);
+  });
+
+  it("keeps the last digit of a large amount, and refuses money sent as a number", async () => {
+    const large = { ...account, cash: "100000000.01", equity: "9007199254740993.01" };
+    const read = await apiFor(large).api.getAccount();
+    expect(formatInr(read.cash)).toBe("₹10,00,00,000.01");
+    expect(formatInr(read.equity)).toBe("₹9,00,71,99,25,47,40,993.01");
+    await expect(apiFor({ ...account, cash: 100_000_000.01 }).api.getAccount()).rejects.toThrow(
+      /cash/,
+    );
   });
 
   it("keeps every field of conversations, the overview and the services", async () => {

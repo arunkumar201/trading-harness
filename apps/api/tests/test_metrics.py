@@ -20,3 +20,9 @@ async def test_made_up_paths_and_methods_share_one_label(client: Client) -> None
     assert "secret-path" not in text
     assert "MADEUP" not in text
     assert 'route="unmatched"' in text
+
+
+async def test_unknown_worldmonitor_categories_are_exported(client: Client) -> None:
+    client.services.worldmonitor.unknown_categories.inc()
+    text = (await client.get("/metrics")).text
+    assert "worldmonitor_unknown_categories_total 1.0" in text

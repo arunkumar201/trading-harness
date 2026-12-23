@@ -1,6 +1,6 @@
 import { memo, type KeyboardEvent } from "react";
 
-import { LiveChangePct, LivePrice } from "@/components/live-price";
+import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
 import { SymbolName } from "@/components/symbol-name";
 import { cn } from "@/lib/utils";
 
@@ -49,7 +49,11 @@ export const WatchlistRow = memo(function WatchlistRow({
       >
         <SymbolName symbol={symbol} className="font-semibold" />
         <LivePrice symbol={symbol} className="text-right" />
-        <span className="truncate text-xs text-muted-foreground">{name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate text-xs text-muted-foreground">{name}</span>
+          <PriceMarks symbol={symbol} className="ml-auto" />
+          <CloseNote symbol={symbol} className="ml-auto shrink-0" />
+        </span>
         <LiveChangePct symbol={symbol} className="text-right text-xs" />
       </button>
       <RowMenu symbol={symbol} tabbable={tabbable} onAction={onAction} />

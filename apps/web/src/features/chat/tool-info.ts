@@ -6,9 +6,12 @@ import type { ToolCallView } from "./store";
 /** Tool names are in docs/contract.md. A tool added later still gets a readable name below. */
 const NAMES: Record<string, string> = {
   list_instruments: "Stock list",
+  get_quote: "Price",
   get_price_history: "Price history",
   get_market_overview: "Market overview",
+  get_stock_forecast: "Forecast",
   run_backtest: "Backtest",
+  replay_backtest: "Backtest replay",
   get_factor_ic: "Factor test",
   get_paper_account: "Paper account",
   draft_paper_order: "Paper order draft",
@@ -16,6 +19,14 @@ const NAMES: Record<string, string> = {
   cancel_paper_order: "Cancel paper order",
   get_world_events: "News and events",
   get_world_market_data: "World markets",
+  get_live_analysis: "Live analysis",
+  scan_live_analysis: "Live analysis ranking",
+  get_analysis_events: "Live analysis changes",
+  get_service_status: "Services",
+  start_research: "Research",
+  get_research_report: "Research report",
+  list_research_runs: "Research runs",
+  cancel_research: "Stop research",
 };
 
 /** `market.get_quote`, `market__get_quote` and `get_quote` are all "Price". */
@@ -72,7 +83,13 @@ export const resultDraft = (tool: ToolCallView): OrderDraft | null =>
 export function resultBacktestId(tool: ToolCallView): string | null {
   if (!tool.result) return null;
   const { data } = tool.result;
-  const named = findText(data, ["backtest_id", "run_id"]);
-  if (named || !changesBacktests(tool.name)) return named;
-  return findText(data, ["id"]);
+  // A research run has a run_id too, and there is no backtest behind it.
+  const names = changesBacktests(tool.name) ? ["backtest_id", "run_id", "id"] : ["backtest_id"];
+  return names.map((name) => findText(data, [name])).find(Boolean) ?? null;
 }
+
+/** A run that a tool started, read or stopped. */
+export const resultResearchId = (tool: ToolCallView): string | null =>
+  tool.result && /(^|[._/])(start_research|get_research_report|cancel_research)$/.test(tool.name)
+    ? findText(tool.result.data, ["run_id"])
+    : null;

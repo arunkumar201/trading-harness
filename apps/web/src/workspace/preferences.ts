@@ -5,7 +5,22 @@ import type { Side, Timeframe } from "@/api/types";
 
 export type Theme = "system" | "dark" | "light";
 export type LeftTab = "watchlist" | "screener";
-export type DockTab = "positions" | "orders" | "alerts" | "predictions" | "backtests" | "news";
+export type DockTab =
+  | "positions"
+  | "performance"
+  | "orders"
+  | "risk"
+  | "alerts"
+  | "predictions"
+  | "backtests"
+  | "research"
+  | "news"
+  | "audit"
+  | "data"
+  | "admin";
+/** On screen all the time in a wide window. A phone shows them one at a time, like the rest. */
+export type FixedPanel = "chart" | "trade" | "chat";
+export type DrawingKind = "trend" | "level" | "range";
 
 interface Preferences {
   theme: Theme;
@@ -78,7 +93,34 @@ export const usePreferences = create<Preferences>()(
   ),
 );
 
+/**
+ * Takes over the watchlist when another tab changes it. Without this, the next change here would undo
+ * that one. Each tab keeps its own symbol and panels. Returns how to stop.
+ */
+export function followOtherTabs(): () => void {
+  window.addEventListener("storage", takeWatchlist);
+  return () => window.removeEventListener("storage", takeWatchlist);
+}
+
+function takeWatchlist({ key, newValue }: StorageEvent): void {
+  if (key !== usePreferences.persist.getOptions().name || !newValue) return;
+  const theirs = (JSON.parse(newValue) as { state?: Partial<Preferences> }).state?.watchlist;
+  // Setting an equal list would answer the other tab, which would answer this one, and so on.
+  if (!theirs || theirs.join() === usePreferences.getState().watchlist.join()) return;
+  usePreferences.setState({ watchlist: theirs });
+}
+
 const LEFT_TABS: readonly string[] = ["watchlist", "screener"] satisfies LeftTab[];
+
+const FIXED: readonly string[] = ["chart", "trade", "chat"] satisfies FixedPanel[];
+
+/** Which tab setting shows a panel. Empty for a panel that has no tab in a wide window. */
+export const tabFor = (
+  id: LeftTab | DockTab | FixedPanel,
+): Partial<Pick<Preferences, "leftTab" | "dockTab">> => {
+  if (FIXED.includes(id)) return {};
+  return LEFT_TABS.includes(id) ? { leftTab: id as LeftTab } : { dockTab: id as DockTab };
+};
 
 /** Requests from one panel to another. Not kept after a reload. */
 interface Intents {
@@ -88,12 +130,18 @@ interface Intents {
   chatDraft: { id: number; text: string } | null;
   /** The backtest the results panel should open. */
   backtestId: string | null;
+  /** The research run the research panel should open. */
+  researchId: string | null;
   /** The panel to bring to the front. A new object each time, so asking twice still counts. */
-  panel: { id: LeftTab | DockTab | "chart" } | null;
-  openPanel: (id: LeftTab | DockTab) => void;
+  panel: { id: LeftTab | DockTab | FixedPanel } | null;
+  /** The drawing tool in hand. The next press on the chart places a point with it. */
+  drawTool: DrawingKind | null;
+  openPanel: (id: LeftTab | DockTab | FixedPanel) => void;
+  startDrawing: (kind: DrawingKind) => void;
   openTicket: (ticket: { symbol: string; side: Side; quantity?: number; price?: number }) => void;
   askInChat: (text: string) => void;
   openBacktest: (id: string) => void;
+  openResearch: (id: string) => void;
 }
 
 let nextId = 1;
@@ -102,13 +150,14 @@ export const useIntents = create<Intents>()((set) => ({
   ticket: null,
   chatDraft: null,
   backtestId: null,
+  researchId: null,
   panel: null,
+  drawTool: null,
   openPanel: (id) => {
     set({ panel: { id } });
-    usePreferences.setState(
-      LEFT_TABS.includes(id) ? { leftTab: id as LeftTab } : { dockTab: id as DockTab },
-    );
+    usePreferences.setState(tabFor(id));
   },
+  startDrawing: (drawTool) => set({ drawTool, panel: { id: "chart" } }),
   openTicket: (ticket) => {
     set({ ticket: { id: nextId++, ...ticket } });
     usePreferences.setState({ symbol: ticket.symbol });
@@ -117,5 +166,9 @@ export const useIntents = create<Intents>()((set) => ({
   openBacktest: (backtestId) => {
     set({ backtestId, panel: { id: "backtests" } });
     usePreferences.setState({ dockTab: "backtests" });
+  },
+  openResearch: (researchId) => {
+    set({ researchId, panel: { id: "research" } });
+    usePreferences.setState({ dockTab: "research" });
   },
 }));

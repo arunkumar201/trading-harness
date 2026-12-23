@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds and starts the app in Docker, then waits until it is healthy.
 #
-#   scripts/start.sh                 web, API, worker, PostgreSQL and Redis
-#   scripts/start.sh --metrics       also Prometheus and Grafana
+#   scripts/start.sh                 web, API, market, core, worker, PostgreSQL and Redis
+#   scripts/start.sh --metrics       also Prometheus, Grafana and Jaeger
 #   scripts/start.sh --worldmonitor  also WorldMonitor, as its own separate stack
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
@@ -30,13 +30,26 @@ fi
 ensure_network
 if $worldmonitor; then scripts/worldmonitor.sh start; fi
 
+# shellcheck disable=SC2119 # the app's own project needs no options
+start_database
 set -- compose
-if $metrics; then set -- "$@" --profile metrics; fi
+if $metrics; then
+  set -- "$@" --profile metrics
+  export JAEGER_URL=http://jaeger:4318 # compose.yaml passes it on to our processes
+fi
 docker "$@" up --detach --build --wait --wait-timeout 300 ||
   die "Something did not become healthy. Look at: docker compose ps, then docker compose logs"
 
 say "App:     http://localhost:$(setting WEB_PORT 3100)"
 say "API:     http://localhost:$(setting API_PORT 8000)/docs"
+case "$address" in
+  127.* | localhost | ::1) ;;
+  *)
+    say "Note: other computers can open the app, but can sign in over https only: on a plain http"
+    say "      address the browser throws the login cookie away. Put a proxy with HTTPS in front. See infra/README.md."
+    ;;
+esac
 if $metrics; then
   say "Grafana: http://localhost:$(setting GRAFANA_PORT 3001) (user admin, password in .env)"
+  say "Traces:  http://localhost:$(setting JAEGER_PORT 16686)"
 fi

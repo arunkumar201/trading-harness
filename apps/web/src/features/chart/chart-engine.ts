@@ -12,13 +12,16 @@ import type { Bar, Quote, Timeframe } from "@/api/types";
 
 import { ChartModel } from "./chart-model";
 import { fade, type ChartColors } from "./colors";
+import type { Drawing, Point } from "./drawings/drawing";
+import { barIndexAt, movePoint, priceStep, roundPrice, shapeOf } from "./drawings/geometry";
 import { IndicatorPlots } from "./indicator-plots";
 import { PricePlot } from "./price-plot";
+import { chartTime } from "./series-data";
 import type { ChartStyle, IndicatorSettings } from "./settings";
 import type { StudyValues } from "./studies";
 import { formatCrosshairTime, formatTick } from "./time";
 import type { PaperActivity } from "./trades";
-import { carryRange, zoomRange, type LogicalRange } from "./view-range";
+import { carryRange, revealBar, zoomRange, type LogicalRange } from "./view-range";
 
 /** Wide enough to tell candles apart, so a long history opens on its newest part. */
 const BAR_WIDTH = 7;
@@ -40,6 +43,8 @@ export interface ChartData {
 interface EngineOptions {
   colors: ChartColors;
   onReading: (reading: BarReading | null) => void;
+  /** The pointer moved over the price, or was pressed there. */
+  onPoint: (point: Point, pressed: boolean) => void;
 }
 
 /** Everything that touches lightweight-charts. No React in here: hooks call these methods. */
@@ -48,6 +53,7 @@ export class ChartEngine {
   private readonly price: PricePlot;
   private readonly indicators: IndicatorPlots;
   private readonly onReading: EngineOptions["onReading"];
+  private readonly onPoint: EngineOptions["onPoint"];
   private model: ChartModel | null = null;
   private hovered: number | null = null;
   /** How many bars the canvas holds. The model can be ahead of it. */
@@ -56,6 +62,7 @@ export class ChartEngine {
 
   constructor(container: HTMLElement, options: EngineOptions) {
     this.onReading = options.onReading;
+    this.onPoint = options.onPoint;
     this.chart = createChart(container, {
       autoSize: true,
       localization: { locale: "en-IN", timeFormatter: this.formatTime },
@@ -75,6 +82,7 @@ export class ChartEngine {
     this.indicators = new IndicatorPlots(this.chart, options.colors);
     this.chart.panes()[0]?.setPreserveEmptyPane(true);
     this.chart.subscribeCrosshairMove(this.onCrosshair);
+    this.chart.subscribeClick(this.onClick);
   }
 
   setView(style: ChartStyle, indicators: IndicatorSettings): void {
@@ -137,6 +145,45 @@ export class ChartEngine {
     this.price.setActivity(activity, this.model);
   }
 
+  setDrawings(drawings: readonly Drawing[]): void {
+    this.price.drawings.setDrawings(drawings);
+  }
+
+  setDraft(draft: Drawing | null): void {
+    this.price.drawings.setDraft(draft);
+  }
+
+  /** False when the drawing needs bars that are not loaded. */
+  canShow(drawing: Drawing): boolean {
+    return this.model !== null && shapeOf(drawing, this.model.bars, this.model.timeframe) !== null;
+  }
+
+  /** Moves a point by bars and price steps. With no point yet, starts at the last price. */
+  movePoint(point: Point | null, bars: number, steps: number): Point | null {
+    const last = this.lastBar();
+    if (!this.model || !last) return null;
+    if (!point) return { time: last.time, price: roundPrice(last.close) };
+    const { from, to } = this.chart.timeScale().getVisibleLogicalRange() ?? { from: 0, to: 0 };
+    const inView = this.model.bars.slice(Math.max(0, Math.floor(from)), Math.ceil(to) + 1);
+    const price = steps * priceStep(inView);
+    return movePoint(point, { bars, price }, this.model.bars, this.model.timeframe);
+  }
+
+  /** Puts the crosshair on a point and scrolls its bar into view. */
+  showCursor({ time, price }: Point): void {
+    if (!this.model) return;
+    const { bars, timeframe } = this.model;
+    const scale = this.chart.timeScale();
+    const range = scale.getVisibleLogicalRange();
+    const moved = range && revealBar(range, barIndexAt(time, bars, timeframe));
+    if (moved && moved !== range) scale.setVisibleLogicalRange(moved);
+    this.price.showCrosshair(price, chartTime(time, timeframe));
+  }
+
+  hideCursor(): void {
+    this.chart.clearCrosshairPosition();
+  }
+
   setColors(colors: ChartColors): void {
     this.draw();
     this.chart.applyOptions(colorOptions(colors));
@@ -170,6 +217,7 @@ export class ChartEngine {
 
   destroy(): void {
     this.chart.unsubscribeCrosshairMove(this.onCrosshair);
+    this.chart.unsubscribeClick(this.onClick);
     this.chart.remove();
   }
 
@@ -187,7 +235,24 @@ export class ChartEngine {
   private readonly formatTime = (time: unknown): string =>
     formatCrosshairTime(Number(time), this.model?.timeframe ?? "1d");
 
-  private readonly onCrosshair = ({ logical }: MouseEventParams): void => {
+  private readonly onClick = (event: MouseEventParams): void => {
+    const point = this.pointAt(event);
+    if (point) this.onPoint(point, true);
+  };
+
+  /** The bar and price under the pointer. Null over an indicator's pane or outside the chart. */
+  private pointAt({ logical, point, paneIndex }: MouseEventParams): Point | null {
+    const bars = this.model?.bars ?? [];
+    if (logical === undefined || !point || paneIndex) return null;
+    const bar = bars[Math.min(bars.length - 1, Math.max(0, Math.round(logical)))];
+    const price = this.price.priceAt(point.y);
+    return bar && price !== null && price > 0 ? { time: bar.time, price: roundPrice(price) } : null;
+  }
+
+  private readonly onCrosshair = (event: MouseEventParams): void => {
+    const point = this.pointAt(event);
+    if (point) this.onPoint(point, false);
+    const { logical } = event;
     const index = logical === undefined ? null : Math.round(logical);
     const inside = index !== null && index >= 0 && index < (this.model?.bars.length ?? 0);
     const hovered = inside ? index : null;

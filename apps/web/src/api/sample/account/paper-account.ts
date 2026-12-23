@@ -1,19 +1,41 @@
-import type { AccountSnapshot, OrderDraft, OrderTicket, OrderView } from "../../types";
+import type {
+  AccountSnapshot,
+  Money,
+  OrderDraft,
+  OrderTicket,
+  OrderView,
+  PaperPerformance,
+  RiskData,
+} from "../../types";
 import { ApiError } from "../../client";
 import { formatInrWhole } from "@/lib/format";
-import { toPaise, toRupees } from "../money";
+import { toNumber } from "@/lib/money";
+import { toPaise } from "../money";
 import type { JsonStore } from "../storage";
 import { fillPrice } from "./fills";
-import { applyFill, costToBuy, equityAt, freeCash, isWaiting, type PriceSource } from "./ledger";
+import {
+  applyFill,
+  costToBuy,
+  equityAt,
+  freeCash,
+  isWaiting,
+  type PriceSource,
+  recordCloses,
+} from "./ledger";
+import { performanceView } from "./performance";
+import { riskView } from "./risk";
 import { referencePrice, refusal } from "./rules";
 import { LIMITS, type AccountState, type StoredOrder } from "./state";
 import { accountView, orderView } from "./view";
 
 const MAX_ORDERS = 500;
 
+/** Hears of each change. `actor` is left out for what the person did. */
+type Log = (action: string, reason: string | null, actor?: string) => void;
+
 /** A refused order may hold any number, and only whole paise can be saved. */
-function inPaise(value: number | null): number | null {
-  const paise = toPaise(value ?? Number.NaN);
+function inPaise(value: Money | null): number | null {
+  const paise = toPaise(toNumber(value) ?? Number.NaN);
   return Number.isSafeInteger(paise) ? paise : null;
 }
 
@@ -23,17 +45,20 @@ export class PaperAccount {
   private readonly store: JsonStore<AccountState>;
   private readonly now: () => number;
   private readonly state: AccountState;
+  private readonly log: Log;
 
   constructor(
     prices: PriceSource,
     store: JsonStore<AccountState>,
     now: () => number,
     state: AccountState,
+    log: Log = () => {},
   ) {
     this.prices = prices;
     this.store = store;
     this.now = now;
     this.state = state;
+    this.log = log;
     this.onPrices();
     this.save();
   }
@@ -42,13 +67,22 @@ export class PaperAccount {
     return accountView(this.state, this.prices);
   }
 
+  risk(): RiskData {
+    return riskView(this.state, this.prices);
+  }
+
+  performance(index: readonly { date: string; value: number }[]): PaperPerformance {
+    return performanceView(this.state, this.prices, index);
+  }
+
   /** The same `client_order_id` gives back the first order, so a retry can't buy twice. */
-  place(ticket: OrderTicket): OrderView {
+  place(ticket: OrderTicket, action = "order.place"): OrderView {
     const known = ticket.client_order_id ? this.placedAs(ticket.client_order_id) : null;
     if (known) return known;
 
     const reason = refusal(this.state, ticket, this.prices);
     const order = this.record(ticket, reason);
+    this.log(action, reason);
     if (reason === null) {
       this.tryFill(order);
       this.checkDailyLoss();
@@ -63,7 +97,7 @@ export class PaperAccount {
     return order ? orderView(order) : null;
   }
 
-  /** What an order would come to now, in rupees. Throws the reason when it would be refused. */
+  /** What an order would come to now, in paise. Throws the reason when it would be refused. */
   estimate(order: OrderDraft["ticket"]): { value: number; charges: number } {
     const reason = refusal(this.state, order, this.prices);
     if (reason !== null) throw new ApiError("order_refused", reason, 400);
@@ -74,7 +108,7 @@ export class PaperAccount {
       { ...order, price },
       this.prices.session,
     );
-    return { value: toRupees(price * order.quantity), charges: toRupees(charges) };
+    return { value: price * order.quantity, charges };
   }
 
   cancel(id: string): OrderView {
@@ -85,12 +119,15 @@ export class PaperAccount {
     }
     order.status = "CANCELLED";
     order.reason = "You cancelled it.";
+    this.log("order.cancel", order.reason);
     this.save();
     return orderView(order);
   }
 
   setKillSwitch(engaged: boolean, reason: string): AccountSnapshot {
-    if (engaged) this.engageKillSwitch(reason.trim() || "Turned on by hand.");
+    const why = reason.trim() || "Turned on by hand.";
+    this.log(engaged ? "trading.halted" : "trading.active", why);
+    if (engaged) this.engageKillSwitch(why);
     else {
       this.state.kill = { engaged: false, reason: null };
       // Turning it off does not undo a day's loss, so past the limit it goes straight back on.
@@ -105,6 +142,7 @@ export class PaperAccount {
     const { state, prices } = this;
     const newSession = state.dayStart.session !== prices.session;
     if (newSession) {
+      recordCloses(state, prices);
       state.dayStart = {
         session: prices.session,
         equity: equityAt(state, (symbol) => prices.previousClose(symbol)),
@@ -113,6 +151,7 @@ export class PaperAccount {
     // Oldest first, so an earlier order is not overtaken by a later one.
     const waiting = state.orders.filter(isWaiting).toReversed();
     const changes = waiting.map((order) => this.tryFill(order));
+    if (changes.includes(true)) this.log("account.refresh", null, "system");
     const stopped = this.checkDailyLoss();
     if (newSession || stopped || changes.includes(true)) this.save();
   }
@@ -163,6 +202,7 @@ export class PaperAccount {
     order.averagePrice = price;
     order.filled = order.quantity;
     order.status = "COMPLETE";
+    order.filledAt = new Date(this.now()).toISOString();
     return true;
   }
 
@@ -171,9 +211,9 @@ export class PaperAccount {
     if (state.kill.engaged) return false;
     const loss = state.dayStart.equity - equityAt(state, (symbol) => prices.last(symbol));
     if (loss < LIMITS.max_daily_loss * 100) return false;
-    this.engageKillSwitch(
-      `Today's loss reached the limit of ${formatInrWhole(LIMITS.max_daily_loss)}.`,
-    );
+    const why = `Today's loss reached the limit of ${formatInrWhole(LIMITS.max_daily_loss)}.`;
+    this.engageKillSwitch(why);
+    this.log("trading.halted", why, "system");
     return true;
   }
 

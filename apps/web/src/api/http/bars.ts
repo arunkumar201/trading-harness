@@ -93,10 +93,12 @@ export async function fetchDaily(
 }
 
 const NO_INTERVALS = "bar intervals";
+/** With a status that says "not there", so that nobody waits for a second try. */
 const unsupported = (timeframe: Intraday) =>
   new ApiError(
     "unsupported_timeframe",
     `This backend has no ${timeframe} bars yet. Choose 1d or 1w.`,
+    404,
   );
 
 async function fetchIntraday(
@@ -113,7 +115,11 @@ async function fetchIntraday(
     if (interval === undefined || interval === null) transport.markMissing(NO_INTERVALS);
     return interval === timeframe ? intradaySeries(value, at) : null;
   };
-  const raw = await transport.json(path, decode, { signal });
+  const raw = await transport.json(path, decode, { signal }).catch((error: unknown) => {
+    // It knows intervals but runs without a live feed. An unknown stock is another 404.
+    if (error instanceof ApiError && error.code === "not_found") return null;
+    throw error;
+  });
   if (!raw) throw unsupported(timeframe);
   return checked(raw, symbol);
 }

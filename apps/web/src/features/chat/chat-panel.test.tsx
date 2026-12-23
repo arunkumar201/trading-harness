@@ -1,6 +1,6 @@
 import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { StrictMode } from "react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { useAccount } from "@/api/queries";
@@ -9,7 +9,8 @@ import { makeAccount, renderPanel } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ChatPanel, resetChat } from ".";
-import { useChatStore } from "./store";
+import { EMPTY_CHAT, rememberChat, rememberedChat, useChatStore } from "./store";
+import { changesAccount, toolTitle } from "./tool-info";
 
 const Account = () => <span>{useAccount().data?.cash}</span>;
 
@@ -253,6 +254,26 @@ it("opens a backtest, and says why a tool failed", async () => {
   expect(useIntents.getState().backtestId).toBe("bt-7");
 });
 
+it("opens a research run in its own panel, and not as a backtest", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/research TCS{Enter}");
+  await chat.emit(
+    { type: "tool_start", call_id: "1", name: "start_research", arguments: { symbol: "TCS" } },
+    {
+      type: "tool_end",
+      call_id: "1",
+      name: "start_research",
+      ok: true,
+      result: result({ data: { run_id: "r-1", status: "queued", symbol: "TCS" } }),
+    },
+  );
+  expect(screen.getByRole("button", { name: "Raw data" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open backtest" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Open research" }));
+  expect(useIntents.getState()).toMatchObject({ researchId: "r-1", panel: { id: "research" } });
+});
+
 it("asks for the account again after a paper order", async () => {
   const chat = manualChat();
   const getAccount = vi.fn(async () => makeAccount());
@@ -276,7 +297,7 @@ it("works the command menu from the keyboard", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
   await user.type(box(), "/");
-  expect(screen.getAllByRole("option")).toHaveLength(10);
+  expect(screen.getAllByRole("option")).toHaveLength(14);
   await user.type(box(), "p");
   await user.keyboard("{ArrowDown}");
   const active = screen.getByRole("option", { selected: true });
@@ -288,6 +309,26 @@ it("works the command menu from the keyboard", async () => {
   // The symbol is selected, so typing replaces it.
   await user.keyboard("INFY{Enter}");
   expect(chat.requests[0]?.message).toBe("/price INFY");
+});
+
+it("offers the live analysis commands with the stock on the chart", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/an{Enter}");
+  expect(box()).toHaveValue("/analyze TCS");
+  await user.clear(box());
+  await user.type(box(), "/sc{Enter}{Enter}");
+  expect(chat.requests[0]?.message).toBe("/scan");
+});
+
+it.each([
+  ["replay_backtest", "Backtest replay"],
+  ["get_live_analysis", "Live analysis"],
+  ["scan_live_analysis", "Live analysis ranking"],
+  ["get_analysis_events", "Live analysis changes"],
+])("names %s in plain words and never takes it for a trade", (name, title) => {
+  expect(toolTitle(name)).toBe(title);
+  expect(changesAccount(name)).toBe(false);
 });
 
 it("closes the command menu with Escape and sends a complete command with one Enter", async () => {
@@ -342,6 +383,83 @@ it("opens an earlier chat and starts a new one", async () => {
   await user.click(screen.getByRole("button", { name: "New chat" }));
   expect(log().queryByText("Welcome back")).toBeNull();
   expect(useChatStore.getState().conversationId).toBeNull();
+});
+
+const savedChat = (id: string): Conversation => ({
+  id,
+  title: "Old",
+  messages: [
+    { id: "a", role: "user", content: "Hello", tool_calls: [], created_at: "2026-12-21" },
+    { id: "b", role: "assistant", content: "Kept", tool_calls: [], created_at: "2026-12-21" },
+  ],
+});
+/** What a reload does: the page forgets, the tab's storage does not. */
+const reload = () => act(() => useChatStore.setState(EMPTY_CHAT));
+
+describe("after a reload", () => {
+  it("shows the earlier chat and goes on with it", async () => {
+    const chat = manualChat();
+    const first = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+    await first.user.type(box(), "Hello{Enter}");
+    await chat.emit({ type: "conversation", id: "c1" }, { type: "done", message_id: "b" });
+    first.unmount();
+    reload();
+    const getConversation = vi.fn(async (id: string) => savedChat(id));
+    const { user } = renderPanel(
+      <StrictMode>
+        <ChatPanel />
+      </StrictMode>,
+      { streamChat: chat.streamChat, getConversation },
+    );
+    expect(await log().findByText("Kept")).toBeVisible();
+    await user.type(box(), "And now?{Enter}");
+    expect(chat.requests.at(-1)).toEqual({ conversation_id: "c1", message: "And now?" });
+  });
+
+  it("stays empty after New chat", async () => {
+    rememberChat("c1");
+    const getConversation = vi.fn(async (id: string) => savedChat(id));
+    const first = renderPanel(<ChatPanel />, { getConversation });
+    await log().findByText("Kept");
+    await first.user.click(screen.getByRole("button", { name: "New chat" }));
+    first.unmount();
+    reload();
+    renderPanel(<ChatPanel />, { getConversation });
+    expect(getConversation).toHaveBeenCalledTimes(1);
+    expect(log().queryByText("Kept")).toBeNull();
+  });
+
+  it("forgets a chat that is gone, and says so when the backend is down", async () => {
+    rememberChat("c1");
+    const gone = renderPanel(<ChatPanel />, {
+      getConversation: () => Promise.reject(new ApiError("not_found", "No such chat.", 404)),
+    });
+    await waitFor(() => expect(rememberedChat()).toBeNull());
+    expect(screen.queryByRole("alert")).toBeNull();
+    gone.unmount();
+    rememberChat("c1");
+    renderPanel(<ChatPanel />, {
+      getConversation: () => Promise.reject(new ApiError("offline", "The backend is down.")),
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("The backend is down.");
+    expect(rememberedChat()).toBe("c1");
+  });
+
+  it("lets a question asked meanwhile start its own chat", async () => {
+    rememberChat("c1");
+    const slow: { done?: (value: Conversation) => void } = {};
+    const chat = manualChat();
+    const { user } = renderPanel(<ChatPanel />, {
+      streamChat: chat.streamChat,
+      getConversation: () => new Promise<Conversation>((resolve) => (slow.done = resolve)),
+    });
+    await user.type(box(), "New one{Enter}");
+    await chat.emit({ type: "conversation", id: "c2" });
+    await act(async () => slow.done?.(savedChat("c1")));
+    expect(chat.requests).toEqual([{ conversation_id: null, message: "New one" }]);
+    expect(log().queryByText("Kept")).toBeNull();
+    expect(rememberedChat()).toBe("c2");
+  });
 });
 
 it("says nothing about a chat that failed to open after another one opened", async () => {

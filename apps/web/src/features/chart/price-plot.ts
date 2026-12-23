@@ -14,6 +14,7 @@ import { formatPrice } from "@/lib/format";
 
 import type { ChartModel } from "./chart-model";
 import type { ChartColors } from "./colors";
+import { DrawingsPlot } from "./drawings/drawings-plot";
 import { candlePoint, chartTime, closePoint } from "./series-data";
 import type { ChartStyle } from "./settings";
 import { tradeMarkers, type PaperActivity, type PriceLevel } from "./trades";
@@ -24,8 +25,9 @@ type Drawn =
   | { style: "candles"; series: ISeriesApi<"Candlestick"> }
   | { style: "line"; series: ISeriesApi<"Line"> };
 
-/** The price itself, with the paper orders and price levels that belong to it. */
+/** The price itself, with the paper orders, price levels and drawings that belong to it. */
 export class PricePlot {
+  readonly drawings: DrawingsPlot;
   private readonly chart: IChartApi;
   private colors: ChartColors;
   private drawn: Drawn;
@@ -36,6 +38,7 @@ export class PricePlot {
   constructor(chart: IChartApi, colors: ChartColors, style: ChartStyle) {
     this.chart = chart;
     this.colors = colors;
+    this.drawings = new DrawingsPlot(colors);
     this.drawn = this.add(style);
     this.markers = createSeriesMarkers<Time>(this.drawn.series, []);
   }
@@ -43,6 +46,7 @@ export class PricePlot {
   setStyle(style: ChartStyle, model: ChartModel | null): void {
     if (style === this.drawn.style) return;
     this.markers.detach();
+    this.drawn.series.detachPrimitive(this.drawings);
     this.chart.removeSeries(this.drawn.series);
     this.drawn = this.add(style);
     this.markers = createSeriesMarkers<Time>(this.drawn.series, []);
@@ -53,6 +57,7 @@ export class PricePlot {
 
   setColors(colors: ChartColors, model: ChartModel | null): void {
     this.colors = colors;
+    this.drawings.setColors(colors);
     if (this.drawn.style === "candles") this.drawn.series.applyOptions(candleColors(colors));
     else this.drawn.series.applyOptions({ color: colors.primary });
     if (model) this.drawMarkers(model);
@@ -67,6 +72,7 @@ export class PricePlot {
 
   setData(model: ChartModel): void {
     const { bars, timeframe } = model;
+    this.drawings.setModel(model);
     if (this.drawn.style === "candles") {
       this.drawn.series.setData(bars.map((bar) => candlePoint(bar, timeframe)));
     } else {
@@ -83,6 +89,14 @@ export class PricePlot {
     } else {
       this.drawn.series.update(closePoint(bar, model.timeframe));
     }
+  }
+
+  priceAt(y: number): number | null {
+    return this.drawn.series.coordinateToPrice(y);
+  }
+
+  showCrosshair(price: number, time: Time): void {
+    this.chart.setCrosshairPosition(price, time, this.drawn.series);
   }
 
   /** Draws the price above the volume bars and below the averages. */
@@ -126,14 +140,18 @@ export class PricePlot {
   private add(style: ChartStyle): Drawn {
     if (style === "candles") {
       const options = { ...candleColors(this.colors), priceFormat: PRICE_FORMAT };
-      return { style, series: this.chart.addSeries(CandlestickSeries, options, 0) };
+      const series = this.chart.addSeries(CandlestickSeries, options, 0);
+      series.attachPrimitive(this.drawings);
+      return { style, series };
     }
     const options = {
       color: this.colors.primary,
       lineWidth: 2,
       priceFormat: PRICE_FORMAT,
     } as const;
-    return { style, series: this.chart.addSeries(LineSeries, options, 0) };
+    const series = this.chart.addSeries(LineSeries, options, 0);
+    series.attachPrimitive(this.drawings);
+    return { style, series };
   }
 }
 

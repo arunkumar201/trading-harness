@@ -7,11 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+export function SignIn({ onSignedIn }: { onSignedIn: () => void | Promise<void> }) {
   const api = useApi();
   const id = useId();
   // The password stays in the field and out of React state, so it is gone once the field is cleared.
   const field = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -31,15 +32,15 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     setError(null);
     setBusy(true);
     try {
-      await api.signIn(password);
+      await (name.trim() ? api.signIn(password, name.trim()) : api.signIn(password));
     } catch (reason) {
       setError(errorMessage(reason));
       setBusy(false);
       input.focus();
       return;
     }
+    await onSignedIn();
     setBusy(false);
-    onSignedIn();
   };
 
   return (
@@ -56,8 +57,22 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
             Sign in to the workspace
           </h1>
           <p id={`${id}-hint`} className="text-muted-foreground">
-            Use the password set on your backend. This page does not keep it.
+            Leave the name empty to use the password set on your backend. This page does not keep
+            your password.
           </p>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-name`}>Name</Label>
+          <Input
+            id={`${id}-name`}
+            autoComplete="username"
+            autoCapitalize="none"
+            spellCheck={false}
+            maxLength={32}
+            readOnly={busy}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
         </div>
         <div className="grid gap-2">
           <Label htmlFor={`${id}-password`}>Password</Label>

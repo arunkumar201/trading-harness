@@ -24,11 +24,11 @@ const draftOf = (changes: Partial<OrderDraft> = {}): OrderDraft => ({
     side: "BUY",
     quantity: 10,
     order_type: "LIMIT",
-    price: 3500,
+    price: "3500",
     trigger_price: null,
   },
-  estimated_value: 35_000,
-  estimated_charges: 41.65,
+  estimated_value: "35000",
+  estimated_charges: "41.65",
   expires_at: inMs(5 * MINUTE),
   ...changes,
 });
@@ -40,13 +40,14 @@ const orderOf = (changes: Partial<OrderView> = {}): OrderView => ({
   quantity: 10,
   filled_quantity: 10,
   order_type: "LIMIT",
-  price: 3500,
+  price: "3500",
   trigger_price: null,
   status: "COMPLETE",
-  average_price: 3490,
-  charges: 41.5,
+  average_price: "3490",
+  charges: "41.5",
   reason: null,
   placed_at: "2026-12-22T05:30:00Z",
+  filled_at: null,
   ...changes,
 });
 
@@ -139,7 +140,7 @@ it("names the exchange and the trigger price", async () => {
     symbol: "BSE:TCS",
     order_type: "SL-M",
     price: null,
-    trigger_price: 3600,
+    trigger_price: "3600",
   };
   await ask({}, draftOf({ ticket: stop as OrderDraft["ticket"] }));
   const text = screen.getByRole("group", { name: /BSE/ });

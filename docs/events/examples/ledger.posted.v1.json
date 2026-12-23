@@ -1,0 +1,28 @@
+{
+  "event_id": "4fb0fde8-004d-5224-b4d5-ae54ac51154c",
+  "type": "ledger.posted.v1",
+  "occurred_at": "2026-12-22T04:31:05Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 6,
+  "trace_id": "example-trace",
+  "payload": {
+    "entry_id": "359d7753-2ab7-54b1-8150-17b851178229",
+    "source_event_id": "ea57a5b5-e4ea-5552-8076-d24fb08cde11",
+    "lines": [
+      {
+        "account": "securities:NSE:RELIANCE",
+        "amount": "90000.00"
+      },
+      {
+        "account": "charges",
+        "amount": "106.87"
+      },
+      {
+        "account": "cash",
+        "amount": "-90106.87"
+      }
+    ],
+    "reason": null
+  }
+}

@@ -148,4 +148,22 @@ _V2: tuple[str, ...] = (
     "ALTER TABLE alert_state ADD COLUMN changed_us INTEGER",
 )
 
-MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2)
+_V3: tuple[str, ...] = (
+    # One row for each change. The newest row is the state now.
+    """CREATE TABLE model_states (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        model_version TEXT NOT NULL,
+        horizon_sessions INTEGER NOT NULL,
+        is_sample INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('healthy','watch','stop_using')),
+        at_us INTEGER NOT NULL,
+        actor TEXT NOT NULL,
+        reason TEXT NOT NULL,
+        measures TEXT NOT NULL
+    ) STRICT""",
+    "CREATE INDEX model_states_model"
+    " ON model_states(model_version, horizon_sessions, is_sample, seq)",
+    *_append_only("model_states"),
+)
+
+MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3)

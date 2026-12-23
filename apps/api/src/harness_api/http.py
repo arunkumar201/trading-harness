@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import re
 import time
-import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import Any
@@ -14,20 +12,24 @@ import structlog
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from harness.tools import ToolError
+from opentelemetry.trace import Span, StatusCode
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
+from starlette.requests import HTTPConnection
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.websockets import WebSocket
 
 from harness_api.context import Caller, set_caller
 from harness_api.db import is_database_down
+from harness_api.errors import ErrorCode
+from harness_api.telemetry import trace_id, traced
 
 log = structlog.get_logger("harness_api.http")
 
-_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
-_CODES = {
+_CODES: dict[int, ErrorCode] = {
     400: "invalid_request",
     401: "unauthorized",
     403: "forbidden",
@@ -64,7 +66,11 @@ class ApiError(Exception):
     """A failure with a code and a sentence that are both safe to send to the client."""
 
     def __init__(
-        self, status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+        self,
+        status: int,
+        code: ErrorCode,
+        message: str,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(message)
         self.headers = headers or {}
@@ -88,7 +94,7 @@ def json_response(value: Any, status: int = 200) -> Response:
     return Response(body, status_code=status, media_type="application/json")
 
 
-def error_response(status: int, code: str, message: str) -> Response:
+def error_response(status: int, code: ErrorCode, message: str) -> Response:
     return json_response({"error": {"code": code, "message": message}}, status)
 
 
@@ -133,12 +139,12 @@ class RequestMiddleware:
         self._check = check
         self._max_body = max_body_bytes
 
-    async def _refusal(self, scope: Scope, headers: Headers, trace_id: str) -> Response | None:
-        who = Caller("anonymous", trace_id=trace_id)
+    async def _refusal(self, scope: Scope, headers: Headers) -> Response | None:
+        who = Caller("anonymous", trace_id=trace_id())
         checked = route_path(scope).startswith("/api/")
         if checked:
             try:
-                who = replace(await self._check(scope, headers), trace_id=trace_id)
+                who = replace(await self._check(scope, headers), trace_id=trace_id())
             except ApiError as error:
                 return api_error_response(error)
             except SQLAlchemyError as error:
@@ -153,6 +159,19 @@ class RequestMiddleware:
         if length is not None and (not length.isdigit() or int(length) > self._max_body):
             return self._too_large()
         return None
+
+    async def _socket(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """The same check before the handshake is answered. A refusal reaches the browser as 403."""
+        headers = Headers(scope=scope)
+        structlog.contextvars.clear_contextvars()
+        checked = route_path(scope).startswith("/api/")
+        # No span: a socket stays open for as long as the screen does.
+        with traced("socket", record=False):
+            if not checked or await self._refusal(scope, headers) is not None:
+                log.info("socket_refused", path=scope["path"])
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            await self.app(scope, receive, send)
 
     def _too_large(self) -> Response:
         return error_response(
@@ -175,18 +194,23 @@ class RequestMiddleware:
                 return bytes(body)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "websocket":  # there are none, and one must not skip the login
-            await send({"type": "websocket.close", "code": 1008})
+        if scope["type"] == "websocket":
+            await self._socket(scope, receive, send)
             return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        started = time.perf_counter()
         headers = Headers(scope=scope)
-        given_id = headers.get("x-request-id", "")
-        trace_id = given_id if _REQUEST_ID.match(given_id) else uuid.uuid4().hex
         structlog.contextvars.clear_contextvars()
-        structlog.contextvars.bind_contextvars(trace_id=trace_id)
+        # Health checks and the web app's files would bury the rest in the viewer.
+        record = route_path(scope).startswith("/api/")
+        with traced("request", headers.get("x-request-id", ""), record=record) as span:
+            await self._respond(scope, headers, receive, send, span)
+
+    async def _respond(
+        self, scope: Scope, headers: Headers, receive: Receive, send: Send, span: Span
+    ) -> None:
+        started = time.perf_counter()
         status = 500
         response_started = False
 
@@ -196,7 +220,7 @@ class RequestMiddleware:
                 response_started = True
                 status = message["status"]
                 out = MutableHeaders(scope=message)
-                out["X-Request-ID"] = trace_id
+                out["X-Request-ID"] = trace_id()
                 out["Server-Timing"] = f"app;dur={(time.perf_counter() - started) * 1000:.2f}"
                 out["X-Content-Type-Options"] = "nosniff"
                 for name, value in _SECURITY_HEADERS.items():
@@ -206,7 +230,7 @@ class RequestMiddleware:
             await send(message)
 
         try:
-            refused = await self._refusal(scope, headers, trace_id)
+            refused = await self._refusal(scope, headers)
             body = None if refused is not None else await self._read_body(scope, receive)
             if refused is None and body is None:
                 refused = self._too_large()
@@ -226,6 +250,12 @@ class RequestMiddleware:
                 scope, receive, timed_send
             )
         finally:
+            # The route's template, as in the metrics: a raw path can name a stock or an order.
+            route = getattr(scope.get("route"), "path", "unmatched")
+            span.update_name(f"{scope['method']} {route}")
+            span.set_attribute("http.response.status_code", status)
+            if status >= 500:
+                span.set_status(StatusCode.ERROR)
             log.info(
                 "request",
                 method=scope["method"],
@@ -236,8 +266,11 @@ class RequestMiddleware:
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    async def on_api_error(_: Request, exc: Exception) -> Response:
+    async def on_api_error(connection: HTTPConnection, exc: Exception) -> Response | None:
         assert isinstance(exc, ApiError)  # noqa: S101 - narrows the type for mypy
+        if isinstance(connection, WebSocket):  # such as a role that is too low
+            await connection.close(1008)
+            return None
         return api_error_response(exc)
 
     async def on_database_error(_: Request, exc: Exception) -> Response:
@@ -268,7 +301,7 @@ def install_error_handlers(app: FastAPI) -> None:
         response.headers.update(exc.headers or {})
         return response
 
-    app.add_exception_handler(ApiError, on_api_error)
+    app.add_exception_handler(ApiError, on_api_error)  # type: ignore[arg-type]  # takes both
     app.add_exception_handler(ToolError, on_tool_error)
     app.add_exception_handler(SQLAlchemyError, on_database_error)
     app.add_exception_handler(RequestValidationError, on_validation)

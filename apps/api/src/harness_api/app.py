@@ -19,17 +19,19 @@ from harness_api import routes
 from harness_api.auth import Access
 from harness_api.context import Caller
 from harness_api.http import RequestMiddleware, install_error_handlers
-from harness_api.logs import configure_logging
 from harness_api.metrics import MetricsMiddleware, RequestMetrics
+from harness_api.proxy import TrustedProxy
 from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
+from harness_api.telemetry import configure_logging, configure_tracing
 from harness_api.web import WebApp
 
 log = structlog.get_logger("harness_api")
 
 
 def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAPI:
-    configure_logging(settings.log_level, settings.secret_values())
+    configure_logging(settings.log_level, settings.secret_values(), "api")
+    configure_tracing("api", settings.otel_exporter_otlp_endpoint)
     access = Access(settings)
 
     async def check(scope: Scope, headers: Headers) -> Caller:
@@ -39,16 +41,20 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         services = await build_services(settings, overrides or Overrides())
         app.state.services = services
+        metrics.registry.register(services.worldmonitor.unknown_categories)
+        if services.alerts is not None:
+            metrics.registry.register(services.alerts.service.metrics.registry)
         if settings.research_in_api:
             stop = asyncio.Event()  # never set: closing cancels the task, and its runs resume
             worker = asyncio.create_task(services.research.service.work(stop))
             services.background.add(worker)
-        if not access.login_required:
+        if not access.configured:
             log.warning(
                 "no_login",
                 detail="Anyone who can reach this port can use the API."
                 if settings.allow_open_api
-                else "No password or token is set. Only this machine can use the API.",
+                else "No password or token is set. Until there is a user, only this machine can "
+                "use the API.",
             )
         log.info(
             "started",
@@ -72,7 +78,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     )
     app.state.access = access
     metrics = RequestMetrics()
-    # The last one added runs first: metrics, then CORS, the request layer and gzip.
+    # The last one added runs first: the proxy, metrics, CORS, the request layer and gzip.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
     app.add_middleware(
         RequestMiddleware,
@@ -83,11 +89,13 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
         expose_headers=["Server-Timing", "X-Request-ID"],
     )
     app.add_middleware(MetricsMiddleware, metrics=metrics)
+    if settings.trusted_proxy is not None:
+        app.add_middleware(TrustedProxy, host=settings.trusted_proxy)
 
     # No token: Prometheus reads this inside the Docker network, and nginx hides it outside.
     @app.get("/metrics", include_in_schema=False)

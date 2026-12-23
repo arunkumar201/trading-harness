@@ -18,9 +18,9 @@ const ORDERS = [
     status: "OPEN",
     order_type: "SL-M",
     price: null,
-    trigger_price: 90,
+    trigger_price: "90",
   }),
-  makeOrder({ id: "1", symbol: "ITC", status: "COMPLETE", average_price: 95, charges: 3.2 }),
+  makeOrder({ id: "1", symbol: "ITC", status: "COMPLETE", average_price: "95", charges: "3.2" }),
 ];
 
 it("shows orders in the order they come, with words for the status and the reason", async () => {
@@ -30,6 +30,22 @@ it("shows orders in the order they come, with words for the status and the reaso
   expect(rows[0]).toMatch(/10:30:00.*TCS.*Rejected.*Not enough cash\./);
   expect(rows[1]).toMatch(/INFY.*90\.00 trigger.*Waiting/);
   expect(rows[2]).toMatch(/ITC.*95\.00.*₹3\.20.*Filled/);
+});
+
+it("does not pass an order with no proven outcome for a waiting one", async () => {
+  const orders = [
+    makeOrder({ id: "3", symbol: "TCS", state: "UNKNOWN" }),
+    makeOrder({ id: "2", symbol: "INFY", state: "CANCEL_PENDING" }),
+    makeOrder({ id: "1", symbol: "ITC", state: "EXPIRED", status: "CANCELLED" }),
+    makeOrder({ id: "0", symbol: "SBIN", state: "ACCEPTED" }),
+  ];
+  renderPanel(<OrdersPanel />, { getAccount: async () => makeAccount({ orders }) });
+  expect(await screen.findByRole("row", { name: /TCS.*Not confirmed/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /INFY.*Cancelling/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /ITC.*Expired/ })).toBeVisible();
+  // The first can't be cancelled, and the second already is being cancelled.
+  expect(screen.getAllByRole("button", { name: /^Cancel/ })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Cancel Buy 10 SBIN" })).toBeVisible();
 });
 
 it("filters", async () => {
@@ -99,4 +115,15 @@ it("has an empty state", async () => {
   expect(await screen.findByText("No orders yet")).toBeVisible();
   await user.click(screen.getByRole("radio", { name: "Waiting 0" }));
   expect(screen.getByText("No orders are waiting")).toBeVisible();
+});
+
+it("draws only the rows in view of a long list", async () => {
+  // jsdom has no layout, and the list draws only what fits.
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+  const orders = Array.from({ length: 500 }, (_, i) => makeOrder({ id: String(i) }));
+  renderPanel(<OrdersPanel />, { getAccount: async () => makeAccount({ orders }) });
+  expect(await screen.findByRole("table")).toHaveAttribute("aria-rowcount", "501");
+  await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(2));
+  expect(screen.getAllByRole("row").length).toBeLessThan(40);
 });

@@ -1,5 +1,5 @@
 import type { HarnessApi } from "@/api/client";
-import type { OrderTicket, OrderType, Side } from "@/api/types";
+import type { Money, OrderTicket, OrderType, Side } from "@/api/types";
 import { nearestPrice, tickSize } from "@/lib/tick";
 import type { Exchange } from "@/lib/instrument";
 
@@ -56,18 +56,28 @@ export function parsePrice(text: string): number | null {
   return value > 0 ? value : null;
 }
 
-/** The nearest valid price as text for a field, or nothing when no price is known yet. */
-export function toTickText(price: number | null | undefined, exchange: Exchange = "NSE"): string {
-  if (!price) return "";
-  return nearestPrice(price, tickSize(price, exchange)).toFixed(2);
+/** A typed price as the API takes it: "1,500.50" is sent as "1500.5". */
+function priceText(text: string): Money | null {
+  const value = parsePrice(text);
+  return value === null ? null : String(value);
 }
 
-export function draftFrom(seed: TicketSeed | null, exchange: Exchange = "NSE"): Draft {
+/** The nearest valid price as text for a field, or nothing when no price is known yet. */
+export function toTickText(
+  price: number | null | undefined,
+  exchange: Exchange = "NSE",
+  least = 0,
+): string {
+  if (!price) return "";
+  return nearestPrice(price, tickSize(price, exchange, least)).toFixed(2);
+}
+
+export function draftFrom(seed: TicketSeed | null, exchange: Exchange = "NSE", least = 0): Draft {
   return {
     side: seed?.side ?? "BUY",
     type: seed?.price ? "LIMIT" : "MARKET",
     quantity: String(seed?.quantity ?? 1),
-    price: toTickText(seed?.price, exchange),
+    price: toTickText(seed?.price, exchange, least),
     trigger: "",
   };
 }
@@ -78,13 +88,14 @@ export function withType(
   type: OrderType,
   last: number | null,
   exchange: Exchange = "NSE",
+  least = 0,
 ): Draft {
+  const now = toTickText(last, exchange, least);
   return {
     ...draft,
     type,
-    price: needsPrice(type) && !needsPrice(draft.type) ? toTickText(last, exchange) : draft.price,
-    trigger:
-      needsTrigger(type) && !needsTrigger(draft.type) ? toTickText(last, exchange) : draft.trigger,
+    price: needsPrice(type) && !needsPrice(draft.type) ? now : draft.price,
+    trigger: needsTrigger(type) && !needsTrigger(draft.type) ? now : draft.trigger,
   };
 }
 
@@ -94,7 +105,7 @@ export function toOrder(symbol: string, draft: Draft): OrderFields {
     side: draft.side,
     quantity: parseQuantity(draft.quantity) ?? 0,
     order_type: draft.type,
-    price: needsPrice(draft.type) ? parsePrice(draft.price) : null,
-    trigger_price: needsTrigger(draft.type) ? parsePrice(draft.trigger) : null,
+    price: needsPrice(draft.type) ? priceText(draft.price) : null,
+    trigger_price: needsTrigger(draft.type) ? priceText(draft.trigger) : null,
   };
 }

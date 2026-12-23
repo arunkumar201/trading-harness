@@ -14,18 +14,30 @@ class QueueFull(ToolError):
 
 
 class RunStore(Protocol):
-    async def create(
-        self, request: RunRequest, *, max_active: int, max_per_day: int
-    ) -> tuple[RunRecord, bool]:
-        """Queue a run. ``(record, False)`` when the same request is already queued or running.
+    """``requested_by`` limits a call to the runs of one person: another's isn't found. None is for
+    the worker, which serves everybody."""
 
-        Raises :class:`QueueFull`.
+    async def create(
+        self,
+        request: RunRequest,
+        *,
+        max_active: int,
+        max_per_day: int,
+        trace_id: str = "",
+        requested_by: str = "",
+    ) -> tuple[RunRecord, bool]:
+        """Queue a run. ``(record, False)`` when this person's same request is already queued or
+        running.
+
+        A new run starts with ``trace_id`` in its checkpoint. Raises :class:`QueueFull`.
         """
         ...
 
-    async def get(self, run_id: str) -> RunRecord | None: ...
+    async def get(self, run_id: str, *, requested_by: str | None = None) -> RunRecord | None: ...
 
-    async def list_recent(self, limit: int = 20) -> list[RunRecord]:
+    async def list_recent(
+        self, limit: int = 20, *, requested_by: str | None = None
+    ) -> list[RunRecord]:
         """Newest first."""
         ...
 
@@ -59,6 +71,6 @@ class RunStore(Protocol):
         """End the run. False, and nothing written, if ``owner`` no longer holds it."""
         ...
 
-    async def cancel(self, run_id: str) -> RunRecord | None:
+    async def cancel(self, run_id: str, *, requested_by: str | None = None) -> RunRecord | None:
         """A queued run ends at once. A running one is told to stop at its next heartbeat."""
         ...

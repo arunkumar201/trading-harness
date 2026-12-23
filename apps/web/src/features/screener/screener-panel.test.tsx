@@ -190,3 +190,11 @@ it("offers another try when loading fails", async () => {
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(await table()).toBeVisible();
 });
+
+it("says what is missing from the list", async () => {
+  const issue = "Only the first 250 of 2000 symbols are shown.";
+  const getScreener = () => Promise.resolve({ rows, meta: { ...SAMPLE_META, issues: [issue] } });
+  renderPanel(<ScreenerPanel />, { getScreener });
+  await table();
+  expect(screen.getByText(issue, { exact: false })).toBeVisible();
+});

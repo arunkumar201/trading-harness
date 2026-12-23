@@ -1,0 +1,28 @@
+# Laid over compose.yaml by deploy.sh: run the released images by digest and never build here.
+
+x-environment: &environment
+  # deploy.sh migrates as its own step. An older image must start on a newer schema after a rollback.
+  AUTO_MIGRATE: "false"
+  CODE_VERSION: ${CODE_VERSION:-dev}
+
+# "build: !reset" is written out per service: Compose drops the tag when it comes through an alias.
+services:
+  api:
+    image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
+    environment: *environment
+  market:
+    image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
+    environment: *environment
+  core:
+    image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
+    environment: *environment
+  worker:
+    image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
+    environment: *environment
+  web:
+    image: ${WEB_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
