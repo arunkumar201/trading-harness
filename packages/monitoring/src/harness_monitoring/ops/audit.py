@@ -1,11 +1,19 @@
-"""Append-only audit log: who did what, when."""
+"""Append-only audit log: who did what, when.
+
+This one is for alerts and forecasts, in the monitoring database. Orders, trading states and logins
+are in the app's own, see ``harness_api.audit``.
+"""
 
 from __future__ import annotations
 
+import argparse
 import json
-from collections.abc import Mapping
+import sqlite3
+from collections.abc import Callable, Mapping, Sequence
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from ..chain import GENESIS, canonical_json, chain_hash
@@ -67,13 +75,20 @@ class AuditLog:
 
     def first_broken_seq(self) -> int | None:
         """Check the whole chain. None means that it is intact."""
-        prev = GENESIS
-        for r in self._db.all("SELECT * FROM audit_log ORDER BY seq"):
-            row = _row(r["at_us"], r["actor"], r["action"], r["object_id"], r["detail"])
-            if r["prev_hash"] != prev or r["hash"] != chain_hash(prev, row):
-                return int(r["seq"])
-            prev = r["hash"]
-        return None
+        return _first_broken(self._db.all)
+
+
+def _first_broken(read: Callable[[str], Sequence[sqlite3.Row]]) -> int | None:
+    # SQLite remembers the last number it gave out, so rows missing at the end show too. Read it
+    # first: a row that is added in the meantime is then no surprise.
+    newest = read("SELECT seq FROM sqlite_sequence WHERE name='audit_log'")
+    prev, last = GENESIS, 0
+    for r in read("SELECT * FROM audit_log ORDER BY seq"):
+        row = _row(r["at_us"], r["actor"], r["action"], r["object_id"], r["detail"])
+        if r["prev_hash"] != prev or r["hash"] != chain_hash(prev, row):
+            return min(int(r["seq"]), last + 1)  # after a gap, the first missing row
+        prev, last = r["hash"], int(r["seq"])
+    return last + 1 if newest and newest[0]["seq"] > last else None
 
 
 def _row(at_us: int, actor: str, action: str, object_id: str, detail: str) -> dict[str, Any]:
@@ -84,3 +99,24 @@ def _row(at_us: int, actor: str, action: str, object_id: str, detail: str) -> di
         "object_id": object_id,
         "detail": detail,
     }
+
+
+def main(arguments: Sequence[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="python -m harness_monitoring.ops.audit")
+    verify = parser.add_subparsers(required=True).add_parser(
+        "verify", help="check that no row was changed, removed or put in"
+    )
+    verify.add_argument("database", type=Path, help="the monitoring database, a SQLite file")
+    path: Path = parser.parse_args(arguments).database
+    if not path.is_file():
+        parser.error(f"there is no file {path}")
+    # Read only: a check must not create or migrate anything.
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
+        connection.row_factory = sqlite3.Row
+        broken = _first_broken(lambda sql: connection.execute(sql).fetchall())
+    print("ok" if broken is None else f"BROKEN: row {broken} is the first that doesn't fit.")
+    return 0 if broken is None else 1
+
+
+if __name__ == "__main__":  # python -m harness_monitoring.ops.audit verify <file>
+    raise SystemExit(main())

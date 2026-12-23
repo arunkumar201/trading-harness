@@ -220,6 +220,7 @@ class AuditRow(Base):
     trace_id: Mapped[str | None] = mapped_column(String(64))
     previous_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
+    target: Mapped[str | None] = mapped_column(String(64))  # an account, draft or session id
 
 
 class AuditHeadRow(Base):
