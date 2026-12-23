@@ -1,4 +1,6 @@
-"""The checks every order passes, in deterministic code. A missing input means the order is denied.
+"""The checks every order passes, in deterministic code.
+
+A missing or unreadable input, or a check that fails to run, means the order is denied.
 
 The account gathers the facts into a :class:`RiskContext`; the checks here only read it. That keeps
 one list of rules for placing an order, for previewing one, and for a waiting order about to fill.
@@ -6,12 +8,13 @@ one list of rules for placing an order, for previewing one, and for a waiting or
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from decimal import Decimal
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -19,11 +22,13 @@ from harness.money import PAISE, Rupees, WholePaise, exact, inr, money
 from harness.orders import Side
 
 TradingState = Literal["ACTIVE", "REDUCING", "HALTED"]
+log = logging.getLogger(__name__)
 
 
 class ReasonCode(StrEnum):
     """Why an order was denied or cancelled. The names are stable; the sentences may change."""
 
+    INPUT_MISSING = "INPUT_MISSING"
     TRADING_HALTED = "TRADING_HALTED"
     TRADING_REDUCING = "TRADING_REDUCING"
     SIMULATED_PRICE = "SIMULATED_PRICE"
@@ -162,6 +167,21 @@ def _strings(value: Any) -> Any:
 class Denial:
     code: ReasonCode
     reason: str
+    limit: Decimal | int | None = None
+    """The number that may not be passed. None where the check isn't about a number."""
+    actual: Decimal | int | str | None = None
+    """What the order would have made it, or what was found instead."""
+    limits_version: int | None = None
+    """Set by :func:`decide`."""
+
+    def to_state(self) -> dict[str, Any]:
+        """Plain JSON with every number as a string. The sentence is on the order."""
+        return {
+            "code": self.code.value,
+            "limit": None if self.limit is None else str(self.limit),
+            "actual": None if self.actual is None else str(self.actual),
+            "limits_version": self.limits_version,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -207,6 +227,42 @@ class RiskContext:
 Check = Callable[[RiskContext], Denial | None]
 
 
+def _inputs(c: RiskContext) -> Denial | None:
+    """A NaN, an infinity or a negative amount would get past a comparison with a limit."""
+
+    def number(x: object) -> bool:
+        return isinstance(x, Decimal) and x.is_finite()
+
+    ok: dict[str, bool] = {}
+    ok["trading_state"] = c.trading_state in get_args(TradingState)
+    ok["side"] = c.side in get_args(Side)
+    ok["symbol"] = isinstance(c.symbol, str) and bool(c.symbol)
+    ok["session"] = isinstance(c.session, date)
+    ok["names"] = isinstance(c.names, frozenset)
+    for name in ("listed", "simulated_ok", "fresh"):
+        ok[name] = type(getattr(c, name)) is bool
+    for name in ("equity", "free_cash"):
+        ok[name] = number(getattr(c, name))
+    for name in (
+        *("charges", "day_start_equity", "peak_equity"),
+        *("symbol_exposure", "sector_exposure", "gross_exposure"),
+    ):
+        ok[name] = number(getattr(c, name)) and getattr(c, name) >= 0
+    # With no price the value is 0, and the instrument check says why.
+    ok["value"] = number(c.value) and (c.value > 0 or (c.value == 0 and c.last is None))
+    for name in ("price", "trigger_price", "last"):
+        x = getattr(c, name)
+        ok[name] = x is None or (number(x) and x > 0)
+    ok["quantity"] = type(c.quantity) is int and c.quantity > 0
+    ok["sellable"] = type(c.sellable) is int
+    for name in ("held", "bought_this_session", "recent_orders", "strategy_fills"):
+        ok[name] = type(getattr(c, name)) is int and getattr(c, name) >= 0
+    if all(ok.values()):
+        return None
+    bad = ", ".join(name for name, good in ok.items() if not good)
+    return Denial(ReasonCode.INPUT_MISSING, f"The order can't be checked: bad {bad}.")
+
+
 def _state(c: RiskContext) -> Denial | None:
     if c.trading_state == "ACTIVE":
         return None
@@ -216,8 +272,19 @@ def _state(c: RiskContext) -> Denial | None:
         return Denial(
             ReasonCode.TRADING_REDUCING,
             f"Only sells are allowed now: {c.trading_state_reason}",
+            actual=c.trading_state,
         )
-    return Denial(ReasonCode.TRADING_HALTED, f"Paper trading is stopped: {c.trading_state_reason}")
+    return Denial(
+        ReasonCode.TRADING_HALTED,
+        f"Paper trading is stopped: {c.trading_state_reason}",
+        actual=c.trading_state,
+    )
+
+
+def _tradable(c: RiskContext) -> Denial | None:
+    if c.limits.rule(c.symbol).tradable:
+        return None
+    return Denial(ReasonCode.NOT_TRADABLE, f"Trading in {c.symbol} is switched off.")
 
 
 def _instrument(c: RiskContext) -> Denial | None:
@@ -225,8 +292,8 @@ def _instrument(c: RiskContext) -> Denial | None:
         return Denial(
             ReasonCode.SIMULATED_PRICE, "The prices are of a different kind than this account's."
         )
-    if not c.limits.rule(c.symbol).tradable:
-        return Denial(ReasonCode.NOT_TRADABLE, f"Trading in {c.symbol} is switched off.")
+    if denial := _tradable(c):
+        return denial
     if c.last is None or not c.listed:
         return Denial(
             ReasonCode.NOT_TRADABLE,
@@ -239,20 +306,31 @@ def _instrument(c: RiskContext) -> Denial | None:
     return None
 
 
+def _edge(middle: Decimal, share: Decimal, price: Decimal) -> Decimal:
+    """The end of the allowed range on the side where ``price`` is."""
+    return middle * (1 + share if price > middle else 1 - share)
+
+
 def _price_steps(c: RiskContext) -> Denial | None:
     lot = c.limits.rule(c.symbol).lot_size
     if c.quantity % lot:
-        return Denial(ReasonCode.LOT_SIZE, f"{c.symbol} trades in lots of {lot} shares.")
+        return Denial(
+            ReasonCode.LOT_SIZE, f"{c.symbol} trades in lots of {lot} shares.", lot, c.quantity
+        )
     tick, band, last = c.limits.tick(c.symbol), c.limits.band(c.symbol), c.last or Decimal(0)
     for name, price in (("price", c.price), ("trigger price", c.trigger_price)):
         if price is None:
             continue
         if price % tick:
-            return Denial(ReasonCode.TICK_SIZE, f"The {name} must be a multiple of ₹{tick}.")
+            return Denial(
+                ReasonCode.TICK_SIZE, f"The {name} must be a multiple of ₹{tick}.", tick, price
+            )
         if abs(price - last) > last * band:
             return Denial(
                 ReasonCode.CIRCUIT_BAND,
                 f"The {name} is outside the {band * 100:g}% daily band around {last}.",
+                _edge(last, band, price),
+                price,
             )
     if c.trigger_price is not None:
         passed = last >= c.trigger_price if c.side == "BUY" else last <= c.trigger_price
@@ -261,6 +339,8 @@ def _price_steps(c: RiskContext) -> Denial | None:
             return Denial(
                 ReasonCode.TRIGGER_PASSED,
                 f"The trigger price must be {word} the last price of {last}.",
+                last,
+                c.trigger_price,
             )
     return None
 
@@ -271,14 +351,23 @@ def _size(c: RiskContext) -> Denial | None:
         return Denial(
             ReasonCode.MAX_QUANTITY,
             f"{c.quantity:,} shares is over the {limits.max_quantity:,} limit for one order.",
+            limits.max_quantity,
+            c.quantity,
         )
     if c.value > limits.max_order_value:
         return Denial(
             ReasonCode.MAX_ORDER_VALUE,
             f"The order is worth about {inr(c.value)}, over the {inr(limits.max_order_value)} "
             "limit for one order.",
+            exact(limits.max_order_value),
+            c.value,
         )
     return None
+
+
+def _buy_size(c: RiskContext) -> Denial | None:
+    """A limit on size must not hold back a waiting sell, which only reduces risk."""
+    return None if c.side == "SELL" else _size(c)
 
 
 def _collar(c: RiskContext) -> Denial | None:
@@ -286,10 +375,13 @@ def _collar(c: RiskContext) -> Denial | None:
     reference = c.trigger_price or c.last
     if c.price is None or reference is None:
         return None
-    if abs(c.price - reference) > reference * exact(c.limits.price_collar_pct) / 100:
+    collar = exact(c.limits.price_collar_pct) / 100
+    if abs(c.price - reference) > reference * collar:
         return Denial(
             ReasonCode.PRICE_COLLAR,
             f"The price is more than {c.limits.price_collar_pct:g}% from {reference}.",
+            _edge(reference, collar, c.price),
+            c.price,
         )
     return None
 
@@ -304,13 +396,17 @@ def loss_denial(
             ReasonCode.DAILY_LOSS,
             f"The account lost {inr(loss)} in the session of {session}, "
             f"at or over the {inr(limit)} limit.",
+            limit,
+            loss,
         )
-    fall = peak - equity
-    if fall >= peak * exact(limits.max_drawdown_pct) / 100:
+    fall, most = peak - equity, peak * exact(limits.max_drawdown_pct) / 100
+    if fall >= most:
         return Denial(
             ReasonCode.DRAWDOWN,
             f"The account is {inr(fall)} below its peak of {inr(peak)}, "
             f"at or over the {limits.max_drawdown_pct:g}% limit.",
+            most,
+            fall,
         )
     return None
 
@@ -328,6 +424,8 @@ def _rate(c: RiskContext) -> Denial | None:
     return Denial(
         ReasonCode.ORDER_RATE,
         f"More than {c.limits.max_orders_per_second} orders in one second. Wait a moment.",
+        c.limits.max_orders_per_second,
+        c.recent_orders + 1,
     )
 
 
@@ -338,6 +436,8 @@ def strategy_denial(c: RiskContext) -> Denial | None:
         ReasonCode.STRATEGY_PAUSED,
         f"Strategy {c.strategy_id} has had {c.strategy_fills} automatic fills. "
         "A person must resume it.",
+        c.limits.max_auto_fills_per_strategy,
+        c.strategy_fills + 1,
     )
 
 
@@ -345,7 +445,7 @@ def _shares(c: RiskContext) -> Denial | None:
     if c.side == "BUY":
         return None
     if c.held == 0:
-        return Denial(ReasonCode.NO_POSITION, f"You don't hold any {c.symbol}.")
+        return Denial(ReasonCode.NO_POSITION, f"You don't hold any {c.symbol}.", c.held, c.quantity)
     if c.quantity <= c.sellable:
         return None
     why = ""
@@ -354,6 +454,8 @@ def _shares(c: RiskContext) -> Denial | None:
     return Denial(
         ReasonCode.NOT_SELLABLE,
         f"You can sell {c.sellable} of your {c.held} {c.symbol} shares now.{why}",
+        c.sellable,
+        c.quantity,
     )
 
 
@@ -366,11 +468,15 @@ def buy_denial(c: RiskContext) -> Denial | None:
         return Denial(
             ReasonCode.INSUFFICIENT_CASH,
             f"This needs {inr(needed)} with charges, and {inr(c.free_cash)} is available.",
+            c.free_cash,
+            needed,
         )
     if c.symbol not in c.names and len(c.names) >= limits.max_open_positions:
         return Denial(
             ReasonCode.MAX_POSITIONS,
             f"You already have {len(c.names)} stocks, which is the limit.",
+            limits.max_open_positions,
+            len(c.names) + 1,
         )
     sector = c.sector or "Stocks with no known sector"
     for code, what, before, limit, one in (
@@ -396,6 +502,8 @@ def buy_denial(c: RiskContext) -> Denial | None:
             return Denial(
                 code,
                 f"{what} would be {share} of the account, over the {limit:g}% limit for {one}.",
+                c.equity * exact(limit) / 100,
+                total,
             )
     return None
 
@@ -414,13 +522,26 @@ CHECKS: tuple[Check, ...] = (
 )
 
 
+FILL_CHECKS: tuple[Check, ...] = (_tradable, _buy_size, strategy_denial, buy_denial)
+"""Run again when a waiting order is about to fill: limits and prices may have moved."""
+
+
 def decide(context: RiskContext, checks: tuple[Check, ...] = CHECKS) -> Denial | None:
-    """The first check that fails, or None if the order may go ahead."""
-    return next((denial for check in checks if (denial := check(context))), None)
+    """The first check that fails, or None if the order may go ahead. Never raises."""
+    try:
+        denial = next((found for check in (_inputs, *checks) if (found := check(context))), None)
+    except Exception:
+        log.exception("risk_check_failed")
+        denial = Denial(ReasonCode.INPUT_MISSING, "The order can't be checked: a check failed.")
+    if denial is None:
+        return None
+    version = getattr(getattr(context, "limits", None), "version", None)
+    return replace(denial, limits_version=version)
 
 
 __all__ = [
     "CHECKS",
+    "FILL_CHECKS",
     "Denial",
     "InstrumentRule",
     "ReasonCode",

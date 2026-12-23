@@ -565,6 +565,20 @@ def test_a_failed_event_save_is_raised_and_can_be_sent_again(desk: Desk) -> None
 def test_the_same_active_rule_is_not_added_twice(desk: Desk) -> None:
     assert desk.add(ABOVE_100) == desk.add(ABOVE_100)
     assert len(desk.store.list()) == 1
+    quiet = {"start": "22:00", "end": "07:00"}
+    assert desk.add(ABOVE_100, quiet=quiet) == desk.add(ABOVE_100, quiet=quiet)
+    assert len(desk.store.list()) == 2
+
+
+def test_a_rule_saved_before_quiet_times_existed_is_not_added_twice(desk: Desk) -> None:
+    saved = (
+        '{"channels":["in_app"],"cooldown_seconds":0,"expires_at":null,'
+        '"fire_if_already_true":true,"instrument_id":"NSE:RELIANCE","name":"test",'
+        '"repeat":"once","severity":"info","trigger":{"kind":"price_level","level":"100",'
+        '"rearm_pct":"0.1","side":"above"}}'
+    )
+    desk.db.execute("INSERT INTO alert_rules VALUES ('old',1,'active',?,0,0)", (saved,))
+    assert desk.add(ABOVE_100) == "old"
 
 
 @pytest.mark.parametrize(
