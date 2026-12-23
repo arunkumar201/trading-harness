@@ -26,8 +26,8 @@ class Settings(BaseSettings):
     allow_open_api: bool = False
     session_hours: float = Field(default=12, gt=0, le=24 * 30)
     session_idle_minutes: float = Field(default=60, gt=0)
-    # Turning trading back on needs a login younger than this.
-    fresh_login_minutes: float = Field(default=15, gt=0)
+    # Changing limits or users, or allowing more trading, needs a login younger than this.
+    fresh_login_minutes: float = Field(default=5, gt=0)
     login_attempts_per_client: int = Field(default=5, ge=1)  # in 15 minutes
     login_attempts_total: int = Field(default=100, ge=1)
     cors_origins: Annotated[list[str], NoDecode] = [

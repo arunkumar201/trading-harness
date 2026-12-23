@@ -24,14 +24,14 @@ export async function getSession(
 }
 
 /** The password is sent once and kept nowhere. The backend answers with an httpOnly cookie. */
-export async function signIn(transport: Transport, password: string): Promise<void> {
+export async function signIn(transport: Transport, password: string, name?: string): Promise<void> {
   try {
-    await transport.send(PATH, { method: "POST", body: { password } });
+    await transport.send(PATH, { method: "POST", body: name ? { name, password } : { password } });
   } catch (error) {
     if (isStatus(error, 401)) {
       throw new ApiError(
         "unauthorized",
-        "That password wasn't accepted. Check it and try again.",
+        `That ${name ? "name or " : ""}password wasn't accepted. Check it and try again.`,
         401,
       );
     }

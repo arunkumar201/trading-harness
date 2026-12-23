@@ -86,8 +86,11 @@ export interface HarnessApi {
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
 
   getSession(options?: CallOptions): Promise<Session>;
-  /** Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it. */
-  signIn(password: string): Promise<void>;
+  /**
+   * Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it.
+   * Without a name it is the owner, whose password is in the backend's settings.
+   */
+  signIn(password: string, name?: string): Promise<void>;
   signOut(): Promise<void>;
 }
 

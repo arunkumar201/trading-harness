@@ -233,10 +233,26 @@ class AuditHeadRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
+class UserRow(Base):
+    """A person with a login of their own. Only the Argon2id hash of the password is kept."""
+
+    __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('viewer', 'trader', 'admin')", name="ck_users_role"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(32), unique=True)
+    role: Mapped[str] = mapped_column(String(16))
+    password_hash: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class LoginSessionRow(Base):
     __tablename__ = "login_sessions"
 
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str | None] = mapped_column(String(32))  # none: signed in as the owner
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
@@ -465,6 +481,7 @@ def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
     if parsed.get_backend_name() != "sqlite":
         engine = create_async_engine(
             url,
+            hide_parameters=True,  # an error in the log must not show what a query held
             pool_size=pool_size,
             max_overflow=pool_size,
             pool_pre_ping=True,
@@ -486,7 +503,9 @@ def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
         return engine
     if parsed.database and parsed.database != ":memory:":
         Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)
-    engine = create_async_engine(url, json_serializer=_dumps, json_deserializer=orjson.loads)
+    engine = create_async_engine(
+        url, hide_parameters=True, json_serializer=_dumps, json_deserializer=orjson.loads
+    )
 
     @event.listens_for(engine.sync_engine, "connect")
     def _tune(connection: Any, _: Any) -> None:
