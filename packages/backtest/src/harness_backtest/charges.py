@@ -23,8 +23,9 @@ Exchange = Literal["NSE", "BSE"]
 
 PAISE = Decimal("0.01")
 ZERO = Decimal("0.00")
-# A Decimal built from a float, such as Decimal(0.1), has far more places than any price or rate.
-MAX_PLACES = 20
+# A Decimal built from a float, such as Decimal(0.1), has far more digits than any price or rate. So
+# has what it is multiplied into, where a large value leaves few of them behind the point.
+MAX_DIGITS = 20
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,8 +66,8 @@ def _bse(notice: str) -> Source:
 def _exact(name: str, value: object) -> None:
     if not isinstance(value, Decimal):
         raise TypeError(f"{name} must be a Decimal, not {type(value).__name__}")
-    exponent = value.as_tuple().exponent
-    if not isinstance(exponent, int) or exponent < -MAX_PLACES:
+    _, digits, exponent = value.as_tuple()
+    if not isinstance(exponent, int) or max(len(digits), -exponent) > MAX_DIGITS:
         raise ValueError(f"{name} must be a finite Decimal that was not made from a float")
 
 
