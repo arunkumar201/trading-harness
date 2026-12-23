@@ -17,7 +17,7 @@ import httpx
 from api_support import until
 from harness.domain import InstrumentId, Price, Quality, Quantity, Quote
 from harness.paper import OrderTicket
-from harness_api.context import Caller
+from harness_api.context import Caller, Role
 from harness_api.core.commands import CoreClient, PlaceOrder
 from harness_api.core.points import Point
 from harness_api.db import create_engine, migrate
@@ -29,7 +29,7 @@ CLOSES = date(2026, 12, 17)
 START = datetime(2026, 12, 18, 4, 0, tzinfo=UTC)  # a Friday, 09:30 in India
 STOCK = "ZELQORA"
 PRICE = Decimal("106.15")
-PERSON = Caller("session", session="abc", fresh=True)
+PERSON = Caller("session", role=Role.ADMIN, session="abc", fresh=True)
 
 
 async def empty(url: str) -> AsyncEngine:

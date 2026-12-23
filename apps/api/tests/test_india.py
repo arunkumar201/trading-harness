@@ -8,6 +8,7 @@ from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import httpx
 import pandas as pd
@@ -89,7 +90,8 @@ async def test_india_days_across_a_holiday_and_an_ex_date(
     ):
 
         async def place(*args: Any, **fields: Any) -> dict[str, Any]:
-            body = ticket(*args, **fields).model_dump(mode="json", exclude_none=True)
+            order = ticket(*args, client_order_id=uuid4().hex, **fields)
+            body = order.model_dump(mode="json", exclude_none=True)
             reply = await http.post("/api/v1/paper/orders", json=body)
             assert reply.status_code == 200, reply.text
             return dict(reply.json())
@@ -103,8 +105,8 @@ async def test_india_days_across_a_holiday_and_an_ex_date(
         assert (await place(1450.05, quantity=1))["status"] == "OPEN"
         market.at(THU, 16, closes=2)
         lower, bought = (await account())["orders"]
-        assert (bought["status"], bought["average_price"]) == ("COMPLETE", 1500)
-        assert bought["charges"] == 178.12
+        assert (bought["status"], bought["average_price"]) == ("COMPLETE", "1500.00")
+        assert bought["charges"] == "178.12"
         # The other one was for Thursday only.
         assert (lower["status"], lower["filled_quantity"]) == ("CANCELLED", 0)
         assert "2026-12-24" in lower["reason"]
@@ -131,14 +133,14 @@ async def test_india_days_across_a_holiday_and_an_ex_date(
         market.at(TUE, 9)
         after = await account()
         (held,) = after["positions"]
-        assert (held["quantity"], held["average_price"], held["last_price"]) == (200, 750, 755)
+        assert (held["quantity"], held["average_price"], held["last_price"]) == (200, "750.00", "755.00")
         assert (after["equity"], after["trading_state"]) == (before["equity"], "ACTIVE")
         assert (await place(760, side="SELL", quantity=200))["status"] == "OPEN"
         market.at(TUE, 16, closes=4)
         done = await account()
         assert (done["positions"], done["trading_state"]) == ([], "ACTIVE")
         # 152.00 + 4.67 + 0.15 + GST 0.87 + DP 15.34
-        assert done["orders"][0]["charges"] == 173.03
+        assert done["orders"][0]["charges"] == "173.03"
         assert app.state.services.paper.books.status == "ok"
 
     async with engine.connect() as connection:
