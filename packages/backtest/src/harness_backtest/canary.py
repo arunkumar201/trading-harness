@@ -19,10 +19,11 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
+from harness.construction import Sizing, equal_weight
 from harness.market import FIELDS, Bar, DataMeta, Instrument, MarketDataProvider, Panel, ShareAction
+from harness.strategy import BarView, PortfolioView, Signal, Strategy
 
 from harness_backtest.engine import run_backtest
-from harness_backtest.strategy import Strategy
 
 StrategyFactory = Callable[[MarketDataProvider], Strategy]
 
@@ -136,18 +137,20 @@ class Lookahead:
 class _UntilItBreaks:
     """Asks a strategy until it raises, then decides nothing more."""
 
+    id = "until-it-breaks"
+
     def __init__(self, make: Callable[[], Strategy]) -> None:
         self._make = make
         self._strategy: Strategy | None = None
         self.error: str | None = None
 
-    def decide(self, market: MarketDataProvider) -> Mapping[str, float] | None:
+    def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal] | None:
         if self.error is not None:
             return None
         try:
             if self._strategy is None:
                 self._strategy = self._make()
-            return self._strategy.decide(market)
+            return self._strategy.on_bar(bars, portfolio)
         except Exception as error:
             self.error = f"{type(error).__name__}: {error}"
             return None
@@ -169,6 +172,7 @@ def check_lookahead(
     source: MarketDataProvider,
     make_strategy: StrategyFactory,
     *,
+    sizing: Sizing = equal_weight,
     start: date | None = None,
     end: date | None = None,
     checks: int = 5,
@@ -180,7 +184,7 @@ def check_lookahead(
     with its error. Up to ``checks`` decision days are tested, spread over the run. Passing is
     evidence, not proof: a peek that happens to leave every tested decision the same is missed.
     """
-    real = run_backtest(source, make_strategy(source), start=start, end=end)
+    real = run_backtest(source, make_strategy(source), sizing=sizing, start=start, end=end)
     days = list(real.decisions)
     if not days:
         raise ValueError("the strategy never decided anything, so there is nothing to check")
@@ -191,7 +195,9 @@ def check_lookahead(
             future = ScrambledFuture(source, day, seed)
             strategy = _UntilItBreaks(partial(make_strategy, future))
             with _standing_in(source, future):
-                again = run_backtest(future, strategy, start=start, end=day).decisions
+                again = run_backtest(
+                    future, strategy, sizing=sizing, start=start, end=day
+                ).decisions
             expected = {d: w for d, w in real.decisions.items() if d <= day}
             changed = [
                 (d, symbols)
