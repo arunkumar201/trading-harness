@@ -1,7 +1,9 @@
 # harness-research
 
-Research on one NSE stock: three researchers (price, market, news) work side by side, a reviewer
-challenges their claims, and every claim in the report links to a stored source.
+Research on one NSE stock: five researchers (price, market, company, news, risk) work side by side,
+a reviewer argues against their claims, and every claim in the report links to a stored source. A
+report shows what speaks for the stock and against it, and ends with points to weigh. It never says
+to buy or sell.
 
 ## Join it to the app
 
@@ -26,6 +28,21 @@ The engine's PostgreSQL database must be UTF-8.
 `get_stock_news`. None touches the paper account. Starting and cancelling are `act` tools: chat
 allows them only when the person's own message asks.
 
+## The agents
+
+Each has one file in `agents/`: its tools, what it gathers, how many claims it may make and how
+long it may take. Its words are in `agents/prompts/`, one text file for each version. To change a
+prompt, copy it to the next version and point its agent there: a stored report lists the versions
+it used, and a test fails when an old file changes. Researchers answer in one shape (`Work` in
+`agents/base.py`), and the reviewer in its own (`Verdicts` in `agents/reviewer.py`).
+
+- **risk** makes the case against the stock from its falls. If no claim against the stock is left,
+  the app adds the falls it worked out itself, and says so.
+- **company** knows the name, the sector and how the stock did beside up to 4 peers. The app has no
+  source for results, debt or shareholding, and each report says that.
+- **reviewer** sees the claims and their sources. It doesn't see who made a claim, how sure they
+  were or what they said is unknown.
+
 ## What keeps it honest and safe
 
 - Researchers gather their data in code, from four read-only tools. The model picks no tool and
@@ -40,7 +57,12 @@ allows them only when the person's own message asks.
   can write to the database and changes the hash too.
 - A claim with no real source is removed. So is one with a figure or date its source doesn't
   hold, with the same unit and direction. Words such as "doubled" are the reviewer's job.
-- A claim that rests only on headlines is always marked opinion.
+- A claim that rests only on headlines is always an opinion with low confidence.
+- Confidence is a word: high, medium or low. Each step can only lower it.
+- A claim that gives advice, a price target, odds or a size is left out, by English patterns.
+  Fields a model adds, such as a target price, are never read.
+- A researcher that fails, or takes over a minute, costs its own part of the report. The report
+  names what is missing.
 - The reviewer can lower or drop a claim, never add one. If it fails, every claim is an opinion.
 - Each run has limits on tokens, cost, steps and time (`Limits`). The default prices per token
   are assumed ceilings: set the real ones for your model.
@@ -66,3 +88,7 @@ NSE companies, for price files that carry only symbols.
 uv run --all-packages pytest packages/research/tests packages/research/evals
 TEST_DATABASE_URL=postgresql+asyncpg://... uv run --all-packages pytest packages/research/tests
 ```
+
+`evals/ten_stocks.json` holds ten sample stocks, each with recorded answers and one planted false
+claim. The recorded reviewer knows which one it is, so this tests what the app does with a verdict.
+It doesn't show how well a real model reviews.
