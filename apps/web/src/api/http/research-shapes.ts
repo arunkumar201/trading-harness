@@ -1,10 +1,13 @@
 import {
   BACKTEST_NUMBERS,
+  BACKTEST_STATES,
+  type BacktestJob,
   type BacktestMetrics,
   type BacktestReport,
   type BacktestRules,
   type BacktestRun,
   type BacktestRunSummary,
+  type BacktestStarted,
   BROKER_COSTS,
   type EquityPoint,
   type NumberRule,
@@ -51,7 +54,7 @@ const equityCurve: Decode<EquityPoint[]> = (value, path) =>
     gross === null || net === null || benchmark === null ? [] : [{ date, gross, net, benchmark }],
   );
 
-const report = object<BacktestReport>({
+const report = object<Required<BacktestReport>>({
   spec: object({
     strategy,
     symbols: nullable(list(text)),
@@ -73,6 +76,7 @@ const report = object<BacktestReport>({
     gst: number,
     stamp_duty: number,
     slippage: number,
+    dp: withDefault(number, 0),
   }),
   equity: equityCurve,
   folds: list(
@@ -87,9 +91,36 @@ const report = object<BacktestReport>({
   ),
   warnings: withDefault(list(text), []),
   meta: dataMeta,
+  engine: withDefault(oneOf(["quick", "paper"]), "quick"),
 });
 
 export const backtestRun = object<BacktestRun>({ id: text, created_at: text, report });
+
+export const backtestStarted: Decode<BacktestStarted> = (value, path) => {
+  const started = record(value, path);
+  return {
+    id: text(started["id"], "id"),
+    run: started["report"] == null ? null : backtestRun(value, path),
+  };
+};
+
+export const backtestJobs = object<{ jobs: BacktestJob[] }>({
+  // A backend from before background runs has no list of them.
+  jobs: withDefault(
+    list(
+      object<BacktestJob>({
+        id: text,
+        created_at: text,
+        strategy,
+        state: oneOf(BACKTEST_STATES),
+        progress: object({ done: number, total: number }),
+        cancel_requested: flag,
+        error: nullable(text),
+      }),
+    ),
+    [],
+  ),
+});
 
 export const backtestRuns = object<{ runs: BacktestRunSummary[] }>({
   runs: list(object({ id: text, created_at: text, strategy, metrics, synthetic: flag })),

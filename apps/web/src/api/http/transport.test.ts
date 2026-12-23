@@ -66,7 +66,7 @@ describe("errors", () => {
     const settled = vi.fn();
     const read = failure(api.getServices());
     const order = failure(api.cancelOrder("1"));
-    const backtest = failure(api.runBacktest({} as never)).finally(settled);
+    const backtest = failure(api.startBacktest({} as never)).finally(settled);
     await vi.advanceTimersByTimeAsync(20_000);
     expect(await read).toMatchObject({ code: "timeout" });
     expect((await order).message).toMatch(/may still have gone through/);

@@ -536,7 +536,10 @@ export type BacktestMetrics = From<
 export type CostBreakdown = From<
   "CostTotals",
   "brokerage" | "stt" | "exchange" | "sebi" | "gst" | "stamp_duty" | "slippage"
->;
+> & {
+  /** The depository charge on sales. Only runs through the paper account have it. */
+  dp?: number;
+};
 
 /** A day that lacks a value is left out before it gets here. */
 export type EquityPoint = From<
@@ -561,9 +564,35 @@ export type BacktestReport = From<
     folds: Fold[];
     meta: DataMeta;
   }
->;
+> & {
+  /** `paper` sent orders through the paper account. `quick`, or none, is the fast estimate. */
+  engine?: Api["BacktestReport"]["engine"];
+};
 
 export type BacktestRun = From<"BacktestRun", "id" | "created_at", { report: BacktestReport }>;
+
+/** What the backend answers when a run is asked for: the finished one, or none yet. */
+export interface BacktestStarted {
+  id: string;
+  run: BacktestRun | null;
+}
+
+export type BacktestState = Api["BacktestJob"]["state"];
+export const BACKTEST_STATES = [
+  "queued",
+  "running",
+  "done",
+  "failed",
+  "canceled",
+] as const satisfies readonly BacktestState[];
+
+/** A run without a report: it waits, runs, failed or was cancelled. */
+export type BacktestJob = From<
+  "BacktestJob",
+  "id" | "created_at" | "state" | "cancel_requested" | "error",
+  /** In sessions. */
+  { strategy: Strategy; progress: { done: number; total: number } }
+>;
 
 export type BacktestRunSummary = From<
   "BacktestRunSummary",

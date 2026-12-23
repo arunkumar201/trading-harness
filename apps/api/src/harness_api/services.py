@@ -18,7 +18,6 @@ from harness.market import (
     market_overview,
 )
 from harness.paper import Clock, utc_now
-from harness.research import BacktestReport
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
 from harness_market import AnnouncementsConnector, AnnouncementStore
@@ -31,6 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from harness_api.alerts import Alerts, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Logins
+from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
@@ -53,6 +53,7 @@ from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
 from harness_api.telemetry import trace_id, traced
+from harness_api.worker.queue import JobQueue
 from harness_api.worldmonitor.client import McpClient
 from harness_api.worldmonitor.connector import WorldMonitorConnector
 
@@ -96,7 +97,7 @@ class Services:
     runner: ToolRunner
     worldmonitor: WorldMonitorConnector
     paper: PaperService
-    backtests: BacktestStore
+    backtests: BacktestRuns
     conversations: ConversationStore
     chat: ChatService
     chat_model_name: str | None
@@ -203,15 +204,26 @@ async def build_services(
         workers=settings.backtest_workers,
         timeout=settings.backtest_timeout_seconds,
     )
-    backtests = BacktestStore(sessions)
-
-    async def save_run(report: BacktestReport) -> str:
-        return str((await backtests.save(report))["id"])
-
+    reports = BacktestStore(sessions)
+    backtests = BacktestRuns(
+        JobQueue(sessions),
+        reports,
+        pool,
+        before_run=limits.backtest,
+        most_waiting=settings.backtests_waiting,
+    )
     registry = ToolRegistry(timeout_s=settings.chat_tool_timeout_seconds)
     # To add a service, write its connector and register it here. Nothing else changes.
     registry.register(MarketConnector(provider))
-    registry.register(PooledResearchConnector(provider, pool, limits.backtest, save_run))
+    registry.register(
+        PooledResearchConnector(
+            provider,
+            pool,
+            limits.backtest,
+            reports.save,
+            more=backtest_tools(backtests, provider),
+        )
+    )
     registry.register(StoredPaperConnector(paper))
     registry.register(worldmonitor)
     registry.register(AnnouncementsConnector(AnnouncementStore(clock=overrides.clock)))

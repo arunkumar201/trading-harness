@@ -141,6 +141,42 @@ class JobQueue:
             row = await session.get(JobRow, key)
             return None if row is None else _job(row)
 
+    async def restart(self, key: str) -> bool:
+        """Queue a failed or cancelled job again, as if it were new. False when it is neither."""
+        now = self._clock()
+        ended = (JobStatus.FAILED, JobStatus.CANCELLED)
+        async with self._sessions.begin() as session:
+            queued = await session.scalar(
+                update(JobRow)
+                .where(JobRow.id == key, JobRow.status.in_(ended))
+                .values(
+                    status=JobStatus.QUEUED,
+                    attempts=0,
+                    progress={},
+                    cancel_requested=False,
+                    run_after=now,
+                    error=None,
+                    created_at=now,
+                    updated_at=now,
+                )
+                .returning(JobRow.id)
+                .execution_options(synchronize_session=False)
+            )
+            return queued is not None
+
+    async def unfinished(self, kind: str, ended_since: datetime) -> list[Job]:
+        """Jobs that wait or run, and those that failed or were cancelled since then, newest
+        first."""
+        active = JobRow.status.in_((JobStatus.QUEUED, JobStatus.RUNNING))
+        ended = JobRow.status.in_((JobStatus.FAILED, JobStatus.CANCELLED))
+        query = (
+            select(JobRow)
+            .where(JobRow.kind == kind, or_(active, and_(ended, JobRow.updated_at >= ended_since)))
+            .order_by(JobRow.created_at.desc(), JobRow.id)
+        )
+        async with self._sessions() as session:
+            return [_job(row) for row in await session.scalars(query)]
+
     async def claim(self, kinds: Collection[str]) -> Job | None:
         """Take the job of these kinds that waits longest, or one whose worker has died."""
         if not kinds:

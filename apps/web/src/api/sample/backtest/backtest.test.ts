@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 
+import type { HarnessApi } from "../../client";
 import { BACKTEST_NUMBERS, STRATEGIES, type BacktestMetrics, type BacktestSpec } from "../../types";
 import { testApi } from "../testing";
 import { cagr, maxDrawdown } from "./metrics";
@@ -7,6 +8,12 @@ import type { PricePanel } from "./panel";
 import { chooseTargets } from "./signals";
 import { simulate } from "./simulate";
 import { checkSpec } from "./spec";
+
+const runBacktest = async (api: HarnessApi, wanted: BacktestSpec) => {
+  const { run } = await api.startBacktest(wanted);
+  if (!run) throw new Error("the sample backend answers with the finished run");
+  return run;
+};
 
 const spec = (changes: Partial<BacktestSpec> = {}): BacktestSpec => ({
   strategy: "momentum",
@@ -64,7 +71,7 @@ it("reads yesterday's close, not an older one", () => {
 });
 
 it.each(STRATEGIES)("runs %s with costs, a benchmark and four folds", async (strategy) => {
-  const { report } = await testApi().runBacktest(spec({ strategy }));
+  const { report } = await runBacktest(testApi(), spec({ strategy }));
   const { costs, equity, folds, warnings, meta } = report;
   // The sample always has these numbers. Only the real backend may leave one out.
   const metrics = report.metrics as Record<keyof BacktestMetrics, number>;
@@ -100,7 +107,7 @@ it("tests each company once, and charges a BSE listing BSE's fee", async () => {
     .filter(({ exchange }) => exchange === "NSE")
     .map(({ symbol }) => symbol);
   const run = async (symbols: string[] | null) =>
-    (await api.runBacktest(spec({ strategy: "equal_weight", symbols }))).report;
+    (await runBacktest(api, spec({ strategy: "equal_weight", symbols }))).report;
   expect((await run(null)).equity).toEqual((await run(nse)).equity);
   const { costs } = await run(["BSE:TCS"]);
   // STT is 0.1% on both sides, so the two costs are in the ratio of their rates.
@@ -111,19 +118,19 @@ it("gives the same answer twice, and lets other work run in between", async () =
   const api = testApi();
   let turns = 0;
   const timer = setInterval(() => (turns += 1), 0);
-  const first = await api.runBacktest(spec({ rebalance_days: 1 }));
+  const first = await runBacktest(api, spec({ rebalance_days: 1 }));
   clearInterval(timer);
   expect(turns).toBeGreaterThan(0);
-  expect((await api.runBacktest(spec({ rebalance_days: 1 }))).report).toEqual(first.report);
+  expect((await runBacktest(api, spec({ rebalance_days: 1 }))).report).toEqual(first.report);
 });
 
 it("keeps to the dates and explains a late start", async () => {
   const api = testApi();
   const dates = { start: "2025-06-02", end: "2026-01-30" };
-  const { report } = await api.runBacktest(spec(dates));
+  const { report } = await runBacktest(api, spec(dates));
   expect(report.equity[0]?.date).toBe("2025-06-02");
   expect(report.equity.at(-1)?.date).toBe("2026-01-30");
-  const early = await api.runBacktest(spec({ start: "2010-01-01" }));
+  const early = await runBacktest(api, spec({ start: "2010-01-01" }));
   expect(early.report.warnings.join(" ")).toMatch(/first day with enough history/);
 });
 
@@ -154,7 +161,7 @@ it.each([
   [{ start: "2026-12-01" }, /trading days/],
   [{ start: "2030-01-01" }, /trading days/],
 ] as [Partial<BacktestSpec>, RegExp][])("refuses %o", async (changes, message) => {
-  await expect(testApi().runBacktest(spec(changes))).rejects.toMatchObject({
+  await expect(runBacktest(testApi(), spec(changes))).rejects.toMatchObject({
     code: "invalid_backtest",
     message: expect.stringMatching(message),
   });
@@ -163,7 +170,7 @@ it.each([
 it("keeps the latest runs over a reload, up to a limit", async () => {
   const api = testApi({ storage: localStorage });
   let last = "";
-  for (let i = 0; i < 14; i++) last = (await api.runBacktest(spec({ top_n: i + 1 }))).id;
+  for (let i = 0; i < 14; i++) last = (await runBacktest(api, spec({ top_n: i + 1 }))).id;
   const runs = await testApi({ storage: localStorage }).listBacktests();
   expect(runs).toHaveLength(12);
   expect(runs[0]).toMatchObject({ id: last, strategy: "momentum", synthetic: true });

@@ -4,6 +4,7 @@ import type {
   AccountSnapshot,
   AnnouncementsData,
   AuditPage,
+  BacktestJob,
   BacktestRun,
   Conversation,
   EventLink,
@@ -52,7 +53,16 @@ const run: BacktestRun = {
       slippage_bps: 5,
     },
     metrics,
-    costs: { brokerage: 1, stt: 2, exchange: 3, sebi: 4, gst: 5, stamp_duty: 6, slippage: 7 },
+    costs: {
+      brokerage: 1,
+      stt: 2,
+      exchange: 3,
+      sebi: 4,
+      gst: 5,
+      stamp_duty: 6,
+      slippage: 7,
+      dp: 8,
+    },
     equity: [{ date: "2026-12-21", gross: 1.2, net: 1.1, benchmark: 1 }],
     folds: [
       {
@@ -66,6 +76,7 @@ const run: BacktestRun = {
     ],
     warnings: ["Short history"],
     meta: META,
+    engine: "paper",
   },
 };
 
@@ -215,10 +226,30 @@ const apiFor = (answer: unknown) => {
 describe("answers from the backend", () => {
   it("keeps every field of a backtest", async () => {
     const { api } = apiFor(run);
-    expect(await api.runBacktest(run.report.spec)).toEqual(run);
+    expect(await api.startBacktest(run.report.spec)).toEqual({ id: "r1", run });
     expect(await api.getBacktest("r1")).toEqual(run);
     const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics, synthetic: true };
     expect(await apiFor({ runs: [summary] }).api.listBacktests()).toEqual([summary]);
+  });
+
+  it("reads runs that are not done, and cancels one", async () => {
+    const job: BacktestJob = {
+      id: "r2",
+      created_at: "2026-12-21T10:00:00Z",
+      state: "running",
+      strategy: "momentum",
+      progress: { done: 10, total: 614 },
+      cancel_requested: false,
+      error: null,
+    };
+    const { api, calls } = apiFor({ ...job, report: null, runs: [], jobs: [job] });
+    expect(await api.startBacktest(run.report.spec)).toEqual({ id: "r2", run: null });
+    expect(await api.listBacktestJobs()).toEqual([job]);
+    await api.cancelBacktest("r2");
+    expect(calls.at(-1)).toMatchObject({
+      method: "POST",
+      path: "/api/v1/research/backtests/r2/cancel",
+    });
   });
 
   it("reads the limits of a backtest from the tool's schema", async () => {

@@ -282,6 +282,8 @@ def _concentrated(result: RunResult) -> list[str]:
 def _charge_warnings(result: RunResult) -> list[str]:
     if not result.fills:
         return []
+    if result.versions.charges.endswith("-zero"):
+        return ["Charges are turned off, so the net result is too good."]
     if not result.versions.charges.startswith("NSE-"):
         return [
             f"Charges are one fixed set of rates ({result.versions.charges}) for the whole period, "

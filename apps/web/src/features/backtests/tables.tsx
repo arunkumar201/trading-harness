@@ -77,11 +77,18 @@ const COSTS: { key: keyof CostBreakdown; title: string }[] = [
   { key: "sebi", title: "SEBI fee" },
   { key: "gst", title: "GST" },
   { key: "stamp_duty", title: "Stamp duty" },
+  { key: "dp", title: "Depository charge" },
   { key: "slippage", title: "Slippage" },
 ];
 
 export function CostsTable({ costs }: { costs: CostBreakdown }) {
-  const total = COSTS.reduce((sum, { key }) => sum + costs[key], 0);
+  // The quick estimate leaves the depository charge out.
+  const rows = COSTS.filter(({ key }) => key !== "dp" || costs.dp).map(({ key, title }) => ({
+    key,
+    title,
+    amount: costs[key] ?? 0,
+  }));
+  const total = rows.reduce((sum, { amount }) => sum + amount, 0);
   return (
     <table className="data-table">
       <caption className={captionClass}>Where the costs went</caption>
@@ -97,12 +104,12 @@ export function CostsTable({ costs }: { costs: CostBreakdown }) {
         </tr>
       </thead>
       <tbody>
-        {COSTS.map(({ key, title }) => (
+        {rows.map(({ key, title, amount }) => (
           <tr key={key}>
             <td>{title}</td>
-            <td className="num">{formatInrWhole(costs[key])}</td>
+            <td className="num">{formatInrWhole(amount)}</td>
             <td className="num">
-              {formatPercent(total > 0 ? (costs[key] / total) * 100 : null, { signed: false })}
+              {formatPercent(total > 0 ? (amount / total) * 100 : null, { signed: false })}
             </td>
           </tr>
         ))}

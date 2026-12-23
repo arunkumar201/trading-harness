@@ -532,13 +532,15 @@ async def forecast_history(
 @api.post(
     "/research/backtests",
     response_model=schemas.BacktestRun,
+    status_code=202,
+    responses={200: {"model": schemas.BacktestRun, "description": "It was done before"}},
     tags=["research"],
     dependencies=[TRADER],
 )
-async def create_backtest(app: App, spec: BacktestSpec) -> Response:
-    await app.limits.backtest()
-    report = await app.pool.backtest(spec)
-    return json_response(await app.backtests.save(report))
+async def create_backtest(app: App, body: schemas.BacktestRequest) -> Response:
+    spec = BacktestSpec.model_validate(body.model_dump(exclude={"strategy_version", "force"}))
+    run = await app.backtests.start(spec, version=body.strategy_version, force=body.force)
+    return json_response(run, 200 if run["state"] == "done" else 202)
 
 
 @api.get(
@@ -548,7 +550,7 @@ async def create_backtest(app: App, spec: BacktestSpec) -> Response:
     dependencies=[VIEWER],
 )
 async def list_backtests(app: App) -> Response:
-    return json_response({"runs": await app.backtests.list_recent()})
+    return json_response(await app.backtests.list_recent())
 
 
 @api.get(
@@ -562,6 +564,17 @@ async def get_backtest(app: App, run_id: Id) -> Response:
     if run is None:
         raise ApiError(404, "not_found", "There is no backtest with that id.")
     return json_response(run)
+
+
+@api.post(
+    "/research/backtests/{run_id}/cancel",
+    response_model=schemas.BacktestRun,
+    responses={409: {"model": schemas.ErrorBody}},
+    tags=["research"],
+    dependencies=[TRADER],
+)
+async def cancel_backtest(app: App, run_id: Id) -> Response:
+    return json_response(await app.backtests.cancel(run_id))
 
 
 @api.get("/paper/account", response_model=AccountSnapshot, tags=["paper"], dependencies=[VIEWER])

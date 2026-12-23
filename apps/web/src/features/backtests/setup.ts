@@ -43,6 +43,11 @@ export function setupOf(report: BacktestReport): SetupItem[] {
     item("Lookback", `${spec.lookback} sessions`),
     item("Stocks held", String(spec.top_n)),
     item("Rebalance", `Every ${spec.rebalance_days} sessions`),
+    item(
+      "Worked out",
+      report.engine === "paper" ? "With orders on the paper account" : "As a quick estimate",
+      true,
+    ),
     item("Prices", prices(report), true),
     item("Stocks to pick from", stocks(report), true),
     item("Dates", testedDates(report), true),
