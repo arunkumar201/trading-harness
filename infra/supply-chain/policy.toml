@@ -1,0 +1,85 @@
+# What a dependency may be. check_deps.py reads this file, and docs/licenses.md explains it.
+
+allowed = [
+  "MIT", "BSD-2-Clause", "BSD-3-Clause", "Apache-2.0", "ISC", "PSF-2.0",
+  "MPL-2.0", # only as an unchanged dependency
+  "Unlicense", "0BSD",
+]
+
+# CVSS score from which a hole fails the build. 7.0 is where HIGH starts.
+fail_severity = 7.0
+
+# An exception has an id (an advisory, or name@version for a license), a reason and an end date.
+# After that date the build fails. A new version of a package needs a new license exception.
+
+# The scanner cannot name these licenses. Read from PyPI or the installed package on 2026-12-23.
+[[exception]]
+id = "colorama@0.4.6"
+reason = "BSD license (PyPI classifier)"
+until = 2027-06-30
+
+[[exception]]
+id = "databricks-sdk@0.180.0"
+reason = "Apache-2.0 (PyPI classifier)"
+until = 2027-06-30
+
+[[exception]]
+id = "defusedxml@0.7.1"
+reason = "PSF license (package metadata)"
+until = 2027-06-30
+
+[[exception]]
+id = "gitdb@4.0.12"
+reason = "BSD license (PyPI classifier)"
+until = 2027-06-30
+
+[[exception]]
+id = "pandas@2.3.3"
+reason = "BSD-3-Clause (package metadata)"
+until = 2027-06-30
+
+[[exception]]
+id = "peewee@4.5.3"
+reason = "MIT (LICENSE file in the package)"
+until = 2027-06-30
+
+[[exception]]
+id = "pyasn1-modules@0.4.2"
+reason = "BSD license (package metadata)"
+until = 2027-06-30
+
+[[exception]]
+id = "scipy@1.18.1"
+reason = "BSD license (package metadata)"
+until = 2027-06-30
+
+[[exception]]
+id = "sqlparse@0.6.1"
+reason = "BSD license (PyPI classifier)"
+until = 2027-06-30
+
+# Permissive, but not on the allowed list. The owner decides whether to add these licenses.
+[[exception]]
+id = "numpy@2.5.5"
+reason = "BSD-3-Clause, with parts under 0BSD, MIT, Zlib and CC0-1.0"
+until = 2027-03-31
+
+[[exception]]
+id = "cffi@2.1.1"
+reason = "MIT-0: MIT without the notice duty"
+until = 2027-03-31
+
+[[exception]]
+id = "graceful-fs@4.2.12"
+reason = "BlueOak-1.0.0, permissive"
+until = 2027-03-31
+
+[[exception]]
+id = "lru-cache@11.6.6"
+reason = "BlueOak-1.0.0, permissive"
+until = 2027-03-31
+
+[[exception]]
+id = "@fontsource-variable/anek-latin@5.3.1"
+reason = "OFL-1.1 font: may ship with the app, may not be sold by itself"
+until = 2027-03-31
