@@ -10,6 +10,7 @@ You need Docker. To edit code you also need [uv](https://docs.astral.sh/uv/), No
 | `scripts/check.sh` | Checks that the running app works |
 | `scripts/trace.sh` | Prints the log of one trace, from every process |
 | `scripts/stop.sh` | Stops everything and keeps your data |
+| `scripts/halt.sh "reason"` | Stops paper trading when the app or the API is down. See the [runbook](../docs/runbooks/kill-switch.md) |
 | `scripts/dev.sh` | Runs the four processes and the web app without Docker, with live reload. Add `--postgres` for a PostgreSQL in Docker instead of a SQLite file |
 | `scripts/test.sh` | Runs the tests |
 | `scripts/lint.sh` | Checks style and types. Add `--fix` to correct what it can |

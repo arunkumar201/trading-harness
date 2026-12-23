@@ -65,7 +65,7 @@ class CoreProcess(httpx.AsyncBaseTransport):
         paper = PaperService(
             create_sessions(self._engine), PROVIDER, Audit("core"), clock=SessionClock(PROVIDER)
         )
-        self.core = Core(paper, NoLease(), refresh_every=0.05)  # type: ignore[arg-type]
+        self.core = Core(paper, NoLease(), Path("run"), refresh_every=0.05)  # type: ignore[arg-type]
         self._http = httpx.ASGITransport(create_core_app(self.core, SECRET))
         self._stop = asyncio.Event()
         self._running: asyncio.Task[None] | None = None

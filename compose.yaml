@@ -108,6 +108,8 @@ services:
     environment:
       <<: *backend-env
       CORE_HOST: 0.0.0.0 # the API sends it commands, and Prometheus reads its metrics
+      CORE_RUN_DIR: /run/harness # for scripts/halt.sh
+    volumes: [market-data:/data, core-run:/run/harness]
     healthcheck:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/readyz', timeout=3)"]
@@ -248,6 +250,7 @@ volumes:
   # The two names can point at a restored copy: docs/runbooks/restore.md.
   market-data:
     name: ${MARKET_VOLUME:-${COMPOSE_PROJECT_NAME}_market-data}
+  core-run: # keeps the halt file when the container is replaced
   postgres-data:
     name: ${POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_postgres-data}
   redis-data:
