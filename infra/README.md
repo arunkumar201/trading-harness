@@ -33,4 +33,5 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 - **Logs:** `docker compose logs --follow api worker`. Each line is JSON.
 - **Database copy:** `docker compose exec -T postgres pg_dump -U harness -Fc harness > harness.dump`
 - **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.
+- **Was the audit log changed?** `docker compose exec api python -m harness_api.audit verify` checks every row and prints the first one that doesn't fit. It can run while the app is in use. It can't see a change by someone who removes the trigger and works out every later hash again, so keep a copy of the newest hash somewhere else if that matters to you.
 - **WorldMonitor** is AGPL-3.0. It runs as a separate stack with its own Redis, is downloaded into `.worldmonitor/`, and is reached over HTTP. After you change a key it uses, edit `.worldmonitor/.env` too and run `scripts/worldmonitor.sh start`.

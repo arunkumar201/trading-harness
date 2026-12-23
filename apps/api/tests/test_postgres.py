@@ -15,7 +15,8 @@ import pytest
 from api_support import PROVIDER, Client, make_provider
 from harness.testing import SessionClock
 from harness_api.app import create_app
-from harness_api.db import create_engine, downgrade, migrate
+from harness_api.audit import Audit, verify
+from harness_api.db import create_engine, create_sessions, downgrade, migrate
 from harness_api.services import Overrides
 from harness_api.settings import Settings
 from sqlalchemy import text
@@ -172,6 +173,41 @@ async def test_nobody_changes_the_past(owner: AsyncEngine, as_role: dict[str, As
                 )
             # The owner has every right, so for it there is a trigger.
             assert f"{table} is append-only" in await refused(owner, change)
+
+
+async def test_two_processes_write_one_audit_chain(
+    owner: AsyncEngine, as_role: dict[str, AsyncEngine]
+) -> None:
+    async def write(role: str) -> None:
+        sessions = create_sessions(as_role[role])
+        for number in range(500):
+            async with sessions.begin() as session:
+                await Audit(role).add(session, "test", target=str(number))
+
+    async def watch() -> None:
+        """A check while others write must not call their new rows damage."""
+        while not writing.done():
+            check = await verify(create_sessions(as_role["harness_worker"]))
+            assert check.ok, check
+
+    writing = asyncio.gather(write("harness_core"), write("harness_api"))
+    await asyncio.gather(writing, watch())
+    check = await verify(create_sessions(owner))
+    assert check.ok and check.rows == 1000
+    turns = """
+        SELECT count(*) FROM audit_log a JOIN audit_log b
+            ON b.seq = a.seq + 1 AND a.code_version <> b.code_version
+    """
+    assert await run(owner, turns) > 100  # both wrote at once, not one after the other
+
+    # An upsert is an update too.
+    upsert = (
+        "INSERT INTO audit_log SELECT * FROM audit_log WHERE seq = 1 "
+        "ON CONFLICT (seq) DO UPDATE SET actor = 'nobody'"
+    )
+    for role in ROLES:
+        assert "permission denied for table audit_log" in await refused(as_role[role], upsert)
+    assert "audit_log is append-only" in await refused(owner, upsert)
 
 
 async def test_a_repeat_is_refused(owner: AsyncEngine) -> None:

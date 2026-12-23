@@ -9,6 +9,7 @@ cancels a trade.
 cd packages/monitoring
 uv run pytest            # no keys, no internet
 uv run pytest -m latency -s   # prints the timing of the alert path
+uv run python -m harness_monitoring.ops.audit verify var/monitoring.db   # was the audit log changed?
 ```
 
 ## Use it

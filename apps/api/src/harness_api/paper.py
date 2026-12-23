@@ -400,6 +400,7 @@ class PaperService:
         await self._audit.add(
             session,
             action,
+            target=self.account_id,
             before=None
             if before is None
             else _summary(before, [old[i] for i in touched if i in old]),
