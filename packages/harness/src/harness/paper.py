@@ -43,7 +43,7 @@ from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
-from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings
+from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.market import MarketDataProvider, ShareAction
 from harness.money import PAISE, ZERO, exact, money, to_tick
 from harness.orders import (
@@ -624,7 +624,12 @@ class PaperAccount:
         if denial is not None:
             self._cancel(order, denial.code, f"Not filled when it was due. {denial.reason}")
             return
-        fill = Fill(order.id, order.symbol, order.side, quantity, price, context.charges)
+        this_fill = fill_id(order.id, order.filled_quantity)
+        if self._ledger.has_fill(this_fill):
+            # The order has lost a fill that the books have. Book nothing twice, and stop.
+            self._halt(f"The books don't match: fill {this_fill} is already booked.", SYSTEM)
+            return
+        fill = Fill(order.id, order.symbol, order.side, quantity, price, context.charges, this_fill)
         position = book.positions.get(order.symbol) or _Position(sector=order.sector)
         entry = Entry(
             sequence=self._ledger.next_sequence,
