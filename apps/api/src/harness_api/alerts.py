@@ -20,6 +20,7 @@ import structlog
 from harness.calendar import SessionCalendar
 from harness.market import MarketDataProvider
 from harness.paper import utc_now
+from harness.tools import Health
 from harness_market import Flag
 from harness_market import Quote as LiveQuote
 from harness_monitoring.clock import SystemClock
@@ -44,6 +45,13 @@ _NOT_FED = {"event": "news", "daily_loss": "results of the paper account"}
 _FROM_PRICES = ("price_level", "percent_move", "volume_jump", "indicator", "stale_feed")
 
 
+class _NoPrices(MonitoringConnector):
+    """The web app reads this status, and then keeps price alerts itself, on each day's close."""
+
+    async def status(self) -> tuple[Health, str]:
+        return Health.NOT_CONFIGURED, "No live prices, so price alerts are kept in your browser."
+
+
 class FeedClock:
     """A clock from a function. The feed's differs from the real time only for sample prices."""
 
@@ -61,7 +69,8 @@ class Alerts:
         if prices is None:
             not_fed |= dict.fromkeys(_FROM_PRICES, "live prices")
         # An alert that can never fire is refused, so that nobody relies on it.
-        self.connector = MonitoringConnector(service, actor=lambda: caller().actor, not_fed=not_fed)
+        kind = MonitoringConnector if prices is not None else _NoPrices
+        self.connector = kind(service, actor=lambda: caller().actor, not_fed=not_fed)
         self._prices = prices
         self._lock_path = path.with_name(path.name + ".lock")
         self._stop = asyncio.Event()

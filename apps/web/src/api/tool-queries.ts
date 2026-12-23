@@ -118,11 +118,16 @@ export const useForecastScores = (horizon: number, isSample: boolean) => {
   });
 };
 
-/** Whether the backend keeps alerts itself. `data` is undefined until it has said so. */
+/**
+ * Whether the backend keeps alerts itself. `data` is undefined until it has said so. Without live
+ * prices it says `not_configured`: its price alerts could never fire.
+ */
 export const useHasServerAlerts = () => {
   const { data, error, refetch } = useServices();
   return {
-    data: data?.services.some(({ tools }) => tools.includes("list_alerts")),
+    data: data?.services.some(
+      ({ tools, health }) => tools.includes("list_alerts") && health !== "not_configured",
+    ),
     error,
     refetch,
   };

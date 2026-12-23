@@ -231,7 +231,7 @@ The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an S
 
 - Without `channels`, an alert goes to `in_app` and to each channel that `HARNESS_NOTIFY_*` has set up: `telegram`, `email`,
   `webhook`. With none set up, nothing leaves the app.
-- `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. Without live prices, all are.
+- `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. Without live prices, all are, and the `monitoring` service says `not_configured`, so the web app keeps price alerts in the browser.
 - One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
 - From the chat, alerts can be read but not changed.
 

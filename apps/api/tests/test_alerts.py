@@ -91,6 +91,17 @@ async def test_an_alert_that_could_never_fire_is_refused(
         assert missing in reply.json()["error"]["message"]
 
 
+@pytest.mark.parametrize(("ticks", "on_server"), [(0, False), (50, True)])
+async def test_price_alerts_are_on_the_server_only_with_a_live_feed(
+    connect: Connect, ticks: int, on_server: bool
+) -> None:
+    """With no feed the web app keeps them itself, on each day's close."""
+    async with connect(live_sample_ticks_per_second=ticks) as client:
+        services = (await client.get("/api/v1/services")).json()["services"]
+        (found,) = [s for s in services if s["name"] == "monitoring"]
+        assert (found["health"] != "not_configured") is on_server, found["detail"]
+
+
 async def test_a_viewer_reads_alerts_and_changes_none(connect: Connect) -> None:
     async with connect(harness_password=PASSWORD) as client:
         client.headers["Origin"] = "http://localhost"
