@@ -57,6 +57,9 @@ async def test_the_audit_log_is_read_in_pages(client: Client) -> None:
     assert (await client.get(AUDIT, params={"limit": 5})).json()["next"] is None
     assert (await verify(client.services.sessions)).ok  # reading writes nothing
     assert (await client.get(AUDIT, params={"limit": 500})).status_code == 422
+    # Past what the database can count, which was a 500.
+    assert (await client.get(AUDIT, params={"before": 2**63})).status_code == 422
+    assert (await client.get(AUDIT, params={"before": 2**63 - 1})).status_code == 200
 
 
 async def test_both_need_a_login_and_a_database(connect: Connect) -> None:

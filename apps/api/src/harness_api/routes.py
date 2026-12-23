@@ -288,7 +288,7 @@ async def paper_risk(app: App) -> Response:
 @api.get("/audit", response_model=schemas.AuditPage, tags=["audit"])
 async def audit_log(
     app: App,
-    before: Annotated[int | None, Query(ge=1)] = None,
+    before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,  # as big as the column
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
 ) -> Response:
     rows, following = await read_page(app.sessions, before=before, limit=limit)
