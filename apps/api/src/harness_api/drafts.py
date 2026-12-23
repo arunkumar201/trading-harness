@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import structlog
 from harness.paper import OrderTicket, OrderView
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,8 @@ from harness_api.audit import Audit
 from harness_api.context import caller
 from harness_api.db import OrderDraftRow, Sessions
 from harness_api.http import ApiError
+
+log = structlog.get_logger("harness_api.drafts")
 
 
 class DraftTaken(Exception):
@@ -55,6 +58,7 @@ class Drafts:
                 target=draft_id,
                 after={"id": draft_id, "ticket": ticket},
             )
+        log.info("order_drafted", draft=draft_id)
         return {**saved, "expires_at": saved["expires_at"].isoformat()}
 
     async def _get(self, draft_id: str) -> OrderDraftRow:

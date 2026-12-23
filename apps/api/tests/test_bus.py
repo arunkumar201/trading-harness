@@ -287,7 +287,8 @@ async def test_a_killed_process_leaves_one_effect(
     )
     assert process.stdout is not None
     async with asyncio.timeout(60):
-        assert await process.stdout.readline() == b"reached\n"
+        while (line := await process.stdout.readline()) != b"reached\n":
+            assert line, "it ended too early"  # any other line is its log
     process.kill()
     await process.wait()
     assert await booked() == ([] if moment == "before the commit" else ["a"])

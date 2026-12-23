@@ -37,6 +37,8 @@ x-backend: &backend
     CORE_PORT: 8001
     MARKET_PORT: 8002
     WORKER_PORT: 8003
+    # scripts/start.sh --metrics sets it. Without it no traces are made.
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${JAEGER_URL:-}
   volumes: [market-data:/data]
   depends_on:
     postgres: { condition: service_healthy }
@@ -188,6 +190,14 @@ services:
       - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infra/observability/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
+    networks: [app]
+
+  # Shows how long each step of a trace took. Keeps the newest traces in memory only.
+  jaeger:
+    <<: *hardened
+    profiles: [metrics]
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    ports: ["127.0.0.1:${JAEGER_PORT:-16686}:16686"]
     networks: [app]
 
   postgres-exporter:

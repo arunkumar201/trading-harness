@@ -18,7 +18,7 @@ Every event has the same outer fields, and its own `payload`.
 | `producer` | `market`, `core`, `api` or `worker` |
 | `stream_key` | What it is about: the account or instrument id. For events about neither, the id of the feed, forecast, alert rule, run or job |
 | `sequence` | Rises by one with each event of the same `stream_key`. Only one writer numbers a stream |
-| `trace_id` | The same through every step that one request or tick caused |
+| `trace_id` | The same through every step that one request or tick caused. Set it to `trace_id()` from `harness_api.telemetry` |
 
 Rupee amounts and prices are strings, such as `"1500.0000"`. Never read them as a float.
 
@@ -55,6 +55,7 @@ await Consumer(bus, engine, topic="orders", name="core", handler=book).run(proce
 - A handler gets 15 seconds. A message that fails or is left behind is tried again after that, and the ones behind it go on. So events can arrive out of order: compare `sequence` where that matters.
 - After 5 tries a message moves to the dead letters, and `bus_dead_letters_total` rises. Time without a database doesn't count as a try.
 - An event of an unknown type is skipped.
+- The handler runs in the sender's trace: its logs carry the event's `trace_id`, and so does what it publishes with `trace_id()`. See [tracing.md](../tracing.md).
 - A message stays in Redis until every consumer has finished it. After you remove or rename a consumer, delete its old one, or the topic grows until Redis is full: `XGROUP DESTROY harness:bus:orders <name>`.
 - In tests, use `MemoryBus()`.
 
