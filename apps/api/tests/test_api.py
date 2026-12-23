@@ -135,6 +135,24 @@ async def test_market(client: Client) -> None:
     assert set(bars["bars"][0]) == {"date", "open", "high", "low", "close", "volume"}
 
 
+async def test_market_screener(client: Client) -> None:
+    found = (await client.get("/api/v1/market/screener")).json()
+    assert (len(found["rows"]), found["total"]) == (40, 40)
+    assert found["meta"]["synthetic"] is True
+    row = found["rows"][0]
+    assert set(row) == {
+        *("symbol", "name", "sector", "last", "change_pct", "volume"),
+        *("rsi_14", "sma_50", "high_52w", "low_52w"),
+    }
+    bars = (await client.get(f"/api/v1/market/bars/{row['symbol']}?days=30")).json()["bars"]
+    assert (row["last"], row["volume"]) == (bars[-1]["close"], bars[-1]["volume"])
+
+    page = (await client.get("/api/v1/market/screener?limit=15&offset=30")).json()
+    assert (page["rows"], page["total"]) == (found["rows"][30:], 40)
+    for query in ("limit=0", "limit=5001", "offset=-1"):
+        assert (await client.get(f"/api/v1/market/screener?{query}")).status_code == 422
+
+
 async def test_market_regime(client: Client) -> None:
     now = (await client.get("/api/v1/market/regime")).json()
     assert now["state"] in {"bullish", "bearish", "sideways", "volatile"}
@@ -410,7 +428,7 @@ async def test_empty_price_store_is_explained(database_url: str, tmp_path: Path)
             transport=httpx.ASGITransport(app), base_url="http://localhost"
         ) as client,
     ):
-        for path in ("market/overview", "market/instruments", "paper/account"):
+        for path in ("market/overview", "market/instruments", "market/screener", "paper/account"):
             reply = await client.get(f"/api/v1/{path}")
             assert reply.status_code == 400 and "No NSE prices are loaded" in reply.text
         assert (await client.get("/api/v1/services")).status_code == 200
@@ -436,6 +454,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/instruments",
         "GET /api/v1/market/overview",
         "GET /api/v1/market/regime",
+        "GET /api/v1/market/screener",
         "GET /api/v1/market/bars/{symbol}",
         "GET /api/v1/market/quotes",
         "GET /api/v1/market/stream",

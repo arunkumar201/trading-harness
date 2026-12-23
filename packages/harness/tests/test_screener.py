@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+from datetime import date
+
+import numpy as np
+import pytest
+from harness.market import SyntheticProvider
+from harness.screener import screener
+from harness.testing import FrameProvider, frame
+
+
+def test_figures_worked_out_by_hand() -> None:
+    # Seven times +2 and -1. Mean gain 14/14 = 1, mean loss 7/14 = 0.5: RSI 100 x 1/1.5.
+    closes = [100.0]
+    for _ in range(7):
+        closes += [closes[-1] + 2, closes[-1] + 1]
+    (row,) = screener(FrameProvider(frame({"A": closes})), limit=10).rows
+    assert (row.symbol, row.name, row.sector, row.volume) == ("A", "A", "IT", 1000)
+    assert (row.last, row.change_pct) == (107, round(-100 / 108, 4))
+    assert (row.high_52w, row.low_52w) == (108, 100)
+    assert (row.rsi_14, row.sma_50) == (66.6667, None)
+
+    # One more +1. Wilder: gain (13 x 1 + 1)/14 = 1, loss 13 x 0.5/14 = 0.464286.
+    (row,) = screener(FrameProvider(frame({"A": [*closes, 108]})), limit=10).rows
+    assert row.rsi_14 == 68.2927
+
+
+def test_average_needs_fifty_sessions_and_rsi_fifteen() -> None:
+    def last(closes: list[float]) -> tuple[float | None, float | None]:
+        (row,) = screener(FrameProvider(frame({"A": closes})), limit=1).rows
+        return row.rsi_14, row.sma_50
+
+    rising = [float(100 + i) for i in range(60)]
+    assert last(rising) == (100, 134.5)  # the mean of 110 to 159
+    assert last(rising[:49]) == (100, None)
+    assert last(rising[:14]) == (None, None)
+    assert last([5.0] * 50) == (50, 5)
+
+
+def test_the_year_leaves_out_older_prices() -> None:
+    # 270 weekdays are 377 days, so the first prices are over a year old.
+    closes = [100.0] * 270
+    closes[0], closes[1], closes[20], closes[30] = 500, 1, 300, 50
+    provider = FrameProvider(frame({"A": closes}))
+    (row,) = screener(provider, limit=1).rows
+    assert (row.high_52w, row.low_52w) == (300, 50)
+
+
+def test_skipped_days_and_stocks_without_a_usable_price() -> None:
+    nan = float("nan")
+    data = screener(
+        FrameProvider(
+            frame({"GAP": [100, nan, 110], "GONE": [100, 101, nan], "NEW": [nan, nan, 7]})
+        ),
+        limit=10,
+    )
+    assert [(r.symbol, r.change_pct) for r in data.rows] == [("GAP", 10)]
+    assert data.total == 1
+    assert data.meta.issues == ["No usable price history for GONE, NEW."]
+
+
+def test_later_prices_change_nothing() -> None:
+    class Unfinished(FrameProvider):
+        """Holds rows after the newest finished session."""
+
+        def last_session(self) -> date:
+            day: date = self.close.index[59].date()
+            return day
+
+    closes = frame(100 + np.random.default_rng(1).normal(size=(80, 3)).cumsum(axis=0))
+    assert screener(Unfinished(closes), limit=9) == screener(
+        FrameProvider(closes.iloc[:60]), limit=9
+    )
+
+
+def test_pages_of_the_sample(demo: SyntheticProvider) -> None:
+    everything = screener(demo, limit=100)
+    assert (len(everything.rows), everything.total) == (40, 40)
+    assert everything.meta.synthetic
+    page = screener(demo, limit=15, offset=30)
+    assert (page.rows, page.total) == (everything.rows[30:], 40)
+    assert screener(demo, limit=15, offset=40).rows == []
+    row = everything.rows[0]
+    bars, _ = demo.bars(row.symbol)
+    assert (row.last, row.volume) == (bars[-1].close, bars[-1].volume)
+    assert row.sma_50 == pytest.approx(sum(b.close for b in bars[-50:]) / 50, abs=1e-4)

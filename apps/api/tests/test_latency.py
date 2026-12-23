@@ -33,6 +33,7 @@ async def test_budgets(client: Client) -> None:
         "healthz": (await p95(lambda: client.get("/healthz")), 5),
         "bars": (await p95(lambda: client.get("/api/v1/market/bars/ZELQORA")), 30),
         "overview": (await p95(lambda: client.get("/api/v1/market/overview")), 120),
+        "screener": (await p95(lambda: client.get("/api/v1/market/screener")), 50),
         "paper order": (
             await p95(lambda: client.post("/api/v1/paper/orders", json=order), runs=60),
             40,

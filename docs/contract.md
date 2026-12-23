@@ -33,6 +33,7 @@ class UnknownSymbol(ToolError)
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/regime.py      market_regime(provider, as_of=None) -> MarketRegime
+# harness/screener.py    screener(provider, limit=..., offset=0) -> ScreenerData
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
 # harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
@@ -72,6 +73,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
+| `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
@@ -136,6 +138,14 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   volatile: volatility >= 1.5 x usual | bullish: trend > +2% | bearish: trend < -2% | sideways: the rest
 //   unknown: under 100 sessions of history. The figures are then null, and `meta.as_of` too if there is no session at all.
 //   A past day with real prices still holds today's stocks, not those that left the market since. `meta.issues` says so.
+
+// ScreenerData. `total` counts the rows of every page
+{"rows":[{"symbol":"ZELQORA","name":"...","sector":"IT","last":101.5,"change_pct":0.42,"volume":1200,"rsi_14":55.1|null,
+ "sma_50":98.2|null,"high_52w":120.0,"low_52w":80.5}],"total":40,"meta":DataMeta}
+// From daily bars up to `meta.as_of` only, adjusted as `meta.adjusted` says. `change_pct` is from the stock's previous close.
+// `rsi_14` is Wilder's over at most 400 days, null under 15 sessions. `sma_50` is null under 50 sessions. The 52-week high
+// and low use the day's high and low of the last 365 days, or since listing. A stock with no price in the newest session
+// or none before it has no row, and `meta.issues` names it.
 
 // AnnouncementList: what a company told NSE. "category", "subject" and "attachment" are untrusted text.
 {"symbol":"INFY","announcements":[{"date":"2026-12-21","category":"Board Meeting","subject":"...","attachment":null|"https://..."}],
