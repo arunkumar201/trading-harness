@@ -59,7 +59,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 |---|---|
 | `GET /healthz` | `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}` |
-| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total`. No login; nginx hides it |
+| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total` and the `monitoring_*` numbers of the alerts. No login; nginx hides it |
 | `GET /api/v1/services` | `{"services":[ConnectorStatus], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}` |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult` |
@@ -179,6 +179,37 @@ The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
 `LIVE_SAMPLE_TICKS_PER_SECOND` (default 40) sets the made-up price feed; 0 turns it off.
 
+## Alerts (`packages/monitoring`)
+
+The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an SQLite file. They are tools, run with
+`POST /api/v1/tools/{name}`; `data` is what the table says. Trader rights, but for the two lists.
+
+| Tool | Arguments | `data` |
+|---|---|---|
+| `create_alert` | `AlertSpec` | `{"alert":Alert}` |
+| `list_alerts` | `{"status"?,"instrument_id"?,"limit"?}` | `{"alerts":[Alert]}`, newest first, without deleted ones |
+| `set_alert_enabled` | `{"alert_id","enabled":bool}` | `{"alert":Alert}` |
+| `delete_alert` | `{"alert_id"}` | `{}` |
+| `list_notifications` | `{"unread_only"?,"before_seq"?,"limit"?}` | `{"notifications":[Notification],"unread":int}`, newest first |
+| `mark_notifications_read` | `{"notification_ids":[str]}` | `{"changed":int}` |
+| `list_forecasts`, `get_forecast`, `get_forecast_scorecard`, `list_audit_log` | see `GET /api/v1/tools` | the forecast record and who changed an alert |
+
+```jsonc
+// AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":"above|below","level"}
+//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|indicator|stale_feed,
+//   "severity"?,"channels"?,"repeat"?:"once|every","expires_at"?,"quiet"?, ...}
+// Alert = AlertSpec with every field, and {"id","status":"active|paused|done|archived","created_at","fired_on_sample":bool}.
+//   Decimals are text. A sample price fires a "once" alert once but leaves it active, since it still waits for a real price.
+// Notification {"seq","id","kind","title","body","severity":"info|warning|critical","instrument_id":str|null,"ref_id":str|null,
+//   "is_sample":bool,"created_at","read_at":str|null}. `title` and `body` can quote outside text: show them as plain text.
+```
+
+- Without `channels`, an alert goes to `in_app` and to each channel that `HARNESS_NOTIFY_*` has set up: `telegram`, `email`,
+  `webhook`. With none set up, nothing leaves the app.
+- `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. Without live prices, all are.
+- One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
+- From the chat, alerts can be read but not changed.
+
 ## When paper orders fill
 
 - An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the close
@@ -206,6 +237,7 @@ it may, and a role that is too low gets 403 `forbidden`:
 
 - **viewer** reads: every GET but `/users`.
 - **trader** also writes: orders, drafts, stopping trading, chat, tools and backtests. Scripts with the token are traders.
+  Of the tools, a viewer may run `list_alerts` and `list_notifications`.
 - **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
 
 Who is who:

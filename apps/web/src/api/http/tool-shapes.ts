@@ -18,6 +18,7 @@ import {
   record,
   ShapeError,
   text,
+  withDefault,
 } from "./decode";
 
 /** The `data` of tool results from packages/prediction and packages/monitoring. */
@@ -117,6 +118,7 @@ export const serverAlerts = object<{ alerts: ServerAlert[] }>({
       id: text,
       status: oneOf(["active", "paused", "done", "archived"]),
       created_at: text,
+      fired_on_sample: withDefault(flag, false),
       name: text,
       instrument_id: nullable(text),
       trigger,

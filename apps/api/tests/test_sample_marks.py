@@ -37,6 +37,17 @@ NO_PRICE_TOOLS = {
     "get_research_report",  # says so itself once there is a report: test_research_chat.py
     "list_research_runs",
     "cancel_research",
+    # Each message of an alert is marked by itself: test_alerts.py
+    "create_alert",
+    "list_alerts",
+    "set_alert_enabled",
+    "delete_alert",
+    "list_notifications",
+    "mark_notifications_read",
+    "list_forecasts",
+    "get_forecast",
+    "get_forecast_scorecard",
+    "list_audit_log",
 }
 TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},

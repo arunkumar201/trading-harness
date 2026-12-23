@@ -52,8 +52,8 @@ apps/api
             └─ harness (core)
 ```
 
-The API uses `analysis`, `research`, `market` and the core. `backtest`, `monitoring` and
-`prediction` have their own tests but the API doesn't use them yet. The backtests in the app come
+The API uses `analysis`, `monitoring`, `research`, `market` and the core, and runs the alerts itself.
+`backtest` and `prediction` have their own tests but the API doesn't use them yet. The backtests in the app come
 from the core. Copied open source code is in [`vendor/`](../vendor/README.md).
 
 ## Where it is going
@@ -66,8 +66,8 @@ when the API is down
 |---|---|---|---|
 | `market` | provider connections, quality flags, bars | 1 per provider | never |
 | `core` | trading state, risk, orders, ledger | exactly 1 per account | never |
-| `api` | login, REST, WebSocket, chat | many | only in the chat handler |
-| `worker` | research, forecasts, backtests, alerts, ingestion | many | yes |
+| `api` | login, REST, WebSocket, chat, alerts (one copy at a time) | many | only in the chat handler |
+| `worker` | research, forecasts, backtests, ingestion | many | yes |
 
 Events between them go over Redis Streams
 ([#40](https://github.com/arunkumar201/trading-harness/issues/40)), and PostgreSQL holds the data

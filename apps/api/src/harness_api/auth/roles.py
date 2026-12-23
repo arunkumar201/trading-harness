@@ -45,6 +45,18 @@ def require_role(needed: Role) -> RoleCheck:
     return RoleCheck(needed)
 
 
+@dataclass(frozen=True, slots=True)
+class ToolRoleCheck(RoleCheck):
+    """For the route that runs any tool by its name: a viewer may run the ones named here, which
+    only read what the app shows to everybody."""
+
+    open_to_viewers: frozenset[str]
+
+    def __call__(self, connection: HTTPConnection) -> None:
+        is_open = connection.path_params.get("name") in self.open_to_viewers
+        check_role(caller_of(connection), Role.VIEWER if is_open else self.needed)
+
+
 def require_fresh_login(connection: HTTPConnection) -> None:
     """A person who signed in a few minutes ago (``FRESH_LOGIN_MINUTES``), at the screen now."""
     check_fresh_login(caller_of(connection))

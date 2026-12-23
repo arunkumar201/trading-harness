@@ -37,6 +37,8 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.chdir(tmp_path)  # so a developer's own .env is not read
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
+    for name in [n for n in os.environ if n.startswith("HARNESS_NOTIFY_")]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture

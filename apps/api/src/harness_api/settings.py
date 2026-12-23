@@ -5,8 +5,35 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
+from harness_monitoring.notify.settings import NotifySettings
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+
+class _NotifySource(PydanticBaseSettingsSource):
+    """Hands every ``HARNESS_NOTIFY_*`` name to the package that knows them. First source wins."""
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], *sources: PydanticBaseSettingsSource
+    ) -> None:
+        super().__init__(settings_cls)
+        self._sources = [s for s in sources if isinstance(s, EnvSettingsSource)]
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[None, str, bool]:
+        return None, field_name, False  # __call__ gives the one field
+
+    def __call__(self) -> dict[str, NotifySettings]:
+        found: dict[str, str] = {}
+        for source in reversed(self._sources):  # these hold lower-case names and no empty values
+            found |= {name.upper(): value for name, value in source.env_vars.items() if value}
+        return {"notify": NotifySettings.from_env(found)}
 
 
 class Settings(BaseSettings):
@@ -52,6 +79,11 @@ class Settings(BaseSettings):
     # Only used with the synthetic market provider. With Redis the market process makes them.
     live_sample_ticks_per_second: float = Field(default=40.0, ge=0, le=5000)
 
+    # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
+    monitoring_db: Path = Path("data/monitoring.db")
+    # From HARNESS_NOTIFY_*. Every channel outside the app is off until it is switched on.
+    notify: NotifySettings = NotifySettings()
+
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
     chat_max_steps: int = Field(default=6, ge=1, le=20)
@@ -84,6 +116,18 @@ class Settings(BaseSettings):
     worldmonitor_timeout_seconds: float = Field(default=8.0, gt=0)
     worldmonitor_page_wait_seconds: float = Field(default=2.5, gt=0)
     worldmonitor_cache_seconds: float = Field(default=60.0, ge=0)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        notify = _NotifySource(settings_cls, env_settings, dotenv_settings)
+        return init_settings, notify, env_settings, dotenv_settings, file_secret_settings
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -156,5 +200,10 @@ class Settings(BaseSettings):
             self.worldmonitor_api_key,
             self.redis_url,
             self.database_url,
+            self.notify.telegram.bot_token,
+            self.notify.email.password,
+            self.notify.webpush.vapid_private_key,
+            self.notify.webhook.url,
+            self.notify.webhook.signing_key,
         ]
         return [s.get_secret_value() for s in secrets if s is not None and s.get_secret_value()]

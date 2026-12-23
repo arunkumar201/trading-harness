@@ -41,6 +41,8 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
         services = await build_services(settings, overrides or Overrides())
         app.state.services = services
         metrics.registry.register(services.worldmonitor.unknown_categories)
+        if services.alerts is not None:
+            metrics.registry.register(services.alerts.service.metrics.registry)
         if settings.research_in_api:
             stop = asyncio.Event()  # never set: closing cancels the task, and its runs resume
             worker = asyncio.create_task(services.research.service.work(stop))
