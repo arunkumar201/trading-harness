@@ -2,7 +2,7 @@ import { act, configure, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi, type QuoteStreamHandlers } from "@/api/client";
-import type { Bar, Timeframe } from "@/api/types";
+import type { Bar, Timeframe, WorldEvent } from "@/api/types";
 import { makeAccount, makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
@@ -65,6 +65,20 @@ beforeEach(() => {
   charts.length = 0;
   usePreferences.setState({ symbol: "TCS", timeframe: "1d" });
   useChartSettings.setState(useChartSettings.getInitialState());
+});
+
+const story = (id: string, occurred_at: string | null, title = `Story ${id}`): WorldEvent => ({
+  id,
+  title,
+  occurred_at,
+  available_at: "2026-12-22T04:00:00Z",
+  category: "news",
+  severity: "low",
+  country: null,
+  source: "Wire",
+  url: null,
+  linked_stocks: 1,
+  impacts: [],
 });
 
 describe("ChartPanel", () => {
@@ -219,6 +233,37 @@ describe("ChartPanel", () => {
     expect(seriesOf("Candlestick")[0]?.lines).toEqual([
       expect.objectContaining({ price: 380, title: "Buy 10 limit" }),
     ]);
+  });
+
+  it("marks the news of this stock and shows its titles as text", async () => {
+    usePreferences.setState({ symbol: "BSE:TCS" });
+    const hostile = `<img src=x onerror="alert(1)"> TCS wins`;
+    const getEvents = vi.fn<HarnessApi["getEvents"]>().mockResolvedValue({
+      events: [
+        story("a", null, hostile),
+        story("b", "2026-12-21T19:30:00Z"),
+        story("c", "2026-12-18T05:00:00Z"),
+      ],
+      meta: { source: "x", as_of: null, health: "ok", detail: "" },
+    });
+    const order = makeOrder({ symbol: "BSE:TCS", placed_at: "2026-12-20T10:00:00+05:30" });
+    const getAccount = () => Promise.resolve(makeAccount({ orders: [order] }));
+    const { container } = renderPanel(<ChartPanel />, backend({ getEvents, getAccount }));
+    const legend = await ready();
+    // Oldest first, as the chart library needs them.
+    await waitFor(() =>
+      expect(seriesOf("Candlestick")[0]?.markers.map(({ text }) => text)).toEqual([
+        "News",
+        "B 10",
+        "News 2",
+      ]),
+    );
+    expect(getEvents).toHaveBeenCalledWith(100, expect.objectContaining({ symbols: ["TCS"] }));
+    expect(legend).toHaveTextContent(`News ${hostile}`);
+    expect(legend).toHaveTextContent("News Story b");
+    expect(container.querySelector("img")).toBeNull();
+    act(() => lastChart().hover(3));
+    expect(legend).not.toHaveTextContent("News");
   });
 
   it("fills the order ticket from Buy and Sell", async () => {

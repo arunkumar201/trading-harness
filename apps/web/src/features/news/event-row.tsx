@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 import { useIntents } from "@/workspace/preferences";
 
+import { EventImpacts } from "./event-impacts";
 import { CATEGORY_LABELS, chatQuestion, countryName, SEVERITY_LABELS } from "./event-text";
 
 const SEVERITY_CLASS: Record<WorldEvent["severity"], string> = {
@@ -45,6 +46,7 @@ export function EventRow({ event }: { event: WorldEvent }) {
             )}
           </li>
         </ul>
+        <EventImpacts event={event} labelledBy={id} />
       </div>
       <Button
         variant="ghost"

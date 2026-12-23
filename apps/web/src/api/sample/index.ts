@@ -106,8 +106,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       return market.stream((changed) => send(wanted.filter((symbol) => changed.has(symbol))));
     },
 
-    getEvents: (limit, { signal } = {}) =>
-      respond(({ market }) => sampleEvents(market.session, limit), signal),
+    getEvents: (limit, { signal, ...filter } = {}) =>
+      respond(({ market }) => sampleEvents(market.session, limit, filter), signal),
 
     getAnnouncements: (ticker, { signal } = {}) =>
       respond(({ market }) => sampleAnnouncements(market, ticker), signal),

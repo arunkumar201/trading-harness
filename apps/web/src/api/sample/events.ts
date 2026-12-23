@@ -1,4 +1,5 @@
-import type { EventsData, WorldEvent } from "../types";
+import type { EventFilter, EventImpact, EventsData, WorldEvent } from "../types";
+import { COMPANIES } from "./market/instruments";
 import { isoDate, openTime } from "./market/session";
 
 const SOURCE = "Sample events";
@@ -31,18 +32,70 @@ const ROWS: readonly Row[] = [
   [55, "Sample: Consumer price growth eases for a second month", "economic", "high", "IN"],
 ];
 
+type Link = readonly [
+  symbol: string,
+  direction: EventImpact["direction"],
+  strength: EventImpact["strength"],
+  reason: string,
+];
+
+/** The stocks an event bears on, by its place in the list above. The strongest first. */
+const LINKS: Readonly<Record<number, readonly Link[]>> = {
+  2: ["HDFCBANK", "ICICIBANK", "SBIN"].map(
+    (symbol) =>
+      [symbol, "unclear", "low", "Rates unchanged: lending margins stay as they are"] as const,
+  ),
+  3: [
+    ["IOC", "up", "high", "Crude oil down: fuel retailer pays less for its supply"],
+    ["ASIANPAINT", "up", "high", "Crude oil down: paint is made from oil products"],
+    ["ONGC", "down", "medium", "Crude oil down: oil producer sells for less"],
+    ["RELIANCE", "unclear", "medium", "Crude oil down: cheaper supply against lower fuel prices"],
+  ],
+  10: [
+    ["TATASTEEL", "up", "medium", "Import duty: less competition from abroad"],
+    ["JSWSTEEL", "up", "medium", "Import duty: less competition from abroad"],
+  ],
+};
+const SECTOR = new Map(COMPANIES.map(({ symbol, sector }) => [symbol, sector]));
+
 /** Counted back from the session's opening, so an event keeps its time when it is read again. */
-export function sampleEvents(session: number, limit: number): EventsData {
-  const events = ROWS.map(([hours, title, category, severity, country], i) => ({
-    id: `sample-${session}-${i + 1}`,
-    title,
-    category,
-    severity,
-    country,
-    source: SOURCE,
-    url: null,
-    occurred_at: new Date((openTime(session) - hours * 3600) * 1000).toISOString(),
-  }));
+export function sampleEvents(
+  session: number,
+  limit: number,
+  { symbols, sector, category, severity }: EventFilter = {},
+): EventsData {
+  const byStock = symbols !== undefined || sector !== undefined;
+  const events = ROWS.map(([hours, title, kind, rating, country], i): WorldEvent => {
+    const at = new Date((openTime(session) - hours * 3600) * 1000).toISOString();
+    const links = (LINKS[i] ?? []).filter(
+      ([symbol]) =>
+        (!symbols || symbols.includes(symbol)) && (!sector || SECTOR.get(symbol) === sector),
+    );
+    return {
+      id: `sample-${session}-${i + 1}`,
+      title,
+      category: kind,
+      severity: rating,
+      country,
+      source: SOURCE,
+      url: null,
+      occurred_at: at,
+      available_at: at,
+      linked_stocks: links.length,
+      impacts: links.map(([symbol, direction, strength, reason]) => ({
+        symbol,
+        direction,
+        strength,
+        reason,
+        source_url: null,
+      })),
+    };
+  }).filter(
+    (event) =>
+      (!byStock || event.linked_stocks > 0) &&
+      (!category || event.category === category) &&
+      (!severity || event.severity === severity),
+  );
   return {
     events: events.slice(0, Math.max(0, limit)),
     meta: {

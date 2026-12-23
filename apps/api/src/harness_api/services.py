@@ -53,6 +53,7 @@ from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
 from harness_api.telemetry import trace_id, traced
+from harness_api.world_events import EventStore
 from harness_api.worldmonitor.client import McpClient
 from harness_api.worldmonitor.connector import WorldMonitorConnector
 
@@ -95,6 +96,7 @@ class Services:
     registry: ToolRegistry
     runner: ToolRunner
     worldmonitor: WorldMonitorConnector
+    world_events: EventStore
     paper: PaperService
     backtests: BacktestStore
     conversations: ConversationStore
@@ -292,6 +294,7 @@ async def build_services(
         registry=registry,
         runner=runner,
         worldmonitor=worldmonitor,
+        world_events=EventStore(sessions, provider),
         paper=paper,
         backtests=backtests,
         conversations=conversations,

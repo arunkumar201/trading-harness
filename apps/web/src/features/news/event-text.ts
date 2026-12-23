@@ -1,4 +1,4 @@
-import type { Health, WorldEvent } from "@/api/types";
+import type { EventImpact, Health, WorldEvent } from "@/api/types";
 import { safeUrl } from "@/lib/safe-url";
 
 /** Titles come from news feeds, so anyone can write them. Everything here treats them as text. */
@@ -17,6 +17,19 @@ export const SEVERITY_LABELS: Record<WorldEvent["severity"], string> = {
   medium: "Medium",
   low: "Low",
   unknown: "Not rated",
+};
+
+/** What the news may mean for the stock. Words, because colour is never the only sign. */
+export const DIRECTION_LABELS: Record<EventImpact["direction"], string> = {
+  up: "Positive",
+  down: "Negative",
+  unclear: "Direction unclear",
+};
+
+export const STRENGTH_LABELS: Record<EventImpact["strength"], string> = {
+  high: "strong link",
+  medium: "medium link",
+  low: "weak link",
 };
 
 export const HEALTH_LABELS: Record<Health, string> = {

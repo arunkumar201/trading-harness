@@ -1162,31 +1162,6 @@ export interface components {
             /** Message */
             message: string;
         };
-        /** Event */
-        Event: {
-            /** Id */
-            id: string;
-            /** Title */
-            title: string;
-            /**
-             * Category
-             * @enum {string}
-             */
-            category: "news" | "conflict" | "economic" | "disaster" | "cyber" | "other";
-            /**
-             * Severity
-             * @enum {string}
-             */
-            severity: "low" | "medium" | "high" | "unknown";
-            /** Country */
-            country: string | null;
-            /** Source */
-            source: string;
-            /** Url */
-            url: string | null;
-            /** Occurred At */
-            occurred_at: string | null;
-        };
         /** EventImpactList */
         EventImpactList: {
             /** Events */
@@ -1194,6 +1169,33 @@ export interface components {
             /** Note */
             note: string;
             meta: components["schemas"]["EventImpactsMeta"];
+        };
+        /** EventImpactView */
+        EventImpactView: {
+            /** Symbol */
+            symbol: string;
+            /**
+             * Direction
+             * @enum {string}
+             */
+            direction: "up" | "down" | "unclear";
+            /**
+             * Strength
+             * @enum {string}
+             */
+            strength: "low" | "medium" | "high";
+            /**
+             * Reason
+             * @description May quote the title, so it is untrusted text.
+             */
+            reason: string;
+            /** Rule Id */
+            rule_id: string;
+            /**
+             * Source Url
+             * @description Where the rule comes from.
+             */
+            source_url: string | null;
         };
         /** EventImpactsMeta */
         EventImpactsMeta: {
@@ -1253,7 +1255,7 @@ export interface components {
         /** EventList */
         EventList: {
             /** Events */
-            events: components["schemas"]["Event"][];
+            events: components["schemas"]["StoredEvent"][];
             meta: components["schemas"]["EventsMeta"];
         };
         /** EventsMeta */
@@ -2295,6 +2297,50 @@ export interface components {
             models: components["schemas"]["ForecastModel"][];
             /** Synthetic */
             synthetic: boolean;
+        };
+        /**
+         * StoredEvent
+         * @description An event with the stocks it bears on. An explanation, not a forecast.
+         */
+        StoredEvent: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "news" | "conflict" | "economic" | "disaster" | "cyber" | "other";
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "low" | "medium" | "high" | "unknown";
+            /** Country */
+            country: string | null;
+            /** Source */
+            source: string;
+            /** Url */
+            url: string | null;
+            /** Occurred At */
+            occurred_at: string | null;
+            /**
+             * Available At
+             * Format: date-time
+             * @description When this app first had it.
+             */
+            available_at: string;
+            /**
+             * Impacts
+             * @description At most 8, the strongest first. With symbols or a sector, only those.
+             */
+            impacts: components["schemas"]["EventImpactView"][];
+            /**
+             * Linked Stocks
+             * @description How many stocks there are, also past the 8.
+             */
+            linked_stocks: number;
         };
         /** ToolList */
         ToolList: {
@@ -4586,6 +4632,10 @@ export interface operations {
     events_api_v1_intelligence_events_get: {
         parameters: {
             query?: {
+                symbols?: string | null;
+                sector?: string | null;
+                category?: ("news" | "conflict" | "economic" | "disaster" | "cyber" | "other") | null;
+                severity?: ("low" | "medium" | "high" | "unknown") | null;
                 limit?: number;
             };
             header?: never;
