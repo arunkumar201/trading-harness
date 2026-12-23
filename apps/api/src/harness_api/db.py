@@ -126,6 +126,17 @@ class PaperAccountRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class AccountLeaseRow(Base):
+    """Which ``core`` process may write an account. See ``harness_api.core.lease``."""
+
+    __tablename__ = "account_leases"
+
+    account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    holder: Mapped[str] = mapped_column(String(128))
+    fencing_token: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class PaperOrderRow(Base):
     """A queryable copy of each order, written in the same transaction as the account."""
 

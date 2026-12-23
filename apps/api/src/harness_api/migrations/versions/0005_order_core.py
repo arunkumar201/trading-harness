@@ -1,11 +1,10 @@
 """Accounts, orders, fills, the ledger, positions, limits, jobs, forecasts and price bars.
 
 Only adds tables, so the version before this one keeps working next to it. ``account_leases`` comes
-with the core process, in revision 0004 on its own branch. Whichever merges second moves its
-``down_revision`` onto the other.
+with the core process, in revision 0004.
 
 Revision ID: 0005
-Revises: 0003
+Revises: 0004
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "0005"
-down_revision = "0003"
+down_revision = "0004"
 branch_labels = None
 depends_on = None
 

@@ -61,6 +61,13 @@ class Settings(BaseSettings):
     # Run queued research inside the API. Turn off where a worker process runs it.
     research_in_api: bool = True
 
+    # The core process, which needs PostgreSQL. It takes commands on this port.
+    core_secret: SecretStr | None = None
+    core_host: str = "127.0.0.1"
+    core_port: int = Field(default=8001, ge=1, le=65535)
+    # A lease is renewed every third of this.
+    core_lease_seconds: float = Field(default=15.0, ge=3, le=60)
+
     worldmonitor_url: str | None = None
     worldmonitor_api_key: SecretStr | None = None
     worldmonitor_timeout_seconds: float = Field(default=8.0, gt=0)
@@ -93,6 +100,13 @@ class Settings(BaseSettings):
             raise ValueError("HARNESS_PASSWORD must have at least 12 characters")
         return value
 
+    @field_validator("core_secret")
+    @classmethod
+    def _hard_to_guess(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < 32:
+            raise ValueError("CORE_SECRET must have at least 32 characters")
+        return value
+
     @field_validator("web_dist_dir")
     @classmethod
     def _built(cls, value: Path | None) -> Path | None:
@@ -120,6 +134,7 @@ class Settings(BaseSettings):
         secrets = [
             self.harness_password,
             self.harness_api_token,
+            self.core_secret,
             self.gemini_api_key,
             self.worldmonitor_api_key,
             self.redis_url,
