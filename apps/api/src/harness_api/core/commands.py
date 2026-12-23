@@ -96,11 +96,15 @@ class CommandLoop:
 
     def stop(self) -> None:
         """Refuse new and waiting commands. The one running is finished first."""
+        self.refuse_waiting(not_writer())
         self._stopped = True
-        while not self._queue.empty():
-            if (item := self._queue.get_nowait()) is not None and not item[1].done():
-                item[1].set_exception(not_writer())
         self._queue.put_nowait(None)
+
+    def refuse_waiting(self, error: ApiError) -> None:
+        """Drop the commands that wait. The one running goes on."""
+        while not self._stopped and not self._queue.empty():
+            if (item := self._queue.get_nowait()) is not None:
+                _fail(item[1], error)
 
     async def run(self) -> None:
         """Until ``stop``. Raises ``LeaseLost`` when the database refuses a write."""

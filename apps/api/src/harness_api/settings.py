@@ -72,6 +72,9 @@ class Settings(BaseSettings):
     core_port: int = Field(default=8001, ge=1, le=65535)
     # A lease is renewed every third of this.
     core_lease_seconds: float = Field(default=15.0, ge=3, le=60)
+    # Its kill switch: the socket that scripts/halt.sh calls, and the HALT file. core/halt.py
+    # reads the same variable, with the same default.
+    core_run_dir: Path = Path("data/run")
 
     worldmonitor_url: str | None = None
     worldmonitor_api_key: SecretStr | None = None
