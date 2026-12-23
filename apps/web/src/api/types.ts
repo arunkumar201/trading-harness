@@ -400,7 +400,7 @@ export type Position = From<
 /** `max_position_pct` is in percent of equity. */
 export type RiskLimits = From<
   "RiskLimits",
-  "max_order_value" | "max_position_pct" | "max_open_positions" | "max_daily_loss"
+  "max_order_value" | "max_position_pct" | "max_open_positions" | "max_daily_loss" | "tick_size"
 >;
 
 /** `realised_pnl` and `unrealised_pnl` are before charges. The newest order comes first. */

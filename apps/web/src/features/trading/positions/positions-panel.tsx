@@ -70,7 +70,8 @@ function PositionsTable({ positions }: { positions: Position[] }) {
         </table>
         {locked.length > 0 && (
           <p id={noteId} className="px-2.5 py-2 text-xs text-muted-foreground">
-            Shares bought today can be sold from the next session (T+1). Can be sold now:{" "}
+            Shares bought today can be sold from the next session (T+1). Shares in a waiting sell
+            order can&apos;t be sold twice. Can be sold now:{" "}
             {locked
               .map(
                 ({ symbol, quantity, sellable_quantity }) =>

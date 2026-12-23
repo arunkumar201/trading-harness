@@ -131,18 +131,24 @@ export const useAudit = () => {
   });
 };
 
-/** Everything that an order or a stop changes: the account, the use of its limits and the log. */
-const refreshAccount = (client: QueryClient) =>
-  Promise.all(
+/**
+ * Reads again everything that an order or a stop changes: the account, the use of its limits and
+ * the log. A success waits for that, so a button stays off until the new state shows. A failure
+ * must not: with the backend down it would keep the person waiting for the message.
+ */
+const refreshAccount = (client: QueryClient, error: Error | null) => {
+  const fresh = Promise.all(
     [keys.account, keys.risk, keys.audit].map((queryKey) => client.invalidateQueries({ queryKey })),
   );
+  return error ? undefined : fresh;
+};
 
 export const usePlaceOrder = () => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
     mutationFn: (ticket: OrderTicket) => api.placeOrder(ticket),
-    onSettled: () => refreshAccount(client),
+    onSettled: (_, error) => refreshAccount(client, error),
   });
 };
 
@@ -151,7 +157,7 @@ export const useCancelOrder = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelOrder(id),
-    onSettled: () => refreshAccount(client),
+    onSettled: (_, error) => refreshAccount(client, error),
   });
 };
 
@@ -162,7 +168,7 @@ export const useKillSwitch = () => {
     mutationFn: ({ engaged, reason }: { engaged: boolean; reason: string }) =>
       api.setKillSwitch(engaged, reason),
     onSuccess: (account) => client.setQueryData(keys.account, account),
-    onSettled: () => refreshAccount(client),
+    onSettled: (_, error) => refreshAccount(client, error),
   });
 };
 

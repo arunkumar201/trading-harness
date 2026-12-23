@@ -1,18 +1,21 @@
 import type { AccountSnapshot } from "@/api/types";
 import { formatInr } from "@/lib/format";
+import { toNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { selectLast, useQuoteValue } from "@/live/hooks";
 
 import type { OrderFields } from "./draft";
-import { freeCash, heldCash, referencePrice } from "./order-rules";
+import { referencePrice } from "./order-rules";
+import { useHeldCash } from "./use-held-cash";
 
 /** Follows the live price on its own, so a tick never re-renders the fields being typed in. */
 export function ValueLines({ order, account }: { order: OrderFields; account: AccountSnapshot }) {
   const last = useQuoteValue(order.symbol, selectLast);
   const price = referencePrice(order, last);
   const value = price !== null && order.quantity > 0 ? price * order.quantity : null;
-  const after = value === null ? null : freeCash(account) + (order.side === "BUY" ? -value : value);
-  const held = heldCash(account);
+  const held = useHeldCash(account);
+  const free = Math.max(0, toNumber(account.cash) - held);
+  const after = value === null ? null : free + (order.side === "BUY" ? -value : value);
 
   return (
     <div className="flex flex-col gap-1">

@@ -10,6 +10,7 @@ import {
 } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { exchangeOf } from "@/lib/instrument";
+import { toNumber } from "@/lib/money";
 import { tickSize } from "@/lib/tick";
 import { selectLast, useFeed, useQuoteValue } from "@/live/hooks";
 
@@ -51,11 +52,12 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
   const { quotes } = useFeed();
   const { kind } = useApi();
   const exchange = exchangeOf(symbol);
-  const [draft, setDraft] = useState(() => draftFrom(seed, exchange));
+  const least = toNumber(account.limits.tick_size);
+  const [draft, setDraft] = useState(() => draftFrom(seed, exchange, least));
   // Changes only when the price moves into another band, so ticks don't redraw the form.
   const selectStep = useCallback(
-    (quote: Quote | undefined) => tickSize(quote?.last, exchange),
-    [exchange],
+    (quote: Quote | undefined) => tickSize(quote?.last, exchange, least),
+    [exchange, least],
   );
   const step = useQuoteValue(symbol, selectStep);
   const [errors, setErrors] = useState<FieldErrors | null>(null);
@@ -70,16 +72,17 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
   }, [focusRequest]);
 
   // The price is read when it is needed. Subscribing here would redraw the form on every tick.
-  const readLast = () => selectLast(quotes.get(symbol));
+  const priceOf = (name: string) => selectLast(quotes.get(name));
+  const readLast = () => priceOf(symbol);
 
   const change = (next: Draft) => {
     setDraft(next);
     // Messages first show on review. From then on they follow the typing.
-    if (errors) setErrors(validate(symbol, next, account, readLast()));
+    if (errors) setErrors(validate(symbol, next, account, readLast(), priceOf));
   };
 
   const review = () => {
-    const problems = validate(symbol, draft, account, readLast());
+    const problems = validate(symbol, draft, account, readLast(), priceOf);
     setErrors(problems);
     if (Object.keys(problems).length) {
       // After the messages are drawn, so the first marked field is the right one.
@@ -105,7 +108,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
       draft.side === "SELL"
         ? (position?.sellable_quantity ?? 0)
         : price
-          ? maxBuyQuantity(account, symbol, price)
+          ? maxBuyQuantity(account, symbol, price, priceOf)
           : 0;
     if (most > 0) {
       change({ ...draft, quantity: String(Math.max(1, Math.floor((most * percent) / 100))) });
@@ -123,7 +126,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
   const stepPrice = (field: "price" | "trigger", direction: 1 | -1) => {
     const current = parsePrice(draft[field]);
     const next = current === null ? readLast() : current + direction * step;
-    change({ ...draft, [field]: toTickText(Math.max(step, next ?? step), exchange) });
+    change({ ...draft, [field]: toTickText(Math.max(step, next ?? step), exchange, least) });
   };
 
   if (reviewing) {
@@ -166,7 +169,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
               value={draft.type}
               options={TYPES}
               className="text-xs"
-              onChange={(type) => change(withType(draft, type, readLast(), exchange))}
+              onChange={(type) => change(withType(draft, type, readLast(), exchange, least))}
             />
             <p className="text-xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
           </div>
