@@ -1,4 +1,8 @@
 import datetime
+import json
+import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -61,6 +65,52 @@ class Dependencies(unittest.TestCase):
         unknown = scan("UNKNOWN", ["UNKNOWN"])
         self.assertTrue(check(unknown))
         self.assertEqual(check(unknown, local={"thing"}), [])
+
+
+class Command(unittest.TestCase):
+    """The command that CI runs, with a stand-in for OSV-Scanner."""
+
+    def run_with(self, *results, code=1):
+        with tempfile.TemporaryDirectory() as root:
+            answer = Path(root, "answer.json")
+            answer.write_text(json.dumps({"results": [r for s in results for r in s["results"]]}))
+            scanner = Path(root, "osv-scanner")
+            scanner.write_text(f"#!/bin/sh\ncat '{answer}'\nexit {code}\n")
+            scanner.chmod(0o755)
+            locks = [Path(root, "uv.lock"), Path(root, "pnpm-lock.yaml")]
+            for lock in locks:
+                lock.write_text("")
+            return subprocess.run(  # noqa: S603 - our own script
+                [sys.executable, Path(__file__).with_name("check_deps.py"), *locks],
+                env=os.environ | {"OSV_SCANNER": str(scanner)},
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+    def test_passes_when_both_lock_files_are_clean(self):
+        run = self.run_with(scan(), scan(), code=0)
+        self.assertEqual((run.returncode, run.stderr), (0, ""))
+
+    def test_a_denied_license_or_a_hole_in_either_lock_file_fails(self):
+        for results in (
+            (scan("GPL-3.0", ["GPL-3.0"]), scan(severity="7.5")),
+            (scan(severity="7.5"), scan("GPL-3.0", ["GPL-3.0"])),
+        ):
+            run = self.run_with(*results)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn("thing@1.0: license GPL-3.0 is not allowed", run.stdout)
+            self.assertIn("thing@1.0: GHSA-x, severity 7.5", run.stdout)
+
+    def test_a_lock_file_that_was_not_scanned_fails(self):
+        run = self.run_with(scan(), code=0)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("a lock file was not scanned", run.stdout)
+
+    def test_a_scanner_that_did_not_finish_fails(self):
+        run = self.run_with(scan(), scan(), code=127)
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("exit code 127", run.stdout)
 
 
 class Vendor(unittest.TestCase):
