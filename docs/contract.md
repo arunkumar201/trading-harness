@@ -32,13 +32,14 @@ class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
+# harness/regime.py      market_regime(provider, as_of=None) -> MarketRegime
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
 # harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
 # harness/connectors.py  MarketConnector(provider), ResearchConnector(provider, on_run=None), PaperConnector(account)
 ```
 
-Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `run_backtest`,
+Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
 `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`.
 
@@ -65,6 +66,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
 | `GET /api/v1/market/overview` | `OverviewData` below |
+| `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/bars/{symbol}?days=180` | `{"symbol","bars":[Bar],"meta":DataMeta}` |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
@@ -95,6 +97,16 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "sectors":[{"sector":"IT","change_pct":0.4,"members":4}],
  "movers":{"gainers":[Mover],"losers":[Mover]},"index":{"name":"Equal-weight universe","points":[{"date":"...","value":100.0}]}}
 // Mover {"symbol","name","close","change_pct","spark":[..20 closes]}
+
+// MarketRegime. `get_market_regime` has the same data
+{"state":"bullish|bearish|sideways|volatile|unknown","index":"Equal-weight universe","trend_pct":3.1|null,
+ "volatility_pct":0.84|null,"usual_volatility_pct":0.79|null,"volatility_ratio":1.06|null,"sessions":272,"members":40,"meta":DataMeta}
+// Fixed rules on the overview's index, from closes up to `as_of` only. `meta.as_of` is the session used. It describes, it doesn't forecast.
+//   trend = index / its 100-session average - 1. volatility = standard deviation of the last 20 daily moves; usual = its median
+//   over the last 252 sessions. Checked in this order, so volatile wins over a trend:
+//   volatile: volatility >= 1.5 x usual | bullish: trend > +2% | bearish: trend < -2% | sideways: the rest
+//   unknown: under 100 sessions of history. The figures are then null, and `meta.as_of` too if there is no session at all.
+//   A past day with real prices still holds today's stocks, not those that left the market since. `meta.issues` says so.
 
 // BacktestSpec
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,
