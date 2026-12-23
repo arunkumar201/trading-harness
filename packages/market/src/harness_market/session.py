@@ -6,8 +6,8 @@ A year with a file uses that file alone. An NSE year without one falls back to
 ``harness.calendar``, and a year with no list there either raises ``CalendarGap``. To add a year,
 add its file; a list that can't be checked stays out.
 
-There is no BSE file yet (BSE's pages could not be opened), so ``MarketCalendar(exchange="BSE")``
-refuses every day. The default NSE calendar is what the rest of the package uses for both exchanges.
+``MarketCalendar(exchange="BSE")`` answers only for years with a BSE file. The default NSE calendar
+is what the rest of the package uses for both exchanges.
 
 The closing auction started on 3 August 2026: NSE/CMTR/75479 (30 July 2026).
 """

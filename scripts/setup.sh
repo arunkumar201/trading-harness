@@ -41,9 +41,15 @@ command -v uv >/dev/null 2>&1 || want "uv: https://docs.astral.sh/uv/getting-sta
 if ! command -v node >/dev/null 2>&1; then
   want "Node.js 24: https://nodejs.org/en/download"
 elif ! node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 12) ? 0 : 1)'; then
-  want "Node.js 22.12 or newer, 24 is best. This computer has $(node --version)."
+  want "Node.js 22.12 or newer, 24 is best. This computer has $(node --version): https://nodejs.org/en/download"
 fi
-command -v pnpm >/dev/null 2>&1 || want "pnpm 10: https://pnpm.io/installation"
+if ! command -v pnpm >/dev/null 2>&1; then
+  want "pnpm 10: https://pnpm.io/installation"
+else
+  pnpm_version="$(pnpm --version 2>/dev/null || true)"
+  [ "${pnpm_version%%.*}" -ge 10 ] 2>/dev/null ||
+    want "pnpm 10 or newer. This computer has ${pnpm_version:-one that does not start}: https://pnpm.io/installation"
+fi
 [ -z "$missing" ] || die "Install these, then run scripts/setup.sh again:$missing"
 
 say "Installing Python packages (uv also gets the right Python)"

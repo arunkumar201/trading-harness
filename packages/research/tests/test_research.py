@@ -686,3 +686,45 @@ async def test_a_failed_last_write_leaves_the_run_to_be_finished(store: SqlRunSt
     assert await research.run_one("worker-2")
     done = await store.get(record.id)
     assert done and done.status is RunStatus.DONE
+
+
+MONEY = Source(
+    id="s",
+    title="Results",
+    text="Profit was ₹1,250 crore on sales of ₹14,000-15,000 crore. Crude is at $90 a barrel.",
+    provider="test",
+    fetched_at="2026-12-22T00:00:00Z",
+)
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Profit was ₹1,250 lakh.",
+        "Profit was Rs1250.",
+        "Profit was ₹1,250 lakh crore.",
+        "Profit was ₹1,250 million.",
+        "Profit was $1,250 crore.",
+        "Crude is at ₹90 a barrel.",
+        "Sales were ₹14,000.",
+    ],
+)
+async def test_the_right_digits_in_the_wrong_unit_are_a_wrong_number(claim: str) -> None:
+    assert unsupported_figure(claim, [MONEY]) is not None
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Profit was ₹1,250 crore.",
+        "A 1,250-crore profit.",
+        "Profit was 1250 cr.",
+        "Profit was ₹12.5 billion.",
+        "Profit was 1,250.",
+        "Sales were near ₹14,000 crore.",
+        "Sales were near ₹0.15 lakh crore.",
+        "Crude is at $90.",
+    ],
+)
+async def test_the_same_amount_in_another_unit_is_right(claim: str) -> None:
+    assert unsupported_figure(claim, [MONEY]) is None

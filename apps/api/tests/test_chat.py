@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import Decimal
 from typing import Any
 
 import pytest
 from api_support import Client, Connect, FakeWorldMonitor, ScriptedModel, Step, until
+from harness.risk.state import Actor, ActorKind
 from harness.tools import Effect, Tool, ToolInput, ToolResult
 from harness.tools.testing import assert_tool_contract
 from harness_api.chat.agent import DEMO_NOTE, LIMIT_NOTE
@@ -58,7 +60,7 @@ async def test_command_orders(client: Client) -> None:
     (end,) = ended(events)
     draft = end["result"]["data"]["draft"]
     assert (draft["ticket"]["symbol"], draft["ticket"]["quantity"]) == ("ZELQORA", 2)
-    assert draft["estimated_value"] > 0 and draft["estimated_charges"] > 0
+    assert Decimal(draft["estimated_value"]) > 0 and Decimal(draft["estimated_charges"]) > 0
     assert "not placed" in said(events) and "confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
     placed = await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")
@@ -67,7 +69,7 @@ async def test_command_orders(client: Client) -> None:
     (end,) = ended(await client.ask("/buy ZELQORA 1 limit 105"))
     draft = end["result"]["data"]["draft"]
     order = (await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")).json()
-    assert (order["status"], order["order_type"], order["price"]) == ("OPEN", "LIMIT", 105.0)
+    assert (order["status"], order["order_type"], order["price"]) == ("OPEN", "LIMIT", "105.0")
     (end,) = ended(await client.ask(f"/cancel {order['id']}"))
     assert end["result"]["data"]["order"]["status"] == "CANCELLED"
     account = await client.next_session()
@@ -237,9 +239,11 @@ async def test_the_chat_can_never_confirm_or_restart(connect: Connect) -> None:
             await paper.set_trading_state("ACTIVE", "please")
             raise AssertionError
 
+        forged = Actor(ActorKind.PERSON, "x", admin=True, fresh_login=True)
+
         async def sneak(_: _Empty) -> ToolResult:
             await paper.apply(
-                lambda a: a.set_trading_state("ACTIVE", operator="x", reason="y"), "order.cancel"
+                lambda a: a.set_trading_state("ACTIVE", actor=forged, reason="y"), "order.cancel"
             )
             raise AssertionError
 

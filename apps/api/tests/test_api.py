@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
+from typing import Any
 
 import pytest
 from api_support import Client, Connect, FakeWorldMonitor
@@ -344,6 +346,58 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/analysis/stream",
     }
+
+
+def test_the_contract_lists_every_route() -> None:
+    text = (Path(__file__).parents[3] / "docs/contract.md").read_text()
+    written = set()
+    for method, path, more in re.findall(
+        r"^\| `(GET|POST|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
+    ):
+        written |= {f"{method} {path}"} | ({f"{method} {path}{more}"} if more else set())
+    paths = create_app(Settings()).openapi()["paths"]
+    real = {f"{m.upper()} {path}" for path, item in paths.items() for m in item}
+    unnamed = {re.sub(r"{\w+}", "{}", route) for route in real}
+    # /metrics is served beside the API, so its schema doesn't list it.
+    assert {re.sub(r"{\w+}", "{}", route) for route in written} == unnamed | {"GET /metrics"}
+
+
+_MONEY = {
+    "AccountSnapshot": (
+        *("cash", "equity", "starting_cash"),
+        *("realised_pnl", "unrealised_pnl", "charges_paid"),
+    ),
+    "PositionView": ("average_price", "last_price", "market_value", "unrealised_pnl"),
+    "OrderView": ("price", "trigger_price", "average_price", "charges"),
+    "RiskLimits": ("max_order_value", "max_daily_loss", "tick_size"),
+}
+
+
+async def test_money_is_text(client: Client) -> None:
+    ticket = {"symbol": "ZELQORA", "side": "BUY", "quantity": 2, "order_type": "LIMIT"}
+    refused = await client.post("/api/v1/paper/orders", json={**ticket, "price": "0.05"})
+    assert refused.json()["price"] == "0.05"
+    await client.post(
+        "/api/v1/paper/orders", json={"symbol": "ZELQORA", "side": "BUY", "quantity": 2}
+    )
+    account = await client.next_session()
+    parts = {
+        "AccountSnapshot": [account],
+        "PositionView": account["positions"],
+        "OrderView": account["orders"],
+        "RiskLimits": [account["limits"]],
+    }
+    schemas = create_app(Settings()).openapi()["components"]["schemas"]
+
+    def kinds(field: dict[str, Any]) -> set[str]:
+        return {option["type"] for option in field.get("anyOf", [field])} - {"null"}
+
+    for name, fields in _MONEY.items():
+        assert parts[name], name
+        for field in fields:
+            assert kinds(schemas[name]["properties"][field]) == {"string"}, field
+            for part in parts[name]:
+                assert part[field] is None or re.fullmatch(r"-?\d+\.\d{2}", part[field]), field
 
 
 def test_settings(monkeypatch: pytest.MonkeyPatch) -> None:

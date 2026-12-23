@@ -104,6 +104,8 @@ class PaperService:
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
+        # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
+        self.fence: Step | None = None
 
     # --- starting -------------------------------------------------------------------------------
 
@@ -162,7 +164,7 @@ class PaperService:
         return await self.apply(lambda account: account.cancel_order(order_id), "order.cancel")
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
-        """Stopping is open to every caller. Allowing more needs a person who just logged in."""
+        """Any caller but the chat can stop. Allowing more needs a person who just logged in."""
         who = caller()
         if state != "HALTED":
             if not who.is_person:
@@ -171,9 +173,8 @@ class PaperService:
                 raise ApiError(
                     403, "fresh_login_required", "Log in again first. This needs a recent login."
                 )
-        operator = who.actor
         return await self.apply(
-            lambda account: account.set_trading_state(state, operator=operator, reason=reason),
+            lambda account: account.set_trading_state(state, actor=who.as_actor, reason=reason),
             f"trading.{state.lower()}",
             reason,
         )
@@ -265,6 +266,8 @@ class PaperService:
                                 await self._write_audit(session, action, reason, before, after)
                             if last is not None:
                                 await last(session, outcome)
+                            if self.fence is not None:
+                                await self.fence(session)
                             committing = True
                             await session.commit()
                             if changed:

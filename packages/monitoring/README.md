@@ -26,6 +26,7 @@ registry.register(MonitoringConnector(service))  # chat and API tools
 background = asyncio.create_task(service.run(stop))  # sending, bar closes, scoring
 service.on_quote(quote)  # each live price, on the same event loop
 service.on_event(event)  # each news item or filing; raises if it can't be saved: send it again
+service.on_account(account_day)  # after each change in the account's value, for daily_loss alerts
 service.record_forecast(record, actor="prediction")
 
 async with service.inbox.subscribe(after_seq=last_seen) as items:  # WebSocket or SSE
@@ -64,6 +65,12 @@ service.metrics.render()  # for /metrics, Prometheus text
 | `volume_jump` | the current bar's volume is a multiple of today's recent average |
 | `indicator` | RSI, SMA, EMA or MACD histogram crosses its limit, judged only when a bar closes |
 | `event` | news matches the kinds, tags, whole words, severity or stock you gave |
+| `stale_feed` | the market is open and no price has come for longer than your limit, 30 s to 1 h |
+| `daily_loss` | the day's loss is 80% (or your share) of the daily loss limit; once a session |
+
+`quiet` (`start` and `end`, in IST) keeps an alert to the in-app inbox inside that window, unless it
+is `critical`. Nothing is sent to the other channels later. A forecast change needs no rule: the
+thesis check already raises it once.
 
 - **Once per occurrence.** A rule fires, then waits until the condition has clearly ended. The firing,
   the rule's state, the notification and the audit entry are saved in one transaction, and the

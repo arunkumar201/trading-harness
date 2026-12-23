@@ -2,7 +2,8 @@ import { useCallback, useRef, useState } from "react";
 
 import { ApiError, errorMessage } from "@/api/client";
 import { usePlaceOrder } from "@/api/queries";
-import type { OrderTicket, OrderView } from "@/api/types";
+import type { Money, OrderTicket, OrderView } from "@/api/types";
+import { toNumber } from "@/lib/money";
 import { newUuid } from "@/lib/uuid";
 
 import type { OrderFields } from "./draft";
@@ -12,13 +13,16 @@ export type Outcome =
   /** `placed` is unknown when no clear answer came back, for example on a lost connection. */
   | { kind: "failed"; ticket: OrderTicket; message: string; placed: "no" | "unknown" };
 
+/** By value: a page from before prices were text may have left a number in this tab's storage. */
+const samePrice = (a: Money | null, b: Money | null): boolean => toNumber(a) === toNumber(b);
+
 const sameOrder = (ticket: OrderTicket, order: OrderFields): boolean =>
   ticket.symbol === order.symbol &&
   ticket.side === order.side &&
   ticket.quantity === order.quantity &&
   ticket.order_type === order.order_type &&
-  ticket.price === order.price &&
-  ticket.trigger_price === order.trigger_price;
+  samePrice(ticket.price, order.price) &&
+  samePrice(ticket.trigger_price, order.trigger_price);
 
 const wasRefused = (error: unknown): boolean =>
   error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;

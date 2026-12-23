@@ -2,18 +2,21 @@ from __future__ import annotations
 
 import inspect
 import json
+from dataclasses import replace
 from decimal import Decimal
 
 import harness.paper
 import pytest
 from harness.market import UnknownSymbol
 from harness.paper import OrderTicket, OrderView, PaperAccount, RiskLimits
+from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+ARUN = Actor(ActorKind.PERSON, "arun", admin=True, fresh_login=True)
 LOOSE = RiskLimits(
     max_order_value=1e9,
     max_quantity=10_000_000,
@@ -73,10 +76,10 @@ def test_buy_pays_slippage_and_charges() -> None:
     acc = account({"A": [100, 100]})
     order = filled(acc, buy(quantity=100))
     assert order.status == "COMPLETE"
-    assert order.average_price == 100.05
+    assert order.average_price == Decimal("100.05")
     # STT 10.005 + exchange 0.2971 + SEBI 0.01 + GST 0.0553 + stamp 1.5008
-    assert order.charges == 11.87
-    assert acc.snapshot().cash == 1_000_000 - 10_005 - 11.87
+    assert order.charges == Decimal("11.87")
+    assert acc.snapshot().cash == 1_000_000 - 10_005 - Decimal("11.87")
     reconcile(acc)
 
 
@@ -92,7 +95,7 @@ def test_shares_bought_today_settle_next_session() -> None:
     assert filled(acc, sell()).status == "COMPLETE"
     snapshot = acc.snapshot()
     assert snapshot.positions == []
-    assert snapshot.realised_pnl == pytest.approx(10 * (109.9 - 100.05))
+    assert snapshot.realised_pnl == 10 * (Decimal("109.9") - Decimal("100.05"))
     reconcile(acc)
 
 
@@ -144,7 +147,7 @@ def test_stop_market_waits_for_trigger() -> None:
     acc.provider.advance()
     filled = acc.snapshot().orders[0]
     assert filled.status == "COMPLETE"
-    assert filled.average_price == 93.95
+    assert filled.average_price == Decimal("93.95")
 
 
 def test_stop_limit_becomes_a_limit_after_the_trigger() -> None:
@@ -217,12 +220,12 @@ def test_daily_loss_stops_trading() -> None:
     assert "stopped" in acc.place_order(sell(quantity=1)).reason
     # A person can let positions shrink the same session, but not start trading again.
     with pytest.raises(ToolError, match="REDUCING now"):
-        acc.set_kill_switch(False, "go on", operator="arun")
-    acc.set_trading_state("REDUCING", operator="arun", reason="get out")
+        acc.set_kill_switch(False, "go on", actor=ARUN)
+    acc.set_trading_state("REDUCING", actor=ARUN, reason="get out")
     assert acc.place_order(sell(quantity=1)).status == "OPEN"
     assert acc.place_order(buy(quantity=1)).reason_code == "TRADING_REDUCING"
     acc.provider.advance()
-    acc.set_trading_state("ACTIVE", operator="arun", reason="new day")
+    acc.set_trading_state("ACTIVE", actor=ARUN, reason="new day")
     assert acc.place_order(buy(quantity=1)).status == "OPEN"
 
 
@@ -241,11 +244,12 @@ def test_kill_switch_by_hand() -> None:
     assert snapshot.kill_switch.model_dump() == {"engaged": True, "reason": "lunch"}
     assert snapshot.orders[0].status == "CANCELLED"
     assert "lunch" in acc.place_order(buy()).reason
-    for operator, reason in [(None, "back"), ("arun", None), (" ", "back")]:
+    blank = replace(ARUN, id=" ")
+    for actor, reason in [(None, "back"), (ARUN, None), (blank, "back")]:
         with pytest.raises(ToolError, match="name of the person"):
-            acc.set_kill_switch(False, reason, operator=operator)
+            acc.set_kill_switch(False, reason, actor=actor)
     assert acc.trading_state == "HALTED"
-    assert not acc.set_kill_switch(False, "back", operator="arun").kill_switch.engaged
+    assert not acc.set_kill_switch(False, "back", actor=ARUN).kill_switch.engaged
     assert acc.place_order(buy()).status == "OPEN"
 
 
@@ -338,4 +342,35 @@ def test_books_always_reconcile(prices: list, actions: list, costs: str) -> None
         + snapshot.unrealised_pnl
         - snapshot.charges_paid
     )
-    assert snapshot.equity == pytest.approx(total, abs=0.01)
+    assert snapshot.equity == total
+
+
+def test_money_is_exact_text_in_json() -> None:
+    acc = account({"A": [100, 100]}, starting_cash=Decimal("9007199254740993.01"))
+    filled(acc, buy(quantity=100))
+    shown = json.loads(acc.snapshot().model_dump_json())
+    # A JSON number would arrive as 9007199254729...: a float has no room for these paise.
+    assert shown["starting_cash"] == "9007199254740993.01"
+    assert shown["cash"] == "9007199254730976.14"
+    (order,), (position,) = shown["orders"], shown["positions"]
+    assert (order["average_price"], order["charges"], order["price"]) == ("100.05", "11.87", None)
+    assert (position["market_value"], position["unrealised_pnl"]) == ("10000.00", "-5.00")
+    assert (shown["limits"]["max_order_value"], shown["limits"]["tick_size"]) == (
+        "1000000000.00",
+        "0.05",
+    )
+
+
+@pytest.mark.parametrize("price", [95.05, "95.05", Decimal("95.05")])
+def test_a_price_may_come_as_text_or_as_a_number(price: object) -> None:
+    ticket = OrderTicket.model_validate(
+        {"symbol": "A", "side": "BUY", "quantity": 1, "order_type": "LIMIT", "price": price}
+    )
+    assert ticket.price == Decimal("95.05")
+    assert json.loads(ticket.model_dump_json())["price"] == "95.05"
+
+
+@pytest.mark.parametrize("price", ["NaN", "Infinity", "1e-300", "0", "-1", "ten", "10000001"])
+def test_a_price_that_is_no_price_is_refused(price: str) -> None:
+    with pytest.raises(ValidationError):
+        OrderTicket(symbol="A", side="BUY", quantity=1, order_type="LIMIT", price=price)
