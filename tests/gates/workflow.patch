@@ -1,0 +1,10 @@
+diff --git a/.github/workflows/gate-planted.yml b/.github/workflows/gate-planted.yml
+new file mode 100644
+--- /dev/null
++++ b/.github/workflows/gate-planted.yml
+@@ -0,0 +1,5 @@
++on: push
++jobs:
++  planted:
++    steps:
++      - run: "true"
