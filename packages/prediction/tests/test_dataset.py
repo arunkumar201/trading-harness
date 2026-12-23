@@ -49,7 +49,7 @@ def test_a_label_is_the_return_after_charges_from_the_next_open(market, rows, ho
         costs=CostSettings(half_spread=0, impact=0, depository_charge=0),
     ).loc[row.name, f"net_return_{horizon}"]
     # NSE charges on both sides: STT, stamp duty, exchange and SEBI fees with GST.
-    fees = 2 * 0.001 + 0.00015 + 2 * (0.0000307 + 0.000001) * 1.18
+    fees = 2 * 0.001 + 0.00015 + 2 * (0.0000335 + 0.000001) * 1.18
     assert free == pytest.approx(before - fees)
     assert row[f"net_return_{horizon}"] < free
     assert row[f"label_available_at_{horizon}"].tz_convert(IST).date() == end.date()

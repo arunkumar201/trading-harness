@@ -121,7 +121,11 @@ trade: ignore its prices.
   limits and costs as the test.
 - **Live before backfill:** a later backfill never replaces a live ranking, and results that
   include backfill carry a warning.
-- **Two baselines:** the historical average, and a small linear model on momentum and volatility.
+- **Six baselines:** the historical average, last return, 12-1 month momentum, short-term reversal,
+  a small linear model on momentum and volatility, and holding every stock in equal parts. The
+  rules may spend as much per session as the model and pay the same costs. `report["comparison"]`
+  has the Brier score, log loss, daily rank correlation and return after costs of each, and
+  `report["periods"][i]["compared"]` the same for every test period.
 - **Calibration:** fitted on purged predictions inside the training period only.
 - **Costs:** STT, stamp duty, exchange and SEBI fees, GST, depository charge, spread and impact.
   Rates carry a start date; the BSE rate from 1 January 2027 is in.
@@ -130,10 +134,10 @@ trade: ignore its prices.
 - **Regimes:** results are also split by up or down market and calm or volatile market.
 
 A model is `approved` only when every check in `engine.release_checks` passes: real data, a
-point-in-time universe, 250 test sessions (800 for the 20-session horizon), better than both
-baselines (in forecast error and in net return after costs), calibrated, ranks stocks, and
-profitable after costs. Otherwise it stays `experimental`, and rankings stay empty unless the
-caller asks for experimental ones. Sample data can never be approved.
+point-in-time universe, 250 test sessions (800 for the 20-session horizon), better than every
+baseline (in forecast error, in net return after costs, and after costs in most test periods),
+calibrated, ranks stocks, and profitable after costs. Otherwise it stays `experimental`, and
+rankings stay empty unless the caller asks for experimental ones. Sample data can never be approved.
 
 ## Repeat a model
 
@@ -150,7 +154,8 @@ Retrain models saved before the lookahead check began to name the leaking column
 
 - No real price data has been through it yet, so **nothing here shows that it can predict stocks**.
 - Prices only: no fundamentals, news or events yet. Dividends count only if the bars include them.
-- Charges for past years use today's rates. BSE groups with higher fees are not modelled.
+- STT, stamp duty and the depository charge of past years use today's rates. The exchange fees follow
+  the dated table in `packages/backtest`. BSE groups with higher fees are not modelled.
 - Trying many settings and keeping the best one makes any report look too good. Keep a final
   period that nobody has looked at.
 - Saved forecasts use SQLite on one machine. Many API servers would need a Postgres `ForecastStore`.

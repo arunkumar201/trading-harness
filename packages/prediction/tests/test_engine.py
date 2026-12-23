@@ -18,6 +18,7 @@ from harness_prediction.engine import (
     train,
 )
 from harness_prediction.evaluate import (
+    BASELINES,
     TrainSettings,
     build_report,
     out_of_sample,
@@ -321,11 +322,14 @@ def _walk_forward_rows(sessions=240, stocks=12):
             "train_label_end": days[0],
         }
     )
-    for model, chosen in (("lightgbm", wins), ("linear", ~wins), ("base_rate", wins & False)):
+    nothing = wins & False
+    others = {name: nothing for name in BASELINES} | {"linear": ~wins}
+    for model, chosen in ({"lightgbm": wins} | others).items():
         frame[f"{model}.expected_return"] = np.where(chosen, 0.03, 0.0)
         frame[f"{model}.prob_positive"] = np.where(chosen, 0.7, 0.5)
         frame[f"{model}.prob_target"] = 0.3
         frame[f"{model}.prob_loss"] = 0.3
+        frame[f"{model}.signal"] = rng.normal(size=len(frame))
     return frame
 
 

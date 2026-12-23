@@ -229,6 +229,7 @@ def _specs() -> Iterator[FeatureSpec]:
         yield FeatureSpec(f"up_share_{n}", 1, n + 1, c, partial(_up_share, n=n))
         yield FeatureSpec(f"volume_ratio_{n}", 1, n, ("volume",), partial(_volume_ratio, n=n))
     yield FeatureSpec("momentum_60_5", 1, 61, c, partial(_change, n=60, skip=5))
+    yield FeatureSpec("momentum_252_21", 1, 253, c, partial(_change, n=252, skip=21))
     yield FeatureSpec("range_vol_20", 1, 20, ("high", "low"), partial(_range_volatility, n=20))
     yield FeatureSpec("illiquidity_20", 1, 21, cv, partial(_illiquidity, n=20))
     yield FeatureSpec("turnover_20", 1, 20, cv, partial(_usual_turnover, n=20))
