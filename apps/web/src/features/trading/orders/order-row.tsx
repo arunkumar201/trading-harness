@@ -7,7 +7,7 @@ import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, formatInr, formatPrice, formatQuantity, formatTime } from "@/lib/format";
-import { isWaiting, orderName, SIDE_WORD, STATUS_WORD } from "@/lib/order-words";
+import { canCancel, orderName, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 
 export const OrderRow = memo(function OrderRow({
@@ -45,13 +45,13 @@ export const OrderRow = memo(function OrderRow({
       <td className="num hidden @3xl:table-cell">{formatInr(order.charges)}</td>
       <td className="py-1 whitespace-normal!">
         <span className={cn(order.status === "REJECTED" && "text-destructive")}>
-          {STATUS_WORD[order.status]}
+          {statusWord(order)}
         </span>
         {order.reason && (
           <span className="block min-w-24 text-xs text-muted-foreground">{order.reason}</span>
         )}
       </td>
-      <td className="num">{isWaiting(order.status) && <CancelButton order={order} />}</td>
+      <td className="num">{canCancel(order) && <CancelButton order={order} />}</td>
     </tr>
   );
 });

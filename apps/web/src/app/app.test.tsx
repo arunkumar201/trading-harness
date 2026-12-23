@@ -1,14 +1,20 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { Session } from "@/api/types";
-import { fakeApi, makeAccount } from "@/test/render";
+import { fakeApi, makeAccount, SAMPLE_META } from "@/test/render";
+import { closePalette } from "@/workspace/palette-store";
 
 import { App } from "./app";
 
 vi.mock("@/features/chart", () => ({ ChartPanel: () => <p>Chart</p> }));
+
+afterEach(() => {
+  vi.useRealTimers();
+  closePalette();
+});
 
 const OPEN: Session = { required: false, authenticated: false };
 const LOCKED: Session = { required: true, authenticated: false };
@@ -21,6 +27,7 @@ function open(methods: Partial<HarnessApi>) {
   return userEvent.setup();
 }
 
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const workspace = () => screen.findByRole("banner");
 const password = () => screen.findByLabelText("Password");
 
@@ -71,4 +78,44 @@ it("signs out from the palette", async () => {
   await user.keyboard("{Control>}k{/Control}Sign out{Enter}");
   expect(await password()).toBeVisible();
   expect(signOut).toHaveBeenCalledOnce();
+});
+
+it("leaves no palette open behind the sign-in when a session runs out", async () => {
+  let over = false;
+  const user = open({
+    getSession: async () => ({ required: true, authenticated: !over }),
+    getAccount: async () => (over ? refused() : makeAccount()),
+    signIn: async () => {
+      over = false;
+    },
+  });
+  await workspace();
+  await user.keyboard("{Control>}k{/Control}");
+  expect(screen.getByRole("dialog", { name: "Search or run" })).toBeVisible();
+  over = true;
+  await user.type(await screen.findByLabelText("Password", {}, { timeout: 8000 }), "secret{Enter}");
+  expect(await workspace()).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+}, 15_000);
+
+it("loads what failed during an outage once the backend answers again", async () => {
+  vi.useFakeTimers();
+  let down = true;
+  const answer = <T,>(value: T) =>
+    vi.fn(async () => {
+      if (down) throw new ApiError("unreachable", "No answer.");
+      return value;
+    });
+  const listInstruments = answer({ instruments: [], meta: SAMPLE_META });
+  open({ getSession: answer(OPEN), getAccount: answer(makeAccount()), listInstruments });
+  await wait(20_000);
+  const tries = listInstruments.mock.calls.length;
+  await wait(20_000);
+  expect(listInstruments).toHaveBeenCalledTimes(tries);
+  down = false;
+  // Only the account is asked for again and again.
+  await wait(10_000);
+  expect(listInstruments).toHaveBeenCalledTimes(tries + 1);
+  await wait(20_000);
+  expect(listInstruments).toHaveBeenCalledTimes(tries + 1);
 });

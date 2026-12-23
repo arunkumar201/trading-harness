@@ -244,6 +244,11 @@ def run_backtest(
     if spec.start is not None:
         first_trade = max(first_trade, int(raw.index.searchsorted(pd.Timestamp(spec.start))))
     if len(raw) - first_trade < MIN_SESSIONS:
+        if first_trade > warmup + execution_lag:
+            raise ToolError(
+                f"There are only {max(len(raw) - first_trade, 0)} sessions of prices from "
+                f"{spec.start} on. A test needs at least {MIN_SESSIONS}. Pick an earlier start."
+            )
         raise ToolError(
             f"There are only {len(raw)} sessions of prices here. A lookback of {warmup} needs at "
             f"least {first_trade + MIN_SESSIONS}. Use a shorter lookback or more history."

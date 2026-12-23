@@ -5,6 +5,7 @@ import json
 from decimal import Decimal
 from typing import Any
 
+import anyio
 import pytest
 from api_support import Client, Connect, FakeWorldMonitor, ScriptedModel, Step, until
 from harness.risk.state import Actor, ActorKind
@@ -452,6 +453,30 @@ async def test_leaving_early_stops_the_turn_and_keeps_it(connect: Connect) -> No
         shown = (await client.get(f"/api/v1/chat/conversations/{listed[0]['id']}")).json()
     assert [m["role"] for m in shown["messages"]] == ["user", "assistant"]
     assert shown["messages"][1]["tool_calls"][0]["name"] == "get_paper_account"
+
+
+async def test_stopping_in_a_browser_keeps_what_was_said(connect: Connect) -> None:
+    model = ScriptedModel(steps=[Step("so far", ("get_paper_account", {})), Step("x", wait=30)])
+    async with connect(model) as client:
+        shown = asyncio.Event()
+
+        async def send() -> None:
+            async for part in client.services.chat.stream(None, "hello"):
+                if b"tool_end" in part:
+                    shown.set()
+
+        # As the server does it: the scope cancels again and again until everything in it has ended.
+        async with anyio.create_task_group() as connection:
+            connection.start_soon(send)
+            await asyncio.wait_for(shown.wait(), 5)
+            connection.cancel_scope.cancel()
+        listed = (await client.get("/api/v1/chat/conversations")).json()["conversations"]
+        await asyncio.gather(*client.services.chat._saving)
+        path = f"/api/v1/chat/conversations/{listed[0]['id']}"
+        messages = (await client.get(path)).json()["messages"]
+    assert [m["role"] for m in messages] == ["user", "assistant"]
+    assert messages[1]["content"].strip() == "so far"
+    assert messages[1]["tool_calls"][0]["name"] == "get_paper_account"
 
 
 async def test_commands_also_work_beside_the_agent(connect: Connect) -> None:

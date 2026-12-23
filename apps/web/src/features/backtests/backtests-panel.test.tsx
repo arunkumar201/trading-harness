@@ -1,4 +1,5 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
@@ -176,6 +177,45 @@ it("shows why a run failed and lets the person run again", async () => {
   expect(screen.getByRole("button", { name: "Run backtest" })).toBeEnabled();
 });
 
+function Tabs() {
+  const [open, setOpen] = useState(true);
+  return (
+    <>
+      <button onClick={() => setOpen(!open)}>Other tab</button>
+      {open && <BacktestsPanel />}
+    </>
+  );
+}
+
+it("shows how a run ended when the person looked at another tab meanwhile", async () => {
+  let end: { ok: (run: BacktestRun) => void; fail: (error: Error) => void } | undefined;
+  const runs = [summary("old"), summary("older")];
+  const { user } = renderPanel(<Tabs />, {
+    listBacktests: async () => [...runs],
+    getBacktest: async (id) => makeRun(id),
+    runBacktest: () => new Promise((ok, fail) => (end = { ok, fail })),
+  });
+  const other = screen.getByRole("button", { name: "Other tab" });
+  const list = await screen.findByRole("list", { name: "Earlier backtests" });
+  const rows = within(list).getAllByRole("button");
+  await user.click(rows.at(-1) as HTMLElement);
+
+  await user.click(screen.getByRole("button", { name: "Run backtest" }));
+  await user.click(other);
+  await act(async () => end?.fail(new ApiError("offline", "The backend isn't answering.")));
+  await user.click(other);
+  expect(screen.getByRole("alert")).toHaveTextContent("The backend isn't answering.");
+
+  await user.click(screen.getByRole("button", { name: "Run backtest" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  await user.click(other);
+  runs.unshift(summary("new"));
+  await act(async () => end?.ok(makeRun("new")));
+  await user.click(other);
+  expect(await screen.findByRole("row", { name: "Run id new" })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 it("opens the newest run, one from the list, and one another panel asks for", async () => {
   const getBacktest = vi.fn(async (id: string) => makeRun(id));
   const { user } = renderPanel(<BacktestsPanel />, {
@@ -216,8 +256,18 @@ it("gives the same benchmark numbers for a curve in rupees and in multiples", ()
   }));
   const plain = compare(report);
   expect(plain.benchmarkFinal).toBeCloseTo(1_100_000);
-  expect(plain.benchmarkCagr).toBeCloseTo(0.0488, 3);
   expect(compare({ ...report, equity: inRupees }).benchmarkFinal).toBeCloseTo(1_100_000);
+});
+
+it("works out the benchmark's yearly return over the same 252-session year as the run's", () => {
+  const { report } = makeRun("a");
+  // Two years of sessions, spread over a little more than two calendar years.
+  const equity = Array.from({ length: 504 }, (_, i) => {
+    const value = 1 + (0.21 * i) / 503;
+    const date = new Date(Date.UTC(2024, 0, 1) + i * 1.5 * 86_400_000).toISOString();
+    return { date: date.slice(0, 10), gross: value, net: value, benchmark: value };
+  });
+  expect(compare({ ...report, equity }).benchmarkCagr).toBeCloseTo(0.1, 10);
 });
 
 it("puts the warnings before the numbers, and keeps their count in view", async () => {

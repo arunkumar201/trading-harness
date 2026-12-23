@@ -48,6 +48,7 @@ export function makeAccount(extra: Partial<AccountSnapshot> = {}): AccountSnapsh
       max_position_pct: 25,
       max_open_positions: 10,
       max_daily_loss: "30000.00",
+      tick_size: "0.01",
     },
     kill_switch: { engaged: false, reason: null },
     synthetic: true,

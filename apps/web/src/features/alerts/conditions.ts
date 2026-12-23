@@ -1,5 +1,6 @@
 import type { Quote } from "@/api/types";
 import { formatInr, formatPercent } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 import { selectChangePct } from "@/live/hooks";
 
 export const CONDITIONS = ["price_above", "price_below", "change_above", "change_below"] as const;
@@ -21,10 +22,15 @@ export const CONDITION_LABEL: Record<Condition, string> = {
 
 export const isPriceCondition = (condition: Condition): boolean => condition.startsWith("price");
 
-/** The number a rule looks at, or null when the quote can't tell. */
+/**
+ * The number a rule looks at, or null when the quote can't tell. A day change counts as it is shown,
+ * with two decimals, so +0.78% is never "above 0.78%".
+ */
 export function measure(condition: Condition, quote: Quote | undefined): number | null {
   if (!quote) return null;
-  return isPriceCondition(condition) ? quote.last : selectChangePct(quote);
+  if (isPriceCondition(condition)) return quote.last;
+  const change = selectChangePct(quote);
+  return change === null ? null : Number(change.toFixed(2));
 }
 
 /**
@@ -50,7 +56,7 @@ export function ruleText({ condition, level }: AlertRule): string {
 export function firedText({ symbol, condition, level }: AlertRule): string {
   const what = isPriceCondition(condition) ? "" : " day change";
   const way = condition.endsWith("above") ? "above" : "below";
-  return `${symbol}${what} went ${way} ${formatLevel(condition, level)}`;
+  return `${labelOf(symbol)}${what} went ${way} ${formatLevel(condition, level)}`;
 }
 
 export function parseLevel(condition: Condition, text: string): number | null {
@@ -63,7 +69,8 @@ export function parseLevel(condition: Condition, text: string): number | null {
 /** Why a rule can't start waiting now, or null when it can. */
 export function whyNotNow(rule: AlertRule, quote: Quote | undefined): string | null {
   const now = measure(rule.condition, quote);
-  if (now === null) return `There is no live price for ${rule.symbol} yet. Try again in a moment.`;
+  if (now === null)
+    return `There is no live price for ${labelOf(rule.symbol)} yet. Try again in a moment.`;
   if (!isMet(rule, quote)) return null;
   const what = isPriceCondition(rule.condition) ? "price" : "day change";
   return `This is already true: the ${what} is ${formatLevel(rule.condition, now)} now. Choose another level.`;

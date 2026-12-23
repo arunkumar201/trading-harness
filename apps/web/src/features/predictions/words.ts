@@ -31,3 +31,7 @@ export const formatReturn = (fraction: number): string => formatPercent(fraction
 /** A fraction as a chance or a cost: 0.56 is 56.00% */
 export const formatShare = (fraction: number): string =>
   formatPercent(fraction * 100, { signed: false });
+
+/** The sentence of a ranking's note that says one list is kept back, or null. An empty list alone can't tell. */
+export const withheldText = (note: string, side: "bullish" | "bearish"): string | null =>
+  note.match(new RegExp(`The ${side} list is not shown[^.]*\\.`))?.[0] ?? null;

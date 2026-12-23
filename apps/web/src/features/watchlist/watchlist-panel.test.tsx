@@ -204,3 +204,22 @@ it("says what to do when the list is empty and when lookups fail", async () => {
   await user.type(screen.getByRole("combobox"), "tcs");
   expect(await screen.findByText(/The symbol list didn't load/)).toBeVisible();
 });
+
+it("counts the market again each minute, beside prices that move", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let advances = 3;
+  renderPanel(<WatchlistPanel />, {
+    getOverview: async () => ({
+      meta: SAMPLE_META,
+      breadth: { advances, declines: 1, unchanged: 0 },
+      sectors: [],
+      movers: { gainers: [], losers: [] },
+      index: { name: "Index", points: [] },
+    }),
+  });
+  expect(await screen.findByText("3")).toBeVisible();
+  advances = 7;
+  await act(() => vi.advanceTimersByTimeAsync(61_000));
+  expect(await screen.findByText("7")).toBeVisible();
+  vi.useRealTimers();
+});

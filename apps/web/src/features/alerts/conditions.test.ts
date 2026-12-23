@@ -2,7 +2,15 @@ import { expect, it } from "vitest";
 
 import { makeQuote } from "@/test/render";
 
-import { firedText, isMet, parseLevel, ruleText, whyNotNow, type Condition } from "./conditions";
+import {
+  firedText,
+  isMet,
+  measure,
+  parseLevel,
+  ruleText,
+  whyNotNow,
+  type Condition,
+} from "./conditions";
 
 const rule = (condition: Condition, level: number) => ({ symbol: "TCS", condition, level });
 
@@ -43,4 +51,18 @@ it("reads levels as people type them", () => {
 it("says what a rule means", () => {
   expect(ruleText(rule("price_above", 1300))).toBe("Price goes above ₹1,300.00");
   expect(firedText(rule("change_below", -2))).toBe("TCS day change went below -2.00%");
+});
+
+it("reads a day change as it is shown, so its own start value can be set", () => {
+  // +0.7841%, which every panel shows as +0.78%.
+  const quote = makeQuote("TCS", 109.25, { prev_close: 108.4 });
+  expect(measure("change_above", quote)).toBe(0.78);
+  expect(whyNotNow(rule("change_above", 0.78), quote)).toBeNull();
+  expect(whyNotNow(rule("change_above", 0.77), quote)).toMatch(/already true/);
+});
+
+it("says which exchange a BSE stock is on, as other panels do", () => {
+  const bse = { ...rule("price_above", 90), symbol: "BSE:TCS" };
+  expect(firedText(bse)).toBe("TCS BSE went above ₹90.00");
+  expect(whyNotNow(bse, undefined)).toMatch(/no live price for TCS BSE/);
 });

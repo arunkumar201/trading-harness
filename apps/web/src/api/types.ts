@@ -403,7 +403,7 @@ export type OrderTicket = From<
   }
 >;
 
-export type OrderView = From<
+export interface OrderView extends From<
   "OrderView",
   | "id"
   | "symbol"
@@ -418,7 +418,10 @@ export type OrderView = From<
   | "charges"
   | "reason"
   | "placed_at"
->;
+> {
+  /** The exact state behind `status`, from a backend that sends it. */
+  state?: Api["OrderState"] | null;
+}
 
 /** An order that the chat prepared. It is placed only when a person confirms it, and only once. */
 export interface OrderDraft {
@@ -444,7 +447,7 @@ export type Position = From<
 /** `max_position_pct` is in percent of equity. */
 export type RiskLimits = From<
   "RiskLimits-Output",
-  "max_order_value" | "max_position_pct" | "max_open_positions" | "max_daily_loss"
+  "max_order_value" | "max_position_pct" | "max_open_positions" | "max_daily_loss" | "tick_size"
 >;
 
 /** `realised_pnl` and `unrealised_pnl` are before charges. The newest order comes first. */

@@ -1,6 +1,6 @@
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
-import { usePreferences } from "./preferences";
+import { followOtherTabs, usePreferences } from "./preferences";
 
 beforeEach(() => usePreferences.setState(usePreferences.getInitialState(), true));
 
@@ -19,4 +19,36 @@ it("keeps an empty list empty", () => {
   usePreferences.setState({ watchlist: [] });
   usePreferences.getState().fitToMarket(["ABC"]);
   expect(usePreferences.getState().watchlist).toEqual([]);
+});
+
+function changeElsewhere(key: string) {
+  const state = { symbol: "INFY", watchlist: ["TCS", "INFY"] };
+  const newValue = JSON.stringify({ state, version: 1 });
+  window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+}
+
+it("takes over a watchlist changed in another tab, and nothing else", () => {
+  usePreferences.setState({ symbol: "TCS", watchlist: ["TCS"] });
+  const stop = followOtherTabs();
+  changeElsewhere("harness.chart");
+  expect(usePreferences.getState().watchlist).toEqual(["TCS"]);
+  changeElsewhere("harness.preferences");
+  expect(usePreferences.getState()).toMatchObject({ symbol: "TCS", watchlist: ["TCS", "INFY"] });
+  // The next change here keeps the other tab's stock.
+  usePreferences.getState().addToWatchlist("ITC");
+  const saved = localStorage.getItem("harness.preferences") ?? "";
+  expect(JSON.parse(saved)).toMatchObject({ state: { watchlist: ["TCS", "INFY", "ITC"] } });
+  stop();
+});
+
+it("doesn't answer another tab whose list is the same", () => {
+  usePreferences.setState({ watchlist: ["TCS"] });
+  const stop = followOtherTabs();
+  const listener = vi.fn();
+  const unsubscribe = usePreferences.subscribe(listener);
+  const newValue = JSON.stringify({ state: { watchlist: ["TCS"] }, version: 1 });
+  window.dispatchEvent(new StorageEvent("storage", { key: "harness.preferences", newValue }));
+  expect(listener).not.toHaveBeenCalled();
+  unsubscribe();
+  stop();
 });

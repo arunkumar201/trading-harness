@@ -25,6 +25,12 @@ export const HEALTH_LABELS: Record<Health, string> = {
   not_configured: "Not connected",
 };
 
+const COUNTRY = new Intl.DisplayNames("en", { type: "region" });
+
+/** The backend sends two letters: "IN" is India. Anything else stays as it came. */
+export const countryName = (country: string): string =>
+  /^[A-Z]{2}$/.test(country) ? (COUNTRY.of(country) ?? country) : country;
+
 /** The address when it is a plain https link, otherwise null. */
 export function safeUrl(url: string | null): string | null {
   if (!url || !URL.canParse(url)) return null;

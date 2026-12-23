@@ -33,6 +33,17 @@ function createQueries(): QueryClient {
         // Many calls can be refused at once, and one question answers them all.
         void queries.refetchQueries({ queryKey: keys.session }, { cancelRefetch: false });
       },
+      // The first answer after an outage. What failed meanwhile and isn't polled would stay failed.
+      onSuccess: () => {
+        void queries.refetchQueries(
+          {
+            type: "active",
+            predicate: ({ state }) =>
+              state.error instanceof ApiError && state.error.code === "unreachable",
+          },
+          { cancelRefetch: false },
+        );
+      },
     }),
     defaultOptions: { queries: { retry: shouldRetry } },
   });
