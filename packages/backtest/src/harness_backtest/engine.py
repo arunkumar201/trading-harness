@@ -12,7 +12,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
 from fractions import Fraction
@@ -21,6 +21,7 @@ from typing import Any, cast
 import numpy as np
 import pandas as pd
 from harness.construction import Sizing, TargetPortfolio, build_targets, diff, equal_weight
+from harness.domain import IndexMembers
 from harness.market import MarketDataProvider
 from harness.paper import AccountSnapshot, OrderTicket, OrderView, PaperAccount, RiskLimits
 from harness.risk import ReasonCode
@@ -29,7 +30,7 @@ from harness.testing import SessionClock
 
 from harness_backtest.account import DatedPaperAccount
 from harness_backtest.bands import PriceBands
-from harness_backtest.replay import ReplayProvider, sessions
+from harness_backtest.replay import IndexUniverse, ReplayProvider, members_of, sessions
 from harness_backtest.strategy import Pacer, Sent, submit
 
 AccountFactory = Callable[[MarketDataProvider], PaperAccount]
@@ -215,6 +216,10 @@ class RunResult:
     stopped_on: date | None  # the day a risk limit engaged the kill switch
     untraded: list[str]  # held at the end, with no price on the last day
     splits: list[Split]
+    members: dict[date, IndexMembers] = field(default_factory=dict)  # empty without a universe
+    unpriced: list[str] = field(default_factory=list)  # members the source has no prices for
+    blocked: dict[str, int] = field(default_factory=dict)
+    """Fills that a circuit limit held back, by reason. An order counts again on each such day."""
 
 
 def run_backtest(
@@ -229,10 +234,14 @@ def run_backtest(
     bands: PriceBands | None = None,
     slippage_bps: float = 5.0,
     account_factory: AccountFactory | None = None,
+    universe: IndexUniverse | None = None,
 ) -> RunResult:
     """Replay ``strategy`` on ``source`` through the paper account.
 
     ``start`` is the first session the strategy is asked. Earlier prices stay visible to it.
+
+    With a ``universe``, ``market.instruments()`` gives the strategy only the index's members of
+    each day. A strategy that names its own stocks is not limited by it; the report says so.
 
     No person is there to resume a strategy, so the account's limit on automatic fills is not
     applied here; the report says when paper trading would have paused.
@@ -240,7 +249,14 @@ def run_backtest(
     days = sessions(source, start, end)
     if not days:
         raise ValueError("there are no sessions of prices in that range")
+    members = {} if universe is None else {day: universe.on(day) for day in days}
+    listed = source.instruments()
+    for day, known in members.items():
+        if not members_of(listed, known):
+            raise ValueError(f"there are no prices for any member of {known.index} on {day}")
     market = ReplayProvider(source, days[0])
+    # The account keeps the whole list: it needs the sector of a stock that has left the index.
+    shown = ReplayProvider(source, days[0], universe)
     account: PaperAccount
     if account_factory is None:
         # The clock follows the replay, so past prices count as fresh and every run is the same.
@@ -257,7 +273,7 @@ def run_backtest(
         account = account_factory(market)
     # A replay clock spaces the orders by itself, so there is nothing to wait for.
     pause: Callable[[float], None] = time.sleep if account_factory else lambda _: None
-    run = TradingRun(account, market, strategy, sizing=sizing, automatic=False, pause=pause)
+    run = TradingRun(account, shown, strategy, sizing=sizing, automatic=False, pause=pause)
 
     equity: list[float] = []
     decisions: dict[date, dict[str, float]] = {}
@@ -268,12 +284,13 @@ def run_backtest(
     stopped_on = None
     for day in days:
         market.advance_to(day)
+        shown.advance_to(day)
         now, targets = run.step()
         sent += now
         if targets is not None:
             decisions[day] = targets
         snapshot = account.snapshot()
-        equity.append(snapshot.equity)
+        equity.append(float(snapshot.equity))
         for event in account.drain_events():
             if event.type == "OrderCanceled":
                 order = event.payload["order"]
@@ -302,7 +319,7 @@ def run_backtest(
     final = account.snapshot()
     return RunResult(
         equity=pd.Series(equity, index=index, dtype=float),
-        benchmark=_benchmark(source, days),
+        benchmark=_benchmark(source, days, members),
         decisions=decisions,
         sent=sent,
         fills=fills,
@@ -315,6 +332,12 @@ def run_backtest(
         stopped_on=stopped_on,
         untraded=_untraded(source, final, days[-1]),
         splits=splits,
+        members=members,
+        unpriced=sorted(
+            {str(m) for known in members.values() for m in known.members}
+            - {f"{i.exchange}:{i.symbol}" for i in listed}
+        ),
+        blocked={reason.value: count for reason, count in account.blocked.items()},
     )
 
 
@@ -326,9 +349,15 @@ def _untraded(source: MarketDataProvider, account: AccountSnapshot, day: date) -
     return [s for s in held if close.empty or not np.isfinite(close[s].iloc[-1])]
 
 
-def _benchmark(source: MarketDataProvider, days: list[date]) -> pd.Series[float]:
-    """Daily returns of every stock held in equal parts, with no costs."""
-    symbols = [i.symbol for i in source.instruments()]
+def _benchmark(
+    source: MarketDataProvider, days: list[date], members: Mapping[date, IndexMembers]
+) -> pd.Series[float]:
+    """Daily returns of every stock, or of the day's index members, in equal parts and no costs."""
+    listed = source.instruments()
+    symbols = [i.symbol for i in listed]
     close = source.panel(symbols, start=days[0], end=days[-1])["close"].ffill()
     returns = close.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
+    if members:
+        inside = [{i.symbol for i in members_of(listed, members[day])} for day in days]
+        returns = returns.where(np.array([[s in held for s in symbols] for held in inside]))
     return returns.mean(axis=1).fillna(0.0)

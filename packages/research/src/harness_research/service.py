@@ -13,11 +13,12 @@ from typing import Any
 
 from harness.tools import ToolError
 
+from harness_research.agents import SPECIALISTS
+from harness_research.agents.base import Specialist
 from harness_research.checkpoint import Checkpoint, Journal, LostRun, RunTool
 from harness_research.model import Model
 from harness_research.news import NewsSource
 from harness_research.orchestrator import Orchestrator, build_report
-from harness_research.specialists import SPECIALISTS, Specialist
 from harness_research.store_interface import RunStore
 from harness_research.types import Limits, Report, RunRecord, RunRequest, RunStatus
 
@@ -45,8 +46,12 @@ class ResearchService:
         max_active: int = 3,
         max_per_day: int = 20,
         lease_seconds: float = 30.0,
-        heartbeat_seconds: float = 2.0,
+        heartbeat_seconds: float = 0.5,
     ) -> None:
+        """``heartbeat_seconds`` is how often a worker looks whether its run was cancelled.
+
+        Calls must stop within 2 seconds of a cancel, so it leaves room for a slow or failed look.
+        """
         self.store = store
         self.news = news
         self.model = model

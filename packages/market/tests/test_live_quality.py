@@ -91,6 +91,17 @@ def test_the_stale_limit_stays_between_fifteen_and_sixty_seconds() -> None:
     assert slow.quality(INFY, last + timedelta(seconds=61)) is Quality.STALE
 
 
+def test_a_stock_with_an_unknown_pace_is_stale_only_after_a_minute() -> None:
+    clock = [at("10:00:00")]
+    feed = feed_at(clock)
+    play(feed, clock, *every(1, 10))  # nine gaps: one short of knowing its pace
+    last = at("10:00:09")
+    assert feed.quality(INFY, last + timedelta(seconds=59)) is Quality.OK
+    assert feed.quality(INFY, last + timedelta(seconds=61)) is Quality.STALE
+    play(feed, clock, tick("10:00:10", 100))
+    assert feed.quality(INFY, last + timedelta(seconds=17)) is Quality.STALE
+
+
 def test_a_lone_jump_is_suspect_and_a_confirmed_one_is_not() -> None:
     clock = [at("10:00:00")]
     feed = feed_at(clock)
@@ -153,6 +164,9 @@ async def test_the_feed_says_when_most_stocks_stop_and_when_they_return() -> Non
     feed = feed_at(clock)
     listener = feed.hub.subscribe()
     await listener.get()
+    for second in range(45, 60):  # both are busy stocks: a price every second
+        moment = f"09:59:{second}"
+        play(feed, clock, tick(moment, 100), tick(moment, 200, instrument=TCS))
     play(feed, clock, tick("10:00:01", 100), tick("10:00:01", 200, instrument=TCS))
 
     def watch(moment: str) -> list[str]:

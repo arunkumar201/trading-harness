@@ -4,6 +4,9 @@
 
 .worldmonitor/
 data/
+# The exchange calendar files are source, not downloaded data.
+!packages/market/src/harness_market/data/
+!packages/research/src/harness_research/data/
 *.db
 
 .venv/

@@ -6,10 +6,11 @@ import asyncio
 import json
 import time
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from harness.tools import ToolResult
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
 from harness_research.news import NewsFeed
 from harness_research.types import Claim, ReportClaim, Source, Usage
@@ -18,12 +19,31 @@ RunTool = Callable[[str, dict[str, Any]], Awaitable[ToolResult]]
 Save = Callable[[dict[str, Any]], Awaitable[None]]
 
 
+class _Arrived(BaseModel):
+    """When an answer came, so a resumed run doesn't date old facts as new.
+
+    One saved before this time was kept gets the time it is read: too late, never too early.
+    """
+
+    available_at: AwareDatetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
+class Answer(_Arrived, ToolResult):
+    pass
+
+
+class News(_Arrived, NewsFeed):
+    pass
+
+
 class Findings(BaseModel):
     """One researcher's work."""
 
     sources: list[Source] = Field(default_factory=list)
     claims: list[Claim] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    unknown: list[str] = Field(default_factory=list)
+    prompts: list[str] = Field(default_factory=list)
     failed: str | None = None
 
 
@@ -31,11 +51,12 @@ class Review(BaseModel):
     claims: list[ReportClaim]
     removed: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    prompts: list[str] = Field(default_factory=list)
 
 
 class Checkpoint(BaseModel):
-    tools: dict[str, ToolResult] = Field(default_factory=dict)
-    news: NewsFeed | None = None
+    tools: dict[str, Answer] = Field(default_factory=dict)
+    news: News | None = None
     findings: dict[str, Findings] = Field(default_factory=dict)
     review: Review | None = None
     usage: Usage = Field(default_factory=Usage)

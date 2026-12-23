@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
+from harness.limit_use import RiskView
 from harness.market import OverviewData, UnknownSymbol
 from harness.paper import AccountSnapshot, OrderTicket, OrderView, TradingState
 from harness.research import BacktestSpec
@@ -20,6 +21,7 @@ from starlette.responses import Response
 
 from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
+from harness_api.audit import read_page
 from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
 from harness_api.context import Caller
 from harness_api.db import is_database_down
@@ -276,6 +278,22 @@ async def get_backtest(app: App, run_id: Id) -> Response:
 @api.get("/paper/account", response_model=AccountSnapshot, tags=["paper"])
 async def paper_account(app: App) -> Response:
     return json_response(await app.paper.snapshot())
+
+
+@api.get("/paper/risk", response_model=RiskView, tags=["paper"])
+async def paper_risk(app: App) -> Response:
+    return json_response(await app.paper.risk())
+
+
+@api.get("/audit", response_model=schemas.AuditPage, tags=["audit"])
+async def audit_log(
+    app: App,
+    before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,  # as big as the column
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+) -> Response:
+    rows, following = await read_page(app.sessions, before=before, limit=limit)
+    entries = [schemas.AuditEntry.model_validate(row, from_attributes=True) for row in rows]
+    return json_response(schemas.AuditPage(entries=entries, next=following))
 
 
 @api.post("/paper/orders", response_model=OrderView, tags=["paper"])

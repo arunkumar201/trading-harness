@@ -63,20 +63,13 @@ def _trade(
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("market,days,minutes", [
-    ("a_share", 252, 240), ("crypto", 365, 1440), ("us_equity", 252, 390),
-    ("india_equity", 252, 375), ("hk_equity", 252, 330),
-])
-def test_market_bars_per_year(market, days, minutes):
+def test_nse_bse_bars_per_year():
+    days, minutes = 252, 375
     for interval in ("1d", "1D", "2H"):
-        assert _market_bars_per_year(interval, market) == days
+        assert _market_bars_per_year(interval) == days
     for interval, width in (("1m", 1), ("5m", 5), ("15m", 15), ("30m", 30),
                             ("1H", 60), ("1h", 60), ("4H", 240), ("4h", 240)):
-        assert _market_bars_per_year(interval, market) == days * math.ceil(minutes / width)
-
-
-def test_default_annualisation():
-    assert _market_bars_per_year("1D", "unknown") == 252
+        assert _market_bars_per_year(interval) == days * math.ceil(minutes / width)
 
 
 # ---------------------------------------------------------------------------

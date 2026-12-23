@@ -12,7 +12,7 @@ avoided, mark it in the file and list it below.
 | `openquant/oq-broker` | same, `packages/oq-broker` | same | Apache-2.0 | Order models, paper broker, audit log, kill switch |
 | `vibe-factors` | [HKUDS/Vibe-Trading](https://github.com/HKUDS/Vibe-Trading) `agent/src/factors` | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT; `zoo/qlib158` follows Microsoft Qlib, also MIT (`LICENSE-QLIB` there; its file headers wrongly say Apache-2.0) | Factor operators, IC analysis, Alpha158 features |
 | `daily-stock-analysis` | [ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis) `src/core/candlestick_patterns.py`, `src/schemas/decision_scale.py` | `374cca796740bf75b098c72f5caf2db373a041c6` | MIT | Candlestick patterns and score bands for `packages/analysis` |
-| `vibe-trading` | same, parts of `agent/backtest` and `agent/src` (see its `UPSTREAM.md`) | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT | India equity engine, metrics, validation, Yahoo loader |
+| `vibe-trading` | same, parts of `agent/backtest` and `agent/src` (see its `SOURCE.md`) | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT | India equity engine, metrics, validation, Yahoo loader, for NSE and BSE only |
 | `vibe-trading-full/` | same, the whole `agent/` folder, older | `5dc5c03acc4b36211cf2fcf1e65fe936c71a6ade` | MIT | Nothing: an archive that is not installed and holds broker and live order code |
 
 Each folder keeps the upstream `LICENSE` and `NOTICE`.
@@ -27,6 +27,10 @@ Each folder keeps the upstream `LICENSE` and `NOTICE`.
 
 - **daily-stock-analysis:** no changes. New files: `pyproject.toml`, `__init__.py`, `py.typed`.
   Its scoring rules are ported to English in `packages/analysis`.
+
+- **vibe-trading:** cut to NSE and BSE. Other engines, loaders, market routing, settings, the data
+  gateway and the config and tools packages are removed. The list of edited files is in its
+  `SOURCE.md`.
 
 ## Known problems in the copied code
 

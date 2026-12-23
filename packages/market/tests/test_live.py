@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from harness.tools import Health, ToolError, ToolRegistry
+from harness.tools.testing import assert_tool_contract
 from harness_market import (
     BarEvent,
     BarStore,
@@ -146,6 +147,8 @@ def test_stale_means_old_during_market_hours() -> None:
     now: list[datetime] = [at("10:00:00")]
     feed = MarketFeed(ReplaySource([]), [INFY], clock=lambda: now[0])
     assert feed.is_stale(INFY)
+    for second in range(45, 60):  # a busy stock: a price every second
+        feed.on_tick(tick(f"09:59:{second}", 100))
     feed.on_tick(tick("10:00:00", 100))
     assert not feed.is_stale(INFY)
     now[0] += timedelta(seconds=16)
@@ -174,6 +177,8 @@ async def test_chat_tools_report_stale_and_sample() -> None:
     assert result.data["stale"] is True and "stale" in result.summary
     bars = await registry.run("get_intraday_bars", {"symbol": "INFY"})
     assert bars.data["bars"][0]["close"] == "100.0000"
+    for tool in registry.tools():
+        await assert_tool_contract(tool, {"symbol": "INFY"})
 
 
 def test_sample_prices_move_even_when_the_market_is_shut() -> None:

@@ -10,6 +10,7 @@ import json
 from typing import Protocol
 
 from .base import ChannelError, Notification, Severity
+from .outbox import as_fields
 from .settings import WebPushSettings, redact
 
 PAYLOAD_LIMIT = 3_900
@@ -66,17 +67,7 @@ def build_payload(notification: Notification) -> bytes:
     body = notification.body
     while True:
         payload = json.dumps(
-            {
-                "id": notification.notification_id,
-                "kind": notification.kind,
-                "severity": notification.severity,
-                "title": notification.title,
-                "body": body,
-                "instrument_id": notification.instrument_id,
-                "ref_id": notification.ref_id,
-                "is_sample": notification.is_sample,
-                "created_at": notification.created_at.isoformat(),
-            },
+            as_fields(notification) | {"body": body},
             ensure_ascii=False,
         ).encode()
         if len(payload) <= PAYLOAD_LIMIT:

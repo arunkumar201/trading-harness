@@ -5,6 +5,7 @@ import type { AccountSnapshot } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { formatInr, formatInrWhole, formatPercent, formatSignedInr, toneClass } from "@/lib/format";
+import { toNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useWatchSymbols } from "@/live/hooks";
 
@@ -49,11 +50,12 @@ export function AccountStrip() {
 }
 
 function LiveFigures({ account }: { account: AccountSnapshot }) {
-  const { positions, cash, starting_cash } = account;
+  const { positions, cash } = account;
+  const start = toNumber(account.starting_cash);
   useWatchSymbols(positions.map((position) => position.symbol));
   // Cash held for waiting orders is still in `cash`, so nothing is missing or counted twice.
-  const equity = cash + useLiveHoldings(positions);
-  const pnl = equity - starting_cash;
+  const equity = toNumber(cash) + useLiveHoldings(positions);
+  const pnl = equity - start;
   return (
     <dl className="flex items-center gap-4">
       <Figure name="Equity" title={formatInr(equity)}>
@@ -61,7 +63,7 @@ function LiveFigures({ account }: { account: AccountSnapshot }) {
       </Figure>
       <Figure name="P&L since start" className="hidden md:block">
         <span className={toneClass(pnl)}>
-          {formatSignedInr(pnl)} {formatPercent(starting_cash ? (pnl / starting_cash) * 100 : null)}
+          {formatSignedInr(pnl)} {formatPercent(start ? (pnl / start) * 100 : null)}
         </span>
       </Figure>
       <Figure name="Cash" title={formatInr(cash)} className="hidden xl:block">

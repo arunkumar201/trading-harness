@@ -9,6 +9,8 @@ root_packages =
     harness_prediction
     harness_research
     harness_backtest
+    backtest
+    src
 include_external_packages = True
 
 [importlinter:contract:layers]
@@ -21,7 +23,7 @@ layers =
     harness
 
 [importlinter:contract:core]
-name = The core knows nothing of web servers or Redis
+name = The core knows nothing of web servers, databases or LLM clients
 type = forbidden
 source_modules =
     harness
@@ -30,3 +32,45 @@ forbidden_modules =
     starlette
     uvicorn
     redis
+    sqlalchemy
+    asyncpg
+    google
+    openai
+    anthropic
+    litellm
+    langchain
+    langchain_core
+    langchain_google_genai
+    langgraph
+
+[importlinter:contract:vendor]
+name = Copied code knows nothing of ours
+type = forbidden
+source_modules =
+    backtest
+    src
+forbidden_modules =
+    harness
+    harness_api
+    harness_analysis
+    harness_backtest
+    harness_market
+    harness_monitoring
+    harness_prediction
+    harness_research
+
+[importlinter:contract:apps-vendor]
+name = Apps reach copied code only through our packages
+type = forbidden
+source_modules =
+    harness_api
+forbidden_modules =
+    backtest
+    src
+    oq_backtest
+    oq_broker
+    oq_core
+    oq_data
+    vibe_factors
+    dsa_analysis
+allow_indirect_imports = True
