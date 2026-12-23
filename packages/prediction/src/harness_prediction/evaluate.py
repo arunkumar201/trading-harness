@@ -113,6 +113,8 @@ def out_of_sample(
                 embargo=embargo,
                 method=settings.calibration_method,
             )
+            if model_name == MODEL:
+                part["unusual"] = [bool(odd) for odd in model.seen.unusual(x.iloc[fold.test])]
             for head, values in model.predict(x.iloc[fold.test]).items():
                 part[f"{model_name}.{head.value}"] = values
         parts.append(part)
@@ -154,12 +156,15 @@ def block_bootstrap(
     block = max(block, 1)
     if n < MIN_BLOCKS * block:
         return float(values.mean()) if n else float("nan"), float("nan"), float("nan")
-    rng = np.random.default_rng(seed)
-    starts = rng.integers(0, n, size=(rounds, -(-n // block)))
-    index = (starts[:, :, None] + np.arange(block)).reshape(rounds, -1)[:, :n] % n
-    means = values[index].mean(axis=1)
+    means = values[_block_draws(n, block, rounds, seed)].mean(axis=1)
     lower, upper = np.quantile(means, [(1 - level) / 2, (1 + level) / 2])
     return float(values.mean()), float(lower), float(upper)
+
+
+def _block_draws(n: int, block: int, rounds: int, seed: int) -> np.ndarray:
+    """``rounds`` resamples of ``n`` sessions, made of runs of ``block`` sessions."""
+    starts = np.random.default_rng(seed).integers(0, n, size=(rounds, -(-n // block)))
+    return np.asarray((starts[:, :, None] + np.arange(block)).reshape(rounds, -1)[:, :n] % n)
 
 
 def reliability(p: np.ndarray, y: np.ndarray, bins: int = 10) -> tuple[float, list[dict[str, Any]]]:
@@ -167,17 +172,52 @@ def reliability(p: np.ndarray, y: np.ndarray, bins: int = 10) -> tuple[float, li
 
     Equal forecasts always share a group, so a group can be larger than the others.
     """
-    order = np.argsort(p, kind="stable")
-    ordered = p[order]
-    group = np.searchsorted(ordered, ordered, side="left") * bins // max(len(p), 1)
     table, error = [], 0.0
-    for part in np.split(order, np.flatnonzero(np.diff(group)) + 1):
-        if len(part) == 0:
-            continue
+    for part in _equal_groups(p, bins):
         said, happened = float(p[part].mean()), float(y[part].mean())
         error += len(part) / len(p) * abs(said - happened)
         table.append({"forecast": said, "actual": happened, "count": len(part)})
     return error, table
+
+
+def _equal_groups(p: np.ndarray, bins: int) -> list[np.ndarray]:
+    """Row numbers of each group, lowest forecasts first."""
+    order = np.argsort(p, kind="stable")
+    ordered = p[order]
+    group = np.searchsorted(ordered, ordered, side="left") * bins // max(len(p), 1)
+    parts = np.split(order, np.flatnonzero(np.diff(group)) + 1)
+    return [part for part in parts if len(part)]
+
+
+def calibration_table(
+    p: np.ndarray, y: np.ndarray, session: np.ndarray, *, block: int, rounds: int, seed: int
+) -> tuple[float, list[dict[str, Any]]]:
+    """``reliability`` with the forecasts each group holds and a range for what happened.
+
+    ``low`` and ``high`` hold the actual rate with 90% confidence. They are NaN when there are too
+    few sessions to say.
+    """
+    error, table = reliability(p, y)
+    sessions, at = np.unique(session, return_inverse=True)
+    n = len(sessions)
+    draws = _block_draws(n, block, rounds, seed) if n >= MIN_BLOCKS * block else None
+    for row, part in zip(table, _equal_groups(p, 10), strict=True):
+        row |= {"from": float(p[part].min()), "to": float(p[part].max())}
+        low = high = float("nan")
+        if draws is not None:
+            count = np.bincount(at[part], minlength=n)[draws].sum(axis=1)
+            hits = np.bincount(at[part], weights=y[part], minlength=n)[draws].sum(axis=1)
+            low, high = np.quantile(hits[count > 0] / count[count > 0], [0.05, 0.95])
+        row |= {"low": float(low), "high": float(high)}
+    return error, table
+
+
+def past_range(table: list[dict[str, Any]], p: float) -> tuple[float, float] | None:
+    """What happened in the tests when the forecast was about ``p``, widened to hold ``p``."""
+    group = max((r for r in table if r["from"] <= p), key=lambda r: r["from"], default=table[0])
+    if group["low"] is None:
+        return None
+    return min(group["low"], p), max(group["high"], p)
 
 
 def log_loss(p: np.ndarray, y: np.ndarray) -> np.ndarray:
@@ -223,6 +263,8 @@ def simulate_picks(
         }
     )
     chosen = select(rows, spec, policy)
+    # No forecast is given for such a stock, so it can't be on a list either.
+    chosen["side"] = chosen["side"].where(~tested["unusual"], 0)
     rows["score"] = chosen["score"]
     all_sessions = rows.groupby("session")["ret"].mean().rename("universe")
     picks = rows[chosen["side"] == 1].sort_values(["session", "score"], ascending=[True, False])
@@ -382,7 +424,14 @@ def build_report(
         if head in PROBABILITY_HEADS:
             p = rows[f"{MODEL}.{head.value}"].to_numpy()
             y = rows[LABEL_OF[head]].to_numpy()
-            entry["calibration_error"], entry["reliability"] = reliability(p, y)
+            entry["calibration_error"], entry["reliability"] = calibration_table(
+                p,
+                y,
+                session.to_numpy(),
+                block=block,
+                rounds=settings.bootstrap_rounds,
+                seed=settings.seed,
+            )
             entry["actual_rate"] = float(y.mean())
             entry["log_loss"] = {
                 m: float(_log_loss(rows, m, head).mean()) for m in (MODEL, *BASELINES)
@@ -445,6 +494,7 @@ def build_report(
             "test_sessions": int(session.nunique()),
             "test_forecasts": len(rows),
             "forecasts_without_result": int(tested["ret"].isna().sum()),
+            "unusual_inputs": int(tested["unusual"].sum()),
             "heads": heads,
             "rank_correlation": interval(correlation),
             "comparison": comparison,

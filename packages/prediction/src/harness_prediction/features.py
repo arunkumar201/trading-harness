@@ -296,11 +296,8 @@ def compute(spec: FeatureSpec, data: MarketData) -> pd.Series:
     newest = data.sessions[-1]
     values = x.value(spec)[x["session"] == newest]
     values.index = pd.Index(x["instrument_id"][values.index])
-    names = sorted(data.members["instrument_id"].unique())
-    keys = pd.DataFrame({"instrument_id": names, "session": newest})
-    listed = pd.Index(keys.loc[data.membership(keys), "instrument_id"], name="instrument_id")
     # The nullable type, so that a missing value stays missing in sums and comparisons.
-    return values.reindex(listed).astype("Float64").rename(spec.key)
+    return values.reindex(data.members_on(newest)).astype("Float64").rename(spec.key)
 
 
 def feature_set_version(specs: Iterable[FeatureSpec]) -> str:
