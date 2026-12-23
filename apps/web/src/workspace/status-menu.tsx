@@ -2,18 +2,20 @@ import { ChevronDownIcon } from "lucide-react";
 
 import { useApi } from "@/api/context";
 import { useServices } from "@/api/queries";
-import type { FeedState, Health } from "@/api/types";
+import type { Health } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import type { LiveState } from "@/live/feed";
 import { useFeedStatus } from "@/live/hooks";
 import { cn } from "@/lib/utils";
 
-const FEED: Record<FeedState, string> = {
+const FEED: Record<LiveState, string> = {
   connecting: "Connecting",
   live: "Prices live",
   delayed: "Prices delayed",
   offline: "Prices offline",
+  stopped: "Prices stopped",
 };
 
 const HEALTH: Record<Health, string> = {
@@ -30,12 +32,16 @@ export function StatusMenu() {
   const detail = useFeedStatus((status) => status.detail);
   const synthetic = useFeedStatus((status) => status.meta?.synthetic ?? false);
   const { data, isError } = useServices();
+  const broken = state === "offline" || state === "stopped";
   return (
     <>
+      <span role="status" className="sr-only">
+        {broken && FEED[state]}
+      </span>
       <Popover>
         <PopoverTrigger asChild>
           <Button variant="ghost" size="sm" className="gap-1.5 px-2 font-normal">
-            <span className={cn("whitespace-nowrap", state === "offline" && "text-destructive")}>
+            <span className={cn("whitespace-nowrap", broken && "text-destructive")}>
               {FEED[state]}
             </span>
             <ChevronDownIcon aria-hidden className="text-muted-foreground" />

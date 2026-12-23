@@ -115,6 +115,16 @@ export function formatDateTime(value: When): string {
   });
 }
 
+/** How long ago, rounded down: 12 s, 3 min, 2 h, 4 days */
+export function formatAge(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h`;
+  const days = Math.floor(seconds / 86_400);
+  return days === 1 ? "1 day" : `${days} days`;
+}
+
 /** The class for a gain, a loss or neither. Colour is never the only sign: the number has + or -. */
 export function toneClass(value: Maybe): string {
   if (!isNumber(value) || value === 0) return "text-muted-foreground";
