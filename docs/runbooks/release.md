@@ -61,6 +61,9 @@ Keep your `release.env` files. GitHub drops the download after 90 days.
 - **New risky features start switched off.** Give each one a setting that defaults to off, listed in
   `.env.example`, and turn it on in `.env` after the release.
 
+PostgreSQL is the one image that is not released. `deploy.sh` builds it on the server from
+`infra/backup` in the checked out code, so the server needs that folder and a way to fetch Alpine packages.
+
 ## When it goes wrong
 
 - **"Another deploy is running"** and none is: remove `infra/deploy/state/lock`.

@@ -86,6 +86,8 @@ if [ -n "$(docker compose --profile worker ps --quiet worker 2>/dev/null || true
 fi
 
 ensure_network
+# PostgreSQL has no released image: it is built here, from infra/backup, to hold the backup tools.
+docker compose build postgres || die "Can't build the PostgreSQL image. Nothing was changed."
 docker compose up --detach --no-build --wait postgres redis || die "PostgreSQL or Redis did not start."
 
 # 1. Migrate, while the old release still runs. Migrations must be backward compatible.
