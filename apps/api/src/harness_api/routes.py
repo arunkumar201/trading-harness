@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections.abc import AsyncGenerator
 from datetime import timedelta
 from typing import Annotated, Any
 
@@ -22,7 +23,8 @@ from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
 from harness_api.audit import read_page
 from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
-from harness_api.auth.roles import caller_of, require_fresh_login, require_role
+from harness_api.auth.roles import ToolRoleCheck, caller_of, require_fresh_login, require_role
+from harness_api.auth.streams import while_allowed
 from harness_api.context import Role
 from harness_api.db import UserRow, is_database_down, is_up
 from harness_api.errors import describe
@@ -51,6 +53,7 @@ health = APIRouter(tags=["health"])
 
 # What each route asks for. Only the login itself asks for no role.
 VIEWER, TRADER, ADMIN = (Depends(require_role(role)) for role in Role)
+RUN_TOOL = Depends(ToolRoleCheck(Role.TRADER))
 FRESH = Depends(require_fresh_login)
 
 api = APIRouter(
@@ -65,6 +68,13 @@ api = APIRouter(
 
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
 _CONFIRM_ERRORS = _errors(409, 410)
+# /readyz is open to everyone, so it never gives the reason of a stop: a person may have typed it.
+_BOOKS_DETAIL = {
+    "pending": "The books are still being checked.",
+    "differences": "The books don't match, so paper trading is stopped. Sign in to see more.",
+    "unreadable": "The paper account can't be read, so paper trading is stopped.",
+    "unknown": DATABASE_DOWN,
+}
 
 
 async def _trading(app: Services) -> dict[str, Any]:
@@ -88,6 +98,18 @@ async def _trading(app: Services) -> dict[str, Any]:
     }
 
 
+def _event_stream(
+    app: Services, request: Request, needed: Role, body: AsyncGenerator[bytes]
+) -> Response:
+    """Server-sent events that stop within seconds of a sign-out or a lost role."""
+    access: Access = request.app.state.access
+    return StreamingResponse(
+        while_allowed(body, lambda: access.still_allows(request, app.logins, needed)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
 @health.get("/healthz", response_model=schemas.Alive)
 async def healthz() -> Response:
     return json_response(b'{"status":"ok"}')
@@ -108,7 +130,7 @@ async def readyz(app: App) -> Response:
                 "redis": redis_state,
                 "books": trading["books"],
             },
-            "detail": None if trading["books"] == "ok" else trading["reason"],
+            "detail": _BOOKS_DETAIL.get(trading["books"]),
         },
         # Redis is optional, so only a missing database takes the app out of rotation.
         200 if database_state == "ok" else 503,
@@ -252,7 +274,7 @@ async def tools(app: App) -> Response:
     )
 
 
-@api.post("/tools/{name}", response_model=ToolResult, tags=["services"], dependencies=[TRADER])
+@api.post("/tools/{name}", response_model=ToolResult, tags=["services"], dependencies=[RUN_TOOL])
 async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response:
     if name not in {tool.name for tool in app.registry.tools()}:
         raise ApiError(404, "not_found", "There is no tool with that name.")
@@ -486,16 +508,14 @@ async def dismiss_draft(app: App, draft_id: Id) -> Response:
     responses={200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"}},
     dependencies=[TRADER],
 )
-async def chat(app: App, body: schemas.ChatRequest) -> Response:
+async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Response:
     await app.limits.chat()
     if body.conversation_id is not None and not await app.conversations.exists(
         body.conversation_id
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
-    return StreamingResponse(
-        app.chat.stream(body.conversation_id, body.message),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    return _event_stream(
+        app, request, Role.TRADER, app.chat.stream(body.conversation_id, body.message)
     )
 
 
@@ -530,7 +550,7 @@ async def conversation(app: App, conversation_id: Id) -> Response:
     dependencies=[VIEWER],
 )
 async def analysis_stream(
-    app: App, symbols: Annotated[str | None, Query(max_length=2000)] = None
+    app: App, request: Request, symbols: Annotated[str | None, Query(max_length=2000)] = None
 ) -> Response:
     """Live analysis as it changes. ``symbols`` is a comma list; leave it out for all."""
     names = None
@@ -539,8 +559,4 @@ async def analysis_stream(
             names = [await app.analysis.ensure(s) for s in symbols.split(",")[:100] if s.strip()]
         except UnknownSymbol as error:
             raise ApiError(404, "not_found", str(error)) from None
-    return StreamingResponse(
-        analysis_events(app.analysis.updates(names)),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
-    )
+    return _event_stream(app, request, Role.VIEWER, analysis_events(app.analysis.updates(names)))

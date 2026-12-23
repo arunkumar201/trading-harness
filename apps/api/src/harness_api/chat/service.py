@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from typing import Any
 
 import orjson
@@ -56,7 +56,7 @@ class ChatService:
         self._history = history_messages
         self._names = names
 
-    async def stream(self, conversation_id: str | None, message: str) -> AsyncIterator[bytes]:
+    async def stream(self, conversation_id: str | None, message: str) -> AsyncGenerator[bytes]:
         """One turn as server-sent events. Closing the stream early stops the turn."""
         queue: asyncio.Queue[Item | None] = asyncio.Queue()
         task = asyncio.create_task(self._turn(conversation_id, message, queue))
