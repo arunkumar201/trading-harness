@@ -6,6 +6,7 @@ import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
+import { layout, layoutList } from "./layout-shapes";
 import {
   announcementsData,
   eventsData,
@@ -161,6 +162,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { engaged, reason } satisfies RequestBody<"KillSwitchRequest">,
       }),
+
+    listLayouts: async ({ signal } = {}) =>
+      (await http.json("/api/v1/preferences/layouts", layoutList, { signal })).layouts,
+    saveLayout: (body) =>
+      http.json("/api/v1/preferences/layouts", layout, { method: "POST", body }),
+    deleteLayout: (name) =>
+      http.send(`/api/v1/preferences/layouts?name=${id(name)}`, { method: "DELETE" }),
 
     streamChat: (request, call) => streamChat(http, request, call),
     listConversations: async ({ signal } = {}) =>

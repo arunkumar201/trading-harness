@@ -264,6 +264,17 @@ class UserRow(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class LayoutRow(Base):
+    """A saved screen layout. ``owner`` is a user's id, or empty for the owner's own login."""
+
+    __tablename__ = "layouts"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name_key: Mapped[str] = mapped_column(String(200), primary_key=True)  # in lower case
+    layout: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # harness_api.schemas.Layout
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class LoginSessionRow(Base):
     __tablename__ = "login_sessions"
 

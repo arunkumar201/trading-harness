@@ -209,6 +209,8 @@ test("saves a layout and draws a level without a mouse, and keeps both after a r
   const run = async (action: string) => {
     await page.keyboard.press("Control+K");
     await page.getByPlaceholder("Stock, panel or action").fill(action);
+    // Saved layouts come from the backend, so their entries can be a moment late.
+    await expect(page.getByRole("option", { name: action })).toBeVisible();
     await page.keyboard.press("Enter");
   };
   await run("Open Orders");

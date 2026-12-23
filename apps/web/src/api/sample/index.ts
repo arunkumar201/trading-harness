@@ -14,6 +14,7 @@ import { sampleAnnouncements } from "./announcements";
 import { sampleEvents } from "./events";
 import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
+import { SampleLayouts } from "./layouts";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -151,6 +152,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     setKillSwitch: (engaged, reason) =>
       respond(({ account }) => account.setKillSwitch(engaged, reason)),
 
+    listLayouts: read(({ layouts }) => layouts.list()),
+    saveLayout: (layout) => respond(({ layouts }) => layouts.save(layout)),
+    deleteLayout: (name) => respond(({ layouts }) => layouts.remove(name)),
+
     streamChat: (request, { signal } = {}) =>
       streamChat(
         {
@@ -217,5 +222,6 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
     runTool: sampleTools(monitoring, new SampleResearch(market, storage, now)),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
+    layouts: new SampleLayouts(storage),
   };
 }

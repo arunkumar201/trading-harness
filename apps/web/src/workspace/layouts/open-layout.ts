@@ -1,6 +1,8 @@
 import { toast } from "sonner";
 
-import { applyLayout, type Layout } from "./layout";
+import type { Layout } from "@/api/types";
+
+import { applyLayout } from "./layout";
 
 /** Opens a layout and says what it had to leave out. */
 export function openLayout(layout: Layout): void {

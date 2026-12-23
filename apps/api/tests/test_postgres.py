@@ -291,7 +291,7 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
     """
     assert await run(owner, forgotten) is None
     for role in ("harness_core", "harness_worker"):
-        for table in ("users", "login_sessions", "login_attempts"):
+        for table in ("users", "login_sessions", "login_attempts", "layouts"):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
             assert await run(owner, may_read) is False
 
@@ -330,6 +330,12 @@ async def test_todays_app_works_with_the_rights_of_its_role(
         assert (await client.post("/api/v1/paper/kill-switch", json=stop)).is_success
         assert (await client.post("/api/v1/research/backtests", json={})).is_success
         assert (await client.ask("/help"))[-1][0] == "done"
+        layout = {"version": 1, "name": "Morning", "panels": [], "sizes": {}}
+        layout["chart"] = {"timeframe": None, "style": None, "indicators": {}}
+        for _ in range(2):
+            assert (await client.post("/api/v1/preferences/layouts", json=layout)).is_success
+        gone = await client.delete("/api/v1/preferences/layouts", params={"name": "Morning"})
+        assert gone.status_code == 204
         person = {"name": "asha", "role": "admin", "password": password}
         assert (await client.post("/api/v1/users", json=person)).status_code == 201
         assert (await client.patch("/api/v1/users/asha", json={"password": password})).is_success

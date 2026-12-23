@@ -777,6 +777,18 @@ export type AuditEntry = From<
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
+// Layouts ----------------------------------------------------------------------------------------
+
+/**
+ * A saved screen. It holds no stock, watchlist or order. `panels` may name one that this version
+ * doesn't have. Read one from outside with `api/layout.ts`.
+ */
+export type Layout = From<
+  "Layout",
+  "version" | "name" | "panels" | "sizes",
+  { chart: From<"LayoutChart", "timeframe" | "style" | "indicators"> }
+>;
+
 // Chat -------------------------------------------------------------------------------------------
 
 export type ChatEvent =

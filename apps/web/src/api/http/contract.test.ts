@@ -13,6 +13,7 @@ import type {
   ForecastModel,
   ForecastRankings,
   ForecastView,
+  Layout,
   MarketOverview,
   MarketRegime,
   PaperPerformance,
@@ -531,5 +532,32 @@ describe("answers from the backend", () => {
       live_trading: false,
     };
     expect(await apiFor(services).api.getServices()).toEqual(services);
+  });
+});
+
+describe("saved layouts", () => {
+  const layout: Layout = {
+    version: 1,
+    name: "Mine & more",
+    panels: ["news"],
+    sizes: { centre: { chart: 60, dock: 40 } },
+    chart: { timeframe: "1d", style: null, indicators: { rsi: true } },
+  };
+
+  it("leaves out one from a newer version and keeps the rest", async () => {
+    const { api, calls } = apiFor({ layouts: [{ ...layout, version: 2 }, layout] });
+    expect(await api.listLayouts()).toEqual([layout]);
+    expect(calls[0]?.path).toBe("/api/v1/preferences/layouts");
+  });
+
+  it("sends a whole layout and deletes one by name", async () => {
+    const { api, calls } = apiFor(layout);
+    expect(await api.saveLayout(layout)).toEqual(layout);
+    expect(calls[0]).toMatchObject({ method: "POST", body: layout });
+    await api.deleteLayout(layout.name);
+    expect(calls[1]).toMatchObject({
+      method: "DELETE",
+      path: "/api/v1/preferences/layouts?name=Mine%20%26%20more",
+    });
   });
 });
