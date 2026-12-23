@@ -1,10 +1,18 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { errorMessage, isAbort, type HarnessApi } from "@/api/client";
+import { ApiError, errorMessage, isAbort, type HarnessApi } from "@/api/client";
 import { keys } from "@/api/queries";
 import type { ChatEvent } from "@/api/types";
 
-import { EMPTY_CHAT, fromSaved, localId, updateMessage, useChatStore } from "./store";
+import {
+  EMPTY_CHAT,
+  fromSaved,
+  localId,
+  rememberChat,
+  rememberedChat,
+  updateMessage,
+  useChatStore,
+} from "./store";
 import type { MessageView, ToolCallView } from "./store";
 import { changesAccount, changesBacktests, mayHaveTraded, resultDraft } from "./tool-info";
 
@@ -73,7 +81,21 @@ export function retryAnswer(backend: Backend, answerId: string): void {
 export function resetChat(): void {
   stopAnswer();
   loading += 1;
+  rememberChat(null);
   useChatStore.setState(EMPTY_CHAT);
+}
+
+/** Opens the chat that was open before a reload. Does nothing once this page has a chat. */
+export async function reopenChat(backend: Backend): Promise<void> {
+  const id = rememberedChat();
+  const { conversationId, messages } = useChatStore.getState();
+  if (id === null || conversationId !== null || messages.length) return;
+  try {
+    await openConversation(backend, id);
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 404) throw error;
+    rememberChat(null); // it was deleted, so there is nothing to tell
+  }
 }
 
 export async function openConversation({ api, queries }: Backend, id: string): Promise<void> {
@@ -92,6 +114,7 @@ export async function openConversation({ api, queries }: Backend, id: string): P
     });
   if (!conversation || stale()) return;
   stopAnswer();
+  rememberChat(conversation.id);
   useChatStore.setState({
     ...EMPTY_CHAT,
     conversationId: conversation.id,
@@ -132,6 +155,7 @@ function apply(run: Run, event: Exclude<ChatEvent, { type: "done" | "error" }>):
   }
   flush(run);
   if (event.type === "conversation") {
+    rememberChat(event.id);
     useChatStore.setState({ conversationId: event.id });
   } else if (event.type === "tool_start") {
     const { call_id, name, arguments: args } = event;

@@ -1,0 +1,6 @@
+diff --git a/packages/harness/src/harness/gate_planted.py b/packages/harness/src/harness/gate_planted.py
+new file mode 100644
+--- /dev/null
++++ b/packages/harness/src/harness/gate_planted.py
+@@ -0,0 +1,1 @@
++import os

@@ -73,6 +73,13 @@ DEFAULT_SPECS: tuple[ForecastSpec, ...] = (
 )
 
 
+class FeatureWeight(Record):
+    """How far one feature moved the chance of a gain for one stock."""
+
+    name: str
+    weight: float = Field(description="Change in log-odds before calibration; above 0 is up")
+
+
 class Forecast(Record):
     """One saved forecast for one stock and one horizon. Written once, never edited."""
 
@@ -98,6 +105,14 @@ class Forecast(Record):
     model_status: ModelStatus
     data_kind: DataKind
     data_fingerprint: str = Field(description="Hash of the exact bars used to make this forecast")
+    prob_positive_range: tuple[float, float] | None = Field(
+        default=None,
+        description="How often a gain followed when the model's tests gave about this chance, with "
+        "90% confidence, widened to hold prob_positive. None when there were too few tests",
+    )
+    top_features: tuple[FeatureWeight, ...] = Field(
+        default=(), description="The features that weighed most in prob_positive, largest first"
+    )
 
     @property
     def net_expected_return(self) -> float:
@@ -107,6 +122,18 @@ class Forecast(Record):
     def make_id(model_id: str, instrument_id: str, as_of: date, spec: ForecastSpec) -> str:
         raw = f"{model_id}|{instrument_id}|{as_of.isoformat()}|{spec.key}"
         return "fc_" + hashlib.sha256(raw.encode()).hexdigest()[:24]
+
+
+class NoForecast(Record):
+    """The model gives no forecast for this stock, and why."""
+
+    instrument_id: str
+    as_of_session: date
+    created_at: AwareDatetime
+    spec: ForecastSpec
+    model_id: str
+    data_kind: DataKind
+    reason: str = Field(description="Safe to show to a user")
 
 
 class ReleaseCheck(Record):

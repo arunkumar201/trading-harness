@@ -1,14 +1,14 @@
 import { act, configure, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, type HarnessApi } from "@/api/client";
+import { ApiError, type HarnessApi, type QuoteStreamHandlers } from "@/api/client";
 import type { Bar, Timeframe } from "@/api/types";
 import { makeAccount, makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ChartPanel } from "./chart-panel";
 import { charts, type FakeChart } from "./fake-chart-library";
-import { day, makeBar, makeOrder } from "./fixtures";
+import { day, ist, makeBar, makeOrder } from "./fixtures";
 import { useChartSettings } from "./settings";
 
 vi.mock("lightweight-charts", () => import("./fake-chart-library"));
@@ -16,6 +16,9 @@ vi.mock("lightweight-charts", () => import("./fake-chart-library"));
 const START = day("2026-12-22") - 299 * 86_400;
 const BARS: Bar[] = Array.from({ length: 300 }, (_, i) => makeBar(START + i * 86_400, 100 + i));
 const NOON = day("2026-12-22") * 1000 + 6 * 3_600_000;
+
+/** Unix seconds, so many minutes after 10:00 in India. */
+const at = (minute: number) => ist("2026-12-22T10:00") + minute * 60;
 
 const barsOf = (symbol: string, timeframe: Timeframe, bars = BARS) =>
   Promise.resolve({ symbol, timeframe, bars, meta: SAMPLE_META });
@@ -50,6 +53,9 @@ const lastChart = (): FakeChart => {
   return chart;
 };
 const seriesOf = (type: string) => [...lastChart().all].filter((item) => item.type === type);
+/** Minutes after 10:00 and close of each candle. Charts show IST, which is 330 minutes ahead. */
+const candles = () =>
+  seriesOf("Candlestick")[0]?.data.map(({ time, close }) => [(time - at(0)) / 60 - 330, close]);
 const canvas = () => screen.getByRole("application");
 const ready = () => screen.findByTestId("chart-legend");
 
@@ -110,6 +116,50 @@ describe("ChartPanel", () => {
     expect(data.slice(-2).map((point) => point.close)).toEqual([405, 408]);
   });
 
+  it("has every candle once after a break in the prices, with the backend's own values", async () => {
+    usePreferences.setState({ timeframe: "5m" });
+    const early = [0, 5].map((minute) => makeBar(at(minute), 100));
+    const late = [0, 5, 10, 15, 20].map((minute) => makeBar(at(minute), 100 + minute));
+    const getBars = vi
+      .fn<HarnessApi["getBars"]>()
+      .mockImplementationOnce((symbol, timeframe) => barsOf(symbol, timeframe, early))
+      .mockImplementation((symbol, timeframe) => barsOf(symbol, timeframe, late));
+    let handlers: QuoteStreamHandlers | undefined;
+    const streamQuotes: HarnessApi["streamQuotes"] = (_, next) => {
+      handlers = next;
+      return () => {};
+    };
+    renderPanel(<ChartPanel />, backend({ getBars, streamQuotes }));
+    await ready();
+    await waitFor(() => expect(handlers).toBeDefined());
+    const price = (minute: number, last: number) =>
+      act(() => {
+        handlers?.onState("live");
+        const quote = makeQuote("TCS", last, { time: at(minute) * 1000 });
+        handlers?.onQuotes({ quotes: [quote], meta: SAMPLE_META });
+      });
+    price(6, 107);
+    price(11, 111);
+    expect(candles()).toEqual([
+      [0, 100],
+      [5, 107],
+      [10, 111],
+    ]);
+    act(() => handlers?.onState("offline"));
+    price(26, 126);
+    await waitFor(() => expect(getBars).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(candles()).toEqual([
+        [0, 100],
+        [5, 105],
+        [10, 110],
+        [15, 115],
+        [20, 120],
+        [25, 126],
+      ]),
+    );
+  });
+
   it.each(["style", "theme"])("goes on after a change of %s in a hidden tab", async (change) => {
     const { feed } = renderPanel(<ChartPanel />, backend());
     await ready();
@@ -161,7 +211,7 @@ describe("ChartPanel", () => {
   });
 
   it("marks paper orders and draws the average and waiting prices", async () => {
-    const waiting = makeOrder({ id: "w", status: "OPEN", filled_quantity: 0, price: 380 });
+    const waiting = makeOrder({ id: "w", status: "OPEN", filled_quantity: 0, price: "380" });
     const account = makeAccount({ orders: [waiting, makeOrder()] });
     renderPanel(<ChartPanel />, backend({ getAccount: () => Promise.resolve(account) }));
     await ready();

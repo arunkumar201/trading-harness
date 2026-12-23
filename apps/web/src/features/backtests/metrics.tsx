@@ -9,9 +9,9 @@ const percent = (fraction: number | null, signed = true) =>
 /** A fall is always shown below zero, whichever sign the backend uses. */
 const fall = (fraction: number | null) => (fraction === null ? null : -Math.abs(fraction));
 
-export function Metrics({ report, versus }: { report: BacktestReport; versus: Comparison }) {
-  const { metrics, spec } = report;
-  const items = [
+/** The main results in words, beside the benchmark. */
+export function metricItems({ metrics, spec }: BacktestReport, versus: Comparison) {
+  return [
     {
       name: "Yearly return after costs",
       value: percent(metrics.net_cagr),
@@ -49,9 +49,12 @@ export function Metrics({ report, versus }: { report: BacktestReport; versus: Co
       notes: ["Share of the portfolio traded"],
     },
   ];
+}
+
+export function Metrics({ report, versus }: { report: BacktestReport; versus: Comparison }) {
   return (
     <dl className="grid grid-cols-2 gap-px border-b bg-border @md:grid-cols-3 @4xl:grid-cols-6">
-      {items.map(({ name, value, notes }) => (
+      {metricItems(report, versus).map(({ name, value, notes }) => (
         <div key={name} className="flex min-w-0 flex-col bg-card px-3 py-1.5">
           <dt className="text-xs text-muted-foreground">{name}</dt>
           <dd className="text-base font-semibold">{value}</dd>

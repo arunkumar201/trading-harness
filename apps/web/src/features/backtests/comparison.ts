@@ -6,15 +6,13 @@ export const toPercent = (fraction: number | null | undefined): number | null =>
 
 const YEAR_MS = 365.25 * 24 * 60 * 60 * 1000;
 
-/** Deepest fall from an earlier high, as a fraction below zero. */
-export function maxDrawdown(values: readonly number[]): number {
+/** How far each value is below the highest one so far, as a fraction of zero or less. */
+export function drawdowns(values: readonly number[]): number[] {
   let high = -Infinity;
-  let worst = 0;
-  for (const value of values) {
+  return values.map((value) => {
     high = Math.max(high, value);
-    if (high > 0) worst = Math.min(worst, value / high - 1);
-  }
-  return worst;
+    return high > 0 ? Math.min(0, value / high - 1) : 0;
+  });
 }
 
 export interface Comparison {
@@ -57,7 +55,10 @@ export function compare(report: BacktestReport): Comparison {
   return {
     equity: rupees,
     benchmarkCagr: years > 0 && growth > 0 ? growth ** (1 / years) - 1 : null,
-    benchmarkDrawdown: maxDrawdown(equity.map((point) => point.benchmark)),
+    benchmarkDrawdown: drawdowns(equity.map((point) => point.benchmark)).reduce(
+      (worst, fall) => Math.min(worst, fall),
+      0,
+    ),
     benchmarkFinal,
     grossFinal: last.gross * scale,
   };

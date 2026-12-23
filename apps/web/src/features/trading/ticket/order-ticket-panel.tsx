@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 
 import { useAccount } from "@/api/queries";
-import { CloseNote, LiveChangePct, LivePrice } from "@/components/live-price";
+import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
+import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { useWatchSymbols } from "@/live/hooks";
 import { useIntents, usePreferences } from "@/workspace/preferences";
@@ -53,6 +54,7 @@ export function OrderTicketPanel() {
       <header className="flex flex-col gap-1 border-b px-3 py-2">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">Paper order</p>
+          <SamplePricesBadge className="ml-auto" />
           <SampleBadge label="Paper money" />
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2">
@@ -62,6 +64,7 @@ export function OrderTicketPanel() {
           <LivePrice symbol={session.symbol} className="ml-auto text-base font-semibold" />
           <LiveChangePct symbol={session.symbol} />
           <CloseNote symbol={session.symbol} className="w-full text-right" />
+          <PriceMarks symbol={session.symbol} className="w-full justify-end" />
         </div>
       </header>
       {account.data?.kill_switch.engaged && (

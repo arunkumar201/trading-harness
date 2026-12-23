@@ -2,11 +2,12 @@
 
 Accounts are ``cash``, ``charges``, ``realised``, ``capital`` and ``position:<SYMBOL>`` (at cost).
 A debit is positive and a credit negative, so every entry sums to zero, and so does the ledger.
-Entries are only ever added. A mistake is put right by a further entry.
+Entries are only ever added. A mistake is put right by a further entry. Each fill has its own id,
+and booking the same fill again adds nothing.
 
 A long-lived account would grow without end, so entries from past sessions beyond ``KEEP_ENTRIES``
 are carried into the opening balances. Each was already handed out in an event, which is where the
-full history lives.
+full history lives. The ids of their fills stay, so an old fill can't be booked again either.
 """
 
 from __future__ import annotations
@@ -29,6 +30,11 @@ class UnbalancedEntry(ValueError):
     """The postings don't sum to zero, or aren't whole paise."""
 
 
+def fill_id(order_id: str, filled_before: int) -> str:
+    """The id of the fill an order gets after ``filled_before`` of its shares were filled."""
+    return f"{order_id}:{filled_before}"
+
+
 @dataclass(frozen=True, slots=True)
 class Fill:
     order_id: str
@@ -37,6 +43,8 @@ class Fill:
     quantity: int
     price: Decimal
     charges: Decimal
+    fill_id: str
+    """The same for every report of this fill, and for no other fill in the account."""
 
     def postings(self, held: int, cost: Decimal) -> Postings:
         """The entry for this fill, given the holding just before it."""
@@ -86,6 +94,7 @@ class Entry:
                 "quantity": f.quantity,
                 "price": str(f.price),
                 "charges": str(f.charges),
+                "fill_id": f.fill_id,
             },
             "operator": self.operator,
             "reason": self.reason,
@@ -96,7 +105,10 @@ class Entry:
         f = saved["fill"]
         fill = None
         if f is not None:
-            fill = Fill(**{**f, "price": Decimal(f["price"]), "charges": Decimal(f["charges"])})
+            f = {**f, "price": Decimal(f["price"]), "charges": Decimal(f["charges"])}
+            # Entries saved before fills had ids: each order then filled whole, in one fill.
+            f.setdefault("fill_id", fill_id(f["order_id"], 0))
+            fill = Fill(**f)
         return cls(
             sequence=saved["sequence"],
             at=datetime.fromisoformat(saved["at"]),
@@ -144,6 +156,9 @@ class Ledger:
     """Shares in the opening balance bought in ``opening_session``, so not yet settled then."""
     opening_session: date | None = None
     folded: int = 0
+    # shortcut: this list only grows, move it to the database's unique key once fills are stored
+    folded_fills: list[str] = field(default_factory=list)
+    """Ids of the fills in folded entries. Those folded before fills had ids are missing."""
     _entries: list[Entry] = field(default_factory=list)
 
     @classmethod
@@ -158,7 +173,19 @@ class Ledger:
     def next_sequence(self) -> int:
         return self.folded + len(self._entries) + 1
 
-    def post(self, entry: Entry) -> None:
+    def has_fill(self, fill_id: str) -> bool:
+        return fill_id in self.folded_fills or self._find(fill_id) is not None
+
+    def _find(self, fill_id: str) -> Fill | None:
+        fills = (e.fill for e in self._entries if e.fill is not None)
+        return next((f for f in fills if f.fill_id == fill_id), None)
+
+    def post(self, entry: Entry) -> bool:
+        """Add ``entry``. False, with nothing changed, if its fill is already booked."""
+        if (f := entry.fill) is not None and self.has_fill(f.fill_id):
+            if self._find(f.fill_id) not in (f, None):
+                raise ValueError(f"fill {f.fill_id} is already booked with other details")
+            return False
         if entry.sequence != self.next_sequence:
             raise ValueError(f"entry {entry.sequence} is out of order")
         if sum(entry.postings.values(), ZERO) != 0:
@@ -166,6 +193,7 @@ class Ledger:
         if any(v != money(v) for v in entry.postings.values()):
             raise UnbalancedEntry(f"entry {entry.sequence} isn't in whole paise")
         self._entries.append(entry)
+        return True
 
     def fold(self, session: date, keep: int = KEEP_ENTRIES) -> None:
         """Carry the oldest entries into the opening balances, but none from ``session``."""
@@ -174,6 +202,8 @@ class Ledger:
             if entry.session >= session:
                 break
             self.opening.apply(entry)
+            if entry.fill is not None:
+                self.folded_fills.append(entry.fill.fill_id)
             count += 1
         del self._entries[:count]
         self.folded += count
@@ -183,6 +213,7 @@ class Ledger:
         balances, problems = self.opening.copy(), []
         if sum(balances.accounts.values(), ZERO) != 0:
             problems.append("The opening balances don't sum to zero.")
+        seen = set(self.folded_fills)
         for place, entry in enumerate(self._entries, start=self.folded + 1):
             if entry.sequence != place:
                 problems.append(f"Entry {place} is missing or out of order.")
@@ -190,6 +221,9 @@ class Ledger:
                 problems.append(f"Entry {entry.sequence} doesn't sum to zero.")
             f = entry.fill
             if f is not None:
+                if f.fill_id in seen:
+                    problems.append(f"Entry {entry.sequence} books fill {f.fill_id} again.")
+                seen.add(f.fill_id)
                 held = balances.shares.get(f.symbol, 0)
                 if f.side == "SELL" and held < f.quantity:
                     problems.append(f"Entry {entry.sequence} sells more {f.symbol} than was held.")
@@ -216,6 +250,7 @@ class Ledger:
                 "session": self.opening_session.isoformat() if self.opening_session else None,
             },
             "folded": self.folded,
+            "folded_fills": list(self.folded_fills),
             "entries": [e.to_state() for e in self._entries],
         }
 
@@ -229,8 +264,18 @@ class Ledger:
             opening_bought=dict(opening["bought"]),
             opening_session=date.fromisoformat(opening["session"]) if opening["session"] else None,
             folded=saved["folded"],
+            folded_fills=list(saved.get("folded_fills", [])),
             _entries=[Entry.from_state(e) for e in saved["entries"]],
         )
 
 
-__all__ = ["POSITION", "Balances", "Entry", "Fill", "Ledger", "Postings", "UnbalancedEntry"]
+__all__ = [
+    "POSITION",
+    "Balances",
+    "Entry",
+    "Fill",
+    "Ledger",
+    "Postings",
+    "UnbalancedEntry",
+    "fill_id",
+]

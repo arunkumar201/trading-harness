@@ -1,6 +1,7 @@
 import { CheckIcon, PlusIcon } from "lucide-react";
 import { memo, type KeyboardEvent } from "react";
 
+import { PriceMarks } from "@/components/live-price";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { labelOf, tickerOf } from "@/lib/instrument";
@@ -51,20 +52,23 @@ export const ScreenerTableRow = memo(function ScreenerTableRow({
         {selected && (
           <span aria-hidden className="absolute inset-y-0 left-0 border-l-[3px] border-primary" />
         )}
-        {/* The button covers the whole row, so a click anywhere selects it. */}
-        <button
-          type="button"
-          data-symbol={symbol}
-          title={name}
-          tabIndex={tabIndex}
-          aria-current={selected || undefined}
-          onClick={() => onSelect(symbol)}
-          onFocus={() => onFocus(symbol)}
-          onKeyDown={(event) => onKeyDown(event, index)}
-          className="block w-full truncate text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-ring"
-        >
-          {showExchange ? <SymbolName symbol={symbol} /> : tickerOf(symbol)}
-        </button>
+        <span className="flex items-center gap-1">
+          {/* The button covers the whole row, so a click anywhere selects it. */}
+          <button
+            type="button"
+            data-symbol={symbol}
+            title={name}
+            tabIndex={tabIndex}
+            aria-current={selected || undefined}
+            onClick={() => onSelect(symbol)}
+            onFocus={() => onFocus(symbol)}
+            onKeyDown={(event) => onKeyDown(event, index)}
+            className="block min-w-0 flex-1 truncate text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-ring"
+          >
+            {showExchange ? <SymbolName symbol={symbol} /> : tickerOf(symbol)}
+          </button>
+          <PriceMarks symbol={symbol} />
+        </span>
       </td>
       {COLUMNS.map((column) => (
         <td key={column.key} className={cn(columnClass(column, sortedBy), "px-2!")}>

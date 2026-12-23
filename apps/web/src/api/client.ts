@@ -1,7 +1,9 @@
 import type {
   AccountSnapshot,
+  AuditPage,
   BacktestRun,
   BacktestRunSummary,
+  BacktestRules,
   BacktestSpec,
   BarSeries,
   ChatEvent,
@@ -14,6 +16,7 @@ import type {
   OrderTicket,
   OrderView,
   QuoteBatch,
+  RiskData,
   ScreenerData,
   ServicesData,
   Session,
@@ -54,12 +57,18 @@ export interface HarnessApi {
 
   getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
 
+  /** What the backtest form may offer: strategies, brokers and the range of each number. */
+  getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
   runBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestRun>;
   /** Newest first. */
   listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
 
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
+  /** Every risk limit and how much of it is used now. */
+  getRisk(options?: CallOptions): Promise<RiskData>;
+  /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
+  getAudit(before: number | null, options?: CallOptions): Promise<AuditPage>;
   /** A refused order resolves with status REJECTED and a reason. It does not reject. */
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
   /**

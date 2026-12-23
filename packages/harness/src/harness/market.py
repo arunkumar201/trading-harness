@@ -16,6 +16,7 @@ from oq_data.config import DataPaths, get_paths
 from pydantic import BaseModel, Field
 
 from harness.calendar import SessionCalendar
+from harness.domain import DataMeta, Instrument
 from harness.quality import check_bars
 from harness.tools import ToolError
 
@@ -34,30 +35,12 @@ class Bar(BaseModel):
     volume: int
 
 
-class Instrument(BaseModel):
-    symbol: str
-    name: str
-    sector: str
-    exchange: str = "NSE"
-    isin: str | None = None
-
-
 class ShareAction(BaseModel):
     """A split or bonus: from ``ex_date``, one share held before is ``ratio`` shares."""
 
     symbol: str
     ex_date: date
     ratio: float = Field(gt=0)
-
-
-class DataMeta(BaseModel):
-    """Where prices came from. ``issues`` holds plain sentences about anything doubtful."""
-
-    source: str
-    as_of: date | None
-    adjusted: bool
-    synthetic: bool
-    issues: list[str] = Field(default_factory=list)
 
 
 class UnknownSymbol(ToolError):
