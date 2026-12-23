@@ -221,6 +221,7 @@ Who is who:
   `GET /session`: `authenticated` false means that the browser didn't keep the cookie.
 - An open stream (`/analysis/stream`, `/chat`) ends within about 5 seconds of a sign-out, the end of the session or the
   loss of the role. It doesn't count as use of the session.
+- `X-Forwarded-For` counts only from the host in `TRUSTED_PROXY`, which is the web container in Docker.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
   So does every WebSocket handshake, with or without a cookie, unless it brings the token.
 - Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old
