@@ -234,8 +234,12 @@ The API runs queued research itself. Where `python -m harness_api.worker` runs, 
 `python -m harness_api.market` (port 8002), `.core` (8001) and `.worker` (8003). SIGTERM ends each one, and the API,
 within 30 seconds with exit code 0. `market` and `core` never import an AI client.
 
+`market` sends live prices on the Redis channel `harness:quotes`. Read them with `QuoteReader` from
+`harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
+`market` or Redis is gone. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
+
 | Method and path | Returns |
 |---|---|
 | `GET /healthz` | 200 `{"status":"ok"}`, process is up |
-| `GET /readyz` | `{"ready": bool}`: 200 when it can do its job, else 503. `core` is ready only after recovery |
+| `GET /readyz` | `{"ready": bool}`: 200 when it can do its job, else 503. `market` is ready while prices come in and go out, or when it has no feed to run. `core` is ready only after recovery |
 | `GET /metrics` | Prometheus text |

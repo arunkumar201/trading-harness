@@ -81,10 +81,13 @@ services:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
 
-  # Live prices. Empty until issue #67.
+  # Live prices for the other processes. Never start a second copy: readers would switch between the two.
   market:
     <<: *backend
     command: [python, -m, harness_api.market]
+    environment:
+      <<: *backend-env
+      HEALTH_HOST: 0.0.0.0 # Prometheus reads its metrics
     healthcheck:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8002/readyz', timeout=3)"]

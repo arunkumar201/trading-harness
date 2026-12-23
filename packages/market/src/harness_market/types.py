@@ -166,3 +166,21 @@ class Quote:
             "seq": self.seq,
             "quality": self.quality.value,
         }
+
+    @classmethod
+    def from_json(cls, row: dict[str, Any]) -> Quote:
+        """The opposite of ``as_json``. Raises ``KeyError``, ``TypeError`` or ``ValueError``."""
+        previous = row["prev_close"]
+        return cls(
+            instrument=InstrumentId(row["instrument"]),
+            price=price(row["price"]),
+            exchange_ts=datetime.fromisoformat(row["exchange_ts"]),
+            received_ts=datetime.fromisoformat(row["received_ts"]),
+            phase=Phase(row["phase"]),
+            source=str(row["source"]),
+            day_volume=int(row["day_volume"]),
+            prev_close=None if previous is None else price(previous),
+            flags=frozenset(Flag(flag) for flag in row["flags"]),
+            seq=int(row["seq"]),
+            quality=Quality(row["quality"]),
+        )
