@@ -10,7 +10,7 @@ import csv
 import itertools
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict, dataclass, fields, replace
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -18,6 +18,7 @@ from harness.market import Instrument
 from harness.tools import ToolError
 
 from harness_market.ids import InstrumentId
+from harness_market.session import IST
 
 
 class UnknownInstrument(ToolError):
@@ -57,6 +58,11 @@ class InstrumentVersion:
     """The last day this record holds. None while it still does."""
     source: str
     closing_auction: bool = False
+    available_at: datetime | None = None
+    """When this system could first have known it. None means as ``valid_from`` began, in India."""
+
+    def known_from(self) -> datetime:
+        return self.available_at or datetime.combine(self.valid_from, time(), IST)
 
     def covers(self, day: date) -> bool:
         return self.valid_from <= day and (self.valid_to is None or day <= self.valid_to)
@@ -93,6 +99,8 @@ class InstrumentMaster:
                 raise ValueError(f"This record ends before it starts: {version}")
             if version.tick_size <= 0 or version.lot_size < 1:
                 raise ValueError(f"Tick and lot size must be positive: {version}")
+            if version.available_at is not None and version.available_at.utcoffset() is None:
+                raise ValueError(f"available_at needs a time zone: {version}")
             self._by_symbol.setdefault((version.exchange, version.symbol), []).append(version)
             self._by_uid.setdefault((version.exchange, version.instrument_uid), []).append(version)
             self._by_isin.setdefault(version.isin, []).append(version)
@@ -187,7 +195,7 @@ class InstrumentMaster:
         versions = []
         with Path(path).open(encoding="utf-8-sig", newline="") as handle:
             reader = csv.DictReader(handle)
-            wanted = {f.name for f in fields(InstrumentVersion)}
+            wanted = {f.name for f in fields(InstrumentVersion)} - {"available_at"}
             if missing := wanted - set(reader.fieldnames or ()):
                 raise ValueError(f"{path} lacks the columns {', '.join(sorted(missing))}.")
             for number, row in enumerate(reader, 2):
@@ -215,6 +223,8 @@ def _closed(version: InstrumentVersion, on: date) -> InstrumentVersion:
 def _from_row(row: dict[str, str]) -> InstrumentVersion:
     band = row["circuit_band_pct"].strip()
     until = row["valid_to"].strip()
+    known = (row.get("available_at") or "").strip()  # files from before this column lack it
+    available_at = datetime.fromisoformat(known) if known else None
     return InstrumentVersion(
         instrument_uid=row["instrument_uid"].strip(),
         exchange=row["exchange"].strip().upper(),
@@ -230,4 +240,5 @@ def _from_row(row: dict[str, str]) -> InstrumentVersion:
         valid_to=date.fromisoformat(until) if until else None,
         source=row["source"].strip(),
         closing_auction=row["closing_auction"].strip().lower() == "true",
+        available_at=available_at,
     )
