@@ -1,0 +1,20 @@
+{
+  "event_id": "dd559add-afc3-57a0-8c52-187c8a536480",
+  "type": "order.partially_filled.v1",
+  "occurred_at": "2026-12-22T04:31:03Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 4,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-1",
+    "fill_id": "fill-1",
+    "instrument_id": "NSE:RELIANCE",
+    "side": "BUY",
+    "quantity": 40,
+    "price": "1499.5000",
+    "charges": "71.23",
+    "filled_quantity": 40,
+    "remaining_quantity": 60
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "event_id": "aee4ee07-2fd9-5f41-8a87-ec0400dceef9",
+  "type": "job.failed.v1",
+  "occurred_at": "2026-12-22T04:31:23Z",
+  "producer": "worker",
+  "stream_key": "job-1",
+  "sequence": 1,
+  "trace_id": "example-trace",
+  "payload": {
+    "job_id": "job-1",
+    "kind": "daily_prices",
+    "attempt": 2,
+    "will_retry": true,
+    "error": "The price source timed out after 10 seconds."
+  }
+}

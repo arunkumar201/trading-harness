@@ -112,8 +112,8 @@ class MonitoringTools:
             MonitoringTool(
                 "create_alert",
                 "Create an alert on a price level, a percent move, a volume jump, a technical"
-                " indicator or news. It only notifies; it never places an order. Instruments look"
-                " like NSE:RELIANCE.",
+                " indicator, news, a stopped price feed or the day's loss. It only notifies; it"
+                " never places an order. Instruments look like NSE:RELIANCE.",
                 AlertSpec,
                 self._create,
                 changes_state=True,

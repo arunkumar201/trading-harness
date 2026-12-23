@@ -2,15 +2,13 @@
 
 Rates change, so each row says from which day it applies. A backtest of 2023 pays 2023's rates.
 
-Sources, read on 22 December 2026:
+Every rate has its source beside it (:data:`SOURCES`, ``Rates.exchange_source``). A source marked
+``confirmed=False`` is not from an exchange, SEBI or government document, or was not checked.
 
-* Current rates: https://zerodha.com/charges/
-* NSE exchange charge before October 2024: https://upstox.com/announcements/updates/nse-transaction-charges-and-stt-from-1st-april-2023/
-  and https://onetradejournal.com/brokers/charges-changelog
-* Stamp duty from July 2020: https://zerodha.com/z-connect/general/uniform-stamp-duty
-
-Not checked: the DP charge and the BSE rate before their rows below, and how brokers round a day's
-STT and stamp duty to whole rupees on the contract note. Each item here is rounded to the paisa.
+Gaps: NSE before April 2023 is left out, as its charge then depended on the stock's index and on the
+broker's monthly turnover. From April 2023 to September 2024 NSE still charged by monthly turnover;
+the rows use the first slab. The BSE rates are for groups A and B and other non-exclusive scrips.
+How a contract note rounds is not checked: each item here is rounded to the paisa.
 """
 
 from __future__ import annotations
@@ -25,6 +23,52 @@ Exchange = Literal["NSE", "BSE"]
 
 PAISE = Decimal("0.01")
 ZERO = Decimal("0.00")
+# A Decimal built from a float, such as Decimal(0.1), has far more digits than any price or rate. So
+# has what it is multiplied into, where a large value leaves few of them behind the point.
+MAX_DIGITS = 20
+
+
+@dataclass(frozen=True, slots=True)
+class Source:
+    url: str
+    confirmed: bool = True
+    checked_on: date = date(2026, 12, 22)
+
+
+_NSE_LEVIES = Source(
+    "https://www.nseindia.com/static/invest/first-time-investor-sebi-turnover-fees-stt-other-levies"
+)
+_STT = Source("https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf")
+# The rates that are the same on both exchanges.
+SOURCES: dict[str, Source] = {
+    "stt_buy": _STT,
+    "stt_sell": _STT,
+    "sebi": _NSE_LEVIES,
+    "stamp_buy": _NSE_LEVIES,  # in force from 1 July 2020
+    "gst": _NSE_LEVIES,
+    # One broker's charge. CDSL's own part of it is at https://www.cdslindia.com/DP/CurrentDPs.html
+    "dp_per_sell": Source("https://zerodha.com/charges/", confirmed=False),
+    # Where and how to round. To check against a real contract note.
+    "rounding": Source("https://zerodha.com/charges/", confirmed=False),
+}
+
+
+def _nse(circular: int) -> Source:
+    return Source(f"https://nsearchives.nseindia.com/content/circulars/FA{circular}.pdf")
+
+
+def _bse(notice: str) -> Source:
+    return Source(
+        f"https://www.bseindia.com/markets/MarketInfo/DispNewNoticesCirculars.aspx?page={notice}"
+    )
+
+
+def _exact(name: str, value: object) -> None:
+    if not isinstance(value, Decimal):
+        raise TypeError(f"{name} must be a Decimal, not {type(value).__name__}")
+    _, digits, exponent = value.as_tuple()
+    if not isinstance(exponent, int) or max(len(digits), -exponent) > MAX_DIGITS:
+        raise ValueError(f"{name} must be a finite Decimal that was not made from a float")
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +83,12 @@ class Rates:
     stamp_buy: Decimal = Decimal("0.00015")
     gst: Decimal = Decimal("0.18")
     dp_per_sell: Decimal = Decimal("15.34")
+    exchange_source: Source | None = None  # every row of SCHEDULES has one
+
+    def __post_init__(self) -> None:
+        for f in fields(self):
+            if f.name not in ("valid_from", "exchange_source"):
+                _exact(f.name, getattr(self, f.name))
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,14 +111,28 @@ class Charges:
         )
 
 
-# Oldest first.
+def _row(valid_from: date, exchange: str, source: Source) -> Rates:
+    return Rates(valid_from, exchange=Decimal(exchange), exchange_source=source)
+
+
+# Oldest first. A row holds until the next one starts.
 SCHEDULES: dict[Exchange, tuple[Rates, ...]] = {
     "NSE": (
-        Rates(date(2023, 4, 1), exchange=Decimal("0.0000325")),
-        Rates(date(2024, 4, 1), exchange=Decimal("0.0000322")),
-        Rates(date(2024, 10, 1), exchange=Decimal("0.0000307")),  # 297 + 10 per crore
+        _row(date(2023, 4, 1), "0.0000335", _nse(56129)),  # 325 + 10 per crore to the IPFT
+        _row(date(2024, 4, 1), "0.0000332", _nse(61137)),  # 322 + 10
+        # 297 + 10. From March 2026 it is split 306.99 + 0.01, the same total (FA73061).
+        _row(date(2024, 10, 1), "0.0000307", _nse(64232)),
     ),
-    "BSE": (Rates(date(2024, 10, 1), exchange=Decimal("0.0000375")),),
+    "BSE": (
+        _row(date(2022, 12, 1), "0.0000375", _bse("20221109-7")),
+        _row(
+            date(2027, 1, 1),
+            "0.00003",
+            Source(
+                "https://www.bseindia.com/downloads/UploadDocs/Notices/20261217-21/20261217-21.pdf"
+            ),
+        ),
+    ),
 }
 
 
@@ -100,12 +164,18 @@ def charges_for(
     brokerage_cap: Decimal | None = None,
     dp: bool = True,
     rates: Rates | None = None,
+    rounded: bool = True,
 ) -> Charges:
     """Charges on one delivery order worth ``value`` rupees.
 
     The DP charge is taken once per stock per day when selling. Pass ``dp=False`` for a second sale
-    of the same stock on the same day.
+    of the same stock on the same day. ``rounded=False`` gives the amounts before rounding.
+    Money and rates must be ``Decimal``.
     """
+    _exact("value", value)
+    _exact("brokerage_rate", brokerage_rate)
+    if brokerage_cap is not None:
+        _exact("brokerage_cap", brokerage_cap)
     if value < 0:
         raise ValueError("value can't be negative")
     if value == 0:
@@ -114,15 +184,16 @@ def charges_for(
     brokerage = value * brokerage_rate
     if brokerage_cap is not None:
         brokerage = min(brokerage, brokerage_cap)
-    brokerage, on_exchange, sebi = map(_paise, (brokerage, value * r.exchange, value * r.sebi))
+    to_step = _paise if rounded else (lambda amount: amount)
+    brokerage, on_exchange, sebi = map(to_step, (brokerage, value * r.exchange, value * r.sebi))
     buying = side == "BUY"
     return Charges(
         brokerage=brokerage,
-        stt=_paise(value * (r.stt_buy if buying else r.stt_sell)),
+        stt=to_step(value * (r.stt_buy if buying else r.stt_sell)),
         exchange=on_exchange,
         sebi=sebi,
-        gst=_paise((brokerage + on_exchange + sebi) * r.gst),
-        stamp_duty=_paise(value * r.stamp_buy) if buying else ZERO,
+        gst=to_step((brokerage + on_exchange + sebi) * r.gst),
+        stamp_duty=to_step(value * r.stamp_buy) if buying else ZERO,
         dp=r.dp_per_sell if dp and not buying else ZERO,
     )
 

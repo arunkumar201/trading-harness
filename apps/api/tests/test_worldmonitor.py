@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from api_support import FakeWorldMonitor
 from harness.tools import Health, ToolError, ToolRegistry
+from harness.tools.testing import assert_tool_contract
 from harness_api.cache import MemoryCache
 from harness_api.worldmonitor.client import CircuitBreaker, CircuitOpen, McpClient, UpstreamError
 from harness_api.worldmonitor.connector import EventsSnapshot, SnapshotCache, WorldMonitorConnector
@@ -132,6 +133,8 @@ async def test_events_are_normalised_and_cleaned() -> None:
 
 async def test_tools() -> None:
     registry = ToolRegistry([connector(FakeWorldMonitor())])
+    for tool in registry.tools():
+        await assert_tool_contract(tool)
     found = await registry.run("get_world_events", {"country": "in", "text": "oil"})
     assert len(found.data["events"]) == 1 and found.source == "WorldMonitor"
     assert found.as_of == "2026-12-22T09:01:00+00:00" and found.synthetic is False
