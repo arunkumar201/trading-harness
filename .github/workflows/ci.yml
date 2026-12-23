@@ -53,7 +53,20 @@ jobs:
       - run: scripts/lint.sh web
       - run: scripts/test.sh web
       - run: pnpm --dir apps/web exec playwright install --with-deps chromium
+      # Half of the browser tests run the app with its real backend.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked --all-packages
       - run: scripts/test.sh e2e
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-test-traces
+          path: apps/web/test-results
+          retention-days: 7
 
   # Builds both images, starts the whole app with no keys and uses it.
   app:
@@ -61,7 +74,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check the branch name
-        if: github.event_name == 'pull_request'
+        # Dependabot picks its own branch names.
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/')
         env:
           BRANCH: ${{ github.head_ref }}
         run: |

@@ -1,0 +1,66 @@
+name: Feature
+description: A piece of work that a person or an agent can build
+labels: ["type:feature"]
+body:
+  - type: textarea
+    id: user-story
+    attributes:
+      label: User story
+    validations:
+      required: true
+  - type: textarea
+    id: why-it-matters
+    attributes:
+      label: Why it matters
+    validations:
+      required: true
+  - type: textarea
+    id: start-here
+    attributes:
+      label: Start here
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+  - type: textarea
+    id: technical-details
+    attributes:
+      label: Technical details
+  - type: textarea
+    id: implementation-plan
+    attributes:
+      label: Implementation plan
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+    validations:
+      required: true
+  - type: textarea
+    id: tests
+    attributes:
+      label: Tests
+    validations:
+      required: true
+  - type: textarea
+    id: blocked-by
+    attributes:
+      label: Blocked by
+  - type: textarea
+    id: unlocks
+    attributes:
+      label: Unlocks
+  - type: textarea
+    id: resources
+    attributes:
+      label: Resources
+  - type: textarea
+    id: rules
+    attributes:
+      label: Rules

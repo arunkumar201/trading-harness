@@ -164,15 +164,15 @@ async def test_status_says_when_every_price_is_refused() -> None:
 
 
 async def test_a_year_without_a_holiday_list_is_reported_not_hidden() -> None:
-    feed = MarketFeed(ReplaySource([]), [INFY], clock=lambda: at("10:00:00", date(2027, 1, 4)))
+    feed = MarketFeed(ReplaySource([]), [INFY], clock=lambda: at("10:00:00", date(2028, 1, 3)))
     feed.connected = True
     health, detail = await LiveMarketConnector(feed).status()
-    assert health is Health.DEGRADED and "2027" in detail
+    assert health is Health.DEGRADED and "2028" in detail
 
 
 def test_sample_prices_still_move_in_a_year_without_a_list() -> None:
-    clock = practice_clock(lambda: at("10:00:00", date(2027, 1, 4)))
-    assert clock() == at("10:00:00", date(2026, 12, 31))
+    clock = practice_clock(lambda: at("10:00:00", date(2028, 1, 3)))
+    assert clock() == at("10:00:00", date(2027, 12, 31))
 
 
 def test_a_stock_frozen_since_the_morning_is_stale_after_the_close() -> None:
