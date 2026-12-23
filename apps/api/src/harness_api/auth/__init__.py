@@ -105,7 +105,7 @@ class Logins:
             if await self.users.exist():
                 raise ApiError(409, "login_off", "Enter your name too. No owner password is set.")
             raise ApiError(409, "login_off", "Login is off. Set HARNESS_PASSWORD to turn it on.")
-        await self._count_attempt(client)
+        attempt = await self._count_attempt(client)
         user = await self.users.find(name) if name is not None else None
         if name is not None:
             right = await self.users.right_password(user, password)
@@ -141,7 +141,8 @@ class Logins:
                     expires_at=now + self.lifetime,
                 )
             )
-            await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.client == client))
+            # Only this try, or signing in would give any user new guesses at another's password.
+            await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
             who = {"session": id_hash[:8], "client": client}
             await self._audit.add(
                 session, "session.login", after=who | ({"user": user.name} if user else {})
@@ -150,7 +151,7 @@ class Logins:
             self._known.pop(old, None)
         return session_id
 
-    async def _count_attempt(self, client: str) -> None:
+    async def _count_attempt(self, client: str) -> int | None:
         """Counted in the database, so it holds across processes, restarts and without Redis.
 
         The try is saved before the password is looked at, so parallel tries can't slip through.
@@ -174,7 +175,7 @@ class Logins:
                 or 0
             )
             if mine <= self._per_client and total <= self._in_total:
-                return
+                return attempt
             # A refused try doesn't count, or a waiting person would never get back in.
             await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
         log.warning("login_limited", client=client)

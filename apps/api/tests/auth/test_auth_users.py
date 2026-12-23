@@ -79,6 +79,19 @@ async def test_a_wrong_name_and_a_wrong_password_look_the_same(client: Client) -
     assert replies[0][0] == 401 and replies[0][2]
 
 
+async def test_signing_in_gives_no_new_guesses(client: Client) -> None:
+    await add(client, "asha", "admin")
+    assert await sign_in(client, "asha") == 204
+    await add(client, "ravi", "viewer")
+    ravi = client_for(client)
+    guesses = []
+    for _ in range(3):
+        guesses += [await sign_in(ravi, "asha", OTHER) for _ in range(2)]
+        await sign_in(ravi, "ravi")
+    # The sixth wrong guess from one address is refused, however often ravi signed in between.
+    assert guesses == [401] * 5 + [429]
+
+
 async def test_changes_count_at_once(connect: Connect) -> None:
     async with connect(harness_password=PASSWORD) as client:
         await client.post("/api/v1/session", json={"password": PASSWORD}, headers=OWN)
