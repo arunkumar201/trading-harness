@@ -92,7 +92,9 @@ provider = StoredHistory(BarStore(data_dir, synthetic=False))
 - The feed keeps today's bars in memory; after a restart, today's live view starts empty.
 - `StoredHistory` still adjusts with the older float code, not `corporate_actions.py`.
 - Stores of adjusted prices are not point in time, so don't backtest on them.
-- The calendar has no file for 2027, so every tick is refused from 1 January 2027.
+- The 29 October 2027 muhurat hours are not announced, so that day reads as shut. Add them to
+  both 2027 calendar files when the exchanges publish them.
+- `harness.calendar`, which paper trading and monitoring use, still ends at 2026.
 
 ## GitHub issues reserved for this branch
 
@@ -101,7 +103,7 @@ all in `packages/market`.
 
 | Issue | Covered | What it does | What is missing |
 |---|---|---|---|
-| #61 Calendar | Most | NSE files for 2022 to 2026 with circular numbers, special sessions, settlement days (not 2022), `add_sessions` | 2027, 2020 and 2021, any BSE file (BSE pages did not open); a person should compare the circulars once |
+| #61 Calendar | Most | NSE files for 2022 to 2027 and BSE files for 2025 to 2027 with circular numbers, special sessions, settlement days (not NSE 2022 or BSE 2025), `add_sessions` | 2027 muhurat hours, 2020 and 2021, BSE 2022 to 2024; a person should compare the circulars once |
 | #62 Instrument master | Most | Dated records, lookup by symbol, ISIN and day, renames, delisting, list import, CSV, used by the tick gate | A real instrument list, Parquet |
 | #63 Corporate actions | Most | Split, bonus and cash dividend as events, exact fractions, known-at time, holdings | Rights, merger and symbol change raise an error; not yet used by `StoredHistory` |
 | #64 Daily file adapters | Most | NSE (both layouts) and BSE readers, row checks, missing or closed, file hash, contract checks | Never run against the exchanges, terms of use unchecked, BSE address unverified, no schedule |

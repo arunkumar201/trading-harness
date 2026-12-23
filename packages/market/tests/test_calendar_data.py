@@ -64,15 +64,34 @@ def test_a_bad_file_is_refused(tmp_path: Path, old: str, new: str, message: str)
 
 
 def test_the_years_we_hold() -> None:
-    assert sorted(CALENDARS) == [("NSE", year) for year in range(2022, 2027)]
-    counts = {year: len(CALENDARS["NSE", year].holidays) for year in range(2022, 2027)}
-    assert counts == {2022: 13, 2023: 15, 2024: 17, 2025: 14, 2026: 16}
+    held = {key: len(year.holidays) for key, year in CALENDARS.items()}
+    assert held == {
+        ("BSE", 2025): 14,
+        ("BSE", 2026): 16,
+        ("BSE", 2027): 10,
+        ("NSE", 2022): 13,
+        ("NSE", 2023): 15,
+        ("NSE", 2024): 17,
+        ("NSE", 2025): 14,
+        ("NSE", 2026): 16,
+        ("NSE", 2027): 10,
+    }
 
 
 def test_every_trading_holiday_is_a_settlement_holiday() -> None:
     for calendar in CALENDARS.values():
         if calendar.settlement_holidays is not None:
             assert calendar.holidays.keys() <= calendar.settlement_holidays.keys()
+
+
+def test_nse_and_bse_shut_on_the_same_days() -> None:
+    """Two lists typed in from two exchanges: a slip in one of them shows here."""
+    for year in (2025, 2026, 2027):
+        nse, bse = CALENDARS["NSE", year], CALENDARS["BSE", year]
+        assert nse.holidays.keys() == bse.holidays.keys()
+        assert nse.special_sessions == bse.special_sessions
+        if nse.settlement_holidays is not None and bse.settlement_holidays is not None:
+            assert nse.settlement_holidays.keys() == bse.settlement_holidays.keys()
 
 
 def test_differences_from_the_vendored_calendar_are_the_known_ones() -> None:

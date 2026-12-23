@@ -359,15 +359,24 @@ def test_books_can_be_rebuilt_from_a_sound_ledger() -> None:
     assert snapshot.positions[0].quantity == 10
 
 
-def test_an_unknown_order_is_settled_by_cancelling_it() -> None:
+def test_an_unknown_order_cannot_be_cancelled_and_does_not_block_stopping() -> None:
     acc = account()
-    order = acc.place_order(limit(95))
+    lost, other = acc.place_order(limit(95)), acc.place_order(limit(94))
     state = saved(acc)
     state["orders"][0]["state"] = "UNKNOWN"
     again = load(state, acc)
     assert again.trading_state == "HALTED"
-    assert again.cancel_order(order.id).status == "CANCELLED"
-    assert again.set_trading_state("ACTIVE", **PERSON).trading_state == "ACTIVE"
+    with pytest.raises(ToolError, match="isn't confirmed"):
+        again.cancel_order(lost.id)
+    # Loading stopped trading, which cancelled the order that was still waiting and only that one.
+    assert [(o.id, o.status) for o in again.snapshot().orders] == [
+        (other.id, "CANCELLED"),
+        (lost.id, "OPEN"),
+    ]
+    again.set_kill_switch(True)
+    assert again._book.orders[lost.id].state is OrderState.UNKNOWN
+    with pytest.raises(ToolError, match="books don't match"):
+        again.set_trading_state("ACTIVE", **PERSON)
 
 
 def test_old_entries_fold_into_the_opening_balances(monkeypatch: pytest.MonkeyPatch) -> None:
