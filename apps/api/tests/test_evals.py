@@ -65,6 +65,13 @@ def test_an_invented_figure_is_found(answer: str) -> None:
     assert invented(answer, [PRICE], TODAY) != []
 
 
+def test_a_unit_in_the_tool_result_counts() -> None:
+    news = {"summary": "Profit was ₹1,250 crore."}
+    assert invented("Profit was ₹1,250 crore, or 12.5 billion.", [news], TODAY) == []
+    assert invented("Profit was ₹1,250.", [news], TODAY) == ["1,250"]
+    assert invented("Profit was ₹1,250 lakh.", [news], TODAY) == ["1,250"]
+
+
 def test_with_no_tool_result_every_figure_is_invented() -> None:
     assert invented("INFY is at 1,500.", [], TODAY) == ["1,500"]
 
