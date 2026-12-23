@@ -34,6 +34,7 @@ from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
+from harness_api.chat.status_tool import ServiceStatusConnector
 from harness_api.context import Caller, set_caller
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import dumps
@@ -192,6 +193,7 @@ async def build_services(
     registry.register(worldmonitor)
     analysis, live = await build_analysis(provider, settings.live_sample_ticks_per_second)
     registry.register(AnalysisConnector(analysis))
+    registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
     model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
@@ -208,6 +210,7 @@ async def build_services(
             model,
             registry.tools(),
             max_steps=settings.chat_max_steps,
+            max_tokens=settings.chat_max_tokens,
             result_chars=settings.chat_tool_result_chars,
         )
         if model is not None

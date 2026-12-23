@@ -18,6 +18,7 @@ from harness_api.services import Services
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessageChunk, BaseMessage
+from langchain_core.messages.ai import UsageMetadata
 from langchain_core.messages.tool import tool_call_chunk
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from pydantic import Field
@@ -49,8 +50,14 @@ PROVIDER = make_provider()
 class Step:
     """One model reply: text, tool calls, or both. ``wait`` delays it."""
 
-    def __init__(self, text: str = "", *calls: tuple[str, dict[str, Any]], wait: float = 0) -> None:
-        self.text, self.calls, self.wait = text, calls, wait
+    def __init__(
+        self,
+        text: str = "",
+        *calls: tuple[str, dict[str, Any]],
+        wait: float = 0,
+        tokens: int = 0,
+    ) -> None:
+        self.text, self.calls, self.wait, self.tokens = text, calls, wait, tokens
 
 
 class ScriptedModel(BaseChatModel):
@@ -90,7 +97,10 @@ class ScriptedModel(BaseChatModel):
             tool_call_chunk(name=name, args=json.dumps(args), id=f"c{len(self.seen)}_{i}", index=i)
             for i, (name, args) in enumerate(step.calls)
         ]
-        yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=chunks))
+        usage = UsageMetadata(input_tokens=step.tokens, output_tokens=0, total_tokens=step.tokens)
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(content="", tool_call_chunks=chunks, usage_metadata=usage)
+        )
 
 
 def read_events(body: str) -> list[tuple[str, dict[str, Any]]]:

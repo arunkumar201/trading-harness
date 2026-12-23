@@ -61,7 +61,8 @@ class ToolResult(BaseModel):
 
     ``summary`` is one or two plain sentences. ``data`` is JSON-safe detail for the UI.
     ``source`` and ``as_of`` say where the figures came from and when; ``synthetic`` marks
-    demo data.
+    demo data. ``untrusted_text`` repeats the strings in ``data`` that strangers wrote, such as
+    headlines, so that the chat can mark them for the model. They never belong in ``summary``.
     """
 
     summary: str
@@ -69,6 +70,8 @@ class ToolResult(BaseModel):
     source: str
     as_of: str | None = None
     synthetic: bool = False
+    # Only for the code that talks to a model, so it is left out of every answer and saved chat.
+    untrusted_text: list[str] = Field(default_factory=list, exclude=True)
 
 
 class ConnectorStatus(BaseModel):

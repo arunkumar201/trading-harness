@@ -25,6 +25,16 @@ async def test_one_stock(service: AnalysisService) -> None:
         await registry.run("get_live_analysis", {"symbol": "BSE:ZELQORA"})
 
 
+async def test_quote(service: AnalysisService) -> None:
+    registry = ToolRegistry([AnalysisConnector(service)])
+    result = await registry.run("get_quote", {"symbol": "zelqora"})
+    assert result.synthetic and result.source == "Sample prices" and result.as_of
+    assert result.summary.startswith(f"ZELQORA is {result.data['price']:.2f}")
+    assert "Score" not in result.summary and result.data["symbol"] == "ZELQORA"
+    with pytest.raises(ToolError, match=r"RELIANCE.*made-up companies, such as ZELQORA"):
+        await registry.run("get_quote", {"symbol": "RELIANCE"})
+
+
 async def test_scan_ranks_and_counts(service: AnalysisService) -> None:
     registry = ToolRegistry([AnalysisConnector(service)])
     names = service.watch_all()
@@ -58,6 +68,7 @@ async def test_events_and_status(service: AnalysisService) -> None:
 
 async def test_every_tool_keeps_the_contract(service: AnalysisService) -> None:
     calls = {
+        "get_quote": {"symbol": "ZELQORA"},
         "get_live_analysis": {"symbol": "ZELQORA"},
         "scan_live_analysis": {},
         "get_analysis_events": {},

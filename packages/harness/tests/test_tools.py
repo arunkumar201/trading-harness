@@ -150,6 +150,11 @@ async def test_the_kit_passes_a_good_tool() -> None:
     assert await assert_tool_contract(make(), {"word": "hi"}) == GOOD
 
 
+LEAKY = ToolResult(
+    summary="Oil up", data={"title": "Oil up"}, source="test", untrusted_text=["Oil up"]
+)
+
+
 class Loose(Word):
     model_config = ConfigDict(extra="ignore")
 
@@ -167,6 +172,8 @@ class Loose(Word):
         (make(_returns(GOOD.model_copy(update={"as_of": "yesterday"}))), "zone"),
         (make(_returns(GOOD.model_copy(update={"data": {"x": float("nan")}}))), "plain JSON"),
         (make(_returns(GOOD.model_copy(update={"data": {"x": object()}}))), "plain JSON"),
+        (make(_returns(GOOD.model_copy(update={"untrusted_text": ["news"]}))), "not in its data"),
+        (make(_returns(LEAKY)), "in its summary"),
         (make(name="Say it"), "snake_case"),
         (make(description=""), "no description"),
         (make(timeout_s=0), "above 0"),
