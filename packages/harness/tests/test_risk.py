@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from dataclasses import replace
 from datetime import date
@@ -13,6 +14,7 @@ import pytest
 from harness.paper import InstrumentRule, OrderTicket, PaperAccount, RiskLimits
 from harness.risk import CHECKS, ReasonCode, RiskContext, decide
 from harness.testing import FrameProvider, SessionClock, frame
+from harness.tools import ToolError
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -214,6 +216,34 @@ def test_an_order_key_is_checked_once() -> None:
     for key in (None, "other"):
         again = acc.place_order(order.model_copy(update={"client_order_id": key}))
         assert again.reason_code == "TRADING_HALTED"
+
+
+@pytest.mark.parametrize("denied", [False, True])
+def test_an_order_key_is_never_used_again_when_its_order_is_no_longer_kept(
+    monkeypatch: pytest.MonkeyPatch, denied: bool
+) -> None:
+    monkeypatch.setattr("harness.paper.KEEP_ORDERS", 2)
+    acc = account({"A": [100, 100]})
+    order = OrderTicket(symbol="A", side="BUY", quantity=1, client_order_id="k")
+    if denied:
+        acc.set_limits(RiskLimits(instrument_rules={"A": InstrumentRule(tradable=False)}), **PERSON)
+    first = acc.place_order(order)
+    assert first.status == ("REJECTED" if denied else "OPEN")
+    if not denied:
+        acc.cancel_order(first.id)
+    acc.set_limits(RiskLimits(), **PERSON)
+    for key in ("x", "y"):
+        acc.place_order(order.model_copy(update={"client_order_id": key}))
+    assert first.id not in {o.id for o in acc.snapshot().orders}
+    state = json.loads(json.dumps(acc.to_state()))
+    acc = PaperAccount.from_state(state, acc.provider, clock=acc._clock)
+    assert acc.to_state() == state
+    with pytest.raises(ToolError, match="already used"):
+        acc.place_order(order)
+    assert acc.to_state() == state  # nothing was placed
+
+    del state["old_client_ids"]  # an account saved before this was kept
+    assert PaperAccount.from_state(state, acc.provider, clock=acc._clock).trading_state == "ACTIVE"
 
 
 @pytest.mark.parametrize(
