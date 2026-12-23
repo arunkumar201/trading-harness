@@ -164,7 +164,7 @@ class PaperService:
         return await self.apply(lambda account: account.cancel_order(order_id), "order.cancel")
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
-        """Stopping is open to every caller. Allowing more needs a person who just logged in."""
+        """Any caller but the chat can stop. Allowing more needs a person who just logged in."""
         who = caller()
         if state != "HALTED":
             if not who.is_person:
@@ -173,9 +173,8 @@ class PaperService:
                 raise ApiError(
                     403, "fresh_login_required", "Log in again first. This needs a recent login."
                 )
-        operator = who.actor
         return await self.apply(
-            lambda account: account.set_trading_state(state, operator=operator, reason=reason),
+            lambda account: account.set_trading_state(state, actor=who.as_actor, reason=reason),
             f"trading.{state.lower()}",
             reason,
         )
