@@ -8,6 +8,8 @@ from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from typing import Any
 
+from harness.domain import Quality as Quality  # also imported from here
+
 from harness_market.ids import InstrumentId
 from harness_market.session import Phase
 
@@ -45,15 +47,6 @@ class Flag(StrEnum):
     """A daily bar built from minutes. The exchange's daily file always replaces it."""
     FEED_RESET = "feed_reset"
     """The provider's day volume fell, so volume here may be wrong."""
-
-
-class Quality(StrEnum):
-    """How far a price can be trusted right now."""
-
-    OK = "ok"
-    STALE = "stale"
-    SUSPECT = "suspect"
-    SIMULATED = "simulated"
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +106,10 @@ class TimeBar:
     revision: int = 0
     flags: frozenset[Flag] = field(default_factory=frozenset)
 
+    def __post_init__(self) -> None:
+        if self.start.utcoffset() is None:
+            raise ValueError("Bar times must carry a time zone.")
+
     def as_json(self) -> dict[str, Any]:
         return {
             "instrument": self.instrument,
@@ -147,6 +144,10 @@ class Quote:
     """Goes up by one for each accepted price of this instrument."""
     quality: Quality = Quality.OK
     """As published. ``MarketFeed.quality`` also knows when it has since gone stale."""
+
+    def __post_init__(self) -> None:
+        if self.exchange_ts.utcoffset() is None or self.received_ts.utcoffset() is None:
+            raise ValueError("Quote times must carry a time zone.")
 
     def age_seconds(self, now: datetime) -> float:
         return (now - self.exchange_ts).total_seconds()
