@@ -47,6 +47,23 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
   `get_stock_forecast`, `get_stock_rankings`, `get_forecast_history`, `list_prediction_models` and
   `get_prediction_model_report`. All are read-only and never train a model.
 
+## Features and labels
+
+`features.FEATURES` is the one registry. Each `FeatureSpec` has a name, a version, the number of
+bars it needs and the columns it reads.
+
+- `build_features(data)` makes the training rows. `compute(spec, data)` answers for the newest
+  session. Both run the same formula, and a test compares them for a replayed day.
+- With too little history the answer is `<NA>`: not available. It is never zero.
+- Raise the version when a formula changes. A test compares each version with saved values.
+- `alpha158.alpha158()` gives the 154 features copied in `vendor/vibe-factors` behind the same
+  interface. The models don't use them yet.
+- `as_of.market_data(view, "NIFTY 100", start)` makes a `MarketData` from an `AsOfView` of
+  `packages/market`: prices, corporate actions and index members as known at that moment.
+- `dataset.build_dataset(data)` adds the labels: the return after charges over the next 1, 5 and
+  20 sessions, from the next open. Each row holds `available_at`, `feature_version` and
+  `dataset_version`, and each label the time it became known.
+
 ## The forecast record
 
 `types.Forecast` is the contract with `packages/monitoring`. All fractions: 0.05 is 5%.
