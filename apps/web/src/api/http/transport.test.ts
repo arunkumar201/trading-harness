@@ -91,6 +91,7 @@ describe("requests", () => {
     charges: "0.00",
     reason: "Kill switch is on.",
     placed_at: "2026-12-21T04:00:00Z",
+    filled_at: null,
     extra: "ignored",
   };
 

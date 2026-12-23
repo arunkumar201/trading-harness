@@ -415,6 +415,7 @@ export type OrderView = From<
   | "charges"
   | "reason"
   | "placed_at"
+  | "filled_at"
 >;
 
 /** An order that the chat prepared. It is placed only when a person confirms it, and only once. */

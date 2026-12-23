@@ -21,6 +21,7 @@ export function orderView(order: StoredOrder): OrderView {
     charges: toMoney(order.charges),
     reason: order.reason,
     placed_at: order.placedAt,
+    filled_at: order.filledAt ?? null,
   };
 }
 

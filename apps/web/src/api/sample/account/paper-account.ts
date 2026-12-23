@@ -187,6 +187,7 @@ export class PaperAccount {
     order.averagePrice = price;
     order.filled = order.quantity;
     order.status = "COMPLETE";
+    order.filledAt = new Date(this.now()).toISOString();
     return true;
   }
 

@@ -1226,6 +1226,11 @@ export interface components {
              * Format: date-time
              */
             placed_at: string;
+            /**
+             * Filled At
+             * @description The session close it last filled at. Null when it hasn't filled, and on an order that filled before this was kept.
+             */
+            filled_at?: string | null;
             /** Synthetic */
             synthetic?: boolean | null;
         };

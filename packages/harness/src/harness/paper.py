@@ -677,7 +677,7 @@ class PaperAccount:
             kind="FILL",
             fill=fill,
         )
-        order.fill(quantity, price, fill.charges, entry.sequence)
+        order.fill(quantity, price, fill.charges, entry.sequence, entry.session)
         self._ledger.post(entry)
         position.quantity += quantity if order.side == "BUY" else -quantity
         position.bought_this_session += quantity if order.side == "BUY" else 0

@@ -107,7 +107,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
 // OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
-//   "state":OrderState,"average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at","synthetic":true}
+//   "state":OrderState,"average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at","filled_at":null,"synthetic":true}
+//   `filled_at` is the session close it last filled at, not when the app noticed. Null when nothing filled, and on orders
+//   that filled before it was kept.
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
 //   "positions":[{"symbol","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
 //   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,

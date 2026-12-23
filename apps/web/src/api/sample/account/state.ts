@@ -19,6 +19,8 @@ export interface StoredOrder {
   charges: number;
   reason: string | null;
   placedAt: string;
+  /** Left out while it waits, and on orders saved before this was kept. */
+  filledAt?: string;
 }
 
 export interface Holding {
@@ -86,7 +88,8 @@ const isOrder = (value: unknown): boolean =>
   isWhole(value["filled"]) &&
   isWhole(value["charges"]) &&
   [value["price"], value["trigger"], value["averagePrice"]].every((v) => orNull(isWhole, v)) &&
-  orNull(isText, value["reason"]);
+  orNull(isText, value["reason"]) &&
+  (value["filledAt"] === undefined || isText(value["filledAt"]));
 
 /** Browser storage can be edited or half written, so a saved account is checked before it is used. */
 export function isAccountState(value: unknown): value is AccountState {

@@ -22,6 +22,7 @@ export const orderView = object<OrderView>({
   charges: money,
   reason: nullable(text),
   placed_at: text,
+  filled_at: nullable(text),
 });
 
 export const accountSnapshot = object<AccountSnapshot>({

@@ -198,6 +198,8 @@ async def test_cancel_and_kill_switch(client: Client) -> None:
     await client.post("/api/v1/paper/orders", json=limit)
     stop = {"engaged": True, "reason": "Lunch"}
     stopped = (await client.post("/api/v1/paper/kill-switch", json=stop)).json()
+    assert placed["filled_at"] is None
+    assert account["orders"][0]["filled_at"] == f"{account['as_of']}T10:00:00Z"
     assert stopped["kill_switch"] == {"engaged": True, "reason": "Lunch"}
     assert all(order["status"] == "CANCELLED" for order in stopped["orders"])
     assert (await client.post("/api/v1/paper/orders", json=ORDER)).json()["status"] == "REJECTED"

@@ -32,6 +32,7 @@ export function openAccount(market: SampleMarket, seed: number): AccountState {
     const price = withSlippage(last, "BUY");
     const quantity = Math.max(1, Math.floor(OPENING_VALUE / price));
     const charges = applyFill(state, { symbol, side: "BUY", quantity, price }, day);
+    const placedAt = new Date((openTime(day) + MINUTES_AFTER_OPEN * 60 + 30) * 1000).toISOString();
     state.orders.unshift({
       id: `S-${state.nextOrder}`,
       clientOrderId: `opening-${symbol}`,
@@ -47,7 +48,8 @@ export function openAccount(market: SampleMarket, seed: number): AccountState {
       averagePrice: price,
       charges,
       reason: null,
-      placedAt: new Date((openTime(day) + MINUTES_AFTER_OPEN * 60 + 30) * 1000).toISOString(),
+      placedAt,
+      filledAt: placedAt,
     });
     state.nextOrder += 1;
   });

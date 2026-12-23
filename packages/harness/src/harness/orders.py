@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
+from harness.calendar import close_of
 from harness.events import DomainEvent
 from harness.money import ZERO, Rupees, exact
 from harness.tools import ToolInput
@@ -167,6 +168,11 @@ class OrderView(BaseModel):
     limits_version: int | None = None
     strategy_id: str | None = None
     placed_at: datetime
+    filled_at: datetime | None = Field(
+        default=None,
+        description="The session close it last filled at. Null when it hasn't filled, and on an "
+        "order that filled before this was kept.",
+    )
     synthetic: bool | None = None
     """True when its prices are made up. None when that isn't known, as on orders saved before
     this field existed."""
@@ -201,6 +207,8 @@ class Order:
     charges: Decimal = ZERO
     last_fill: int | None = None
     """Number of the ledger entry that last filled it."""
+    filled_at: datetime | None = None
+    """The session close it last filled at."""
     reason: str | None = None
     reason_code: str | None = None
     events: tuple[DomainEvent, ...] = field(default=(), compare=False, repr=False)
@@ -265,6 +273,7 @@ class Order:
             average_price=None,
             charges=ZERO,
             last_fill=None,
+            filled_at=None,
             reason=None,
             reason_code=None,
         )
@@ -302,7 +311,9 @@ class Order:
             if done["order_id"] != self.id:
                 raise ValueError(f"the fill in event {event.id} is for another order")
             price, charges = Decimal(done["price"]), Decimal(done["charges"])
-            order.fill(done["quantity"], price, charges, entry.get("sequence"))
+            session = entry.get("session")
+            day = None if session is None else date.fromisoformat(session)
+            order.fill(done["quantity"], price, charges, entry.get("sequence"), day)
         elif event.type == "OrderTriggered":
             if not self.working:
                 raise IllegalTransition(f"order {self.id} is {self.state} and can't trigger")
@@ -328,7 +339,14 @@ class Order:
         last = next((e.type for e in reversed(self.events) if e.type in answers), None)
         return last == "OrderCancelRequested"
 
-    def fill(self, quantity: int, price: Decimal, charges: Decimal, sequence: int | None) -> None:
+    def fill(
+        self,
+        quantity: int,
+        price: Decimal,
+        charges: Decimal,
+        sequence: int | None,
+        session: date | None = None,
+    ) -> None:
         """Add one fill to this order, in place. ``sequence`` is its ledger entry's number."""
         sound = price.is_finite() and price > 0 and charges.is_finite() and charges >= 0
         if type(quantity) is not int or quantity <= 0 or not sound:
@@ -345,6 +363,7 @@ class Order:
         self.average_price = average
         self.charges += charges
         self.last_fill = sequence
+        self.filled_at = None if session is None else close_of(session)
 
     @property
     def working(self) -> bool:
@@ -378,12 +397,16 @@ class Order:
             limits_version=self.limits_version,
             strategy_id=self.strategy_id,
             placed_at=self.placed_at,
+            filled_at=self.filled_at,
             synthetic=synthetic,
         )
 
     def to_state(self) -> dict[str, Any]:
         """Plain JSON. ``status`` is there for readers; only ``state`` is loaded back."""
+        # Left out while unknown, so an order saved before this was kept stays as it was.
+        filled = {} if self.filled_at is None else {"filled_at": self.filled_at.isoformat()}
         return {
+            **filled,
             "id": self.id,
             "symbol": self.symbol,
             "side": self.side,
@@ -410,6 +433,7 @@ class Order:
 
     @classmethod
     def from_state(cls, saved: dict[str, Any]) -> Order:
+        filled_at = saved.get("filled_at")
         return cls(
             **{
                 **{k: v for k, v in saved.items() if k != "status"},
@@ -419,6 +443,7 @@ class Order:
                 "average_price": _decimal(saved["average_price"]),
                 "charges": Decimal(saved["charges"]),
                 "placed_at": datetime.fromisoformat(saved["placed_at"]),
+                "filled_at": None if filled_at is None else datetime.fromisoformat(filled_at),
                 "state": OrderState(saved["state"]),
             }
         )

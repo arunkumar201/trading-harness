@@ -7,7 +7,7 @@ list for those years. This one refuses to answer for a year it has no list for.
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from oq_core.calendar import HOLIDAYS_BY_YEAR, NSE_CLOSE, NSE_OPEN
@@ -34,6 +34,11 @@ LISTED_HOLIDAYS: Mapping[int, frozenset[date]] = {
         for year, days in ((2026, _HOLIDAYS_2026), (2027, _HOLIDAYS_2027))
     },
 }
+
+
+def close_of(session: date) -> datetime:
+    """When that session closed, in UTC."""
+    return datetime.combine(session, NSE_CLOSE, tzinfo=IST).astimezone(UTC)
 
 
 class CalendarGap(ToolError):
@@ -112,4 +117,4 @@ class SessionCalendar:
         return now.astimezone(IST)
 
 
-__all__ = ["IST", "CalendarGap", "SessionCalendar"]
+__all__ = ["IST", "CalendarGap", "SessionCalendar", "close_of"]

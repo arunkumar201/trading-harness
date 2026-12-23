@@ -33,6 +33,7 @@ export function makeOrder(extra: Partial<OrderView> = {}): OrderView {
     charges: "0",
     reason: null,
     placed_at: "2026-12-22T05:00:00Z",
+    filled_at: null,
     ...extra,
   };
 }
@@ -50,5 +51,6 @@ export function filled(ticket: OrderTicket, price = "100"): OrderView {
     status: "COMPLETE",
     average_price: price,
     charges: "12.50",
+    filled_at: "2026-12-22T10:00:00Z",
   });
 }

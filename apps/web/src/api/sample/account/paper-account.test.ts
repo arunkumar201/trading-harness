@@ -10,6 +10,7 @@ const START = STARTING_CASH;
 
 let prices: Map<string, number>;
 let session: number;
+let clock: number;
 let account: PaperAccount;
 
 const market = {
@@ -32,8 +33,9 @@ const now = (id: string) => account.snapshot().orders.find((item) => item.id ===
 
 beforeEach(() => {
   session = 100;
+  clock = 0;
   prices = new Map(Array.from("ABCDEFGHIJKL", (letter) => [letter.repeat(3), 1000]));
-  account = new PaperAccount(market, new JsonStore(null, "k", 1, isAccountState), () => 0, {
+  account = new PaperAccount(market, new JsonStore(null, "k", 1, isAccountState), () => clock, {
     seed: 1,
     cash: STARTING_CASH,
     realised: 0,
@@ -73,6 +75,17 @@ it("makes a buy limit wait and never pays more than the limit", () => {
   trade("AAA", 990);
   expect(now(id)).toMatchObject({ status: "COMPLETE", average_price: "990.00" });
   expect(order({ order_type: "LIMIT", price: "1100" })).toMatchObject({ average_price: "990.50" });
+});
+
+it("says when an order filled, not only when it was placed", () => {
+  const { id, filled_at } = order({ order_type: "LIMIT", price: "990" });
+  expect(filled_at).toBeNull();
+  clock = 60_000;
+  trade("AAA", 990);
+  expect(now(id)).toMatchObject({
+    placed_at: "1970-01-01T00:00:00.000Z",
+    filled_at: "1970-01-01T00:01:00.000Z",
+  });
 });
 
 it("never sells under a sell limit", () => {
