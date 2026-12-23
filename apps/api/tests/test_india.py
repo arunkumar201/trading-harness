@@ -133,7 +133,11 @@ async def test_india_days_across_a_holiday_and_an_ex_date(
         market.at(TUE, 9)
         after = await account()
         (held,) = after["positions"]
-        assert (held["quantity"], held["average_price"], held["last_price"]) == (200, "750.00", "755.00")
+        assert (held["quantity"], held["average_price"], held["last_price"]) == (
+            200,
+            "750.00",
+            "755.00",
+        )
         assert (after["equity"], after["trading_state"]) == (before["equity"], "ACTIVE")
         assert (await place(760, side="SELL", quantity=200))["status"] == "OPEN"
         market.at(TUE, 16, closes=4)
