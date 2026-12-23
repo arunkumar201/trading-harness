@@ -2,7 +2,7 @@ import { formatDate, formatInr, formatPercent } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
 import { ApiError } from "../../client";
-import type { ResearchReport, ResearchStatus, ToolResult } from "../../types";
+import type { ResearchReport, ResearchSide, ResearchStatus, ToolResult } from "../../types";
 import { sampleEvents } from "../events";
 import { newId } from "../ids";
 import type { SampleMarket } from "../market/market";
@@ -111,11 +111,28 @@ export class SampleResearch {
     const change = (at(close, last) / at(close, last - 5) - 1) * 100;
     const name = labelOf(symbol);
     const [event] = sampleEvents(session, 1).events;
-    const prices = { sources: ["price-1"], agent: "price", opinion: false, note: null };
-    const facts = [
-      `${name} closed at ${formatInr(toRupees(at(close, last)))} on ${formatDate(day)}.`,
-      `${name} changed ${formatPercent(change)} over the past five sessions.`,
+    const prices = {
+      sources: ["price-1"],
+      agent: "price",
+      opinion: false,
+      note: null,
+      confidence: "high" as const,
+    };
+    const facts: { text: string; side: ResearchSide }[] = [
+      {
+        side: "neutral",
+        text: `${name} closed at ${formatInr(toRupees(at(close, last)))} on ${formatDate(day)}.`,
+      },
+      {
+        side: change > 0 ? "for" : change < 0 ? "against" : "neutral",
+        text: `${name} changed ${formatPercent(change)} over the past five sessions.`,
+      },
     ];
+    const points = (["for", "against"] as const).map((side) => {
+      const fact = facts.find((item) => item.side === side);
+      if (fact) return `What speaks ${side} ${name}: ${fact.text}`;
+      return `Nothing found here speaks ${side} ${name}.`;
+    });
     const headline = event?.title ?? "Sample: no news today";
     const source = { url: null, available_at: created_at, synthetic: true };
     return {
@@ -124,13 +141,15 @@ export class SampleResearch {
       created_at,
       model: "facts only (no AI model)",
       claims: [
-        ...facts.map((text) => ({ text, ...prices })),
+        ...facts.map((fact) => ({ ...fact, ...prices })),
         {
           text: headline,
           sources: ["news-1"],
           agent: "news",
           opinion: true,
           note: "Rests on headlines only, which are not checked facts.",
+          side: "neutral",
+          confidence: "low",
         },
       ],
       sources: [
@@ -138,7 +157,7 @@ export class SampleResearch {
           ...source,
           id: "price-1",
           title: `${name} prices to ${formatDate(day)}`,
-          quote: facts.join(" "),
+          quote: facts.map(({ text }) => text).join(" "),
           as_of: day,
           provider: "Simulated prices",
         },
@@ -156,6 +175,7 @@ export class SampleResearch {
         "Some sources are made-up sample data, not real market information.",
         "No AI model is connected, so this lists what was found without analysing it.",
       ],
+      points_to_weigh: points,
       synthetic: true,
     };
   }

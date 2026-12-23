@@ -18,6 +18,9 @@ export type DockTab =
   | "audit"
   | "data"
   | "admin";
+/** On screen all the time in a wide window. A phone shows them one at a time, like the rest. */
+export type FixedPanel = "chart" | "trade" | "chat";
+export type DrawingKind = "trend" | "level" | "range";
 
 interface Preferences {
   theme: Theme;
@@ -109,6 +112,16 @@ function takeWatchlist({ key, newValue }: StorageEvent): void {
 
 const LEFT_TABS: readonly string[] = ["watchlist", "screener"] satisfies LeftTab[];
 
+const FIXED: readonly string[] = ["chart", "trade", "chat"] satisfies FixedPanel[];
+
+/** Which tab setting shows a panel. Empty for a panel that has no tab in a wide window. */
+export const tabFor = (
+  id: LeftTab | DockTab | FixedPanel,
+): Partial<Pick<Preferences, "leftTab" | "dockTab">> => {
+  if (FIXED.includes(id)) return {};
+  return LEFT_TABS.includes(id) ? { leftTab: id as LeftTab } : { dockTab: id as DockTab };
+};
+
 /** Requests from one panel to another. Not kept after a reload. */
 interface Intents {
   /** Fills in the order ticket. `id` changes every time, so the same request twice still counts. */
@@ -120,8 +133,11 @@ interface Intents {
   /** The research run the research panel should open. */
   researchId: string | null;
   /** The panel to bring to the front. A new object each time, so asking twice still counts. */
-  panel: { id: LeftTab | DockTab | "chart" } | null;
-  openPanel: (id: LeftTab | DockTab) => void;
+  panel: { id: LeftTab | DockTab | FixedPanel } | null;
+  /** The drawing tool in hand. The next press on the chart places a point with it. */
+  drawTool: DrawingKind | null;
+  openPanel: (id: LeftTab | DockTab | FixedPanel) => void;
+  startDrawing: (kind: DrawingKind) => void;
   openTicket: (ticket: { symbol: string; side: Side; quantity?: number; price?: number }) => void;
   askInChat: (text: string) => void;
   openBacktest: (id: string) => void;
@@ -136,12 +152,12 @@ export const useIntents = create<Intents>()((set) => ({
   backtestId: null,
   researchId: null,
   panel: null,
+  drawTool: null,
   openPanel: (id) => {
     set({ panel: { id } });
-    usePreferences.setState(
-      LEFT_TABS.includes(id) ? { leftTab: id as LeftTab } : { dockTab: id as DockTab },
-    );
+    usePreferences.setState(tabFor(id));
   },
+  startDrawing: (drawTool) => set({ drawTool, panel: { id: "chart" } }),
   openTicket: (ticket) => {
     set({ ticket: { id: nextId++, ...ticket } });
     usePreferences.setState({ symbol: ticket.symbol });

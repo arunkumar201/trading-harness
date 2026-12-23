@@ -34,7 +34,7 @@ const source = (id: string, extra: object = {}) => ({
   synthetic: false,
   ...extra,
 });
-/** As packages/research writes it. */
+/** As packages/research wrote it before claims had a side. */
 const report = (extra: object = {}) => ({
   run_id: "a",
   status: "done",
@@ -136,7 +136,7 @@ it("says why the backend refused to start, and keeps the question", async () => 
 
 it("shows claims with their sources and dates, what was taken out, and the limits", async () => {
   const { user } = renderPanel(<ResearchPanel />, withReport());
-  const claims = within(await screen.findByRole("list", { name: "Claims" })).getAllByRole(
+  const claims = within(await screen.findByRole("list", { name: "Other claims" })).getAllByRole(
     "listitem",
   );
   expect(claims).toHaveLength(2);
@@ -161,6 +161,31 @@ it("shows claims with their sources and dates, what was taken out, and the limit
   screen.getByRole("button", { name: "Source 1, 21 Dec 2026" }).focus();
   await user.keyboard("{Enter}");
   expect(sources[0]).toHaveFocus();
+});
+
+it("sets the claims against the stock beside those for it, and ends with points to weigh", async () => {
+  const claim = { sources: ["price-1"], agent: "price", opinion: false, note: null };
+  renderPanel(
+    <ResearchPanel />,
+    withReport({
+      claims: [
+        { ...claim, text: "TCS fell in May.", side: "against", confidence: "medium" },
+        { ...claim, text: "TCS rose in June.", side: "for", confidence: "high" },
+      ],
+      points_to_weigh: ["What speaks against TCS: TCS fell in May."],
+    }),
+  );
+  const against = await screen.findByRole("list", { name: "Claims against the stock" });
+  expect(against).toHaveTextContent("TCS fell in May.");
+  expect(against).toHaveTextContent("Confidence: medium");
+  expect(against).not.toHaveTextContent("June");
+  const speaksFor = screen.getByRole("list", { name: "Claims for the stock" });
+  expect(speaksFor).toHaveTextContent("TCS rose in June.");
+  expect(speaksFor).toHaveTextContent("Confidence: high");
+  expect(screen.queryByRole("list", { name: "Other claims" })).toBeNull();
+  expect(screen.getByRole("list", { name: "Points to weigh" })).toHaveTextContent(
+    "What speaks against TCS: TCS fell in May.",
+  );
 });
 
 it("shows outside text as text, and links only to https", async () => {
@@ -211,11 +236,11 @@ it("opens the run that the person picks, and says why one failed", async () => {
         : answer({ run_id, status: "failed" }, "Research on INFY failed. No claim had a source."),
   });
   const { user } = renderPanel(<ResearchPanel />, api);
-  await screen.findByRole("list", { name: "Claims" });
+  await screen.findByRole("list", { name: "Other claims" });
   screen.getByRole("button", { name: /^TCS NSE\s*Done/ }).focus();
   await user.keyboard("{Tab}{Enter}");
   expect(await screen.findByText(/failed\. No claim had a source\.$/)).toBeVisible();
-  expect(screen.queryByRole("list", { name: "Claims" })).toBeNull();
+  expect(screen.queryByRole("list", { name: "Other claims" })).toBeNull();
 });
 
 it("keeps the open report when a newer run appears in the list", async () => {
@@ -250,7 +275,7 @@ it("lets a viewer read reports but not start or stop a run", async () => {
   expect(stop).toBeDisabled();
   expect(stop).toHaveAccessibleDescription(/^Stopping research needs a trader/);
   await user.click(screen.getByRole("button", { name: /^TCS NSE\s*Done/ }));
-  expect(await screen.findByRole("list", { name: "Claims" })).toBeVisible();
+  expect(await screen.findByRole("list", { name: "Other claims" })).toBeVisible();
 });
 
 it("offers a retry when the list or a report fails to load", async () => {

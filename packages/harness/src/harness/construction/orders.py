@@ -29,8 +29,8 @@ def diff(
     Orders still waiting count as done, so the same shares are not ordered twice.
 
     Buys are sized a little low (``cash_buffer``) to leave room for slippage and charges, and never
-    above the account's limit for one order. A sale over that limit is sent in parts, so that a
-    stock can always be sold out. A change worth less than ``min_order_value`` is left out, unless
+    above the account's limits for one order. A sale over them is sent in parts, so that a stock
+    can always be sold out. A change worth less than ``min_order_value`` is left out, unless
     it sells the last of a stock. A holding that should be sold but has no price today still gets
     its ticket, so that the account records why it was not sold.
     """
@@ -53,13 +53,14 @@ def diff(
                 sells.append(OrderTicket(symbol=symbol, side="SELL", quantity=quantity))
             continue
         price = exact(quote)
+        part = min(math.floor(cap / price), snapshot.limits.max_quantity)
         want = math.floor(investable * weight / price)
         have_after = have - waiting[symbol, "SELL"]
         if want < have_after:
             if want and (have_after - want) * price < min_order_value:
                 continue
             quantity = min(have_after - want, held[symbol].sellable_quantity)
-            part = max(math.floor(cap / price), 1)
+            part = max(part, 1)
             while quantity > 0:
                 sells.append(OrderTicket(symbol=symbol, side="SELL", quantity=min(part, quantity)))
                 quantity -= part
@@ -67,7 +68,7 @@ def diff(
             missing = want - have_after - waiting[symbol, "BUY"]
             if missing * price < min_order_value:
                 continue
-            quantity = min(missing, math.floor(cap / price))
+            quantity = min(missing, part)
             if quantity > 0:
                 buys.append(OrderTicket(symbol=symbol, side="BUY", quantity=quantity))
     return sells + buys

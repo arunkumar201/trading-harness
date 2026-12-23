@@ -3,7 +3,7 @@ import { type ReactNode, useId } from "react";
 import { errorMessage } from "@/api/client";
 import { isActive, useCancelResearch, useResearchReport } from "@/api/research-queries";
 import { useRefusal } from "@/api/roles";
-import type { ResearchClaim, ResearchReport, ResearchSource } from "@/api/types";
+import type { ResearchClaim, ResearchReport, ResearchSide, ResearchSource } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -14,6 +14,12 @@ import { formatDate, formatDateTime } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 
 import { STATUS_WORDS } from "./status-words";
+
+const SIDES = [
+  ["for", "Claims for the stock"],
+  ["against", "Claims against the stock"],
+  ["neutral", "Other claims"],
+] as const satisfies readonly (readonly [ResearchSide, string])[];
 
 /** One run: how far it is, and its report once it is done. */
 export function ReportView({ id }: { id: string }) {
@@ -106,14 +112,31 @@ function Report({ report }: { report: ResearchReport }) {
         </Section>
       )}
       <Section title="Claims">
-        <ol aria-label="Claims" className="flex flex-col gap-2">
-          {report.claims.map((claim, i) => (
-            // Two claims can say the same, and the list is never reordered.
-            // oxlint-disable-next-line react/no-array-index-key
-            <Claim key={i} claim={claim} sources={report.sources} sourceId={sourceId} />
-          ))}
-        </ol>
+        {/* Side by side where there is room, so the case for never stands alone. */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-3">
+          {SIDES.map(([side, title]) => {
+            const claims = report.claims.filter((claim) => claim.side === side);
+            if (!claims.length) return null;
+            return (
+              <div key={side}>
+                <h5 className="mb-1 text-xs font-medium">{title}</h5>
+                <ol aria-label={title} className="flex flex-col gap-2">
+                  {claims.map((claim, i) => (
+                    // Two claims can say the same, and the list is never reordered.
+                    // oxlint-disable-next-line react/no-array-index-key
+                    <Claim key={i} claim={claim} sources={report.sources} sourceId={sourceId} />
+                  ))}
+                </ol>
+              </div>
+            );
+          })}
+        </div>
       </Section>
+      {report.points_to_weigh.length > 0 && (
+        <Section title="Points to weigh">
+          <TextList label="Points to weigh" items={report.points_to_weigh} />
+        </Section>
+      )}
       <Section title="Taken out by the reviewer and the checks">
         {report.removed.length ? (
           <TextList label="Taken out" items={report.removed} />
@@ -171,6 +194,7 @@ function Claim({ claim, sources, sourceId }: ClaimProps) {
       </p>
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <Badge variant="outline">{claim.opinion ? "Opinion" : "Shown by its sources"}</Badge>
+        <span>Confidence: {claim.confidence}</span>
         <span>Researcher: {claim.agent}</span>
         {claim.sources.map((cited) => {
           const index = sources.findIndex((source) => source.id === cited);

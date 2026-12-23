@@ -18,6 +18,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta
+from decimal import Decimal
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -25,6 +26,8 @@ from typing import Any
 
 import pytest
 
+from alert_support import STOCK
+from harness_monitoring.calendar import SessionCalendar
 from harness_monitoring.clock import ManualClock
 from harness_monitoring.db import Database
 from harness_monitoring.notify.base import ChannelError
@@ -32,6 +35,10 @@ from harness_monitoring.notify.dispatcher import RateLimited
 from harness_monitoring.notify.inapp import InAppChannel
 from harness_monitoring.notify.settings import NotifySettings, WebhookSettings
 from harness_monitoring.notify.webhook import Connect, Streams, WebhookChannel
+from harness_monitoring.service import MonitoringService
+from harness_monitoring.tools import MonitoringTools
+from harness_monitoring.types import Quote
+from test_forecast_outcomes import FakeHistory
 from test_notify_settings import ENV
 from test_notify_support import SIGNING_KEY, delivery, enqueue, make_dispatcher, note
 
@@ -393,3 +400,52 @@ def test_a_crash_causes_at_most_one_repeat_with_the_same_id(
     assert [headers["webhook-id"] for _, headers, _ in receiver.requests] == [nid, nid]
     assert receiver.requests[0][2] == receiver.requests[1][2]
     assert delivery(db, nid, "webhook")["status"] == "sent"
+
+
+def test_a_price_reaches_the_webhook_after_an_outage_and_a_restart(
+    receiver: Receiver, db_path: Path, calendar: SessionCalendar, clock: ManualClock
+) -> None:
+    """The whole path: a rule, a price that crosses it, and a signed post to the receiver."""
+
+    def start() -> MonitoringService:
+        channel = channel_to(receiver.port, clock)
+        return MonitoringService(db_path, calendar, FakeHistory(), clock=clock, channels=[channel])
+
+    service = start()
+    rule = {
+        "name": "Breakout",
+        "instrument_id": STOCK,
+        "trigger": {"kind": "price_level", "side": "above", "level": "1500.50"},
+        "channels": ["webhook"],
+    }
+    MonitoringTools(service).call("create_alert", rule, actor="chat")
+    service.tick()
+    now = clock.now()
+    receiver.answer = lambda: (503, {})
+    for _ in range(2):  # the second price must not send a second alert
+        service.on_quote(
+            Quote(
+                instrument_id=STOCK,
+                price=Decimal("1500.50"),
+                source="test",
+                exchange_ts=now,
+                received_ts=now,
+            )
+        )
+    asyncio.run(service._dispatcher.run_once())
+    service.close()
+
+    service = start()
+    receiver.answer = lambda: (204, {})
+    for _ in range(3):
+        clock.advance(timedelta(minutes=1))
+        asyncio.run(service._dispatcher.run_once())
+    service.close()
+
+    (_, first, body), (_, second, again) = receiver.requests  # refused once, then taken
+    assert first["webhook-id"] == second["webhook-id"] and body == again
+    assert json.loads(body)["title"] == "RELIANCE is at ₹1,500.50, at or above ₹1,500.50"
+    key = base64.b64decode(SIGNING_KEY.removeprefix("whsec_"))
+    signed = f"{second['webhook-id']}.{second['webhook-timestamp']}.".encode() + again
+    expected = base64.b64encode(hmac.new(key, signed, hashlib.sha256).digest()).decode()
+    assert second["webhook-signature"] == f"v1,{expected}"

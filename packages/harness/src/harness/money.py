@@ -5,7 +5,7 @@ from __future__ import annotations
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated
 
-from pydantic import AfterValidator, PlainSerializer
+from pydantic import AfterValidator, Field, PlainSerializer
 
 
 def _plain(value: Decimal) -> str:
@@ -29,8 +29,8 @@ def money(value: float | Decimal) -> Decimal:
     return exact(value).quantize(PAISE, rounding=ROUND_HALF_UP)
 
 
-WholePaise = Annotated[Rupees, AfterValidator(money)]
-"""Rupees that are rounded to paise when they are read."""
+WholePaise = Annotated[Rupees, Field(max_digits=24), AfterValidator(money)]
+"""Rupees that are rounded to paise when they are read. A number too long to round is invalid."""
 
 
 def to_tick(price: Decimal, tick: Decimal, rounding: str) -> Decimal:

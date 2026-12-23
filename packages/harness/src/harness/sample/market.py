@@ -46,7 +46,7 @@ class SampleMarket:
         last = self.provider.panel(symbols)["close"].iloc[-1]
         return {
             symbol: InstrumentRule(
-                tick_size=Decimal("0.01" if last[symbol] < 250 else "0.05"),
+                tick_size=Decimal("0.01") if last[symbol] < 250 else Decimal("0.05"),
                 circuit_band_pct=10 if n % 4 == 3 else 20,
             )
             for n, symbol in enumerate(symbols)

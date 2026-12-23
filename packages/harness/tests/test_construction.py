@@ -184,3 +184,20 @@ def test_only_the_rest_of_a_part_filled_order_counts_as_waiting() -> None:
     assert _orders(diff(TargetPortfolio({"A": Decimal("0.1")}), snapshot, {"A": 100.0})) == [
         ("A", "BUY", 400)
     ]
+
+
+def test_no_order_is_over_the_share_limit() -> None:
+    """A stock at ₹1 reaches the limit on shares long before the one on value."""
+    limits = LOOSE.model_copy(update={"max_quantity": 400})
+    account = _account({"A": [1.0] * 5, "B": [1.0] * 5}, B=1000)
+    account.set_limits(limits, operator="tester", reason="test")
+
+    tickets = diff(TargetPortfolio({"A": Decimal("0.5")}), account.snapshot(), {"A": 1.0, "B": 1.0})
+
+    assert _orders(tickets) == [
+        ("B", "SELL", 400),
+        ("B", "SELL", 400),
+        ("B", "SELL", 200),
+        ("A", "BUY", 400),
+    ]
+    assert all(account.place_order(t).status == "OPEN" for t in tickets)
