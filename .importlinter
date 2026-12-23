@@ -22,6 +22,24 @@ layers =
     harness_market
     harness
 
+[importlinter:contract:no-ai]
+name = Live prices and orders never wait for an AI model
+type = forbidden
+source_modules =
+    harness_api.core
+    harness_api.market
+forbidden_modules =
+    harness_api.chat
+    harness_research
+    google
+    openai
+    anthropic
+    litellm
+    langchain
+    langchain_core
+    langchain_google_genai
+    langgraph
+
 [importlinter:contract:core]
 name = The core knows nothing of web servers, databases or LLM clients
 type = forbidden

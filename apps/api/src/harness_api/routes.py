@@ -14,7 +14,6 @@ from harness.market import OverviewData, UnknownSymbol
 from harness.paper import AccountSnapshot, OrderTicket, OrderView, TradingState
 from harness.research import BacktestSpec
 from harness.tools import ToolError, ToolResult
-from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
@@ -22,7 +21,7 @@ from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
 from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
 from harness_api.context import Caller
-from harness_api.db import is_database_down
+from harness_api.db import is_database_down, is_up
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.services import Services
 
@@ -91,17 +90,10 @@ async def healthz() -> Response:
 
 @health.get("/readyz", response_model=schemas.Ready)
 async def readyz(app: App) -> Response:
-    async def database() -> str:
-        try:
-            async with asyncio.timeout(2), app.engine.connect() as connection:
-                await connection.execute(text("SELECT 1"))
-        except (SQLAlchemyError, OSError, TimeoutError):
-            return "down"
-        return "ok"
-
-    database_state, redis_state, trading = await asyncio.gather(
-        database(), app.cache.state(), _trading(app)
+    database_up, redis_state, trading = await asyncio.gather(
+        is_up(app.engine), app.cache.state(), _trading(app)
     )
+    database_state = "ok" if database_up else "down"
     ready = database_state == "ok" and redis_state != "down" and trading["books"] == "ok"
     return json_response(
         {
