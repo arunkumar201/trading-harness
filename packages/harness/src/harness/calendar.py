@@ -25,9 +25,14 @@ _HOLIDAYS_2026 = (
     "01-15 01-26 03-03 03-26 03-31 04-03 04-14 05-01 05-28 06-26 09-14 10-02 10-20 11-10 "
     "11-24 12-25"
 )
+# NSE circular CMTR/78111 (22 December 2026). The 29 October muhurat session doesn't count.
+_HOLIDAYS_2027 = "01-26 03-10 03-22 03-26 04-14 04-15 04-19 05-17 06-16 10-29"
 LISTED_HOLIDAYS: Mapping[int, frozenset[date]] = {
     **HOLIDAYS_BY_YEAR,
-    2026: frozenset(date.fromisoformat(f"2026-{day}") for day in _HOLIDAYS_2026.split()),
+    **{
+        year: frozenset(date.fromisoformat(f"{year}-{day}") for day in days.split())
+        for year, days in ((2026, _HOLIDAYS_2026), (2027, _HOLIDAYS_2027))
+    },
 }
 
 
