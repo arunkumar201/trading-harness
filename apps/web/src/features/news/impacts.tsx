@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useQueryState } from "nuqs";
 
 import { useImpacts } from "@/api/queries";
 import type { EventLink, ImpactsData, LinkedEvent } from "@/api/types";
@@ -12,6 +12,7 @@ import { usePreferences } from "@/workspace/preferences";
 
 import { BarSelect } from "./bar-select";
 import { SourceLine } from "./source-line";
+import { STOCKS_PARAM } from "./url-params";
 
 /** Words and an arrow, and no green or red: a rule's guess must not look like a price that moved. */
 const DIRECTION: Record<EventLink["direction"], { arrow: string; words: string }> = {
@@ -28,7 +29,8 @@ const STRENGTH: Record<EventLink["strength"], string> = {
 /** Which stocks the headlines could touch, by rules that a person wrote. */
 export function Impacts() {
   const ticker = usePreferences((state) => tickerOf(state.symbol));
-  const [onlyThis, setOnlyThis] = useState(false);
+  const [stocks, setStocks] = useQueryState("news_stocks", STOCKS_PARAM);
+  const onlyThis = stocks === "one";
   const { data, error, isRefetchError, refetch } = useImpacts(onlyThis ? ticker : null);
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -43,9 +45,9 @@ export function Impacts() {
         </SourceLine>
         <BarSelect
           label="Stocks"
-          value={onlyThis ? "one" : "all"}
+          value={stocks}
           options={{ all: "All stocks", one: `Only ${ticker}` }}
-          onChange={(value) => setOnlyThis(value === "one")}
+          onChange={(value) => void setStocks(value === "one" ? "one" : "all")}
         />
       </div>
       {data ? (

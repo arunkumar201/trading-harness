@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, type RenderResult } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { NuqsAdapter } from "nuqs/adapters/react";
 import type { ReactNode } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
@@ -90,7 +91,9 @@ export function renderPanel(ui: ReactNode, methods: Partial<HarnessApi> = {}): A
     <ApiContext value={api}>
       <QueryClientProvider client={queries}>
         <FeedContext value={feed}>
-          <TooltipProvider>{ui}</TooltipProvider>
+          <TooltipProvider>
+            <NuqsAdapter>{ui}</NuqsAdapter>
+          </TooltipProvider>
         </FeedContext>
       </QueryClientProvider>
     </ApiContext>,

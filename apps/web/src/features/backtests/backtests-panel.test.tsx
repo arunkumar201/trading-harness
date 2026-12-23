@@ -414,3 +414,19 @@ it("measures each fall from the highest value before it", () => {
   const falls = drawdowns([100, 80, 120, 90]);
   [0, -0.2, 0, -0.25].forEach((fall, i) => expect(falls[i]).toBeCloseTo(fall, 10));
 });
+
+it("shows the newest run, and says so, when the one of a link isn't there", async () => {
+  useIntents.setState({ backtestId: "gone" });
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("newest")],
+    getBacktest: async (id) => {
+      if (id === "gone") throw new ApiError("not_found", "There is no backtest with that id.", 404);
+      return makeRun(id);
+    },
+  });
+  const result = within(screen.getByRole("region", { name: "Result" }));
+  expect(await result.findByText("+12.00%")).toBeVisible();
+  expect(result.getByRole("alert")).toHaveTextContent(
+    "There is no backtest with that id. Below is the newest one.",
+  );
+});

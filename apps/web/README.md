@@ -83,6 +83,27 @@ The research panel starts research on the stock on the chart, lists the runs and
 titles and quotes were written by strangers, or by a model that had read them. So they are plain text, a link
 needs https and shows its host, and a claim that its sources don't prove is marked as an opinion.
 
+## The address
+
+The address of the page holds the view, so a reload or a link that someone pastes shows the same. It uses
+[nuqs](https://github.com/47ng/nuqs), and every value is checked: a wrong one counts as missing.
+
+| In the address                                                                     | Holds                                                |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| `symbol`                                                                           | the stock on the chart, if this market has it        |
+| `interval`                                                                         | the chart's bars                                     |
+| `left`, `dock`                                                                     | the open tabs of a wide window                       |
+| `panel`                                                                            | the open panel of a narrow window                    |
+| `news`, `news_category`, `news_stocks`                                             | the news view and its filters                        |
+| `screen_exchange`, `screen_text`, `screen_sector`, `screen_presets`, `screen_sort` | the screener's filters and order                     |
+| `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows |
+
+- Never put a secret, a draft, an order's numbers or a chat in it. Addresses end up in histories and logs.
+- Back and Forward step through stocks, tabs and news views. Anything else replaces the entry.
+- `workspace/use-url-sync.ts` keeps the shared part and the stores the same. The address wins over what this
+  browser remembers. A panel's own filters are read from it directly, in the `url-params.ts` of that panel.
+- A tab that the person's role doesn't have shows the first one instead.
+
 ## Layouts, drawings and keys
 
 - A layout (`workspace/layouts`) is JSON with a `version`: the open tabs, the panel sizes and how the

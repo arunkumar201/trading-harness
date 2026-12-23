@@ -9,8 +9,16 @@ export interface ScreenerItem extends ScreenerRow {
   below_high: number | null;
 }
 
-export type SortKey =
-  "symbol" | "last" | "change_pct" | "volume" | "rsi_14" | "vs_sma_50" | "below_high";
+export const SORT_KEYS = [
+  "symbol",
+  "last",
+  "change_pct",
+  "volume",
+  "rsi_14",
+  "vs_sma_50",
+  "below_high",
+] as const;
+export type SortKey = (typeof SORT_KEYS)[number];
 
 export interface Sort {
   key: SortKey;

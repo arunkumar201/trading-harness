@@ -4,22 +4,26 @@ import { persist } from "zustand/middleware";
 import type { Side, Timeframe } from "@/api/types";
 
 export type Theme = "system" | "dark" | "light";
-export type LeftTab = "watchlist" | "screener";
-export type DockTab =
-  | "positions"
-  | "performance"
-  | "orders"
-  | "risk"
-  | "alerts"
-  | "predictions"
-  | "backtests"
-  | "research"
-  | "news"
-  | "audit"
-  | "data"
-  | "admin";
+export const LEFT_TABS = ["watchlist", "screener"] as const;
+export type LeftTab = (typeof LEFT_TABS)[number];
+export const DOCK_TABS = [
+  "positions",
+  "performance",
+  "orders",
+  "risk",
+  "alerts",
+  "predictions",
+  "backtests",
+  "research",
+  "news",
+  "audit",
+  "data",
+  "admin",
+] as const;
+export type DockTab = (typeof DOCK_TABS)[number];
 /** On screen all the time in a wide window. A phone shows them one at a time, like the rest. */
-export type FixedPanel = "chart" | "trade" | "chat";
+export const FIXED_PANELS = ["chart", "trade", "chat"] as const;
+export type FixedPanel = (typeof FIXED_PANELS)[number];
 export type DrawingKind = "trend" | "level" | "range";
 
 interface Preferences {
@@ -43,7 +47,10 @@ interface Preferences {
 
 const STARTING_STOCKS = 8;
 
-/** What the person set up, kept in this browser. Never put prices, orders or secrets in here. */
+/**
+ * What the person set up, kept in this browser. Never put prices, orders or secrets in here. The
+ * address of the page holds the stock, the interval and the tabs too, and wins: see `use-url-sync.ts`.
+ */
 export const usePreferences = create<Preferences>()(
   persist(
     (set) => ({
@@ -110,16 +117,15 @@ function takeWatchlist({ key, newValue }: StorageEvent): void {
   usePreferences.setState({ watchlist: theirs });
 }
 
-const LEFT_TABS: readonly string[] = ["watchlist", "screener"] satisfies LeftTab[];
-
-const FIXED: readonly string[] = ["chart", "trade", "chat"] satisfies FixedPanel[];
+const isOneOf = <Id extends string>(ids: readonly Id[], id: string): id is Id =>
+  ids.some((item) => item === id);
 
 /** Which tab setting shows a panel. Empty for a panel that has no tab in a wide window. */
 export const tabFor = (
   id: LeftTab | DockTab | FixedPanel,
 ): Partial<Pick<Preferences, "leftTab" | "dockTab">> => {
-  if (FIXED.includes(id)) return {};
-  return LEFT_TABS.includes(id) ? { leftTab: id as LeftTab } : { dockTab: id as DockTab };
+  if (isOneOf(LEFT_TABS, id)) return { leftTab: id };
+  return isOneOf(DOCK_TABS, id) ? { dockTab: id } : {};
 };
 
 /** Requests from one panel to another. Not kept after a reload. */

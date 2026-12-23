@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useQueryState } from "nuqs";
 
 import { useApi } from "@/api/context";
 import { useEvents } from "@/api/queries";
-import type { EventsData, WorldEvent } from "@/api/types";
+import type { EventsData } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -11,19 +11,15 @@ import { BarSelect } from "./bar-select";
 import { EventRow } from "./event-row";
 import { CATEGORY_LABELS, HEALTH_LABELS } from "./event-text";
 import { SourceLine } from "./source-line";
-
-type Category = WorldEvent["category"] | "all";
+import { CATEGORY_PARAM, isCategory } from "./url-params";
 
 const CATEGORIES = { all: "All categories", ...CATEGORY_LABELS };
-
-const isCategory = (value: string): value is Category =>
-  value === "all" || Object.hasOwn(CATEGORY_LABELS, value);
 
 /** News and world events from WorldMonitor. */
 export function Headlines() {
   const { data, error, isRefetchError, refetch } = useEvents(50);
   const sample = useApi().kind === "sample";
-  const [category, setCategory] = useState<Category>("all");
+  const [category, setCategory] = useQueryState("news_category", CATEGORY_PARAM);
   const retry = () => void refetch();
 
   if (!data) {
@@ -42,7 +38,7 @@ export function Headlines() {
     );
   }
 
-  const events = data.events.filter((event) => category === "all" || event.category === category);
+  const events = data.events.filter((event) => category === null || event.category === category);
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex min-h-8 shrink-0 items-center border-b">
@@ -61,9 +57,9 @@ export function Headlines() {
         </SourceLine>
         <BarSelect
           label="Category"
-          value={category}
+          value={category ?? "all"}
           options={CATEGORIES}
-          onChange={(value) => isCategory(value) && setCategory(value)}
+          onChange={(value) => void setCategory(isCategory(value) ? value : null)}
         />
       </div>
       {events.length ? (
@@ -74,7 +70,7 @@ export function Headlines() {
         </ul>
       ) : (
         <div className="min-h-0 flex-1">
-          <NoEvents data={data} onShowAll={() => setCategory("all")} onRetry={retry} />
+          <NoEvents data={data} onShowAll={() => void setCategory(null)} onRetry={retry} />
         </div>
       )}
     </div>

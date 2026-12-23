@@ -28,6 +28,7 @@
     "cmdk": "^1.1.1",
     "lightweight-charts": "^5.4.0",
     "lucide-react": "^1.95.0",
+    "nuqs": "^2.10.3",
     "radix-ui": "^1.9.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

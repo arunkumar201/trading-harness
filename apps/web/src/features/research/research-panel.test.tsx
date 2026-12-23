@@ -301,3 +301,19 @@ it("says when the backend has no research, or sends what this app can't read", a
   renderPanel(<ResearchPanel />, withReport({ claims: "none" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("field data.claims");
 });
+
+it("shows the newest run, and says so, when the one of a link isn't there", async () => {
+  useIntents.setState({ researchId: "gone" });
+  const api = backend({
+    list_research_runs: () => answer({ runs: [run("a", "done")] }),
+    get_research_report: ({ run_id }) => {
+      if (run_id === "a") return answer(report());
+      throw new ApiError("tool_error", "There is no research run with the id gone.", 400);
+    },
+  });
+  renderPanel(<ResearchPanel />, api);
+  expect(await screen.findByText(/TCS will double/)).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "There is no research run with the id gone. Below is the newest one.",
+  );
+});

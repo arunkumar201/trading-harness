@@ -16,6 +16,17 @@ test("sign-in: refuses a wrong password and opens with the right one", async ({ 
   await expect(banner(page)).toContainText("Sample market");
 });
 
+test("sign-in: opens the address that was asked for", async ({ page }) => {
+  await page.goto("/?symbol=NIMBRASK&interval=1w&dock=news&news=announcements");
+  await signIn(page);
+  const heading = page.getByRole("region", { name: "Chart" }).getByRole("heading");
+  await expect(heading).toContainText("NIMBRASK");
+  await expect(page.getByRole("region", { name: "Announcements by NIMBRASK" })).toBeVisible();
+  await page.reload();
+  await expect(heading).toContainText("NIMBRASK");
+  await expect(page).toHaveURL(/symbol=NIMBRASK.*dock=news/);
+});
+
 test("watchlist: opens a stock on the chart and keeps the choice after a reload", async ({
   page,
 }) => {

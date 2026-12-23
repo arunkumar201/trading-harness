@@ -5,6 +5,7 @@ import {
   QueryClientProvider,
   useQueryClient,
 } from "@tanstack/react-query";
+import { NuqsAdapter } from "nuqs/adapters/react";
 import { useEffect, useState } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
@@ -99,7 +100,9 @@ export function App({ api }: { api: HarnessApi }) {
       <QueryClientProvider client={queries}>
         <FeedContext value={feed}>
           <TooltipProvider delayDuration={400}>
-            <Screen />
+            <NuqsAdapter>
+              <Screen />
+            </NuqsAdapter>
           </TooltipProvider>
           <Toaster theme={dark ? "dark" : "light"} />
         </FeedContext>

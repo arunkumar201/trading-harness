@@ -1,8 +1,10 @@
 import { useMutationState } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
+import { ApiError } from "@/api/client";
 import { keys, useBacktest, useBacktests, useRunBacktest } from "@/api/queries";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { RunRefused } from "@/components/run-refused";
 import { useIntents } from "@/workspace/preferences";
 
 import { BacktestForm } from "./backtest-form";
@@ -21,7 +23,9 @@ export function BacktestsPanel() {
   const wanted = useIntents((state) => state.backtestId);
   const { data: runs } = useBacktests();
   const newest = runs?.[0]?.id ?? null;
-  const selectedId = wanted ?? newest;
+  const { data: asked, error } = useBacktest(wanted);
+  const refusal = !asked && error instanceof ApiError && error.status === 404 ? error : null;
+  const selectedId = refusal ? newest : (wanted ?? newest);
   const ticked = useComparedRuns((state) => state.ids);
   // The backend keeps a limited number of runs, so a ticked one may be gone.
   const compared = ticked.filter((id) => runs?.some((run) => run.id === id));
@@ -90,7 +94,10 @@ export function BacktestsPanel() {
           {isComparing ? (
             <CompareView ids={compared} onClose={() => showComparison(false)} />
           ) : (
-            <Result id={selectedId} />
+            <>
+              {refusal && <RunRefused error={refusal} hasNewest={newest !== null} />}
+              <Result id={selectedId} />
+            </>
           )}
         </section>
       </div>
