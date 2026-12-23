@@ -259,7 +259,7 @@ class PaperAccount:
                 "That client_order_id was already used for an older order. Nothing was placed."
             )
         if ticket.client_order_id in self._by_client_id:
-            return self._book.orders[self._by_client_id[ticket.client_order_id]].view()
+            return self._view(self._book.orders[self._by_client_id[ticket.client_order_id]])
         last = self._quote(_symbol(ticket))
         now = self._now()
         order = self._build(ticket, last, strategy_id, now)
@@ -277,7 +277,7 @@ class PaperAccount:
             order.move(OrderState.ACCEPTED)
             self._emit("OrderAccepted", {"order": order.to_state()})
         self._remember(order)
-        return order.view()
+        return self._view(order)
 
     def preview(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderPreview:
         """Run every check on an order and estimate its cost, without changing anything."""
@@ -317,7 +317,7 @@ class PaperAccount:
                 )
             raise ToolError(f"That order is already {order.view().status.lower()}.")
         self._cancel(order, ReasonCode.CANCELED_BY_USER, "Cancelled by you.")
-        return order.view()
+        return self._view(order)
 
     # --- controls: for a logged-in person, never for a tool ---------------------------------------
 
@@ -436,7 +436,7 @@ class PaperAccount:
             unrealised_pnl=float(sum((p.value - p.cost for p in book.positions.values()), ZERO)),
             charges_paid=float(book.charges),
             positions=positions,
-            orders=[o.view() for o in shown],
+            orders=[self._view(o) for o in shown],
             limits=self._limits,
             trading_state=self._state,
             trading_state_reason=self._state_reason,
@@ -446,6 +446,9 @@ class PaperAccount:
             synthetic=self._synthetic,
             as_of=book.session,
         )
+
+    def _view(self, order: Order) -> OrderView:
+        return order.view(synthetic=self._synthetic)
 
     def drain_events(self) -> list[DomainEvent]:
         """The events since the last call, oldest first. Each is handed out once."""
