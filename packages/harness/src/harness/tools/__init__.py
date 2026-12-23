@@ -11,12 +11,19 @@ Every tool declares its ``effect``:
 * ``simulate`` changes paper-trading state only.
 * ``act`` starts or stops work that costs money or time, such as research. It never touches the
   paper account, and chat allows it only when the person's own message asks.
+* ``admin`` changes a limit, a setting or the app itself. The registry never lists or runs one,
+  because everything that asks the registry may be an agent. A person does it on its own route.
 
 There is deliberately no effect for a real order.
+
+``ToolRegistry.run`` checks the arguments and stops a tool at its time limit, so no tool has to.
+Test each new tool with :func:`harness.tools.testing.assert_tool_contract`.
 """
 
 from __future__ import annotations
 
+import asyncio
+import logging
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from enum import StrEnum
@@ -24,11 +31,16 @@ from typing import Any, Protocol, runtime_checkable
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+log = logging.getLogger(__name__)
+
+DEFAULT_TIMEOUT_S = 30.0
+
 
 class Effect(StrEnum):
     READ = "read"
     SIMULATE = "simulate"
     ACT = "act"
+    ADMIN = "admin"
 
 
 class Health(StrEnum):
@@ -71,6 +83,22 @@ class ToolError(Exception):
     """An expected failure with a message that is safe to show to the user."""
 
 
+class ToolInputError(ToolError):
+    """The arguments don't fit the tool's input model. The tool did not run."""
+
+
+class ToolTimeout(ToolError):
+    """The tool was stopped at its time limit."""
+
+
+class ToolUnavailable(ToolError):
+    """The tool, or a service it needs, can't answer now."""
+
+
+class ToolForbidden(ToolError):
+    """An agent asked for an ``admin`` tool."""
+
+
 @dataclass(frozen=True, slots=True)
 class Tool:
     name: str
@@ -78,6 +106,7 @@ class Tool:
     input_model: type[ToolInput]
     handler: Callable[[Any], Awaitable[ToolResult]]
     effect: Effect = Effect.READ
+    timeout_s: float | None = None  # None means the registry's limit
 
 
 @runtime_checkable
@@ -91,9 +120,12 @@ class Connector(Protocol):
 
 
 class ToolRegistry:
-    """Holds every connector and runs tools by name."""
+    """Holds every connector and runs tools by name. ``admin`` tools are refused to every caller."""
 
-    def __init__(self, connectors: Iterable[Connector] = ()) -> None:
+    def __init__(
+        self, connectors: Iterable[Connector] = (), *, timeout_s: float = DEFAULT_TIMEOUT_S
+    ) -> None:
+        self._timeout_s = timeout_s
         self._connectors: dict[str, Connector] = {}
         self._tools: dict[str, Tool] = {}
         for connector in connectors:
@@ -111,24 +143,20 @@ class ToolRegistry:
         self._tools.update({tool.name: tool for tool in tools})
 
     def tools(self) -> list[Tool]:
-        return list(self._tools.values())
+        return [tool for tool in self._tools.values() if tool.effect is not Effect.ADMIN]
 
     def get(self, name: str) -> Tool:
         try:
-            return self._tools[name]
+            tool = self._tools[name]
         except KeyError:
             raise ToolError(f"There is no tool named {name}.") from None
+        if tool.effect is Effect.ADMIN:
+            log.warning("tool_forbidden", extra={"tool": name})
+            raise ToolForbidden(f"{name} is not for agents. Only a person can do this.")
+        return tool
 
     async def run(self, name: str, arguments: dict[str, Any]) -> ToolResult:
-        tool = self.get(name)
-        try:
-            parsed = tool.input_model.model_validate(arguments)
-        except ValidationError as exc:
-            problems = "; ".join(
-                f"{'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}" for e in exc.errors()
-            )
-            raise ToolError(f"{name} got arguments it can't use: {problems}") from exc
-        return await tool.handler(parsed)
+        return await _call(self.get(name), arguments, self._timeout_s)
 
     async def statuses(self) -> list[ConnectorStatus]:
         out: list[ConnectorStatus] = []
@@ -147,3 +175,23 @@ class ToolRegistry:
                 )
             )
         return out
+
+
+async def _call(tool: Tool, arguments: dict[str, Any], default_timeout_s: float) -> ToolResult:
+    try:
+        parsed = tool.input_model.model_validate(arguments)
+    except ValidationError as exc:
+        problems = "; ".join(
+            f"{'.'.join(str(p) for p in e['loc']) or 'input'}: {e['msg']}" for e in exc.errors()
+        )
+        raise ToolInputError(f"{tool.name} got arguments it can't use: {problems}") from exc
+    seconds = default_timeout_s if tool.timeout_s is None else tool.timeout_s
+    # shortcut: this stops the wait, not a thread the tool started; a tool that computes for long
+    # needs a process it can kill, as the API's backtest pool does.
+    try:
+        async with asyncio.timeout(seconds) as limit:
+            return await tool.handler(parsed)
+    except TimeoutError:
+        if not limit.expired():  # the tool's own, such as a slow socket
+            raise
+        raise ToolTimeout(f"{tool.name} took longer than {seconds:g} seconds.") from None

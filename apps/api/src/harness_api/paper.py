@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
@@ -491,13 +491,7 @@ class StoredPaperConnector(PaperConnector):
     def tools(self) -> Iterable[Tool]:
         for tool in super().tools():
             if tool.name == "draft_paper_order":
-                yield Tool(
-                    tool.name,
-                    tool.description,
-                    tool.input_model,
-                    self._saving_draft(tool.handler),
-                    tool.effect,
-                )
+                yield replace(tool, handler=self._saving_draft(tool.handler))
             else:
                 yield tool
 
