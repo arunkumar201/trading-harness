@@ -273,7 +273,8 @@ async def test_the_chat_tools_keep_the_contract(client: Client) -> None:
     # The chat acts for whoever asked, who here is the person at this machine.
     with acting_as(Caller(kind="local", role=Role.ADMIN)):
         registry = client.services.registry
-        started = await assert_tool_contract(registry.get("start_backtest"), {"strategy": "momentum"})
+        starting = registry.get("start_backtest")
+        started = await assert_tool_contract(starting, {"strategy": "momentum"})
         run_id = started.data["run_id"]
         assert started.data["state"] == "queued" and run_id in started.summary
         reading = registry.get("get_backtest")
@@ -283,7 +284,7 @@ async def test_the_chat_tools_keep_the_contract(client: Client) -> None:
             await backtest_in(client, run_id, "done")
         done = await assert_tool_contract(reading, {"run_id": run_id})
         assert "after costs" in done.summary and done.data["warnings"] and "equity" not in done.data
-        assert (await assert_tool_contract(registry.get("start_backtest"))).summary == done.summary
+        assert (await assert_tool_contract(starting)).summary == done.summary
         missing = await client.post(
             "/api/v1/tools/get_backtest", json={"arguments": {"run_id": "nope"}}
         )

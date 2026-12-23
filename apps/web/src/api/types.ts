@@ -147,10 +147,36 @@ export interface ScreenerData {
 
 // News and events --------------------------------------------------------------------------------
 
-export type WorldEvent = From<
-  "Event",
-  "id" | "title" | "category" | "severity" | "country" | "source" | "url" | "occurred_at"
+/** Why an event bears on a stock. `reason` may quote the title, so it is untrusted text too. */
+export type EventImpact = From<
+  "EventImpactView",
+  "symbol" | "direction" | "strength" | "reason" | "source_url"
 >;
+
+export type WorldEvent = From<
+  "StoredEvent",
+  | "id"
+  | "title"
+  | "category"
+  | "severity"
+  | "country"
+  | "source"
+  | "url"
+  | "occurred_at"
+  | "available_at"
+  | "linked_stocks",
+  /** At most 8, the strongest first. `linked_stocks` counts them all. */
+  { impacts: EventImpact[] }
+>;
+
+/** What is left out isn't filtered. An empty list of symbols fits no event. */
+export interface EventFilter {
+  /** NSE tickers. News is about the company, so its BSE listing goes by the same ticker. */
+  symbols?: readonly string[] | undefined;
+  sector?: string | undefined;
+  category?: WorldEvent["category"] | undefined;
+  severity?: WorldEvent["severity"] | undefined;
+}
 
 export type EventsData = From<
   "EventList",
@@ -572,7 +598,7 @@ export interface BacktestRunCard {
   result_hash: string;
   spec: {
     limits: From<
-      "RiskLimits",
+      "RiskLimits-Output",
       | "max_order_value"
       | "max_position_pct"
       | "max_sector_pct"

@@ -77,6 +77,13 @@ the chart told NSE. All of that text comes from outside, so it is shown as plain
 and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
 rules written by hand, and the view always says so.
 
+- Headlines are filtered by my stocks (the watchlist), a sector, a category and a severity. The backend
+  does the filtering. Only the choice of stocks is kept in this browser.
+- Each linked stock says which way, how strongly and why. A title, a source and a reason are outside
+  text: put them in as text, inside `<bdi>`, and pass every link through `safeUrl`.
+- The chart marks the bars with news about its stock, and the legend shows the titles. News from after
+  hours stands on the next bar. If the news can't be loaded, only the marks are missing.
+
 ## Research reports
 
 The research panel starts research on the stock on the chart, lists the runs and opens a report. Claims,

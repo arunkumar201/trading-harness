@@ -15,6 +15,7 @@ import { formatPrice } from "@/lib/format";
 import type { ChartModel } from "./chart-model";
 import type { ChartColors } from "./colors";
 import { DrawingsPlot } from "./drawings/drawings-plot";
+import type { NewsByBar } from "./news-marks";
 import { candlePoint, chartTime, closePoint } from "./series-data";
 import type { ChartStyle } from "./settings";
 import { tradeMarkers, type PaperActivity, type PriceLevel } from "./trades";
@@ -34,6 +35,7 @@ export class PricePlot {
   private markers: ISeriesMarkersPluginApi<Time>;
   private lines: IPriceLine[] = [];
   private activity: PaperActivity = { trades: [], levels: [] };
+  private news: NewsByBar = new Map();
 
   constructor(chart: IChartApi, colors: ChartColors, style: ChartStyle) {
     this.chart = chart;
@@ -68,6 +70,11 @@ export class PricePlot {
     this.activity = activity;
     if (model) this.drawMarkers(model);
     this.drawLevels();
+  }
+
+  setNews(news: NewsByBar, model: ChartModel): void {
+    this.news = news;
+    this.drawMarkers(model);
   }
 
   setData(model: ChartModel): void {
@@ -106,15 +113,23 @@ export class PricePlot {
 
   /** Orders can wait for a bar that has not started yet, so this also runs when a bar is added. */
   drawMarkers({ bars, timeframe }: ChartModel): void {
-    this.markers.setMarkers(
-      tradeMarkers(this.activity.trades, bars, timeframe).map(({ time, side, text }) => ({
+    const trades = tradeMarkers(this.activity.trades, bars, timeframe).map(
+      ({ time, side, text }) => ({
         time: chartTime(time, timeframe),
         text,
-        position: side === "BUY" ? "belowBar" : "aboveBar",
-        shape: side === "BUY" ? "arrowUp" : "arrowDown",
+        position: side === "BUY" ? ("belowBar" as const) : ("aboveBar" as const),
+        shape: side === "BUY" ? ("arrowUp" as const) : ("arrowDown" as const),
         color: side === "BUY" ? this.colors.up : this.colors.down,
-      })),
+      }),
     );
+    const news = [...this.news].map(([time, titles]) => ({
+      time: chartTime(time, timeframe),
+      text: titles.length > 1 ? `News ${titles.length}` : "News",
+      position: "aboveBar" as const,
+      shape: "circle" as const,
+      color: this.colors.primary,
+    }));
+    this.markers.setMarkers([...trades, ...news].sort((a, b) => a.time - b.time));
   }
 
   private drawLevels(): void {

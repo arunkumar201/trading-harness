@@ -74,7 +74,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
 | `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
-| `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
+| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
@@ -104,7 +104,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 ```jsonc
 // Event
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
- "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
+ "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null,
+ "available_at":"ISO","linked_stocks":3,"impacts":[EventImpact]}
+// title, source, url and reason are outside text: show them as text, and open only http(s) links.
+// An event is stored once and stays as it was then. available_at is when this app first had it.
+// EventImpact {"symbol":"TCS","direction":"up|down|unclear","strength":"low|medium|high","reason":"Crude oil up: ...",
+//   "rule_id","source_url":null|"https://..."}. It explains; it is not a forecast. impacts has at most 8, the strongest first, and
+//   linked_stocks counts the stocks in all. With symbols or a sector, both have only the stocks that fit.
 // "other" is a WorldMonitor category this app doesn't know. The API counts and logs each such story once.
 
 // QuoteBatch
@@ -475,6 +481,9 @@ within 30 seconds with exit code 0. `market` and `core` never import an AI clien
 `harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
 `market` or Redis is gone. `reader.quality()` also knows which prices are old, and `reader.builder` holds the one-minute
 bars made from the prices heard. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
+
+`worker` asks WorldMonitor for news every five minutes, as the job `collect_events:<time>`, and stores what is new with
+the stocks it bears on. The API stores new events too when someone opens the news, so it also works without a worker.
 
 | Method and path | Returns |
 |---|---|

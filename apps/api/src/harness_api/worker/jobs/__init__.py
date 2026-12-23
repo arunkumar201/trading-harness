@@ -9,6 +9,7 @@ from harness_api.backtest_runs import KIND
 from harness_api.forecasts import Models
 from harness_api.services import Services
 from harness_api.store import BacktestStore
+from harness_api.worker.jobs import events
 from harness_api.worker.jobs.backtest import BacktestJob
 from harness_api.worker.jobs.forecast import NightlyForecasts, provider_prices
 from harness_api.worker.jobs.ingest import DailyPrices, daily_source
@@ -48,8 +49,14 @@ def all_jobs(
         settings.forecast_dir,
         wanted=settings.sample_models and services.provider.synthetic,
     )
-    functions = {**forecasts.functions(), **samples.functions()}
+    functions: dict[str, JobFunction] = {
+        **forecasts.functions(),
+        **samples.functions(),
+        events.KIND: events.collect(services.worldmonitor, services.world_events),
+    }
     plans: list[Plan] = [forecasts.plan, samples.plan]
+    if settings.worldmonitor_url:  # without WorldMonitor there is nothing to collect
+        plans.append(events.plan)
     for name in settings.daily_prices:
         prices = DailyPrices(daily_source(name, settings.market_data_dir), queue, services.sessions)
         functions.update(prices.functions())

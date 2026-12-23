@@ -12,6 +12,7 @@ import type {
   ChatEvent,
   Conversation,
   ConversationSummary,
+  EventFilter,
   EventsData,
   ForecastHistory,
   ForecastRankings,
@@ -70,7 +71,8 @@ export interface HarnessApi {
   /** Sends a first price for every symbol, then changes, until the returned function is called. */
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 
-  getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
+  /** Newest first. With symbols or a sector, each event's impacts are only those that fit. */
+  getEvents(limit: number, options?: CallOptions & EventFilter): Promise<EventsData>;
   /** `ticker` has no exchange in front: these are the company's own words to NSE. */
   getAnnouncements(ticker: string, options?: CallOptions): Promise<AnnouncementsData>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */

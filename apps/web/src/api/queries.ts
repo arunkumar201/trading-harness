@@ -15,6 +15,7 @@ import type {
   AccountSnapshot,
   BacktestJob,
   BacktestSpec,
+  EventFilter,
   Layout,
   OrderTicket,
   Timeframe,
@@ -155,11 +156,12 @@ export const useRefreshBars = () => {
   );
 };
 
-export const useEvents = (limit = 50) => {
+export const useEvents = (limit = 50, filter: EventFilter = {}) => {
   const api = useApi();
   return useQuery({
-    queryKey: [...keys.events, limit],
-    queryFn: ({ signal }) => api.getEvents(limit, { signal }),
+    queryKey: [...keys.events, limit, filter],
+    queryFn: ({ signal }) => api.getEvents(limit, { ...filter, signal }),
+    enabled: filter.symbols?.length !== 0,
     refetchInterval: 2 * MINUTE,
   });
 };

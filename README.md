@@ -18,4 +18,5 @@ Sign in with `HARNESS_PASSWORD` from `.env`. No keys are needed: the app runs on
 - [Rules for coding agents](AGENTS.md): commands, limits and where to read more
 - [Architecture](docs/architecture.md): what runs today and where it is going
 - [Standards](docs/standards.md) and [API contract](docs/contract.md)
+- [Speed of the price and order paths](docs/performance.md), measured
 - [Roadmap](docs/roadmap.md)
