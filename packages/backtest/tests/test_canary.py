@@ -3,6 +3,7 @@
 from calendar import monthrange
 from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
+from typing import get_args
 
 import numpy as np
 import pandas as pd
@@ -17,7 +18,8 @@ from harness_backtest import Lookahead, RankedStrategy, check_lookahead
 from harness_backtest.canary import ScrambledFuture
 
 START = date(2024, 7, 1)
-RULES = ("momentum", "mean_reversion", "equal_weight")
+# Every rule the app offers, so that a new one is checked without anyone thinking of it.
+RULES = get_args(BacktestSpec.model_fields["strategy"].annotation)
 
 
 def _symbols(source: MarketDataProvider) -> list[str]:
@@ -205,6 +207,10 @@ def test_month_end_comes_from_the_calendar_not_from_later_prices(source: Synthet
     end = date(2024, 8, 16)
     assert check_lookahead(source, FromThePrices, start=START, end=end, checks=3)
     assert check_lookahead(source, FromTheCalendar, start=START, end=end, checks=3) == []
+
+
+def test_the_list_of_built_in_strategies_is_not_empty() -> None:
+    assert "momentum" in RULES and len(RULES) >= 3
 
 
 def _walk_with_a_delisting() -> FrameProvider:
