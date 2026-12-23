@@ -40,9 +40,10 @@ export function CompareView({ ids, onClose }: { ids: readonly string[]; onClose:
 function SideBySide({ runs }: { runs: readonly BacktestRun[] }) {
   const setups = runs.map((run) => setupOf(run.report));
   const results = runs.map((run) => metricItems(run.report, compare(run.report)));
-  const setup = (setups[0] ?? []).map(({ name, mustMatch }, row) => {
-    const values = setups.map((items) => items[row]?.value ?? "");
-    return { name, values, clashes: mustMatch && new Set(values).size > 1 };
+  const setup = (setups[0] ?? []).map(({ name }, row) => {
+    const items = setups.flatMap((setup) => setup[row] ?? []);
+    const compared = items.filter(({ mustMatch }) => mustMatch).map(({ value }) => value);
+    return { name, values: items.map(({ value }) => value), clashes: new Set(compared).size > 1 };
   });
   const clashes = setup.filter((row) => row.clashes).map(({ name }) => name.toLowerCase());
   return (

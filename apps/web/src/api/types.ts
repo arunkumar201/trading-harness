@@ -553,6 +553,36 @@ export type Fold = From<
   "fold" | "test_start" | "test_end" | "net_return" | "benchmark_return" | "net_sharpe"
 >;
 
+/** What happened to the orders of a run. The counts are by reason, in the backend's own words. */
+export interface BacktestFigures {
+  orders_filled: number;
+  orders_refused: Record<string, number>;
+  /** Accepted first, but never filled. */
+  orders_cancelled: Record<string, number>;
+  /** The day a risk limit stopped trading. */
+  stopped_on: string | null;
+}
+
+/** What a run was made of. Two runs with the same version of something used the same content. */
+export interface BacktestRunCard {
+  versions: { data: string; code: string; limits: string; charges: string };
+  /** The git commit of the backend. Null outside a clone. */
+  commit: string | null;
+  uncommitted: boolean | null;
+  result_hash: string;
+  spec: {
+    limits: From<
+      "RiskLimits",
+      | "max_order_value"
+      | "max_position_pct"
+      | "max_sector_pct"
+      | "max_open_positions"
+      | "max_daily_loss"
+      | "max_drawdown_pct"
+    >;
+  };
+}
+
 export type BacktestReport = From<
   "BacktestReport",
   "warnings",
@@ -567,6 +597,10 @@ export type BacktestReport = From<
 > & {
   /** `paper` sent orders through the paper account. `quick`, or none, is the fast estimate. */
   engine?: Api["BacktestReport"]["engine"];
+  /** The quick estimate has none of these three. */
+  strategy_version?: number | null;
+  figures?: BacktestFigures | null;
+  run_card?: BacktestRunCard | null;
 };
 
 export type BacktestRun = From<"BacktestRun", "id" | "created_at", { report: BacktestReport }>;

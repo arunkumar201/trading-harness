@@ -28,7 +28,7 @@ from api_support import (
 from harness.research import BacktestSpec
 from harness.tools.testing import assert_tool_contract
 from harness_api.backtest_runs import KIND, job_key
-from harness_api.context import caller
+from harness_api.context import Caller, Role, acting_as, caller
 from harness_api.db import BacktestRow
 from harness_api.store import BacktestStore
 from harness_api.worker.jobs import backtest
@@ -270,20 +270,22 @@ async def test_the_api_stays_quick_while_ten_wait_and_one_runs(connect: Connect)
 
 
 async def test_the_chat_tools_keep_the_contract(client: Client) -> None:
-    registry = client.services.registry
-    started = await assert_tool_contract(registry.get("start_backtest"), {"strategy": "momentum"})
-    run_id = started.data["run_id"]
-    assert started.data["state"] == "queued" and run_id in started.summary
-    reading = registry.get("get_backtest")
-    waiting = await assert_tool_contract(reading, {"run_id": run_id})
-    assert "waiting for a worker" in waiting.summary
-    async with backtest_worker(client):
-        await backtest_in(client, run_id, "done")
-    done = await assert_tool_contract(reading, {"run_id": run_id})
-    assert "after costs" in done.summary and done.data["warnings"] and "equity" not in done.data
-    assert (await assert_tool_contract(registry.get("start_backtest"))).summary == done.summary
-    missing = await client.post(
-        "/api/v1/tools/get_backtest", json={"arguments": {"run_id": "nope"}}
-    )
-    assert missing.status_code == 400
-    assert done.synthetic and waiting.synthetic
+    # The chat acts for whoever asked, who here is the person at this machine.
+    with acting_as(Caller(kind="local", role=Role.ADMIN)):
+        registry = client.services.registry
+        started = await assert_tool_contract(registry.get("start_backtest"), {"strategy": "momentum"})
+        run_id = started.data["run_id"]
+        assert started.data["state"] == "queued" and run_id in started.summary
+        reading = registry.get("get_backtest")
+        waiting = await assert_tool_contract(reading, {"run_id": run_id})
+        assert "waiting for a worker" in waiting.summary
+        async with backtest_worker(client):
+            await backtest_in(client, run_id, "done")
+        done = await assert_tool_contract(reading, {"run_id": run_id})
+        assert "after costs" in done.summary and done.data["warnings"] and "equity" not in done.data
+        assert (await assert_tool_contract(registry.get("start_backtest"))).summary == done.summary
+        missing = await client.post(
+            "/api/v1/tools/get_backtest", json={"arguments": {"run_id": "nope"}}
+        )
+        assert missing.status_code == 400
+        assert done.synthetic and waiting.synthetic

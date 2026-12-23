@@ -569,7 +569,7 @@ async def get_backtest(app: App, run_id: Id) -> Response:
 @api.post(
     "/research/backtests/{run_id}/cancel",
     response_model=schemas.BacktestRun,
-    responses={409: {"model": schemas.ErrorBody}},
+    responses=_CONFLICT,
     tags=["research"],
     dependencies=[TRADER],
 )

@@ -6,6 +6,7 @@ import { ApiError } from "@/api/client";
 import type {
   BacktestJob,
   BacktestRun,
+  BacktestRunCard,
   BacktestRunSummary,
   BacktestSpec,
   BacktestStarted,
@@ -14,6 +15,7 @@ import { renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { BacktestsPanel } from ".";
+import { groupReasons } from "./reasons";
 import { useComparedRuns } from "./compared-runs";
 import { compare, drawdowns } from "./comparison";
 import { formValues, toSpec, useChanges, USUAL_RULES, validate } from "./form-state";
@@ -80,6 +82,41 @@ function makeRun(id: string, spec: Partial<BacktestSpec> = {}): BacktestRun {
       meta: SAMPLE_META,
     },
   };
+}
+
+/** A run whose orders went through the paper account, as the worker's do. */
+function makePaperRun(id: string): BacktestRun {
+  const run = makeRun(id);
+  Object.assign(run.report, {
+    engine: "paper",
+    strategy_version: 1,
+    figures: {
+      orders_filled: 78,
+      orders_refused: { "Paper trading is stopped: a loss limit.": 212 },
+      orders_cancelled: {
+        "The order is worth about ₹203,278.00, over the ₹200,000.00 limit for one order.": 1,
+        "The order is worth about ₹200,486.50, over the ₹200,000.00 limit for one order.": 1,
+      },
+      stopped_on: "2025-05-27",
+    },
+    run_card: {
+      versions: { data: "d1", code: "c1", limits: "1-l1", charges: "NSE-2024-10-01-r1" },
+      commit: "test-commit",
+      uncommitted: true,
+      result_hash: "h1",
+      spec: {
+        limits: {
+          max_order_value: "200000.00",
+          max_position_pct: 25,
+          max_sector_pct: 50,
+          max_open_positions: 10,
+          max_daily_loss: "30000.00",
+          max_drawdown_pct: 20,
+        },
+      },
+    },
+  } satisfies Partial<BacktestRun["report"]>);
+  return run;
 }
 
 const summary = (id: string): BacktestRunSummary => ({
@@ -330,6 +367,70 @@ it("says in the run card how to run the same test again", async () => {
   ).toBeVisible();
 });
 
+it("says how many orders were refused and cancelled, and why", async () => {
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => makePaperRun("a"),
+  });
+  const table = await screen.findByRole("table", { name: "What happened to the orders" });
+  expect(
+    within(table)
+      .getAllByRole("row")
+      .map((row) => row.textContent),
+  ).toEqual([
+    "OutcomeOrders",
+    "Filled78",
+    "RefusedPaper trading is stopped: a loss limit.212",
+    "CancelledThe order is worth about ₹…, over the ₹200,000.00 limit for one order.2",
+  ]);
+  expect(screen.getByText("A risk limit stopped trading on 27 May 2025.")).toBeVisible();
+  const card = screen.getByRole("table", { name: "Run card" });
+  for (const above of [screen.getByRole("table", { name: "Where the costs went" }), table]) {
+    expect(above.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+});
+
+it("says that a quick estimate has no orders and no limits", async () => {
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => makeRun("a"),
+  });
+  expect(await screen.findByText(/A quick estimate sends no orders/)).toBeVisible();
+  expect(screen.getByRole("row", { name: /^Risk limits None/ })).toBeVisible();
+});
+
+it("puts the versions and the limits on the run card", async () => {
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => makePaperRun("a"),
+  });
+  const card = within(await screen.findByRole("table", { name: "Run card" }));
+  for (const name of [
+    "Strategy Momentum, version 1",
+    "Price data version d1",
+    "Charges Zerodha, rates NSE-2024-10-01-r1",
+    "Risk limits ₹2,00,000 in one order, 25% in one stock, 50% in one sector, 10 stocks at once, " +
+      "stops after losing ₹30,000 in a day, or 20% from the peak, version 1-l1",
+    "Code version c1, commit test-co with changes",
+    "Result hash h1",
+  ]) {
+    expect(card.getByRole("row", { name })).toBeVisible();
+  }
+});
+
+it("puts reasons together that differ only in their numbers, most often first", () => {
+  expect(
+    groupReasons({ "INFY has no price.": 1, "TCS has no price.": 3, "Lost ₹5 of ₹9.": 2 }),
+  ).toEqual([
+    { text: "TCS has no price.", count: 3 },
+    { text: "Lost ₹5 of ₹9.", count: 2 },
+    { text: "INFY has no price.", count: 1 },
+  ]);
+  expect(groupReasons({ "Lost ₹5 of ₹9.": 1, "Lost ₹1,234.5 of ₹9.": 1 })).toEqual([
+    { text: "Lost ₹… of ₹9.", count: 2 },
+  ]);
+});
+
 const compareAll = async (runs: BacktestRun[]) => {
   const view = renderPanel(<BacktestsPanel />, {
     listBacktests: async () => runs.map(({ id }) => summary(id)),
@@ -361,7 +462,6 @@ it("compares runs of the same test without a notice", async () => {
 });
 
 const changed: [string, (run: BacktestRun) => void][] = [
-  ["worked out", ({ report }) => (report.engine = "paper")],
   ["prices", ({ report }) => (report.meta = { ...report.meta, source: "NSE files" })],
   ["prices", ({ report }) => (report.meta = { ...report.meta, as_of: "2026-12-21" })],
   ["prices", ({ report }) => (report.meta = { ...report.meta, synthetic: false })],
@@ -380,6 +480,40 @@ it.each(changed)("says so when two runs differ in %s", async (name, change) => {
     `Different: ${name}.`,
   );
   expect(screen.getAllByText("Different")).toHaveLength(1);
+});
+
+const cardChanged: [string, (card: BacktestRunCard) => void][] = [
+  ["price data version", (card) => (card.versions.data = "d2")],
+  ["charges", (card) => (card.versions.charges = "NSE-2026-04-01-r2")],
+  ["risk limits", (card) => (card.spec.limits.max_position_pct = 10)],
+  // A limit that the row doesn't name.
+  ["risk limits", (card) => (card.versions.limits = "1-l2")],
+];
+
+it.each(cardChanged)("says so when two run cards differ in %s", async (name, change) => {
+  const other = makePaperRun("b");
+  if (other.report.run_card) change(other.report.run_card);
+  await compareAll([makePaperRun("a"), other]);
+  expect(screen.getByRole("note", { name: "Different tests" })).toHaveTextContent(
+    `Different: ${name}.`,
+  );
+  expect(screen.getAllByText("Different")).toHaveLength(1);
+});
+
+it("compares two runs on other code without a notice", async () => {
+  const other = makePaperRun("b");
+  if (other.report.run_card) other.report.run_card.versions.code = "c2";
+  await compareAll([makePaperRun("a"), other]);
+  expect(screen.queryByRole("note", { name: "Different tests" })).not.toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /^Code version c1.* c2/ })).toBeVisible();
+});
+
+it("says what differs between a quick estimate and a run on the paper account", async () => {
+  await compareAll([makeRun("a"), makePaperRun("b")]);
+  // The estimate didn't record its data version, so that one isn't known to differ.
+  expect(screen.getByRole("note", { name: "Different tests" })).toHaveTextContent(
+    "Different: worked out, charges, risk limits.",
+  );
 });
 
 it("compares four runs at most, and leaves the comparison for a run that is asked for", async () => {
