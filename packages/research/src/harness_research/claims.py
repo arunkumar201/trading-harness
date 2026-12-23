@@ -10,6 +10,7 @@ import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from itertools import pairwise
 from typing import Literal
 
 from harness_research.guard import looks_like_instructions, strip_links
@@ -31,10 +32,23 @@ _WRITTEN_DATE = re.compile(
 _NUMBER = re.compile(
     r"(?P<money>(?:₹|\$|\b(?:rs\.?|inr|usd))\s?)?"
     r"(?<![A-Za-z0-9])(?P<sign>[+\-\u2212])?(?P<digits>\d[\d,]*(?:\.\d+)?)"
-    r"(?P<unit>\s?(?:%|per\s?cent\b|crores?\b|cr\b|lakhs?\b|million\b|billion\b|bn\b|x\b|"
-    r"times\b))?",
+    r"(?:\s?(?P<unit>%|per\s?cent\b|x\b|times\b)|[\s-]?(?P<scale>lakh\s+crores?\b|crores?\b|cr\b|"
+    r"lakhs?\b|millions?\b|mn\b|billions?\b|bn\b|trillions?\b))?",
     re.IGNORECASE,
 )
+_SCALES = {
+    "lakh crore": 1e12,
+    "crore": 1e7,
+    "cr": 1e7,
+    "lakh": 1e5,
+    "million": 1e6,
+    "mn": 1e6,
+    "billion": 1e9,
+    "bn": 1e9,
+    "trillion": 1e12,
+}
+# "₹1,200-1,250 crore": the first number is in crores too.
+_RANGE = re.compile(r"\s?(?:-|\u2013|\u2014|to)\s?(?:(?:₹|\$|rs\.?|inr|usd)\s?)?", re.IGNORECASE)
 # A glued prefix such as "Rs2500" or "₹2,500" hides the digits from the lookbehind above.
 _GLUED = re.compile(r"(₹|\$|\b(?:rs\.?|inr|usd))(?=\d)", re.IGNORECASE)
 _FALL = (
@@ -63,6 +77,8 @@ class Figure:
     decimals: int
     kind: Kind
     sign: int = 0  # -1 a fall, 1 a rise, 0 unsaid
+    scale: float = 1  # what "crore" and the like multiply by
+    dollars: bool | None = None  # None when no currency is written
 
 
 def figures(text: str) -> list[Figure]:
@@ -71,7 +87,9 @@ def figures(text: str) -> list[Figure]:
     text = _WRITTEN_DATE.sub(" ", _ISO_DATE.sub(" ", text))
     out = []
     last_end = 0
-    for found in _NUMBER.finditer(text):
+    for found, after in pairwise([*_NUMBER.finditer(text), None]):
+        if found is None:  # only ever the last one
+            break
         plain = found["digits"].replace(",", "")
         unit = (found["unit"] or "").strip().lower()
         kind: Kind = "plain"
@@ -79,8 +97,17 @@ def figures(text: str) -> list[Figure]:
             kind = "percent"
         elif unit in ("x", "times"):
             kind = "times"
-        elif found["money"] or unit:
+        elif found["money"] or found["scale"]:
             kind = "money"
+        scale = found["scale"]
+        if (
+            kind == "money"
+            and not scale
+            and after
+            and _RANGE.fullmatch(text, found.end(), after.start("digits"))
+        ):
+            scale = after["scale"]
+        currency = (found["money"] or "").strip().lower()
         sign = 0
         if found["sign"]:
             sign = 1 if found["sign"] == "+" else -1
@@ -89,7 +116,16 @@ def figures(text: str) -> list[Figure]:
             if word:
                 sign = -1 if word["fall"] else 1
         last_end = found.end()
-        out.append(Figure(float(plain), len(plain.partition(".")[2]), kind, sign))
+        out.append(
+            Figure(
+                float(plain),
+                len(plain.partition(".")[2]),
+                kind,
+                sign,
+                _SCALES[" ".join(scale.lower().split()).removesuffix("s")] if scale else 1,
+                currency in ("$", "usd") if currency else None,
+            )
+        )
     return out
 
 
@@ -130,7 +166,11 @@ def _shows(seen: Figure, wanted: Figure) -> bool:
         return False
     if seen.sign and wanted.sign and seen.sign != wanted.sign:
         return False
-    return abs(round(seen.value, wanted.decimals) - wanted.value) < 1e-9
+    if None not in (seen.dollars, wanted.dollars) and seen.dollars != wanted.dollars:
+        return False
+    # A bare number says no unit, so only its digits can be compared.
+    value = seen.value if wanted.kind == "plain" else seen.value * seen.scale / wanted.scale
+    return abs(round(value, wanted.decimals) - wanted.value) < 1e-9
 
 
 def check_claims(
