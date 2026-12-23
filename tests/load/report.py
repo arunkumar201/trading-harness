@@ -68,14 +68,19 @@ def compare(first: dict[str, Any], second: dict[str, Any]) -> list[str]:
     """How far two runs are apart at p95. Says what is known about each that is far apart."""
     lines = []
     for name, step in STEPS.items():
-        one, two = (run["steps"][name].get("p95_ms") for run in (first, second))
-        if one is None or two is None:
+        times = [run["steps"][name] for run in (first, second)]
+        if not all(found["count"] for found in times):
             lines.append(f"{step.what:44}  not timed in both runs")
             continue
-        apart = abs(one - two) / min(one, two)
-        line = f"{step.what:44}{one:9.2f}{two:9.2f}{apart:8.0%}"
+        apart = _apart(times, "p95_ms")
+        line = f"{step.what:44}{times[0]['p95_ms']:9.2f}{times[1]['p95_ms']:9.2f}{apart:8.0%}"
         lines.append(line if apart < FAR else f"{line}  {_why(name, first, second)}")
     return [f"{'p95 in milliseconds':44}{'run 1':>9}{'run 2':>9}{'apart':>8}", *lines]
+
+
+def _apart(times: list[dict[str, float]], name: str) -> float:
+    one, two = (found[name] for found in times)
+    return abs(one - two) / min(one, two)
 
 
 def _why(name: str, *runs: dict[str, Any]) -> str:
@@ -91,6 +96,12 @@ def _why(name: str, *runs: dict[str, Any]) -> str:
     seen = f"{busy[0]:.0f}% busy in run 1 and {busy[1]:.0f}% in run 2"
     if abs(busy[0] - busy[1]) >= 5:
         return f"because: other work on the machine, {seen}"
+    if all(_apart(times, name) < FAR for name in ("p50_ms", "p99_ms")):
+        low, high = times[0]["p50_ms"], times[0]["p99_ms"]
+        return (
+            f"because: p50 and p99 agree, near {low:.1f} and {high:.1f} ms, and p95 lies on the "
+            "jump between them, so a few more slow prices move it"
+        )
     return f"not explained: the machine was {seen}. Run it again"
 
 

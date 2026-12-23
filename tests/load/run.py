@@ -154,10 +154,10 @@ def main() -> int:
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))  # so that what we started is stopped
     setup = settings(args)
     baseline = json.loads(args.check.read_text()) if args.check else None
-    if baseline and baseline["settings"] != setup:
+    if baseline and baseline["settings"] != {**setup, "plant": {}}:
         parser.error(f"{args.check} was measured with other settings: {baseline['settings']}")
     result: dict[str, Any] = {
-        "commit": output("git", "rev-parse", "HEAD"),
+        "commit": output("git", "rev-parse", "--short=8", "HEAD"),
         "changed": bool(output("git", "status", "--porcelain")),
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "machine": machine(),

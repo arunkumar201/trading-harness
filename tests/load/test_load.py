@@ -79,12 +79,16 @@ def run(p95: float) -> dict:
 
 
 @pytest.mark.parametrize(
-    ("busy", "reason"),
-    [(90, "because: other work on the machine, 20% busy in run 1 and 90%"), (21, "not explained")],
+    ("busy", "p99", "reason"),
+    [
+        (90, 90, "because: other work on the machine, 20% busy in run 1 and 90%"),
+        (21, 60, "because: p50 and p99 agree"),
+        (21, 90, "not explained"),
+    ],
 )
-def test_two_runs_that_are_far_apart_say_why(busy, reason):
+def test_two_runs_that_are_far_apart_say_why(busy, p99, reason):
     first, second = run(30), run(30)
-    second["steps"]["send"]["p95_ms"] = 60
+    second["steps"]["send"] |= {"p95_ms": 60, "p99_ms": p99}
     second["busy_percent"] = busy
 
     lines = report.compare(first, second)[1:]
