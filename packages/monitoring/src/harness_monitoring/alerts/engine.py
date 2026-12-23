@@ -458,8 +458,14 @@ class AlertEngine:
         for runtime in book.runtimes:
             verdict = runtime.check.on_quote(quote, session)
             seen = runtime.state.changed_at or runtime.state.last_fired_at
-            if seen is not None and quote.exchange_ts <= seen:
-                continue  # Delivered again after a restart: this moment was already judged.
+            # Delivered again after a restart: this moment was already judged. A stale feed alert is
+            # judged by our clock instead, and any price that passes the gate ends the outage.
+            if (
+                seen is not None
+                and quote.exchange_ts <= seen
+                and not isinstance(runtime.check, StaleCheck)
+            ):
+                continue
             if verdict is not Verdict.UNKNOWN and self._is_due(
                 runtime,
                 verdict,

@@ -112,6 +112,16 @@ def test_a_stopped_feed_is_reported_once_for_each_outage(desk: Desk) -> None:
     assert wait(desk, 61) == 1
 
 
+@pytest.mark.parametrize("age", [0, 5])
+def test_a_price_sent_before_the_alert_still_ends_the_outage(desk: Desk, age: int) -> None:
+    desk.add(STALE, repeat="every")
+    desk.send(100)
+    assert wait(desk, 61) == 1
+    sent = desk.clock.now() - timedelta(seconds=age)
+    assert desk.engine.on_quote(desk.quote(100, sent)).gate == "accepted"
+    assert [wait(desk, s) for s in (0, 60 - age, 1, 600)] == [0, 0, 1, 0]
+
+
 def test_a_restart_does_not_repeat_a_stale_feed_alert(desk: Desk) -> None:
     desk.add(STALE, repeat="every")
     assert wait(desk, 61) == 1
