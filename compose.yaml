@@ -80,8 +80,10 @@ services:
 
   api:
     <<: *backend
+    # Only core writes the account. The API sends it each change, signed with CORE_SECRET from .env.
     environment:
       <<: *backend-env
+      CORE_URL: http://core:8001
       TRUSTED_PROXY: web # only this container may say who is calling, for the login and rate limits
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     healthcheck:
@@ -99,10 +101,13 @@ services:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8002/readyz', timeout=3)"]
 
-  # The one writer of an account, so never start a second copy. Empty until issue #50.
+  # The one writer of an account, so never start a second copy.
   core:
     <<: *backend
     command: [python, -m, harness_api.core]
+    environment:
+      <<: *backend-env
+      CORE_HOST: 0.0.0.0 # the API sends it commands
     healthcheck:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/readyz', timeout=3)"]

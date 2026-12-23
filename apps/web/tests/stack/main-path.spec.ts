@@ -1,11 +1,8 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 
-import { open, say, showTab, test } from "./fixtures";
+import { open, say, showTab, test, type Stack } from "./fixtures";
 
-test("goes from sign-in through a chat order to a fill, a position and an alert", async ({
-  page,
-  stack,
-}) => {
+async function mainPath(page: Page, stack: Stack) {
   await open(page);
   const chart = page.getByRole("region", { name: "Chart" });
   await expect(chart.getByRole("heading", { name: /ZELQORA/ })).toBeVisible();
@@ -47,4 +44,24 @@ test("goes from sign-in through a chat order to a fill, a position and an alert"
       .nth(1),
   ).toHaveText("2");
   await expect(page.getByText(/ZELQORA went (above|below) ₹/).first()).toBeVisible();
+}
+
+test("goes from sign-in through a chat order to a fill, a position and an alert", async ({
+  page,
+  stack,
+}) => {
+  await mainPath(page, stack);
+});
+
+test("the main path fails when the Confirm button is gone", async ({ page, stack }) => {
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      for (const button of document.querySelectorAll("button")) {
+        if (button.textContent?.trim().startsWith("Confirm")) button.hidden = true;
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  page.setDefaultTimeout(10_000);
+  // It must stop at this button, not at something before it.
+  await expect(mainPath(page, stack)).rejects.toThrow(/waiting for .*Confirm/s);
 });

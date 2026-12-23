@@ -82,3 +82,22 @@ def test_the_core_may_not_import_servers_databases_or_llm_clients() -> None:
 
     assert {"fastapi", "redis", "sqlalchemy", "asyncpg", "google", "openai"} <= forbidden
     assert rules["importlinter"].getboolean("include_external_packages")
+
+
+def test_a_banned_import_is_named_before_the_style_checks_can_stop(tmp_path: Path) -> None:
+    """`import redis` alone is an unused import too, and that message says nothing of the rule."""
+    (tmp_path / "scripts/lib").mkdir(parents=True)
+    for script in ("scripts/lint.sh", "scripts/lib/common.sh"):
+        shutil.copy(ROOT / script, tmp_path / script)
+    uv = tmp_path / "bin/uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/bin/sh\ncase "$*" in\n*lint-imports) echo RULE ;;\n*ruff*) exit 1 ;;\nesac\n')
+    uv.chmod(0o755)
+    env = os.environ | {"PATH": f"{uv.parent}{os.pathsep}{os.environ['PATH']}"}
+
+    run = subprocess.run(  # noqa: S603 - our own script
+        [tmp_path / "scripts/lint.sh", "python"], env=env, capture_output=True, text=True
+    )
+
+    assert run.returncode != 0
+    assert "RULE" in run.stdout

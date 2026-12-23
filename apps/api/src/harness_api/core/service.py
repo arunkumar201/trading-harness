@@ -72,7 +72,7 @@ class Core:
         await self._take(stop)
         if self.lease.token is None:  # stopped while waiting
             return
-        log.info("lease_taken", account=self.lease.account_id, fencing_token=self.lease.token)
+        log.info("lease_taken", account=self.lease.account_id, fence=self.lease.token)
         renewing = asyncio.create_task(self._renew(stop))
         working: asyncio.Task[None] | None = None
         refreshing: asyncio.Task[None] | None = None

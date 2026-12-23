@@ -26,6 +26,11 @@ NO_PRICES = {
     "GET /api/v1/intelligence/events",
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
+    "GET /api/v1/audit",  # who did what; a price in it is one a person typed, not a market price
+    "GET /api/v1/users",
+    "POST /api/v1/users",
+    "PATCH /api/v1/users/{name}",
+    "DELETE /api/v1/users/{name}",
 }
 # Chat passes on tool results. Its own words are covered in test_chat.py.
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
@@ -50,6 +55,7 @@ NO_PRICE_TOOLS = {
     "list_forecasts",
     "get_forecast",
     "get_forecast_scorecard",
+    "list_model_states",
     "list_audit_log",
     # Nothing is saved in this test. test_forecasts.py checks the mark on what is.
     "get_stock_forecast",
@@ -112,6 +118,12 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     assert account["positions"]
     found |= {f"order {o['id']} in the account": o for o in account["orders"]}
     found["account"] = await ask("GET", paper + "/account")
+    changed = {"limits": found["account"]["limits"], "reason": "test"}
+    found["limits"] = await ask("POST", paper + "/limits", changed)
+    found["risk"] = await ask("GET", paper + "/risk")
+    listed = (await ask("GET", paper + "/orders"))["orders"]
+    assert listed
+    found |= {f"order {o['id']} in the list": o for o in listed}
     for name, arguments in TOOLS.items():
         found[f"tool {name}"] = await ask("POST", tool, {"arguments": arguments}, name=name)
     stop = {"engaged": True, "reason": "test"}

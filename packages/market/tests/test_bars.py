@@ -107,6 +107,14 @@ def test_gate_fails_closed() -> None:
     assert not isinstance(gate.check(tick("10:00:00", 101)), Rejected)
 
 
+def test_prices_are_taken_in_the_new_year() -> None:
+    gate = TickGate()
+    # 1 January 2027 is an ordinary Friday. Before the 2027 file every price was refused.
+    assert not isinstance(gate.check(tick("10:00:00", 100, day=date(2027, 1, 1))), Rejected)
+    closed = gate.check(tick("10:00:00", 100, day=date(2027, 1, 26)))
+    assert closed is Rejected.OUTSIDE_SESSION
+
+
 def test_a_far_price_is_flagged_not_dropped() -> None:
     gate = TickGate()
     gate.prev_close[INFY] = Decimal(100)

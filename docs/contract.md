@@ -175,6 +175,8 @@ sends a `: still working` comment line every 15 seconds.
   the charges of each day. It sends the orders of the strategy through a paper account of its own, with the default
   risk limits, and never touches yours. It runs in the same worker processes, time limit and rate limit, and nothing is
   saved. Its data is `{"spec","metrics","warnings",...,"orders_filled","orders_refused","stopped_on","equity":[{"date","value"}]}`.
+- A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
+  and places nothing.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),

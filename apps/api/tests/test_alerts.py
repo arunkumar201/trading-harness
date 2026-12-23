@@ -8,9 +8,6 @@ from typing import Any
 import pytest
 from api_support import Client, Connect, ScriptedModel, Step, client_for, until
 from harness_api import alerts
-from harness_api.auth.roles import ToolRoleCheck
-from harness_api.context import Role
-from harness_api.routes import RUN_TOOL
 from harness_api.settings import Settings
 from harness_api.worker import __main__ as worker
 from harness_monitoring.notify.base import Notification
@@ -108,16 +105,11 @@ async def test_a_viewer_reads_alerts_and_changes_none(connect: Connect) -> None:
 
         assert await call(viewer, "list_alerts") == {"alerts": []}
         assert await call(viewer, "list_notifications") == {"notifications": [], "unread": 0}
-        for tool in ("create_alert", "delete_alert", "mark_notifications_read", "run_backtest"):
+        closed = {t.name for t in client.services.registry.tools() if t.effect != "read"}
+        assert {"create_alert", "delete_alert", "mark_notifications_read"} <= closed
+        for tool in closed | {"run_backtest"}:
             reply = await viewer.post(f"/api/v1/tools/{tool}", json={"arguments": {}})
             assert reply.status_code == 403, tool
-
-
-async def test_only_reading_tools_are_open_to_a_viewer(client: Client) -> None:
-    check = RUN_TOOL.dependency
-    assert isinstance(check, ToolRoleCheck) and check.needed is Role.TRADER
-    effects = {tool.name: tool.effect for tool in client.services.registry.tools()}
-    assert {effects[name] for name in check.open_to_viewers} == {"read"}
 
 
 async def test_the_chat_reads_alerts_and_changes_none(connect: Connect) -> None:

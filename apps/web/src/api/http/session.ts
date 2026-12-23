@@ -1,5 +1,5 @@
 import { ApiError, type CallOptions } from "../client";
-import { ROLES, type Session } from "../types";
+import { ROLES, type RequestBody, type Session } from "../types";
 import { flag, nullable, object, oneOf, text } from "./decode";
 import { isStatus } from "./errors";
 import type { Transport } from "./transport";
@@ -31,7 +31,10 @@ export async function getSession(
 /** The password is sent once and kept nowhere. The backend answers with an httpOnly cookie. */
 export async function signIn(transport: Transport, password: string, name?: string): Promise<void> {
   try {
-    await transport.send(PATH, { method: "POST", body: name ? { name, password } : { password } });
+    await transport.send(PATH, {
+      method: "POST",
+      body: (name ? { name, password } : { password }) satisfies RequestBody<"LoginRequest">,
+    });
   } catch (error) {
     if (isStatus(error, 401)) {
       throw new ApiError(

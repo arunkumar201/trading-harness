@@ -165,6 +165,15 @@ def test_a_decimal_made_from_a_float_is_refused() -> None:
         Rates(day, exchange=rate)  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("quantity", [1, 100, 1_000_000, 10_000_000])
+def test_a_value_worked_out_from_a_float_price_is_refused_at_any_size(quantity: int) -> None:
+    price = 1500.45
+    with pytest.raises(ValueError, match="float"):
+        charges_for(date(2026, 6, 1), "BUY", quantity * D(price))
+    exact = charges_for(date(2026, 6, 1), "BUY", quantity * D("1500.45"), rounded=False)
+    assert exact.stt == quantity * D("1.50045")
+
+
 @given(
     value=st.decimals(min_value=0, max_value=10**9, places=2),
     side=st.sampled_from(["BUY", "SELL"]),

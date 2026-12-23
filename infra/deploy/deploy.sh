@@ -126,7 +126,7 @@ start_and_check() {
   local ready service id ref
   ready="$(curl --silent --max-time 20 "http://localhost:$(setting API_PORT 8000)/readyz")" || return 1
   grep -q '"status": *"ok"' <<<"$ready" || { echo "FAIL  /readyz is not ok: $ready" >&2; return 1; }
-  for service in api web worker; do
+  for service in api web market core worker; do
     ref="$API_IMAGE"
     [ "$service" != web ] || ref="$WEB_IMAGE"
     for id in $(docker compose --profile worker ps --quiet "$service"); do
