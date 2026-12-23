@@ -7,7 +7,8 @@ export interface Command {
 export const COMMANDS: readonly Command[] = [
   { usage: "/help", help: "List what you can ask" },
   { usage: "/market", help: "How the market is doing" },
-  { usage: "/price SYMBOL", help: "Latest price of a stock" },
+  { usage: "/quote SYMBOL", help: "Newest price of a stock" },
+  { usage: "/price SYMBOL", help: "Recent prices of a stock" },
   { usage: "/backtest momentum", help: "Test a strategy on past prices" },
   { usage: "/portfolio", help: "Paper cash, holdings and profit" },
   { usage: "/buy SYMBOL 10", help: "Draft a paper buy order" },

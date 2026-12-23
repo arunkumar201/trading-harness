@@ -56,9 +56,12 @@ async def assert_tool_contract(tool: Tool, arguments: dict[str, Any] | None = No
     if result.as_of is not None:
         _check(_is_time(result.as_of), f"{name}'s as_of must be an ISO date, or a time with a zone")
     try:
-        json.dumps(result.data, allow_nan=False)
+        data = json.dumps(result.data, allow_nan=False)
     except (TypeError, ValueError) as error:
         raise AssertionError(f"{name}'s data is not plain JSON: {error}") from error
+    for text in result.untrusted_text:
+        _check(json.dumps(text) in data, f"{name}'s untrusted text {text!r} is not in its data")
+        _check(text not in result.summary, f"{name} puts untrusted text {text!r} in its summary")
     return result
 
 

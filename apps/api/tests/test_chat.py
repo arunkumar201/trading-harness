@@ -6,10 +6,11 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
-from api_support import Client, Connect, FakeWorldMonitor, ScriptedModel, Step
+from api_support import Client, Connect, FakeWorldMonitor, ScriptedModel, Step, until
 from harness.risk.state import Actor, ActorKind
 from harness.tools import Effect, Tool, ToolInput, ToolResult
-from harness_api.chat.agent import DEMO_NOTE
+from harness.tools.testing import assert_tool_contract
+from harness_api.chat.agent import DEMO_NOTE, LIMIT_NOTE
 from harness_api.db import OrderDraftRow
 from sqlalchemy import select
 
@@ -40,6 +41,8 @@ async def test_commands(client: Client) -> None:
     for command, tool in {
         "/market": "get_market_overview",
         "/price zelqora": "get_price_history",
+        "/quote zelqora": "get_quote",
+        "quote ZELQORA": "get_quote",
         "/backtest momentum": "run_backtest",
         "/portfolio": "get_paper_account",
     }.items():
@@ -81,6 +84,8 @@ async def test_command_orders(client: Client) -> None:
         ("/nope", "There is no `/nope` command"),
         ("/buy ZELQORA", "/buy SYMBOL 10"),
         ("/price", "Which stock"),
+        ("/quote", "Which stock"),
+        ("quote me on that please", "GEMINI_API_KEY"),
         ("/cancel", "Which order"),
         ("how is the market", "GEMINI_API_KEY"),
         ("buy 10 ZELQORA", "GEMINI_API_KEY"),
@@ -97,6 +102,10 @@ async def test_failed_command_is_a_plain_sentence(client: Client) -> None:
     (end,) = ended(events)
     assert end["ok"] is False and "NOSUCH" in end["error"]
     assert events[-1][0] == "done"
+    # The sample companies are invented, so a real one gets no price, and says why.
+    events = await client.ask("quote RELIANCE")
+    assert ended(events)[0]["ok"] is False
+    assert "RELIANCE" in said(events) and "made-up companies, such as ZELQORA" in said(events)
     (end,) = ended(await client.ask("/news"))
     assert "WORLDMONITOR_URL" in end["error"]
 
@@ -273,6 +282,17 @@ async def test_step_limit(connect: Connect) -> None:
         events = await client.ask("loop")
     assert len(ended(events)) == 3
     assert events[-1][0] == "done" and "done" in said(events)
+    assert said(events).count(LIMIT_NOTE) == 1
+
+
+async def test_token_limit(connect: Connect) -> None:
+    asking = Step("", ("get_paper_account", {}), tokens=60)
+    model = ScriptedModel(steps=[asking, asking, Step("Demo account, done.")])
+    async with connect(model, chat_max_tokens=100) as client:
+        events = await client.ask("loop")
+        assert len(ended(events)) == 2 and said(events).count(LIMIT_NOTE) == 1
+        model.steps = [asking, Step("Demo account, done.", tokens=60)]
+        assert LIMIT_NOTE not in said(await client.ask("once"))
 
 
 async def test_total_time_limit(connect: Connect) -> None:
@@ -280,6 +300,54 @@ async def test_total_time_limit(connect: Connect) -> None:
     async with connect(model, chat_total_timeout_seconds=0.1) as client:
         events = await client.ask("hello")
     assert events[-1][0] == "error" and "0.1 seconds" in events[-1][1]["message"]
+
+
+async def test_a_model_that_is_down_or_hangs_leaves_prices_and_orders_working(
+    connect: Connect,
+) -> None:
+    async def trade(client: Client) -> None:
+        bars = await client.get("/api/v1/market/bars/ZELQORA")
+        assert bars.status_code == 200 and bars.json()["bars"]
+        order = {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
+        placed = await client.post("/api/v1/paper/orders", json=order)
+        assert placed.json()["status"] == "OPEN"
+        assert ended(await client.ask("/quote ZELQORA"))[0]["ok"]
+
+    model = ScriptedModel(steps=[ConnectionError("no route"), Step("late", wait=60)])
+
+    async def asked() -> bool:
+        return len(model.seen) == 2
+
+    async with connect(model, chat_total_timeout_seconds=3) as client:
+        assert (await client.ask("hello"))[-1][0] == "error"
+        await trade(client)
+        hanging = asyncio.create_task(client.ask("hello"))
+        await until(asked)
+        await trade(client)
+        assert not hanging.done()  # all of that happened while the model hung
+        assert "3 seconds" in (await asyncio.wait_for(hanging, 10))[-1][1]["message"]
+        assert len((await client.get("/api/v1/paper/account")).json()["orders"]) == 2
+
+
+async def test_text_from_outside_is_marked_for_the_model_only(connect: Connect) -> None:
+    steps = [Step("", ("get_world_events", {})), Step("Nothing to act on.")]
+    model = ScriptedModel(steps=steps)
+    async with connect(model, FakeWorldMonitor()) as client:
+        (end,) = ended(await client.ask("Any news?"))
+    shown = end["result"]["data"]["events"]
+    assert "untrusted_text" not in end["result"]
+    told = json.loads(str(model.seen[-1][-1].content))["data"]["events"]
+    assert [e["title"] for e in told] == [{"outside_text": e["title"]} for e in shown]
+    assert [e["source"] for e in told] == [{"outside_text": e["source"]} for e in shown]
+    assert [e["id"] for e in told] == [e["id"] for e in shown]
+
+
+async def test_the_agent_can_read_what_is_connected(connect: Connect) -> None:
+    async with connect() as client:
+        tool = client.services.registry.get("get_service_status")
+        result = await assert_tool_contract(tool)
+    health = {s["name"]: s["health"] for s in result.data["services"]}
+    assert health["worldmonitor"] == "not_configured" and health["app"] == "ok"
 
 
 async def test_model_failure_hides_details(connect: Connect) -> None:
