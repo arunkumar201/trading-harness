@@ -73,6 +73,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
+| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
@@ -90,7 +91,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
-| `POST /api/v1/paper/drafts/{id}/confirm` | `OrderView`; see drafts below |
+| `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
@@ -120,6 +121,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "stocks":["..20 at most"],"stocks_total":1,"stocks_without_prices":["IOC"]}]}
 // A link is a rule written by hand, never a forecast, and `strength` is a judgement. `direction` 0 is unclear. `source` is
 // where the reason comes from. `stocks_without_prices` are named by a rule, but this app has no prices for them.
+
+// DailySourceStatus: the daily prices that the worker collects. Dates are sessions. One is expected from 08:00 IST
+// the next day, and "late" means that the expected one is not complete. "rows" and the rejected rows are those of
+// the last complete session. "problem" is set when a year has no holiday list, and then the gaps are not known.
+{"source":"sample|nse|bse","synthetic":false,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
+ "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
+ "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
@@ -367,10 +375,19 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is
-`{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","expires_at"}}`. The UI shows a card with
-Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and returns `OrderView`; confirming again
-returns the same order. 404 unknown or someone else's, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
-start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
+`{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","draft_hash","expires_at"}}`. The UI
+shows a card with Confirm and Dismiss. No tool can confirm.
+
+`POST /api/v1/paper/drafts/{id}/confirm` with `{"draft_hash":str}` places the order once and returns `OrderView`;
+confirming again returns the same order. `draft_hash` is the one from the draft that the person saw. It covers the
+account, symbol, side, quantity, order type and prices.
+
+- Only a person can confirm: a login with trader rights, or this machine while no login is set up. The token gets 403.
+- 409 `draft_changed` when the saved order is not the one that was shown. This press placed nothing.
+- 404 unknown or someone else's, 410 `draft_expired` (after 5 minutes, `DRAFT_MINUTES`) or `draft_dismissed`, 422 without a `draft_hash`.
+- The risk limits are checked again. A refused order comes back with status `REJECTED` and its `reason`.
+
+A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 
 ## Core process (internal, port 8001)
 
@@ -395,7 +412,7 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 | `CancelOrder` | `order_id` | `OrderView` |
 | `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in, and `ACTIVE` an admin |
 | `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs an admin who just logged in |
-| `ConfirmDraft` | `draft_id` | `OrderView`. A second one returns the same order |
+| `ConfirmDraft` | `draft_id`, `draft_hash` | `OrderView`. A second one returns the same order |
 | `Refresh` | | `AccountSnapshot`. `core` sends it to itself every 5 seconds, to book what new prices fill |
 
 Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`

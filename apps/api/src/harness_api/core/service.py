@@ -12,6 +12,7 @@ import secrets
 import signal
 import socket
 import uuid
+from pathlib import Path
 from typing import Any
 
 import structlog
@@ -31,7 +32,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from harness_api.audit import Audit
-from harness_api.context import set_caller
+from harness_api.context import Caller, set_caller
 from harness_api.core.commands import (
     CancelOrder,
     CommandLoop,
@@ -42,6 +43,7 @@ from harness_api.core.commands import (
     Sender,
     SetTradingState,
 )
+from harness_api.core.halt import Halt
 from harness_api.core.lease import Lease, LeaseLost
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
@@ -52,16 +54,20 @@ from harness_api.telemetry import configure_logging, configure_tracing
 log = structlog.get_logger("harness_api.core")
 
 _MAX_BODY = 64 * 1024
+_HALT_CHECK_SECONDS = 1.0
 
 
 class Core:
-    def __init__(self, paper: PaperService, lease: Lease, refresh_every: float = 5.0) -> None:
+    def __init__(
+        self, paper: PaperService, lease: Lease, run_dir: Path, refresh_every: float = 5.0
+    ) -> None:
         self.paper = paper
         self.refresh_every = refresh_every
         self.lease = lease
         self.limits_version: int | None = None
         """Set once the account is checked and its limits are loaded. Orders wait for that."""
         self.commands = CommandLoop(self._handle, self.ready)
+        self.halt = Halt(run_dir, self._stop_trading, self._is_halted)
         paper.fence = lease.fence
 
     def ready(self) -> bool:
@@ -74,20 +80,26 @@ class Core:
             return
         log.info("lease_taken", account=self.lease.account_id, fence=self.lease.token)
         renewing = asyncio.create_task(self._renew(stop))
+        watching: asyncio.Task[None] | None = None
         working: asyncio.Task[None] | None = None
         refreshing: asyncio.Task[None] | None = None
         try:
             books = await self.paper.recover()
             if books.status == "unreadable":
                 raise RuntimeError(books.detail)
+            await self.halt.check()  # before anything can trade
             self.limits_version = await self.paper.apply(
                 lambda account: account.limits.version, "limits.load"
             )
             log.info("core_ready", limits_version=self.limits_version, books=books.status)
             working = asyncio.create_task(self.commands.run())
             refreshing = asyncio.create_task(self._refresh())
+            watching = asyncio.create_task(self._watch_halt_file())
             stopping = asyncio.create_task(stop.wait())
-            await asyncio.wait({working, renewing, stopping}, return_when=asyncio.FIRST_COMPLETED)
+            async with self.halt.listen():
+                await asyncio.wait(
+                    {working, renewing, watching, stopping}, return_when=asyncio.FIRST_COMPLETED
+                )
             stopping.cancel()
         finally:
             if refreshing is not None:
@@ -99,7 +111,11 @@ class Core:
                     await working
                 if renewing.done():
                     renewing.result()
+                if watching is not None and watching.done():
+                    watching.result()
             finally:
+                if watching is not None:
+                    watching.cancel()
                 renewing.cancel()
                 with contextlib.suppress(SQLAlchemyError, OSError):
                     await self.lease.release()  # if this fails, it expires by itself
@@ -129,7 +145,30 @@ class Core:
             except Exception as error:  # ``holds`` turns False by itself; try again meanwhile
                 log.warning("lease_renewal_missed", error=type(error).__name__)
 
+    async def _watch_halt_file(self) -> None:
+        while True:
+            await asyncio.sleep(_HALT_CHECK_SECONDS)
+            try:
+                await self.halt.check()
+            except LeaseLost:
+                raise
+            except Exception as error:  # the file stays, so the next round tries again
+                log.error("halt_not_saved", error=type(error).__name__)
+
+    async def _is_halted(self) -> bool:
+        return (await self.paper.look())[0] == "HALTED"
+
+    async def _stop_trading(self, by: str, reason: str) -> None:
+        """Goes ahead of the waiting commands, so that none of them can start trading again."""
+        self.commands.refuse_waiting(
+            ApiError(409, "conflict", "Trading was stopped first. Nothing was changed.")
+        )
+        set_caller(Caller("system", session=by))
+        await self.paper.set_trading_state("HALTED", reason)
+        log.warning("trading_halted", by=by, reason=reason)
+
     async def _handle(self, request: Request) -> Any:
+        await self.halt.check()
         command, who = request.command, request.sender.caller()
         set_caller(who)
         if isinstance(command, PlaceOrder):
@@ -139,9 +178,15 @@ class Core:
                 raise ApiError(404, "not_found", "There is no paper order with that id.")
             return await self.paper.cancel(command.order_id)
         if isinstance(command, SetTradingState):
+            if command.state != "HALTED" and self.halt.engaged():
+                raise ApiError(
+                    409,
+                    "conflict",
+                    "The halt file still stops trading. See docs/runbooks/kill-switch.md.",
+                )
             return await self.paper.set_trading_state(command.state, command.reason)
         if isinstance(command, ConfirmDraft):
-            return await self.paper.confirm(command.draft_id)
+            return await self.paper.confirm(command.draft_id, command.draft_hash)
         if isinstance(command, Refresh):
             return await self.paper.snapshot()
         limits = (await self.paper.set_limits(command.limits, command.reason)).limits
@@ -254,7 +299,8 @@ async def main() -> int:
             sessions, _provider(settings.market_provider), Audit(settings.code_version)
         )
         holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
-        core = Core(paper, Lease(sessions, paper.account_id, holder, settings.core_lease_seconds))
+        lease = Lease(sessions, paper.account_id, holder, settings.core_lease_seconds)
+        core = Core(paper, lease, settings.core_run_dir)
         server = _Server(
             uvicorn.Config(
                 create_app(core, settings.core_secret.get_secret_value()),

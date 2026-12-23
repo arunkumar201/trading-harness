@@ -9,7 +9,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from harness.calendar import close_of
 from harness.events import DomainEvent
@@ -127,6 +127,14 @@ class OrderTicket(ToolInput):
         description="Optional id of your own. Sending the same id again returns the first order "
         "instead of placing another.",
     )
+
+    @field_validator("quantity", "price", "trigger_price", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object) -> object:
+        """Pydantic reads JSON ``true`` as 1, which would buy one share."""
+        if isinstance(value, bool):
+            raise ValueError("must be a number")
+        return value
 
     @model_validator(mode="after")
     def _prices_match_type(self) -> OrderTicket:

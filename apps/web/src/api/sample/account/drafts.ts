@@ -12,6 +12,17 @@ const MAX_DRAFTS = 20;
 const areDrafts = (value: unknown): value is OrderDraft[] =>
   Array.isArray(value) && value.every((item) => readDraft(item) !== null);
 
+/** The backend sends a real hash. The page only passes it back, so the order's own text will do. */
+const hashOf = ({
+  symbol,
+  side,
+  quantity,
+  order_type,
+  price,
+  trigger_price,
+}: OrderDraft["ticket"]) =>
+  JSON.stringify([symbol, side, quantity, order_type, price, trigger_price]);
+
 /** Orders that the chat prepared, each waiting a few minutes for a person to confirm it. */
 export class OrderDrafts {
   private readonly account: PaperAccount;
@@ -34,6 +45,7 @@ export class OrderDrafts {
       ticket,
       estimated_value: toMoney(value),
       estimated_charges: toMoney(charges),
+      draft_hash: hashOf(ticket),
       expires_at: new Date(this.now() + DRAFT_LIFE_MS).toISOString(),
     };
     this.items = [draft, ...this.items].slice(0, MAX_DRAFTS);
@@ -47,13 +59,16 @@ export class OrderDrafts {
   }
 
   /** The draft's id is the order's `client_order_id`, so a draft becomes at most one order. */
-  confirm(id: string): OrderView {
+  confirm(id: string, draftHash: string): OrderView {
     const placed = this.account.placedAs(id);
     if (placed) return placed;
     const draft = this.items.find((item) => item.id === id);
     if (!draft) throw new ApiError("draft_not_found", "There is no such order draft.", 404);
     if (Date.parse(draft.expires_at) <= this.now()) {
       throw new ApiError("draft_expired", "This order draft has expired.", 410);
+    }
+    if (hashOf(draft.ticket) !== draftHash) {
+      throw new ApiError("draft_changed", "This draft is not the order you were shown.", 409);
     }
     return this.account.place({ ...draft.ticket, client_order_id: id }, "draft.confirm");
   }

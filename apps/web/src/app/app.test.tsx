@@ -51,6 +51,7 @@ it("asks for the password first, and for nothing from the backend until then", a
   await user.type(field, "secret{Enter}");
   expect(signIn).toHaveBeenCalledExactlyOnceWith("secret");
   expect(await workspace()).toBeVisible();
+  await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("secret");
 });
 
@@ -76,7 +77,6 @@ it("asks for the role again when a change is refused for lack of rights", async 
     setKillSwitch: () => Promise.reject(new ApiError("forbidden", "It needs trader.", 403)),
   });
   await user.click(await screen.findByRole("button", { name: "Stop trading" }));
-  await user.click(screen.getByRole("button", { name: "Stop trading" }));
   await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
   expect(await screen.findByRole("alert")).toHaveTextContent("It needs trader.");
 });
@@ -84,7 +84,7 @@ it("asks for the role again when a change is refused for lack of rights", async 
 it("goes back to the sign-in when the session has run out", async () => {
   const getSession = vi
     .fn<HarnessApi["getSession"]>()
-    .mockResolvedValueOnce({ required: true, authenticated: true })
+    .mockResolvedValueOnce({ required: true, authenticated: true, role: "admin", name: null })
     .mockResolvedValue(LOCKED);
   open({ getSession, getAccount: refused });
   expect(await password()).toHaveFocus();
@@ -131,7 +131,10 @@ it("opens the workspace when the backend does not answer", async () => {
 
 it("signs out from the palette", async () => {
   const signOut = vi.fn(async () => {});
-  const user = open({ getSession: async () => ({ required: true, authenticated: true }), signOut });
+  const user = open({
+    getSession: async () => ({ required: true, authenticated: true, role: "admin", name: null }),
+    signOut,
+  });
   await workspace();
   await user.keyboard("{Control>}k{/Control}Sign out{Enter}");
   expect(await password()).toBeVisible();

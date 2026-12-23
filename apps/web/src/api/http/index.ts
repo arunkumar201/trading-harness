@@ -138,8 +138,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       }),
     placeOrder: (ticket) =>
       http.json("/api/v1/paper/orders", orderView, { method: "POST", body: orderBody(ticket) }),
-    confirmDraft: (draft) =>
-      http.json(`/api/v1/paper/drafts/${id(draft)}/confirm`, orderView, { method: "POST" }),
+    confirmDraft: (draft, draftHash) =>
+      http.json(`/api/v1/paper/drafts/${id(draft)}/confirm`, orderView, {
+        method: "POST",
+        body: { draft_hash: draftHash },
+      }),
     dismissDraft: (draft) => http.send(`/api/v1/paper/drafts/${id(draft)}`, { method: "DELETE" }),
     cancelOrder: (order) =>
       http.json(`/api/v1/paper/orders/${id(order)}`, orderView, { method: "DELETE" }),

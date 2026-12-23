@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     # With sample prices the worker trains its own models, so that forecasts show with no commands.
     sample_models: bool = True
 
+    # Whose daily prices the worker keeps up to date. nse and bse download the exchange's files.
+    daily_prices: Annotated[list[Literal["sample", "nse", "bse"]], NoDecode] = ["sample"]
+    market_data_dir: Path = Path("data/market")
+
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
     chat_max_steps: int = Field(default=6, ge=1, le=20)
@@ -117,6 +121,9 @@ class Settings(BaseSettings):
     core_port: int = Field(default=8001, ge=1, le=65535)
     # A lease is renewed every third of this.
     core_lease_seconds: float = Field(default=15.0, ge=3, le=60)
+    # Its kill switch: the socket that scripts/halt.sh calls, and the HALT file. core/halt.py
+    # reads the same variable, with the same default.
+    core_run_dir: Path = Path("data/run")
 
     worldmonitor_url: str | None = None
     worldmonitor_api_key: SecretStr | None = None
@@ -141,6 +148,14 @@ class Settings(BaseSettings):
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [part.strip().rstrip("/") for part in value.split(",") if part.strip()]
+        return value
+
+    @field_validator("daily_prices", mode="before")
+    @classmethod
+    def _split_sources(cls, value: object) -> object:
+        if isinstance(value, str):
+            names = [part.strip().lower() for part in value.split(",") if part.strip()]
+            return [] if names == ["none"] else list(dict.fromkeys(names))
         return value
 
     @field_validator("database_url", mode="before")

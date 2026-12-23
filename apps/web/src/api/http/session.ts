@@ -22,7 +22,7 @@ export async function getSession(
     // A backend from before the sign-in. It says 401 here, and everywhere, when it wants a token,
     // which a page can't give. The panels then show its reason.
     if (isStatus(error, 404) || isStatus(error, 401)) {
-      return { required: false, authenticated: false };
+      return { required: false, authenticated: false, role: null, name: null };
     }
     throw error;
   }

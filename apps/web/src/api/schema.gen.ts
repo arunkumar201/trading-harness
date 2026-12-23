@@ -215,6 +215,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/data/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Data Status */
+        get: operations["data_status_api_v1_data_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market/quotes": {
         parameters: {
             query?: never;
@@ -1053,6 +1070,14 @@ export interface components {
             /** Attachment */
             attachment: string | null;
         };
+        /**
+         * ConfirmDraftRequest
+         * @description ``draft_hash`` comes from the draft on the person's screen.
+         */
+        ConfirmDraftRequest: {
+            /** Draft Hash */
+            draft_hash: string;
+        };
         /** ConnectorStatus */
         ConnectorStatus: {
             /** Name */
@@ -1114,6 +1139,45 @@ export interface components {
             slippage: number;
         };
         /**
+         * DailySourceStatus
+         * @description One source of daily prices. A session counts from 08:00 IST the next day.
+         */
+        DailySourceStatus: {
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "sample" | "nse" | "bse";
+            /** Synthetic */
+            synthetic: boolean;
+            /** Last Complete Session */
+            last_complete_session: string | null;
+            /** Expected Session */
+            expected_session: string | null;
+            /** Late */
+            late: boolean;
+            /** Gap Count */
+            gap_count: number;
+            /**
+             * Gaps
+             * @description Newest first, at most 100
+             */
+            gaps: components["schemas"]["PriceGap"][];
+            /** Rows */
+            rows: number;
+            /** Rejected Rows */
+            rejected_rows: number;
+            /**
+             * Rejected
+             * @description At most 50, from the last complete session
+             */
+            rejected: components["schemas"]["RejectedPrice"][];
+            /** Updated At */
+            updated_at: string | null;
+            /** Problem */
+            problem: string | null;
+        };
+        /**
          * DataMeta
          * @description Where prices came from. ``issues`` holds plain sentences about anything doubtful.
          */
@@ -1128,6 +1192,11 @@ export interface components {
             synthetic: boolean;
             /** Issues */
             issues?: string[];
+        };
+        /** DataStatus */
+        DataStatus: {
+            /** Sources */
+            sources: components["schemas"]["DailySourceStatus"][];
         };
         /**
          * Effect
@@ -1158,7 +1227,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "conflict" | "core_unavailable" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_password";
+            code: "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_password";
             /** Message */
             message: string;
         };
@@ -1959,6 +2028,21 @@ export interface components {
             /** Sellable Quantity */
             sellable_quantity: number;
         };
+        /** PriceGap */
+        PriceGap: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "missing" | "failed";
+            /** Detail */
+            detail: string | null;
+        };
         /**
          * Quality
          * @description How far a price can be trusted right now.
@@ -2007,6 +2091,15 @@ export interface components {
              * @enum {string}
              */
             books: "ok" | "pending" | "differences" | "unreadable" | "unknown";
+        };
+        /** RejectedPrice */
+        RejectedPrice: {
+            /** Line */
+            line: number;
+            /** Symbol */
+            symbol: string;
+            /** Reason */
+            reason: string;
         };
         /**
          * RiskLimits
@@ -2685,6 +2778,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -3053,6 +3147,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -3183,6 +3278,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -3319,6 +3415,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4118,6 +4215,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BarSeries"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    data_status_api_v1_data_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataStatus"];
                 };
             };
             /**
@@ -6340,6 +6555,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -6474,6 +6690,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -6608,6 +6825,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -6742,6 +6960,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -6813,7 +7032,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmDraftRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -6874,6 +7097,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -7016,6 +7240,7 @@ export interface operations {
             };
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
              *     - `login_off`: there is no password to log in with
              */
             409: {

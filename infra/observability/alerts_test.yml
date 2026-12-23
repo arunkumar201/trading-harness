@@ -1,0 +1,273 @@
+# For each alert: when it fires, and when it stays quiet. scripts/test.sh alerts runs these.
+# Time starts at 00:00 UTC on Thursday 1 January 1970. "0x9" is 0, then 9 more times 0.
+rule_files: [alerts.yml]
+evaluation_interval: 15s
+
+tests:
+  - name: a service stopped answering
+    interval: 15s
+    input_series:
+      - { series: 'up{job="api"}', values: 1x3 0x20 }
+      - { series: 'up{job="worker"}', values: 1x40 }
+    alert_rule_test:
+      - alertname: ServiceDown
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { job: api, severity: critical }
+            exp_annotations:
+              summary: "api is not answering"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/service-down.md
+  - name: no worker runs, so nothing reports for it
+    interval: 15s
+    input_series:
+      - { series: 'up{job="api"}', values: 1x20 }
+    alert_rule_test:
+      - alertname: ServiceDown
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { job: worker, severity: critical }
+            exp_annotations:
+              summary: "worker is not answering"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/service-down.md
+  - name: a service restarts within a minute
+    interval: 15s
+    input_series:
+      - { series: 'up{job="api"}', values: 1x3 0x2 1x20 }
+      - { series: 'up{job="worker"}', values: 1x40 }
+    alert_rule_test:
+      - alertname: ServiceDown
+        eval_time: 1m30s
+        exp_alerts: []
+      - alertname: ServiceDown
+        eval_time: 3m
+        exp_alerts: []
+  - name: core is down, which has an alert of its own
+    interval: 15s
+    input_series:
+      - { series: 'up{job="core"}', values: 0x20 }
+      - { series: 'up{job="worker"}', values: 1x40 }
+    alert_rule_test:
+      - alertname: ServiceDown
+        eval_time: 3m
+        exp_alerts: []
+  - name: 1 in 10 requests fails
+    interval: 15s
+    input_series:
+      - { series: 'http_requests_total{job="api",status="200"}', values: 0+9x80 }
+      - { series: 'http_requests_total{job="api",status="500"}', values: 0+1x80 }
+    alert_rule_test:
+      - alertname: ApiErrors
+        eval_time: 15m
+        exp_alerts:
+          - exp_labels: { severity: critical }
+            exp_annotations:
+              summary: "More than 5% of API requests are failing"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/api-errors.md
+  - name: 1 in 100 requests fails
+    interval: 15s
+    input_series:
+      - { series: 'http_requests_total{job="api",status="200"}', values: 0+99x80 }
+      - { series: 'http_requests_total{job="api",status="500"}', values: 0+1x80 }
+    alert_rule_test:
+      - alertname: ApiErrors
+        eval_time: 15m
+        exp_alerts: []
+  - name: 1 in 20 requests takes over a second
+    interval: 15s
+    input_series:
+      - { series: 'http_request_duration_seconds_bucket{job="api",route="/api/v1/market/overview",le="1.0"}', values: 0+95x120 }
+      - { series: 'http_request_duration_seconds_bucket{job="api",route="/api/v1/market/overview",le="2.5"}', values: 0+100x120 }
+      - { series: 'http_request_duration_seconds_bucket{job="api",route="/api/v1/market/overview",le="+Inf"}', values: 0+100x120 }
+    alert_rule_test:
+      - alertname: ApiSlow
+        eval_time: 25m
+        exp_alerts:
+          - exp_labels: { severity: warning }
+            exp_annotations:
+              summary: "1 in 100 API requests takes over a second"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/api-slow.md
+  - name: only the chat is slow
+    interval: 15s
+    input_series:
+      - { series: 'http_request_duration_seconds_bucket{job="api",route="/api/v1/market/overview",le="1.0"}', values: 0+100x120 }
+      - { series: 'http_request_duration_seconds_bucket{job="api",route="/api/v1/market/overview",le="+Inf"}', values: 0+100x120 }
+      - { series: 'http_request_duration_seconds_bucket{job="api",route="/api/v1/chat",le="1.0"}', values: 0x120 }
+      - { series: 'http_request_duration_seconds_bucket{job="api",route="/api/v1/chat",le="+Inf"}', values: 0+100x120 }
+    alert_rule_test:
+      - alertname: ApiSlow
+        eval_time: 25m
+        exp_alerts: []
+  - name: the prices of one source are not there at 08:00
+    interval: 15s
+    input_series:
+      - { series: 'daily_prices_late_total{job="worker",source="nse"}', values: 0x3 1x20 }
+      - { series: 'daily_prices_late_total{job="worker",source="bse"}', values: 0x23 }
+    alert_rule_test:
+      - alertname: DailyPricesLate
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { job: worker, source: nse, severity: warning }
+            exp_annotations:
+              summary: "The daily prices of nse were not there by 08:00 IST"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/daily-prices-late.md
+  - name: the late prices were counted hours ago
+    interval: 1m
+    input_series:
+      - { series: 'daily_prices_late_total{job="worker",source="nse"}', values: 0x3 1x120 }
+    alert_rule_test:
+      - alertname: DailyPricesLate
+        eval_time: 90m
+        exp_alerts: []
+  - name: PostgreSQL is gone
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{job="postgres"}', values: 1x3 0x20 }
+    alert_rule_test:
+      - alertname: PostgresDown
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { job: postgres, severity: critical }
+            exp_annotations:
+              summary: "PostgreSQL is down"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/postgres-down.md
+  - name: PostgreSQL restarts within a minute
+    interval: 15s
+    input_series:
+      - { series: 'pg_up{job="postgres"}', values: 1x3 0x2 1x20 }
+    alert_rule_test:
+      - alertname: PostgresDown
+        eval_time: 1m30s
+        exp_alerts: []
+      - alertname: PostgresDown
+        eval_time: 3m
+        exp_alerts: []
+  - name: Redis is gone
+    interval: 15s
+    input_series:
+      - { series: 'redis_up{job="redis"}', values: 1x3 0x20 }
+    alert_rule_test:
+      - alertname: RedisDown
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { job: redis, severity: critical }
+            exp_annotations:
+              summary: "Redis is down"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/redis-down.md
+  - name: Redis restarts within a minute
+    interval: 15s
+    input_series:
+      - { series: 'redis_up{job="redis"}', values: 1x3 0x2 1x20 }
+    alert_rule_test:
+      - alertname: RedisDown
+        eval_time: 1m30s
+        exp_alerts: []
+      - alertname: RedisDown
+        eval_time: 3m
+        exp_alerts: []
+  - name: Redis is 90% full
+    interval: 15s
+    input_series:
+      - { series: 'redis_memory_used_bytes{job="redis"}', values: 90x40 }
+      - { series: 'redis_memory_max_bytes{job="redis"}', values: 100x40 }
+    alert_rule_test:
+      - alertname: RedisNearlyFull
+        eval_time: 8m
+        exp_alerts:
+          - exp_labels: { job: redis, severity: warning }
+            exp_annotations:
+              summary: "Redis is over 85% full and refuses writes at 100%"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/redis-nearly-full.md
+  - name: Redis is 80% full
+    interval: 15s
+    input_series:
+      - { series: 'redis_memory_used_bytes{job="redis"}', values: 80x40 }
+      - { series: 'redis_memory_max_bytes{job="redis"}', values: 100x40 }
+    alert_rule_test:
+      - alertname: RedisNearlyFull
+        eval_time: 8m
+        exp_alerts: []
+  - name: core stopped answering
+    interval: 15s
+    input_series:
+      - { series: 'up{job="core"}', values: 1x3 0x20 }
+    alert_rule_test:
+      - alertname: CoreDown
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { job: core, severity: critical }
+            exp_annotations:
+              summary: "core, the one writer of the paper account, is not answering"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/core-down.md
+  - name: core restarts within a minute
+    interval: 15s
+    input_series:
+      - { series: 'up{job="core"}', values: 1x3 0x2 1x20 }
+    alert_rule_test:
+      - alertname: CoreDown
+        eval_time: 1m30s
+        exp_alerts: []
+      - alertname: CoreDown
+        eval_time: 3m
+        exp_alerts: []
+  - name: no price for 45 seconds, just after the open and just before the close
+    interval: 1m
+    input_series:
+      - { series: 'market_feed_age_seconds{job="market"}', values: 45x700 }
+    alert_rule_test:
+      - alertname: StaleFeed
+        eval_time: 3h46m
+        exp_alerts:
+          - exp_labels: { job: market, severity: critical }
+            exp_annotations:
+              summary: "No price has arrived for 45s while the market is open"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/stale-feed.md
+      - alertname: StaleFeed
+        eval_time: 9h59m
+        exp_alerts:
+          - exp_labels: { job: market, severity: critical }
+            exp_annotations:
+              summary: "No price has arrived for 45s while the market is open"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/stale-feed.md
+  - name: prices arrive while the market is open
+    interval: 1m
+    input_series:
+      - { series: 'market_feed_age_seconds{job="market"}', values: 5x700 }
+    alert_rule_test:
+      - alertname: StaleFeed
+        eval_time: 4h
+        exp_alerts: []
+  - name: no price before the open, after the close, and at 09:30 on Saturday
+    interval: 1m
+    input_series:
+      - { series: 'market_feed_age_seconds{job="market"}', values: 45x3200 }
+    alert_rule_test:
+      - alertname: StaleFeed
+        eval_time: 3h44m
+        exp_alerts: []
+      - alertname: StaleFeed
+        eval_time: 10h1m
+        exp_alerts: []
+      - alertname: StaleFeed
+        eval_time: 52h
+        exp_alerts: []
+  - name: two messages were given up on
+    interval: 15s
+    input_series:
+      - { series: 'redis_stream_length{job="redis",stream="harness:bus:orders.dead"}', values: 0x3 2x20 }
+    alert_rule_test:
+      - alertname: DeadLetters
+        eval_time: 2m
+        exp_alerts:
+          - exp_labels: { job: redis, stream: "harness:bus:orders.dead", severity: critical }
+            exp_annotations:
+              summary: "Messages given up on in harness:bus:orders.dead: 2"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/dead-letters.md
+  - name: messages wait in the topic itself, and the dead ones were sent again
+    interval: 15s
+    input_series:
+      - { series: 'redis_stream_length{job="redis",stream="harness:bus:orders"}', values: 50x20 }
+      - { series: 'redis_stream_length{job="redis",stream="harness:bus:orders.dead"}', values: 2x3 0x20 }
+    alert_rule_test:
+      - alertname: DeadLetters
+        eval_time: 2m
+        exp_alerts: []
