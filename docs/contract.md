@@ -5,7 +5,10 @@ Three parts are built side by side. This page is what they agree on. Change it f
 ## `packages/harness` (Python library, no web, no database)
 
 ```python
-# harness/tools.py     Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, ToolError
+# harness/tools/       Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, and the errors:
+#   ToolError > ToolInputError, ToolTimeout, ToolUnavailable, ToolForbidden
+#   The registry checks the arguments, stops a tool at Tool.timeout_s, and refuses an `admin` tool to everyone
+# harness/tools/testing.py   assert_tool_contract(tool, arguments): the checks every tool must pass
 
 # harness/market.py
 class Bar(BaseModel): date, open, high, low, close, volume
@@ -29,6 +32,7 @@ class UnknownSymbol(ToolError)
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
+# harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
 # harness/connectors.py  MarketConnector(provider), ResearchConnector(provider, on_run=None), PaperConnector(account)
 ```
 
@@ -96,7 +100,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
 // OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
-//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at"}
+//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at","synthetic":true}
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
 //   "positions":[{"symbol","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
 //   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,
@@ -128,6 +132,7 @@ sends a `: still working` comment line every 15 seconds.
 // ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at"}
 // Conversations list {"conversations":[{"id","title","created_at","updated_at"}]}
 // OrderTicket also takes "client_order_id" (same id returns the first order). OrderView also has "price","trigger_price".
+// OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
 ```
 
 - A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`

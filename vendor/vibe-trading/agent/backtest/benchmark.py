@@ -12,31 +12,16 @@ from typing import Any, Optional
 import numpy as np
 import pandas as pd
 
-from backtest.engines._market_hooks import matched_market, strip_local_prefix
 from backtest.loaders.base import resample_bars, source_interval
-from backtest.loaders.registry import is_no_network_fallback_source
-from backtest.loaders.yfinance_loader import DataLoader as YfinanceLoader
+from backtest.loaders.yahoo_loader import DataLoader as YahooLoader, is_nse_or_bse
 from backtest.metrics import bar_returns, buy_and_hold_return, entry_returns
 
 
 # -------------------------------------------------------------------
-# Benchmark map: market type → default ticker
+# Default benchmark: the Nifty 50 index
 # -------------------------------------------------------------------
 
-MARKET_BENCHMARKS: dict[str, Optional[str]] = {
-    "us_equity":  "SPY",
-    "hk_equity":  "2828.HK",    # Hang Seng China Enterprises Index ETF
-    "ca_equity":  "XIC.TO",     # S&P/TSX Capped Composite ETF
-    "br_equity":  "BOVA11.SA",  # iShares Ibovespa ETF
-    "a_share":    "000300.SH",  # CSI 300 (China A-share core index)
-    "uk_equity": "^FTSE",
-    "india_equity": "^NSEI",
-    "kr_equity": "^KS11",
-    "ar_equity": "^MERV",
-    "crypto":     "BTC-USDT",
-    "futures":    None,         # no common reference across contracts and venues
-    "forex":      None,         # no universal benchmark
-}
+DEFAULT_BENCHMARK = "^NSEI"
 
 
 @dataclass
@@ -113,25 +98,24 @@ def resolve_benchmark(
 
     Args:
         strategy_codes: Instruments being backtested (used for market inference).
-        source:         Data source name (tushare / yfinance / okx / akshare / ccxt).
+        source:         Data source name (``yahoo`` or ``local``).
         start_date:     Backtest start date.
         end_date:       Backtest end date.
         interval:       Bar interval (1m / 5m / 15m / 30m / 1H / 4H / 1D / 1W / 1M).
-        explicit:       Override ticker (e.g. "SPY" passed via config).
+        explicit:       Override ticker (e.g. "^BSESN" passed via config).
         loader:         Loader of the configured data source. When given, the
                         benchmark is fetched through it first, falling back to
-                        yfinance if it yields no data, except sources whose
-                        contract prohibits a fallback to a different source.
+                        Yahoo if it yields no data, except for ``local``.
 
     Returns:
         BenchmarkResult with return series and total return, or None if no
-        benchmark applies (forex, or fetch failure).
+        benchmark applies (not NSE / BSE, or fetch failure).
     """
     ticker = explicit or default_benchmark(strategy_codes, source)
     if ticker is None:
         return None
 
-    source_bound = is_no_network_fallback_source(source)
+    source_bound = source == "local"  # offline inputs never fetch
     if source_bound and getattr(loader, "name", None) != source:
         # Do not let a swapped loader bypass the configured source's boundary:
         # local must stay offline, and source-specific quote currencies and
@@ -177,25 +161,9 @@ def benchmark_from_prices(ticker: str, prices: pd.DataFrame) -> BenchmarkResult 
 # -------------------------------------------------------------------
 
 def default_benchmark(codes: list[str], source: str) -> str | None:
-    """Select a default only when all evaluated instruments identify one market."""
-    market = _infer_market(codes, source)
-    return MARKET_BENCHMARKS.get(market) if market else None
-
-
-def _infer_market(codes: list[str], source: str) -> str | None:
-    """Use the engine's market rules without its default for unknown instruments."""
-    markets = set()
-    for code in codes:
-        symbol = strip_local_prefix(code).strip().upper()
-        # Yahoo uses .SS for Shanghai. Bare six-digit codes are unambiguous
-        # on the Chinese stock sources, but not on a generic loader.
-        if symbol.endswith(".SS") and symbol[:-3].isdigit():
-            symbol = symbol[:-3] + ".SH"
-        elif source in {"akshare", "tushare", "baostock"} and len(symbol) == 6 and symbol.isdigit():
-            markets.add("a_share")
-            continue
-        markets.add(matched_market(symbol))
-    return markets.pop() if len(markets) == 1 else None
+    """The Nifty 50 when every evaluated instrument is NSE or BSE, else none."""
+    del source
+    return DEFAULT_BENCHMARK if codes and all(map(is_nse_or_bse, codes)) else None
 
 
 def _fetch_benchmark(
@@ -209,7 +177,7 @@ def _fetch_benchmark(
     """Fetch benchmark OHLCV data.
 
     Tries the configured source's loader first (when given). Falls back to
-    yfinance (single symbol, no auth) when no loader is given or it yields
+    Yahoo (single symbol, no auth) when no loader is given or it yields
     no data — unless ``allow_fallback`` is False (offline sources fail
     closed instead of making a network request). Weekly and monthly bars are
     built from daily ones the way the strategy's are (#1479).
@@ -229,7 +197,7 @@ def _fetch_benchmark(
     if not allow_fallback:
         return pd.DataFrame()
 
-    result = YfinanceLoader().fetch([ticker], start_date, end_date, interval=fetch_as)
+    result = YahooLoader().fetch([ticker], start_date, end_date, interval=fetch_as)
     return resample_bars(_extract_frame(result, ticker), interval)
 
 
