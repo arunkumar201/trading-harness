@@ -7,6 +7,7 @@ import json
 import logging
 import platform
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from importlib import metadata
 from pathlib import Path
@@ -25,10 +26,12 @@ from .evaluate import (
     build_report,
     head_factories,
     out_of_sample,
+    past_range,
     promotion_checks,
 )
 from .features import (
     CONTEXT_COLUMNS,
+    MIN_HISTORY,
     LookaheadError,
     assert_no_lookahead,
     build_features,
@@ -46,6 +49,7 @@ from .types import (
     Head,
     ModelCard,
     ModelStatus,
+    NoForecast,
     ReleaseCheck,
     utc,
 )
@@ -257,6 +261,14 @@ def next_weekday(session: date) -> date:
     return day
 
 
+@dataclass(frozen=True)
+class Answers:
+    """Every member stock of one session is in exactly one of the two."""
+
+    forecasts: list[Forecast]
+    refused: list[NoForecast]
+
+
 def forecast(
     data: MarketData,
     model_id: str,
@@ -267,7 +279,33 @@ def forecast(
     threads: int = 4,
     now: Callable[[], datetime] = _now,
 ) -> list[Forecast]:
-    """Forecast every member stock that traded on ``as_of`` (default: the newest session).
+    """The forecasts of ``answer``, without the stocks that have none."""
+    found = answer(
+        data,
+        model_id,
+        registry,
+        as_of=as_of,
+        next_session=next_session,
+        threads=threads,
+        now=now,
+    )
+    return found.forecasts
+
+
+def answer(
+    data: MarketData,
+    model_id: str,
+    registry: ModelRegistry,
+    *,
+    as_of: date | None = None,
+    next_session: date | None = None,
+    threads: int = 4,
+    now: Callable[[], datetime] = _now,
+) -> Answers:
+    """Forecast every member stock on ``as_of`` (default: the newest session), or say why not.
+
+    There is no forecast for a stock that did not trade, has too little history, or has a feature
+    far outside anything the model was trained on.
 
     Data after ``as_of`` is cut off before features are built. The next session comes from
     ``next_session`` or from the data's calendar, so that a holiday does not make a live
@@ -288,9 +326,26 @@ def forecast(
     known = data.truncated(session)
     frame = build_features(known)
     rows = frame[frame["session"] == pd.Timestamp(session)].reset_index(drop=True)
+    model = ForecastModel.from_artifacts(files, threads)
+    odd = pd.Series(model.seen.unusual(rows), index=rows["instrument_id"], dtype=object)
+    refused = [
+        NoForecast(
+            instrument_id=name,
+            as_of_session=session,
+            created_at=created,
+            spec=card.spec,
+            model_id=model_id,
+            data_kind=data.kind,
+            reason=reason,
+        )
+        for name, reason in _refusals(known, odd).items()
+    ]
+    rows = rows[[not names for names in odd]].reset_index(drop=True)
     if rows.empty:
-        return []
-    predicted = ForecastModel.from_artifacts(files, threads).predict(rows)
+        return Answers([], refused)
+    predicted = model.predict(rows)
+    weights = model.top_features(rows)
+    tested = card.report["heads"][Head.PROB_POSITIVE.value]["reliability"]
     settings = TrainSettings.model_validate(card.settings)
     costs = round_trip_cost(
         rows["instrument_id"],
@@ -306,7 +361,7 @@ def forecast(
     backfill = created >= entry_open or later_known
     fingerprint = known.fingerprint()
     records: list[dict[str, Any]] = rows[["instrument_id", *CONTEXT_COLUMNS]].to_dict("records")  # type: ignore[assignment]
-    return [
+    forecasts = [
         Forecast(
             forecast_id=Forecast.make_id(model_id, row["instrument_id"], session, card.spec),
             instrument_id=row["instrument_id"],
@@ -327,9 +382,30 @@ def forecast(
             model_status=card.status,
             data_kind=data.kind,
             data_fingerprint=fingerprint,
+            prob_positive_range=past_range(tested, float(predicted[Head.PROB_POSITIVE][i])),
+            top_features=weights[i],
         )
         for i, row in enumerate(records)
     ]
+    return Answers(forecasts, refused)
+
+
+def _refusals(known: MarketData, odd: pd.Series) -> dict[str, str]:
+    """Why each stock without a forecast has none. ``odd`` holds the unusual features by stock."""
+    today = known.sessions[-1]
+    bars = known.bars.groupby("instrument_id")["session"].agg(["count", "max"])
+    reasons = {}
+    for name in known.members_on(today):
+        if name in odd.index:
+            if odd[name]:
+                reasons[name] = f"unusual input, unlike the training data: {', '.join(odd[name])}"
+        elif name not in bars.index or bars.loc[name, "max"] < today:
+            reasons[name] = f"no trade on {today.date()}"
+        else:
+            reasons[name] = (
+                f"not enough history: {bars.loc[name, 'count']} of {MIN_HISTORY + 1} sessions"
+            )
+    return reasons
 
 
 def summary(card: ModelCard) -> str:
@@ -343,7 +419,9 @@ def summary(card: ModelCard) -> str:
 
 
 __all__ = [
+    "Answers",
     "ReproductionError",
+    "answer",
     "forecast",
     "next_weekday",
     "release_checks",

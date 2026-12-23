@@ -7,7 +7,7 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from .engine import forecast, summary, train
+from .engine import answer, summary, train
 from .evaluate import TrainSettings
 from .registry import FileModelRegistry
 from .sample import sample_market
@@ -41,7 +41,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         for spec in DEFAULT_SPECS:
             card = train(data, spec, settings, registry)
             print(summary(card))
-            print(f"  saved {store.save(forecast(data, card.model_id, registry))} new forecasts")
+            found = answer(data, card.model_id, registry)
+            print(f"  saved {store.save(found.forecasts)} new forecasts")
+            for refused in found.refused:
+                print(f"  no forecast for {refused.instrument_id}: {refused.reason}")
     return 0
 
 

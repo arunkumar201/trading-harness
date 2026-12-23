@@ -7,7 +7,7 @@ predictions from inside the training period. Models are saved as text and JSON, 
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Any, Protocol, Self, cast
 
 import lightgbm as lgb
@@ -23,7 +23,7 @@ from sklearn.linear_model import (  # type: ignore[import-untyped, unused-ignore
 )
 
 from .splits import purged_blocks
-from .types import PROBABILITY_HEADS, Head, Record
+from .types import PROBABILITY_HEADS, FeatureWeight, Head, Record
 
 LABEL_OF: dict[Head, str] = {
     Head.EXPECTED_RETURN: "ret",
@@ -32,6 +32,12 @@ LABEL_OF: dict[Head, str] = {
     Head.PROB_LOSS: "loss_hit",
 }
 _CLIP = 1e-4
+# Below this many rows an isotonic curve follows the noise, so the two-parameter curve is used.
+MIN_ISOTONIC_ROWS = 1000
+# How far outside the training values an input may lie, as a share of their whole width.
+_ROOM = 0.25
+# A feature that was missing less often than this in training is unusual when it is missing.
+_RARELY_MISSING = 0.01
 _FEW = (
     "ret_5",
     "ret_20",
@@ -102,6 +108,11 @@ class LightGbmHead:
 
     def predict(self, x: pd.DataFrame) -> np.ndarray:
         return np.asarray(self.booster.predict(x, num_threads=self.threads), dtype="float64")
+
+    def contributions(self, x: pd.DataFrame) -> np.ndarray:
+        """How far each feature moved the raw score of each row (SHAP values)."""
+        found = self.booster.predict(x, num_threads=self.threads, pred_contrib=True)
+        return np.asarray(found, dtype="float64")[:, :-1]  # the last column is the average
 
     def dump(self) -> str:
         # The thread count does not change the model, so keep it out of the saved text.
@@ -190,7 +201,7 @@ class Calibrator:
     """Maps raw head output to an honest number.
 
     sigmoid: Platt scaling with two parameters; safe on small, overlapping samples.
-    isotonic: any rising curve; needs a lot of data.
+    isotonic: any rising curve; needs a lot of data. Small samples get sigmoid instead.
     shrink: pulls expected returns toward the average by a factor learned out of fold.
     """
 
@@ -208,7 +219,7 @@ class Calibrator:
             return cls("shrink", (center, min(max(slope, 0.0), 1.0)), (float(target.mean()),))
         if y.min() == y.max() or float(np.std(raw)) < 1e-9:
             return cls("sigmoid", (0.0, float(_logit(y.mean()))), ())
-        if method == "isotonic":
+        if method == "isotonic" and len(y) >= MIN_ISOTONIC_ROWS:
             curve = IsotonicRegression(y_min=_CLIP, y_max=1 - _CLIP, out_of_bounds="clip")
             curve.fit(raw, y)
             points = (curve.X_thresholds_, curve.y_thresholds_)
@@ -229,6 +240,40 @@ class Calibrator:
         return np.asarray(_sigmoid(slope * _logit(raw) + intercept))
 
 
+@dataclass(frozen=True)
+class SeenInputs:
+    """What each feature looked like in training. A model knows nothing about other inputs."""
+
+    lowest: dict[str, float]
+    highest: dict[str, float]
+    always: tuple[str, ...]
+    """The features that were almost never missing."""
+
+    @classmethod
+    def of(cls, x: pd.DataFrame) -> SeenInputs:
+        known = x.loc[:, x.notna().any()]
+        missing = x.isna().mean()
+        return cls(
+            lowest={str(k): float(v) for k, v in known.min().items()},
+            highest={str(k): float(v) for k, v in known.max().items()},
+            always=tuple(str(k) for k in x.columns[missing < _RARELY_MISSING]),
+        )
+
+    def unusual(self, x: pd.DataFrame) -> list[tuple[str, ...]]:
+        """For each row, the features far outside the training values, or missing unlike there."""
+        names = list(self.lowest)
+        lowest, highest = pd.Series(self.lowest), pd.Series(self.highest)
+        room = _ROOM * (highest - lowest) + 1e-9
+        values = x[names]
+        odd = (values < lowest - room) | (values > highest + room)
+        for name in self.always:
+            odd[name] |= x[name].isna()
+        return [
+            tuple(name for name, is_odd in zip(names, row, strict=True) if is_odd)
+            for row in odd.to_numpy()
+        ]
+
+
 @dataclass
 class ForecastModel:
     """Four calibrated heads that are trained and saved together."""
@@ -236,6 +281,7 @@ class ForecastModel:
     heads: dict[Head, HeadModel]
     calibrators: dict[Head, Calibrator]
     features: tuple[str, ...]
+    seen: SeenInputs
 
     def predict(self, x: pd.DataFrame) -> Predictions:
         ordered = x.loc[:, list(self.features)]
@@ -246,6 +292,22 @@ class ForecastModel:
             for head, model in self.heads.items()
         }
 
+    def top_features(self, x: pd.DataFrame, count: int = 3) -> list[tuple[FeatureWeight, ...]]:
+        """For each row, the features that moved the chance of a gain most.
+
+        Empty when calibration found no signal, because then every stock gets the same chance.
+        """
+        flat = self.calibrators.get(Head.PROB_POSITIVE)
+        if flat is not None and flat.kind == "sigmoid" and flat.x[0] == 0:
+            return [()] * len(x)
+        booster = cast(LightGbmHead, self.heads[Head.PROB_POSITIVE])
+        moved = booster.contributions(x.loc[:, list(self.features)])
+        best = np.argsort(-np.abs(moved), axis=1, kind="stable")[:, :count]
+        return [
+            tuple(FeatureWeight(name=self.features[i], weight=float(row[i])) for i in top if row[i])
+            for row, top in zip(moved, best, strict=True)
+        ]
+
     def artifacts(self) -> dict[str, bytes]:
         """Files to save. Only the LightGBM model is ever saved, never a baseline."""
         files = {
@@ -254,6 +316,7 @@ class ForecastModel:
         }
         meta = {
             "features": list(self.features),
+            "seen": asdict(self.seen),
             "calibrators": {
                 head.value: {"kind": c.kind, "x": list(c.x), "y": list(c.y)}
                 for head, c in self.calibrators.items()
@@ -274,6 +337,9 @@ class ForecastModel:
                 for name, c in meta["calibrators"].items()
             },
             features=tuple(meta["features"]),
+            seen=SeenInputs(
+                meta["seen"]["lowest"], meta["seen"]["highest"], tuple(meta["seen"]["always"])
+            ),
         )
 
 
@@ -311,7 +377,7 @@ def fit_model(
             if done.any():
                 level = _level_blocks(raw[done], block[done], head)
                 calibrators[head] = Calibrator.fit(level, y[done], head, method)
-    return ForecastModel(heads, calibrators, tuple(x.columns))
+    return ForecastModel(heads, calibrators, tuple(x.columns), SeenInputs.of(x))
 
 
 __all__ = [
@@ -322,5 +388,6 @@ __all__ = [
     "LightGbmHead",
     "LightGbmSettings",
     "LinearHead",
+    "SeenInputs",
     "fit_model",
 ]
