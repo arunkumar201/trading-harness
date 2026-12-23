@@ -9,8 +9,6 @@
 !packages
 !vendor
 !infra/nginx
-# An archive with broker and live order code: kept out of every image.
-vendor/vibe-trading-full
 **/.env
 **/.env.*
 **/node_modules
