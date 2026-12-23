@@ -528,6 +528,7 @@ class PaperAccount:
             "SessionStarted",
             {
                 "session": day.isoformat(),
+                "previous_session": before.isoformat(),
                 "day_start_equity": str(book.day_start_equity),
                 "equity": str(equity),
                 "peak_equity": str(book.peak_equity),

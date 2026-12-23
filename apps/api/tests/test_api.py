@@ -58,6 +58,7 @@ async def test_services_and_tools(client: Client) -> None:
         "run_backtest",
         "get_factor_ic",
         "get_paper_account",
+        "get_paper_performance",
         "draft_paper_order",
         "cancel_paper_order",
         "get_world_events",
@@ -357,6 +358,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/research/backtests/{run_id}",
         "GET /api/v1/paper/account",
         "GET /api/v1/paper/risk",
+        "GET /api/v1/paper/performance",
         "GET /api/v1/audit",
         "GET /api/v1/paper/orders",
         "POST /api/v1/paper/orders",
@@ -393,6 +395,7 @@ _MONEY = {
         *("realised_pnl", "unrealised_pnl", "charges_paid"),
     ),
     "PositionView": ("average_price", "last_price", "market_value", "unrealised_pnl"),
+    "PerformancePoint": ("equity",),
     "OrderView": ("price", "trigger_price", "average_price", "charges"),
     "RiskLimits-Output": ("max_order_value", "max_daily_loss", "tick_size"),
 }
@@ -409,6 +412,7 @@ async def test_money_is_text(client: Client) -> None:
     parts = {
         "AccountSnapshot": [account],
         "PositionView": account["positions"],
+        "PerformancePoint": (await client.get("/api/v1/paper/performance")).json()["points"],
         "OrderView": account["orders"],
         "RiskLimits-Output": [account["limits"]],
     }

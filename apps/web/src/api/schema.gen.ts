@@ -298,6 +298,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/paper/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paper Performance */
+        get: operations["paper_performance_api_v1_paper_performance_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -755,6 +772,14 @@ export interface components {
             bars: components["schemas"]["Bar"][];
             meta: components["schemas"]["DataMeta"];
         };
+        /** Benchmark */
+        Benchmark: {
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            total_return: components["schemas"]["Metric"];
+        };
         /** Breadth */
         Breadth: {
             /**
@@ -1198,6 +1223,16 @@ export interface components {
             members: number;
             meta: components["schemas"]["DataMeta"];
         };
+        /**
+         * Metric
+         * @description A fraction or ratio. When ``value`` is null, ``reason`` says why.
+         */
+        Metric: {
+            /** Value */
+            value: number | null;
+            /** Reason */
+            reason?: string | null;
+        };
         /** Mover */
         Mover: {
             /** Symbol */
@@ -1306,6 +1341,52 @@ export interface components {
             sectors: components["schemas"]["SectorChange"][];
             movers: components["schemas"]["Movers"];
             index: components["schemas"]["IndexSeries"];
+        };
+        /**
+         * PaperPerformance
+         * @description Returns are after charges. ``max_drawdown`` is 0 or below. ``volatility`` and ``sharpe`` are
+         *     for a year of 252 sessions, and ``sharpe`` takes the risk-free rate as 0.
+         */
+        PaperPerformance: {
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Sessions */
+            sessions: number;
+            /** Points */
+            points: components["schemas"]["PerformancePoint"][];
+            total_return: components["schemas"]["Metric"];
+            max_drawdown: components["schemas"]["Metric"];
+            volatility: components["schemas"]["Metric"];
+            sharpe: components["schemas"]["Metric"];
+            benchmark: components["schemas"]["Benchmark"];
+            excess_return: components["schemas"]["Metric"];
+            /** Source */
+            source: string;
+            /** Synthetic */
+            synthetic: boolean;
+        };
+        /**
+         * PerformancePoint
+         * @description The account at the close of one session. ``benchmark`` starts at 100.
+         */
+        PerformancePoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Equity */
+            equity: string;
+            /** Benchmark */
+            benchmark: number | null;
         };
         /**
          * PlaceOrderRequest
@@ -4155,6 +4236,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RiskView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    paper_performance_api_v1_paper_performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperPerformance"];
                 };
             };
             /**

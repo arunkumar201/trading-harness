@@ -52,6 +52,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "run_backtest": {},
     "get_factor_ic": {"factor": "roc20"},
     "get_paper_account": {},
+    "get_paper_performance": {},
     "draft_paper_order": {"symbol": SYMBOL, "side": "BUY", "quantity": 1},
     "get_live_analysis": {"symbol": SYMBOL},
     "scan_live_analysis": {},
@@ -105,6 +106,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     listed = (await ask("GET", paper + "/orders"))["orders"]
     assert listed
     found |= {f"order {o['id']} in the list": o for o in listed}
+    found["performance"] = await ask("GET", paper + "/performance")
     for name, arguments in TOOLS.items():
         found[f"tool {name}"] = await ask("POST", tool, {"arguments": arguments}, name=name)
     stop = {"engaged": True, "reason": "test"}
