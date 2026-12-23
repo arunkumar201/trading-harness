@@ -13,7 +13,6 @@ from typing import Any
 
 import pandas as pd
 from harness.market import MarketDataProvider
-from harness.research import purged_walk_forward
 from harness.strategy import Strategy
 
 from harness_backtest.engine import RunResult, run_backtest
@@ -80,11 +79,13 @@ def walk_forward(
     """
     if not choices:
         raise ValueError("there is nothing to choose from")
+    if train <= 0 or test <= 0:
+        raise ValueError("train and test must be above 0")
     index = pd.DatetimeIndex(sessions(source, start, end))
     periods = []
-    for fold in purged_walk_forward(index, train, test, horizon=0):
-        learn = fold.train[0].date(), fold.train[-1].date()
-        judge = fold.test[0].date(), fold.test[-1].date()
+    for at in range(train, len(index) - test + 1, test):
+        learn = index[at - train].date(), index[at - 1].date()
+        judge = index[at].date(), index[at + test - 1].date()
         scores: dict[str, float | None] = {}
         for name, make in choices.items():
             seen = run_backtest(source, make(), start=learn[0], end=learn[1], **options)
