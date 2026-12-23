@@ -1,4 +1,4 @@
-import type { OrderStatus, OrderView, Side } from "@/api/types";
+import type { OrderStatus, OrderView, Side, TradingState } from "@/api/types";
 import { formatInr, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
@@ -13,7 +13,7 @@ const STATUS_WORD: Record<OrderStatus, string> = {
 };
 
 /** States that `status` alone would describe wrongly. */
-const STATE_WORD: Partial<Record<NonNullable<OrderView["state"]>, string>> = {
+const ORDER_STATE_WORD: Partial<Record<NonNullable<OrderView["state"]>, string>> = {
   UNKNOWN: "Not confirmed",
   CANCEL_PENDING: "Cancelling",
   EXPIRED: "Expired",
@@ -22,13 +22,19 @@ const STATE_WORD: Partial<Record<NonNullable<OrderView["state"]>, string>> = {
 type Progress = Pick<OrderView, "status" | "state">;
 
 export const statusWord = ({ status, state }: Progress): string =>
-  (state && STATE_WORD[state]) ?? STATUS_WORD[status];
+  (state && ORDER_STATE_WORD[state]) ?? STATUS_WORD[status];
 
 /** Not yet with the venue, or not proven to be: the backend refuses to cancel these. */
 const NOT_CANCELLABLE: Progress["state"][] = ["INITIALIZED", "SUBMITTED", "UNKNOWN"];
 
 export const canCancel = ({ status, state }: Progress): boolean =>
   isWaiting(status) && state !== "CANCEL_PENDING" && !NOT_CANCELLABLE.includes(state);
+
+export const STATE_WORD: Record<TradingState, string> = {
+  ACTIVE: "Active",
+  REDUCING: "Reducing only",
+  HALTED: "Halted",
+};
 
 export const isWaiting = (status: OrderStatus): boolean =>
   status === "OPEN" || status === "PARTIAL";

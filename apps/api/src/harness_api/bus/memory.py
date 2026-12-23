@@ -65,6 +65,11 @@ class MemoryBus:
         reader.pending[message.id] = (time.monotonic(), message)
         return message
 
+    async def uncount(self, topic: Topic, consumer: str, member: str, message: Message) -> None:
+        reader = self._readers[topic, consumer]
+        if message.id in reader.pending:
+            self._hand_out(reader, Message(message.id, message.data, message.tries - 1))
+
     async def ack(self, topic: Topic, consumer: str, message: Message) -> None:
         self._readers[topic, consumer].pending.pop(message.id, None)
 

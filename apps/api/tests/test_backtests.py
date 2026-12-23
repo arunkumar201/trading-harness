@@ -3,10 +3,11 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import threading
 import time
 
 import pytest
-from api_support import Client, Connect, make_provider, until
+from api_support import Client, Connect, make_provider, send_half_a_result, until
 from harness.research import BacktestSpec
 from harness.tools import ToolError
 from harness_api.backtests import BacktestPool
@@ -47,6 +48,26 @@ async def test_a_run_that_takes_too_long_is_stopped() -> None:
     pool._timeout = 60
     assert await pool._run(os.getpid) != pid
     await pool.close()
+
+
+async def test_a_worker_stopped_while_it_sends_a_result_does_not_hang_the_app() -> None:
+    pool = BacktestPool(make_provider, workers=1, timeout=1)
+    await _start(pool)
+    worker = pool._workers[0]
+    executor = worker._pool
+    assert executor is not None
+    writer = executor._result_queue._writer
+    run = asyncio.create_task(pool._run(send_half_a_result))
+    await asyncio.sleep(0.5)
+    stopping = threading.Thread(target=worker.stop, kwargs={"wait": True})
+    stopping.start()
+    try:
+        await asyncio.to_thread(stopping.join, 10)
+        assert not stopping.is_alive()
+    finally:
+        writer.close()  # so that a failure doesn't hang the test run too
+        await asyncio.gather(run, return_exceptions=True)
+        await pool.close()
 
 
 def _alive(pid: int) -> bool:

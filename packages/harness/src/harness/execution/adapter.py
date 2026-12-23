@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 
 from harness.domain import Price, Quantity, Quote, UtcTime
 from harness.execution.rules import BlockReason
-from harness.orders import Order
+from harness.orders import Order, OrderState
 
 
 class _Report(BaseModel):
@@ -56,6 +56,16 @@ class BlockedFill(_Report):
 ExecutionEvent = OrderTriggered | OrderFilled | OrderExpired
 
 
+class VenueOrder(BaseModel):
+    """What the venue knows of one order, for settling one whose answer was lost."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    state: OrderState
+    fills: tuple[OrderFilled, ...] = ()
+    """Every one since the venue got the order, oldest first."""
+
+
 class ExecutionAdapter(Protocol):
     def submit(self, order: Order) -> None:
         """Take an order that passed every check. The same id again does nothing."""
@@ -69,6 +79,14 @@ class ExecutionAdapter(Protocol):
         """What this trade did to the waiting orders. ``quantity`` is how many shares traded."""
         ...
 
+    def expire(self) -> list[ExecutionEvent]:
+        """End the orders whose session is over. Call it after the close, when no trade comes."""
+        ...
+
+    def find(self, order_id: str) -> VenueOrder | None:
+        """The venue's record of an order. None only if it never got one with this id."""
+        ...
+
 
 __all__ = [
     "BlockedFill",
@@ -77,4 +95,5 @@ __all__ = [
     "OrderExpired",
     "OrderFilled",
     "OrderTriggered",
+    "VenueOrder",
 ]

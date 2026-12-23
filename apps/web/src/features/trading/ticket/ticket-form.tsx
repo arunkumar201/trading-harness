@@ -67,7 +67,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
   const [focusRequest, setFocusRequest] = useState(seed ? 1 : 0);
   const form = useRef<HTMLFormElement>(null);
   const quantity = useRef<HTMLInputElement>(null);
-  const blocked = account.kill_switch.engaged || refused;
+  const blocked = account.trading_state === "HALTED" || refused;
 
   useEffect(() => {
     if (focusRequest) quantity.current?.focus();

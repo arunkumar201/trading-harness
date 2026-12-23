@@ -24,7 +24,6 @@ from harness_analysis import AnalysisConnector, AnalysisService
 from harness_market import AnnouncementsConnector, AnnouncementStore
 from harness_research import Research, build_research
 from langchain_core.language_models import BaseChatModel
-from redis.asyncio import Redis
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -32,6 +31,7 @@ from harness_api.alerts import Alerts, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Logins
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
+from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
 from harness_api.chat.forecast_tool import ForecastConnector
@@ -40,13 +40,14 @@ from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
 from harness_api.context import Caller, caller, set_caller
 from harness_api.core.commands import CoreClient
+from harness_api.core.india import indian_rules
 from harness_api.core.paper import CorePaperService
+from harness_api.core.relay import OutboxRelay
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.forecast_reader import ForecastReader
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
-from harness_api.outbox import OutboxRelay
 from harness_api.paper import PaperService, StoredPaperConnector
 from harness_api.quotes import LivePrices
 from harness_api.runner import ToolRunner
@@ -175,12 +176,7 @@ async def build_services(
     )
 
     relay = (
-        OutboxRelay(
-            sessions,
-            Redis.from_url(
-                settings.redis_url.get_secret_value(), socket_timeout=5, socket_connect_timeout=5
-            ),
-        )
+        OutboxRelay(sessions, RedisBus.from_url(settings.redis_url.get_secret_value()))
         if settings.redis_url
         else None
     )
@@ -188,6 +184,7 @@ async def build_services(
         "clock": overrides.clock,
         "draft_minutes": settings.draft_minutes,
         "on_commit": relay.wake if relay is not None else lambda: None,
+        "rules": indian_rules(provider, settings.instruments_file),
     }
     paper = PaperService(sessions, provider, audit, **paper_options)
     if settings.core_url is not None and settings.core_secret is not None:
@@ -323,7 +320,7 @@ async def _start(services: Services, trading: bool) -> None:
             return
         await services.paper.recover()
         if services.relay is not None:
-            _in_background(services, services.relay.run())
+            _in_background(services, services.relay.run(services.engine))
 
     async def keep_trying() -> None:
         while True:

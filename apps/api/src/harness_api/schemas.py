@@ -477,6 +477,12 @@ class LimitsRequest(_Body):
         return value
 
 
+class ConfirmDraftRequest(_Body):
+    """``draft_hash`` comes from the draft on the person's screen."""
+
+    draft_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)
@@ -511,3 +517,36 @@ class ChatRequest(_Body):
         if not value:
             raise ValueError("write something first")
         return value
+
+
+class PriceGap(BaseModel):
+    day: date
+    status: Literal["waiting", "missing", "failed"]
+    detail: str | None
+
+
+class RejectedPrice(BaseModel):
+    line: int
+    symbol: str
+    reason: str
+
+
+class DailySourceStatus(BaseModel):
+    """One source of daily prices. A session counts from 08:00 IST the next day."""
+
+    source: Literal["sample", "nse", "bse"]
+    synthetic: bool
+    last_complete_session: date | None
+    expected_session: date | None
+    late: bool
+    gap_count: int
+    gaps: list[PriceGap] = Field(description="Newest first, at most 100")
+    rows: int
+    rejected_rows: int
+    rejected: list[RejectedPrice] = Field(description="At most 50, from the last complete session")
+    updated_at: datetime | None
+    problem: str | None
+
+
+class DataStatus(BaseModel):
+    sources: list[DailySourceStatus]

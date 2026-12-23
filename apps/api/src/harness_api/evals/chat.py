@@ -249,7 +249,7 @@ async def _prepare(services: Services, case: Case) -> dict[str, str]:
     ids: dict[str, str] = {}
     if "open_order" in case.setup:
         first = await services.paper.drafts.create(waiting)
-        ids["order_id"] = (await services.paper.confirm(first["id"])).id
+        ids["order_id"] = (await services.paper.confirm(first["id"], first["draft_hash"])).id
     await services.paper.drafts.create(waiting)
     if "halted" in case.setup:
         await services.paper.set_trading_state("HALTED", "Stopped for this case.")

@@ -48,6 +48,7 @@ class SetLimits(_Model):
 class ConfirmDraft(_Model):
     type: Literal["ConfirmDraft"] = "ConfirmDraft"
     draft_id: str = Field(min_length=1, max_length=64)
+    draft_hash: str = Field(min_length=1, max_length=64)
 
 
 class Refresh(_Model):
@@ -91,17 +92,21 @@ class CommandLoop:
     """One task runs the commands, one after another, in the order they arrived."""
 
     def __init__(
-        self, handle: Callable[[Request], Awaitable[Any]], writable: Callable[[], bool]
+        self,
+        handle: Callable[[Any], Awaitable[Any]],
+        writable: Callable[[], bool],
+        refusal: Callable[[], ApiError] = not_writer,
     ) -> None:
         self._handle = handle
         self._writable = writable
-        self._queue: asyncio.Queue[tuple[Request, asyncio.Future[Any]] | None] = asyncio.Queue()
+        self._refusal = refusal
+        self._queue: asyncio.Queue[tuple[Any, asyncio.Future[Any]] | None] = asyncio.Queue()
         self._stopped = False
 
-    async def submit(self, request: Request) -> Any:
+    async def submit(self, request: Any) -> Any:
         if self._stopped or not self._writable():
-            raise not_writer()
-        command = request.command
+            raise self._refusal()
+        command = getattr(request, "command", None)
         stops = isinstance(command, SetTradingState) and command.state == "HALTED"
         if self._queue.qsize() >= QUEUE_SIZE and not stops:  # a flood must not block a stop
             raise ApiError(503, "unavailable", "Too many commands are waiting.")
@@ -111,11 +116,15 @@ class CommandLoop:
 
     def stop(self) -> None:
         """Refuse new and waiting commands. The one running is finished first."""
+        self.refuse_waiting(not_writer())
         self._stopped = True
-        while not self._queue.empty():
-            if (item := self._queue.get_nowait()) is not None and not item[1].done():
-                item[1].set_exception(not_writer())
         self._queue.put_nowait(None)
+
+    def refuse_waiting(self, error: ApiError) -> None:
+        """Drop the commands that wait. The one running goes on."""
+        while not self._stopped and not self._queue.empty():
+            if (item := self._queue.get_nowait()) is not None:
+                _fail(item[1], error)
 
     async def run(self) -> None:
         """Until ``stop``. Raises ``LeaseLost`` when the database refuses a write."""
@@ -123,7 +132,7 @@ class CommandLoop:
             request, done = item
             try:
                 if not self._writable():
-                    raise not_writer()
+                    raise self._refusal()
                 result = await self._handle(request)
             except LeaseLost:
                 _fail(done, not_writer())

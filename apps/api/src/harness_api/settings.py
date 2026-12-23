@@ -77,6 +77,9 @@ class Settings(BaseSettings):
     otel_exporter_otlp_endpoint: str | None = None
 
     market_provider: Literal["synthetic", "bhavcopy"] = "synthetic"
+    # Each stock's tick, lot and price band by date, as InstrumentMaster.to_csv writes them.
+    # Used with real prices only. Without it, the account's own limits count.
+    instruments_file: Path | None = None
     market_cache_seconds: float = Field(default=60.0, ge=0)
     # Made-up live prices for the real-time analysis, across all stocks. 0 turns them off.
     # Only used with the synthetic market provider. With Redis the market process makes them.
@@ -90,6 +93,10 @@ class Settings(BaseSettings):
     forecast_dir: Path = Path("data/forecasts")
     # With sample prices the worker trains its own models, so that forecasts show with no commands.
     sample_models: bool = True
+
+    # Whose daily prices the worker keeps up to date. nse and bse download the exchange's files.
+    daily_prices: Annotated[list[Literal["sample", "nse", "bse"]], NoDecode] = ["sample"]
+    market_data_dir: Path = Path("data/market")
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
@@ -117,6 +124,9 @@ class Settings(BaseSettings):
     core_port: int = Field(default=8001, ge=1, le=65535)
     # A lease is renewed every third of this.
     core_lease_seconds: float = Field(default=15.0, ge=3, le=60)
+    # Its kill switch: the socket that scripts/halt.sh calls, and the HALT file. core/halt.py
+    # reads the same variable, with the same default.
+    core_run_dir: Path = Path("data/run")
 
     worldmonitor_url: str | None = None
     worldmonitor_api_key: SecretStr | None = None
@@ -141,6 +151,14 @@ class Settings(BaseSettings):
     def _split_origins(cls, value: object) -> object:
         if isinstance(value, str):
             return [part.strip().rstrip("/") for part in value.split(",") if part.strip()]
+        return value
+
+    @field_validator("daily_prices", mode="before")
+    @classmethod
+    def _split_sources(cls, value: object) -> object:
+        if isinstance(value, str):
+            names = [part.strip().lower() for part in value.split(",") if part.strip()]
+            return [] if names == ["none"] else list(dict.fromkeys(names))
         return value
 
     @field_validator("database_url", mode="before")
@@ -175,6 +193,13 @@ class Settings(BaseSettings):
         if value is not None and not (value / "index.html").is_file():
             raise ValueError("WEB_DIST_DIR has no index.html. Build the web app first.")
         return None if value is None else value.resolve()
+
+    @field_validator("instruments_file")
+    @classmethod
+    def _is_there(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_file():
+            raise ValueError("INSTRUMENTS_FILE is not a file")
+        return value
 
     @field_validator("worldmonitor_url", "otel_exporter_otlp_endpoint", "core_url")
     @classmethod

@@ -46,6 +46,9 @@ class Bus(Publisher, Protocol):
     async def claim(self, topic: Topic, consumer: str, member: str, idle: float) -> Message | None:
         """Take over a message that was handed out over ``idle`` seconds ago and not finished."""
 
+    async def uncount(self, topic: Topic, consumer: str, member: str, message: Message) -> None:
+        """This time doesn't count as a try. The message stays handed out to ``member``."""
+
     async def ack(self, topic: Topic, consumer: str, message: Message) -> None:
         """Finished: never hand it to this consumer again."""
 

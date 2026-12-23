@@ -82,6 +82,17 @@ class RedisBus:
             if start == "0-0":
                 return None
 
+    async def uncount(self, topic: Topic, consumer: str, member: str, message: Message) -> None:
+        await self._redis.xclaim(
+            _stream(topic),
+            consumer,
+            member,
+            min_idle_time=0,
+            message_ids=[message.id],
+            retrycount=message.tries - 1,
+            justid=True,  # or this claim would count as well
+        )
+
     async def ack(self, topic: Topic, consumer: str, message: Message) -> None:
         await self._redis.xack(_stream(topic), consumer, message.id)
 

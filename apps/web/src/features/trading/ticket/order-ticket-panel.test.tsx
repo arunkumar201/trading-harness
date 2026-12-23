@@ -392,11 +392,21 @@ describe("filling in", () => {
 
 describe("stopped trading", () => {
   it("disables the form and gives the reason", async () => {
-    await setup({ kill_switch: { engaged: true, reason: "Daily loss limit reached." } });
+    await setup({
+      trading_state: "HALTED",
+      trading_state_reason: "Daily loss limit reached.",
+    });
     expect(screen.getByText(/Daily loss limit reached\./)).toBeVisible();
     expect(field("Quantity")).toBeDisabled();
     expect(button("Review order")).toBeDisabled();
   });
+});
+
+it("says that only sells go through while reducing, and leaves the form open for them", async () => {
+  await setup({ trading_state: "REDUCING", trading_state_reason: "Fell 10% from the peak." });
+  expect(screen.getByText("Only sells go through")).toBeVisible();
+  expect(screen.getByText(/Fell 10% from the peak\./)).toBeVisible();
+  expect(button("Review order")).toBeEnabled();
 });
 
 it("offers to try again when the account did not load", async () => {

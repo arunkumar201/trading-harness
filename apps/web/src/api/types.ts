@@ -572,6 +572,7 @@ export type BacktestRunSummary = From<
 // Paper trading ----------------------------------------------------------------------------------
 
 export type Side = Api["OrderView"]["side"];
+export type TradingState = Api["AccountSnapshot"]["trading_state"];
 export type OrderType = Api["OrderView"]["order_type"];
 export const ORDER_TYPES = [
   "MARKET",
@@ -621,6 +622,8 @@ export interface OrderDraft {
   ticket: Omit<OrderTicket, "client_order_id">;
   estimated_value: Money | null;
   estimated_charges: Money | null;
+  /** Names the order as shown. Confirm sends it back, so a changed draft is never placed. */
+  draft_hash: string;
   expires_at: string;
 }
 
@@ -654,6 +657,8 @@ export type AccountSnapshot = From<
   | "realised_pnl"
   | "unrealised_pnl"
   | "charges_paid"
+  | "trading_state"
+  | "trading_state_reason"
   | "synthetic"
   | "as_of",
   {

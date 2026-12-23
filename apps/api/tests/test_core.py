@@ -162,8 +162,8 @@ class Process:
             "CORE_LEASE_SECONDS": "3",
         }
         with self.log.open("wb") as out:
-            self.process = subprocess.Popen(
-                [sys.executable, "-m", "harness_api.core"],
+            self.process = subprocess.Popen(  # noqa: S603 - our own file
+                [sys.executable, str(Path(__file__).with_name("sample_core.py"))],
                 env=env,
                 cwd=folder,
                 stdout=out,

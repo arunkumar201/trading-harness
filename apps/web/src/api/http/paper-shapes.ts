@@ -68,6 +68,8 @@ export const accountSnapshot = object<AccountSnapshot>({
     max_daily_loss: money,
     tick_size: withDefault(money, "0.01"),
   }),
+  trading_state: oneOf(["ACTIVE", "REDUCING", "HALTED"]),
+  trading_state_reason: nullable(text),
   kill_switch: object({ engaged: flag, reason: nullable(text) }),
   synthetic: flag,
   as_of: text,

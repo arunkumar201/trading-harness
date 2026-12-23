@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -24,6 +26,12 @@ class DraftTaken(Exception):
     """Someone else confirmed, dismissed or outwaited the draft first."""
 
 
+def draft_hash(account_id: str, ticket: OrderTicket) -> str:
+    """Names exactly what a person agrees to. Any change to the order gives another hash."""
+    order = ticket.model_dump(mode="json", exclude={"client_order_id"})
+    return hashlib.sha256(json.dumps([account_id, order], sort_keys=True).encode()).hexdigest()
+
+
 class Drafts:
     def __init__(self, sessions: Sessions, audit: Audit, account_id: str, minutes: float) -> None:
         self._sessions = sessions
@@ -32,12 +40,18 @@ class Drafts:
         self._life = timedelta(minutes=minutes)
 
     async def create(self, draft: dict[str, Any]) -> dict[str, Any]:
-        """Save a checked draft and return it with its id and expiry."""
+        """Save a checked draft and return it with its id, hash and expiry."""
         now = datetime.now(UTC)
         draft_id = uuid.uuid4().hex
         # The order takes its idempotency key from the draft, never from the model.
         ticket = {**draft["ticket"], "client_order_id": f"draft-{draft_id}"}
-        saved = {**draft, "id": draft_id, "ticket": ticket, "expires_at": now + self._life}
+        saved = {
+            **draft,
+            "id": draft_id,
+            "ticket": ticket,
+            "draft_hash": self._hash(ticket),
+            "expires_at": now + self._life,
+        }
         async with self._sessions.begin() as session:
             await session.execute(
                 insert(OrderDraftRow).values(
@@ -62,6 +76,19 @@ class Drafts:
         log.info("order_drafted", draft=draft_id)
         return {**saved, "expires_at": saved["expires_at"].isoformat()}
 
+    def _hash(self, ticket: dict[str, Any]) -> str:
+        return draft_hash(self._account_id, OrderTicket.model_validate(ticket))
+
+    def _check_seen(self, ticket: dict[str, Any], seen_hash: str) -> None:
+        # Always from the saved order, so a change can't leave an old hash behind.
+        if self._hash(ticket) != seen_hash:
+            raise ApiError(
+                409,
+                "draft_changed",
+                "This draft is not the order you were shown, so this press placed nothing. "
+                "Ask for a new one.",
+            )
+
     async def _get(self, draft_id: str) -> OrderDraftRow:
         async with self._sessions() as session:
             row = await session.scalar(
@@ -75,21 +102,20 @@ class Drafts:
             raise ApiError(404, "not_found", "There is no order draft with that id.")
         return row
 
-    async def look(self, draft_id: str) -> tuple[OrderTicket, OrderView | None]:
-        """The ticket, and the order if the draft was already confirmed."""
+    async def look(self, draft_id: str, seen_hash: str) -> tuple[OrderTicket, OrderView | None]:
+        """The ticket the person saw, and the order if the draft was already confirmed."""
         row = await self._get(draft_id)
-        ticket = OrderTicket.model_validate(row.ticket)
-        if row.status == "CONFIRMED":
-            return ticket, OrderView.model_validate(row.order)
         if row.status == "DISMISSED":
             raise ApiError(410, "draft_dismissed", "This draft was dismissed. Nothing was placed.")
-        if row.expires_at <= datetime.now(UTC):
+        if row.status == "OPEN" and row.expires_at <= datetime.now(UTC):
             raise ApiError(
                 410, "draft_expired", "This draft expired. Nothing was placed. Ask for a new one."
             )
-        return ticket, None
+        self._check_seen(row.ticket, seen_hash)
+        placed = OrderView.model_validate(row.order) if row.status == "CONFIRMED" else None
+        return OrderTicket.model_validate(row.ticket), placed
 
-    async def claim(self, session: AsyncSession, draft_id: str) -> None:
+    async def claim(self, session: AsyncSession, draft_id: str, seen_hash: str) -> None:
         """Take the draft in the transaction that places the order. Only one caller can."""
         taken = await session.scalar(
             update(OrderDraftRow)
@@ -99,10 +125,11 @@ class Drafts:
                 OrderDraftRow.expires_at > datetime.now(UTC),
             )
             .values(status="CONFIRMED")
-            .returning(OrderDraftRow.id)
+            .returning(OrderDraftRow.ticket)
         )
         if taken is None:
             raise DraftTaken
+        self._check_seen(taken, seen_hash)  # it may have changed since the look
 
     async def record_order(self, session: AsyncSession, draft_id: str, order: OrderView) -> None:
         await session.execute(

@@ -282,6 +282,35 @@ async def test_a_run_that_lost_its_job_writes_nothing(
     assert await queue.end(new, JobStatus.DONE)
 
 
+async def test_a_worker_that_cannot_renew_ends_its_run_before_another_may_take_it(
+    make_queue: MakeQueue, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    queue, other = make_queue(lease_seconds=3), make_queue(lease_seconds=3)
+    started, over = asyncio.Event(), asyncio.Event()
+
+    async def job(run: Run) -> None:
+        started.set()
+        try:
+            await asyncio.sleep(60)
+        finally:
+            over.set()
+
+    async def away(_: object) -> None:
+        raise ConnectionError("the database is away")
+
+    monkeypatch.setattr(queue, "beat", away)
+    async with Working(queue, job) as worker:
+        await queue.add(NewJob("cut-off", "test"))
+        await started.wait()
+        worker.stop.set()  # it takes nothing new
+        async with asyncio.timeout(3):
+            await over.wait()
+        assert await other.claim(["test"]) is None  # the lease still runs, so nobody else has it
+    found = await other.get("cut-off")
+    assert found is not None
+    assert found.status is JobStatus.RUNNING  # its lease lapses by itself, and then it runs again
+
+
 async def test_a_worker_that_stops_puts_its_job_back(
     make_queue: MakeQueue, monkeypatch: pytest.MonkeyPatch
 ) -> None:

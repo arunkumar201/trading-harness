@@ -54,6 +54,8 @@ export function accountView(state: AccountState, prices: PriceSource): AccountSn
       max_daily_loss: toMoney(LIMITS.max_daily_loss * 100),
       tick_size: toMoney(LIMITS.tick_size * 100),
     },
+    trading_state: state.kill.engaged ? "HALTED" : "ACTIVE",
+    trading_state_reason: state.kill.reason,
     kill_switch: { ...state.kill },
     synthetic: true,
     as_of: isoDate(prices.session),

@@ -6,6 +6,9 @@
 #   scripts/test.sh web      the web app
 #   scripts/test.sh vendor   the copied projects, with their own tests
 #   scripts/test.sh e2e      the web app in a real browser
+#   scripts/test.sh alerts   the Prometheus rules, which needs Docker
+#   scripts/test.sh crash    kills core in a replayed day, 10 times or as in: crash --kills 100
+#   scripts/test.sh parity   the same sessions in a backtest and in core give the same orders
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
@@ -72,11 +75,40 @@ e2e() {
   pnpm --dir apps/web test:e2e
 }
 
+# With the Prometheus that compose.yaml runs, so a rule that passes here also loads there.
+alerts() {
+  need_docker
+  local image
+  image="$(sed -n 's/^ *image: \(prom\/prometheus:.*\)$/\1/p' compose.yaml)"
+  [ -n "$image" ] || die "compose.yaml names no Prometheus image."
+  promtool() {
+    docker run --rm --network none -v "$ROOT/infra/observability:/etc/prometheus:ro" \
+      --entrypoint promtool "$image" "$@"
+  }
+  promtool check config /etc/prometheus/prometheus.yml
+  promtool test rules /etc/prometheus/alerts_test.yml
+}
+
+# Needs Docker, and a few minutes. Not part of "everything".
+crash() {
+  need uv "Run scripts/setup.sh first."
+  uv run --locked --all-packages pytest tests/crash "$@"
+}
+
+# Needs Docker. Not part of "everything".
+parity() {
+  need uv "Run scripts/setup.sh first."
+  uv run --locked --all-packages pytest tests/parity "$@"
+}
+
 case "${1:-all}" in
   python) python ;;
   web) web ;;
   vendor) vendor ;;
   e2e) e2e ;;
+  alerts) alerts ;;
+  crash) shift; crash "$@" ;;
+  parity) shift; parity "$@" ;;
   all) python; vendor; web ;;
   -h | --help) usage; exit 0 ;;
   *) die "Unknown part $1. See --help." ;;

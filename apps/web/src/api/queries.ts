@@ -279,8 +279,13 @@ export const useKillSwitch = () => {
   return useMutation({
     mutationFn: ({ engaged, reason }: { engaged: boolean; reason: string }) =>
       api.setKillSwitch(engaged, reason),
-    onSuccess: (account) => client.setQueryData(keys.account, account),
-    onSettled: (_, error) => refreshAccount(client, error),
+    onSuccess: async (account) => {
+      // An answer that was asked for before the change would put the old state back on screen.
+      await client.cancelQueries({ queryKey: keys.account });
+      client.setQueryData(keys.account, account);
+      for (const queryKey of [keys.risk, keys.audit]) void client.invalidateQueries({ queryKey });
+    },
+    onError: (error) => refreshAccount(client, error),
   });
 };
 
