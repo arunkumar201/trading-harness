@@ -46,6 +46,7 @@ async def test_services_and_tools(client: Client) -> None:
         "analysis",
         "analyst",
         "app",
+        "monitoring",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
 
@@ -72,6 +73,16 @@ async def test_services_and_tools(client: Client) -> None:
         "get_live_analysis",
         "scan_live_analysis",
         "get_analysis_events",
+        "create_alert",
+        "list_alerts",
+        "set_alert_enabled",
+        "delete_alert",
+        "list_notifications",
+        "mark_notifications_read",
+        "list_forecasts",
+        "get_forecast",
+        "get_forecast_scorecard",
+        "list_audit_log",
     }
     assert tools["draft_paper_order"]["effect"] == "simulate"
     assert tools["draft_paper_order"]["connector"] == "paper"

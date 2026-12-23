@@ -173,6 +173,11 @@ async def test_only_these_tools_change_anything(client: Any) -> None:
         "cancel_paper_order",
         "start_research",
         "cancel_research",
+        # No words in the chat allow these: test_alerts.py
+        "create_alert",
+        "set_alert_enabled",
+        "delete_alert",
+        "mark_notifications_read",
     }
 
 

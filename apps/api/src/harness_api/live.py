@@ -1,4 +1,4 @@
-"""Connects live prices to the real-time analysis that reads them.
+"""Finds the live prices, and connects them to the real-time analysis.
 
 With Redis, the prices come from the market process. Without it, as in ``scripts/dev.sh``, the API
 runs the sample feed itself. With real history there is no live provider yet, so the analysis
@@ -24,20 +24,30 @@ from harness_api.market.feed import sample_feed
 log = structlog.get_logger("harness_api.live")
 
 
-async def build_analysis(
+LivePrices = MarketFeed | QuoteReader
+"""Both have a ``hub`` to listen to and the ``clock`` of the feed."""
+
+
+async def live_prices(
     provider: MarketDataProvider, sample_ticks_per_second: float, redis_url: str | None = None
+) -> LivePrices | None:
+    """The app's one source of live prices, or None. ``build_analysis`` returns the work that
+    runs it."""
+    if not isinstance(provider, SyntheticProvider) or sample_ticks_per_second <= 0:
+        return None
+    if redis_url is None:
+        return await asyncio.to_thread(sample_feed, provider, sample_ticks_per_second)
+    return _reader(redis_url)
+
+
+async def build_analysis(
+    provider: MarketDataProvider, prices: LivePrices | None
 ) -> tuple[AnalysisService, Coroutine[Any, Any, None] | None]:
     """The service, and the work to run in the background if there are live prices.
 
     With them, every stock's history is loaded here, before the app takes requests, so that
     loading never competes with them.
     """
-    prices: MarketFeed | QuoteReader | None = None
-    if isinstance(provider, SyntheticProvider) and sample_ticks_per_second > 0:
-        if redis_url is None:
-            prices = await asyncio.to_thread(sample_feed, provider, sample_ticks_per_second)
-        else:
-            prices = _reader(redis_url)
     if prices is None:
         return AnalysisService(provider, LiveAnalysisEngine()), None
     service = AnalysisService(provider, LiveAnalysisEngine(), clock=prices.clock)
@@ -53,7 +63,7 @@ def _reader(redis_url: str) -> QuoteReader | None:
         return None
 
 
-async def _run(service: AnalysisService, prices: MarketFeed | QuoteReader) -> None:
+async def _run(service: AnalysisService, prices: LivePrices) -> None:
     try:
         quotes = MarketQuotes(prices)  # listen before the first price
         await asyncio.gather(prices.run(), service.run(quotes))

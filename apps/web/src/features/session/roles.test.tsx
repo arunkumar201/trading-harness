@@ -37,6 +37,7 @@ const order: OrderView = {
   charges: "0.00",
   reason: null,
   placed_at: "2026-12-22T09:00:00Z",
+  filled_at: null,
 };
 const account = makeAccount({
   orders: [order],

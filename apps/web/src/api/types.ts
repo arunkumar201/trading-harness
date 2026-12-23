@@ -235,6 +235,8 @@ export interface ServerAlert {
   status: "active" | "paused" | "done" | "archived";
   created_at: string;
   name: string;
+  /** It fired on made-up prices, which never end an alert that waits for real ones. */
+  fired_on_sample: boolean;
   /** Null for a daily loss alert, and for a news alert about any stock. */
   instrument_id: string | null;
   trigger: AlertTrigger;

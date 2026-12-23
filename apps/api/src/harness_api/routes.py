@@ -55,6 +55,7 @@ health = APIRouter(tags=["health"])
 VIEWER, TRADER, ADMIN = (Depends(require_role(role)) for role in Role)
 RUN_TOOL = Depends(ToolRoleCheck(Role.TRADER))
 FRESH = Depends(require_fresh_login)
+# The web app reads alerts and their messages through these two tools.
 
 api = APIRouter(
     prefix="/api/v1",

@@ -130,6 +130,27 @@ it("lists stale feed and daily loss alerts", async () => {
   expect(account).toHaveTextContent("Account Today's loss reaches 80.00% of the daily limit");
 });
 
+it("says when only sample prices triggered an alert", async () => {
+  const alert = {
+    id: "a1",
+    status: "active",
+    created_at: "2026-12-22T05:30:00Z",
+    fired_on_sample: true,
+    name: "x",
+    instrument_id: "NSE:TCS",
+    trigger: { kind: "price_level", side: "above", level: "90", rearm_pct: "0.1" },
+    repeat: "once",
+    expires_at: null,
+  };
+  const runTool: HarnessApi["runTool"] = async (name, args) => {
+    const answer = await inbox()(name, args);
+    return name === "list_alerts" ? { ...answer, data: { alerts: [alert] } } : answer;
+  };
+  setup({ runTool });
+  const list = await screen.findByRole("list", { name: "Alerts" });
+  expect(list).toHaveTextContent("Triggered on sample prices, still waiting for real ones");
+});
+
 it("sets a percent move, and shows why the backend refused", async () => {
   const { runTool: run } = testApi();
   const runTool = vi.fn<HarnessApi["runTool"]>((name, args) =>

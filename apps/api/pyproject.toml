@@ -13,6 +13,7 @@ dependencies = [
     "harness-analysis",
     "harness-backtest",
     "harness-market",
+    "harness-monitoring",
     "harness-research",
     "httpx>=0.28",
     "langchain-core>=0.3",
@@ -34,6 +35,7 @@ dependencies = [
 harness-analysis = { workspace = true }
 harness-backtest = { workspace = true }
 harness-market = { workspace = true }
+harness-monitoring = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

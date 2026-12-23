@@ -1,0 +1,234 @@
+"""Alerts as the app runs them: on live prices, through the tools that the web app calls."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+from api_support import Client, Connect, ScriptedModel, Step, client_for, until
+from harness_api import alerts
+from harness_api.auth.roles import ToolRoleCheck
+from harness_api.context import Role
+from harness_api.routes import RUN_TOOL
+from harness_api.settings import Settings
+from harness_api.worker import __main__ as worker
+from harness_monitoring.notify.base import Notification
+from harness_monitoring.notify.settings import SettingsError
+from harness_monitoring.notify.webhook import WebhookChannel
+from pydantic import ValidationError
+
+SYMBOL = "ZELQORA"
+ABOVE = {"kind": "price_level", "side": "above", "level": 0.05}
+# What the web app sends, in apps/web/src/features/alerts/server-rules.ts.
+ALERT = {"name": "Any price", "instrument_id": f"NSE:{SYMBOL}", "trigger": ABOVE}
+WEBHOOK = {
+    "HARNESS_NOTIFY_WEBHOOK_ENABLED": "true",
+    "HARNESS_NOTIFY_WEBHOOK_URL": "https://hooks.example/alerts",
+    "HARNESS_NOTIFY_WEBHOOK_SIGNING_KEY": "whsec_" + "QUFB" * 8,
+}
+PASSWORD = "correct horse battery"
+
+
+async def call(client: Client, tool: str, /, **arguments: Any) -> dict[str, Any]:
+    reply = await client.post(f"/api/v1/tools/{tool}", json={"arguments": arguments})
+    assert reply.status_code == 200, reply.text
+    data: dict[str, Any] = reply.json()["data"]
+    return data
+
+
+async def message(client: Client) -> dict[str, Any]:
+    async def came() -> bool:
+        return bool((await call(client, "list_notifications"))["notifications"])
+
+    await until(came, 20)
+    (found,) = (await call(client, "list_notifications", limit=200))["notifications"]
+    return dict(found)
+
+
+async def test_a_live_price_becomes_a_message_in_the_app(connect: Connect) -> None:
+    async with connect(live_sample_ticks_per_second=2000) as client:
+        made = (await call(client, "create_alert", **ALERT))["alert"]
+        assert (made["status"], made["fired_on_sample"]) == ("active", False)
+        assert made["channels"] == ["in_app"], "no other channel is set up"
+        found = await message(client)
+        assert found["title"].startswith(f"[SAMPLE] {SYMBOL} is at") and found["is_sample"]
+
+        (listed,) = (await call(client, "list_alerts", limit=200))["alerts"]
+        assert (listed["status"], listed["fired_on_sample"]) == ("active", True)
+        assert await call(client, "mark_notifications_read", notification_ids=[found["id"]]) == {
+            "changed": 1
+        }
+        assert (await call(client, "list_notifications"))["unread"] == 0
+
+        text = (await client.get("/metrics")).text
+        assert 'monitoring_alert_firings_total{kind="price_level"} 1.0' in text
+        assert 'monitoring_deliveries_total{channel="in_app",result="sent"} 1.0' in text
+        services = (await client.get("/api/v1/services")).json()["services"]
+        (status,) = [s for s in services if s["name"] == "monitoring"]
+        assert status["health"] == "ok", status["detail"]
+        (entry, *_) = (await call(client, "list_audit_log", object_id=made["id"]))["entries"][::-1]
+        assert (entry["actor"], entry["action"]) == ("local", "alert.created")
+
+    async with connect() as client:  # a restart
+        assert (await call(client, "list_alerts"))["alerts"][0]["id"] == made["id"]
+
+
+@pytest.mark.parametrize(
+    ("ticks", "trigger", "missing"),
+    [
+        (0, ABOVE, "live prices"),
+        (50, {"kind": "daily_loss"}, "results of the paper account"),
+        (50, {"kind": "event", "keywords": ["merger"]}, "news"),
+    ],
+)
+async def test_an_alert_that_could_never_fire_is_refused(
+    connect: Connect, ticks: int, trigger: dict[str, Any], missing: str
+) -> None:
+    alert = {"name": "x", "trigger": trigger}
+    if trigger["kind"] != "daily_loss":
+        alert["instrument_id"] = f"NSE:{SYMBOL}"
+    async with connect(live_sample_ticks_per_second=ticks) as client:
+        reply = await client.post("/api/v1/tools/create_alert", json={"arguments": alert})
+        assert reply.status_code == 400
+        assert missing in reply.json()["error"]["message"]
+
+
+async def test_a_viewer_reads_alerts_and_changes_none(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        client.headers["Origin"] = "http://localhost"
+        assert (await client.post("/api/v1/session", json={"password": PASSWORD})).is_success
+        for role in ("admin", "viewer"):  # the first user has to be an admin
+            person = {"name": f"a-{role}", "role": role, "password": PASSWORD}
+            assert (await client.post("/api/v1/users", json=person)).status_code == 201
+        viewer = client_for(client)
+        viewer.headers["Origin"] = "http://localhost"
+        login = {"name": "a-viewer", "password": PASSWORD}
+        assert (await viewer.post("/api/v1/session", json=login)).is_success
+
+        assert await call(viewer, "list_alerts") == {"alerts": []}
+        assert await call(viewer, "list_notifications") == {"notifications": [], "unread": 0}
+        for tool in ("create_alert", "delete_alert", "mark_notifications_read", "run_backtest"):
+            reply = await viewer.post(f"/api/v1/tools/{tool}", json={"arguments": {}})
+            assert reply.status_code == 403, tool
+
+
+async def test_only_reading_tools_are_open_to_a_viewer(client: Client) -> None:
+    check = RUN_TOOL.dependency
+    assert isinstance(check, ToolRoleCheck) and check.needed is Role.TRADER
+    effects = {tool.name: tool.effect for tool in client.services.registry.tools()}
+    assert {effects[name] for name in check.open_to_viewers} == {"read"}
+
+
+async def test_the_chat_reads_alerts_and_changes_none(connect: Connect) -> None:
+    model = ScriptedModel(steps=[])
+    async with connect(model, live_sample_ticks_per_second=1) as client:
+        alert = {"alert_id": (await call(client, "create_alert", **ALERT))["alert"]["id"]}
+        model.steps = [
+            Step(
+                "",
+                ("list_alerts", {}),
+                ("create_alert", ALERT | {"name": "Another"}),
+                ("set_alert_enabled", alert | {"enabled": False}),
+                ("delete_alert", alert),
+                ("mark_notifications_read", {"notification_ids": ["n1"]}),
+            ),
+            Step("Use the Alerts panel."),
+        ]
+        said = await client.ask("Delete my alert and set another one")
+        ended = {data["name"]: data["ok"] for kind, data in said if kind == "tool_end"}
+        assert ended.pop("list_alerts") and set(ended.values()) == {False} and len(ended) == 4
+        (kept,) = (await call(client, "list_alerts"))["alerts"]
+        assert (kept["id"], kept["status"]) == (alert["alert_id"], "active")
+
+
+async def test_two_apps_on_one_file_send_an_alert_once(
+    connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(alerts, "_RETRY_SECONDS", 0.05)
+
+    async def quotes(client: Client) -> bool:
+        found = client.services.alerts
+        assert found is not None
+        return b'monitoring_quotes_total{result="accepted"}' in found.service.metrics.render()
+
+    async with connect(live_sample_ticks_per_second=500) as second_after:
+        await until(lambda: quotes(second_after))
+        async with connect(live_sample_ticks_per_second=500) as waiting:
+            await call(waiting, "create_alert", **ALERT)
+            assert (await message(waiting))["title"], "the first one fires what the second saved"
+            assert not await quotes(waiting)
+            running = second_after.services.alerts
+            assert running is not None
+            running._stop.set()
+            await until(lambda: quotes(waiting))  # and it takes over
+
+
+async def test_the_worker_runs_no_alerts(database_url: str, tmp_path: Path) -> None:
+    services = await worker.build_services(
+        Settings(database_url=database_url, live_sample_ticks_per_second=0),
+        worker.Overrides(warm_up=False),
+        trading=False,
+    )
+    try:
+        assert services.alerts is None
+        assert not (tmp_path / "data" / "monitoring.db").exists()
+    finally:
+        await services.close()
+
+
+async def test_a_channel_that_is_set_up_gets_new_alerts(
+    connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[Notification] = []
+
+    async def send(_: WebhookChannel, notification: Notification) -> None:
+        sent.append(notification)
+
+    monkeypatch.setattr(WebhookChannel, "send", send)
+    for name, value in WEBHOOK.items():
+        monkeypatch.setenv(name, value)
+    async with connect(live_sample_ticks_per_second=2000) as client:
+        made = (await call(client, "create_alert", **ALERT))["alert"]
+        assert made["channels"] == ["in_app", "webhook"]
+        found = await message(client)
+
+        async def delivered() -> bool:
+            return bool(sent)
+
+        await until(delivered)
+        assert sent[0].notification_id == found["id"]
+
+
+def test_notify_settings_come_from_the_env_file_too(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert not any(
+        getattr(Settings().notify, name).enabled for name in ("telegram", "email", "webhook")
+    )
+    lines = {**WEBHOOK, "HARNESS_NOTIFY_TELEGRAM_CHAT_ID": "from-file"}
+    (tmp_path / ".env").write_text("".join(f"{k}={v}\n" for k, v in lines.items()))
+    monkeypatch.setenv("HARNESS_NOTIFY_TELEGRAM_CHAT_ID", "from-environment")
+    monkeypatch.setenv("HARNESS_NOTIFY_WEBHOOK_URL", "")  # as Compose passes an unset one
+    settings = Settings()
+    assert settings.notify.webhook.disabled_reason() is None
+    assert settings.notify.telegram.chat_id == "from-environment"
+    assert {
+        WEBHOOK["HARNESS_NOTIFY_WEBHOOK_URL"],
+        WEBHOOK["HARNESS_NOTIFY_WEBHOOK_SIGNING_KEY"],
+    } <= set(settings.secret_values())
+
+
+def test_a_bad_notify_setting_is_named_and_never_shown(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("HARNESS_NOTIFY_WEBHOOK_URL", "http://secret-key.example")
+    with pytest.raises((SettingsError, ValidationError)) as refused:
+        Settings()
+    assert "HARNESS_NOTIFY_WEBHOOK_URL" in str(refused.value)
+    assert "secret-key" not in str(refused.value)
+
+
+def test_the_example_settings_send_nothing() -> None:
+    example = Path(__file__).parents[3] / ".env.example"
+    settings = Settings(_env_file=example)  # type: ignore[call-arg]  # pydantic-settings takes it
+    missing = settings.notify.describe_missing()
+    assert all(missing[name] for name in ("telegram", "email", "webhook"))

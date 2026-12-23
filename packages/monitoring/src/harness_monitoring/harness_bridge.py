@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -41,9 +41,16 @@ class MonitoringConnector:
     name = "monitoring"
     title = "Alerts and forecast tracking"
 
-    def __init__(self, service: MonitoringService, *, actor: str = "app") -> None:
+    def __init__(
+        self,
+        service: MonitoringService,
+        *,
+        actor: str | Callable[[], str] = "app",
+        not_fed: Mapping[str, str] | None = None,
+    ) -> None:
+        """``actor`` goes in the audit log. ``not_fed``: see ``MonitoringTools``."""
         self._service = service
-        self._tools = MonitoringTools(service)
+        self._tools = MonitoringTools(service, not_fed=not_fed)
         self._actor = actor
 
     def tools(self) -> Iterable[Tool]:
@@ -51,9 +58,12 @@ class MonitoringConnector:
 
     def _tool(self, tool: MonitoringTool) -> Tool:
         async def run(arguments: BaseModel) -> ToolResult:
-            parsed = tool.input_model.model_validate(dict(arguments))
+            # Only what was given, so that the tool can tell a choice from a default.
+            given = {k: v for k, v in arguments if k in arguments.model_fields_set}
+            parsed = tool.input_model.model_validate(given)
+            actor = self._actor if isinstance(self._actor, str) else self._actor()
             try:
-                output = await asyncio.to_thread(self._tools.run, tool, parsed, actor=self._actor)
+                output = await asyncio.to_thread(self._tools.run, tool, parsed, actor=actor)
             except MonitoringToolError as error:
                 raise ToolError(str(error)) from error
             return ToolResult(

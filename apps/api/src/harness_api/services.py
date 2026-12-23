@@ -27,6 +27,7 @@ from redis.asyncio import Redis
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from harness_api.alerts import Alerts, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Logins
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
@@ -41,7 +42,7 @@ from harness_api.core.paper import CorePaperService
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
-from harness_api.live import build_analysis
+from harness_api.live import build_analysis, live_prices
 from harness_api.outbox import OutboxRelay
 from harness_api.paper import PaperService, StoredPaperConnector
 from harness_api.runner import ToolRunner
@@ -83,6 +84,7 @@ class Services:
     market_cache: ComputedCache
     provider: MarketDataProvider
     analysis: AnalysisService
+    alerts: Alerts | None
     registry: ToolRegistry
     runner: ToolRunner
     worldmonitor: WorldMonitorConnector
@@ -101,6 +103,8 @@ class Services:
         for task in self.background:
             task.cancel()
         await asyncio.gather(*self.background, return_exceptions=True)
+        if self.alerts is not None:
+            await self.alerts.close()
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
@@ -131,7 +135,8 @@ def _gemini(settings: Settings) -> BaseChatModel | None:
 async def build_services(
     settings: Settings, overrides: Overrides, *, trading: bool = True
 ) -> Services:
-    """``trading`` is False in the worker: only the API checks the books and relays events."""
+    """``trading`` is False in the worker: only the API checks the books, relays events and
+    runs the alerts."""
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
@@ -201,12 +206,19 @@ async def build_services(
     registry.register(PooledResearchConnector(provider, pool, limits.backtest, save_run))
     registry.register(StoredPaperConnector(paper))
     registry.register(worldmonitor)
-    analysis, live = await build_analysis(
+    prices = await live_prices(
         provider,
         settings.live_sample_ticks_per_second,
         settings.redis_url.get_secret_value() if settings.redis_url else None,
     )
+    analysis, live = await build_analysis(provider, prices)
     registry.register(AnalysisConnector(analysis))
+    alerts = None
+    if trading:
+        alerts = await asyncio.to_thread(
+            open_alerts, settings.monitoring_db, provider, prices, settings.notify
+        )
+        registry.register(alerts.connector)
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -261,6 +273,7 @@ async def build_services(
         market_cache=market_cache,
         provider=provider,
         analysis=analysis,
+        alerts=alerts,
         registry=registry,
         runner=runner,
         worldmonitor=worldmonitor,
@@ -276,6 +289,8 @@ async def build_services(
         _warm_up(services)
     if live is not None:
         _in_background(services, live)
+    if alerts is not None:
+        alerts.start()
     return services
 
 
