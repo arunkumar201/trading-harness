@@ -54,11 +54,15 @@ class MonitoringService:
         history: PriceHistory,
         *,
         clock: Clock | None = None,
+        forecast_clock: Clock | None = None,
         channels: Sequence[Channel] = (),
         thesis_channels: Sequence[str] = (IN_APP,),
         score_every: timedelta = timedelta(minutes=10),
     ) -> None:
+        """``forecast_clock`` is the time for the forecast record and its scores, when that differs
+        from the time of the quotes: a sample feed keeps its own time, daily closes don't."""
         self.clock = clock or SystemClock()
+        self._forecast_clock = forecast_clock or self.clock
         self.calendar = calendar
         self.metrics = Metrics()
         self._score_every = score_every
@@ -84,7 +88,7 @@ class MonitoringService:
             on_fired=self._wake,
         )
         self._live_ledger = ForecastLedger(
-            self._live_db, calendar, self.clock, live_audit, self.metrics
+            self._live_db, calendar, self._forecast_clock, live_audit, self.metrics
         )
         self._thesis = ThesisMonitor(
             self._live_db,
@@ -116,13 +120,13 @@ class MonitoringService:
             ForecastLedger(
                 self._work_db,
                 calendar,
-                self.clock,
+                self._forecast_clock,
                 AuditLog(self._work_db, self.clock),
                 self.metrics,
             ),
             calendar,
             history,
-            self.clock,
+            self._forecast_clock,
             self.metrics,
         )
 
@@ -130,7 +134,7 @@ class MonitoringService:
         self.audit = AuditLog(self._api_db, self.clock)
         self.alerts = AlertStore(self._api_db, self.clock, self.audit)
         self.forecasts = ForecastLedger(
-            self._api_db, calendar, self.clock, self.audit, self.metrics
+            self._api_db, calendar, self._forecast_clock, self.audit, self.metrics
         )
         self.scorecards = ScorecardService(self._api_db, self.forecasts)
         self.theses = ThesisMonitor(
@@ -195,7 +199,7 @@ class MonitoringService:
         The first run of each day also retries the unresolved ones: a stock that was locked or
         suspended trades again, and leaving it out would flatter the scores.
         """
-        today = self.calendar.local_date(self.clock.now())
+        today = self.calendar.local_date(self._forecast_clock.now())
         summary = self._evaluator.run(retry_unresolved=today != self._retried_on)
         self._retried_on = today
         return summary
