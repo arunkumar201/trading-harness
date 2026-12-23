@@ -106,6 +106,30 @@ it("sets, pauses, resumes and deletes an alert on the backend", async () => {
   expect(useAlerts.getState().alerts).toEqual([]);
 });
 
+it("lists stale feed and daily loss alerts", async () => {
+  const alert = {
+    status: "active",
+    created_at: "2026-12-22T05:30:00Z",
+    repeat: "every",
+    expires_at: null,
+  };
+  const stale = { kind: "stale_feed", seconds: 90 };
+  const loss = { kind: "daily_loss", pct_of_limit: "80" };
+  const alerts = [
+    { ...alert, id: "a1", name: "Feed", instrument_id: "NSE:TCS", trigger: stale },
+    { ...alert, id: "a2", name: "Loss", instrument_id: null, trigger: loss },
+  ];
+  const runTool: HarnessApi["runTool"] = async (name, args) => {
+    const answer = await inbox()(name, args);
+    return name === "list_alerts" ? { ...answer, data: { alerts } } : answer;
+  };
+  setup({ runTool });
+  const list = await screen.findByRole("list", { name: "Alerts" });
+  const [feed, account] = within(list).getAllByRole("listitem");
+  expect(feed).toHaveTextContent("TCS No price for over 90 s");
+  expect(account).toHaveTextContent("Account Today's loss reaches 80.00% of the daily limit");
+});
+
 it("sets a percent move, and shows why the backend refused", async () => {
   const { runTool: run } = testApi();
   const runTool = vi.fn<HarnessApi["runTool"]>((name, args) =>

@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { AccountSnapshot, BacktestRun, Conversation, MarketOverview } from "../types";
+import type {
+  AccountSnapshot,
+  AuditPage,
+  BacktestRun,
+  Conversation,
+  MarketOverview,
+  RiskData,
+} from "../types";
 import { formatInr } from "@/lib/format";
 import { fakeBackend, json, META } from "./fake-backend";
 import { createHttpApi } from "./index";
@@ -132,6 +139,38 @@ describe("answers from the backend", () => {
     expect(await apiFor({ runs: [summary] }).api.listBacktests()).toEqual([summary]);
   });
 
+  it("reads the limits of a backtest from the tool's schema", async () => {
+    const whole = { type: "integer", minimum: 1, maximum: 9, default: 5 };
+    const properties = {
+      strategy: { enum: ["momentum", "one_we_dont_know"] },
+      costs: { enum: ["zerodha", "zero"] },
+      lookback: whole,
+      top_n: whole,
+      rebalance_days: whole,
+      initial_capital: { type: "number", minimum: 10_000, maximum: 1e12, default: 1_000_000 },
+      slippage_bps: whole,
+    };
+    const tools = [
+      { name: "other", input_schema: {} },
+      { name: "run_backtest", input_schema: { properties } },
+    ];
+    const { api, calls } = apiFor({ tools });
+    const rule = { min: 1, max: 9, whole: true, start: 5 };
+    expect(await api.getBacktestRules()).toEqual({
+      strategies: ["momentum"],
+      costs: ["zerodha", "zero"],
+      numbers: {
+        lookback: rule,
+        top_n: rule,
+        rebalance_days: rule,
+        initial_capital: { min: 10_000, max: 1e12, whole: false, start: 1_000_000 },
+        slippage_bps: rule,
+      },
+    });
+    expect(calls[0]?.path).toBe("/api/v1/tools");
+    await expect(apiFor({ tools: [] }).api.getBacktestRules()).rejects.toThrow(/run_backtest/);
+  });
+
   it("reads a backtest where a number can't be worked out", async () => {
     const missing = { ...metrics, net_cagr: null, net_sharpe: null };
     const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics: missing };
@@ -156,6 +195,41 @@ describe("answers from the backend", () => {
       path: "/api/v1/paper/kill-switch",
       body: { engaged: true, reason: "Stop" },
     });
+  });
+
+  it("keeps every field of the risk limits and the audit log", async () => {
+    const use = { unit: "inr", limit: "30000.00", used: "1200.50", used_pct: 4 } as const;
+    const risk: RiskData = {
+      limits_version: 2,
+      limits: [
+        { name: "max_daily_loss", ...use, subject: null },
+        { name: "max_order_value", ...use, used: null, used_pct: null, subject: "TCS" },
+      ],
+      exceptions: ["TCS"],
+      trading_state: "REDUCING",
+      trading_state_reason: "Careful",
+      synthetic: true,
+      as_of: "2026-12-21",
+    };
+    expect(await apiFor(risk).api.getRisk()).toEqual(risk);
+    const page: AuditPage = {
+      entries: [
+        {
+          seq: 9,
+          at: "2026-12-21T10:00:00Z",
+          actor: "session:1a2b3c4d/chat",
+          action: "order.place",
+          reason: "Why",
+          limits_version: 2,
+          trace_id: "t",
+        },
+      ],
+      next: 9,
+    };
+    const { api, calls } = apiFor(page);
+    expect(await api.getAudit(null)).toEqual(page);
+    await api.getAudit(9);
+    expect(calls.map(({ path }) => path)).toEqual(["/api/v1/audit", "/api/v1/audit?before=9"]);
   });
 
   it("keeps the last digit of a large amount, and refuses money sent as a number", async () => {

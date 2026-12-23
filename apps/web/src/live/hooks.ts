@@ -2,6 +2,7 @@ import { createContext, use, useCallback, useEffect, useSyncExternalStore } from
 import { useStore } from "zustand";
 
 import type { Quote } from "@/api/types";
+import { formatAge } from "@/lib/format";
 
 import type { FeedStatus, LiveFeed } from "./feed";
 
@@ -38,6 +39,25 @@ export function useQuoteValue<T extends string | number | null>(
     [quotes, symbol],
   );
   return useSyncExternalStore(subscribe, () => select(quotes.get(symbol)));
+}
+
+/**
+ * The age of a price that is too old to pass for the current one, such as "12 s", or null. It grows
+ * once a second while no price comes, and only components that show it are drawn again.
+ */
+export function useStaleAge(symbol: string): string | null {
+  const feed = useFeed();
+  const subscribe = useCallback(
+    (listener: () => void) => {
+      const stops = [feed.quotes.subscribe(symbol, listener), feed.status.subscribe(listener)];
+      return () => stops.forEach((stop) => stop());
+    },
+    [feed, symbol],
+  );
+  return useSyncExternalStore(subscribe, () => {
+    const age = feed.staleFor(symbol);
+    return age === null ? null : formatAge(age);
+  });
 }
 
 export const selectLast = (quote: Quote | undefined): number | null => quote?.last ?? null;

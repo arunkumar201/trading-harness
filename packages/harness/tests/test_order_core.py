@@ -19,10 +19,14 @@ from harness.ledger import Entry, Ledger, UnbalancedEntry
 from harness.market import ShareAction
 from harness.orders import TRANSITIONS, VIEW_STATUS, IllegalTransition, Order, OrderState
 from harness.paper import DomainEvent, InstrumentRule, OrderTicket, PaperAccount, RiskLimits
+from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
+from pydantic import ValidationError
 
 PERSON = {"operator": "arun", "reason": "checked"}
+ARUN = Actor(ActorKind.PERSON, "arun", admin=True, fresh_login=True)
+TRADER: dict[str, Any] = {"actor": ARUN, "reason": "checked"}
 
 
 def account(
@@ -171,6 +175,13 @@ def test_order_rate_never_blocks_a_cancel() -> None:
         RiskLimits(max_orders_per_second=10)
 
 
+@pytest.mark.parametrize("name", ["max_order_value", "max_daily_loss", "tick_size"])
+@pytest.mark.parametrize("value", ["1e30", "1e400", "-1", "0", "NaN", "Infinity"])
+def test_a_limit_that_is_no_amount_of_money_is_invalid(name: str, value: str) -> None:
+    with pytest.raises(ValidationError):
+        RiskLimits(**{name: value})
+
+
 def test_a_strategy_stops_after_its_automatic_fills() -> None:
     acc = account({"A": [100] * 4}, limits=RiskLimits(max_auto_fills_per_strategy=2))
     waiting = acc.place_order(limit(95), strategy_id="s1")
@@ -208,7 +219,7 @@ def test_drawdown_stops_trading_until_a_person_accepts_it() -> None:
     assert denied.reason_code == "DRAWDOWN"
     assert denied.limits_version == 2
     assert acc.trading_state == "HALTED"
-    acc.set_trading_state("ACTIVE", **PERSON)
+    acc.set_trading_state("ACTIVE", **TRADER)
     assert acc.place_order(ticket(quantity=1)).status == "OPEN"
 
 
@@ -237,6 +248,16 @@ def test_no_fill_on_the_locked_side_of_the_circuit() -> None:
     assert acc.reconcile() == []
 
 
+def test_a_circuit_limit_is_rounded_to_the_tick_and_counted() -> None:
+    # 20% above 101.30 is 121.56, but the highest price that can trade is 121.55.
+    acc = account({"A": [101.3, 121.55, 121.6]})
+    acc.place_order(ticket())
+    acc.place_order(limit(101))  # not reached, so no limit held it back
+    acc.provider.advance()
+    assert {o.status for o in acc.snapshot().orders} == {"OPEN"}
+    assert acc.blocked == {"UPPER_BAND": 1}
+
+
 # --- trading states ---------------------------------------------------------------------------
 
 
@@ -246,7 +267,7 @@ def test_reducing_takes_only_sells_and_cancels() -> None:
     acc.place_order(limit(95))
     acc.provider.advance(2)
     stop = acc.place_order(ticket(side="SELL", quantity=5, order_type="SL-M", trigger_price=95))
-    snapshot = acc.set_trading_state("REDUCING", **PERSON)
+    snapshot = acc.set_trading_state("REDUCING", **TRADER)
     assert (snapshot.trading_state, snapshot.kill_switch.engaged) == ("REDUCING", False)
     assert [o.status for o in snapshot.orders] == ["OPEN", "CANCELLED", "COMPLETE"]
     assert acc.place_order(ticket()).reason_code == "TRADING_REDUCING"
@@ -339,7 +360,7 @@ def test_damaged_books_stay_stopped(damage: Callable[[dict[str, Any]], object]) 
     assert again.reconcile()
     assert again.place_order(ticket()).reason_code == "TRADING_HALTED"
     with pytest.raises(ToolError, match="books don't match"):
-        again.set_trading_state("ACTIVE", **PERSON)
+        again.set_trading_state("ACTIVE", **TRADER)
     # Loading it again says nothing new.
     again.drain_events()
     assert load(saved(again), acc).pending_events == ()
@@ -356,20 +377,29 @@ def test_books_can_be_rebuilt_from_a_sound_ledger() -> None:
     assert len(again.rebuild_from_ledger(**PERSON)) == 4
     assert again.reconcile() == []
     assert again.trading_state == "HALTED"
-    snapshot = again.set_trading_state("ACTIVE", **PERSON)
+    snapshot = again.set_trading_state("ACTIVE", **TRADER)
     assert snapshot.cash == right.cash
     assert snapshot.positions[0].quantity == 10
 
 
-def test_an_unknown_order_is_settled_by_cancelling_it() -> None:
+def test_an_unknown_order_cannot_be_cancelled_and_does_not_block_stopping() -> None:
     acc = account()
-    order = acc.place_order(limit(95))
+    lost, other = acc.place_order(limit(95)), acc.place_order(limit(94))
     state = saved(acc)
     state["orders"][0]["state"] = "UNKNOWN"
     again = load(state, acc)
     assert again.trading_state == "HALTED"
-    assert again.cancel_order(order.id).status == "CANCELLED"
-    assert again.set_trading_state("ACTIVE", **PERSON).trading_state == "ACTIVE"
+    with pytest.raises(ToolError, match="isn't confirmed"):
+        again.cancel_order(lost.id)
+    # Loading stopped trading, which cancelled the order that was still waiting and only that one.
+    assert [(o.id, o.status) for o in again.snapshot().orders] == [
+        (other.id, "CANCELLED"),
+        (lost.id, "OPEN"),
+    ]
+    again.set_kill_switch(True)
+    assert again._book.orders[lost.id].state is OrderState.UNKNOWN
+    with pytest.raises(ToolError, match="books don't match"):
+        again.set_trading_state("ACTIVE", **TRADER)
 
 
 def test_old_entries_fold_into_the_opening_balances(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -503,7 +533,7 @@ def test_events_tell_the_story() -> None:
     acc.set_limits(RiskLimits(max_quantity=5), **PERSON)
     acc.set_kill_switch(True, "lunch")
     acc.provider.advance()
-    acc.set_kill_switch(False, "back", operator="arun")
+    acc.set_kill_switch(False, "back", actor=ARUN)
     events = acc.drain_events()
     assert types(events) == [
         "OrderAccepted",
@@ -519,6 +549,7 @@ def test_events_tell_the_story() -> None:
     ]
     assert [e.sequence for e in events] == list(range(1, 11))
     assert len({e.id for e in events}) == 10
+    assert events[-1].payload["actor"] == {"kind": "PERSON", "id": "arun"}
     assert events[-1].payload["operator"] == "arun"
     assert events[-1].payload["from"] == "HALTED"
     assert (events[6].payload["from"]["version"], events[6].payload["to"]["version"]) == (1, 2)
@@ -594,7 +625,7 @@ class Session:
             acc.place_order(detail)
         elif kind == "stop":
             acc.set_kill_switch(True, "drill")
-            acc.set_trading_state("ACTIVE", **PERSON)
+            acc.set_trading_state("ACTIVE", **TRADER)
         else:
             waiting = [o for o in acc.snapshot().orders if o.status == "OPEN"]
             if waiting:

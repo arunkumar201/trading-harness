@@ -8,7 +8,17 @@ import { usePreferences } from "./preferences";
 import { groupRef } from "./layouts/sizes";
 
 const LEFT = ["watchlist", "screener"] as const;
-const DOCK = ["positions", "orders", "alerts", "predictions", "backtests", "news"] as const;
+const DOCK = [
+  "positions",
+  "orders",
+  "risk",
+  "alerts",
+  "predictions",
+  "backtests",
+  "news",
+  "audit",
+  "data",
+] as const;
 
 export function DesktopLayout() {
   const columns = useDefaultLayout({ id: "harness.columns" });

@@ -40,10 +40,13 @@ const PANELS: [LeftTab | DockTab | FixedPanel, string][] = [
   ["screener", "Screener"],
   ["positions", "Positions"],
   ["orders", "Orders"],
+  ["risk", "Risk"],
   ["alerts", "Alerts"],
   ["predictions", "Predictions"],
   ["backtests", "Backtests"],
   ["news", "News"],
+  ["audit", "Audit"],
+  ["data", "Data"],
 ];
 
 const DRAW: [DrawingKind, string][] = [

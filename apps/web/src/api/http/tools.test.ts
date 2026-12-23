@@ -68,6 +68,14 @@ it.each([
     { kind: "event", kinds: [], tags: ["rbi"], keywords: [], min_severity: 0, verified_only: true },
     { kind: "event", kinds: [], tags: ["rbi"], keywords: [], min_severity: 0, verified_only: true },
   ],
+  [
+    { kind: "stale_feed", seconds: 60 },
+    { kind: "stale_feed", seconds: 60 },
+  ],
+  [
+    { kind: "daily_loss", pct_of_limit: "80" },
+    { kind: "daily_loss", pct_of_limit: 80 },
+  ],
 ])("reads the trigger %o", (sent, expected) => {
   expect(serverAlerts(withTrigger(sent), "data").alerts[0]?.trigger).toEqual(expected);
 });

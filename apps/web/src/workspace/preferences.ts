@@ -5,7 +5,16 @@ import type { Side, Timeframe } from "@/api/types";
 
 export type Theme = "system" | "dark" | "light";
 export type LeftTab = "watchlist" | "screener";
-export type DockTab = "positions" | "orders" | "alerts" | "predictions" | "backtests" | "news";
+export type DockTab =
+  | "positions"
+  | "orders"
+  | "risk"
+  | "alerts"
+  | "predictions"
+  | "backtests"
+  | "news"
+  | "audit"
+  | "data";
 /** On screen all the time in a wide window. A phone shows them one at a time, like the rest. */
 export type FixedPanel = "chart" | "trade" | "chat";
 export type DrawingKind = "trend" | "level" | "range";

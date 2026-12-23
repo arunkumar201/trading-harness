@@ -9,6 +9,7 @@ from __future__ import annotations
 from decimal import Decimal
 from typing import Any
 
+from harness.execution import BlockReason
 from harness.orders import Order, Side
 from harness.paper import PaperAccount
 from harness.risk import RiskContext
@@ -34,13 +35,9 @@ class DatedPaperAccount(PaperAccount):
         super().__init__(*args, **kwargs)
         self.bands = bands or PriceBands()
 
-    def _fill_price(self, order: Order, last: Decimal, previous: Decimal | None) -> Decimal | None:
-        day = self._book.session
-        if previous is not None and self.bands.locked(
-            order.symbol, day, order.side, last, previous
-        ):
-            return None
-        return super()._fill_price(order, last, previous)
+    def _band_block(self, order: Order, last: Decimal, previous: Decimal) -> BlockReason | None:
+        dated = self.bands.block(order.symbol, self._book.session, order.side, last, previous)
+        return dated or super()._band_block(order, last, previous)
 
     def _context(self, order: Order, *args: Any, **kwargs: Any) -> RiskContext:
         self._symbol = order.symbol

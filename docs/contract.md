@@ -5,7 +5,12 @@ Three parts are built side by side. This page is what they agree on. Change it f
 ## `packages/harness` (Python library, no web, no database)
 
 ```python
-# harness/tools.py     Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, ToolError
+# harness/tools/       Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, and the errors:
+#   ToolError > ToolInputError, ToolTimeout, ToolUnavailable, ToolForbidden
+#   The registry checks the arguments, stops a tool at Tool.timeout_s, and refuses an `admin` tool to everyone
+#   ToolResult.untrusted_text repeats the strings in `data` that strangers wrote, such as headlines. The chat
+#   sends each to the model as {"outside_text": "..."}. The field is never in an API answer or a saved chat
+# harness/tools/testing.py   assert_tool_contract(tool, arguments): the checks every tool must pass
 
 # harness/market.py
 class Bar(BaseModel): date, open, high, low, close, volume
@@ -27,14 +32,15 @@ class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
-# harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), purged_walk_forward(...), factor_ic(...)
+# harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
+# harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
 # harness/connectors.py  MarketConnector(provider), ResearchConnector(provider, on_run=None), PaperConnector(account)
 ```
 
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `run_backtest`,
 `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
-connector lives in the API and adds `get_world_events`, `get_world_market_data`.
+connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -43,7 +49,7 @@ All JSON is snake_case. The web app's types come from this API: after a change t
 
 Money and prices of the paper account are decimal text, such as `"100000000.01"`, because a JSON number
 can't hold every amount: all rupee fields of `AccountSnapshot`, `OrderView`, `OrderTicket`, `RiskLimits` (also
-`tick_size`) and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
+`tick_size`), `LimitUse` and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
 are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them.
 
 Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
@@ -53,7 +59,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 |---|---|
 | `GET /healthz` | `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}` |
-| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`. No login; nginx hides it |
+| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total`. No login; nginx hides it |
 | `GET /api/v1/services` | `{"services":[ConnectorStatus], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}` |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult` |
@@ -64,6 +70,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
+| `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
+| `GET /api/v1/audit?before=120&limit=100` | `{"entries":[AuditEntry],"next":int\|null}`, newest first. `next` is the `before` of the following page; `limit` is at most 200 |
 | `POST /api/v1/paper/orders` body `OrderTicket` | `OrderView` (a refused order is 200 with `status:"REJECTED"` and `reason`) |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
@@ -78,6 +86,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // Event
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
  "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
+// "other" is a WorldMonitor category this app doesn't know. The API counts and logs each such story once.
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
@@ -96,7 +105,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
 // OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
-//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at"}
+//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at","synthetic":true}
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
 //   "positions":[{"symbol","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
 //   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,
@@ -105,6 +114,12 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // RiskLimits {"version","max_order_value","max_quantity","max_position_pct","max_sector_pct","max_gross_exposure_pct",
 //   "max_open_positions","max_daily_loss","max_drawdown_pct","price_collar_pct","circuit_band_pct","tick_size",
 //   "max_orders_per_second","max_auto_fills_per_strategy","max_price_age_sessions","instrument_rules"}
+// RiskView {"limits_version":1,"limits":[LimitUse],"exceptions":["SYMBOL"],"trading_state","trading_state_reason","synthetic","as_of"}
+// LimitUse {"name":"max_daily_loss","unit":"inr|percent|count","limit":"30000.00","used":"1200.00"|null,"used_pct":4.0|null,"subject":str|null}
+//   Holdings and waiting buys count, as in the checks. `used` is null for a limit on each single order. `used_pct` is rounded
+//   down, so 100 means the limit is reached. `subject` is the stock, sector or strategy that uses the most. `exceptions` are
+//   the stocks with rules of their own.
+// AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null}
 // Books = "ok|pending|differences|unreadable|unknown"
 ```
 
@@ -116,7 +131,11 @@ Chat stream. Each line is `event: <type>` and `data: <json>`:
 - `tool_end` `{"call_id","name","ok":true,"result":ToolResult}` or `{"ok":false,"error":"plain sentence"}`
 - `done` `{"message_id"}` or `error` `{"message"}` last
 
-With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/price RELIANCE`, `/backtest momentum`,
+One answer stops at `CHAT_MAX_STEPS` rounds of tools, `CHAT_MAX_TOKENS` or `CHAT_TOTAL_TIMEOUT_SECONDS`. The
+first two end with an answer from what was found and a sentence saying so, the last with an `error`.
+
+With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
+`/price RELIANCE`, `/backtest momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/services`. Same registry, same stream.
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
 
@@ -128,17 +147,23 @@ sends a `: still working` comment line every 15 seconds.
 // ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at"}
 // Conversations list {"conversations":[{"id","title","created_at","updated_at"}]}
 // OrderTicket also takes "client_order_id" (same id returns the first order). OrderView also has "price","trigger_price".
+// OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
 ```
 
+- A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
+  and places nothing.
+- The web app builds its backtest form from the `input_schema` of `run_backtest` in `GET /api/v1/tools`: the
+  choices of `strategy` and `costs`, and `minimum`, `maximum` and `default` of each number.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
-- Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409,
+- Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
+  outcome isn't confirmed),
   bad input 422, `/readyz` 503 when the database is down, 429 with `Retry-After` when too fast.
 - 503 `unavailable` means nothing was changed. 503 `outcome_unknown` means the save may or may not have
   happened: show it as unknown, not failed, and read the account before sending the order again.
 
 ## Real-time analysis (`packages/analysis`)
 
-Tools: `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
+Tools: `get_quote`, `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
 The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
 `LIVE_SAMPLE_TICKS_PER_SECOND` (default 40) sets the made-up price feed; 0 turns it off.
@@ -174,6 +199,30 @@ Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and
 returns the same order. 404 unknown, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
 start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 
+## Core process (internal, port 8001)
+
+`python -m harness_api.core`, one per account, on PostgreSQL only. It holds a row in
+`account_leases` and fences every write with its token. A second one waits. The API doesn't send
+it commands yet: `harness_api.core.commands.CoreClient` is ready for that.
+
+```
+GET  /healthz    200 while the process runs
+GET  /readyz     200 when it owns the account and takes commands, else 503
+POST /commands   Authorization: Bearer $CORE_SECRET
+                 Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
+                 {"command": {...}, "sender": {"kind", "session", "fresh", "conversation", "trace_id"}}
+```
+
+| `command.type` | Fields | Reply |
+|---|---|---|
+| `PlaceOrder` | `ticket` (an `OrderTicket`) | `OrderView` |
+| `CancelOrder` | `order_id` | `OrderView` |
+| `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in |
+| `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs a person who just logged in |
+
+Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`
+(503) means this process doesn't own the account and nothing was changed.
+
 ## `apps/web` (React, Vite, shadcn/ui; dev port 5173)
 
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
@@ -185,8 +234,16 @@ Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `lis
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
-the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id","status","symbol","claims":[{"text","sources","agent","opinion",
-"note"}],"sources":[{"id","title","url","as_of","provider","synthetic"}],"removed","warnings","synthetic",
-"usage","model"}`. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
+the research", `/stop ID`). `/report ID` reads a run. A done report is
+`{"run_id","status","symbol","claims":[{"text","sources","agent","side",
+"confidence","opinion","note"}],"sources":[{"id","title","quote","url","as_of","available_at","content_sha256",
+"provider","synthetic"}],"removed","warnings","synthetic",
+"usage","model","prompts","unknown","points_to_weigh"}`. `side` is `for`, `against` or `neutral` and
+`confidence` is `high`, `medium` or `low`; claims stored before they were kept read `neutral` and `low`. Show
+the claims against the stock beside those for it, and end with `points_to_weigh`, a list of plain sentences. A
+report holds no advice, price target or odds. `as_of` is the publisher's own time and `available_at` is when
+this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""` and
+`content_sha256` is null in reports stored before they were kept. A run is `queued`, `running`, `done`,
+`failed` or `cancelled`.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`.

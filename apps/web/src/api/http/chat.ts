@@ -1,5 +1,5 @@
 import { ApiError, type CallOptions } from "../client";
-import type { ChatEvent } from "../types";
+import type { ChatEvent, RequestBody } from "../types";
 import { chatEvent } from "./chat-shapes";
 import { abortError, decoded, parseJson } from "./errors";
 import { readSse } from "./sse";
@@ -31,7 +31,7 @@ export async function* streamChat(
   try {
     const body = await transport.stream("/api/v1/chat", {
       method: "POST",
-      body: { conversation_id, message },
+      body: { conversation_id, message } satisfies RequestBody<"ChatRequest">,
       signal: connection.signal,
     });
     started = true;

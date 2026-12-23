@@ -1,9 +1,13 @@
 import {
+  BACKTEST_NUMBERS,
   type BacktestMetrics,
   type BacktestReport,
+  type BacktestRules,
   type BacktestRun,
   type BacktestRunSummary,
+  BROKER_COSTS,
   type EquityPoint,
+  type NumberRule,
   STRATEGIES,
 } from "../types";
 import {
@@ -14,6 +18,8 @@ import {
   number,
   object,
   oneOf,
+  record,
+  ShapeError,
   text,
   withDefault,
 } from "./decode";
@@ -55,7 +61,7 @@ const report = object<BacktestReport>({
     top_n: number,
     rebalance_days: number,
     initial_capital: number,
-    costs: oneOf(["zerodha", "upstox", "fyers", "dhan", "full_service", "zero"]),
+    costs: oneOf(BROKER_COSTS),
     slippage_bps: number,
   }),
   metrics,
@@ -88,3 +94,42 @@ export const backtestRun = object<BacktestRun>({ id: text, created_at: text, rep
 export const backtestRuns = object<{ runs: BacktestRunSummary[] }>({
   runs: list(object({ id: text, created_at: text, strategy, metrics, synthetic: flag })),
 });
+
+/** The choices of an `enum` that this version knows. */
+const choices =
+  <const T extends string>(known: readonly T[]): Decode<T[]> =>
+  (value, path) => {
+    const offered = list(text)(record(value, path)["enum"], `${path}.enum`);
+    const kept = known.filter((item) => offered.includes(item));
+    if (!kept.length) throw new ShapeError(`${path}.enum`);
+    return kept;
+  };
+
+const numberRule: Decode<NumberRule> = (value, path) => {
+  const rule = record(value, path);
+  return {
+    min: number(rule["minimum"], `${path}.minimum`),
+    max: number(rule["maximum"], `${path}.maximum`),
+    whole: rule["type"] === "integer",
+    start: number(rule["default"], `${path}.default`),
+  };
+};
+
+/** The input schema of the `run_backtest` tool, found in the answer of GET /api/v1/tools. */
+export const backtestRules: Decode<BacktestRules> = (value, path) => {
+  const tools = list(record)(record(value, path)["tools"], "tools");
+  const schema = record(
+    tools.find(({ name }) => name === "run_backtest")?.["input_schema"],
+    "run_backtest.input_schema",
+  );
+  const at = "run_backtest.input_schema.properties";
+  const fields = record(schema["properties"], at);
+  const rule = (field: string) => numberRule(fields[field], `${at}.${field}`);
+  return {
+    strategies: choices(STRATEGIES)(fields["strategy"], `${at}.strategy`),
+    costs: choices(BROKER_COSTS)(fields["costs"], `${at}.costs`),
+    numbers: Object.fromEntries(
+      BACKTEST_NUMBERS.map((field) => [field, rule(field)]),
+    ) as BacktestRules["numbers"],
+  };
+};

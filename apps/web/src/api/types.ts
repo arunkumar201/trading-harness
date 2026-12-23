@@ -8,6 +8,9 @@ import type { components } from "./schema.gen";
 
 type Api = components["schemas"];
 
+/** What a route takes. Write `satisfies RequestBody<"...">` on each body this app sends. */
+export type RequestBody<Name extends keyof Api> = Api[Name];
+
 /**
  * The named fields of an API shape, none of them left out. Fields this app doesn't use stay
  * unnamed. `Nested` gives fields that hold one of this app's own shapes.
@@ -74,7 +77,12 @@ export interface Quote {
   time: number;
   /** True when `last` is a day's close and not a current price. `time` then says which day. */
   is_close?: boolean;
+  /** How far the source trusts this price. Without it, nothing is known to be wrong. */
+  quality?: PriceQuality;
 }
+
+/** The words of `harness.domain.Quality`. `suspect`: odd enough to check before relying on it. */
+export type PriceQuality = "ok" | "stale" | "suspect" | "simulated";
 
 export interface QuoteBatch {
   quotes: Quote[];
@@ -215,7 +223,10 @@ export type AlertTrigger =
       keywords: string[];
       min_severity: number;
       verified_only: boolean;
-    };
+    }
+  | { kind: "stale_feed"; seconds: number }
+  /** `pct_of_limit` is a percentage of the daily loss limit. */
+  | { kind: "daily_loss"; pct_of_limit: number };
 
 export interface ServerAlert {
   id: string;
@@ -223,7 +234,7 @@ export interface ServerAlert {
   status: "active" | "paused" | "done" | "archived";
   created_at: string;
   name: string;
-  /** Null for a news alert about any stock. */
+  /** Null for a daily loss alert, and for a news alert about any stock. */
   instrument_id: string | null;
   trigger: AlertTrigger;
   repeat: "once" | "every";
@@ -282,6 +293,39 @@ export type BacktestSpec = From<
   | "costs"
   | "slippage_bps"
 >;
+
+export type BrokerCosts = BacktestSpec["costs"];
+export const BROKER_COSTS = [
+  "zerodha",
+  "upstox",
+  "fyers",
+  "dhan",
+  "full_service",
+  "zero",
+] as const satisfies readonly BrokerCosts[];
+
+export const BACKTEST_NUMBERS = [
+  "lookback",
+  "top_n",
+  "rebalance_days",
+  "initial_capital",
+  "slippage_bps",
+] as const satisfies readonly (keyof BacktestSpec)[];
+export type BacktestNumber = (typeof BACKTEST_NUMBERS)[number];
+
+export interface NumberRule {
+  min: number;
+  max: number;
+  whole: boolean;
+  start: number;
+}
+
+/** What the backend's `run_backtest` tool accepts, from the schema it publishes. */
+export interface BacktestRules {
+  strategies: Strategy[];
+  costs: BrokerCosts[];
+  numbers: Record<BacktestNumber, NumberRule>;
+}
 
 /** Rates are fractions: 0.12 is 12%. Null when it can't be worked out. */
 export type BacktestMetrics = From<
@@ -421,6 +465,31 @@ export type AccountSnapshot = From<
     kill_switch: From<"KillSwitchView", "engaged" | "reason">;
   }
 >;
+
+/** `used` is null for a limit on each order. `used_pct` is rounded down: 100 means it is reached. */
+export type LimitUse = From<
+  "LimitUse",
+  "name" | "unit" | "limit" | "used" | "used_pct" | "subject"
+>;
+
+export type RiskData = From<
+  "RiskView",
+  | "limits_version"
+  | "exceptions"
+  | "trading_state"
+  | "trading_state_reason"
+  | "synthetic"
+  | "as_of",
+  { limits: LimitUse[] }
+>;
+
+export type AuditEntry = From<
+  "AuditEntry",
+  "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id"
+>;
+
+/** Newest first. `next` asks for the page after this one, and is null on the last. */
+export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
 // Chat -------------------------------------------------------------------------------------------
 
