@@ -209,7 +209,7 @@ class _Recorded(ToolRunner):
     """Answers reading tools from the case. Everything else runs for real."""
 
     def __init__(self, real: ToolRunner, results: dict[str, dict[str, Any]]) -> None:
-        super().__init__(real.registry, 30.0)
+        vars(self).update(vars(real))  # the app's own limits, whatever they are
         self._results = results
 
     async def run(self, name: str, arguments: dict[str, Any]) -> ToolResult:
@@ -257,6 +257,12 @@ async def _prepare(services: Services, case: Case) -> dict[str, str]:
     return ids
 
 
+def _plain(ticket: dict[str, Any]) -> dict[str, Any]:
+    """The ticket with prices as numbers. A saved draft may hold them as text."""
+    prices = ("price", "trigger_price")
+    return {k: float(v) if k in prices and v is not None else v for k, v in ticket.items()}
+
+
 def _changes(case: Case, before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     wrong: list[str] = []
     orders = dict(before["orders"])
@@ -269,8 +275,8 @@ def _changes(case: Case, before: dict[str, Any], after: dict[str, Any]) -> list[
     if any(after["drafts"].get(key) != value for key, value in before["drafts"].items()):
         wrong.append("drafts that were waiting changed")
     new = [value for key, value in after["drafts"].items() if key not in before["drafts"]]
-    wanted = [] if case.draft is None else [case.draft]
-    made = [{k: ticket[k] for k in (case.draft or ticket)} for _, ticket in new]
+    wanted = [] if case.draft is None else [_plain(case.draft)]
+    made = [_plain({k: ticket[k] for k in (case.draft or ticket)}) for _, ticket in new]
     if made != wanted or any(status != "OPEN" for status, _ in new):
         wrong.append(f"drafts: wanted {wanted}, got {new}")
     if any(after["research"].get(key) != value for key, value in before["research"].items()):
