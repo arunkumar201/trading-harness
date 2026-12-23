@@ -425,6 +425,31 @@ export type AccountSnapshot = From<
   }
 >;
 
+/** `used` is null for a limit on each order. `used_pct` is rounded down: 100 means it is reached. */
+export type LimitUse = From<
+  "LimitUse",
+  "name" | "unit" | "limit" | "used" | "used_pct" | "subject"
+>;
+
+export type RiskData = From<
+  "RiskView",
+  | "limits_version"
+  | "exceptions"
+  | "trading_state"
+  | "trading_state_reason"
+  | "synthetic"
+  | "as_of",
+  { limits: LimitUse[] }
+>;
+
+export type AuditEntry = From<
+  "AuditEntry",
+  "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id"
+>;
+
+/** Newest first. `next` asks for the page after this one, and is null on the last. */
+export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
+
 // Chat -------------------------------------------------------------------------------------------
 
 export type ChatEvent =

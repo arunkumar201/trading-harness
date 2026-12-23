@@ -1,0 +1,69 @@
+"""The two reads behind the Risk and Audit panels."""
+
+from __future__ import annotations
+
+from api_support import Client, Connect, database_down
+from harness_api.audit import verify
+
+ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 2}
+ORDERS = "/api/v1/paper/orders"
+AUDIT = "/api/v1/audit"
+
+
+async def test_risk_shows_each_limit_and_its_use(client: Client) -> None:
+    await client.post(ORDERS, json=ORDER)
+    view = (await client.get("/api/v1/paper/risk")).json()
+    limits = {use["name"]: use for use in view["limits"]}
+    assert view["limits_version"] == 1 and view["synthetic"] is True
+    assert limits["max_open_positions"] == {
+        "name": "max_open_positions",
+        "unit": "count",
+        "limit": "10",
+        "used": "1",
+        "used_pct": 10.0,
+        "subject": None,
+    }
+    assert limits["max_position_pct"]["subject"] == "ZELQORA"
+    assert limits["max_daily_loss"]["limit"] == "30000.00"
+    assert limits["max_order_value"]["used"] is None
+    account = (await client.get("/api/v1/paper/account")).json()
+    assert view["as_of"] == account["as_of"]
+
+
+async def test_the_audit_log_is_read_in_pages(client: Client) -> None:
+    empty = (await client.get(AUDIT)).json()
+    assert empty == {"entries": [], "next": None}
+    for i in range(4):
+        await client.post(ORDERS, json=ORDER, headers={"X-Request-ID": f"trace-{i:04}"})
+    stop = {"state": "HALTED", "reason": "Lunch"}
+    await client.post("/api/v1/paper/trading-state", json=stop)
+
+    first = (await client.get(AUDIT, params={"limit": 3})).json()
+    assert [e["seq"] for e in first["entries"]] == [5, 4, 3]
+    assert first["entries"][0] | {"at": "", "trace_id": ""} == {
+        "seq": 5,
+        "at": "",
+        "actor": "local",
+        "action": "trading.halted",
+        "reason": "Lunch",
+        "limits_version": 1,
+        "trace_id": "",
+    }
+    assert first["entries"][1]["trace_id"] == "trace-0003"
+    rest = (await client.get(AUDIT, params={"limit": 3, "before": first["next"]})).json()
+    assert [e["seq"] for e in rest["entries"]] == [2, 1]
+    assert rest["next"] is None
+    # A page that ends exactly at the first row has nothing after it.
+    assert (await client.get(AUDIT, params={"limit": 5})).json()["next"] is None
+    assert (await verify(client.services.sessions)).ok  # reading writes nothing
+    assert (await client.get(AUDIT, params={"limit": 500})).status_code == 422
+
+
+async def test_both_need_a_login_and_a_database(connect: Connect) -> None:
+    async with connect(harness_password="correct horse battery") as client:
+        for path in (AUDIT, "/api/v1/paper/risk"):
+            assert (await client.get(path)).status_code == 401
+    async with connect() as client:
+        with database_down(client.services):
+            for path in (AUDIT, "/api/v1/paper/risk"):
+                assert (await client.get(path)).status_code == 503
