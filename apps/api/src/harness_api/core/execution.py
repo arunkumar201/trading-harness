@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections import deque
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
 from typing import Any
 
@@ -70,6 +70,9 @@ class Execution:
         quotes = list(self._newest.values())  # a copy: ``see`` may add one meanwhile
         return {q.instrument_id.symbol: q for q in quotes if q.received_ts >= oldest}
 
+    def now(self) -> datetime:
+        return self._clock()
+
     def _prepare(self, account: PaperAccount) -> None:
         # Runs in the thread that changes the account, while the command loop waits for it.
         newest = max((q.exchange_ts for q in list(self._newest.values())), default=None)
@@ -116,7 +119,8 @@ class Execution:
                 self._owed.append(partial(PaperAccount.settle, order_id=order_id, record=None))
                 continue
             self._waiting.add(order_id)  # first: if this fails, it may still have got there
-            self._adapter.submit(Order.from_state(saved))
+            if new or self._adapter.find(order_id) is None:
+                self._adapter.submit(Order.from_state(saved))
             reach("after_submit")
             if new:
                 self._owed.append(partial(PaperAccount.accept_order, order_id=order_id))

@@ -4,6 +4,7 @@ It is the real process: the same lease, command loop, database and relay. Only t
 prices and the trades come from the test, and it can be told to die at a named point.
 
 ``REPLAY_NOW`` is the time it starts at, and ``REPLAY_CLOSES`` the last day with daily prices.
+``REPLAY_PRICE_WAIT`` is how many seconds a start waits for prices.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import asyncio
 import os
 import signal
 import sys
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from fastapi import FastAPI
@@ -68,7 +69,14 @@ async def main() -> int:
             points.hooks[point] = die
             return {}
 
-    return await serve(Settings(), provider, clock=clock, execution=execution, extend=extend)
+    return await serve(
+        Settings(),
+        provider,
+        clock=clock,
+        execution=execution,
+        extend=extend,
+        price_wait=timedelta(seconds=float(os.environ.get("REPLAY_PRICE_WAIT", "30"))),
+    )
 
 
 if __name__ == "__main__":

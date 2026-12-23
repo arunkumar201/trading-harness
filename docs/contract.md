@@ -177,7 +177,8 @@ it commands yet: `harness_api.core.commands.CoreClient` is ready for that.
 
 ```
 GET  /healthz    200 while the process runs
-GET  /readyz     200 when it owns the account and takes commands, else 503
+GET  /readyz     200 when it owns the account and takes commands, else 503, with
+                 {"ready", "state": "waiting" | "recovering" | "ready", "books", "limits_version"}
 GET  /metrics    Prometheus text. `outbox_lag_seconds` is the age of the oldest event not yet published
 POST /commands   Authorization: Bearer $CORE_SECRET
                  Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
@@ -198,6 +199,12 @@ be reached, every command gets 503 `unavailable`.
 The account, the order's events, fills, ledger entries, positions and outgoing events are one
 transaction. With `REDIS_URL`, `core` then publishes the events on the topic `orders`
 (`docs/events/README.md`). While Redis is away they wait in the table `outbox`.
+
+Every start checks the account first: cash and holdings are worked out again from the fills and
+compared with what is stored, and every held stock needs a price within 30 seconds. If that passes,
+trading goes on in its earlier state. If not, the account is `HALTED` with the reason,
+`reconciliation_differences_total` rises by the number of differences, and each one is logged with
+the expected and the stored value. Going back to `ACTIVE` is refused with 409 until the books agree.
 
 An order that was on its way when `core` stopped is never sent again. It ends `REJECTED` with
 `reason_code` `NOT_SENT`, or with the outcome that the execution adapter knows.

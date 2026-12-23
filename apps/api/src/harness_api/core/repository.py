@@ -32,6 +32,7 @@ from harness_api.db import (
     LedgerLineRow,
     OrderEventRow,
     OrderRow,
+    PaperAccountRow,
     PositionRow,
 )
 
@@ -80,6 +81,25 @@ class Repository:
             .limit(1)
         )
         return None if saved is None else Order.from_state(saved["order"])
+
+    async def level(self, session: AsyncSession) -> Mapping[str, Any] | None:
+        """Bring the rows up to the saved account, and return it. None if there is none yet."""
+        account = (
+            await session.execute(
+                select(PaperAccountRow.version, PaperAccountRow.state).where(
+                    PaperAccountRow.id == self.account_id
+                )
+            )
+        ).one_or_none()
+        if account is None:
+            return None
+        state: Mapping[str, Any] = account.state
+        known = await session.scalar(
+            select(AccountRow.version).where(AccountRow.id == self.account_id)
+        )
+        if known != account.version:
+            await self.catch_up(session, account.version, state)
+        return state
 
     async def catch_up(self, session: AsyncSession, version: int, state: Mapping[str, Any]) -> None:
         """Bring the rows to ``version`` of the account, which is saved as ``state``."""

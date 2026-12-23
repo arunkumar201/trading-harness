@@ -17,7 +17,8 @@ import socket
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from datetime import timedelta
+from typing import Any, Literal
 
 import structlog
 import uvicorn
@@ -50,6 +51,7 @@ from harness_api.core.commands import (
 )
 from harness_api.core.execution import Execution
 from harness_api.core.lease import Lease, LeaseLost
+from harness_api.core.recovery import Recovery, refuse
 from harness_api.core.relay import OutboxRelay
 from harness_api.core.repository import Repository
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
@@ -77,10 +79,11 @@ class _Expire:
 
 class Core:
     def __init__(
-        self, paper: PaperService, lease: Lease, execution: Execution | None = None
+        self, paper: PaperService, lease: Lease, recovery: Recovery, execution: Execution | None
     ) -> None:
         self.paper = paper
         self.lease = lease
+        self.recovery = recovery
         self.execution = execution
         self._database_down = False
         paper.repository = Repository(paper.account_id)
@@ -91,6 +94,13 @@ class Core:
 
     def ready(self) -> bool:
         return self.limits_version is not None and self.lease.holds()
+
+    @property
+    def phase(self) -> Literal["waiting", "recovering", "ready"]:
+        """For the readiness answer. ``waiting`` is for the lease, or because it was missed."""
+        if self.lease.token is None or not self.lease.holds():
+            return "waiting"
+        return "recovering" if self.limits_version is None else "ready"
 
     def _refusal(self) -> ApiError:
         if self._database_down:
@@ -115,15 +125,12 @@ class Core:
         working: asyncio.Task[None] | None = None
         expiring: asyncio.Task[None] | None = None
         try:
-            books = await self.paper.recover()
-            if books.status == "unreadable":
-                raise RuntimeError(books.detail)
-            if self.execution is not None:
-                await self.execution.recover()
+            await self.recovery.run()
             self.limits_version = await self.paper.apply(
                 lambda account: account.limits.version, "limits.load"
             )
-            log.info("core_ready", limits_version=self.limits_version, books=books.status)
+            books = self.paper.books.status
+            log.info("core_ready", limits_version=self.limits_version, books=books)
             working = asyncio.create_task(self.commands.run())
             if self.execution is not None:
                 expiring = asyncio.create_task(self._expire())
@@ -213,6 +220,8 @@ class Core:
                 raise ApiError(404, "not_found", "There is no paper order with that id.")
             return await self.paper.cancel(command.order_id)
         if isinstance(command, SetTradingState):
+            if command.state != "HALTED" and not (report := await self.recovery.check()).ok:
+                raise refuse(report)
             return await self.paper.set_trading_state(command.state, command.reason)
         # New limits can allow more, so they take what turning trading back on takes.
         if not (who.is_person and who.fresh):
@@ -241,7 +250,12 @@ def create_app(core: Core, secret: str) -> FastAPI:
     @app.get("/readyz")
     async def readyz() -> Response:
         ready = core.ready()
-        body = {"ready": ready, "limits_version": core.limits_version}
+        body = {
+            "ready": ready,
+            "state": core.phase,
+            "books": core.paper.books.status,
+            "limits_version": core.limits_version,
+        }
         return json_response(body, 200 if ready else 503)
 
     @app.get("/metrics")
@@ -321,6 +335,7 @@ async def serve(
     clock: Clock = utc_now,
     execution: Callable[[PaperService], Execution] | None = None,
     extend: Callable[[FastAPI, Core], None] = lambda app, core: None,
+    price_wait: timedelta = timedelta(seconds=30),
 ) -> int:
     """Run ``core`` until it is told to stop. Returns the exit code.
 
@@ -348,10 +363,12 @@ async def serve(
             on_commit=relay.wake if relay is not None else lambda: None,
         )
         holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+        fills = None if execution is None else execution(paper)
         core = Core(
             paper,
             Lease(sessions, paper.account_id, holder, settings.core_lease_seconds),
-            None if execution is None else execution(paper),
+            Recovery(paper, sessions, fills, price_wait=price_wait),
+            fills,
         )
         app = create_app(core, settings.core_secret.get_secret_value())
         extend(app, core)

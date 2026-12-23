@@ -682,6 +682,12 @@ class PaperAccount:
                 return money(float(price))
         return None
 
+    def unpriced(self) -> list[str]:
+        """Stocks held that have no price an order could be checked against now."""
+        self.refresh()
+        fresh = self._is_fresh(self._now())
+        return [s for s in sorted(self._book.positions) if not fresh or self._quote(s) is None]
+
     def _is_fresh(self, now: datetime) -> bool:
         """Whether the newest session is recent enough by the clock."""
         day, allowed = self._book.session, self._limits.max_price_age_sessions

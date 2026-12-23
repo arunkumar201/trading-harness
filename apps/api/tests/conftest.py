@@ -15,12 +15,15 @@ import httpx
 import pytest
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 sys.path.insert(0, str(Path(__file__).parent))  # tests run in importlib mode
 
 from api_support import PROVIDER, Client, Connect, make_provider
+from core_support import PERSON, ReplayedCore, empty
 from harness.testing import SessionClock
 from harness_api.app import create_app
+from harness_api.context import set_caller
 from harness_api.db import create_engine
 from harness_api.services import Overrides
 from harness_api.settings import Settings
@@ -239,3 +242,26 @@ def connect(database_url: str) -> Connect:
 async def client(connect: Connect) -> AsyncIterator[Client]:
     async with connect() as started:
         yield started
+
+
+@pytest.fixture
+async def engine(postgres_server: str) -> AsyncIterator[AsyncEngine]:
+    """An empty database on PostgreSQL, with its tables."""
+    engine = await empty(postgres_server)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+def replayed(tmp_path: Path) -> Iterator[Any]:
+    """Makes a ``ReplayedCore`` for a database, and ends its process after the test."""
+    set_caller(PERSON)
+    started: list[ReplayedCore] = []
+
+    def make(url: str, redis_url: str = "") -> ReplayedCore:
+        started.append(ReplayedCore(url, tmp_path, redis_url))
+        return started[-1]
+
+    yield make
+    for core in started:
+        core.end()
