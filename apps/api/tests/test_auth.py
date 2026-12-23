@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import pytest
 from api_support import Client, Connect, client_for, database_down
+from harness_api.context import Caller
 from harness_api.db import LoginSessionRow
 from sqlalchemy import select, update
 
@@ -271,6 +272,25 @@ async def test_only_a_fresh_login_starts_trading_again(connect: Connect) -> None
         assert (old.status_code, old.json()["error"]["code"]) == (403, "fresh_login_required")
         await log_in(client)
         assert (await client.post(path, json=go, headers=OWN)).json()["trading_state"] == "ACTIVE"
+
+
+@pytest.mark.parametrize(
+    ("who", "kind", "admin", "fresh"),
+    [
+        (Caller("session", fresh=True), "PERSON", True, True),
+        (Caller("session"), "PERSON", True, False),
+        (Caller("local", fresh=True), "PERSON", True, True),
+        (Caller("token"), "SYSTEM", False, False),
+        (Caller("anonymous"), "SYSTEM", False, False),
+        (Caller(), "SYSTEM", False, False),
+        (Caller("session", fresh=True, conversation="c1"), "AGENT", False, False),
+        (Caller("token", conversation="c1"), "AGENT", False, False),
+    ],
+)
+def test_who_a_caller_is_to_the_core(who: Caller, kind: str, admin: bool, fresh: bool) -> None:
+    actor = who.as_actor
+    assert (actor.kind, actor.id) == (kind, who.actor)
+    assert (actor.admin, actor.fresh_login) == (admin, fresh)
 
 
 # --- other --------------------------------------------------------------------------------------
