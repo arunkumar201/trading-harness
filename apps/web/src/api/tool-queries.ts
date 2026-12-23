@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
-import type { CallOptions, HarnessApi } from "./client";
+import { ApiError, type CallOptions, type HarnessApi } from "./client";
 import { useApi } from "./context";
 import type { Decode } from "./http/decode";
 import { decoded } from "./http/errors";
 import {
   alertNotifications,
+  forecastScorecard,
+  predictionModels,
   serverAlerts,
   stockForecasts,
   stockRankings,
@@ -46,9 +48,18 @@ const keys = {
     instrumentId,
     horizon,
   ],
+  models: (horizon: number) => ["predictions", "models", horizon],
+  scores: (horizon: number, isSample: boolean) => ["predictions", "scores", horizon, isSample],
   alerts: ["alerts", "list"],
   notifications: ["alerts", "notifications"],
 } as const;
+
+/** A forecast that isn't there. The backend makes them in the background, so it may come. */
+export const isNotSaved = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === "tool_error";
+
+const untilSaved = ({ state }: { state: { error: Error | null } }) =>
+  isNotSaved(state.error) && 15 * SECOND;
 
 export const useStockRankings = (horizon: number, allowExperimental: boolean) => {
   const api = useApi();
@@ -63,6 +74,7 @@ export const useStockRankings = (horizon: number, allowExperimental: boolean) =>
         { signal },
       ),
     staleTime: MINUTE,
+    refetchInterval: untilSaved,
   });
 };
 
@@ -74,6 +86,34 @@ export const useStockForecast = (instrumentId: string, horizon: number) => {
       runTool(api, "get_stock_forecast", { instrument_id: instrumentId, horizon }, stockForecasts, {
         signal,
       }),
+    staleTime: MINUTE,
+    refetchInterval: untilSaved,
+  });
+};
+
+export const usePredictionModels = (horizon: number) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.models(horizon),
+    queryFn: ({ signal }) =>
+      runTool(api, "list_prediction_models", { horizon }, predictionModels, { signal }),
+    staleTime: MINUTE,
+  });
+};
+
+export const useForecastScores = (horizon: number, isSample: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.scores(horizon, isSample),
+    queryFn: ({ signal }) =>
+      runTool(
+        api,
+        "get_forecast_scorecard",
+        // Without a decision, the ones that the ranking left out count too.
+        { horizon_sessions: horizon, is_sample: isSample, decision: null },
+        forecastScorecard,
+        { signal },
+      ),
     staleTime: MINUTE,
   });
 };

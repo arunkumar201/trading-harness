@@ -35,7 +35,7 @@ export const SAMPLE_SERVICES: ServicesData = {
       title: "Stock predictions",
       health: "degraded",
       detail: "Random numbers in place of forecasts. The sample model has passed no checks.",
-      tools: ["get_stock_forecast", "get_stock_rankings"],
+      tools: ["get_stock_forecast", "get_stock_rankings", "list_prediction_models"],
     },
     {
       name: "monitoring",
@@ -49,6 +49,7 @@ export const SAMPLE_SERVICES: ServicesData = {
         "delete_alert",
         "list_notifications",
         "mark_notifications_read",
+        "get_forecast_scorecard",
       ],
     },
   ],

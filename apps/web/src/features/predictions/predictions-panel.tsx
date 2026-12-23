@@ -1,8 +1,9 @@
 import { TriangleAlertIcon } from "lucide-react";
 import { useId } from "react";
 
-import { ApiError } from "@/api/client";
-import { useStockForecast, useStockRankings } from "@/api/tool-queries";
+import { ApiError, errorMessage } from "@/api/client";
+import { useServices } from "@/api/queries";
+import { isNotSaved, useStockForecast, useStockRankings } from "@/api/tool-queries";
 import { EmptyState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { Badge } from "@/components/ui/badge";
@@ -16,6 +17,7 @@ import { usePreferences } from "@/workspace/preferences";
 import { ForecastSection } from "./forecast-section";
 import { RankingsSection } from "./rankings-section";
 import { HORIZONS, usePredictionSettings } from "./settings";
+import { ModelChecks, TrackRecord } from "./track-record-section";
 import { warningIn } from "./words";
 
 const isMissing = (error: unknown): boolean => error instanceof ApiError && error.status === 404;
@@ -45,6 +47,16 @@ export function PredictionsPanel() {
           </Button>
         }
       />
+    );
+  }
+
+  // Nothing is saved for any stock, so one answer is enough.
+  if (isNotSaved(rankings.error)) {
+    return (
+      <>
+        <Controls />
+        <NoForecasts error={rankings.error} />
+      </>
     );
   }
 
@@ -92,11 +104,30 @@ export function PredictionsPanel() {
         <Controls />
         <ForecastSection symbol={symbol} horizon={horizon} query={forecast} />
         <RankingsSection selected={symbol} allowExperimental={allowExperimental} query={rankings} />
+        {rankings.data?.data.model_id && (
+          <ModelChecks horizon={horizon} modelId={rankings.data.data.model_id} />
+        )}
+        {rankings.data?.data.data_kind && (
+          <TrackRecord horizon={horizon} isSample={rankings.data.data.data_kind === "sample"} />
+        )}
         <p className="px-2.5 py-2 text-xs text-muted-foreground">
           Forecasts are estimates and are often wrong. They are information, not advice.
         </p>
       </div>
     </div>
+  );
+}
+
+/** The backend makes forecasts in the background. It says itself how far it is. */
+function NoForecasts({ error }: { error: unknown }) {
+  const { data } = useServices();
+  const service = data?.services.find(({ name }) => name === "prediction");
+  return (
+    <EmptyState title="There are no forecasts yet.">
+      <p>{errorMessage(error)}</p>
+      {service?.detail && <p>{service.detail}</p>}
+      <p>This panel looks again by itself.</p>
+    </EmptyState>
   );
 }
 

@@ -2,7 +2,7 @@ import { ApiError } from "../../client";
 import type { ToolResult } from "../../types";
 import type { SampleMarket } from "../market/market";
 import type { SampleMonitoring } from "./monitoring";
-import { stockForecast, stockRankings } from "./predictions";
+import { forecastScorecard, predictionModels, stockForecast, stockRankings } from "./predictions";
 
 type Run = (args: never) => ToolResult;
 
@@ -11,6 +11,8 @@ export function sampleTools(market: SampleMarket, seed: number, monitoring: Samp
   const tools: Record<string, Run> = {
     get_stock_forecast: (args) => stockForecast(market, seed, args),
     get_stock_rankings: (args) => stockRankings(market, seed, args),
+    list_prediction_models: (args) => predictionModels(args),
+    get_forecast_scorecard: () => forecastScorecard(),
     create_alert: (args) => monitoring.create(args),
     list_alerts: () => monitoring.list(),
     set_alert_enabled: (args) => monitoring.setEnabled(args),
