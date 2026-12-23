@@ -324,6 +324,7 @@ def answer(
     if next_session is not None and next_session <= session:
         raise ValueError("next_session must be after as_of")
     known = data.truncated(session)
+    fingerprint = known.fingerprint()
     frame = build_features(known)
     rows = frame[frame["session"] == pd.Timestamp(session)].reset_index(drop=True)
     model = ForecastModel.from_artifacts(files, threads)
@@ -336,6 +337,7 @@ def answer(
             spec=card.spec,
             model_id=model_id,
             data_kind=data.kind,
+            data_fingerprint=fingerprint,
             reason=reason,
         )
         for name, reason in _refusals(known, odd).items()
@@ -359,7 +361,6 @@ def answer(
     # Saturday session before the next weekday.
     later_known = session < card.label_end or session < data.sessions[-1].date()
     backfill = created >= entry_open or later_known
-    fingerprint = known.fingerprint()
     records: list[dict[str, Any]] = rows[["instrument_id", *CONTEXT_COLUMNS]].to_dict("records")  # type: ignore[assignment]
     forecasts = [
         Forecast(

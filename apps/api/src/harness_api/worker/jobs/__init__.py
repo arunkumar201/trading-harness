@@ -6,9 +6,21 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 
 from harness_api.services import Services
+from harness_api.worker.jobs.forecast import NightlyForecasts, provider_prices
+from harness_api.worker.queue import JobQueue
 from harness_api.worker.runner import JobFunction
 from harness_api.worker.scheduler import Plan
 
 
-def all_jobs(services: Services) -> tuple[Mapping[str, JobFunction], Sequence[Plan]]:
-    return {}, ()
+def all_jobs(
+    services: Services, queue: JobQueue
+) -> tuple[Mapping[str, JobFunction], Sequence[Plan]]:
+    settings = services.settings
+    forecasts = NightlyForecasts(
+        queue,
+        services.sessions,
+        services.audit,
+        settings.forecast_dir,
+        provider_prices(services.provider),
+    )
+    return forecasts.functions(), (forecasts.plan,)

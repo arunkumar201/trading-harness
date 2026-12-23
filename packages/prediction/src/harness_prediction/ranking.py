@@ -48,6 +48,29 @@ def select(rows: pd.DataFrame, spec: ForecastSpec, policy: RankingPolicy) -> pd.
     return pd.DataFrame({"side": side, "score": net / risk, "failed": failed}, index=rows.index)
 
 
+def _table(forecasts: Sequence[Forecast]) -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            "instrument_id": [f.instrument_id for f in forecasts],
+            "expected_return": [f.expected_return for f in forecasts],
+            "prob_positive": [f.prob_positive for f in forecasts],
+            "prob_loss": [f.prob_loss for f in forecasts],
+            "cost": [f.round_trip_cost for f in forecasts],
+            "median_turnover": [f.median_turnover for f in forecasts],
+            "daily_volatility": [f.daily_volatility for f in forecasts],
+        }
+    )
+
+
+def failed_limits(
+    forecasts: Sequence[Forecast], spec: ForecastSpec, policy: RankingPolicy
+) -> list[str | None]:
+    """For each forecast the first limit it fails, or None if it passes them all."""
+    if not forecasts:
+        return []
+    return [str(name) or None for name in select(_table(forecasts), spec, policy)["failed"]]
+
+
 def rank(forecasts: Sequence[Forecast], spec: ForecastSpec, policy: RankingPolicy) -> Ranking:
     """Rank forecasts from one session, one model and one spec."""
     if not forecasts:
@@ -94,17 +117,7 @@ def rank(forecasts: Sequence[Forecast], spec: ForecastSpec, policy: RankingPolic
             {"model_not_approved": len(forecasts)},
             "The model has not passed its release checks, so no stock is ranked.",
         )
-    rows = pd.DataFrame(
-        {
-            "instrument_id": [f.instrument_id for f in forecasts],
-            "expected_return": [f.expected_return for f in forecasts],
-            "prob_positive": [f.prob_positive for f in forecasts],
-            "prob_loss": [f.prob_loss for f in forecasts],
-            "cost": [f.round_trip_cost for f in forecasts],
-            "median_turnover": [f.median_turnover for f in forecasts],
-            "daily_volatility": [f.daily_volatility for f in forecasts],
-        }
-    )
+    rows = _table(forecasts)
     # Add the name before filtering: assigning to an empty table would bring every row back.
     picked = select(rows, spec, policy).assign(name=rows["instrument_id"])
 

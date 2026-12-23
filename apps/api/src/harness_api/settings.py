@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     # Only used with the synthetic market provider.
     live_sample_ticks_per_second: float = Field(default=40.0, ge=0, le=5000)
 
+    # The models, and the input of each forecast. The worker reads and writes here.
+    forecast_dir: Path = Path("data/forecasts")
+
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
     chat_max_steps: int = Field(default=6, ge=1, le=20)

@@ -25,7 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 pytestmark = pytest.mark.integration
 
 ROLES = ("harness_core", "harness_api", "harness_worker")
-APPEND_ONLY = ("order_events", "ledger_lines", "audit_log")
+APPEND_ONLY = ("order_events", "ledger_lines", "audit_log", "forecasts")
 NOW = "'2026-12-23 04:00+00'"
 SAMPLE = f"""
     INSERT INTO accounts VALUES ('a', 'Paper', {NOW});
@@ -160,6 +160,7 @@ async def test_only_core_writes_orders_and_the_ledger(
 async def test_nobody_changes_the_past(owner: AsyncEngine, as_role: dict[str, AsyncEngine]) -> None:
     await run(owner, SAMPLE)
     column = {"order_events": "type = 'x'", "ledger_lines": "amount = 0", "audit_log": "actor = ''"}
+    column["forecasts"] = "decision = 'accepted'"
     for table in APPEND_ONLY:
         for change in (
             f"UPDATE {table} SET {column[table]}",
@@ -172,6 +173,44 @@ async def test_nobody_changes_the_past(owner: AsyncEngine, as_role: dict[str, As
                 )
             # The owner has every right, so for it there is a trigger.
             assert f"{table} is append-only" in await refused(owner, change)
+
+
+async def test_the_worker_moves_a_model_and_changes_nothing_else_of_it(
+    as_role: dict[str, AsyncEngine],
+) -> None:
+    worker, api = as_role["harness_worker"], as_role["harness_api"]
+    model = f"""
+        INSERT INTO models VALUES ('m', 'h', 'h5_t0.03_l0.03', 5, false, 'f', 'd', 'c',
+            '2025-01-01', '2026-01-01', '{{}}', false, {NOW}, 'candidate', 'Asha', 'Added', {NOW})
+    """
+    assert "permission denied for table models" in await refused(api, model)
+    await run(worker, model)
+    await run(worker, "UPDATE models SET stage = 'shadow', stage_by = 'Asha'")
+    for change in ("UPDATE models SET approved = true", "DELETE FROM models"):
+        assert "permission denied for table models" in await refused(worker, change)
+    assert "permission denied" in await refused(api, "UPDATE models SET stage = 'active'")
+    assert await run(api, "SELECT stage FROM models") == "shadow"
+
+
+async def test_the_worker_adds_forecasts_only_before_the_result(
+    owner: AsyncEngine, as_role: dict[str, AsyncEngine]
+) -> None:
+    def forecast(number: int, target: str) -> str:
+        return f"""
+            INSERT INTO forecasts (seq, id, instrument_id, model_version, decision, made_at,
+                recorded_at, base_day, target_day, late, is_sample, payload, previous_hash, hash)
+            VALUES ({number}, 'f{number}', 'NSE:ZELQORA', 'm', 'rejected', now(), now(),
+                current_date, {target}, false, true, '{{}}', '', '')
+        """
+
+    worker = as_role["harness_worker"]
+    await run(worker, forecast(1, "current_date + 5"))
+    for engine in (worker, owner):  # the owner has every right, and still can't
+        assert "has closed" in await refused(engine, forecast(2, "current_date - 1"))
+    assert "permission denied" in await refused(
+        as_role["harness_api"], forecast(3, "current_date + 5")
+    )
+    assert await run(owner, "SELECT count(*) FROM forecasts") == 1
 
 
 async def test_a_repeat_is_refused(owner: AsyncEngine) -> None:

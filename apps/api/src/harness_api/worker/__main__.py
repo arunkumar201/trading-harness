@@ -24,7 +24,7 @@ _GRACE_SECONDS = 8.0
 async def work(process: Process) -> None:
     services = await build_services(process.settings, Overrides(warm_up=False), trading=False)
     queue = JobQueue(services.sessions)
-    functions, plans = all_jobs(services)
+    functions, plans = all_jobs(services, queue)
     working = [
         asyncio.create_task(services.research.service.work(process.stop)),
         asyncio.create_task(JobRunner(queue, functions).work(process.stop)),
