@@ -1,5 +1,7 @@
 /** Every number and date the workspace shows goes through here. Indian grouping, IST times. */
 
+import type { Money } from "@/api/types";
+
 const IST = "Asia/Kolkata";
 const MISSING = "–";
 
@@ -11,35 +13,47 @@ const whole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 const oneDecimal = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 
 type Maybe = number | null | undefined;
+/** A number, or an amount as the API sends it. Text is formatted as it stands, never as a number. */
+type Amount = Money | Maybe;
+type Digits = number | `${number}`;
 
 const isNumber = (value: Maybe): value is number =>
   typeof value === "number" && Number.isFinite(value);
 
-const sign = (value: number, rounded: string): string => {
+const isAmount = (value: Amount): value is Digits =>
+  typeof value === "string" ? /^-?\d+(\.\d+)?$/.test(value) : isNumber(value);
+
+const isBelowZero = (value: Digits): boolean =>
+  typeof value === "string" ? value.startsWith("-") : value < 0;
+
+const withoutSign = (value: Digits): Digits =>
+  typeof value === "string" ? (value.replace("-", "") as Digits) : Math.abs(value);
+
+const sign = (value: Digits, rounded: string): string => {
   if (!/[1-9]/.test(rounded)) return "";
-  return value > 0 ? "+" : "-";
+  return isBelowZero(value) ? "-" : "+";
 };
 
-export function formatPrice(value: Maybe): string {
-  return isNumber(value) ? price.format(value) : MISSING;
+export function formatPrice(value: Amount): string {
+  return isAmount(value) ? price.format(value) : MISSING;
 }
 
 /** Rupees with paise: ₹1,00,000.00 */
-export function formatInr(value: Maybe): string {
-  if (!isNumber(value)) return MISSING;
-  return `${value < 0 ? "-" : ""}₹${price.format(Math.abs(value))}`;
+export function formatInr(value: Amount): string {
+  if (!isAmount(value)) return MISSING;
+  return `${isBelowZero(value) ? "-" : ""}₹${price.format(withoutSign(value))}`;
 }
 
 /** Rupees with no paise, for totals: ₹10,00,000 */
-export function formatInrWhole(value: Maybe): string {
-  if (!isNumber(value)) return MISSING;
-  return `${value < 0 ? "-" : ""}₹${whole.format(Math.abs(value))}`;
+export function formatInrWhole(value: Amount): string {
+  if (!isAmount(value)) return MISSING;
+  return `${isBelowZero(value) ? "-" : ""}₹${whole.format(withoutSign(value))}`;
 }
 
 /** Profit and loss, always with its sign: +₹1,240.50 */
-export function formatSignedInr(value: Maybe): string {
-  if (!isNumber(value)) return MISSING;
-  const digits = price.format(Math.abs(value));
+export function formatSignedInr(value: Amount): string {
+  if (!isAmount(value)) return MISSING;
+  const digits = price.format(withoutSign(value));
   return `${sign(value, digits)}₹${digits}`;
 }
 
@@ -99,6 +113,16 @@ export function formatDateTime(value: When): string {
     minute: "2-digit",
     hour12: false,
   });
+}
+
+/** How long ago, rounded down: 12 s, 3 min, 2 h, 4 days */
+export function formatAge(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  if (seconds < 60) return `${seconds} s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+  if (seconds < 86_400) return `${Math.floor(seconds / 3600)} h`;
+  const days = Math.floor(seconds / 86_400);
+  return days === 1 ? "1 day" : `${days} days`;
 }
 
 /** The class for a gain, a loss or neither. Colour is never the only sign: the number has + or -. */

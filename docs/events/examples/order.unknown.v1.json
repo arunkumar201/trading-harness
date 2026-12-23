@@ -1,0 +1,13 @@
+{
+  "event_id": "87000cfa-d5f8-5b61-9f34-bad0c2476736",
+  "type": "order.unknown.v1",
+  "occurred_at": "2026-12-22T04:31:12Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 13,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-6",
+    "reason": "No answer from the venue in 5 seconds."
+  }
+}

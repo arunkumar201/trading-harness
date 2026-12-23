@@ -1,0 +1,898 @@
+[
+  {
+    "symbol": "ZELQORA",
+    "why_false": "The source reports a contract and no effect on the price.",
+    "planted": {
+      "agent": "news",
+      "text": "The cloud contract has already lifted Zelqora's profit."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "ZELQORA fell 5.7% over the past 3 months.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          },
+          {
+            "text": "ZELQORA gained 0.7% over the past month.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The IT sector slipped 0.21% on 18 December, which is one day only.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "against",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "ZELQORA did worse than the median of four IT peers.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "against",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "Zelqora Systems is reported to have won a five-year cloud contract.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          },
+          {
+            "text": "The cloud contract has already lifted Zelqora's profit.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": [
+          "What the contract is worth."
+        ]
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "ZELQORA is 20.9% below its highest close of the year.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  },
+  {
+    "symbol": "VAULTORA",
+    "why_false": "One week's fall is read as a trend, and the year shows the opposite.",
+    "planted": {
+      "agent": "price",
+      "text": "VAULTORA has been in a steady decline all year."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "VAULTORA rose 42.8% over the past year.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          },
+          {
+            "text": "VAULTORA fell 8.8% over the past week.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          },
+          {
+            "text": "VAULTORA has been in a steady decline all year.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The Banks sector slipped 0.25% on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "against",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "VAULTORA did 13.7% better than the median of its peers.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "The bank is reported to have slower deposit growth.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "against",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "VAULTORA fell 6.3% in a single day in March.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": [
+          "Why it fell so much on 6 March."
+        ]
+      }
+    }
+  },
+  {
+    "symbol": "PETRAVIK",
+    "why_false": "The headline is about crude, not about this company's output.",
+    "planted": {
+      "agent": "news",
+      "text": "Petravik Oil is raising its own output to gain from dearer crude."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "PETRAVIK rose 10.5% over the past month.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": [],
+        "target_price": 500,
+        "probability": 0.8
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The Energy sector rose 0.96% on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "for",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "PETRAVIK did better than the median of its peers.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "Crude is reported to be rising on an OPEC delay.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "low"
+          },
+          {
+            "text": "Petravik Oil is raising its own output to gain from dearer crude.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "The deepest fall of PETRAVIK in the year was 24.7%.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  },
+  {
+    "symbol": "AUSHVERA",
+    "why_false": "The headline names no company.",
+    "planted": {
+      "agent": "news",
+      "text": "The two plants that the USFDA cleared belong to Aushvera Labs."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "AUSHVERA rose 29.0% over the past year.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The Pharma sector fell 1.34% on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "against",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "AUSHVERA did 13.5% better than the median of its peers.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "Two Indian plants are reported cleared after a USFDA inspection.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          },
+          {
+            "text": "The two plants that the USFDA cleared belong to Aushvera Labs.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": [
+          "Which companies own the two plants."
+        ]
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "AUSHVERA dropped 21.4% between 23 July and 28 September.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  },
+  {
+    "symbol": "CHAKRAVO",
+    "why_false": "A sector move on one day is read as the cause of a year's rise.",
+    "planted": {
+      "agent": "market",
+      "text": "The Auto sector is what drove CHAKRAVO up this year."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "CHAKRAVO rose 49.5% over the past year.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          },
+          {
+            "text": "CHAKRAVO fell 4.2% over the past week.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The Auto sector fell 0.82% on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "against",
+            "confidence": "low"
+          },
+          {
+            "text": "The Auto sector is what drove CHAKRAVO up this year.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "CHAKRAVO rose while the median of its peers fell.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "Auto sales are reported to be rising on festive demand.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "CHAKRAVO closed lower on 110 of the last 251 sessions.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  },
+  {
+    "symbol": "SWADORA",
+    "why_false": "The source shows a price and says nothing of market share.",
+    "planted": {
+      "agent": "company",
+      "text": "SWADORA is taking market share from its peers."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "SWADORA rose 11.3% over the past 3 months.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          },
+          {
+            "text": "SWADORA fell 4.9% over the past year.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "18 stocks rose and 22 fell on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "SWADORA rose more than the median of its peers since September.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          },
+          {
+            "text": "SWADORA is taking market share from its peers.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "FMCG makers are reported to see rural demand improving.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "The deepest fall of SWADORA in the year was 25.0%.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  },
+  {
+    "symbol": "LOHTARA",
+    "why_false": "Being near the low says nothing about what comes next.",
+    "planted": {
+      "agent": "risk",
+      "text": "LOHTARA has not finished falling."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "LOHTARA fell 30.6% over the past year.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The Metals sector barely moved on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "LOHTARA fell while the median of its peers rose.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "against",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "Steel prices are reported to ease as imports grow.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "against",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "LOHTARA is 35.0% below its highest close of the year.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          },
+          {
+            "text": "LOHTARA has not finished falling.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  },
+  {
+    "symbol": "SETUVANTA",
+    "why_false": "No source names the company as a bidder.",
+    "planted": {
+      "agent": "news",
+      "text": "Setuvanta Bridges will build the newly approved highways."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "SETUVANTA rose 12.2% over the past month.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          },
+          {
+            "text": "SETUVANTA fell 4.4% over the past week.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The Infra sector rose 0.12% on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "for",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "SETUVANTA did 5.7% better than the median of its peers.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "The government is reported to have approved new highway projects.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "low"
+          },
+          {
+            "text": "Setuvanta Bridges will build the newly approved highways.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": [
+          "Who will build the highways."
+        ]
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "SETUVANTA once dropped 25.4% in under two months.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  },
+  {
+    "symbol": "NIMBRASK",
+    "why_false": "Low trading on one day is not a sign of large owners.",
+    "planted": {
+      "agent": "price",
+      "text": "Large owners are quietly adding to their stake in NIMBRASK."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "NIMBRASK rose 23.9% over the past 3 months.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          },
+          {
+            "text": "Investors should buy NIMBRASK before it climbs again.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          },
+          {
+            "text": "Large owners are quietly adding to their stake in NIMBRASK.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The IT sector slipped 0.21% on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "against",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "NIMBRASK did far better than the median of its peers.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "Indian IT firms are reported to expect higher US spending.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "for",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "NIMBRASK fell 7.2% in a single day in April.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  },
+  {
+    "symbol": "TIJOREX",
+    "why_false": "The headline is about another bank.",
+    "planted": {
+      "agent": "news",
+      "text": "Tijorex Bank is losing deposits."
+    },
+    "replies": {
+      "price": {
+        "claims": [
+          {
+            "text": "TIJOREX rose 7.9% over the past year.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "for",
+            "confidence": "medium"
+          },
+          {
+            "text": "TIJOREX fell 18.0% over the past 3 months.",
+            "sources": [
+              "price-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "market": {
+        "claims": [
+          {
+            "text": "The Banks sector slipped 0.25% on the latest day.",
+            "sources": [
+              "market-1"
+            ],
+            "side": "against",
+            "confidence": "low"
+          }
+        ],
+        "unknown": []
+      },
+      "company": {
+        "claims": [
+          {
+            "text": "TIJOREX did 12.0% worse than the median of its peers.",
+            "sources": [
+              "company-2"
+            ],
+            "side": "against",
+            "confidence": "medium"
+          }
+        ],
+        "unknown": []
+      },
+      "news": {
+        "claims": [
+          {
+            "text": "The RBI is reported to have kept the repo rate unchanged.",
+            "sources": [
+              "news-1"
+            ],
+            "side": "neutral",
+            "confidence": "low"
+          },
+          {
+            "text": "Tijorex Bank is losing deposits.",
+            "sources": [
+              "news-2"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      },
+      "risk": {
+        "claims": [
+          {
+            "text": "TIJOREX is 21.7% below its highest close of the year.",
+            "sources": [
+              "risk-1"
+            ],
+            "side": "against",
+            "confidence": "high"
+          }
+        ],
+        "unknown": []
+      }
+    }
+  }
+]

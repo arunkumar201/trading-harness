@@ -1,16 +1,16 @@
 import type { OrderDraft } from "../../types";
 import { formatInr, formatInrWhole, formatQuantity } from "@/lib/format";
 import { exchangeOf, labelOf } from "@/lib/instrument";
+import { toNumber } from "@/lib/money";
 import { isOnTick, tickSize } from "@/lib/tick";
 import { toPaise, toRupees, withSlippage } from "../money";
 import {
+  committedTo,
   costToBuy,
   equityAt,
   freeCash,
   holdingOf,
-  isWaiting,
   sellable,
-  waitingPrice,
   type PriceSource,
 } from "./ledger";
 import { LIMITS, type AccountState } from "./state";
@@ -29,7 +29,9 @@ export function refusal(state: AccountState, ticket: Order, prices: PriceSource)
 }
 
 function malformed(ticket: Order, prices: PriceSource): string | null {
-  const { symbol, side, quantity, order_type: type, price, trigger_price: trigger } = ticket;
+  const { symbol, side, quantity, order_type: type } = ticket;
+  const price = toNumber(ticket.price);
+  const trigger = toNumber(ticket.trigger_price);
   if (!prices.has(symbol)) return `${labelOf(symbol)} is not in the sample market.`;
   if (!Number.isSafeInteger(quantity) || quantity <= 0) {
     return "Quantity must be a whole number of 1 or more.";
@@ -61,7 +63,7 @@ function malformed(ticket: Order, prices: PriceSource): string | null {
 
 /** The price used for the checks: the limit or trigger, or what a market order would get now. */
 export function referencePrice(ticket: Order, prices: PriceSource): number {
-  const own = ticket.price ?? ticket.trigger_price;
+  const own = toNumber(ticket.price ?? ticket.trigger_price);
   return own === null ? withSlippage(prices.last(ticket.symbol), ticket.side) : toPaise(own);
 }
 
@@ -93,21 +95,13 @@ function cannotBuy(state: AccountState, ticket: Order, prices: PriceSource): str
   const large = tooLarge(value);
   if (large) return large;
 
-  const waitingBuys = state.orders.filter((order) => isWaiting(order) && order.side === "BUY");
-  const names = new Set([
-    ...state.holdings.map((holding) => holding.symbol),
-    ...waitingBuys.map((order) => order.symbol),
-  ]);
-  if (!names.has(symbol) && names.size >= LIMITS.max_open_positions) {
+  const committed = committedTo(state, (name) => prices.last(name));
+  if (!committed.has(symbol) && committed.size >= LIMITS.max_open_positions) {
     return `You already have ${LIMITS.max_open_positions} positions or waiting buys, which is the limit.`;
   }
 
-  const held = (holdingOf(state, symbol)?.quantity ?? 0) * prices.last(symbol);
-  const waiting = waitingBuys
-    .filter((order) => order.symbol === symbol)
-    .reduce((sum, order) => sum + waitingPrice(order) * order.quantity, 0);
   const equity = equityAt(state, (name) => prices.last(name));
-  if ((held + waiting + value) * 100 > equity * LIMITS.max_position_pct) {
+  if (((committed.get(symbol) ?? 0) + value) * 100 > equity * LIMITS.max_position_pct) {
     return `This would put more than ${LIMITS.max_position_pct}% of the account in ${labelOf(symbol)}.`;
   }
 

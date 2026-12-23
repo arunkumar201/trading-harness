@@ -84,7 +84,7 @@ def test_the_account_pays_the_rates_of_its_day(day: str, buy_charges: str) -> No
     account = DatedPaperAccount(provider, 1_000_000, slippage_bps=0, clock=SessionClock(provider))
     account.place_order(OrderTicket(symbol="A", side="BUY", quantity=1000))
     provider.advance()
-    assert account.snapshot().charges_paid == float(buy_charges)
+    assert account.snapshot().charges_paid == D(buy_charges)
 
 
 def test_a_sale_in_parts_pays_the_depository_charge_once_a_day() -> None:
@@ -105,7 +105,7 @@ def test_a_sale_in_parts_pays_the_depository_charge_once_a_day() -> None:
     snapshot = account.snapshot()
     paid = {o.id: o.charges for o in snapshot.orders}
     first, second, next_day = (paid[i] for i in ids)
-    assert first - second == pytest.approx(15.34)
+    assert first - second == D("15.34")
     assert next_day == first  # a new day pays it again
     assert snapshot.charges_paid == pytest.approx(bought + first + second + next_day)
 
@@ -163,6 +163,15 @@ def test_a_decimal_made_from_a_float_is_refused() -> None:
         charges_for(day, "BUY", LAKH, brokerage_cap=D(cap))
     with pytest.raises(TypeError):
         Rates(day, exchange=rate)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("quantity", [1, 100, 1_000_000, 10_000_000])
+def test_a_value_worked_out_from_a_float_price_is_refused_at_any_size(quantity: int) -> None:
+    price = 1500.45
+    with pytest.raises(ValueError, match="float"):
+        charges_for(date(2026, 6, 1), "BUY", quantity * D(price))
+    exact = charges_for(date(2026, 6, 1), "BUY", quantity * D("1500.45"), rounded=False)
+    assert exact.stt == quantity * D("1.50045")
 
 
 @given(

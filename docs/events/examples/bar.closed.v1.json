@@ -1,0 +1,21 @@
+{
+  "event_id": "1dfeb217-6dad-5c08-bedd-4ab0ffa4aa3a",
+  "type": "bar.closed.v1",
+  "occurred_at": "2026-12-22T04:31:16Z",
+  "producer": "market",
+  "stream_key": "NSE:RELIANCE",
+  "sequence": 2,
+  "trace_id": "example-trace",
+  "payload": {
+    "instrument_id": "NSE:RELIANCE",
+    "interval": "1m",
+    "start": "2026-12-22T04:30:00Z",
+    "open": "1499.0000",
+    "high": "1500.5000",
+    "low": "1498.7500",
+    "close": "1500.0000",
+    "volume": 18250,
+    "provider": "sample",
+    "quality": "simulated"
+  }
+}

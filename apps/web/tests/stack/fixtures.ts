@@ -1,0 +1,136 @@
+import { AxeBuilder } from "@axe-core/playwright";
+import { expect, test as base, type Page } from "@playwright/test";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { createServer } from "node:net";
+import { resolve } from "node:path";
+
+const PASSWORD = "browser-test-password";
+
+// Playwright runs from apps/web, and uv keeps one environment at the root.
+const PYTHON = resolve("../../.venv/bin/python");
+
+export interface Stack {
+  url: string;
+  /** See server.py for the commands. */
+  command: (name: "next-session" | "expire") => Promise<void>;
+  stop: () => Promise<void>;
+}
+
+const freePort = () =>
+  new Promise<number>((done) => {
+    const probe = createServer().listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      probe.close(() => done(typeof address === "object" && address ? address.port : 0));
+    });
+  });
+
+/** A backend of its own for each test: its own port, database and so paper account. */
+export const test = base.extend<{ stack: Stack }>({
+  // Playwright reads which fixtures are needed from this pattern, so it must be there.
+  // oxlint-disable-next-line eslint/no-empty-pattern
+  stack: async ({}, provide, testInfo) => {
+    if (!existsSync(PYTHON)) throw new Error("No Python environment. Run scripts/setup.sh first.");
+    const folder = testInfo.outputPath();
+    await mkdir(folder, { recursive: true });
+    const port = await freePort();
+    // Run from an empty folder with a bare environment, so that no .env and no key is read.
+    const server = spawn(
+      PYTHON,
+      [resolve("tests/stack/server.py"), String(port), resolve(folder, "harness.db")],
+      {
+        cwd: folder,
+        env: {
+          PATH: process.env.PATH,
+          HARNESS_PASSWORD: PASSWORD,
+          WEB_DIST_DIR: resolve("node_modules/.e2e-stack"),
+          // So that the next session's close is served as soon as a test asks for it.
+          MARKET_CACHE_SECONDS: "0",
+          // No screen reads the live analysis yet, and each test would pay to start it.
+          LIVE_SAMPLE_TICKS_PER_SECOND: "0",
+          BACKTEST_WORKERS: "1",
+        },
+      },
+    );
+    let log = "";
+    server.stdout.on("data", (chunk) => (log += chunk));
+    server.stderr.on("data", (chunk) => (log += chunk));
+    const exited = new Promise<void>((done) => server.once("exit", () => done()));
+    const stop = async () => {
+      server.kill("SIGKILL");
+      await exited;
+    };
+    const url = `http://127.0.0.1:${port}`;
+    try {
+      await expect
+        .poll(
+          () =>
+            fetch(`${url}/readyz`).then(
+              (answer) => answer.ok,
+              () => false,
+            ),
+          { message: "the backend starts", timeout: 20_000 },
+        )
+        .toBe(true);
+      await provide({
+        url,
+        stop,
+        command: async (name) => {
+          const seen = log.length;
+          server.stdin.write(`${name}\n`);
+          await expect.poll(() => log.slice(seen)).toContain(`done ${name}`);
+        },
+      });
+    } finally {
+      await stop();
+      if (testInfo.status !== testInfo.expectedStatus) {
+        await testInfo.attach("backend.log", { body: log, contentType: "text/plain" });
+      }
+    }
+  },
+  baseURL: async ({ stack }, provide) => provide(stack.url),
+});
+
+export const banner = (page: Page) => page.getByRole("banner");
+
+export async function signIn(page: Page) {
+  await page.getByLabel("Password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Sign in" }).click();
+}
+
+/** Signs in and waits for the prices and the chart. */
+export async function open(page: Page) {
+  await page.goto("/");
+  await signIn(page);
+  await expect(banner(page)).toContainText("Prices delayed");
+  await expect(page.locator("canvas").first()).toBeVisible();
+}
+
+export async function say(page: Page, message: string) {
+  const chat = page.getByRole("region", { name: "Chat" });
+  const box = chat.getByRole("combobox").or(chat.getByRole("textbox")).first();
+  await box.fill(message);
+  await box.press("Escape");
+  await box.press("Enter");
+}
+
+export async function buy(page: Page, quantity: number) {
+  const ticket = page.getByRole("region", { name: "Trade" });
+  await ticket.getByRole("textbox", { name: /Quantity/ }).fill(String(quantity));
+  await ticket.getByRole("button", { name: "Review order" }).click();
+  await ticket.getByRole("button", { name: new RegExp(`^Buy ${quantity} `) }).click();
+}
+
+export async function showTab(page: Page, name: string) {
+  await page.getByRole("tab", { name }).click();
+  const panel = page.getByRole("tabpanel", { name });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+export async function checkAccessibility(page: Page) {
+  await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual([]);
+}

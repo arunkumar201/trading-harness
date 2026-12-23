@@ -91,7 +91,7 @@ def trades(result: RunResult) -> list[TradeRecord]:
 def build_report(result: RunResult) -> dict[str, Any]:
     """A JSON-ready report. Rates are fractions; a figure that can't be worked out is ``None``."""
     closed = trades(result)
-    start_cash = result.account.starting_cash
+    start_cash = float(result.account.starting_cash)
     metrics = calc_metrics(
         result.equity, closed, start_cash, bench_ret=result.benchmark, nullable_sortino=True
     )
@@ -108,9 +108,10 @@ def build_report(result: RunResult) -> dict[str, Any]:
         "sessions": len(index),
         "decisions": len(result.decisions),
         "orders_filled": len(result.fills),
+        "fills_blocked": dict(result.blocked),
         "orders_refused": dict(refused),
         "orders_cancelled": dict(cancelled),
-        "charges_inr": result.account.charges_paid,
+        "charges_inr": float(result.account.charges_paid),
         "stopped_on": None if stopped is None else stopped.isoformat(),
         "metrics": {name: _number(metrics.get(name)) for name in METRICS},
         "sharpe_interval": None

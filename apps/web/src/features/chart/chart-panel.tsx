@@ -1,8 +1,8 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 
 import { ApiError } from "@/api/client";
-import { useAccount, useBars } from "@/api/queries";
+import { useAccount, useBars, useRefreshBars } from "@/api/queries";
 import type { AccountSnapshot, BarSeries } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,13 @@ export function ChartPanel() {
   const syntheticFeed = useFeedStatus((status) => status.meta?.synthetic ?? false);
   useWatchSymbols([symbol]);
 
+  // The live candles have a hole where the prices broke off. The backend's bars fill it.
+  const recoveries = useFeedStatus((status) => status.recoveries);
+  const refreshBars = useRefreshBars();
+  useEffect(() => {
+    if (recoveries) refreshBars();
+  }, [recoveries, refreshBars]);
+
   const ready = Boolean(bars.data?.bars.length);
   return (
     <section aria-label="Chart" className="flex h-full min-h-0 min-w-0 flex-col bg-card">
@@ -34,6 +41,7 @@ export function ChartPanel() {
         timeframe={timeframe}
         synthetic={syntheticFeed || (bars.data?.meta.synthetic ?? false)}
         onReset={() => chart.current?.reset()}
+        canShow={(drawing) => chart.current?.canShow(drawing) ?? false}
       />
       {ready && bars.isError && <RefreshFailed onRetry={() => void bars.refetch()} />}
       <div className="relative min-h-0 flex-1 overflow-hidden">

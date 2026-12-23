@@ -25,18 +25,46 @@ report = build_report(result)  # JSON-ready, with warnings
 - A run's orders are marked with a strategy id and sent no faster than the account's limit per
   second. In paper trading the account pauses the strategy after its limit of automatic fills, until
   a person calls `resume_strategy`. A backtest doesn't apply that limit and says so in its report.
-- `check_lookahead()` scrambles future prices and volumes and fails a strategy whose past decisions
-  change, including one that reads the original source. Data a strategy took before the check
-  started is not caught.
+- `check_lookahead()` scrambles future prices and volumes, then cuts the future off, and fails a
+  strategy whose past decisions change, including one that reads the original source. It names the
+  first day and the stocks that changed. Data a strategy took before the check started is not
+  caught, and neither is a choice made from today's stock list. A strategy that raises once the
+  future changed is reported with its error. Weights that differ only in the last digits are not.
 - Charges are the NSE rates of the day, and dated price bands hold back fills at a circuit limit
   (`DatedPaperAccount`). Load the exchange's list with `PriceBands.from_csv`; without it every stock
-  is assumed to have a 20% band.
+  is assumed to have a 20% band. The report counts the fills held back, by reason, under
+  `fills_blocked`.
 - `run_backtest(..., universe=IndexUniverse("NIFTY 100", history))` gives the strategy only the
   members of each day, as known at that day's close (`harness_market.IndexHistory` holds them). Days
   with no known list use every stock, and the report says so. It also counts members without prices.
 - Every order passes the paper account's risk checks. A refused or cancelled order is counted in the
   report.
 - A risk limit that engages the kill switch stays engaged, and the report says from which day.
+
+## Month-end and other calendar rules
+
+A strategy sees prices up to `market.last_session()` and gets no trading calendar. Don't work out the
+last session of a month from the dates of a price table taken when the strategy was built:
+`check_lookahead()` fails it, although holidays are known in advance, because it can't tell those
+dates from other news in later prices. Ask the exchange calendar instead:
+
+```python
+from calendar import monthrange
+from datetime import timedelta
+
+from harness.calendar import SessionCalendar
+
+calendar = SessionCalendar()  # SessionCalendar(assume_weekdays=True) for SyntheticProvider
+
+
+def is_month_end(day):  # day = market.last_session()
+    last = day.replace(day=monthrange(day.year, day.month)[1])
+    return calendar.session_count(day + timedelta(days=1), last) == 0
+```
+
+`SessionCalendar` raises `CalendarGap` for a year with no NSE holiday list. Pass such a year's list as
+`extra_holidays`. To trade on the first session of a month you need no calendar: compare the months of
+the last two dates in `market.panel(...)`.
 
 ## Not done yet
 

@@ -18,9 +18,9 @@ const ORDERS = [
     status: "OPEN",
     order_type: "SL-M",
     price: null,
-    trigger_price: 90,
+    trigger_price: "90",
   }),
-  makeOrder({ id: "1", symbol: "ITC", status: "COMPLETE", average_price: 95, charges: 3.2 }),
+  makeOrder({ id: "1", symbol: "ITC", status: "COMPLETE", average_price: "95", charges: "3.2" }),
 ];
 
 it("shows orders in the order they come, with words for the status and the reason", async () => {
@@ -99,4 +99,15 @@ it("has an empty state", async () => {
   expect(await screen.findByText("No orders yet")).toBeVisible();
   await user.click(screen.getByRole("radio", { name: "Waiting 0" }));
   expect(screen.getByText("No orders are waiting")).toBeVisible();
+});
+
+it("draws only the rows in view of a long list", async () => {
+  // jsdom has no layout, and the list draws only what fits.
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+  const orders = Array.from({ length: 500 }, (_, i) => makeOrder({ id: String(i) }));
+  renderPanel(<OrdersPanel />, { getAccount: async () => makeAccount({ orders }) });
+  expect(await screen.findByRole("table")).toHaveAttribute("aria-rowcount", "501");
+  await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(2));
+  expect(screen.getAllByRole("row").length).toBeLessThan(40);
 });

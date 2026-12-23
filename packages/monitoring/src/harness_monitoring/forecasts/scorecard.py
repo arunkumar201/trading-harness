@@ -11,6 +11,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import date
+from statistics import StatisticsError, correlation
 from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -112,6 +113,9 @@ class ScoreSummary(_Result):
     """1 is perfect; 0 is no better than always saying the base rate of these same forecasts."""
     log_loss: float | None
     calibration_error: float | None
+    rank_correlation: float | None
+    """Spearman, between the probability and the real return: 1 when a higher chance always went
+    with a higher return, 0 when the two are unrelated."""
     reliability: tuple[ReliabilityBin, ...]
     """Bins without a forecast are left out."""
     target: TouchScore | None
@@ -193,6 +197,14 @@ def calibration_error(bins: Sequence[ReliabilityBin]) -> float | None:
     return sum(b.n * abs(b.mean_probability - b.event_rate) for b in bins) / n
 
 
+def rank_correlation(probabilities: Sequence[float], returns: Sequence[float]) -> float | None:
+    """None for fewer than two forecasts, or when all chances or all returns are the same."""
+    try:
+        return correlation(probabilities, returns, method="ranked")
+    except StatisticsError:
+        return None
+
+
 def max_drawdown(trades: Iterable[tuple[date, int, float]]) -> float | None:
     """Largest fall from a peak, from (target day, horizon, net return) triples.
 
@@ -260,6 +272,7 @@ def summarise(pairs: Sequence[Pair], *, min_sample: int = DEFAULT_MIN_SAMPLE) ->
         brier_skill=brier_skill(probabilities, events),
         log_loss=log_loss(probabilities, events),
         calibration_error=calibration_error(bins),
+        rank_correlation=rank_correlation(probabilities, [s.result.actual_return for s in scored]),
         reliability=bins,
         target=_touch_score([(s.stored.forecast.target, s.result.target_touched) for s in scored]),
         loss=_touch_score([(s.stored.forecast.loss, s.result.loss_touched) for s in scored]),
@@ -318,10 +331,13 @@ class ScorecardService:
 
     def score(self, filters: ScorecardFilter | None = None) -> Scorecard:
         filters = filters or ScorecardFilter()
-        return build_scorecard(self._load(filters), filters, min_sample=self._min_sample)
+        return build_scorecard(self.pairs(filters), filters, min_sample=self._min_sample)
 
-    def _load(self, filters: ScorecardFilter) -> list[Pair]:
-        """Narrow by the columns the database has. ``build_scorecard`` applies the full filter."""
+    def pairs(self, filters: ScorecardFilter) -> list[Pair]:
+        """Forecasts with their newest result, oldest first.
+
+        Narrowed only by the columns the database has. ``build_scorecard`` applies the full filter.
+        """
         rows = self._db.all(
             "SELECT f.*, o.revision, o.status, o.evaluated_us, o.payload AS outcome_payload"
             " FROM forecasts f LEFT JOIN forecast_outcomes o ON o.forecast_id=f.forecast_id"
