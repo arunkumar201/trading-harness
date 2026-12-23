@@ -5,7 +5,6 @@ import { useServices } from "@/api/queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import type { LiveState } from "@/live/feed";
 import { useFeedStatus } from "@/live/hooks";
 import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { cn } from "@/lib/utils";
