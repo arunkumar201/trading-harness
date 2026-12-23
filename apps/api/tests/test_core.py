@@ -22,6 +22,7 @@ from harness.paper import OrderTicket
 from harness.risk import RiskLimits
 from harness_api.context import Caller, set_caller
 from harness_api.core.commands import (
+    QUEUE_SIZE,
     CancelOrder,
     CommandLoop,
     CoreClient,
@@ -79,6 +80,36 @@ async def test_core_takes_no_orders_without_the_lease() -> None:
     with pytest.raises(ApiError) as refused:
         await loop.submit(request("1"))
     assert refused.value.code == "not_writer"
+
+
+async def test_core_takes_a_stop_when_too_many_commands_wait() -> None:
+    ran: list[str] = []
+    go = asyncio.Event()
+
+    async def handle(given: Request) -> None:
+        await go.wait()
+        ran.append(given.command.type)
+
+    def state(to: Any) -> Request:
+        command = SetTradingState(state=to, reason="too fast")
+        return Request(command=command, sender=Sender(kind="local"))
+
+    loop = CommandLoop(handle, lambda: True)
+    waiting = [asyncio.create_task(loop.submit(request(str(i)))) for i in range(QUEUE_SIZE)]
+    await asyncio.sleep(0)
+    for full in (request("one more"), state("REDUCING"), state("ACTIVE")):
+        with pytest.raises(ApiError) as refused:
+            await loop.submit(full)
+        assert (refused.value.status, refused.value.code) == (503, "unavailable")
+    stop = asyncio.create_task(loop.submit(state("HALTED")))
+    await asyncio.sleep(0)
+    assert not stop.done()  # accepted, and it waits its turn
+    go.set()
+    worker = asyncio.create_task(loop.run())
+    await asyncio.gather(*waiting, stop)
+    assert ran == ["CancelOrder"] * QUEUE_SIZE + ["SetTradingState"]
+    loop.stop()
+    await worker
 
 
 @pytest.fixture
