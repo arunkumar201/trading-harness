@@ -11,7 +11,7 @@ const PASSWORD = "browser-test-password";
 // Playwright runs from apps/web, and uv keeps one environment at the root.
 const PYTHON = resolve("../../.venv/bin/python");
 
-interface Stack {
+export interface Stack {
   url: string;
   /** See server.py for the commands. */
   command: (name: "next-session" | "expire") => Promise<void>;
