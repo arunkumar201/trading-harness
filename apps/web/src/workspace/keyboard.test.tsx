@@ -1,5 +1,5 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { createSampleApi } from "@/api/sample";
 import { useAlerts } from "@/features/alerts/alert-store";
@@ -72,6 +72,20 @@ const screenerRows = () => [...panel("Screener").querySelectorAll<HTMLElement>("
 /** The table row that holds the focus, counted the way a screen reader counts. */
 const focusedRow = () =>
   Number(document.activeElement?.closest("tr")?.getAttribute("aria-rowindex"));
+
+/** jsdom can't scroll. Without this a virtual list never draws a row past the ones it began with. */
+function letListsScroll(): void {
+  // As tall as any list here, so that the list is not held at its top.
+  vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(10_000);
+  HTMLElement.prototype.scrollTo = function (this: HTMLElement, to?: ScrollToOptions | number) {
+    const top = typeof to === "object" ? (to.top ?? 0) : 0;
+    Object.defineProperty(this, "scrollTop", { configurable: true, value: top });
+    fireEvent.scroll(this);
+  };
+  onTestFinished(() => {
+    delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
+  });
+}
 
 function must<T>(value: T | null | undefined): T {
   if (value === null || value === undefined) throw new Error("Not on the screen");
@@ -154,6 +168,8 @@ describe("keyboard use", { timeout: 30_000 }, () => {
     // jsdom has no layout, and the virtual list draws only what fits.
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
+    // The open stock's row follows the day's sample prices, and can be the last one drawn.
+    letListsScroll();
     const { user } = await open();
     await openTab(user, "Markets", "Screener");
     await waitFor(() => expect(screenerRows().length).toBeGreaterThan(1), SLOW);
@@ -170,6 +186,10 @@ describe("keyboard use", { timeout: 30_000 }, () => {
     await user.tab();
     await user.keyboard("{Enter}");
     expect(usePreferences.getState().watchlist.includes(second)).toBe(!watched);
+    // The last stock is far outside what was drawn, so this scrolls on every run.
+    await user.keyboard("{Shift>}{Tab}{/Shift}{End}");
+    const table = must(document.activeElement?.closest("table"));
+    await waitFor(() => expect(focusedRow()).toBe(Number(table.getAttribute("aria-rowcount"))));
   });
 
   it("alerts: adds an alert and deletes it", async () => {

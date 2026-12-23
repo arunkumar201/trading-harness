@@ -6,6 +6,7 @@ session that hasn't happened yet. In paper trading the same code reads the live 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time
 from typing import cast
@@ -98,6 +99,11 @@ def members_of(listed: list[Instrument], known: IndexMembers) -> list[Instrument
         return listed
     wanted = {str(m) for m in known.members}
     return [i for i in listed if f"{i.exchange}:{i.symbol}" in wanted]
+
+
+def shown_on(listed: list[Instrument], members: Mapping[date, IndexMembers], day: date) -> set[str]:
+    """The symbols a strategy may choose from on ``day``. Without an index that is every one."""
+    return {i.symbol for i in (members_of(listed, members[day]) if members else listed)}
 
 
 def sessions(source: MarketDataProvider, start: date | None, end: date | None) -> list[date]:

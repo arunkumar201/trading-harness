@@ -83,3 +83,30 @@ until = 2027-03-31
 id = "@fontsource-variable/anek-latin@5.3.1"
 reason = "OFL-1.1 font: may ship with the app, may not be sold by itself"
 until = 2027-03-31
+
+# Accepted by the owner on 2026-12-23: no release without these holes existed. Take each out when one does.
+[[exception]]
+id = "GHSA-fhjh-xqqj-cjf5"
+reason = "lightgbm 4.7.0, the newest release; harness-prediction needs it"
+until = 2027-01-31
+
+[[exception]]
+id = "PYSEC-2026-4403"
+reason = "orjson 3.13.0, the newest release; harness-api needs it"
+until = 2027-01-31
+
+[[exception]]
+id = "PYSEC-2026-4404"
+reason = "orjson 3.13.0, the newest release; harness-api needs it"
+until = 2027-01-31
+
+[[exception]]
+id = "PYSEC-2026-4406"
+reason = "orjson 3.13.0, the newest release; harness-api needs it"
+until = 2027-01-31
+
+# Comes with openapi-typescript, which only writes the web app's API types.
+[[exception]]
+id = "argparse@2.0.1"
+reason = "Python-2.0 license, accepted by the owner for this package only"
+until = 2027-01-31
