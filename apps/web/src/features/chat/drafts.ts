@@ -74,6 +74,9 @@ export async function confirmDraft(
   void queries.invalidateQueries({ queryKey: keys.account });
 }
 
+/** Answers with a 503 after which `docs/contract.md` promises that nothing was changed. */
+const NOTHING_CHANGED = new Set(["unavailable", "core_unavailable", "not_writer"]);
+
 function failure(error: unknown, unclear: boolean): DraftState {
   const status = error instanceof ApiError ? error.status : 0;
   if (error instanceof ApiError && error.code === "draft_dismissed") {
@@ -84,7 +87,9 @@ function failure(error: unknown, unclear: boolean): DraftState {
   }
   if (status === 410) return { kind: "expired", unclear };
   if (status === 404 || status === 409) return { kind: "gone", unclear };
-  const refused = status >= 400 && status < 500 && status !== 408;
+  const refused =
+    (status >= 400 && status < 500 && status !== 408) ||
+    (error instanceof ApiError && NOTHING_CHANGED.has(error.code));
   return { kind: "failed", message: errorMessage(error), unclear: unclear || !refused };
 }
 
