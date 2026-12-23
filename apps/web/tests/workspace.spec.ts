@@ -84,6 +84,9 @@ test("stops trading and refuses orders until it is allowed again", async ({ page
   await expect(banner).toContainText("Active");
   await expect(review).toBeEnabled();
   await page.keyboard.press("Control+Shift+Backspace");
+  // The question covers the page, so the top bar can be read once it is closed.
+  await expect(page.getByRole("dialog", { name: "Trading is stopped. Why?" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(banner).toContainText("Halted");
 });
 
