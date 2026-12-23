@@ -1,0 +1,21 @@
+{
+  "event_id": "a7644511-c165-52d1-84cd-59b692f2700e",
+  "type": "order.initialized.v1",
+  "occurred_at": "2026-12-22T04:31:00Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 1,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-1",
+    "instrument_id": "NSE:RELIANCE",
+    "side": "BUY",
+    "quantity": 100,
+    "order_type": "LIMIT",
+    "price": "1500.0000",
+    "trigger_price": null,
+    "client_order_id": "ticket-1",
+    "strategy_id": null,
+    "limits_version": 1
+  }
+}

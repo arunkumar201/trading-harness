@@ -1,12 +1,15 @@
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pandas as pd
+import pytest
+from harness.construction import TargetPortfolio, diff
 from harness.market import MarketDataProvider, ShareAction, SyntheticProvider
 from harness.paper import OrderTicket, PaperAccount, RiskLimits
 from harness.research import BacktestSpec
+from harness.strategy import BarView, LaterBar, PortfolioView, Signal, Strategy
 from harness.testing import FrameProvider, SessionClock, frame
 from harness_backtest import (
     BandRow,
@@ -14,11 +17,9 @@ from harness_backtest import (
     PriceBands,
     RankedStrategy,
     ReplayProvider,
-    Strategy,
     TradingRun,
     build_report,
     check_lookahead,
-    rebalance,
     run_backtest,
     submit,
 )
@@ -32,13 +33,15 @@ SPEC = BacktestSpec(strategy="momentum", lookback=60, top_n=5, rebalance_days=21
 class Peeking:
     """Buys what will have risen most tomorrow, using the full data source it was handed."""
 
+    id = "peeking"
+
     def __init__(self, source: MarketDataProvider) -> None:
         symbols = [i.symbol for i in source.instruments()]
         self._next = source.panel(symbols)["close"].pct_change().shift(-1)
 
-    def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-        best = self._next.loc[pd.Timestamp(market.last_session())].nlargest(3)
-        return {str(s): 1 / 3 for s in best.index}
+    def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+        best = self._next.loc[pd.Timestamp(bars.session)].nlargest(3)
+        return [Signal(str(s)) for s in best.index]
 
 
 def _orders(sent) -> list[tuple]:
@@ -54,7 +57,9 @@ def test_nothing_fills_on_the_day_it_was_decided() -> None:
     )
     days = sessions(provider, None, None)
 
-    result = run_backtest(provider, Scripted({"A": 0.1}, None, {"B": 0.1}), slippage_bps=0)
+    result = run_backtest(
+        provider, Scripted({"A": 0.1}, None, {"B": 0.1}), sizing=as_written, slippage_bps=0
+    )
 
     assert [(s.day, s.ticket.symbol, s.ticket.side) for s in result.sent] == [
         (days[0], "A", "BUY"),
@@ -137,24 +142,31 @@ def test_a_sale_over_the_order_limit_goes_in_parts() -> None:
     account.place_order(OrderTicket(symbol="A", side="BUY", quantity=1500))
     provider.advance(2)
 
-    tickets = rebalance(account.snapshot(), {}, {"A": 300.0})
+    tickets = diff(TargetPortfolio({}), account.snapshot(), {"A": 300.0})
 
     assert [t.side for t in tickets] == ["SELL", "SELL", "SELL"]
     assert sum(t.quantity for t in tickets) == 1500
     submit(account, provider, tickets)
-    assert rebalance(account.snapshot(), {}, {"A": 300.0}) == []  # already on their way
+    assert diff(TargetPortfolio({}), account.snapshot(), {"A": 300.0}) == []  # already on their way
     provider.advance()
     assert not account.snapshot().positions
 
 
 class Scripted:
-    """Decides what the test wrote for each call."""
+    """Wants what the test wrote for each call. Size it with :func:`as_written`."""
+
+    id = "scripted"
 
     def __init__(self, *targets: Mapping[str, float] | None) -> None:
         self._targets = list(targets)
 
-    def decide(self, market: MarketDataProvider) -> Mapping[str, float] | None:
-        return self._targets.pop(0) if self._targets else None
+    def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal] | None:
+        targets = self._targets.pop(0) if self._targets else None
+        return None if targets is None else [Signal(s, w) for s, w in targets.items()]
+
+
+def as_written(signals: Sequence[Signal], bars: BarView) -> dict[str, float]:
+    return {s.symbol: s.strength for s in signals}
 
 
 def test_a_sale_of_a_stock_that_stopped_trading_is_recorded_and_reported() -> None:
@@ -163,7 +175,7 @@ def test_a_sale_of_a_stock_that_stopped_trading_is_recorded_and_reported() -> No
         frame({"A": [100.0, 100.0, 100.0, gone, gone], "B": [50.0, 50.0, 50.0, 50.0, 50.0]})
     )
 
-    result = run_backtest(provider, Scripted({"A": 0.1}, None, None, {}))
+    result = run_backtest(provider, Scripted({"A": 0.1}, None, None, {}), sizing=as_written)
 
     (sell,) = [s for s in result.sent if s.ticket.side == "SELL"]
     assert sell.order.reason_code == "NOT_TRADABLE"
@@ -175,13 +187,15 @@ def test_a_sale_of_a_stock_that_stopped_trading_is_recorded_and_reported() -> No
 class PeekingAtVolume:
     """Buys what will be traded most tomorrow."""
 
+    id = "peeking"
+
     def __init__(self, source: MarketDataProvider) -> None:
         symbols = [i.symbol for i in source.instruments()]
         self._next = source.panel(symbols)["volume"].shift(-1)
 
-    def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-        best = self._next.loc[pd.Timestamp(market.last_session())].nlargest(3)
-        return {str(s): 1 / 3 for s in best.index}
+    def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+        best = self._next.loc[pd.Timestamp(bars.session)].nlargest(3)
+        return [Signal(str(s)) for s in best.index]
 
 
 def test_a_strategy_that_reads_tomorrows_volume_is_caught(source: SyntheticProvider) -> None:
@@ -239,12 +253,14 @@ def test_strategy_orders_are_marked_and_kept_under_the_rate_limit() -> None:
         now[0] += timedelta(seconds=seconds)
 
     account = PaperAccount(provider, clock=lambda: now[0])
-    run = TradingRun(account, provider, Scripted({n: 0.05 for n in names}), pause=pause)
+    run = TradingRun(
+        account, provider, Scripted({n: 0.05 for n in names}), sizing=as_written, pause=pause
+    )
 
     sent, _ = run.step()
 
     assert [s.reason for s in sent] == [None] * 8
-    assert {s.order.strategy_id for s in sent} == {"strategy"}
+    assert {s.order.strategy_id for s in sent} == {"scripted"}
 
 
 def test_a_strategy_that_decides_daily_still_buys() -> None:
@@ -252,7 +268,7 @@ def test_a_strategy_that_decides_daily_still_buys() -> None:
     provider = FrameProvider(frame({"A": rising, "B": [50.0] * 6}))
     daily = Scripted({"A": 0.3}, None, *[{"A": 0.3, "B": 0.3}] * 4)  # trims A every day
 
-    result = run_backtest(provider, daily, limits=LOOSE)
+    result = run_backtest(provider, daily, sizing=as_written, limits=LOOSE)
 
     assert "B" in {f.symbol for f in result.fills}
 
@@ -265,7 +281,11 @@ def test_buys_wait_for_a_late_sale() -> None:
     days = sessions(provider, None, None)
 
     result = run_backtest(
-        provider, Scripted({"A": 0.9}, None, {"B": 0.9}), limits=LOOSE, slippage_bps=0
+        provider,
+        Scripted({"A": 0.9}, None, {"B": 0.9}),
+        sizing=as_written,
+        limits=LOOSE,
+        slippage_bps=0,
     )
 
     assert [(f.day, f.symbol, f.side) for f in result.fills] == [
@@ -279,7 +299,7 @@ def test_a_new_decision_replaces_a_waiting_buy() -> None:
     # B closes at its upper limit twice, so the buy is still waiting when the strategy drops it.
     provider = FrameProvider(frame({"B": [100.0, 120.0, 144.0, 145.0, 145.0]}))
 
-    result = run_backtest(provider, Scripted({"B": 0.1}, None, {}), limits=LOOSE)
+    result = run_backtest(provider, Scripted({"B": 0.1}, None, {}), sizing=as_written, limits=LOOSE)
 
     assert result.fills == []
     assert result.cancelled == ["Replaced by a newer decision."]
@@ -291,7 +311,11 @@ def test_a_split_does_not_spoil_the_trades() -> None:
     provider = FrameProvider(close, actions=[split])
 
     result = run_backtest(
-        provider, Scripted({"A": 0.1}, None, None, {}), limits=LOOSE, slippage_bps=0
+        provider,
+        Scripted({"A": 0.1}, None, None, {}),
+        sizing=as_written,
+        limits=LOOSE,
+        slippage_bps=0,
     )
     (trade,) = trades(result)
 
@@ -306,7 +330,7 @@ def test_a_band_listed_late_still_counts_as_assumed() -> None:
     last = sessions(provider, None, None)[-1]
     bands = PriceBands([BandRow("A", last, Decimal("0.10"))])
 
-    result = run_backtest(provider, Scripted({"A": 0.1}), bands=bands)
+    result = run_backtest(provider, Scripted({"A": 0.1}), sizing=as_written, bands=bands)
 
     assert any("no price band listed" in w for w in build_report(result)["warnings"])
 
@@ -316,3 +340,46 @@ def test_a_peek_through_the_original_source_is_caught(source: SyntheticProvider)
 
     assert check_lookahead(source, ignores_its_argument, start=START, checks=3)
     assert "panel" not in vars(source)  # the source is put back as it was
+
+
+# --- the path from signals to orders --------------------------------------------------------------
+
+
+def test_a_strategy_that_asks_for_tomorrow_stops_the_run(source: SyntheticProvider) -> None:
+    class AsksForTomorrow:
+        id = "asks"
+
+        def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+            bars.panel(["ZELQORA"], end=bars.session + timedelta(days=1))
+            return []
+
+    with pytest.raises(LaterBar):
+        run_backtest(source, AsksForTomorrow(), start=START)
+
+
+def test_a_run_stays_inside_the_gross_limit(source: SyntheticProvider) -> None:
+    limits = LOOSE.model_copy(update={"max_gross_exposure_pct": 40.0})
+
+    result = run_backtest(source, RankedStrategy(SPEC), start=START, limits=limits)
+
+    assert result.decisions
+    assert all(sum(d.values()) <= 0.4 + 1e-12 for d in result.decisions.values())
+    assert not [s for s in result.sent if s.order.reason_code == "MAX_GROSS"]
+
+
+def test_a_strategy_sees_what_the_account_holds() -> None:
+    provider = FrameProvider(frame({"A": [100.0, 100.0, 100.0]}))
+    seen: list[PortfolioView] = []
+
+    class Watches:
+        id = "watches"
+
+        def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+            seen.append(portfolio)
+            return [Signal("A")]
+
+    run_backtest(provider, Watches(), limits=LOOSE, slippage_bps=0)
+
+    assert [dict(p.quantities) for p in seen[:2]] == [{}, {"A": 9800}]
+    assert seen[0].cash == seen[0].equity == 1_000_000
+    assert seen[1].cash < 20_000 < seen[1].equity

@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ForecastCreated": {
+      "properties": {
+        "forecast_id": {
+          "minLength": 1,
+          "title": "Forecast Id",
+          "type": "string"
+        },
+        "instrument_id": {
+          "title": "Instrument Id",
+          "type": "string"
+        },
+        "model_version": {
+          "minLength": 1,
+          "title": "Model Version",
+          "type": "string"
+        },
+        "data_as_of": {
+          "format": "date-time",
+          "title": "Data As Of",
+          "type": "string"
+        },
+        "horizon_sessions": {
+          "minimum": 1,
+          "title": "Horizon Sessions",
+          "type": "integer"
+        },
+        "reference_price": {
+          "title": "Reference Price",
+          "type": "string"
+        },
+        "direction": {
+          "enum": [
+            "bullish",
+            "bearish",
+            "neutral"
+          ],
+          "title": "Direction",
+          "type": "string"
+        },
+        "probability": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Probability",
+          "type": "number"
+        },
+        "threshold_return": {
+          "title": "Threshold Return",
+          "type": "number"
+        },
+        "decision": {
+          "enum": [
+            "accepted",
+            "rejected"
+          ],
+          "title": "Decision",
+          "type": "string"
+        },
+        "is_sample": {
+          "title": "Is Sample",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "forecast_id",
+        "instrument_id",
+        "model_version",
+        "data_as_of",
+        "horizon_sessions",
+        "reference_price",
+        "direction",
+        "probability",
+        "threshold_return",
+        "decision",
+        "is_sample"
+      ],
+      "title": "ForecastCreated",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "forecast.created.v1",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "producer": {
+      "enum": [
+        "market",
+        "core",
+        "api",
+        "worker"
+      ],
+      "title": "Producer",
+      "type": "string"
+    },
+    "stream_key": {
+      "minLength": 1,
+      "title": "Stream Key",
+      "type": "string"
+    },
+    "sequence": {
+      "minimum": 1,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "trace_id": {
+      "minLength": 1,
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/ForecastCreated"
+    }
+  },
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "producer",
+    "stream_key",
+    "sequence",
+    "trace_id",
+    "payload"
+  ],
+  "title": "forecast.created.v1",
+  "type": "object"
+}

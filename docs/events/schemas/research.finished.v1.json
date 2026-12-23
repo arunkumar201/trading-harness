@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ResearchFinished": {
+      "description": "A research run reached its end. The report is read from the API, not from the event.",
+      "properties": {
+        "run_id": {
+          "minLength": 1,
+          "title": "Run Id",
+          "type": "string"
+        },
+        "instrument_id": {
+          "title": "Instrument Id",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "done",
+            "failed",
+            "cancelled"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "run_id",
+        "instrument_id",
+        "status"
+      ],
+      "title": "ResearchFinished",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "research.finished.v1",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "producer": {
+      "enum": [
+        "market",
+        "core",
+        "api",
+        "worker"
+      ],
+      "title": "Producer",
+      "type": "string"
+    },
+    "stream_key": {
+      "minLength": 1,
+      "title": "Stream Key",
+      "type": "string"
+    },
+    "sequence": {
+      "minimum": 1,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "trace_id": {
+      "minLength": 1,
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/ResearchFinished"
+    }
+  },
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "producer",
+    "stream_key",
+    "sequence",
+    "trace_id",
+    "payload"
+  ],
+  "title": "research.finished.v1",
+  "type": "object"
+}
