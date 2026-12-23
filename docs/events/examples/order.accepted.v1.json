@@ -1,0 +1,12 @@
+{
+  "event_id": "9cc61af6-94de-501b-9215-a5feb98337fe",
+  "type": "order.accepted.v1",
+  "occurred_at": "2026-12-22T04:31:02Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 3,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-1"
+  }
+}
