@@ -77,7 +77,12 @@ export interface Quote {
   time: number;
   /** True when `last` is a day's close and not a current price. `time` then says which day. */
   is_close?: boolean;
+  /** How far the source trusts this price. Without it, nothing is known to be wrong. */
+  quality?: PriceQuality;
 }
+
+/** The words of `harness.domain.Quality`. `suspect`: odd enough to check before relying on it. */
+export type PriceQuality = "ok" | "stale" | "suspect" | "simulated";
 
 export interface QuoteBatch {
   quotes: Quote[];

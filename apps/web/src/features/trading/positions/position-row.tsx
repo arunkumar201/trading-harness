@@ -1,6 +1,7 @@
 import { memo } from "react";
 
 import type { Position } from "@/api/types";
+import { PriceMarks } from "@/components/live-price";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { formatPrice, formatQuantity } from "@/lib/format";
@@ -35,6 +36,7 @@ export const PositionRow = memo(function PositionRow({ position, noteId }: Props
         >
           <SymbolName symbol={symbol} />
         </button>
+        <PriceMarks symbol={symbol} className="ml-1.5" />
         <span className="block text-xs text-muted-foreground @lg:hidden">
           {formatQuantity(quantity)} at {formatPrice(average_price)}
         </span>

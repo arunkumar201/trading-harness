@@ -16,12 +16,16 @@ export function StatusMenu() {
   const detail = useFeedStatus((status) => status.detail);
   const synthetic = useFeedStatus((status) => status.meta?.synthetic ?? false);
   const { data, isError } = useServices();
+  const broken = state === "offline" || state === "stopped";
   return (
     <>
+      <span role="status" className="sr-only">
+        {broken && FEED_WORD[state]}
+      </span>
       <Popover>
         <PopoverTrigger asChild>
           <Button variant="ghost" size="sm" className="gap-1.5 px-2 font-normal">
-            <span className={cn("whitespace-nowrap", state === "offline" && "text-destructive")}>
+            <span className={cn("whitespace-nowrap", broken && "text-destructive")}>
               {FEED_WORD[state]}
             </span>
             <ChevronDownIcon aria-hidden className="text-muted-foreground" />
