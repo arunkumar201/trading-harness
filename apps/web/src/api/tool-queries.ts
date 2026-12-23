@@ -22,7 +22,8 @@ export const LIST_LIMIT = 200;
 
 export type ToolAnswer<T> = Omit<ToolResult, "data"> & { data: T };
 
-async function runTool<T>(
+/** Runs a tool and checks the shape of its `data`. */
+export async function runTool<T>(
   api: HarnessApi,
   name: string,
   args: object,

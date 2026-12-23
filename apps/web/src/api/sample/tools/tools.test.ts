@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { researchAnswer, researchRuns } from "../../http/analyst-shapes";
 import {
   alertNotifications,
   serverAlerts,
@@ -139,5 +140,46 @@ describe("sample alerts", () => {
     await later.runTool("delete_alert", { alert_id });
     expect((await read(later)).alerts).toEqual([]);
     await expect(later.runTool("delete_alert", { alert_id })).rejects.toThrow(/No alert/);
+  });
+});
+
+const readReport = async (api: HarnessApi, run_id: string) =>
+  researchAnswer((await api.runTool("get_research_report", { run_id })).data, "data");
+const readRuns = async (api: HarnessApi) =>
+  researchRuns((await api.runTool("list_research_runs", { limit: 50 })).data, "data").runs;
+
+describe("sample research", () => {
+  it("goes from waiting to a report whose claims all have a source, and keeps the run", async () => {
+    const clock = testClock();
+    const api = testApi({ now: clock.now, storage: localStorage });
+    await api.runTool("start_research", { symbol: "TCS", question: "Is it dear?" });
+    const [{ run_id, status } = { run_id: "", status: "" }] = await readRuns(api);
+    expect(status).toBe("queued");
+    clock.forward(2000);
+    expect(await readReport(api, run_id)).toEqual({ run_id, status: "running", report: null });
+    clock.forward(5000);
+    const done = (await readReport(testApi({ now: clock.now, storage: localStorage }), run_id))
+      .report;
+    expect(done).toMatchObject({ symbol: "TCS", question: "Is it dear?", synthetic: true });
+    const ids = done?.sources.map(({ id }) => id);
+    for (const { sources } of done?.claims ?? []) {
+      expect(sources.length).toBeGreaterThan(0);
+      expect(ids).toEqual(expect.arrayContaining(sources));
+    }
+    // Too late to stop it.
+    await api.runTool("cancel_research", { run_id });
+    expect((await readRuns(api))[0]?.status).toBe("done");
+  });
+
+  it("stops a run, and refuses a stock or a run that it doesn't know", async () => {
+    const api = testApi();
+    await api.runTool("start_research", { symbol: "TCS" });
+    const run_id = (await readRuns(api))[0]?.run_id ?? "";
+    await api.runTool("cancel_research", { run_id });
+    expect((await readReport(api, run_id)).status).toBe("cancelled");
+    await expect(api.runTool("start_research", { symbol: "NOPE" })).rejects.toThrow(/NOPE/);
+    await expect(api.runTool("get_research_report", { run_id: "x" })).rejects.toThrow(
+      /no research/,
+    );
   });
 });

@@ -21,6 +21,7 @@ import { SAMPLE_SERVICES } from "./services";
 import { browserStorage, JsonStore } from "./storage";
 import { sampleTools } from "./tools";
 import { SampleMonitoring } from "./tools/monitoring";
+import { SampleResearch } from "./tools/research";
 
 export interface SampleApiOptions {
   /** The same seed always gives the same price history. */
@@ -196,7 +197,7 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
     audit,
     drafts: new OrderDrafts(account, storage, now),
     views: new MarketViews(market, now),
-    runTool: sampleTools(market, seed, monitoring),
+    runTool: sampleTools(market, seed, monitoring, new SampleResearch(market, storage, now)),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
   };

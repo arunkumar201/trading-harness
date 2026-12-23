@@ -253,7 +253,7 @@ it("opens a backtest, and says why a tool failed", async () => {
   expect(useIntents.getState().backtestId).toBe("bt-7");
 });
 
-it("offers no backtest for a research run, which has a run id too", async () => {
+it("opens a research run in its own panel, and not as a backtest", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
   await user.type(box(), "/research TCS{Enter}");
@@ -269,6 +269,8 @@ it("offers no backtest for a research run, which has a run id too", async () => 
   );
   expect(screen.getByRole("button", { name: "Raw data" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Open backtest" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Open research" }));
+  expect(useIntents.getState()).toMatchObject({ researchId: "r-1", panel: { id: "research" } });
 });
 
 it("asks for the account again after a paper order", async () => {

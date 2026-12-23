@@ -29,6 +29,7 @@ const IDS = [
   "alerts",
   "predictions",
   "backtests",
+  "research",
   "news",
   "audit",
   "data",
@@ -88,6 +89,7 @@ it.each([
   ["getRegime", ["watchlist"]],
   ["getEvents", ["data"]],
   ["listBacktests", ["backtests"]],
+  ["runTool", ["alerts", "predictions", "research"]],
 ] satisfies [keyof HarnessApi, PanelId[]][])(
   "shows a failed %s only in the panels that need it",
   async (method, expected) => {

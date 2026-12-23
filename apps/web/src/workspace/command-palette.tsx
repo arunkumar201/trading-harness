@@ -31,6 +31,7 @@ const PANELS: [LeftTab | DockTab, string][] = [
   ["alerts", "Alerts"],
   ["predictions", "Predictions"],
   ["backtests", "Backtests"],
+  ["research", "Research"],
   ["news", "News"],
   ["audit", "Audit"],
   ["data", "Data"],

@@ -1,7 +1,7 @@
 # Trading workspace (web)
 
 React, Vite, TypeScript, Tailwind and shadcn/ui. One screen with a watchlist, a chart, a screener,
-paper trading and how it performed, risk limits, alerts, news, backtests, an audit log, the state of the data and a chat
+paper trading and how it performed, risk limits, alerts, news, backtests, research reports, an audit log, the state of the data and a chat
 beside them. Paper trading only: nothing here can reach a broker.
 
 ## Run it
@@ -52,7 +52,7 @@ tests/            browser tests against the production build
 ## Roles and the admin screen
 
 The top bar shows who is signed in and their role. A viewer reads; a trader also trades, stops trading,
-and uses the chat and backtests; an admin also allows trading again and has the Admin panel, with users
+and uses the chat, backtests and research; an admin also allows trading again and has the Admin panel, with users
 and risk limits. The sample has no roles, so nothing is off there and there is no Admin panel.
 
 Changing users or limits needs a sign-in from the last few minutes. When it is older the panel asks for
@@ -77,6 +77,12 @@ the chart told NSE. All of that text comes from outside, so it is shown as plain
 and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
 rules written by hand, and the view always says so.
 
+## Research reports
+
+The research panel starts research on the stock on the chart, lists the runs and opens a report. Claims,
+titles and quotes were written by strangers, or by a model that had read them. So they are plain text, a link
+needs https and shows its host, and a claim that its sources don't prove is marked as an opinion.
+
 ## NSE and BSE
 
 The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock
@@ -85,7 +91,7 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
 
 ## Rules for changes
 
-1. A panel gets data from `api/queries.ts`, or `api/tool-queries.ts` for what the backend offers only
+1. A panel gets data from `api/queries.ts`, or `api/tool-queries.ts` and `api/research-queries.ts` for what the backend offers only
    as a tool, and live prices from `live/hooks.ts`. It never calls `fetch`.
    A change of the backend contract stays inside `api/http`.
 2. Live prices never go into React state, context or the query cache. Show one with `<LivePrice>` or
@@ -121,8 +127,9 @@ The adapter in `api/http` uses these when they exist and falls back until then. 
 | `BSE:` in a symbol                             | only NSE stocks work with the backend                     |
 | alerts                                         | kept in this browser, checked only while the page is open |
 
-Predictions and alerts are tools without endpoints of their own. They run through
-`POST /api/v1/tools/{name}`, and their shapes are in `api/http/tool-shapes.ts`.
+Predictions, alerts and research are tools without endpoints of their own. They run through
+`POST /api/v1/tools/{name}`, and their shapes are in `api/http/tool-shapes.ts` and `api/http/analyst-shapes.ts`.
+A viewer may run only the tools that read: see `VIEWER_TOOLS` in the backend.
 
 - Without `get_stock_rankings` and `get_stock_forecast` the predictions panel says they are missing.
 - When `GET /api/v1/services` lists `list_alerts`, the backend keeps the alerts. The panel then also

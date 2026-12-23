@@ -1,12 +1,12 @@
 import { useAnnouncements } from "@/api/queries";
 import type { Announcement } from "@/api/types";
+import { OutsideLink } from "@/components/outside-link";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { formatDate } from "@/lib/format";
 import { tickerOf } from "@/lib/instrument";
 import { usePreferences } from "@/workspace/preferences";
 
 import { nseUrl } from "./event-text";
-import { OutsideLink } from "./outside-link";
 import { SourceLine } from "./source-line";
 
 /** What the company on the chart told NSE. Its BSE listing is the same company. */

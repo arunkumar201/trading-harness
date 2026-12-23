@@ -2,12 +2,13 @@ import { MessageSquareIcon } from "lucide-react";
 import { useId } from "react";
 
 import type { WorldEvent } from "@/api/types";
+import { OutsideLink } from "@/components/outside-link";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
+import { safeUrl } from "@/lib/safe-url";
 import { useIntents } from "@/workspace/preferences";
 
-import { CATEGORY_LABELS, chatQuestion, countryName, safeUrl, SEVERITY_LABELS } from "./event-text";
-import { OutsideLink } from "./outside-link";
+import { CATEGORY_LABELS, chatQuestion, countryName, SEVERITY_LABELS } from "./event-text";
 
 const SEVERITY_CLASS: Record<WorldEvent["severity"], string> = {
   high: "font-semibold text-destructive",

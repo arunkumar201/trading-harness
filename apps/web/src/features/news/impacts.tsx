@@ -2,15 +2,15 @@ import { useState } from "react";
 
 import { useImpacts } from "@/api/queries";
 import type { EventLink, ImpactsData, LinkedEvent } from "@/api/types";
+import { OutsideLink } from "@/components/outside-link";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SymbolName } from "@/components/symbol-name";
 import { formatDateTime, formatQuantity } from "@/lib/format";
 import { tickerOf } from "@/lib/instrument";
+import { safeUrl } from "@/lib/safe-url";
 import { usePreferences } from "@/workspace/preferences";
 
 import { BarSelect } from "./bar-select";
-import { safeUrl } from "./event-text";
-import { OutsideLink } from "./outside-link";
 import { SourceLine } from "./source-line";
 
 /** Words and an arrow, and no green or red: a rule's guess must not look like a price that moved. */

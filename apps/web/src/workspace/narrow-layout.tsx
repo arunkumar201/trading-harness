@@ -19,6 +19,7 @@ const IDS = [
   "alerts",
   "predictions",
   "backtests",
+  "research",
   "news",
   "audit",
   "data",
