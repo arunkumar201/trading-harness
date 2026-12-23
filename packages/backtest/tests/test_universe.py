@@ -45,8 +45,8 @@ def test_a_strategy_gets_the_members_of_each_day() -> None:
 
     assert [set(result.decisions[d]) for d in DAYS] == [{"A", "B"}] * 3 + [{"A", "C"}] * 3
     assert "B" not in {p.symbol for p in result.account.positions}  # sold after it left
-    # C's jump came with its first day in the index, not before.
-    assert result.benchmark.tolist() == [0, 0, 0, 0.5, 0, 0]
+    # C doubled on its first day in the index, before anyone could have bought it as a member.
+    assert result.benchmark.abs().max() < 0.002
     assert all((at.date(), at.hour, at.minute) == (on, 15, 30) for on, at in index.asked)
 
     report = build_report(result)

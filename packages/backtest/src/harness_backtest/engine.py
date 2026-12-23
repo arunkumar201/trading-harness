@@ -13,9 +13,9 @@ import json
 import math
 import time
 from collections import Counter
-from collections.abc import Callable, Mapping
-from dataclasses import asdict, dataclass, field
-from datetime import date
+from collections.abc import Callable, Iterable, Mapping
+from dataclasses import asdict, dataclass, field, is_dataclass, replace
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from fractions import Fraction
 from typing import Any, cast
@@ -25,7 +25,7 @@ import pandas as pd
 from harness.construction import Sizing, TargetPortfolio, build_targets, diff, equal_weight
 from harness.domain import IndexMembers
 from harness.ledger import Entry
-from harness.market import MarketDataProvider
+from harness.market import Instrument, MarketDataProvider
 from harness.orders import Order
 from harness.paper import AccountSnapshot, OrderTicket, OrderView, PaperAccount, RiskLimits
 from harness.risk import ReasonCode
@@ -34,7 +34,14 @@ from harness.testing import SessionClock
 
 from harness_backtest.account import DatedPaperAccount
 from harness_backtest.bands import PriceBands
-from harness_backtest.replay import IndexUniverse, ReplayProvider, members_of, sessions
+from harness_backtest.benchmark import equal_parts
+from harness_backtest.replay import (
+    IndexUniverse,
+    ReplayProvider,
+    members_of,
+    sessions,
+    shown_on,
+)
 from harness_backtest.strategy import Pacer, Sent, submit
 from harness_backtest.versions import Versions, versions_of
 
@@ -194,6 +201,7 @@ class Filled:
     quantity: int
     price: float
     charges: float
+    slippage: float = 0.0  # rupees lost against the close it filled at
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,7 +216,7 @@ class Split:
 @dataclass(frozen=True)
 class RunResult:
     equity: pd.Series[float]
-    benchmark: pd.Series[float]
+    benchmark: pd.Series[float]  # daily returns, after costs
     decisions: dict[date, dict[str, float]]
     sent: list[Sent]
     fills: list[Filled]
@@ -224,10 +232,17 @@ class RunResult:
     orders: list[OrderView]  # every order as it ended, refused ones too, in the order placed
     ledger: list[Entry]  # every entry, from the first session on
     versions: Versions
+    spec: dict[str, Any]  # what the run was told, for its run card
+    started_at: datetime  # by the wall clock, so not in to_state()
+    finished_at: datetime
     members: dict[date, IndexMembers] = field(default_factory=dict)  # empty without a universe
     unpriced: list[str] = field(default_factory=list)  # members the source has no prices for
     blocked: dict[str, int] = field(default_factory=dict)
     """Fills that a circuit limit held back, by reason. An order counts again on each such day."""
+
+    @property
+    def starting_cash(self) -> float:
+        return float(self.account.starting_cash)
 
     @property
     def refusals(self) -> dict[str, int]:
@@ -240,6 +255,7 @@ class RunResult:
         days = [d.date().isoformat() for d in cast("pd.DatetimeIndex", self.equity.index)]
         return {
             "versions": asdict(self.versions),
+            "spec": self.spec,
             "source": self.source,
             "synthetic": self.synthetic,
             "adjusted": self.adjusted,
@@ -286,6 +302,7 @@ def run_backtest(
     No person is there to resume a strategy, so the account's limit on automatic fills is not
     applied here; the report says when paper trading would have paused.
     """
+    started_at = datetime.now(UTC)
     days = sessions(source, start, end)
     if not days:
         raise ValueError("there are no sessions of prices in that range")
@@ -367,10 +384,18 @@ def run_backtest(
     used = account.bands if isinstance(account, DatedPaperAccount) else PriceBands()
     return RunResult(
         equity=pd.Series(equity, index=index, dtype=float),
-        benchmark=_benchmark(source, days, members),
+        benchmark=_benchmark(
+            source,
+            days,
+            members,
+            strategy,
+            decisions,
+            cash=float(account.starting_cash),
+            slippage_bps=slippage_bps,
+        ),
         decisions=decisions,
         sent=sent,
-        fills=fills,
+        fills=_with_slippage(source, fills),
         account=final,
         synthetic=meta.synthetic,
         source=meta.source,
@@ -383,6 +408,18 @@ def run_backtest(
         orders=list(orders.values()),
         ledger=ledger,
         versions=versions_of(source, account, days[-1], used, members),
+        spec=_spec(
+            strategy,
+            sizing,
+            days,
+            account,
+            used,
+            slippage_bps,
+            universe,
+            custom=account_factory is not None,
+        ),
+        started_at=started_at,
+        finished_at=datetime.now(UTC),
         members=members,
         unpriced=sorted(
             {str(m) for known in members.values() for m in known.members}
@@ -401,14 +438,68 @@ def _untraded(source: MarketDataProvider, account: AccountSnapshot, day: date) -
 
 
 def _benchmark(
-    source: MarketDataProvider, days: list[date], members: Mapping[date, IndexMembers]
+    source: MarketDataProvider,
+    days: list[date],
+    members: Mapping[date, IndexMembers],
+    strategy: Strategy,
+    decided: Iterable[date],
+    *,
+    cash: float,
+    slippage_bps: float,
 ) -> pd.Series[float]:
-    """Daily returns of every stock, or of the day's index members, in equal parts and no costs."""
+    """Daily returns of the stocks the strategy could choose from, in equal parts, after costs."""
     listed = source.instruments()
-    symbols = [i.symbol for i in listed]
-    close = source.panel(symbols, start=days[0], end=days[-1])["close"].ffill()
-    returns = close.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan)
-    if members:
-        inside = [{i.symbol for i in members_of(listed, members[day])} for day in days]
-        returns = returns.where(np.array([[s in held for s in symbols] for held in inside]))
-    return returns.mean(axis=1).fillna(0.0)
+    own = getattr(strategy, "symbols", None)
+    choices = {day: shown_on(listed, members, day) & set(own or _names(listed)) for day in days}
+    close = source.panel(_names(listed), start=days[0], end=days[-1])["close"]
+    return equal_parts(close, choices, list(decided), cash=cash, slippage_bps=slippage_bps)
+
+
+def _names(listed: list[Instrument]) -> list[str]:
+    return [i.symbol for i in listed]
+
+
+def _with_slippage(source: MarketDataProvider, fills: list[Filled]) -> list[Filled]:
+    """What each fill lost against the close it was made at."""
+    if not fills:
+        return []
+    symbols = sorted({f.symbol for f in fills})
+    closes = source.raw_closes(symbols, start=fills[0].day, end=fills[-1].day)
+    out = []
+    for f in fills:
+        lost = (f.price - float(closes[f.symbol].loc[pd.Timestamp(f.day)])) * f.quantity
+        out.append(replace(f, slippage=round(lost if f.side == "BUY" else -lost, 2)))
+    return out
+
+
+def _spec(
+    strategy: Strategy,
+    sizing: Sizing,
+    days: list[date],
+    account: PaperAccount,
+    bands: PriceBands,
+    slippage_bps: float,
+    universe: IndexUniverse | None,
+    custom: bool,
+) -> dict[str, Any]:
+    """The run's settings as plain JSON values, with the days it really used."""
+    settings = asdict(sizing) if is_dataclass(sizing) and not isinstance(sizing, type) else None
+    return {
+        "account": "custom" if custom else "backtest",
+        "strategy": {
+            "type": type(strategy).__name__,
+            "id": strategy.id,
+            "settings": getattr(strategy, "settings", None),
+        },
+        "sizing": {
+            "type": getattr(sizing, "__name__", type(sizing).__name__),
+            "settings": settings,
+        },
+        "start": days[0].isoformat(),
+        "end": days[-1].isoformat(),
+        "starting_cash": str(account.starting_cash),
+        "slippage_bps": float(slippage_bps),
+        "limits": account.limits.model_dump(mode="json"),
+        "bands": bands.to_state(),
+        "universe": None if universe is None else universe.index,
+    }

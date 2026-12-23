@@ -6,10 +6,13 @@ uses.
 ```python
 from harness.market import SyntheticProvider
 from harness.research import BacktestSpec
-from harness_backtest import RankedStrategy, build_report, run_backtest
+from harness_backtest import RankedStrategy, build_report, rerun, run_backtest, run_card
 
-result = run_backtest(SyntheticProvider(), RankedStrategy(BacktestSpec(lookback=60)))
+source = SyntheticProvider()
+result = run_backtest(source, RankedStrategy(BacktestSpec(lookback=60)))
 report = build_report(result)  # JSON-ready, with warnings
+card = run_card(result)  # card.to_json() to keep it
+assert rerun(card, source).same
 ```
 
 ## Rules
@@ -52,6 +55,34 @@ ended (refused ones with their reason), the fills, every ledger entry, `refusals
 the `versions` of the data, code, limits and charges. Each version is a hash of the content, so an
 uncommitted change or a corrected price shows too. The same run gives the same bytes from
 `result.to_json()`.
+
+## The report
+
+Every figure is about the past, after costs, and against a benchmark.
+
+- `metrics` holds return, volatility, Sharpe ratio, the largest fall and its length in sessions,
+  yearly turnover, costs and their share of the profit, win rate, trades, and `exposure`, the average
+  share of the money that was in stocks. A figure that can't be worked out is `None`, and
+  `not_defined` says why.
+- `before_costs` is the same trades with charges and slippage given back.
+- `benchmark` holds equal parts of every stock the strategy could choose, after the same charges and
+  slippage. It is evened out on the run's own decision days, at most every 21 sessions.
+- `periods` shows each calendar year by itself. `sharpe_interval` is a 95% range from resampled days.
+- `warnings` name the weak points. Among them: few trades, less than a year, made-up prices, half of
+  the profit from one stock or one month, no index history, and charges not confirmed.
+- `build_report(result, lookahead=check_lookahead(...))` puts the look-ahead check in the report.
+  Without it the report warns that nobody checked.
+
+`walk_forward(source, {"fast": make_fast, "slow": make_slow})` picks the choice with the best Sharpe
+ratio on 252 sessions, runs it on the next 63, and goes on from there. Its figures cover the test
+periods only.
+
+A run card holds the settings, the versions, the git commit, the seed of the resampling, when the run
+started and ended, and a hash of the outcome. `rerun(card, source)` does the run again and says
+whether the hash is the same and which versions changed. The card holds no prices: `source` must
+still have them (`StoredHistory(..., version=...)` pins a stored version). Pass a strategy or sizing
+rule of your own, and a `universe`, to `rerun` again. A run with its own `account_factory` can't be
+done again from a card.
 
 ## Why the quick version gives another number
 
