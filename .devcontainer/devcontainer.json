@@ -1,6 +1,6 @@
 {
   "name": "trading-harness",
-  "image": "mcr.microsoft.com/devcontainers/python:3.13-bookworm",
+  "image": "mcr.microsoft.com/devcontainers/python:3.13-bookworm@sha256:b4fbd7b45558b3b62ef2d19dd218261a14a11b4d1c5c2cd67236ecf3c8b3556d",
   "features": {
     "ghcr.io/devcontainers/features/node:1": { "version": "24", "pnpmVersion": "10" },
     "ghcr.io/devcontainers/features/docker-in-docker:2": {}
