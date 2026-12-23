@@ -79,17 +79,19 @@ def compare(first: dict[str, Any], second: dict[str, Any]) -> list[str]:
 
 
 def _why(name: str, *runs: dict[str, Any]) -> str:
-    """Only what was measured, so that nobody reads a guess as a cause."""
+    """Only what was measured. The load itself is the same in both runs, so a busier machine means
+    other work."""
     times = [run["steps"][name] for run in runs]
     fewest = min(found["count"] for found in times)
     if abs(times[0]["p95_ms"] - times[1]["p95_ms"]) < 1:
         return "because: under 1 ms apart, which is less than one late wake-up of a process"
     if fewest < 1000:
         return f"because: p95 of {fewest} samples rests on the slowest {max(1, fewest // 20)}"
-    seen = " and ".join(
-        f"{run['busy_percent']:g}% busy, {run['stolen_percent']:g}% taken by others" for run in runs
-    )
-    return f"because: the load on the machine differed ({seen})"
+    busy = [run["busy_percent"] + run["stolen_percent"] for run in runs]
+    seen = f"{busy[0]:.0f}% busy in run 1 and {busy[1]:.0f}% in run 2"
+    if abs(busy[0] - busy[1]) >= 5:
+        return f"because: other work on the machine, {seen}"
+    return f"not explained: the machine was {seen}. Run it again"
 
 
 def worse(run: dict[str, Any], baseline: dict[str, Any]) -> list[str]:
