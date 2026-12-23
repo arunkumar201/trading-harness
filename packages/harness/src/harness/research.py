@@ -15,7 +15,6 @@ import importlib
 import math
 import pkgutil
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
@@ -281,7 +280,7 @@ def run_backtest(
         metrics=_metrics(result, spec.initial_capital),
         costs=CostTotals(**{k: round(v, 2) for k, v in result.costs.items()}),
         equity=equity,
-        folds=_folds(index, result.net, benchmark.net, spec.rebalance_days),
+        folds=_folds(index, result.net, benchmark.net),
         warnings=_warnings(provider, spec, raw, filled, first_trade, result.trades),
         meta=meta,
     )
@@ -318,20 +317,18 @@ def _with_start(curve: np.ndarray, capital: float) -> pd.Series[float]:
     return cast("pd.Series[float]", pd.Series(np.r_[capital, curve]))
 
 
-def _folds(
-    index: pd.DatetimeIndex, net: np.ndarray, benchmark: np.ndarray, horizon: int
-) -> list[FoldReport]:
-    horizon = min(horizon, FOLD_TRAIN - 1)
+def _folds(index: pd.DatetimeIndex, net: np.ndarray, benchmark: np.ndarray) -> list[FoldReport]:
+    """Back-to-back test periods. The settings are fixed, so there is nothing to train or purge."""
     out = []
-    for fold in purged_walk_forward(index, FOLD_TRAIN, FOLD_TEST, horizon=horizon, embargo=0):
-        lo = int(index.get_loc(fold.test[0]))  # type: ignore[arg-type]
-        curve = pd.Series(net[lo - 1 : lo + len(fold.test)])
-        base = benchmark[lo - 1 : lo + len(fold.test)]
+    for fold, lo in enumerate(range(FOLD_TRAIN, len(index) - FOLD_TEST + 1, FOLD_TEST)):
+        days = index[lo : lo + FOLD_TEST]
+        curve = pd.Series(net[lo - 1 : lo + FOLD_TEST])
+        base = benchmark[lo - 1 : lo + FOLD_TEST]
         out.append(
             FoldReport(
-                fold=fold.fold,
-                test_start=fold.test[0].date(),
-                test_end=fold.test[-1].date(),
+                fold=fold,
+                test_start=days[0].date(),
+                test_end=days[-1].date(),
                 net_return=_finite(curve.iloc[-1] / curve.iloc[0] - 1.0),
                 benchmark_return=_finite(base[-1] / base[0] - 1.0),
                 net_sharpe=_finite(metrics.sharpe(curve.pct_change().dropna()), 4),
@@ -371,41 +368,6 @@ def _warnings(
     if spec.costs == "zero" or spec.slippage_bps == 0:
         out.append("Some trading costs are turned off, so the net result is too good.")
     return out
-
-
-# --- splits -----------------------------------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class PurgedFold:
-    fold: int
-    train: pd.DatetimeIndex
-    test: pd.DatetimeIndex
-
-
-def purged_walk_forward(
-    index: pd.DatetimeIndex, train: int, test: int, horizon: int, embargo: int = 0
-) -> Iterator[PurgedFold]:
-    """Rolling train/test splits with no shared future between them.
-
-    A label on row ``i`` uses prices up to row ``i + horizon``. Training rows whose label reaches
-    into the test window are removed, and then ``embargo`` more rows before those. If trades happen
-    a session after the signal, count that session in ``horizon``.
-    """
-    if train <= 0 or test <= 0:
-        raise ValueError("train and test must be above 0")
-    if horizon < 0 or embargo < 0:
-        raise ValueError("horizon and embargo can't be negative")
-    if horizon + embargo >= train:
-        raise ValueError("horizon plus embargo leaves no training rows")
-    if not index.is_monotonic_increasing or not index.is_unique:
-        raise ValueError("index must be sorted with no repeats")
-    for fold, test_lo in enumerate(range(train, len(index) - test + 1, test)):
-        yield PurgedFold(
-            fold=fold,
-            train=index[test_lo - train : test_lo - horizon - embargo],
-            test=index[test_lo : test_lo + test],
-        )
 
 
 # --- factors ----------------------------------------------------------------------------------
@@ -534,11 +496,9 @@ __all__ = [
     "BacktestReport",
     "BacktestSpec",
     "FactorICReport",
-    "PurgedFold",
     "factor_ic",
     "factor_ids",
     "load_factor",
-    "purged_walk_forward",
     "run_backtest",
     "simulate",
 ]
