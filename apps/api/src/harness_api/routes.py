@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -13,6 +13,7 @@ from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
 from harness.market import OverviewData, UnknownSymbol
 from harness.paper import AccountSnapshot, OrderView, TradingState
+from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
 from harness.tools import ToolError, ToolResult
 from sqlalchemy.exc import SQLAlchemyError
@@ -275,6 +276,15 @@ async def instruments(app: App) -> Response:
 @api.get("/market/overview", response_model=OverviewData, tags=["market"], dependencies=[VIEWER])
 async def overview(app: App) -> Response:
     return json_response(await app.market_cache.get("overview", app.overview_json))
+
+
+@api.get("/market/regime", response_model=MarketRegime, tags=["market"], dependencies=[VIEWER])
+async def regime(app: App, as_of: Annotated[date | None, Query(ge=FIRST_DAY)] = None) -> Response:
+    return json_response(
+        await app.market_cache.get(
+            f"regime:{as_of}", lambda: dumps(market_regime(app.provider, as_of))
+        )
+    )
 
 
 @api.get(

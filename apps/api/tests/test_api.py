@@ -54,6 +54,7 @@ async def test_services_and_tools(client: Client) -> None:
         "list_instruments",
         "get_price_history",
         "get_market_overview",
+        "get_market_regime",
         "run_backtest",
         "get_factor_ic",
         "get_paper_account",
@@ -103,6 +104,19 @@ async def test_market(client: Client) -> None:
     assert set(bars["bars"][0]) == {"date", "open", "high", "low", "close", "volume"}
 
 
+async def test_market_regime(client: Client) -> None:
+    now = (await client.get("/api/v1/market/regime")).json()
+    assert now["state"] in {"bullish", "bearish", "sideways", "volatile"}
+    assert now["sessions"] > 200 and now["members"] == 40
+    assert now["meta"]["synthetic"] is True
+    tool = await client.post("/api/v1/tools/get_market_regime", json={"arguments": {}})
+    assert tool.json()["data"] == now
+
+    past = (await client.get("/api/v1/market/regime?as_of=2001-01-01")).json()
+    assert (past["state"], past["sessions"], past["trend_pct"]) == ("unknown", 0, None)
+    assert past["meta"]["as_of"] is None
+
+
 @pytest.mark.parametrize(
     ("path", "status", "code"),
     [
@@ -110,6 +124,8 @@ async def test_market(client: Client) -> None:
         ("/api/v1/market/bars/%3Cb%3E", 404, "unknown_symbol"),
         ("/api/v1/market/bars/ZELQORA?days=0", 422, "invalid_request"),
         ("/api/v1/market/bars/ZELQORA?days=x", 422, "invalid_request"),
+        ("/api/v1/market/regime?as_of=yesterday", 422, "invalid_request"),
+        ("/api/v1/market/regime?as_of=1200-01-01", 422, "invalid_request"),
         ("/api/v1/intelligence/events?limit=5000", 422, "invalid_request"),
         ("/api/v1/research/backtests/none", 404, "not_found"),
         ("/api/v1/chat/conversations/none", 404, "not_found"),
@@ -333,6 +349,7 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/tools/{name}",
         "GET /api/v1/market/instruments",
         "GET /api/v1/market/overview",
+        "GET /api/v1/market/regime",
         "GET /api/v1/market/bars/{symbol}",
         "GET /api/v1/intelligence/events",
         "POST /api/v1/research/backtests",
