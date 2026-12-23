@@ -10,6 +10,7 @@ from harness.domain import (
     Bar,
     ChargeableTrade,
     ChargeBreakdown,
+    IndexMembers,
     Instrument,
     InstrumentId,
     Quote,
@@ -51,6 +52,12 @@ class InstrumentSource(Protocol):
     def instruments(self) -> Sequence[Instrument]: ...
 
 
+class IndexSource(Protocol):
+    def index_members(self, index: str, on: date, known_at: datetime, /) -> IndexMembers:
+        """An index nobody has a list for gives no members and the coverage NONE."""
+        ...
+
+
 class HistorySource(Protocol):
     name: str
     synthetic: bool
@@ -74,6 +81,7 @@ class QuoteSource(Protocol):
 __all__ = [
     "ChargeSchedule",
     "HistorySource",
+    "IndexSource",
     "InstrumentSource",
     "QuoteSource",
     "TradingCalendar",
