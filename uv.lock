@@ -816,6 +816,7 @@ mlflow = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "hypothesis" },
     { name = "mypy" },
     { name = "pandas-stubs" },
     { name = "pytest" },
@@ -835,6 +836,7 @@ provides-extras = ["mlflow"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "hypothesis", specifier = ">=6" },
     { name = "mypy", specifier = ">=1.15" },
     { name = "pandas-stubs" },
     { name = "pytest", specifier = ">=8.3" },
