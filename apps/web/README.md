@@ -12,10 +12,10 @@ cp .env.example .env.local
 pnpm dev            # http://localhost:3100
 ```
 
-With `VITE_DATA_SOURCE=sample` it needs no backend: a simulated market runs in the browser and every
-panel says so. With `VITE_DATA_SOURCE=api` it uses the FastAPI backend at `HARNESS_API_URL`. It never
-switches from one to the other by itself, so sample prices can't pass for real ones. A built app with
-`VITE_DATA_SOURCE` unset uses the API. The Docker image and `scripts/dev.sh` use the API too.
+It uses the FastAPI backend at `HARNESS_API_URL`, so start that too: `scripts/dev.sh` in the repo root
+runs both. With `VITE_DATA_SOURCE=sample` it needs no backend: a simulated market runs in the browser and
+every panel says so. It never switches from one to the other by itself, so sample prices can't pass for
+real ones.
 
 When the backend has `HARNESS_PASSWORD` set, the page asks for the password first. The backend answers
 with an httpOnly cookie, so neither the password nor a token is ever kept where the page can read it.

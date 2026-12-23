@@ -5,8 +5,8 @@ import type { HarnessApi } from "@/api/client";
  * sample prices must not appear because the real backend went away.
  */
 export async function createApi(): Promise<HarnessApi> {
-  // A built app left unset talks to the backend that serves it, never to made-up prices.
-  const source = import.meta.env.VITE_DATA_SOURCE || (import.meta.env.DEV ? "sample" : "api");
+  // Left unset, the app talks to the backend, never to made-up prices. Sample data is asked for.
+  const source = import.meta.env.VITE_DATA_SOURCE || "api";
   if (source === "api") return (await import("@/api/http")).createHttpApi();
   if (source !== "sample") throw new Error(`VITE_DATA_SOURCE must be sample or api, not ${source}`);
   const { createSampleApi } = await import("@/api/sample");
