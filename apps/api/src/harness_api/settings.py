@@ -5,8 +5,35 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator, model_validator
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from harness_monitoring.notify.settings import NotifySettings
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    EnvSettingsSource,
+    NoDecode,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+)
+
+
+class _NotifySource(PydanticBaseSettingsSource):
+    """Hands every ``HARNESS_NOTIFY_*`` name to the package that knows them. First source wins."""
+
+    def __init__(
+        self, settings_cls: type[BaseSettings], *sources: PydanticBaseSettingsSource
+    ) -> None:
+        super().__init__(settings_cls)
+        self._sources = [s for s in sources if isinstance(s, EnvSettingsSource)]
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[None, str, bool]:
+        return None, field_name, False  # __call__ gives the one field
+
+    def __call__(self) -> dict[str, NotifySettings]:
+        found: dict[str, str] = {}
+        for source in reversed(self._sources):  # these hold lower-case names and no empty values
+            found |= {name.upper(): value for name, value in source.env_vars.items() if value}
+        return {"notify": NotifySettings.from_env(found)}
 
 
 class Settings(BaseSettings):
@@ -24,15 +51,18 @@ class Settings(BaseSettings):
     harness_api_token: SecretStr | None = None
     # With neither a password nor a token, only this machine may call, unless this is true.
     allow_open_api: bool = False
+    # The name of the one computer whose X-Forwarded-For says who is calling. In Docker, the web
+    # container. The API's own port is open on the host, so nobody else may claim an address.
+    trusted_proxy: str | None = None
     session_hours: float = Field(default=12, gt=0, le=24 * 30)
     session_idle_minutes: float = Field(default=60, gt=0)
-    # Turning trading back on needs a login younger than this.
-    fresh_login_minutes: float = Field(default=15, gt=0)
+    # Changing limits or users, or allowing more trading, needs a login younger than this.
+    fresh_login_minutes: float = Field(default=5, gt=0)
     login_attempts_per_client: int = Field(default=5, ge=1)  # in 15 minutes
     login_attempts_total: int = Field(default=100, ge=1)
     cors_origins: Annotated[list[str], NoDecode] = [
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
+        "http://localhost:3100",
+        "http://127.0.0.1:3100",
     ]
     web_dist_dir: Path | None = None
     code_version: str = Field(default="dev", max_length=64)
@@ -43,12 +73,23 @@ class Settings(BaseSettings):
     draft_minutes: float = Field(default=5, gt=0, le=60)
     max_body_bytes: int = Field(default=64 * 1024, ge=1024)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Where to send traces, such as http://localhost:4318. Without it none are made.
+    otel_exporter_otlp_endpoint: str | None = None
 
     market_provider: Literal["synthetic", "bhavcopy"] = "synthetic"
     market_cache_seconds: float = Field(default=60.0, ge=0)
     # Made-up live prices for the real-time analysis, across all stocks. 0 turns them off.
-    # Only used with the synthetic market provider.
+    # Only used with the synthetic market provider. With Redis the market process makes them.
     live_sample_ticks_per_second: float = Field(default=40.0, ge=0, le=5000)
+
+    # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
+    monitoring_db: Path = Path("data/monitoring.db")
+    # From HARNESS_NOTIFY_*. Every channel outside the app is off until it is switched on.
+    notify: NotifySettings = NotifySettings()
+    # The models, and the input of each forecast. The worker reads and writes here.
+    forecast_dir: Path = Path("data/forecasts")
+    # With sample prices the worker trains its own models, so that forecasts show with no commands.
+    sample_models: bool = True
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
@@ -63,8 +104,15 @@ class Settings(BaseSettings):
     # Run queued research inside the API. Turn off where a worker process runs it.
     research_in_api: bool = True
 
+    # Where the other processes answer /healthz, /readyz and /metrics.
+    health_host: str = "127.0.0.1"
+    market_port: int = Field(default=8002, ge=1, le=65535)
+    worker_port: int = Field(default=8003, ge=1, le=65535)
+
     # The core process, which needs PostgreSQL. It takes commands on this port.
     core_secret: SecretStr | None = None
+    # Where the API sends orders, such as http://core:8001. Empty: it writes the account itself.
+    core_url: str | None = None
     core_host: str = "127.0.0.1"
     core_port: int = Field(default=8001, ge=1, le=65535)
     # A lease is renewed every third of this.
@@ -75,6 +123,18 @@ class Settings(BaseSettings):
     worldmonitor_timeout_seconds: float = Field(default=5.0, gt=0)
     worldmonitor_page_wait_seconds: float = Field(default=2.5, gt=0)
     worldmonitor_cache_seconds: float = Field(default=60.0, ge=0)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        notify = _NotifySource(settings_cls, env_settings, dotenv_settings)
+        return init_settings, notify, env_settings, dotenv_settings, file_secret_settings
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -116,14 +176,20 @@ class Settings(BaseSettings):
             raise ValueError("WEB_DIST_DIR has no index.html. Build the web app first.")
         return None if value is None else value.resolve()
 
-    @field_validator("worldmonitor_url")
+    @field_validator("worldmonitor_url", "otel_exporter_otlp_endpoint", "core_url")
     @classmethod
-    def _http_only(cls, value: str | None) -> str | None:
+    def _http_only(cls, value: str | None, info: ValidationInfo) -> str | None:
         if value is None:
             return None
         if not value.startswith(("http://", "https://")):
-            raise ValueError("WORLDMONITOR_URL must start with http:// or https://")
+            raise ValueError(f"{str(info.field_name).upper()} must start with http:// or https://")
         return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def _core_needs_its_secret(self) -> Self:
+        if self.core_url is not None and self.core_secret is None:
+            raise ValueError("CORE_URL needs CORE_SECRET")
+        return self
 
     @model_validator(mode="after")
     def _no_wildcard(self) -> Self:
@@ -141,5 +207,10 @@ class Settings(BaseSettings):
             self.worldmonitor_api_key,
             self.redis_url,
             self.database_url,
+            self.notify.telegram.bot_token,
+            self.notify.email.password,
+            self.notify.webpush.vapid_private_key,
+            self.notify.webhook.url,
+            self.notify.webhook.signing_key,
         ]
         return [s.get_secret_value() for s in secrets if s is not None and s.get_secret_value()]

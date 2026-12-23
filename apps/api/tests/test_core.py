@@ -20,7 +20,7 @@ import pytest
 from api_support import until
 from harness.paper import OrderTicket
 from harness.risk import RiskLimits
-from harness_api.context import Caller, set_caller
+from harness_api.context import Caller, Role, set_caller
 from harness_api.core.commands import (
     QUEUE_SIZE,
     CancelOrder,
@@ -40,7 +40,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 SECRET = "test-only-" + "x" * 32
 TICKET = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1)
-PERSON = Caller("session", session="abc", fresh=True)
+PERSON = Caller("session", role=Role.ADMIN, session="abc", fresh=True)
 needs_postgres = pytest.mark.skipif(
     not os.environ.get("TEST_DATABASE_URL", "").startswith("postgresql"),
     reason="set TEST_DATABASE_URL to a PostgreSQL database",

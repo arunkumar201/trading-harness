@@ -23,36 +23,61 @@ NO_PRICES = {
     "DELETE /api/v1/session",
     "GET /api/v1/services",
     "GET /api/v1/tools",
-    "GET /api/v1/audit",
     "GET /api/v1/intelligence/events",
+    "GET /api/v1/intelligence/impacts",  # marks its own headlines and stocks: test_api.py
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
+    "GET /api/v1/audit",  # who did what; a price in it is one a person typed, not a market price
+    "GET /api/v1/users",
+    "POST /api/v1/users",
+    "PATCH /api/v1/users/{name}",
+    "DELETE /api/v1/users/{name}",
 }
 # Chat passes on tool results. Its own words are covered in test_chat.py.
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
+# These need a live feed, which this app runs without. test_quotes.py checks that they are marked.
+LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
 NO_PRICE_TOOLS = {
-    "get_service_status",
     "get_world_events",
     "get_world_market_data",
+    "get_service_status",
     "start_research",
     "get_research_report",  # says so itself once there is a report: test_research_chat.py
     "list_research_runs",
     "cancel_research",
+    # Each message of an alert is marked by itself: test_alerts.py
+    "create_alert",
+    "list_alerts",
+    "set_alert_enabled",
+    "delete_alert",
+    "list_notifications",
+    "mark_notifications_read",
+    "list_forecasts",
+    "get_forecast",
+    "get_forecast_scorecard",
+    "list_model_states",
+    "list_audit_log",
 }
 TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},
-    "get_quote": {"symbol": SYMBOL},
     "get_price_history": {"symbol": SYMBOL},
     "get_market_overview": {},
+    "get_market_regime": {},
     "run_backtest": {},
+    "replay_backtest": {},
     "get_factor_ic": {"factor": "roc20"},
     "get_paper_account": {},
+    "get_paper_performance": {},
     "draft_paper_order": {"symbol": SYMBOL, "side": "BUY", "quantity": 1},
+    "get_quote": {"symbol": SYMBOL},
     "get_live_analysis": {"symbol": SYMBOL},
     "scan_live_analysis": {},
     "get_analysis_events": {},
     "get_stock_news": {"symbol": SYMBOL},
+    "get_event_impacts": {},
+    "get_company_announcements": {"symbol": SYMBOL},
+    "get_stock_forecast": {"symbol": SYMBOL},
 }
 
 
@@ -70,7 +95,11 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     found = {
         "instruments": (await ask("GET", "/api/v1/market/instruments"))["meta"],
         "overview": (await ask("GET", "/api/v1/market/overview"))["meta"],
+        "regime": (await ask("GET", "/api/v1/market/regime"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
+        "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
+            "meta"
+        ],
     }
 
     runs = "/api/v1/research/backtests"
@@ -83,6 +112,12 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
 
     found["order"] = placed = await ask("POST", paper + "/orders", order)
     found["cancelled"] = await ask("DELETE", paper + "/orders/{order_id}", order_id=placed["id"])
+    forecasts = "/api/v1/forecasts"
+    found["ranked forecasts"] = await ask("GET", forecasts + "/rankings")
+    found["forecasts"] = await ask("GET", forecasts + "/stocks/{symbol}", symbol=SYMBOL)
+    found["forecast history"] = await ask(
+        "GET", forecasts + "/stocks/{symbol}/history", symbol=SYMBOL
+    )
     tool = "/api/v1/tools/{name}"
     draft = await ask("POST", tool, {"arguments": order}, name="draft_paper_order")
     draft_id = draft["data"]["draft"]["id"]
@@ -93,7 +128,13 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     assert account["positions"]
     found |= {f"order {o['id']} in the account": o for o in account["orders"]}
     found["account"] = await ask("GET", paper + "/account")
+    changed = {"limits": found["account"]["limits"], "reason": "test"}
+    found["limits"] = await ask("POST", paper + "/limits", changed)
     found["risk"] = await ask("GET", paper + "/risk")
+    listed = (await ask("GET", paper + "/orders"))["orders"]
+    assert listed
+    found |= {f"order {o['id']} in the list": o for o in listed}
+    found["performance"] = await ask("GET", paper + "/performance")
     for name, arguments in TOOLS.items():
         found[f"tool {name}"] = await ask("POST", tool, {"arguments": arguments}, name=name)
     stop = {"engaged": True, "reason": "test"}
@@ -119,7 +160,8 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         for path, methods in app.openapi()["paths"].items()
         for method in methods
     }
-    assert routes == checked | NO_PRICES | CHAT, "say here whether a new endpoint shows prices"
+    known = checked | NO_PRICES | CHAT | LIVE
+    assert routes == known, "say here whether a new endpoint shows prices"
 
 
 async def test_every_tool_is_known_here(client: Client) -> None:

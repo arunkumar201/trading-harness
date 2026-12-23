@@ -1,5 +1,6 @@
 import { useDefaultLayout } from "react-resizable-panels";
 
+import { useIsAdmin } from "@/api/roles";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 
 import { PanelTabs } from "./panel-tabs";
@@ -10,20 +11,24 @@ import { groupRef } from "./layouts/sizes";
 const LEFT = ["watchlist", "screener"] as const;
 const DOCK = [
   "positions",
+  "performance",
   "orders",
   "risk",
   "alerts",
   "predictions",
   "backtests",
+  "research",
   "news",
   "audit",
   "data",
 ] as const;
+const ADMIN_DOCK = [...DOCK, "admin"] as const;
 
 export function DesktopLayout() {
   const columns = useDefaultLayout({ id: "harness.columns" });
   const centre = useDefaultLayout({ id: "harness.centre" });
   const right = useDefaultLayout({ id: "harness.right" });
+  const isAdmin = useIsAdmin();
   const { leftTab, setLeftTab, dockTab, setDockTab } = usePreferences();
 
   return (
@@ -43,8 +48,9 @@ export function DesktopLayout() {
           <ResizablePanel id="dock" defaultSize="34" minSize={120}>
             <PanelTabs
               label="Account and research"
-              ids={DOCK}
-              value={dockTab}
+              ids={isAdmin ? ADMIN_DOCK : DOCK}
+              // The browser may remember this tab from someone who was an admin.
+              value={dockTab === "admin" && !isAdmin ? "positions" : dockTab}
               onChange={setDockTab}
             />
           </ResizablePanel>

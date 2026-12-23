@@ -11,7 +11,20 @@ from typing import Literal
 import yaml  # type: ignore[import-untyped]  # no stubs, and the rows are validated below
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, model_validator
 
-Factor = Literal["crude_oil", "usd_inr", "us_rates", "monsoon", "steel", "gold"]
+Factor = Literal[
+    "crude_oil",
+    "usd_inr",
+    "us_rates",
+    "monsoon",
+    "steel",
+    "gold",
+    "west_asia_conflict",
+    "pakistan_conflict",
+    "russia_oil_sanctions",
+    "us_tariffs_on_india",
+    "steel_import_duty",
+    "india_election",
+]
 Direction = Literal[-1, 0, 1]
 Strength = Literal["low", "medium", "high"]
 MARKET = "market"
@@ -29,6 +42,7 @@ class Exposure(BaseModel):
     direction: Direction
     strength: Strength
     reason: str = Field(min_length=1)
+    reason_down: str | None = Field(default=None, min_length=1)  # none: ``reason`` holds both ways
     source: str = Field(pattern=r"^https://\S+$")
     checked_on: date
 
@@ -43,13 +57,18 @@ _ROWS = TypeAdapter(list[Exposure])
 
 
 @cache
-def _shipped() -> str:
-    return (files("harness_research") / "data" / "exposures.yaml").read_text(encoding="utf-8")
+def _shipped() -> tuple[Exposure, ...]:
+    path = files("harness_research") / "data" / "exposures.yaml"
+    return tuple(_parse(path.read_text(encoding="utf-8")))
 
 
 def load_exposures(text: str | None = None) -> list[Exposure]:
     """The rows in ``text``, or the shipped table. Raises ``ValueError`` on a bad row."""
-    rows = _ROWS.validate_python(yaml.safe_load(_shipped() if text is None else text))
+    return list(_shipped()) if text is None else _parse(text)
+
+
+def _parse(text: str) -> list[Exposure]:
+    rows = _ROWS.validate_python(yaml.safe_load(text))
     if repeated := [key for key, count in Counter(row.id for row in rows).items() if count > 1]:
         raise ValueError(f"row ids used twice: {', '.join(repeated)}")
     return rows

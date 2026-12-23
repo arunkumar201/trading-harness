@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
-from typing import Any, Literal, cast
+from typing import Any, Literal, Self, cast
 
 import numpy as np
 import pandas as pd
@@ -43,8 +43,8 @@ SHORT_WINDOW = 252
 FEW_TRADES = 30
 
 
-class BacktestSpec(ToolInput):
-    """What to backtest. Long only, equal weight across the chosen stocks."""
+class StrategySpec(ToolInput):
+    """A strategy and the period to test it on. How the charges are chosen is up to the test."""
 
     strategy: Literal["momentum", "mean_reversion", "equal_weight"] = Field(
         default="momentum",
@@ -66,18 +66,23 @@ class BacktestSpec(ToolInput):
     initial_capital: float = Field(
         default=1_000_000, ge=10_000, le=1e12, description="Starting money in INR."
     )
-    costs: Literal["zerodha", "upstox", "fyers", "dhan", "full_service", "zero"] = Field(
-        default="zerodha", description="Broker whose delivery charges apply. zero turns them off."
-    )
     slippage_bps: float = Field(
         default=5, ge=0, le=500, description="Price lost on each trade, in hundredths of a percent."
     )
 
     @model_validator(mode="after")
-    def _dates_in_order(self) -> BacktestSpec:
+    def _dates_in_order(self) -> Self:
         if self.start and self.end and self.start >= self.end:
             raise ValueError("start must be before end")
         return self
+
+
+class BacktestSpec(StrategySpec):
+    """What to backtest. Long only, equal weight across the chosen stocks."""
+
+    costs: Literal["zerodha", "upstox", "fyers", "dhan", "full_service", "zero"] = Field(
+        default="zerodha", description="Broker whose delivery charges apply. zero turns them off."
+    )
 
 
 class BacktestMetrics(BaseModel):
@@ -248,6 +253,11 @@ def run_backtest(
     if spec.start is not None:
         first_trade = max(first_trade, int(raw.index.searchsorted(pd.Timestamp(spec.start))))
     if len(raw) - first_trade < MIN_SESSIONS:
+        if first_trade > warmup + execution_lag:
+            raise ToolError(
+                f"There are only {max(len(raw) - first_trade, 0)} sessions of prices from "
+                f"{spec.start} on. A test needs at least {MIN_SESSIONS}. Pick an earlier start."
+            )
         raise ToolError(
             f"There are only {len(raw)} sessions of prices here. A lookback of {warmup} needs at "
             f"least {first_trade + MIN_SESSIONS}. Use a shorter lookback or more history."
@@ -500,6 +510,7 @@ __all__ = [
     "BacktestReport",
     "BacktestSpec",
     "FactorICReport",
+    "StrategySpec",
     "factor_ic",
     "factor_ids",
     "load_factor",

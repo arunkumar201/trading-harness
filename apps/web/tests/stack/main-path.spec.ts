@@ -27,7 +27,7 @@ async function mainPath(page: Page, stack: Stack) {
   const draft = page.getByRole("group", { name: "Paper order: Buy 2 ZELQORA" });
   await expect(draft).toContainText("Placed only if you confirm");
   await draft.getByRole("button", { name: /^Confirm/ }).click();
-  await expect(draft).toContainText("Waiting. It fills when its price comes.");
+  await expect(draft).toContainText("Waiting. It fills at the next session's close or later.");
   const orders = await showTab(page, "Orders");
   const order = orders.getByRole("row", { name: /ZELQORA.*Buy/ });
   await expect(order).toContainText("Waiting");

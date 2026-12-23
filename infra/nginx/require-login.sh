@@ -4,6 +4,9 @@
 case "${BIND_ADDRESS:-127.0.0.1}" in
   127.* | localhost | ::1) exit 0 ;;
 esac
-[ "${LOGIN_SET:-}" = yes ] && [ "${TOKEN_SET:-}" = yes ] && exit 0
+if [ "${LOGIN_SET:-}" = yes ] && [ "${TOKEN_SET:-}" = yes ]; then
+  echo "BIND_ADDRESS=$BIND_ADDRESS lets other computers in, but they can sign in over https only: a browser throws the login cookie away on a plain http address. See infra/README.md." >&2
+  exit 0
+fi
 echo "BIND_ADDRESS=$BIND_ADDRESS lets other computers in. Set HARNESS_PASSWORD and HARNESS_API_TOKEN in .env first." >&2
 exit 1

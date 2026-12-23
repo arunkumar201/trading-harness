@@ -24,6 +24,7 @@ import yaml  # type: ignore[import-untyped]  # PyYAML ships no types
 from harness.market import SyntheticProvider
 from harness.testing import SessionClock
 from harness.tools import Effect, ToolError, ToolResult
+from harness_monitoring.notify.settings import NotifySettings
 from langchain_core.callbacks import UsageMetadataCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessageChunk
@@ -340,6 +341,8 @@ async def run_case(case: Case, model: BaseChatModel | None = None) -> list[str]:
         settings = Settings(
             _env_file=None,  # type: ignore[call-arg]  # pydantic-settings takes it
             database_url=SecretStr(f"sqlite+aiosqlite:///{folder}/eval.db"),
+            monitoring_db=Path(folder) / "monitoring.db",
+            notify=NotifySettings(),
             redis_url=None,
             worldmonitor_url=None,
             gemini_api_key=None,

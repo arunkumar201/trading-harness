@@ -16,7 +16,8 @@ esac
 need python3 "Install Python 3, or run: uv python install --default"
 API_URL="http://localhost:$(setting API_PORT 8000)"
 HARNESS_API_TOKEN="$(setting HARNESS_API_TOKEN "")"
-export API_URL HARNESS_API_TOKEN
+HARNESS_PASSWORD="$(setting HARNESS_PASSWORD "")"
+export API_URL HARNESS_API_TOKEN HARNESS_PASSWORD
 python3 scripts/lib/seed.py
 
 # Nothing in the app reads these bars yet. Delete the folder to load the day again.

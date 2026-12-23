@@ -25,8 +25,11 @@ from harness_research.types import Claim, Source, content_hash, short_quote
 log = logging.getLogger("harness_research")
 
 NEWS_TOOL = "get_world_events"
+FILINGS_TOOL = "get_company_announcements"
 # Everything a run may call. All of them only read public market data.
-READ_TOOLS = frozenset({"list_instruments", "get_price_history", "get_market_overview", NEWS_TOOL})
+READ_TOOLS = frozenset(
+    {"list_instruments", "get_price_history", "get_market_overview", NEWS_TOOL, FILINGS_TOOL}
+)
 
 
 class Work(BaseModel):

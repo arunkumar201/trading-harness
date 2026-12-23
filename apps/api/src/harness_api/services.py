@@ -21,30 +21,38 @@ from harness.paper import Clock, utc_now
 from harness.research import BacktestReport
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
+from harness_market import AnnouncementsConnector, AnnouncementStore
 from harness_research import Research, build_research
 from langchain_core.language_models import BaseChatModel
 from redis.asyncio import Redis
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from harness_api.alerts import Alerts, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Logins
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
+from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
-from harness_api.context import Caller, set_caller
+from harness_api.context import Caller, caller, set_caller
+from harness_api.core.commands import CoreClient
+from harness_api.core.paper import CorePaperService
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
+from harness_api.forecast_reader import ForecastReader
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
-from harness_api.live import build_analysis
+from harness_api.live import build_analysis, live_prices
 from harness_api.outbox import OutboxRelay
 from harness_api.paper import PaperService, StoredPaperConnector
+from harness_api.quotes import LivePrices
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
+from harness_api.telemetry import trace_id, traced
 from harness_api.worldmonitor.client import McpClient
 from harness_api.worldmonitor.connector import WorldMonitorConnector
 
@@ -63,6 +71,7 @@ class Overrides:
     warm_up: bool = True
     chat_model: BaseChatModel | None = None
     worldmonitor_transport: httpx.AsyncBaseTransport | None = None
+    core_transport: httpx.AsyncBaseTransport | None = None
 
 
 @dataclass(slots=True)
@@ -78,7 +87,11 @@ class Services:
     cache: Cache
     market_cache: ComputedCache
     provider: MarketDataProvider
+    provider_factory: ProviderFactory  # the same prices, for work in another process
     analysis: AnalysisService
+    alerts: Alerts | None
+    live: LivePrices | None
+    forecasts: ForecastReader
     registry: ToolRegistry
     runner: ToolRunner
     worldmonitor: WorldMonitorConnector
@@ -97,10 +110,13 @@ class Services:
         for task in self.background:
             task.cancel()
         await asyncio.gather(*self.background, return_exceptions=True)
+        if self.alerts is not None:
+            await self.alerts.close()
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
         await self.worldmonitor.close()
+        await self.paper.close()
         await self.cache.close()
         await self.engine.dispose()
 
@@ -126,7 +142,8 @@ def _gemini(settings: Settings) -> BaseChatModel | None:
 async def build_services(
     settings: Settings, overrides: Overrides, *, trading: bool = True
 ) -> Services:
-    """``trading`` is False in the worker: only the API checks the books and relays events."""
+    """``trading`` is False in the worker: only the API checks the books, relays events and
+    runs the alerts."""
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
@@ -167,16 +184,22 @@ async def build_services(
         if settings.redis_url
         else None
     )
-    paper = PaperService(
-        sessions,
-        provider,
-        audit,
-        clock=overrides.clock,
-        draft_minutes=settings.draft_minutes,
-        on_commit=relay.wake if relay is not None else lambda: None,
-    )
+    paper_options: dict[str, Any] = {
+        "clock": overrides.clock,
+        "draft_minutes": settings.draft_minutes,
+        "on_commit": relay.wake if relay is not None else lambda: None,
+    }
+    paper = PaperService(sessions, provider, audit, **paper_options)
+    if settings.core_url is not None and settings.core_secret is not None:
+        core = CoreClient(
+            settings.core_url,
+            settings.core_secret.get_secret_value(),
+            transport=overrides.core_transport,
+        )
+        paper = CorePaperService(sessions, provider, audit, core=core, **paper_options)
+    factory = overrides.provider_factory or partial(_provider, settings.market_provider)
     pool = BacktestPool(
-        overrides.provider_factory or partial(_provider, settings.market_provider),
+        factory,
         workers=settings.backtest_workers,
         timeout=settings.backtest_timeout_seconds,
     )
@@ -191,8 +214,22 @@ async def build_services(
     registry.register(PooledResearchConnector(provider, pool, limits.backtest, save_run))
     registry.register(StoredPaperConnector(paper))
     registry.register(worldmonitor)
-    analysis, live = await build_analysis(provider, settings.live_sample_ticks_per_second)
+    registry.register(AnnouncementsConnector(AnnouncementStore(clock=overrides.clock)))
+    prices = await live_prices(
+        provider,
+        settings.live_sample_ticks_per_second,
+        settings.redis_url.get_secret_value() if settings.redis_url else None,
+    )
+    analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(AnalysisConnector(analysis))
+    alerts = None
+    if trading:
+        alerts = await asyncio.to_thread(
+            open_alerts, settings.monitoring_db, provider, prices, settings.notify
+        )
+        registry.register(alerts.connector)
+    forecasts = ForecastReader(sessions, provider)
+    registry.register(ForecastConnector(forecasts))
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -203,6 +240,9 @@ async def build_services(
         chat_model=model,
         model_name=settings.gemini_model,
         live_news=client is not None,
+        trace_id=trace_id,
+        traced=partial(traced, "research"),
+        requester=lambda: caller().owner,
     )
     registry.register(research.connector)  # before the agent reads the tool list
     agent = (
@@ -244,7 +284,11 @@ async def build_services(
         cache=cache,
         market_cache=market_cache,
         provider=provider,
+        provider_factory=factory,
         analysis=analysis,
+        alerts=alerts,
+        live=live,
+        forecasts=forecasts,
         registry=registry,
         runner=runner,
         worldmonitor=worldmonitor,
@@ -258,8 +302,10 @@ async def build_services(
     await _start(services, trading)
     if overrides.warm_up:
         _warm_up(services)
-    if live is not None:
-        _in_background(services, live)
+    if feeding is not None:
+        _in_background(services, feeding)
+    if alerts is not None:
+        alerts.start()
     return services
 
 

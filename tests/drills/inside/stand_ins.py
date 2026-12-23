@@ -1,8 +1,8 @@
-"""Runs the API or the worker inside a drill container, with stand-ins for what a drill breaks.
+"""Runs one of the four processes in a drill, with stand-ins for what a drill breaks.
 
-``python /drill/stand_ins.py api|worker``. It is never part of the app's image.
+``python stand_ins.py api|core|market|worker``. It is never part of the app's image.
 
-- A file at ``FEED_STOPPED`` stops the sample price feed.
+- A file at ``DRILL_FEED_STOPPED`` stops the sample price feed.
 - ``DRILL_AI_SECONDS`` adds a made-up AI model that takes that long for each reply and then says
   it used ten million tokens.
 - ``DRILL_PLANT`` removes one protection, to show that its drill notices.
@@ -16,23 +16,24 @@ import os
 import re
 import sys
 from collections.abc import AsyncIterator, Sequence
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import uvicorn
-from harness_api import services, worker
+from harness_api import services
 from harness_api.app import create_app
-from harness_api.db import PaperAccountRow
-from harness_api.paper import PaperService
+from harness_api.core import service as core
+from harness_api.core.lease import Lease
+from harness_api.market import __main__ as market
+from harness_api.runtime import run
 from harness_api.settings import Settings
+from harness_api.worker import __main__ as worker
 from harness_market.providers import SampleSource
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.outputs import ChatGeneration, ChatResult
-from sqlalchemy import update
 
-FEED_STOPPED = Path("/tmp/feed-stopped")  # noqa: S108 - inside the drill's own container
+FEED_STOPPED = Path(os.environ.get("DRILL_FEED_STOPPED", "/tmp/feed-stopped"))  # noqa: S108
 
 
 class SlowModel(BaseChatModel):
@@ -73,26 +74,22 @@ def stoppable_feed() -> None:
     SampleSource.stream = stoppable  # type: ignore[method-assign]
 
 
-def no_version_check() -> None:
-    """Saves the account over whatever is there, as if no other process could have written."""
-    save = PaperService._save
+def no_lease() -> None:
+    """Every core takes the account, as if nobody else could have it."""
 
-    async def blind(
-        self: PaperService, session: Any, version: int, before: Any, after: Any
-    ) -> bool:
-        if before is None:
-            return await save(self, session, version, before, after)
-        await session.execute(
-            update(PaperAccountRow)
-            .where(PaperAccountRow.id == self.account_id)
-            .values(version=version + 1, state=after, updated_at=datetime.now(UTC))
-        )
+    async def take(self: Lease) -> bool:
+        self.token = 1
         return True
 
-    PaperService._save = blind  # type: ignore[method-assign]
+    async def allow(self: Lease, *_: Any) -> None:
+        pass
+
+    Lease.try_take = take  # type: ignore[method-assign]
+    Lease.renew = Lease.fence = allow  # type: ignore[assignment, method-assign]
+    Lease.holds = lambda self: self.token is not None  # type: ignore[method-assign]
 
 
-PLANTS = {"no-version-check": no_version_check}
+PLANTS = {"no-lease": no_lease}
 
 
 def main(role: str) -> None:
@@ -106,12 +103,16 @@ def main(role: str) -> None:
         def overrides(**kwargs: Any) -> services.Overrides:  # type: ignore[misc]
             return services.Overrides(chat_model=model, **kwargs)
 
+    settings = Settings()
+    if role == "core":
+        sys.exit(asyncio.run(core.main()))
+    if role == "market":
+        run("market", market.work, settings, settings.market_port)
     if role == "worker":
         worker.Overrides = overrides  # type: ignore[misc]
-        asyncio.run(worker.main())
-    else:
-        app = create_app(Settings(), overrides())
-        uvicorn.run(app, host="0.0.0.0", port=8000, access_log=False)  # noqa: S104
+        run("worker", worker.work, settings, settings.worker_port)
+    host, port = os.environ.get("DRILL_API_ADDRESS", "0.0.0.0:8000").split(":")
+    uvicorn.run(create_app(settings, overrides()), host=host, port=int(port), access_log=False)
 
 
 if __name__ == "__main__":

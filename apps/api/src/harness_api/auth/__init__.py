@@ -1,7 +1,13 @@
 """Login, sessions and the decision on who may call the API.
 
-There are three ways in: a session cookie (a person), a bearer token (a script) and, when neither a
-password nor a token is set, a request from this very machine. Everything else is refused.
+There are three ways in:
+
+* a session cookie: a person, with the role of their user. The one password in the settings signs
+  in the owner, who is an admin.
+* a bearer token: a script, which is a trader.
+* a request from this very machine, as an admin, while there is no password, no token and no user.
+
+Everything else is refused. ``roles`` says what each caller may do, and ``users`` keeps the people.
 """
 
 from __future__ import annotations
@@ -20,12 +26,13 @@ import structlog
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers
-from starlette.requests import cookie_parser
+from starlette.requests import HTTPConnection, cookie_parser
 from starlette.types import Scope
 
 from harness_api.audit import Audit
-from harness_api.context import Caller
-from harness_api.db import LoginAttemptRow, LoginSessionRow, Sessions, is_database_down
+from harness_api.auth.users import Users
+from harness_api.context import Caller, Role
+from harness_api.db import LoginAttemptRow, LoginSessionRow, Sessions, UserRow, is_database_down
 from harness_api.http import DATABASE_DOWN, ApiError, route_path
 from harness_api.settings import Settings
 
@@ -37,6 +44,10 @@ SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _WINDOW = timedelta(minutes=15)
 _TOUCH_EVERY = timedelta(seconds=60)
 _LOCAL_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
+_NO_ANSWER_YET = (
+    "The database hasn't answered since the start, so your access is still being checked. "
+    "Nothing was changed. Prices still work."
+)
 _PORTS = {"http": 80, "https": 443}
 
 
@@ -46,6 +57,9 @@ class Login:
     created_at: datetime
     last_seen_at: datetime
     expires_at: datetime
+    role: Role
+    user: str
+    user_id: str
 
 
 def _digest(value: str) -> bytes:
@@ -68,29 +82,49 @@ class Logins:
         self._audit = audit
         password = settings.harness_password
         self._password = password.get_secret_value() if password else None
-        self._key = _digest(f"harness-session:{self._password}")
+        # A version from before the roles used another prefix. So after a step back to it, nobody's
+        # session goes on as the owner's.
+        self._key = _digest(f"harness-role-session:{self._password}")
         self.lifetime = timedelta(hours=settings.session_hours)
         self._idle = timedelta(minutes=settings.session_idle_minutes)
         self._per_client = settings.login_attempts_per_client
         self._in_total = settings.login_attempts_total
         self._known: OrderedDict[str, tuple[float, Login]] = OrderedDict()
+        self.users = Users(sessions, audit, on_change=self._known.clear)
 
     def _hash(self, session_id: str) -> str:
         return hmac.new(self._key, session_id.encode(), hashlib.sha256).hexdigest()
 
-    async def login(self, password: str, client: str, old_id: str | None) -> str:
-        """Check the password and return a new session id. A session sent along is ended."""
-        if self._password is None:
+    async def login(
+        self, password: str, client: str, old_id: str | None, name: str | None = None
+    ) -> str:
+        """Check the password and return a new session id. A session sent along is ended.
+
+        Without a name it is the owner, with the password from the settings.
+        """
+        if name is None and self._password is None:
+            if await self.users.exist():
+                raise ApiError(409, "login_off", "Enter your name too. No owner password is set.")
             raise ApiError(409, "login_off", "Login is off. Set HARNESS_PASSWORD to turn it on.")
-        await self._count_attempt(client)
-        if not same_secret(password, self._password):
+        attempt = await self._count_attempt(client)
+        user = await self.users.find(name) if name is not None else None
+        if name is not None:
+            right = await self.users.right_password(user, password)
+        else:
+            right = same_secret(password, self._password or "")
+        if not right:
+            # The name is only noted when it exists: people type a password there by mistake.
+            tried = {"client": client} | ({"user": user.name} if user else {})
             async with self._sessions.begin() as session:
-                await self._audit.add(session, "session.refused", after={"client": client})
-            raise ApiError(401, "wrong_password", "That password isn't right.")
+                await self._audit.add(session, "session.refused", after=tried)
+            what = "password" if name is None else "name or password"
+            raise ApiError(401, "wrong_password", f"That {what} isn't right.")
         now = datetime.now(UTC)
         session_id = secrets.token_urlsafe(32)
         id_hash = self._hash(session_id)
         async with self._sessions.begin() as session:
+            if user is not None and not await self.users.unchanged(session, user):
+                raise ApiError(401, "wrong_password", "That name or password isn't right.")
             gone = [self._hash(old_id)] if old_id else []
             await session.execute(
                 delete(LoginSessionRow).where(
@@ -102,20 +136,26 @@ class Logins:
             await session.execute(
                 insert(LoginSessionRow).values(
                     id_hash=id_hash,
+                    user_id=user.id if user else None,
                     created_at=now,
                     last_seen_at=now,
                     expires_at=now + self.lifetime,
                 )
             )
-            await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.client == client))
+            # Only this try, or signing in would give any user new guesses at another's password.
+            await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
+            who = {"session": id_hash[:8], "client": client}
             await self._audit.add(
-                session, "session.login", after={"session": id_hash[:8], "client": client}
+                session,
+                "session.login",
+                target=id_hash[:8],
+                after=who | ({"user": user.name} if user else {}),
             )
         for old in gone:
             self._known.pop(old, None)
         return session_id
 
-    async def _count_attempt(self, client: str) -> None:
+    async def _count_attempt(self, client: str) -> int | None:
         """Counted in the database, so it holds across processes, restarts and without Redis.
 
         The try is saved before the password is looked at, so parallel tries can't slip through.
@@ -139,7 +179,7 @@ class Logins:
                 or 0
             )
             if mine <= self._per_client and total <= self._in_total:
-                return
+                return attempt
             # A refused try doesn't count, or a waiting person would never get back in.
             await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
         log.warning("login_limited", client=client)
@@ -150,11 +190,12 @@ class Logins:
             headers={"Retry-After": str(int(_WINDOW.total_seconds()))},
         )
 
-    async def find(self, session_id: str, *, reading: bool) -> Login | None:
+    async def find(self, session_id: str, *, reading: bool, touch: bool = True) -> Login | None:
+        """The login of this session. ``touch`` counts the call as use, which puts off its end."""
         id_hash = self._hash(session_id)
         now = datetime.now(UTC)
         try:
-            login = await self._load(id_hash, now)
+            login = await self._load(id_hash, now, touch)
         except SQLAlchemyError as error:
             if not is_database_down(error):
                 raise
@@ -171,24 +212,41 @@ class Logins:
             self._known.popitem(last=False)
         return login
 
-    async def _load(self, id_hash: str, now: datetime) -> Login | None:
+    async def _load(self, id_hash: str, now: datetime, touch: bool) -> Login | None:
         async with self._sessions() as session:
-            row = await session.get(LoginSessionRow, id_hash)
+            found = (
+                await session.execute(
+                    select(LoginSessionRow, UserRow)
+                    .outerjoin(UserRow, UserRow.id == LoginSessionRow.user_id)
+                    .where(LoginSessionRow.id_hash == id_hash)
+                )
+            ).first()
+            if found is None:
+                return None
+            row, user = found
             if (
-                row is None
+                (row.user_id is not None and user is None)
                 or not hmac.compare_digest(row.id_hash, id_hash)
                 or row.expires_at <= now
                 or row.last_seen_at <= now - self._idle
             ):
                 return None
-            if now - row.last_seen_at > _TOUCH_EVERY:
+            if touch and now - row.last_seen_at > _TOUCH_EVERY:
                 await session.execute(
                     update(LoginSessionRow)
                     .where(LoginSessionRow.id_hash == id_hash)
                     .values(last_seen_at=now)
                 )
                 await session.commit()
-            return Login(row.id_hash, row.created_at, row.last_seen_at, row.expires_at)
+            return Login(
+                row.id_hash,
+                row.created_at,
+                row.last_seen_at,
+                row.expires_at,
+                role=Role(user.role) if user else Role.ADMIN,
+                user=user.name if user else "",
+                user_id=user.id if user else "",
+            )
 
     def _remembered(self, id_hash: str) -> Login | None:
         """While the database is down, a session seen here lately may still read prices."""
@@ -199,13 +257,23 @@ class Logins:
         id_hash = self._hash(session_id)
         self._known.pop(id_hash, None)
         async with self._sessions.begin() as session:
+            name = await session.scalar(
+                select(UserRow.name)
+                .join(LoginSessionRow, LoginSessionRow.user_id == UserRow.id)
+                .where(LoginSessionRow.id_hash == id_hash)
+            )
             ended = await session.scalar(
                 delete(LoginSessionRow)
                 .where(LoginSessionRow.id_hash == id_hash)
                 .returning(LoginSessionRow.id_hash)
             )
             if ended is not None:
-                await self._audit.add(session, "session.logout", after={"session": id_hash[:8]})
+                await self._audit.add(
+                    session,
+                    "session.logout",
+                    target=id_hash[:8],
+                    after={"session": id_hash[:8]} | ({"user": name} if name else {}),
+                )
 
 
 def _host(value: str) -> str:
@@ -261,41 +329,77 @@ class Access:
     def __init__(self, settings: Settings) -> None:
         token = settings.harness_api_token
         self._token = token.get_secret_value() if token else None
-        self.login_required = self._token is not None or settings.harness_password is not None
+        self.configured = self._token is not None or settings.harness_password is not None
         self._allow_open = settings.allow_open_api
         self._origins = frozenset(settings.cors_origins)
         self._fresh = timedelta(minutes=settings.fresh_login_minutes)
 
+    async def login_required(self, logins: Logins) -> bool:
+        return self.configured or await logins.users.exist() is True
+
     async def check(self, scope: Scope, headers: Headers, logins: Logins) -> Caller:
-        """The caller, or an ApiError that says why not."""
+        """The caller of a request or a WebSocket, or an ApiError that says why not."""
         client = client_key(scope)
         authorization = headers.get("authorization")
         if authorization is not None and self._token is not None:
             scheme, _, given = authorization.partition(" ")
             if scheme.lower() == "bearer" and same_secret(given.strip(), self._token):
-                return Caller("token", client)
+                return Caller("token", client, role=Role.TRADER)
             raise _unauthorized()
         cookie = session_cookie(headers)
-        reading = scope["method"] in SAFE_METHODS
+        socket = scope["type"] == "websocket"  # any page may open one, so it counts as a write
+        reading = not socket and scope["method"] in SAFE_METHODS
         if not reading:
-            self._check_origin(scope, headers, needed=cookie is not None)
+            self._check_origin(scope, headers, needed=socket or cookie is not None)
         if route_path(scope) == SESSION_PATH:
             return Caller("anonymous", client)
-        if not self.login_required:
+        return await self.identify(scope, headers, logins, reading=reading)
+
+    async def still_allows(self, connection: HTTPConnection, logins: Logins, needed: Role) -> bool:
+        """Whether someone who was let in may go on, such as with a stream that is still open."""
+        who: Caller = connection.state.caller
+        if who.kind != "token":  # a token lasts as long as this process
+            try:
+                # An open screen that nobody uses must not keep the session alive.
+                who = await self.identify(connection.scope, connection.headers, logins, touch=False)
+            except ApiError:
+                return False
+        return who.role is not None and who.role.covers(needed)
+
+    async def identify(
+        self,
+        scope: Scope,
+        headers: Headers,
+        logins: Logins,
+        *,
+        reading: bool = True,
+        touch: bool = True,
+    ) -> Caller:
+        """The person behind a request, by the cookie or by being at this machine."""
+        client, cookie = client_key(scope), session_cookie(headers)
+        users = None if self.configured else await logins.users.exist()
+        if not self.configured and users is not True:
             if (problem := self._open_problem(scope, headers)) is not None:
                 raise ApiError(403, "forbidden", problem)
-            return Caller("local", client, fresh=True)
-        login = await logins.find(cookie, reading=reading) if cookie else None
+            if users is False:
+                return Caller("local", client, role=Role.ADMIN, fresh=True)
+            # The database never answered, so there may be users. Prices can still be read.
+            if not reading:
+                raise ApiError(503, "unavailable", _NO_ANSWER_YET)
+            return Caller("local", client, role=Role.VIEWER)
+        login = await logins.find(cookie, reading=reading, touch=touch) if cookie else None
         if login is None:
             raise _unauthorized()
         fresh = datetime.now(UTC) - login.created_at <= self._fresh
-        return Caller("session", client, session=login.id_hash[:8], fresh=fresh)
-
-    async def is_authenticated(self, scope: Scope, headers: Headers, logins: Logins) -> bool:
-        if not self.login_required:
-            return self._open_problem(scope, headers) is None
-        cookie = session_cookie(headers)
-        return cookie is not None and await logins.find(cookie, reading=True) is not None
+        return Caller(
+            "session",
+            client,
+            role=login.role,
+            user=login.user,
+            session=login.id_hash[:8],
+            fresh=fresh,
+            user_id=login.user_id,
+        )
 
     def _check_origin(self, scope: Scope, headers: Headers, *, needed: bool) -> None:
         origins = headers.getlist("origin")
@@ -311,7 +415,7 @@ class Access:
         if not separator or scheme not in _PORTS:  # also covers "null"
             return False
         # Behind a TLS proxy we see http while the page is https. The reverse is never ours.
-        if scheme != "https" and scope.get("scheme") == "https":
+        if scheme != "https" and scope.get("scheme") in ("https", "wss"):
             return False
         ours = _origin_parts(scheme, headers.get("host", ""))
         return ours is not None and _origin_parts(scheme, netloc) == ours

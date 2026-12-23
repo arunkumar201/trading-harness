@@ -343,5 +343,9 @@ class PriceFeedCheck:
         )
 
     def _is_quiet(self, instrument_id: str, now: datetime) -> bool:
-        last = self._service.engine.gate.last_accepted(instrument_id)
+        gate = self._service.engine.gate
+        # An app running on sample prices has no real feed to lose, only the sample one.
+        last = gate.last_accepted(instrument_id) or gate.last_accepted(
+            instrument_id, is_sample=True
+        )
         return last is None or now - last > self.MAX_QUIET

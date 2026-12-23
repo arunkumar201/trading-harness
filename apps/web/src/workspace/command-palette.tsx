@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useInstruments, useSession } from "@/api/queries";
+import { useIsAdmin } from "@/api/roles";
 import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
@@ -39,11 +40,13 @@ const PANELS: [LeftTab | DockTab | FixedPanel, string][] = [
   ["watchlist", "Watchlist"],
   ["screener", "Screener"],
   ["positions", "Positions"],
+  ["performance", "Performance"],
   ["orders", "Orders"],
   ["risk", "Risk"],
   ["alerts", "Alerts"],
   ["predictions", "Predictions"],
   ["backtests", "Backtests"],
+  ["research", "Research"],
   ["news", "News"],
   ["audit", "Audit"],
   ["data", "Data"],
@@ -65,7 +68,11 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
       else openPalette();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      // The sign-in takes over when a session runs out. It must not come back open after that.
+      closePalette();
+    };
   }, []);
   useEffect(() => (open ? returnFocus : undefined), [open]);
 
@@ -99,19 +106,22 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const layouts = useLayouts((state) => state.saved);
   const { openPanel, openTicket, startDrawing } = useIntents();
   const canSignOut = useSession().data?.required;
+  const isAdmin = useIsAdmin();
   const actions: [string, () => void][] = [
     [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
     [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
     watched
       ? [`Remove ${labelOf(symbol)} from the watchlist`, () => removeFromWatchlist(symbol)]
       : [`Add ${labelOf(symbol)} to the watchlist`, () => addToWatchlist(symbol)],
-    ...PANELS.map(([id, title]): [string, () => void] => [
-      `Open ${title}`,
-      () => {
-        openPanel(id);
-        focusPanel(id);
-      },
-    ]),
+    ...[...PANELS, ...(isAdmin ? [["admin", "Admin"] as const] : [])].map(
+      ([id, title]): [string, () => void] => [
+        `Open ${title}`,
+        () => {
+          openPanel(id);
+          focusPanel(id);
+        },
+      ],
+    ),
     ...DRAW.map(([kind, title]): [string, () => void] => [title, () => startDrawing(kind)]),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,

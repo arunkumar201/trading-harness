@@ -253,6 +253,7 @@ PINNED = {
     "company.v1": "9aa14544e6858024",  # pragma: allowlist secret
     "market.v1": "80e4f073603c3a70",  # pragma: allowlist secret
     "news.v1": "d20321919965ddb5",  # pragma: allowlist secret
+    "news.v2": "2edae051b0ea8ea0",  # pragma: allowlist secret
     "price.v1": "ababaeac540be8f1",  # pragma: allowlist secret
     "research.v1": "6e06eecbb0ee0859",  # pragma: allowlist secret
     "reviewer.v1": "f6b7e865144a0428",  # pragma: allowlist secret
@@ -268,7 +269,7 @@ async def test_a_prompt_file_never_changes_once_it_has_a_version() -> None:
 
 async def test_a_report_names_the_prompts_it_used(store: SqlRunStore) -> None:
     report = await report_on(store, Scripted())
-    assert report.prompts == sorted(PINNED)
+    assert report.prompts == sorted(PINNED.keys() - {"news.v1"})  # news.v2 took its place
 
 
 async def test_a_report_stored_before_sides_were_kept_still_loads(store: SqlRunStore) -> None:

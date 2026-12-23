@@ -3,6 +3,7 @@ from __future__ import annotations
 import inspect
 import json
 from dataclasses import replace
+from datetime import UTC, datetime, time
 from decimal import Decimal
 
 import harness.paper
@@ -387,3 +388,28 @@ def test_a_price_may_come_as_text_or_as_a_number(price: object) -> None:
 def test_a_price_that_is_no_price_is_refused(price: str) -> None:
     with pytest.raises(ValidationError):
         OrderTicket(symbol="A", side="BUY", quantity=1, order_type="LIMIT", price=price)
+
+
+def test_an_order_says_at_which_close_it_filled_also_after_a_restart() -> None:
+    acc = account({"A": [100, 97, 94, 94]})
+    acc.place_order(buy(order_type="LIMIT", price=95))
+    acc.provider.advance()
+    assert acc.snapshot().orders[0].filled_at is None
+    acc.provider.advance()
+    session = acc.snapshot().as_of
+    close = datetime.combine(session, time(10), tzinfo=UTC)  # 15:30 in India
+    assert acc.snapshot().orders[0].filled_at == close
+    acc.provider.advance()
+    assert reload(acc).snapshot().orders[0].filled_at == close
+
+
+def test_an_order_filled_before_the_close_was_kept_still_loads_and_saves_the_same() -> None:
+    acc = account({"A": [100, 100]})
+    acc.place_order(buy())
+    acc.provider.advance()
+    acc.snapshot()
+    state = acc.to_state()
+    del state["orders"][0]["filled_at"]
+    again = PaperAccount.from_state(state, acc.provider)
+    assert again.snapshot().orders[0].filled_at is None
+    assert again.to_state()["orders"] == state["orders"]

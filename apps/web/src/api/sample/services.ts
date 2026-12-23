@@ -17,6 +17,13 @@ export const SAMPLE_SERVICES: ServicesData = {
       tools: ["run_backtest"],
     },
     {
+      name: "analyst",
+      title: "Research agents",
+      health: "degraded",
+      detail: "No AI model: reports list facts about the simulated prices.",
+      tools: ["start_research", "get_research_report", "list_research_runs", "cancel_research"],
+    },
+    {
       name: "paper",
       title: "Paper trading",
       health: "ok",
@@ -31,11 +38,11 @@ export const SAMPLE_SERVICES: ServicesData = {
       tools: ["get_world_events"],
     },
     {
-      name: "prediction",
-      title: "Stock predictions",
+      name: "forecasts",
+      title: "Forecasts",
       health: "degraded",
-      detail: "Random numbers in place of forecasts. The sample model has passed no checks.",
-      tools: ["get_stock_forecast", "get_stock_rankings"],
+      detail: "Random numbers in place of forecasts. The sample models have passed no checks.",
+      tools: ["get_stock_forecast"],
     },
     {
       name: "monitoring",

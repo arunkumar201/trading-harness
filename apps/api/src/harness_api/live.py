@@ -1,17 +1,15 @@
-"""Starts the price feed and the real-time analysis that reads it.
+"""Finds the live prices, and connects them to the analysis and the price endpoints that read them.
 
-With made-up data there is a sample feed, so live figures move with no keys. With real history
-there is no live provider yet, so the analysis covers the last finished day. Made-up prices are
-never put on top of real ones.
-
-There is one ``MarketFeed`` for the whole app: anything else that needs live prices should use it.
+With Redis, the prices come from the market process. Without it, as in ``scripts/dev.sh``, the API
+runs the sample feed itself. With real history there is no live provider yet, so the analysis
+covers the last finished day and the price endpoints answer that there is no feed.
+Made-up prices are never put on top of real ones.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine
-from datetime import timedelta
 from typing import Any
 
 import structlog
@@ -19,46 +17,57 @@ from harness.market import MarketDataProvider, SyntheticProvider
 from harness.tools import ToolError
 from harness_analysis import AnalysisService, LiveAnalysisEngine, MarketQuotes
 from harness_market import MarketFeed
-from harness_market.providers import SampleSource, practice_clock
+from harness_market.providers import practice_clock
+
+from harness_api.market.channel import QuoteReader, connect
+from harness_api.market.feed import sample_feed
+from harness_api.quotes import LivePrices
 
 log = structlog.get_logger("harness_api.live")
 
 
-async def build_analysis(
-    provider: MarketDataProvider, sample_ticks_per_second: float
-) -> tuple[AnalysisService, Coroutine[Any, Any, None] | None]:
-    """The service, and the work to run in the background if there is a live feed.
+Feed = MarketFeed | QuoteReader
+"""The one source of prices. Both have a ``hub`` to listen to and the ``clock`` of the feed."""
 
-    With a feed, every stock's history is loaded here, before the app takes requests, so that
+
+async def live_prices(
+    provider: MarketDataProvider, sample_ticks_per_second: float, redis_url: str | None = None
+) -> Feed | None:
+    """The app's one source of live prices, or None. ``build_analysis`` returns the work that
+    runs it."""
+    if not isinstance(provider, SyntheticProvider) or sample_ticks_per_second <= 0:
+        return None
+    if redis_url is None:
+        return await asyncio.to_thread(sample_feed, provider, sample_ticks_per_second)
+    return _reader(redis_url)
+
+
+async def build_analysis(
+    provider: MarketDataProvider, prices: Feed | None
+) -> tuple[AnalysisService, LivePrices | None, Coroutine[Any, Any, None] | None]:
+    """The service, the price endpoints' view of the feed, and the work to run in the background.
+
+    With live prices, every stock's history is loaded here, before the app takes requests, so that
     loading never competes with them.
     """
-    feed = None
-    if isinstance(provider, SyntheticProvider) and sample_ticks_per_second > 0:
-        try:
-            clock = practice_clock()
-        except ToolError as error:  # no holiday list for this year
-            log.warning("live_feed_off", reason=str(error))
-        else:
-            source = SampleSource(provider, ticks_per_second=sample_ticks_per_second, clock=clock)
-            feed = MarketFeed(source, source.instruments(), clock=clock)
-    if feed is None:
-        return AnalysisService(provider, LiveAnalysisEngine()), None
-    service = AnalysisService(provider, LiveAnalysisEngine(), clock=feed.clock)
-    await asyncio.to_thread(_prepare, service, feed)
-    return service, _run(service, feed)
+    if prices is None:
+        return AnalysisService(provider, LiveAnalysisEngine()), None, None
+    service = AnalysisService(provider, LiveAnalysisEngine(), clock=prices.clock)
+    await asyncio.to_thread(service.watch_all)
+    return service, LivePrices(prices, provider), _run(service, prices)
 
 
-def _prepare(service: AnalysisService, feed: MarketFeed) -> None:
-    service.watch_all()
-    source = feed.source
-    assert isinstance(source, SampleSource)  # noqa: S101 - built just above
-    day = source.provider.last_session()
-    feed.load_previous_closes(source.daily(feed.instruments, day - timedelta(days=10), day))
-
-
-async def _run(service: AnalysisService, feed: MarketFeed) -> None:
+def _reader(redis_url: str) -> QuoteReader | None:
     try:
-        quotes = MarketQuotes(feed)  # listen before the first tick
-        await asyncio.gather(feed.run(), service.run(quotes))
+        return QuoteReader(connect(redis_url), practice_clock())
+    except ToolError as error:  # no holiday list for this year
+        log.warning("live_feed_off", reason=str(error))
+        return None
+
+
+async def _run(service: AnalysisService, prices: Feed) -> None:
+    try:
+        quotes = MarketQuotes(prices)  # listen before the first price
+        await asyncio.gather(prices.run(), service.run(quotes))
     except Exception:
         log.exception("live_analysis_failed")

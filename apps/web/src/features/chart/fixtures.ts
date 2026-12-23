@@ -20,6 +20,7 @@ export function makeOrder(extra: Partial<OrderView> = {}): OrderView {
     charges: "0.00",
     reason: null,
     placed_at: "2026-12-22T10:00:00+05:30",
+    filled_at: null,
     ...extra,
   };
 }

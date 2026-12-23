@@ -4,13 +4,31 @@ import { labelOf } from "@/lib/instrument";
 
 export const SIDE_WORD: Record<Side, string> = { BUY: "Buy", SELL: "Sell" };
 
-export const STATUS_WORD: Record<OrderStatus, string> = {
+const STATUS_WORD: Record<OrderStatus, string> = {
   OPEN: "Waiting",
   PARTIAL: "Part filled",
   COMPLETE: "Filled",
   CANCELLED: "Cancelled",
   REJECTED: "Rejected",
 };
+
+/** States that `status` alone would describe wrongly. */
+const STATE_WORD: Partial<Record<NonNullable<OrderView["state"]>, string>> = {
+  UNKNOWN: "Not confirmed",
+  CANCEL_PENDING: "Cancelling",
+  EXPIRED: "Expired",
+};
+
+type Progress = Pick<OrderView, "status" | "state">;
+
+export const statusWord = ({ status, state }: Progress): string =>
+  (state && STATE_WORD[state]) ?? STATUS_WORD[status];
+
+/** Not yet with the venue, or not proven to be: the backend refuses to cancel these. */
+const NOT_CANCELLABLE: Progress["state"][] = ["INITIALIZED", "SUBMITTED", "UNKNOWN"];
+
+export const canCancel = ({ status, state }: Progress): boolean =>
+  isWaiting(status) && state !== "CANCEL_PENDING" && !NOT_CANCELLABLE.includes(state);
 
 export const isWaiting = (status: OrderStatus): boolean =>
   status === "OPEN" || status === "PARTIAL";
@@ -21,6 +39,9 @@ export function orderName(order: { side: Side; quantity: number; symbol: string 
 }
 
 export function outcomeText(order: OrderView): string {
+  if (order.state === "UNKNOWN") {
+    return "It is not known yet whether this order went through. Do not send it again. Check Orders.";
+  }
   switch (order.status) {
     case "REJECTED":
       return order.reason ?? "The order broke a trading rule.";
@@ -31,6 +52,10 @@ export function outcomeText(order: OrderView): string {
     case "CANCELLED":
       return order.reason ?? "The order was cancelled.";
     default:
+      // On the sample market it fills at once, so a waiting one is waiting for a session to end.
+      if (order.order_type === "MARKET") {
+        return "It fills at the next session's close or later. You can cancel it under Orders.";
+      }
       return "It fills when its price comes. You can cancel it under Orders.";
   }
 }

@@ -77,6 +77,16 @@ export function retryAnswer(backend: Backend, answerId: string): void {
   sendMessage(backend, question.content);
 }
 
+/**
+ * Clears the screen for whoever has just signed in. The chat that was open comes back only when the
+ * backend says that it is theirs.
+ */
+export function clearChatForSignIn(): void {
+  stopAnswer();
+  loading += 1;
+  useChatStore.setState({ ...EMPTY_CHAT, draft: "" });
+}
+
 /** An empty chat. Call it on sign-out too, so the next person doesn't see this one. */
 export function resetChat(): void {
   stopAnswer();

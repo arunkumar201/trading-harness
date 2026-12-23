@@ -11,7 +11,7 @@ from harness.paper import OrderTicket, TradingState
 from harness.risk import RiskLimits
 from pydantic import BaseModel, ConfigDict, Field
 
-from harness_api.context import Caller, Kind, caller
+from harness_api.context import Caller, Kind, Role, caller
 from harness_api.core.lease import LeaseLost
 from harness_api.http import ApiError
 
@@ -45,8 +45,20 @@ class SetLimits(_Model):
     reason: str = Field(min_length=1, max_length=500)
 
 
+class ConfirmDraft(_Model):
+    type: Literal["ConfirmDraft"] = "ConfirmDraft"
+    draft_id: str = Field(min_length=1, max_length=64)
+
+
+class Refresh(_Model):
+    """Load new prices and book what they fill. ``core`` sends this to itself."""
+
+    type: Literal["Refresh"] = "Refresh"
+
+
 Command = Annotated[
-    PlaceOrder | CancelOrder | SetTradingState | SetLimits, Field(discriminator="type")
+    PlaceOrder | CancelOrder | SetTradingState | SetLimits | ConfirmDraft | Refresh,
+    Field(discriminator="type"),
 ]
 
 
@@ -54,10 +66,13 @@ class Sender(_Model):
     """Who asked, as the API saw it. ``core`` believes it because of the shared secret."""
 
     kind: Kind
+    role: Role | None = None
+    user: str = Field(default="", max_length=32)
     session: str = Field(default="", max_length=64)
     fresh: bool = False
     conversation: str = Field(default="", max_length=64)
     trace_id: str = Field(default="", max_length=64)
+    user_id: str = Field(default="", max_length=32)
 
     def caller(self) -> Caller:
         return Caller(**self.model_dump())
@@ -152,10 +167,13 @@ class CoreClient:
         who = caller()
         sender = Sender(
             kind=who.kind,
+            role=who.role,
+            user=who.user,
             session=who.session,
             fresh=who.fresh,
             conversation=who.conversation,
             trace_id=who.trace_id,
+            user_id=who.user_id,
         )
         try:
             reply = await self._http.post(
@@ -165,7 +183,9 @@ class CoreClient:
             )
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             raise ApiError(
-                503, "unavailable", "Trading can't be reached, so nothing was changed."
+                503,
+                "core_unavailable",
+                "Trading can't be reached, so nothing was changed. The account can still be read.",
             ) from error
         except httpx.HTTPError as error:
             raise ApiError(
@@ -177,7 +197,9 @@ class CoreClient:
             failure = reply.json()["error"]
             code, message = failure["code"], failure["message"]
         except (ValueError, KeyError, TypeError):  # not core's answer: a wrong URL or a proxy
-            code, message = "outcome_unknown", "We can't tell whether that was done."
+            raise ApiError(
+                503, "outcome_unknown", "We can't tell whether that was done. Check the account."
+            ) from None
         raise ApiError(reply.status_code, code, message)
 
     async def close(self) -> None:

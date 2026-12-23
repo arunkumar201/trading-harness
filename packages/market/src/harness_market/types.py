@@ -144,6 +144,10 @@ class Quote:
     """Goes up by one for each accepted price of this instrument."""
     quality: Quality = Quality.OK
     """As published. ``MarketFeed.quality`` also knows when it has since gone stale."""
+    day_open: Decimal | None = None
+    """The first price of today's trading that this service saw. None before the open."""
+    day_high: Decimal | None = None
+    day_low: Decimal | None = None
 
     def __post_init__(self) -> None:
         if self.exchange_ts.utcoffset() is None or self.received_ts.utcoffset() is None:
@@ -165,4 +169,31 @@ class Quote:
             "flags": sorted(self.flags),
             "seq": self.seq,
             "quality": self.quality.value,
+            "day_open": None if self.day_open is None else str(self.day_open),
+            "day_high": None if self.day_high is None else str(self.day_high),
+            "day_low": None if self.day_low is None else str(self.day_low),
         }
+
+    @classmethod
+    def from_json(cls, row: dict[str, Any]) -> Quote:
+        """The opposite of ``as_json``. Raises ``KeyError``, ``TypeError`` or ``ValueError``."""
+
+        def maybe(name: str) -> Decimal | None:
+            return None if row[name] is None else price(row[name])
+
+        return cls(
+            instrument=InstrumentId(row["instrument"]),
+            price=price(row["price"]),
+            exchange_ts=datetime.fromisoformat(row["exchange_ts"]),
+            received_ts=datetime.fromisoformat(row["received_ts"]),
+            phase=Phase(row["phase"]),
+            source=str(row["source"]),
+            day_volume=int(row["day_volume"]),
+            prev_close=maybe("prev_close"),
+            flags=frozenset(Flag(flag) for flag in row["flags"]),
+            seq=int(row["seq"]),
+            quality=Quality(row["quality"]),
+            day_open=maybe("day_open"),
+            day_high=maybe("day_high"),
+            day_low=maybe("day_low"),
+        )

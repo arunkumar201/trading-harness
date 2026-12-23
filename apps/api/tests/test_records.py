@@ -6,6 +6,7 @@ import asyncio
 import json
 import shutil
 from collections.abc import AsyncIterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,7 +33,7 @@ from harness_api.paper import PaperService
 from harness_research import metadata as research_metadata
 from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisDown
-from sqlalchemy import Connection, func, select, text, update
+from sqlalchemy import Connection, func, insert, select, text, update
 from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -139,6 +140,126 @@ async def test_a_rehashed_row_still_breaks_the_chain(client: Client) -> None:
             update(AuditRow).where(AuditRow.seq == 2).values(actor="nobody", hash=forged)
         )
     assert (await verify(client.services.sessions)).broken_at == 3
+
+
+async def _forge(client: Client, seq: int, *, correct_hash: bool) -> None:
+    """Put a row in without the app. A correct hash is easy: it needs no secret."""
+    async with client.services.sessions.begin() as session:
+        previous = await session.scalar(select(AuditRow.hash).where(AuditRow.seq == seq - 1))
+        values = dict.fromkeys(audit_module._FIELDS) | {
+            "seq": seq,
+            "at": datetime.now(UTC),
+            "actor": "nobody",
+            "action": "order.place",
+            "code_version": "x",
+        }
+        previous = previous or audit_module.GENESIS
+        digest = audit_module._hash(previous, values) if correct_hash else "f" * 64
+        await session.execute(
+            insert(AuditRow).values(**values, previous_hash=previous, hash=digest)
+        )
+
+
+@pytest.mark.parametrize(
+    ("seq", "correct_hash", "broken"),
+    [
+        (3, False, 3),
+        (3, True, 4),  # it fits the row before it, so the next one gives it away
+        (0, True, 0),
+        (6, True, 6),
+        (9, False, 9),
+    ],
+)
+async def test_an_inserted_audit_row_is_found(
+    client: Client, seq: int, correct_hash: bool, broken: int
+) -> None:
+    await _five_rows(client)
+    if seq == 3:  # make room, as someone hiding it would
+        await _drop_triggers(client)
+        async with client.services.sessions.begin() as session:
+            for change in ("seq = seq + 100 WHERE seq >= 3", "seq = seq - 99 WHERE seq > 100"):
+                await session.execute(text(f"UPDATE audit_log SET {change}"))  # noqa: S608
+            await session.execute(text("UPDATE audit_head SET seq = 6"))
+    await _forge(client, seq, correct_hash=correct_hash)
+    assert (await verify(client.services.sessions)).broken_at == broken
+
+
+@pytest.mark.parametrize(
+    ("change", "broken"),
+    [
+        ("UPDATE audit_head SET hash = 'x'", 5),
+        ("UPDATE audit_head SET seq = 7", 6),
+        ("DELETE FROM audit_head", None),
+    ],
+)
+async def test_a_changed_head_is_found(client: Client, change: str, broken: int | None) -> None:
+    await _five_rows(client)
+    async with client.services.sessions.begin() as session:
+        await session.execute(text(change))
+    check = await verify(client.services.sessions)
+    assert not check.ok and check.broken_at == broken
+
+
+async def test_the_verify_command_prints_the_first_bad_row(
+    client: Client, database_url: str, monkeypatch: Any, capsys: Any
+) -> None:
+    await _five_rows(client)
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    assert await audit_module._main() == 0
+    assert "ok: 5 rows fit" in capsys.readouterr().out
+    await _drop_triggers(client)
+    async with client.services.sessions.begin() as session:
+        await session.execute(text("DELETE FROM audit_log WHERE seq = 4"))
+    assert await audit_module._main() == 1
+    assert "Row 4 is missing" in capsys.readouterr().out
+
+
+async def test_a_row_says_what_it_is_about(connect: Connect) -> None:
+    async with connect(harness_password="a long password") as client:
+        client.headers["origin"] = "http://localhost"
+        await client.post("/api/v1/session", json={"password": "a long password"})
+        await client.post(ORDERS, json=ORDER)
+        draft = await client.services.paper.drafts.create(
+            {"ticket": ORDER, "estimated_value": 1, "estimated_charges": 1}
+        )
+        login, order, drafted = await rows(client, AuditRow)
+        assert login.target == json.loads(login.after)["session"]
+        assert order.target == client.services.paper.account_id
+        assert drafted.target == draft["id"]
+        await _drop_triggers(client)
+        async with client.services.sessions.begin() as session:
+            await session.execute(text("UPDATE audit_log SET target = 'other' WHERE seq = 2"))
+        assert (await verify(client.services.sessions)).broken_at == 2
+
+
+async def test_rows_from_before_the_target_still_fit(database_url: str) -> None:
+    engine = create_engine(database_url)
+    await migrate(engine, "0006")
+    sessions = create_sessions(engine)
+    # Worked out with the code from before the target.
+    # pragma: allowlist nextline secret
+    old_hash = "ae602ffd4d8c66bda2b95551956384545daac04a3889847e6cbe546f4083bcce"
+    async with sessions.begin() as session:
+        await session.execute(
+            insert(AuditRow).values(
+                seq=1,
+                at=datetime(2026, 12, 18, 11, tzinfo=UTC),
+                actor="local",
+                action="order.place",
+                after='{"a":1}',
+                limits_version=1,
+                code_version="old",
+                previous_hash=audit_module.GENESIS,
+                hash=old_hash,
+            )
+        )
+        await session.execute(update(AuditHeadRow).values(seq=1, hash=old_hash))
+    await migrate(engine)
+    async with sessions.begin() as session:
+        await audit_module.Audit("new").add(session, "order.place", target="account")
+    check = await verify(sessions)
+    assert check.ok and check.rows == 2
+    await engine.dispose()
 
 
 async def test_parallel_changes_keep_one_chain(client: Client) -> None:
@@ -259,6 +380,24 @@ async def test_books_that_differ_stop_trading(connect: Connect) -> None:
         assert (await client.get("/api/v1/market/overview")).status_code == 200
         halted = [r for r in await rows(client, AuditRow) if r.action == "account.recover"]
         assert len(halted) == 1 and halted[0].actor == "system"
+
+
+async def test_readiness_tells_no_stranger_why_trading_stopped(connect: Connect) -> None:
+    async with connect() as client:
+        await client.post(ORDERS, json=ORDER)
+        stop = {"engaged": True, "reason": "Asha is away until Monday"}
+        await client.post("/api/v1/paper/kill-switch", json=stop)
+        async with client.services.sessions.begin() as session:
+            row = (await session.scalars(select(PaperAccountRow))).one()
+            row.state = {**row.state, "cash": "5000000.00"}
+    async with connect() as client:
+        ready = await client.get("/readyz")
+        assert ready.json()["checks"]["books"] == "differences"
+        assert ready.json()["detail"] == (
+            "The books don't match, so paper trading is stopped. Sign in to see more."
+        )
+        inside = (await client.get("/api/v1/services")).json()["trading"]
+        assert inside["reason"] not in ready.text
 
 
 async def test_a_state_that_cannot_be_read_stops_trading(connect: Connect) -> None:

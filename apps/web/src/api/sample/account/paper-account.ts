@@ -4,6 +4,7 @@ import type {
   OrderDraft,
   OrderTicket,
   OrderView,
+  PaperPerformance,
   RiskData,
 } from "../../types";
 import { ApiError } from "../../client";
@@ -12,7 +13,16 @@ import { toNumber } from "@/lib/money";
 import { toPaise } from "../money";
 import type { JsonStore } from "../storage";
 import { fillPrice } from "./fills";
-import { applyFill, costToBuy, equityAt, freeCash, isWaiting, type PriceSource } from "./ledger";
+import {
+  applyFill,
+  costToBuy,
+  equityAt,
+  freeCash,
+  isWaiting,
+  type PriceSource,
+  recordCloses,
+} from "./ledger";
+import { performanceView } from "./performance";
 import { riskView } from "./risk";
 import { referencePrice, refusal } from "./rules";
 import { LIMITS, type AccountState, type StoredOrder } from "./state";
@@ -59,6 +69,10 @@ export class PaperAccount {
 
   risk(): RiskData {
     return riskView(this.state, this.prices);
+  }
+
+  performance(index: readonly { date: string; value: number }[]): PaperPerformance {
+    return performanceView(this.state, this.prices, index);
   }
 
   /** The same `client_order_id` gives back the first order, so a retry can't buy twice. */
@@ -128,6 +142,7 @@ export class PaperAccount {
     const { state, prices } = this;
     const newSession = state.dayStart.session !== prices.session;
     if (newSession) {
+      recordCloses(state, prices);
       state.dayStart = {
         session: prices.session,
         equity: equityAt(state, (symbol) => prices.previousClose(symbol)),
@@ -187,6 +202,7 @@ export class PaperAccount {
     order.averagePrice = price;
     order.filled = order.quantity;
     order.status = "COMPLETE";
+    order.filledAt = new Date(this.now()).toISOString();
     return true;
   }
 

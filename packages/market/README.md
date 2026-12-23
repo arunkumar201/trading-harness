@@ -29,7 +29,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `data/calendar/` | One file per exchange and year, naming the circulars it came from |
 | `quality.py` | Rejects or flags each tick; lists missing bars |
 | `bars.py` | Bars that close by exchange time; late ticks make corrections |
-| `live.py` | Snapshot and deltas with bounded queues |
+| `live.py` | Snapshot and deltas with bounded queues. `harness_api.market` passes it on to other processes |
 | `feed.py` | Runs a provider, reconnects, saves bars, reports health |
 | `store.py` | Raw and adjusted, sample and real kept apart; every write is a new dataset version |
 | `manifest.py` | Lists each version's files with their hashes, for `BarStore.verify()` |
@@ -42,7 +42,8 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `testing.py` | The checks every daily source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
 | `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
-| `connector.py` | `get_live_quote`, `get_intraday_bars` |
+| `announcements.py` | What companies told NSE, from the files of `oq sync-announcements`, as known at a moment |
+| `connector.py` | `get_live_quote`, `get_intraday_bars`, `get_company_announcements` |
 
 ## Rules
 
@@ -138,7 +139,8 @@ provider = StoredHistory(BarStore(data_dir, synthetic=False))
 - Stores of adjusted prices are not point in time, so don't backtest on them.
 - The 29 October 2027 muhurat hours are not announced, so that day reads as shut. Add them to
   both 2027 calendar files when the exchanges publish them.
-- `harness.calendar`, which paper trading and monitoring use, still ends at 2026.
+- `harness.calendar`, which paper trading and monitoring use, lists trading holidays up to 2027 and
+  no settlement days.
 
 ## GitHub issues reserved for this branch
 

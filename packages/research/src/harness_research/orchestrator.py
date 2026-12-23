@@ -195,13 +195,18 @@ def _facts(agent: str, symbol: str, sources: Sequence[Source]) -> list[Claim]:
     """
     claims = []
     for source in sources:
-        if agent == "news":
-            claims.append(Claim(text=source.title, sources=[source.id]))
+        lines = source.text.splitlines()
+        if source.id.startswith("news-"):
+            # A headline stands as its own words, then what our rules link it to.
+            said = [source.title, *lines[1:]]
+            claims += [Claim(text=text, sources=[source.id]) for text in said]
             continue
-        for line in source.text.splitlines():
+        for line in lines:
             signs = {f.sign for f in figures(line) if f.kind == "percent"}
             side: Side = "neutral"
-            if agent == "risk" or (line.startswith(symbol) and signs == {-1}):
+            if agent == "news":
+                pass  # what a company told the exchange is its own words, so it takes no side
+            elif agent == "risk" or (line.startswith(symbol) and signs == {-1}):
                 side = "against"
             elif line.startswith(symbol) and signs == {1}:
                 side = "for"

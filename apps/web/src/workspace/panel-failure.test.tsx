@@ -23,11 +23,13 @@ const IDS = [
   "screener",
   "chart",
   "positions",
+  "performance",
   "orders",
   "risk",
   "alerts",
   "predictions",
   "backtests",
+  "research",
   "news",
   "audit",
   "data",
@@ -80,11 +82,15 @@ it("keeps every other panel when one crashes, and brings it back on a retry", as
 
 it.each([
   ["getRisk", ["risk"]],
+  ["getPerformance", ["performance"]],
   ["getAudit", ["audit"]],
   ["getAccount", ["positions", "orders", "trade"]],
   ["getScreener", ["screener"]],
+  ["getRegime", ["watchlist"]],
   ["getEvents", ["data"]],
   ["listBacktests", ["backtests"]],
+  ["runTool", ["alerts", "research"]],
+  ["getForecasts", ["predictions"]],
 ] satisfies [keyof HarnessApi, PanelId[]][])(
   "shows a failed %s only in the panels that need it",
   async (method, expected) => {

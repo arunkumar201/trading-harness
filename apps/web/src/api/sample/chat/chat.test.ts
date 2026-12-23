@@ -21,6 +21,7 @@ it.each([
   ["/price tcs", "get_price_history"],
   ["quote RELIANCE", "get_quote"],
   ["/quote tcs", "get_quote"],
+  ["/forecast nse:tcs", "get_stock_forecast"],
   ["/backtest momentum", "run_backtest"],
   ["/portfolio", "get_paper_account"],
   ["/buy RELIANCE 5", "draft_paper_order"],
@@ -98,6 +99,16 @@ it("keeps drafts over a reload, still for one order each", async () => {
   expect((await reload().confirmDraft(id)).id).toBe(order.id);
 });
 
+it("gives a forecast with its track record", async () => {
+  const { text } = await ask(testApi(), "/forecast TCS");
+  expect(text).toMatch(/TCS over 5 sessions: \d+\.\d\d% chance of a gain/);
+  expect(text).toMatch(/\d+ of its [\d,]+ finished forecasts were right/);
+  expect(text).toMatch(/The track record is too short/);
+  expect(text).toMatch(/not proven/);
+  expect(text).not.toMatch(/expected profit|guaranteed/i);
+  expect((await ask(testApi(), "/forecast")).text).toMatch(/Name a stock/);
+});
+
 it("says what went wrong when a tool fails", async () => {
   const { end, text } = await ask(testApi(), "/price NOPE");
   expect(end).toMatchObject({ ok: false, error: "NOPE is not in the sample market." });
@@ -120,6 +131,15 @@ it.each([
   "/buy TCS 10 limit",
   "/sell TCS 1 limit x",
 ])("does not trade on %s", (message) => expect(parseCommand(message).kind).toBe("wrong"));
+
+it.each(["/analyze TCS", "/scan", "/replay momentum"])(
+  "says that %s needs the backend",
+  async (message) => {
+    const { end, text } = await ask(testApi(), message);
+    expect(end).toBeUndefined();
+    expect(text).toMatch(/needs the backend/);
+  },
+);
 
 it("reads orders with a limit and grouped digits", () => {
   expect(parseCommand(" /BUY tcs 1,000 LIMIT 3,250.50 ")).toEqual({

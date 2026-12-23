@@ -14,13 +14,23 @@ export function cagr(equity: readonly number[], start: number): number {
   return growth <= 0 ? -1 : growth ** (DAYS_IN_YEAR / equity.length) - 1;
 }
 
+/** Standard deviation of a sample. */
+export function deviation(values: readonly number[]): number {
+  const mean = sum(values) / values.length;
+  return Math.sqrt(sum(values.map((value) => (value - mean) ** 2)) / (values.length - 1));
+}
+
+/** Standard deviation of the daily returns, for a year. */
+export const volatility = (equity: readonly number[], start: number): number =>
+  deviation(returns(equity, start)) * Math.sqrt(DAYS_IN_YEAR);
+
 /** Yearly Sharpe ratio over a risk-free rate of zero. */
 export function sharpe(equity: readonly number[], start: number): number {
   const daily = returns(equity, start);
   if (daily.length < 2) return 0;
   const mean = sum(daily) / daily.length;
-  const variance = sum(daily.map((value) => (value - mean) ** 2)) / (daily.length - 1);
-  return variance < 1e-18 ? 0 : (mean / Math.sqrt(variance)) * Math.sqrt(DAYS_IN_YEAR);
+  const spread = deviation(daily);
+  return spread < 1e-9 ? 0 : (mean / spread) * Math.sqrt(DAYS_IN_YEAR);
 }
 
 /** The deepest fall from a peak, as a fraction of zero or less: -0.2 is a fall of 20%. */

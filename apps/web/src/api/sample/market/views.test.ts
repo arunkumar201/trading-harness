@@ -56,9 +56,10 @@ it("reports its services and that nothing trades live", async () => {
   expect(services.map(({ name }) => name)).toEqual([
     "market",
     "research",
+    "analyst",
     "paper",
     "news",
-    "prediction",
+    "forecasts",
     "monitoring",
   ]);
   expect(chat).toEqual({ mode: "commands", model: null });

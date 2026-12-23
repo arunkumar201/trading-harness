@@ -10,7 +10,14 @@ import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { DraftCard } from "./draft-card";
 import type { ToolCallView } from "./store";
-import { isDraftTool, resultBacktestId, resultDraft, resultSymbol, toolTitle } from "./tool-info";
+import {
+  isDraftTool,
+  resultBacktestId,
+  resultDraft,
+  resultResearchId,
+  resultSymbol,
+  toolTitle,
+} from "./tool-info";
 
 const MAX_RAW = 4000;
 const STATE_WORDS = {
@@ -74,12 +81,14 @@ function ToolActions({ tool }: { tool: ToolCallView }) {
   const rawId = useId();
   const setSymbol = usePreferences((state) => state.setSymbol);
   const openBacktest = useIntents((state) => state.openBacktest);
+  const openResearch = useIntents((state) => state.openResearch);
   const instruments = useInstruments().data?.instruments;
   const named = resultSymbol(tool);
   // A chart of a symbol the backend doesn't know would only show an error.
   const known = !instruments || instruments.some(({ symbol }) => symbol === named);
   const symbol = known ? named : null;
   const backtestId = resultBacktestId(tool);
+  const researchId = resultResearchId(tool);
   return (
     <>
       <div className="flex flex-wrap items-center gap-1">
@@ -91,6 +100,11 @@ function ToolActions({ tool }: { tool: ToolCallView }) {
         {backtestId && (
           <Button size="xs" variant="outline" onClick={() => openBacktest(backtestId)}>
             Open backtest
+          </Button>
+        )}
+        {researchId && (
+          <Button size="xs" variant="outline" onClick={() => openResearch(researchId)}>
+            Open research
           </Button>
         )}
         <Button

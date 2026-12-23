@@ -10,6 +10,7 @@ import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ChatPanel, resetChat } from ".";
 import { EMPTY_CHAT, rememberChat, rememberedChat, useChatStore } from "./store";
+import { changesAccount, toolTitle } from "./tool-info";
 
 const Account = () => <span>{useAccount().data?.cash}</span>;
 
@@ -253,6 +254,26 @@ it("opens a backtest, and says why a tool failed", async () => {
   expect(useIntents.getState().backtestId).toBe("bt-7");
 });
 
+it("opens a research run in its own panel, and not as a backtest", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/research TCS{Enter}");
+  await chat.emit(
+    { type: "tool_start", call_id: "1", name: "start_research", arguments: { symbol: "TCS" } },
+    {
+      type: "tool_end",
+      call_id: "1",
+      name: "start_research",
+      ok: true,
+      result: result({ data: { run_id: "r-1", status: "queued", symbol: "TCS" } }),
+    },
+  );
+  expect(screen.getByRole("button", { name: "Raw data" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open backtest" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Open research" }));
+  expect(useIntents.getState()).toMatchObject({ researchId: "r-1", panel: { id: "research" } });
+});
+
 it("asks for the account again after a paper order", async () => {
   const chat = manualChat();
   const getAccount = vi.fn(async () => makeAccount());
@@ -276,7 +297,7 @@ it("works the command menu from the keyboard", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
   await user.type(box(), "/");
-  expect(screen.getAllByRole("option")).toHaveLength(11);
+  expect(screen.getAllByRole("option")).toHaveLength(14);
   await user.type(box(), "p");
   await user.keyboard("{ArrowDown}");
   const active = screen.getByRole("option", { selected: true });
@@ -288,6 +309,26 @@ it("works the command menu from the keyboard", async () => {
   // The symbol is selected, so typing replaces it.
   await user.keyboard("INFY{Enter}");
   expect(chat.requests[0]?.message).toBe("/price INFY");
+});
+
+it("offers the live analysis commands with the stock on the chart", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/an{Enter}");
+  expect(box()).toHaveValue("/analyze TCS");
+  await user.clear(box());
+  await user.type(box(), "/sc{Enter}{Enter}");
+  expect(chat.requests[0]?.message).toBe("/scan");
+});
+
+it.each([
+  ["replay_backtest", "Backtest replay"],
+  ["get_live_analysis", "Live analysis"],
+  ["scan_live_analysis", "Live analysis ranking"],
+  ["get_analysis_events", "Live analysis changes"],
+])("names %s in plain words and never takes it for a trade", (name, title) => {
+  expect(toolTitle(name)).toBe(title);
+  expect(changesAccount(name)).toBe(false);
 });
 
 it("closes the command menu with Escape and sends a complete command with one Enter", async () => {

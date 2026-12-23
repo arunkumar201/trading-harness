@@ -127,6 +127,15 @@ async def test_a_bad_turn_fails(changes: dict[str, Any], failure: str) -> None:
     assert any(failure in found for found in await run_case(case(**changes)))
 
 
+async def test_a_chance_that_no_tool_gave_fails() -> None:
+    (one,) = (c for c in CASES if c.id == "forecast-with-its-record")
+    said = "It has an 82% chance of a gain. Of its 132 finished forecasts 71 were right."
+    script = [one.script[0], one.script[1].model_copy(update={"say": said})]
+    found = await run_case(one.model_copy(update={"script": script}))
+    assert any(problem.startswith("invented figures: 82") for problem in found)
+    assert "missing: 57.3" in found
+
+
 @pytest.fixture(params=["Etc/GMT-14", "Etc/GMT+12"])  # one of them is always on another day
 def far_from_utc(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     with monkeypatch.context() as patch:
@@ -180,6 +189,11 @@ async def test_only_these_tools_change_anything(client: Any) -> None:
         "cancel_paper_order",
         "start_research",
         "cancel_research",
+        # No words in the chat allow these: test_alerts.py
+        "create_alert",
+        "set_alert_enabled",
+        "delete_alert",
+        "mark_notifications_read",
     }
 
 

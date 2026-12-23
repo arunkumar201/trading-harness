@@ -1,9 +1,11 @@
 """The append-only audit log. Each row carries the hash of the row before it.
 
-Changing, removing or reordering a row breaks the chain, and ``verify`` finds the place. The
-database also refuses UPDATE and DELETE on these rows (migration 0002). Someone who can drop that
-trigger and rewrite every later hash can still hide a change, so copy the newest hash somewhere
-else from time to time if that matters to you.
+Changing, removing, inserting or reordering a row breaks the chain, and ``verify`` finds the place.
+The database also refuses UPDATE and DELETE on these rows (migrations 0002 and 0006). Someone who
+can drop that trigger and rewrite every later hash can still hide a change, so copy the newest hash
+somewhere else from time to time if that matters to you.
+
+    python -m harness_api.audit verify
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ from typing import Any
 
 import orjson
 from pydantic import BaseModel
-from sqlalchemy import insert, select, update
+from sqlalchemy import func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.context import caller
@@ -34,6 +36,7 @@ _FIELDS = (
     "limits_version",
     "code_version",
     "trace_id",
+    "target",  # the last one, see _hash
 )
 
 
@@ -57,14 +60,16 @@ def _hash(previous: str, values: dict[str, Any]) -> str:
         else value
         for name in _FIELDS
     ]
+    if values["target"] is None:
+        fields.pop()  # as it was before migration 0007, so older rows still fit
     return hashlib.sha256(previous.encode() + orjson.dumps(fields)).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
 class AuditCheck:
     ok: bool
-    rows: int
-    broken_at: int | None = None  # the first row that doesn't fit
+    rows: int  # how many were read and fit
+    broken_at: int | None = None  # the number of the first row that doesn't fit
     detail: str = "Every row fits the one before it."
 
 
@@ -77,6 +82,7 @@ class Audit:
         session: AsyncSession,
         action: str,
         *,
+        target: str | None = None,
         before: Any = None,
         after: Any = None,
         reason: str | None = None,
@@ -100,6 +106,7 @@ class Audit:
             "at": datetime.now(UTC),
             "actor": who.actor,
             "action": action,
+            "target": target,
             "before": _text(before),
             "after": _text(after),
             "reason": reason,
@@ -112,6 +119,18 @@ class Audit:
             insert(AuditRow).values(**values, previous_hash=head.hash, hash=digest)
         )
         await session.execute(update(AuditHeadRow).where(AuditHeadRow.id == 1).values(hash=digest))
+
+
+def actor_of(row: AuditRow) -> str:
+    """Who did it. Nobody is signed in yet at a login, so there the name is in what was recorded.
+
+    A refused login stays ``anonymous``, with the name that was tried.
+    """
+    if row.actor != "anonymous" or row.after is None:
+        return row.actor
+    known = orjson.loads(row.after)
+    kind = "session" if "session" in known else row.actor
+    return ":".join(filter(None, (kind, known.get("user"), known.get("session"))))
 
 
 async def read_page(
@@ -127,32 +146,57 @@ async def read_page(
 
 
 async def verify(sessions: Sessions) -> AuditCheck:
-    """Walk the whole chain and report the first row that was changed, removed or added."""
+    """Walk the whole chain and report the first row that was changed, removed or added.
+
+    The head is read first and only rows up to it are compared with it, so rows that other
+    processes write in the meantime are not mistaken for damage.
+    """
     async with sessions() as session:
+        head = (await session.execute(select(AuditHeadRow.seq, AuditHeadRow.hash))).one_or_none()
+        if head is None:
+            return AuditCheck(False, 0, detail="The row in audit_head is missing.")
         previous, count = GENESIS, 0
         while True:
-            rows = (
-                await session.scalars(
-                    select(AuditRow).where(AuditRow.seq > count).order_by(AuditRow.seq).limit(1000)
-                )
-            ).all()
+            page = select(AuditRow).where(AuditRow.seq <= head.seq).order_by(AuditRow.seq)
+            if count:  # the first page has no lower limit, to see a row numbered 0 or less
+                page = page.where(AuditRow.seq > count)
+            rows = (await session.scalars(page.limit(1000))).all()
             for row in rows:
-                count += 1
+                if row.seq <= count:
+                    return _added(count, row.seq)
+                if row.seq != count + 1:
+                    return _missing(count)
                 values = {name: getattr(row, name) for name in _FIELDS}
-                if row.seq != count:
-                    return AuditCheck(False, count - 1, count, f"Row {count} is missing.")
                 if row.previous_hash != previous or not hmac.compare_digest(
                     row.hash, _hash(previous, values)
                 ):
-                    return AuditCheck(False, count, count, f"Row {count} was changed.")
-                previous = row.hash
+                    return _changed(count, row.seq)
+                previous, count = row.hash, row.seq
             session.expunge_all()
             if len(rows) < 1000:
                 break
-        head = (await session.execute(select(AuditHeadRow.seq, AuditHeadRow.hash))).one()
-    if (head.seq, head.hash) != (count, previous):
-        return AuditCheck(False, count, count + 1, f"Rows after {count} are missing.")
+        if count < head.seq:
+            return _missing(count)
+        if previous != head.hash:
+            return _changed(count, count)
+        # One statement, so it sees the rows and the head of the same moment.
+        newest = select(AuditHeadRow.seq).scalar_subquery()
+        extra = await session.scalar(select(func.min(AuditRow.seq)).where(AuditRow.seq > newest))
+        if extra is not None:
+            return _added(count, extra)
     return AuditCheck(True, count)
+
+
+def _changed(good: int, seq: int) -> AuditCheck:
+    return AuditCheck(False, good, seq, f"Row {seq} was changed, or one was put in before it.")
+
+
+def _missing(good: int) -> AuditCheck:
+    return AuditCheck(False, good, good + 1, f"Row {good + 1} is missing.")
+
+
+def _added(good: int, seq: int) -> AuditCheck:
+    return AuditCheck(False, good, seq, f"Row {seq} was not written by the app.")
 
 
 async def _main() -> int:
@@ -164,11 +208,11 @@ async def _main() -> int:
         check = await verify(create_sessions(engine))
     finally:
         await engine.dispose()
-    print(f"{'ok' if check.ok else 'BROKEN'}: {check.rows} rows. {check.detail}")
+    print(f"{'ok' if check.ok else 'BROKEN'}: {check.rows} rows fit. {check.detail}")
     return 0 if check.ok else 1
 
 
-if __name__ == "__main__":  # python -m harness_api.audit
+if __name__ == "__main__":  # python -m harness_api.audit verify
     import asyncio
 
     raise SystemExit(asyncio.run(_main()))

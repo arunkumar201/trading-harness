@@ -2,20 +2,34 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Literal, Self
+from datetime import date, datetime
+from typing import Annotated, Any, Literal, Self
 
+from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
-from harness.paper import TradingState
+from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport
+from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from harness_research.mapping import LinkedEvent
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
+from harness_api.context import Role
+from harness_api.errors import ErrorCode
 from harness_api.worldmonitor.normalise import Event
 
 
 class ErrorDetail(BaseModel):
-    code: str
+    code: ErrorCode
     message: str
 
 
@@ -61,6 +75,18 @@ class ServicesView(BaseModel):
 class SessionView(BaseModel):
     required: bool
     authenticated: bool
+    role: Role | None
+    name: str | None = Field(description="Null for the owner and for scripts.")
+
+
+class UserView(BaseModel):
+    name: str
+    role: Role
+    created_at: datetime
+
+
+class UserList(BaseModel):
+    users: list[UserView]
 
 
 class ToolView(BaseModel):
@@ -80,10 +106,65 @@ class InstrumentList(BaseModel):
     meta: DataMeta
 
 
+Interval = Literal["1m", "5m", "15m", "1h"]
+
+
+class IntradayBar(BaseModel):
+    time: datetime
+    """When the period opens, in UTC."""
+    open: float
+    high: float
+    low: float
+    close: float
+    volume: int
+
+
 class BarSeries(BaseModel):
     symbol: str
-    bars: list[Bar]
+    interval: Literal["1d", Interval]
+    bars: list[Bar] | list[IntradayBar]
+    """``Bar`` for ``1d``, else ``IntradayBar``."""
     meta: DataMeta
+
+
+class LiveQuote(BaseModel):
+    symbol: str
+    last: float
+    open: float
+    high: float
+    low: float
+    prev_close: float
+    volume: int
+    time: datetime
+    quality: Quality
+
+
+class QuoteBatch(BaseModel):
+    quotes: list[LiveQuote]
+    meta: DataMeta
+
+
+class CompanyAnnouncement(BaseModel):
+    """The text is the company's own, so it is untrusted."""
+
+    date: date
+    category: str
+    subject: str
+    attachment: str | None
+
+
+class AnnouncementsMeta(BaseModel):
+    source: str
+    as_of: datetime
+    synthetic: bool
+    rejected: int
+    issues: list[str]
+
+
+class AnnouncementList(BaseModel):
+    symbol: str
+    announcements: list[CompanyAnnouncement]
+    meta: AnnouncementsMeta
 
 
 class EventsMeta(BaseModel):
@@ -96,6 +177,20 @@ class EventsMeta(BaseModel):
 class EventList(BaseModel):
     events: list[Event]
     meta: EventsMeta
+
+
+class EventImpactsMeta(BaseModel):
+    source: str
+    as_of: str | None
+    synthetic: bool = Field(description="The headlines are made up.")
+    stocks_synthetic: bool = Field(description="The companies that have prices here are made up.")
+    detail: str
+
+
+class EventImpactList(BaseModel):
+    events: list[LinkedEvent]
+    note: str
+    meta: EventImpactsMeta
 
 
 class BacktestRun(BaseModel):
@@ -114,6 +209,126 @@ class BacktestRunSummary(BaseModel):
 
 class BacktestRunList(BaseModel):
     runs: list[BacktestRunSummary]
+
+
+class CalibrationGroup(BaseModel):
+    """The forecasts whose chance lay from ``low`` up to ``high``, and what followed them."""
+
+    low: float
+    high: float
+    forecasts: int
+    mean_probability: float
+    gain_share: float = Field(description="How often a gain followed.")
+    gain_low: float = Field(description="95% range of gain_share.")
+    gain_high: float
+
+
+class TrackRecord(BaseModel):
+    """What happened after a model's forecasts, also those that the ranking left out."""
+
+    finished: int = Field(description="Forecasts made in time whose result is known.")
+    right: int = Field(
+        description="A gain followed a chance of 50% or more, or none followed a lower one."
+    )
+    right_share: float | None
+    gain_share: float | None = Field(description="How often a gain followed at all.")
+    sessions: int = Field(description="Different days on which the finished forecasts ended.")
+    since: date | None
+    needed: int
+    enough: bool = Field(description="False: the track record is too short to judge the model.")
+    waiting: int
+    without_result: int = Field(description="Ended, but nobody could trade or a price is missing.")
+    late: int = Field(description="Made after the next open. Not counted anywhere else.")
+    calibration: list[CalibrationGroup]
+
+
+class ForecastModel(BaseModel):
+    id: str
+    stage: Literal["candidate", "shadow", "active", "retired"]
+    approved: bool = Field(description="It passed every check of its test report.")
+    trained_until: date
+    synthetic: bool
+    track_record: TrackRecord
+
+
+class ForecastView(BaseModel):
+    """Chances and returns are fractions: 0.05 is 5%."""
+
+    id: str
+    symbol: str
+    model_id: str
+    model_retired: bool
+    horizon: int = Field(description="Trading sessions.")
+    as_of: date = Field(description="The last session whose prices were used.")
+    target_day: date
+    made_at: datetime
+    late: bool = Field(description="Made after the next open, so it is not a live forecast.")
+    probability: float = Field(description="Chance of a gain, before costs.")
+    probability_target: float
+    probability_loss: float
+    target: float = Field(description="The gain that counts as touched.")
+    loss: float = Field(description="The fall that counts as touched, as a positive number.")
+    expected_return: float
+    round_trip_cost: float
+    net_expected_return: float
+    left_out: str | None = Field(description="The limit that kept it out of the ranking.")
+    result: Literal["waiting", "right", "wrong", "none"]
+    actual_return: float | None
+    synthetic: bool
+
+
+class NoForecastView(BaseModel):
+    """The model looked at the stock and gave no forecast."""
+
+    model_id: str
+    horizon: int
+    as_of: date
+    made_at: datetime
+    reason: str
+
+
+class StockForecasts(BaseModel):
+    """The newest answer for each horizon."""
+
+    symbol: str
+    forecasts: list[ForecastView]
+    without: list[NoForecastView]
+    models: list[ForecastModel]
+    synthetic: bool
+
+
+class ForecastHistory(BaseModel):
+    """Newest first."""
+
+    symbol: str
+    horizon: int
+    forecasts: list[ForecastView]
+    models: list[ForecastModel]
+    synthetic: bool
+
+
+class RankedForecast(BaseModel):
+    rank: int
+    score: float
+    forecast: ForecastView
+
+
+class ForecastRankings(BaseModel):
+    """Either list may be empty: no stock passed the limits."""
+
+    horizon: int
+    as_of: date | None
+    model: ForecastModel | None
+    held_back: bool = Field(description="The model is not in use, so nothing is ranked.")
+    bearish_tested: bool = Field(
+        description="False: the bearish list is left out, unless experimental models are allowed."
+    )
+    bullish: list[RankedForecast]
+    bearish: list[RankedForecast]
+    considered: int
+    left_out: dict[str, int] = Field(description="How many stocks each limit removed.")
+    without_forecast: int
+    synthetic: bool
 
 
 class AuditEntry(BaseModel):
@@ -175,8 +390,91 @@ class ToolRunRequest(_Body):
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
+def _user_name(value: object) -> object:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+UserName = Annotated[
+    str,
+    BeforeValidator(_user_name),
+    Field(pattern=r"^[a-z0-9][a-z0-9._-]*$", max_length=32),
+]
+
+
+def _long_enough(value: SecretStr) -> SecretStr:
+    if len(value.get_secret_value()) < 12:
+        raise ValueError("a password needs at least 12 characters")
+    return value
+
+
+NewPassword = Annotated[SecretStr, Field(max_length=1024), AfterValidator(_long_enough)]
+
+
 class LoginRequest(_Body):
+    # Any text, so that a wrong name gets the same answer as a wrong password.
+    name: Annotated[str, BeforeValidator(_user_name)] | None = Field(default=None, max_length=200)
     password: SecretStr = Field(min_length=1, max_length=1024)
+
+
+class NewUserRequest(_Body):
+    name: UserName
+    role: Role
+    password: NewPassword
+
+
+class UserChangeRequest(_Body):
+    role: Role | None = None
+    password: NewPassword | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.role is None and self.password is None:
+            raise ValueError("give a role or a password")
+        return self
+
+
+class PlaceOrderRequest(OrderTicket):
+    """An order from the ticket. The id is needed here, so that a retry can't buy twice."""
+
+    client_order_id: str = Field(
+        min_length=1,
+        max_length=64,
+        description="An id of your own. Sending the same one again returns the first order.",
+    )
+
+    @field_validator("client_order_id")
+    @classmethod
+    def _not_a_drafts(cls, value: str) -> str:
+        if value.startswith("draft-"):
+            raise ValueError("it can't start with draft-")
+        return value
+
+
+class OrderList(BaseModel):
+    orders: list[OrderView]
+    next_cursor: str | None = Field(description="Send it as cursor for older ones. Null at the end")
+
+
+class LimitsRequest(_Body):
+    """The whole set of limits, with the ``version`` they were edited from."""
+
+    limits: RiskLimits
+    reason: str = Field(min_length=1, max_length=200)
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("give a reason")
+        return value.strip()
+
+    @field_validator("limits")
+    @classmethod
+    def _all_of_them(cls, value: RiskLimits) -> RiskLimits:
+        # One left out would quietly go back to its default.
+        if missing := sorted(set(RiskLimits.model_fields) - value.model_fields_set):
+            raise ValueError(f"send every limit; missing: {', '.join(missing)}")
+        return value
 
 
 class KillSwitchRequest(_Body):

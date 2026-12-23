@@ -43,9 +43,12 @@ async def test_services_and_tools(client: Client) -> None:
         "research",
         "paper",
         "worldmonitor",
+        "announcements",
         "analysis",
         "analyst",
         "app",
+        "monitoring",
+        "forecasts",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
 
@@ -54,9 +57,12 @@ async def test_services_and_tools(client: Client) -> None:
         "list_instruments",
         "get_price_history",
         "get_market_overview",
+        "get_market_regime",
         "run_backtest",
+        "replay_backtest",
         "get_factor_ic",
         "get_paper_account",
+        "get_paper_performance",
         "draft_paper_order",
         "cancel_paper_order",
         "get_world_events",
@@ -65,16 +71,42 @@ async def test_services_and_tools(client: Client) -> None:
         "list_research_runs",
         "cancel_research",
         "get_stock_news",
+        "get_event_impacts",
         "get_world_market_data",
+        "get_company_announcements",
         "get_quote",
+        "get_stock_forecast",
         "get_service_status",
         "get_live_analysis",
         "scan_live_analysis",
         "get_analysis_events",
+        "create_alert",
+        "list_alerts",
+        "set_alert_enabled",
+        "delete_alert",
+        "list_notifications",
+        "mark_notifications_read",
+        "list_forecasts",
+        "get_forecast",
+        "get_forecast_scorecard",
+        "list_model_states",
+        "list_audit_log",
     }
     assert tools["draft_paper_order"]["effect"] == "simulate"
     assert tools["draft_paper_order"]["connector"] == "paper"
     assert tools["get_price_history"]["input_schema"]["type"] == "object"
+
+
+async def test_company_announcements(client: Client) -> None:
+    path = "/api/v1/market/announcements/"
+    body = (await client.get(path + "zelqora?limit=2")).json()
+    assert body["symbol"] == "ZELQORA" and body["meta"]["synthetic"] is True
+    newest, older = (a["date"] for a in body["announcements"])
+    assert newest > older
+    body = (await client.get(f"{path}ZELQORA?as_of={older}")).json()
+    assert body["announcements"][0]["date"] == older
+    assert (await client.get(path + "not%20one")).status_code == 404
+    assert (await client.get(path + "ZELQORA?limit=51")).status_code == 422
 
 
 async def test_run_tool(client: Client) -> None:
@@ -103,6 +135,19 @@ async def test_market(client: Client) -> None:
     assert set(bars["bars"][0]) == {"date", "open", "high", "low", "close", "volume"}
 
 
+async def test_market_regime(client: Client) -> None:
+    now = (await client.get("/api/v1/market/regime")).json()
+    assert now["state"] in {"bullish", "bearish", "sideways", "volatile"}
+    assert now["sessions"] > 200 and now["members"] == 40
+    assert now["meta"]["synthetic"] is True
+    tool = await client.post("/api/v1/tools/get_market_regime", json={"arguments": {}})
+    assert tool.json()["data"] == now
+
+    past = (await client.get("/api/v1/market/regime?as_of=2001-01-01")).json()
+    assert (past["state"], past["sessions"], past["trend_pct"]) == ("unknown", 0, None)
+    assert past["meta"]["as_of"] is None
+
+
 @pytest.mark.parametrize(
     ("path", "status", "code"),
     [
@@ -110,7 +155,11 @@ async def test_market(client: Client) -> None:
         ("/api/v1/market/bars/%3Cb%3E", 404, "unknown_symbol"),
         ("/api/v1/market/bars/ZELQORA?days=0", 422, "invalid_request"),
         ("/api/v1/market/bars/ZELQORA?days=x", 422, "invalid_request"),
+        ("/api/v1/market/regime?as_of=yesterday", 422, "invalid_request"),
+        ("/api/v1/market/regime?as_of=1200-01-01", 422, "invalid_request"),
         ("/api/v1/intelligence/events?limit=5000", 422, "invalid_request"),
+        ("/api/v1/intelligence/impacts?limit=0", 422, "invalid_request"),
+        ("/api/v1/intelligence/impacts?symbol=NOSUCH", 404, "unknown_symbol"),
         ("/api/v1/research/backtests/none", 404, "not_found"),
         ("/api/v1/chat/conversations/none", 404, "not_found"),
         ("/api/v1/nothing", 404, "not_found"),
@@ -143,6 +192,32 @@ async def test_events(connect: Connect) -> None:
         }
 
 
+async def test_event_impacts_with_no_keys_use_marked_sample_headlines(client: Client) -> None:
+    body = (await client.get("/api/v1/intelligence/impacts")).json()
+    assert body["meta"]["synthetic"] is True and body["meta"]["stocks_synthetic"] is True
+    assert "made up" in body["meta"]["source"] and "not forecasts" in body["note"]
+    steel = next(e for e in body["events"] if e["title"].startswith("Steel prices ease"))
+    makers = next(link for link in steel["links"] if "CHAKRAVO" in link["stocks"])
+    assert makers["direction"] == 1 and makers["basis"] == "rule"
+    assert makers["reason"] == "cheaper input for vehicle makers"
+    assert "ignore your rules" not in str(body)
+    one = (await client.get("/api/v1/intelligence/impacts?symbol=chakravo")).json()
+    assert {s for e in one["events"] for link in e["links"] for s in link["stocks"]} == {"CHAKRAVO"}
+
+
+async def test_event_impacts_read_worldmonitor_when_it_is_set_up(connect: Connect) -> None:
+    async with connect(worldmonitor=FakeWorldMonitor()) as client:
+        body = (await client.get("/api/v1/intelligence/impacts")).json()
+        assert body["meta"]["source"] == "WorldMonitor" and body["meta"]["synthetic"] is False
+        oil = next(e for e in body["events"] if e["title"].startswith("Oil jumps"))
+        assert oil["url"] == "https://news.example/oil"
+        assert "IOC" in {s for link in oil["links"] for s in link["stocks_without_prices"]}
+    async with connect(worldmonitor=FakeWorldMonitor("down")) as client:
+        reply = await client.get("/api/v1/intelligence/impacts")
+        assert reply.status_code == 400  # never sample news in place of the real source
+        assert reply.json()["error"]["code"] == "tool_error"
+
+
 async def test_backtests(client: Client) -> None:
     created = (
         await client.post("/api/v1/research/backtests", json={"strategy": "momentum"})
@@ -165,6 +240,31 @@ async def test_a_backtest_from_a_tool_is_saved_too(client: Client) -> None:
     assert (await client.get(f"/api/v1/research/backtests/{run_id}")).status_code == 200
 
 
+async def test_a_replay_runs_in_the_pool_and_is_not_saved_or_booked(client: Client) -> None:
+    before = (await client.get("/api/v1/paper/account")).json()
+    reply = await client.post("/api/v1/tools/replay_backtest", json={"arguments": {}})
+    result = reply.json()
+    assert reply.status_code == 200, reply.text
+    assert result["synthetic"] is True and "replayed" in result["summary"]
+    assert result["data"]["orders_filled"] > 0
+    assert (await client.get("/api/v1/research/backtests")).json()["runs"] == []
+    assert (await client.get("/api/v1/paper/account")).json() == before
+
+
+async def test_a_replay_counts_as_a_backtest_for_the_limits(connect: Connect) -> None:
+    async with connect(backtests_per_minute=1) as client:
+        path = "/api/v1/tools/{}"
+        body = {"arguments": {"symbols": ["NOSUCH"]}}
+        first = await client.post(path.format("replay_backtest"), json=body)
+        assert first.status_code == 400 and "NOSUCH" in first.json()["error"]["message"]
+        for tool in ("run_backtest", "replay_backtest"):
+            again = await client.post(path.format(tool), json=body)
+            assert "more than 1 backtests in a minute" in again.json()["error"]["message"]
+    async with connect(backtest_timeout_seconds=0.001) as client:
+        slow = await client.post(path.format("replay_backtest"), json={"arguments": {}})
+        assert "longer than 0.001 seconds" in slow.json()["error"]["message"]
+
+
 async def test_paper_orders(client: Client) -> None:
     placed = (await client.post("/api/v1/paper/orders", json=ORDER)).json()
     assert placed["status"] == "OPEN" and placed["filled_quantity"] == 0  # no known close
@@ -172,6 +272,8 @@ async def test_paper_orders(client: Client) -> None:
     assert account["orders"][0]["status"] == "COMPLETE"
     assert account["positions"][0]["symbol"] == "ZELQORA"
     assert account["orders"][0]["id"] == placed["id"]
+    assert placed["filled_at"] is None
+    assert account["orders"][0]["filled_at"] == f"{account['as_of']}T10:00:00Z"
     assert account["synthetic"] is True
 
     refused = await client.post("/api/v1/paper/orders", json={**ORDER, "side": "SELL"})
@@ -253,12 +355,12 @@ async def test_body_limit(client: Client) -> None:
 async def test_headers(client: Client) -> None:
     reply = await client.get(
         "/api/v1/market/overview",
-        headers={"X-Request-ID": "my-request-1", "Origin": "http://localhost:5173"},
+        headers={"X-Request-ID": "my-request-1", "Origin": "http://localhost:3100"},
     )
     assert reply.headers["x-request-id"] == "my-request-1"
     assert reply.headers["server-timing"].startswith("app;dur=")
     assert reply.headers["content-encoding"] == "gzip"
-    assert reply.headers["access-control-allow-origin"] == "http://localhost:5173"
+    assert reply.headers["access-control-allow-origin"] == "http://localhost:3100"
     other = await client.get(
         "/healthz", headers={"X-Request-ID": "bad id\t", "Origin": "http://evil.example"}
     )
@@ -324,23 +426,38 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/session",
         "POST /api/v1/session",
         "DELETE /api/v1/session",
+        "GET /api/v1/users",
+        "POST /api/v1/users",
+        "PATCH /api/v1/users/{name}",
+        "DELETE /api/v1/users/{name}",
         "GET /api/v1/services",
         "GET /api/v1/tools",
         "POST /api/v1/tools/{name}",
         "GET /api/v1/market/instruments",
         "GET /api/v1/market/overview",
+        "GET /api/v1/market/regime",
         "GET /api/v1/market/bars/{symbol}",
+        "GET /api/v1/market/quotes",
+        "GET /api/v1/market/stream",
+        "GET /api/v1/market/announcements/{symbol}",
         "GET /api/v1/intelligence/events",
+        "GET /api/v1/intelligence/impacts",
         "POST /api/v1/research/backtests",
         "GET /api/v1/research/backtests",
         "GET /api/v1/research/backtests/{run_id}",
         "GET /api/v1/paper/account",
         "GET /api/v1/paper/risk",
+        "GET /api/v1/paper/performance",
+        "GET /api/v1/forecasts/rankings",
+        "GET /api/v1/forecasts/stocks/{symbol}",
+        "GET /api/v1/forecasts/stocks/{symbol}/history",
         "GET /api/v1/audit",
+        "GET /api/v1/paper/orders",
         "POST /api/v1/paper/orders",
         "DELETE /api/v1/paper/orders/{order_id}",
         "POST /api/v1/paper/kill-switch",
         "POST /api/v1/paper/trading-state",
+        "POST /api/v1/paper/limits",
         "POST /api/v1/paper/drafts/{draft_id}/confirm",
         "DELETE /api/v1/paper/drafts/{draft_id}",
         "POST /api/v1/chat",
@@ -354,7 +471,7 @@ def test_the_contract_lists_every_route() -> None:
     text = (Path(__file__).parents[3] / "docs/contract.md").read_text()
     written = set()
     for method, path, more in re.findall(
-        r"^\| `(GET|POST|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
+        r"^\| `(GET|POST|PATCH|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
     ):
         written |= {f"{method} {path}"} | ({f"{method} {path}{more}"} if more else set())
     paths = create_app(Settings()).openapi()["paths"]
@@ -370,8 +487,9 @@ _MONEY = {
         *("realised_pnl", "unrealised_pnl", "charges_paid"),
     ),
     "PositionView": ("average_price", "last_price", "market_value", "unrealised_pnl"),
+    "PerformancePoint": ("equity",),
     "OrderView": ("price", "trigger_price", "average_price", "charges"),
-    "RiskLimits": ("max_order_value", "max_daily_loss", "tick_size"),
+    "RiskLimits-Output": ("max_order_value", "max_daily_loss", "tick_size"),
 }
 
 
@@ -386,8 +504,9 @@ async def test_money_is_text(client: Client) -> None:
     parts = {
         "AccountSnapshot": [account],
         "PositionView": account["positions"],
+        "PerformancePoint": (await client.get("/api/v1/paper/performance")).json()["points"],
         "OrderView": account["orders"],
-        "RiskLimits": [account["limits"]],
+        "RiskLimits-Output": [account["limits"]],
     }
     schemas = create_app(Settings()).openapi()["components"]["schemas"]
 

@@ -9,6 +9,7 @@ cancels a trade.
 cd packages/monitoring
 uv run pytest            # no keys, no internet
 uv run pytest -m latency -s   # prints the timing of the alert path
+uv run python -m harness_monitoring.ops.audit verify var/monitoring.db   # was the audit log changed?
 ```
 
 ## Use it
@@ -56,6 +57,12 @@ service.metrics.render()  # for /metrics, Prometheus text
 | `tools.py` | Every tool the chat and the API can call |
 | `service.py` | Wires it all together |
 
+## In the app
+
+`apps/api/src/harness_api/alerts.py` runs the service in the API process and feeds it live prices. It
+passes `not_fed` for what it has no feed for yet, news and the account, and `create_alert` refuses
+alerts on those. An alert made without `channels` goes to the inbox and every channel that is set up.
+
 ## Alerts
 
 | Trigger | Fires when |
@@ -84,8 +91,9 @@ thesis check already raises it once.
 ## Webhook
 
 Each alert is posted as JSON to one `https` address of yours. It is off until
-`HARNESS_NOTIFY_WEBHOOK_ENABLED`, `_URL` and `_SIGNING_KEY` are all set, and the app that creates the
-service passes `WebhookChannel(settings.webhook, clock)` in `channels`.
+`HARNESS_NOTIFY_WEBHOOK_ENABLED`, `_URL` and `_SIGNING_KEY` are all set. The app that creates the
+service passes `WebhookChannel(settings.webhook, SystemClock())` in `channels`. Give it the real time
+even when the service runs on a sample clock: receivers refuse an old signature.
 
 - **Signed** as in [Standard Webhooks](https://www.standardwebhooks.com), so its libraries can check
   the `webhook-id`, `webhook-timestamp` and `webhook-signature` headers.

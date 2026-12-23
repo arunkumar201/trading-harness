@@ -8,7 +8,8 @@ import logging
 import socket
 import time
 import uuid
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
 from harness.tools import ToolError
@@ -23,6 +24,9 @@ from harness_research.store_interface import RunStore
 from harness_research.types import Limits, Report, RunRecord, RunRequest, RunStatus
 
 log = logging.getLogger("harness_research")
+
+Traced = Callable[[str], AbstractContextManager[object]]
+"""Runs the work inside it under a trace id."""
 
 
 class _StoreDown(Exception):
@@ -47,6 +51,9 @@ class ResearchService:
         max_per_day: int = 20,
         lease_seconds: float = 30.0,
         heartbeat_seconds: float = 0.5,
+        trace_id: Callable[[], str] = str,
+        traced: Traced = nullcontext,
+        requester: Callable[[], str] = str,
     ) -> None:
         """``heartbeat_seconds`` is how often a worker looks whether its run was cancelled.
 
@@ -63,9 +70,13 @@ class ResearchService:
         self._max_per_day = max_per_day
         self._lease = lease_seconds
         self._heartbeat = heartbeat_seconds
+        self._trace_id = trace_id
+        self._traced = traced
+        self.requester = requester
 
     async def start(self, symbol: str, question: str = "") -> tuple[RunRecord, bool]:
-        """Queue research on one stock. ``(run, False)`` if the same request is already waiting."""
+        """Queue research on one stock. ``(run, False)`` if this caller's same request
+        is already waiting."""
         symbol = symbol.strip().upper()
         found = await self._run_tool("list_instruments", {"query": symbol, "limit": 5000})
         if not any(row["symbol"] == symbol for row in found.data["instruments"]):
@@ -74,6 +85,8 @@ class ResearchService:
             RunRequest(symbol=symbol, question=" ".join(question.split())),
             max_active=self._max_active,
             max_per_day=self._max_per_day,
+            trace_id=self._trace_id(),
+            requested_by=self.requester(),
         )
 
     async def work(self, stop: asyncio.Event, *, concurrency: int = 2, idle: float = 1.0) -> None:
@@ -107,7 +120,12 @@ class ResearchService:
         record = await self.store.claim(owner, lease_seconds=self._lease)
         if record is None:
             return False
+        checkpoint = Checkpoint.model_validate(record.state)
+        with self._traced(checkpoint.trace_id):
+            await self._run(record, owner, checkpoint)
+        return True
 
+    async def _run(self, record: RunRecord, owner: str, checkpoint: Checkpoint) -> None:
         async def save(state: dict[str, Any]) -> None:
             try:
                 held = await self.store.save_state(record.id, owner, state)
@@ -116,7 +134,7 @@ class ResearchService:
             if not held:
                 raise LostRun
 
-        journal = Journal(Checkpoint.model_validate(record.state), save)
+        journal = Journal(checkpoint, save)
         task = asyncio.create_task(self._research(record, journal))
         try:
             if await self._watch(record, owner, task):
@@ -137,7 +155,6 @@ class ResearchService:
             if not task.done():
                 task.cancel()
                 await asyncio.gather(task, return_exceptions=True)
-        return True
 
     async def _watch(self, record: RunRecord, owner: str, task: asyncio.Task[None]) -> bool:
         """Keep the lease while ``task`` runs. False when the run was cancelled or taken over.
@@ -200,9 +217,11 @@ class ResearchService:
     ) -> None:
         """Finish a run. If that can't be written, the run stays as it is and resumes later."""
         try:
-            await self.store.finish(record.id, owner, status, report=report, error=error)
+            held = await self.store.finish(record.id, owner, status, report=report, error=error)
         except Exception as failure:
             raise _StoreDown from failure
+        if held:
+            log.info("research_ended", extra={"run": record.id, "status": status.value})
 
     async def _fail(self, record: RunRecord, owner: str, error: BaseException) -> None:
         log.error("research_failed", exc_info=error, extra={"run": record.id})

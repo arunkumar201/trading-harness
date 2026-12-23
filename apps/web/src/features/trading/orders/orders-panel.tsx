@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import { useAccount } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import type { AccountSnapshot, OrderView } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -34,6 +35,7 @@ const selectOrders = (account: AccountSnapshot) => account.orders;
 export function OrdersPanel() {
   const { data: orders, isError, error, refetch } = useAccount(selectOrders);
   const [filter, setFilter] = useState<Filter>("all");
+  const refusal = useRefusal("trader", "Cancelling orders");
   if (!orders) {
     if (isError) return <ErrorState error={error} onRetry={() => void refetch()} />;
     return <LoadingState label="Loading orders" />;
@@ -61,6 +63,9 @@ export function OrdersPanel() {
         </ToggleGroup>
         <SampleBadge label="Paper money" />
       </div>
+      {refusal && orders.some((order) => isWaiting(order.status)) && (
+        <p className="border-b px-2.5 py-1 text-xs text-muted-foreground">{refusal}</p>
+      )}
       {shown.length ? (
         <OrdersTable orders={shown} />
       ) : (

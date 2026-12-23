@@ -97,11 +97,13 @@ for (const theme of ["dark", "light"] as const) {
     await open(page);
     for (const tab of [
       "Positions",
+      "Performance",
       "Orders",
       "Risk",
       "Alerts",
       "Predictions",
       "Backtests",
+      "Research",
       "News",
       "Audit",
       "Data",
@@ -123,6 +125,8 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
     "Watchlist",
     "Trade",
     "Positions",
+    "Performance",
+    "News",
     "Risk",
     "Audit",
     "Data",
@@ -131,6 +135,7 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
     "Alerts",
     "Predictions",
     "Backtests",
+    "Research",
   ]) {
     await page.getByRole("tab", { name: tab }).click();
     const extra = await page.evaluate(

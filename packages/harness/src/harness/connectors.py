@@ -17,7 +17,8 @@ from harness.market import (
     OverviewData,
     market_overview,
 )
-from harness.paper import AccountSnapshot, OrderRefused, OrderTicket, PaperAccount
+from harness.paper import AccountSnapshot, OrderRefused, OrderTicket, OrderView, PaperAccount
+from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestReport, BacktestSpec, factor_ic, run_backtest
 from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
 
@@ -79,6 +80,14 @@ class OverviewInput(ToolInput):
     """Takes no arguments."""
 
 
+class RegimeInput(ToolInput):
+    as_of: date | None = Field(
+        default=None,
+        ge=FIRST_DAY,
+        description="Judge the market as it stood on this day, YYYY-MM-DD. Leave empty for now.",
+    )
+
+
 class MarketConnector:
     """Prices, the stock list and the state of the market."""
 
@@ -109,6 +118,14 @@ class MarketConnector:
                 "sector moves, the biggest movers and an equal-weight index.",
                 input_model=OverviewInput,
                 handler=self._overview,
+            ),
+            Tool(
+                name="get_market_regime",
+                description="Whether the market is bullish, bearish, sideways or volatile, with "
+                "the trend and volatility behind it. Volatile wins over a trend; unknown means "
+                "too little history. It describes past prices and is not a forecast.",
+                input_model=RegimeInput,
+                handler=self._regime,
             ),
         )
 
@@ -153,6 +170,10 @@ class MarketConnector:
         overview = await asyncio.to_thread(market_overview, self._provider)
         return _result(_overview_summary(overview), _json(overview), overview.meta)
 
+    async def _regime(self, args: RegimeInput) -> ToolResult:
+        found = await asyncio.to_thread(market_regime, self._provider, args.as_of)
+        return _result(_regime_summary(found), _json(found), found.meta)
+
 
 def _overview_summary(overview: OverviewData) -> str:
     breadth = overview.breadth
@@ -164,6 +185,17 @@ def _overview_summary(overview: OverviewData) -> str:
             f"Worst: {worst.sector} ({worst.change_pct:+.2f}%)."
         )
     return text
+
+
+def _regime_summary(found: MarketRegime) -> str:
+    if found.trend_pct is None:
+        return f"The market regime is unknown: only {found.sessions} sessions of history."
+    side = "above" if found.trend_pct >= 0 else "below"
+    return (
+        f"The market was {found.state} on {found.meta.as_of}: the index is "
+        f"{abs(found.trend_pct):.1f}% {side} its 100-session average, and daily volatility is "
+        f"{found.volatility_pct:.2f}% against a usual {found.usual_volatility_pct:.2f}%."
+    )
 
 
 # --- research ---------------------------------------------------------------------------------
@@ -386,8 +418,11 @@ class PaperConnector:
         )
         return self._paper_result(summary, {"draft": draft})
 
+    async def cancel(self, order_id: str) -> OrderView:
+        return await self.change(lambda account: account.cancel_order(order_id))
+
     async def _cancel(self, args: CancelOrderInput) -> ToolResult:
-        order = await self.change(lambda account: account.cancel_order(args.order_id))
+        order = await self.cancel(args.order_id)
         summary = (
             f"Paper order cancelled ({order.side.lower()} {order.quantity} {order.symbol}). "
             f"{order.reason}"

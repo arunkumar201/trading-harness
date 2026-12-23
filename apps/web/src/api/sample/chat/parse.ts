@@ -4,7 +4,7 @@ import { STRATEGIES, type Side, type Strategy } from "../../types";
 
 export type Command =
   | { kind: "help" | "market" | "portfolio" | "news" | "services" }
-  | { kind: "price" | "quote"; symbol: string }
+  | { kind: "price" | "quote" | "forecast"; symbol: string }
   | { kind: "backtest"; strategy: Strategy }
   | { kind: "order"; side: Side; symbol: string; quantity: number; limit: number | null }
   | { kind: "cancel"; id: string }
@@ -17,6 +17,7 @@ export const HELP = [
   "`/market` how the market is doing",
   "`/quote SYMBOL` the newest price. `quote SYMBOL` works too",
   "`/price SYMBOL` recent prices",
+  "`/forecast SYMBOL` the newest forecast, with how often such forecasts were right",
   "`/backtest STRATEGY` momentum, mean_reversion or equal_weight",
   "`/portfolio` your paper account",
   "`/buy SYMBOL QTY` or `/buy SYMBOL QTY limit PRICE`",
@@ -75,6 +76,10 @@ export function parseCommand(message: string): Command {
       return first
         ? { kind: "price", symbol: toKey(first) }
         : wrong("Name a stock, like `/price RELIANCE`.");
+    case "/forecast":
+      return first
+        ? { kind: "forecast", symbol: toKey(first) }
+        : wrong("Name a stock, like `/forecast RELIANCE`.");
     case "/backtest": {
       const strategy = STRATEGIES.find((item) => item === first?.toLowerCase().replace("-", "_"));
       return strategy
@@ -89,6 +94,10 @@ export function parseCommand(message: string): Command {
       return first
         ? { kind: "cancel", id: first.toUpperCase() }
         : wrong("Give the order's id, like `/cancel S-4`.");
+    case "/analyze":
+    case "/scan":
+    case "/replay":
+      return wrong(`${name} needs the backend. This sample in your browser doesn't have it.`);
     default:
       return wrong(`I don't know ${name}. These work:\n\n${HELP}`);
   }

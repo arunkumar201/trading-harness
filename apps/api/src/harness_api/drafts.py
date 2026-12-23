@@ -1,4 +1,4 @@
-"""Orders the chat prepared. A draft changes nothing until a person confirms it, once."""
+"""Orders the chat prepared. A draft changes nothing until its owner confirms it, once."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import structlog
 from harness.paper import OrderTicket, OrderView
 from sqlalchemy import insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,8 @@ from harness_api.audit import Audit
 from harness_api.context import caller
 from harness_api.db import OrderDraftRow, Sessions
 from harness_api.http import ApiError
+
+log = structlog.get_logger("harness_api.drafts")
 
 
 class DraftTaken(Exception):
@@ -39,6 +42,7 @@ class Drafts:
             await session.execute(
                 insert(OrderDraftRow).values(
                     id=draft_id,
+                    owner_id=caller().owner,
                     account_id=self._account_id,
                     conversation_id=caller().conversation or None,
                     ticket=ticket,
@@ -49,14 +53,22 @@ class Drafts:
                     expires_at=saved["expires_at"],
                 )
             )
-            await self._audit.add(session, "draft.create", after={"id": draft_id, "ticket": ticket})
+            await self._audit.add(
+                session,
+                "draft.create",
+                target=draft_id,
+                after={"id": draft_id, "ticket": ticket},
+            )
+        log.info("order_drafted", draft=draft_id)
         return {**saved, "expires_at": saved["expires_at"].isoformat()}
 
     async def _get(self, draft_id: str) -> OrderDraftRow:
         async with self._sessions() as session:
             row = await session.scalar(
                 select(OrderDraftRow).where(
-                    OrderDraftRow.id == draft_id, OrderDraftRow.account_id == self._account_id
+                    OrderDraftRow.id == draft_id,
+                    OrderDraftRow.account_id == self._account_id,
+                    OrderDraftRow.owner_id == caller().owner,
                 )
             )
         if row is None:
@@ -106,13 +118,16 @@ class Drafts:
                 .where(
                     OrderDraftRow.id == draft_id,
                     OrderDraftRow.account_id == self._account_id,
+                    OrderDraftRow.owner_id == caller().owner,
                     OrderDraftRow.status == "OPEN",
                 )
                 .values(status="DISMISSED")
                 .returning(OrderDraftRow.id)
             )
             if done is not None:
-                await self._audit.add(session, "draft.dismiss", after={"id": draft_id})
+                await self._audit.add(
+                    session, "draft.dismiss", target=draft_id, after={"id": draft_id}
+                )
                 return
         if (await self._get(draft_id)).status == "CONFIRMED":
             raise ApiError(409, "conflict", "This draft was already confirmed.")

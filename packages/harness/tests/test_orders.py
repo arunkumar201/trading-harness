@@ -265,3 +265,12 @@ class RandomEvents(RuleBasedStateMachine):
 
 
 TestRandomEvents = RandomEvents.TestCase
+
+
+def test_a_partly_filled_order_keeps_the_close_of_its_newest_fill() -> None:
+    first, second = fill(3, 40, "100"), fill(4, 10, "100")
+    first.payload["entry"]["session"] = "2025-01-07"
+    second.payload["entry"]["session"] = "2025-01-08"
+    part = accepted().apply(first)
+    assert part.view().filled_at == datetime(2025, 1, 7, 10, tzinfo=UTC)
+    assert part.apply(second).view().filled_at == datetime(2025, 1, 8, 10, tzinfo=UTC)

@@ -61,7 +61,13 @@ test("stops trading, refuses orders and allows them again only when asked", asyn
   // The screen is not the only guard: the backend refuses the same order sent straight to it.
   const answer = await page.request.post("/api/v1/paper/orders", {
     headers: { Origin: new URL(page.url()).origin },
-    data: { symbol: "ZELQORA", side: "BUY", quantity: 1, order_type: "MARKET" },
+    data: {
+      symbol: "ZELQORA",
+      side: "BUY",
+      quantity: 1,
+      order_type: "MARKET",
+      client_order_id: "e2e-while-stopped",
+    },
   });
   expect(await answer.json()).toMatchObject({ status: "REJECTED" });
 

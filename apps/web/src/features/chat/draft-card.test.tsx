@@ -47,6 +47,7 @@ const orderOf = (changes: Partial<OrderView> = {}): OrderView => ({
   charges: "41.5",
   reason: null,
   placed_at: "2026-12-22T05:30:00Z",
+  filled_at: null,
   ...changes,
 });
 

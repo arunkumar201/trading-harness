@@ -91,6 +91,7 @@ describe("requests", () => {
     charges: "0.00",
     reason: "Kill switch is on.",
     placed_at: "2026-12-21T04:00:00Z",
+    filled_at: null,
     extra: "ignored",
   };
 
@@ -164,6 +165,59 @@ describe("requests", () => {
   });
 });
 
+describe("users and limits", () => {
+  const asha = { name: "asha", role: "viewer", created_at: "2026-12-01T00:00:00Z" };
+  const limits = {
+    version: 3,
+    max_order_value: "200000.00",
+    max_quantity: 100000,
+    max_position_pct: 25,
+    max_sector_pct: 50,
+    max_gross_exposure_pct: 100,
+    max_open_positions: 10,
+    max_daily_loss: "30000.00",
+    max_drawdown_pct: 20,
+    price_collar_pct: 10,
+    circuit_band_pct: 20,
+    tick_size: "0.05",
+    max_price_age_sessions: 1,
+    max_orders_per_second: 5,
+    max_auto_fills_per_strategy: 20,
+    instrument_rules: { INFY: { tradable: false, lot_size: 1 } },
+    a_newer_limit: 7,
+  };
+
+  it("lists, adds, changes and removes users", async () => {
+    const { api, calls } = apiWith(({ method, path }) => {
+      if (method === "GET") return json({ users: [asha] });
+      if (method === "DELETE") return new Response(null, { status: 204 });
+      return json(path.endsWith("asha") ? { ...asha, role: "trader" } : asha);
+    });
+    expect(await api.listUsers()).toEqual([asha]);
+    await api.addUser({ name: "asha", role: "viewer", password: "a long password" });
+    expect(await api.changeUser("asha", { role: "trader" })).toMatchObject({ role: "trader" });
+    await api.removeUser("asha");
+    expect(calls.map(({ method, path, body }) => [method, path, body])).toEqual([
+      ["GET", "/api/v1/users", undefined],
+      ["POST", "/api/v1/users", { name: "asha", role: "viewer", password: "a long password" }],
+      ["PATCH", "/api/v1/users/asha", { role: "trader" }],
+      ["DELETE", "/api/v1/users/asha", undefined],
+    ]);
+  });
+
+  it("sends back every limit, also one that it doesn't know", async () => {
+    const { api, calls } = apiWith(() => json({ limits }));
+    const read = await api.getLimits();
+    await api.setLimits({ ...read, max_open_positions: 5 }, "Smaller");
+    expect(calls[0]).toMatchObject({ method: "GET", path: "/api/v1/paper/account" });
+    expect(calls[1]).toMatchObject({ method: "POST", path: "/api/v1/paper/limits" });
+    expect(calls[1]?.body).toEqual({
+      limits: { ...limits, max_open_positions: 5 },
+      reason: "Smaller",
+    });
+  });
+});
+
 describe("session", () => {
   it("sends the password once, exactly as typed, and keeps it nowhere", async () => {
     const { api, calls } = apiWith(() => new Response(null, { status: 204 }));
@@ -179,15 +233,22 @@ describe("session", () => {
 
   it("explains a wrong password and too many tries", async () => {
     const wait = { error: { code: "too_many_requests", message: "Wait 5 minutes." } };
-    const replies = [json({}, 401), json(wait, 429), json({}, 429)];
+    const replies = [json({}, 401), json(wait, 429), json({}, 429), json({}, 401)];
     const { api } = apiWith(() => replies.shift() ?? json({}));
     expect((await failure(api.signIn("wrong"))).message).toMatch(/password wasn't accepted/);
     expect((await failure(api.signIn("wrong"))).message).toBe("Wait 5 minutes.");
     expect((await failure(api.signIn("wrong"))).message).toMatch(/Too many.*Wait a moment/);
+    expect((await failure(api.signIn("wrong", "asha"))).message).toMatch(/That name or password/);
   });
 
-  it("reads whether a sign-in is needed", async () => {
-    const session = { required: true, authenticated: false };
+  it("sends the name of a person with a login of their own", async () => {
+    const { api, calls } = apiWith(() => new Response(null, { status: 204 }));
+    await api.signIn("secret", "asha");
+    expect(calls[0]?.body).toEqual({ name: "asha", password: "secret" });
+  });
+
+  it("reads whether a sign-in is needed, and who is signed in", async () => {
+    const session = { required: true, authenticated: true, role: "trader", name: "asha" };
     const { api, paths } = apiWith(() => json(session));
     expect(await api.getSession()).toEqual(session);
     expect(paths()).toEqual(["/api/v1/session"]);
