@@ -9,6 +9,7 @@ const IDS = [
   "chart",
   "trade",
   "positions",
+  "performance",
   "orders",
   "chat",
   "screener",

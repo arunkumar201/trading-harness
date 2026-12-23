@@ -9,6 +9,7 @@ import { usePreferences } from "./preferences";
 const LEFT = ["watchlist", "screener"] as const;
 const DOCK = [
   "positions",
+  "performance",
   "orders",
   "risk",
   "alerts",

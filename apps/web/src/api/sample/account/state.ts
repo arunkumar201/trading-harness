@@ -31,6 +31,11 @@ export interface Holding {
   boughtQuantity: number;
 }
 
+export interface SessionEquity {
+  session: number;
+  equity: number;
+}
+
 export interface AccountState {
   seed: number;
   cash: number;
@@ -42,7 +47,9 @@ export interface AccountState {
   nextOrder: number;
   kill: { engaged: boolean; reason: string | null };
   /** Equity at the previous close, which the daily loss is measured from. */
-  dayStart: { session: number; equity: number };
+  dayStart: SessionEquity;
+  /** Equity at each close since the account opened. An account saved by an older version has none. */
+  closes?: SessionEquity[];
 }
 
 export const STARTING_CASH = 1_000_000 * 100;
@@ -74,6 +81,9 @@ const isHolding = (value: unknown): boolean =>
   value["quantity"] > 0 &&
   [value["cost"], value["boughtSession"], value["boughtQuantity"]].every(isWhole);
 
+const isSessionEquity = (value: unknown): boolean =>
+  isRecord(value) && isWhole(value["session"]) && isWhole(value["equity"]);
+
 const STATUSES: unknown[] = ["OPEN", "COMPLETE", "CANCELLED", "REJECTED"];
 const TYPES: readonly unknown[] = ORDER_TYPES;
 
@@ -93,15 +103,14 @@ const isOrder = (value: unknown): boolean =>
 /** Browser storage can be edited or half written, so a saved account is checked before it is used. */
 export function isAccountState(value: unknown): value is AccountState {
   if (!isRecord(value)) return false;
-  const { kill, dayStart, holdings, orders } = value;
+  const { kill, dayStart, closes, holdings, orders } = value;
   return (
     ["seed", "cash", "realised", "charges", "nextOrder"].every((name) => isWhole(value[name])) &&
     isRecord(kill) &&
     typeof kill["engaged"] === "boolean" &&
     orNull(isText, kill["reason"]) &&
-    isRecord(dayStart) &&
-    isWhole(dayStart["session"]) &&
-    isWhole(dayStart["equity"]) &&
+    isSessionEquity(dayStart) &&
+    (closes === undefined || (Array.isArray(closes) && closes.every(isSessionEquity))) &&
     Array.isArray(holdings) &&
     holdings.every(isHolding) &&
     Array.isArray(orders) &&

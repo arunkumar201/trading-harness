@@ -7,6 +7,7 @@ export type Theme = "system" | "dark" | "light";
 export type LeftTab = "watchlist" | "screener";
 export type DockTab =
   | "positions"
+  | "performance"
   | "orders"
   | "risk"
   | "alerts"

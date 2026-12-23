@@ -38,6 +38,12 @@ export function safeUrl(url: string | null): string | null {
   return parsed.protocol === "https:" ? parsed.href : null;
 }
 
+/** The same, and only on NSE's own site: the one place an announcement's file can be. */
+export function nseUrl(url: string | null): string | null {
+  const safe = safeUrl(url);
+  return safe && /^https:\/\/([a-z0-9-]+\.)*nseindia\.com\//.test(safe) ? safe : null;
+}
+
 const MAX_TITLE = 200;
 
 /** One line of at most 200 characters that can't close the quotes it is put in. */
