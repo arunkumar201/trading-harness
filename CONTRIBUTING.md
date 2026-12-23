@@ -23,7 +23,7 @@ The scripts work on macOS and Linux. On Windows, use WSL.
 | Run everything as in production | `scripts/start.sh`, then `scripts/stop.sh` |
 | Fix formatting and check style and types | `scripts/lint.sh --fix` |
 | Run the tests | `scripts/test.sh`, or `scripts/test.sh python` or `web` |
-| Test the web app in a browser | `scripts/test.sh e2e`, after `pnpm --dir apps/web exec playwright install chromium` |
+| Test the web app in a browser | `scripts/test.sh e2e`, after `scripts/setup.sh` and `pnpm --dir apps/web exec playwright install chromium` |
 | Run one Python test | `cd packages/harness && uv run --all-packages pytest -k kill_switch` |
 | Run web tests while I type | `pnpm --dir apps/web test:watch` |
 | Add a Python package | `uv add --package harness-api httpx` |
