@@ -137,7 +137,8 @@ provider = StoredHistory(BarStore(data_dir, synthetic=False))
 - Stores of adjusted prices are not point in time, so don't backtest on them.
 - The 29 October 2027 muhurat hours are not announced, so that day reads as shut. Add them to
   both 2027 calendar files when the exchanges publish them.
-- `harness.calendar`, which paper trading and monitoring use, still ends at 2026.
+- `harness.calendar`, which paper trading and monitoring use, lists trading holidays up to 2027 and
+  no settlement days.
 
 ## GitHub issues reserved for this branch
 
