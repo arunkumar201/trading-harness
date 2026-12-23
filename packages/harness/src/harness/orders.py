@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
@@ -10,7 +11,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, model_validator
 
-from harness.money import ZERO, Rupees
+from harness.events import DomainEvent
+from harness.money import ZERO, Rupees, exact
 from harness.tools import ToolInput
 
 Side = Literal["BUY", "SELL"]
@@ -22,9 +24,12 @@ class OrderState(StrEnum):
     INITIALIZED = "INITIALIZED"
     DENIED = "DENIED"
     """Refused by our own checks. It never reached the market."""
+    SUBMITTED = "SUBMITTED"
+    """Sent to the venue, which hasn't answered yet."""
     ACCEPTED = "ACCEPTED"
     PARTIALLY_FILLED = "PARTIALLY_FILLED"
     FILLED = "FILLED"
+    CANCEL_PENDING = "CANCEL_PENDING"
     CANCELED = "CANCELED"
     REJECTED = "REJECTED"
     """Refused by the venue."""
@@ -36,9 +41,15 @@ class OrderState(StrEnum):
 _S = OrderState
 _ENDS = frozenset({_S.FILLED, _S.CANCELED, _S.EXPIRED})
 TRANSITIONS: dict[OrderState, frozenset[OrderState]] = {
-    _S.INITIALIZED: frozenset({_S.DENIED, _S.ACCEPTED, _S.REJECTED, _S.UNKNOWN}),
-    _S.ACCEPTED: _ENDS | {_S.PARTIALLY_FILLED, _S.REJECTED, _S.UNKNOWN},
-    _S.PARTIALLY_FILLED: _ENDS | {_S.PARTIALLY_FILLED, _S.UNKNOWN},
+    # INITIALIZED may skip SUBMITTED: the paper venue answers at once.
+    _S.INITIALIZED: frozenset({_S.DENIED, _S.SUBMITTED, _S.ACCEPTED, _S.REJECTED, _S.UNKNOWN}),
+    _S.SUBMITTED: frozenset({_S.ACCEPTED, _S.REJECTED, _S.UNKNOWN, _S.PARTIALLY_FILLED, _S.FILLED}),
+    _S.ACCEPTED: _ENDS | {_S.PARTIALLY_FILLED, _S.CANCEL_PENDING, _S.REJECTED, _S.UNKNOWN},
+    _S.PARTIALLY_FILLED: _ENDS | {_S.PARTIALLY_FILLED, _S.CANCEL_PENDING, _S.UNKNOWN},
+    _S.CANCEL_PENDING: frozenset(
+        {_S.CANCELED, _S.PARTIALLY_FILLED, _S.FILLED, _S.ACCEPTED, _S.UNKNOWN}
+    ),
+    # Through reconciliation only, which Order.apply enforces.
     _S.UNKNOWN: _ENDS | {_S.ACCEPTED, _S.PARTIALLY_FILLED, _S.REJECTED},
     _S.DENIED: frozenset(),
     _S.FILLED: frozenset(),
@@ -46,13 +57,27 @@ TRANSITIONS: dict[OrderState, frozenset[OrderState]] = {
     _S.REJECTED: frozenset(),
     _S.EXPIRED: frozenset(),
 }
-WORKING = frozenset({_S.ACCEPTED, _S.PARTIALLY_FILLED})
+WORKING = frozenset({_S.ACCEPTED, _S.PARTIALLY_FILLED, _S.CANCEL_PENDING})
+"""May still fill, so it counts towards what is committed."""
+_EVENT_STATES: dict[str, OrderState] = {
+    "OrderDenied": _S.DENIED,
+    "OrderSubmitted": _S.SUBMITTED,
+    "OrderAccepted": _S.ACCEPTED,
+    "OrderRejected": _S.REJECTED,
+    "OrderCancelRequested": _S.CANCEL_PENDING,
+    "OrderCancelRejected": _S.ACCEPTED,
+    "OrderCanceled": _S.CANCELED,
+    "OrderExpired": _S.EXPIRED,
+    "OrderUnknown": _S.UNKNOWN,
+}
 VIEW_STATUS: dict[OrderState, Status] = {
     _S.INITIALIZED: "OPEN",
     _S.DENIED: "REJECTED",
+    _S.SUBMITTED: "OPEN",
     _S.ACCEPTED: "OPEN",
     _S.PARTIALLY_FILLED: "PARTIAL",
     _S.FILLED: "COMPLETE",
+    _S.CANCEL_PENDING: "OPEN",
     _S.CANCELED: "CANCELLED",
     _S.REJECTED: "REJECTED",
     _S.EXPIRED: "CANCELLED",
@@ -62,6 +87,10 @@ VIEW_STATUS: dict[OrderState, Status] = {
 
 class IllegalTransition(RuntimeError):
     """An order was asked to move in a way the table doesn't list. Always a bug."""
+
+
+class OverfillError(IllegalTransition):
+    """A fill for more shares than the order still has open."""
 
 
 class OrderTicket(ToolInput):
@@ -138,7 +167,11 @@ class OrderView(BaseModel):
 
 @dataclass(slots=True)
 class Order:
-    """The account's own record of an order. ``state`` changes only through :meth:`move`."""
+    """The account's own record of an order. ``state`` changes only through :meth:`move`.
+
+    :meth:`apply` leaves the order alone and returns a new one that also holds the event.
+    :class:`~harness.paper.PaperAccount` changes its own orders in place, so theirs hold none.
+    """
 
     id: str
     symbol: str
@@ -152,8 +185,8 @@ class Order:
     sector: str
     limits_version: int
     placed_at: datetime
-    last_price: Decimal
-    """The latest close this order has seen."""
+    last_price: Decimal = field(compare=False)
+    """The latest close this order has seen. Market data, so no event carries each change."""
     state: OrderState = OrderState.INITIALIZED
     triggered: bool = False
     filled_quantity: int = 0
@@ -163,6 +196,139 @@ class Order:
     """Number of the ledger entry that last filled it."""
     reason: str | None = None
     reason_code: str | None = None
+    events: tuple[DomainEvent, ...] = field(default=(), compare=False, repr=False)
+    """Those applied, oldest first. Not in :meth:`to_state`: events are stored on their own."""
+
+    @classmethod
+    def create(
+        cls,
+        ticket: OrderTicket,
+        *,
+        order_id: str,
+        account_id: str,
+        event_id: str,
+        sequence: int,
+        at: datetime,
+        limits_version: int,
+        last_price: Decimal,
+        sector: str = "",
+        strategy_id: str | None = None,
+    ) -> Order:
+        """A new INITIALIZED order, holding its OrderInitialized event."""
+        order = cls(
+            id=order_id,
+            symbol=ticket.symbol.strip().upper(),
+            side=ticket.side,
+            quantity=ticket.quantity,
+            order_type=ticket.order_type,
+            price=None if ticket.price is None else exact(ticket.price),
+            trigger_price=None if ticket.trigger_price is None else exact(ticket.trigger_price),
+            client_order_id=ticket.client_order_id,
+            strategy_id=strategy_id,
+            sector=sector,
+            limits_version=limits_version,
+            placed_at=at,
+            last_price=last_price,
+        )
+        first = DomainEvent(
+            id=event_id,
+            sequence=sequence,
+            type="OrderInitialized",
+            at=at,
+            account_id=account_id,
+            payload={"order": order.to_state()},
+        )
+        return cls.from_events((first,))
+
+    @classmethod
+    def from_events(cls, events: Sequence[DomainEvent]) -> Order:
+        """Rebuild an order. The first event carries the whole order in ``payload["order"]``.
+
+        A paper account starts an order's history at OrderAccepted or OrderDenied.
+        """
+        starts = ("OrderInitialized", "OrderAccepted", "OrderDenied")
+        if not events or events[0].type not in starts:
+            raise ValueError(f"an order's history starts with one of {', '.join(starts)}")
+        first = events[0]
+        order = replace(
+            cls.from_state(first.payload["order"]),
+            state=OrderState.INITIALIZED,
+            triggered=False,
+            filled_quantity=0,
+            average_price=None,
+            charges=ZERO,
+            last_fill=None,
+            reason=None,
+            reason_code=None,
+        )
+        if first.type == "OrderInitialized":
+            order.events = (first,)
+        else:
+            order = order.apply(first)
+        for event in events[1:]:
+            order = order.apply(event)
+        return order
+
+    def apply(self, event: DomainEvent) -> Order:
+        """The order after ``event``. This one is not changed, and a repeated id changes nothing.
+
+        The order is named by ``payload["order"]["id"]`` or ``payload["order_id"]``. A fill is in
+        ``payload["entry"]["fill"]``. An UNKNOWN order takes only events with
+        ``payload["reconciled"]`` set to true.
+        """
+        # shortcut: searches every event, index them if one order gets thousands of fills
+        if any(seen.id == event.id for seen in self.events):
+            return self
+        facts = event.payload.get("order", event.payload)
+        order_id = facts.get("id") if "order" in event.payload else facts.get("order_id")
+        if order_id != self.id:
+            raise ValueError(f"event {event.id} isn't about order {self.id}")
+        if self.state is OrderState.UNKNOWN and event.payload.get("reconciled") is not True:
+            raise IllegalTransition(f"order {self.id} is UNKNOWN until it is reconciled")
+        order = replace(self, events=(*self.events, event))
+        if event.type == "OrderFilled":
+            entry = event.payload["entry"]
+            done = entry["fill"]
+            if done["order_id"] != self.id:
+                raise ValueError(f"the fill in event {event.id} is for another order")
+            price, charges = Decimal(done["price"]), Decimal(done["charges"])
+            order.fill(done["quantity"], price, charges, entry.get("sequence"))
+        elif event.type == "OrderTriggered":
+            if not self.working:
+                raise IllegalTransition(f"order {self.id} is {self.state} and can't trigger")
+            order.triggered = True
+        elif (to := _EVENT_STATES.get(event.type)) is None:
+            raise ValueError(f"{event.type} doesn't change an order")
+        else:
+            # A late acknowledgement must not drop a pending cancel: only a refusal does.
+            pending = self.state is OrderState.CANCEL_PENDING
+            if event.type == ("OrderAccepted" if pending else "OrderCancelRejected"):
+                raise IllegalTransition(f"order {self.id} can't take {event.type} now")
+            unsettled = self.state in (OrderState.CANCEL_PENDING, OrderState.UNKNOWN)
+            if to is OrderState.ACCEPTED and unsettled and self.filled_quantity:
+                to = OrderState.PARTIALLY_FILLED
+            order.move(to)
+            if not TRANSITIONS[to]:
+                order.reason, order.reason_code = facts.get("reason"), facts.get("reason_code")
+        return order
+
+    def fill(self, quantity: int, price: Decimal, charges: Decimal, sequence: int | None) -> None:
+        """Add one fill to this order, in place. ``sequence`` is its ledger entry's number."""
+        sound = price.is_finite() and price > 0 and charges.is_finite() and charges >= 0
+        if type(quantity) is not int or quantity <= 0 or not sound:
+            raise ValueError(f"order {self.id} got a fill of {quantity} at {price}")
+        if quantity > self.remaining:
+            raise OverfillError(f"order {self.id} has {self.remaining} open, not {quantity}")
+        average = price
+        if self.average_price is not None:
+            # Prices have few decimals, so rounding gives back the exact value filled so far.
+            value = (self.average_price * self.filled_quantity).quantize(Decimal("1e-8"))
+            average = (value + price * quantity) / (self.filled_quantity + quantity)
+        self.move(OrderState.FILLED if quantity == self.remaining else OrderState.PARTIALLY_FILLED)
+        self.filled_quantity += quantity
+        self.average_price = average
+        self.charges += charges
+        self.last_fill = sequence
 
     @property
     def working(self) -> bool:
@@ -258,6 +424,7 @@ __all__ = [
     "OrderTicket",
     "OrderType",
     "OrderView",
+    "OverfillError",
     "Side",
     "Status",
 ]
