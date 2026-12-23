@@ -422,6 +422,18 @@ export type AccountSnapshot = From<
   }
 >;
 
+// Layouts ----------------------------------------------------------------------------------------
+
+/**
+ * A saved screen. It holds no stock, watchlist or order. `panels` may name one that this version
+ * doesn't have. Read one from outside with `api/layout.ts`.
+ */
+export type Layout = From<
+  "Layout",
+  "version" | "name" | "panels" | "sizes",
+  { chart: From<"LayoutChart", "timeframe" | "style" | "indicators"> }
+>;
+
 // Chat -------------------------------------------------------------------------------------------
 
 export type ChatEvent =

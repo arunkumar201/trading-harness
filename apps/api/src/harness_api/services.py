@@ -41,6 +41,7 @@ from harness_api.limits import RateLimits
 from harness_api.live import build_analysis
 from harness_api.outbox import OutboxRelay
 from harness_api.paper import PaperService, StoredPaperConnector
+from harness_api.preferences import LayoutStore
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
@@ -84,6 +85,7 @@ class Services:
     paper: PaperService
     backtests: BacktestStore
     conversations: ConversationStore
+    layouts: LayoutStore
     chat: ChatService
     chat_model_name: str | None
     research: Research
@@ -248,6 +250,7 @@ async def build_services(
         paper=paper,
         backtests=backtests,
         conversations=conversations,
+        layouts=LayoutStore(sessions),
         chat=chat,
         chat_model_name=settings.gemini_model if model is not None else None,
         research=research,

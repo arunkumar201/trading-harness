@@ -246,6 +246,45 @@ class LimitsRequest(_Body):
         return value
 
 
+PlainName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,40}$")]
+Share = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
+
+
+class LayoutChart(_Body):
+    """How the chart looks. Null keeps what is on the screen."""
+
+    timeframe: Literal["1m", "5m", "15m", "1h", "1d", "1w"] | None
+    style: Literal["candles", "line"] | None
+    indicators: dict[PlainName, bool] = Field(max_length=50)
+
+
+class Layout(_Body):
+    """A saved screen. It holds no stock, watchlist or order.
+
+    ``panels`` may name one that this version doesn't have: the screen skips it and says so. Raise
+    ``version`` when an old reader would get a new layout wrong.
+    """
+
+    version: Literal[1]
+    name: str = Field(min_length=1, max_length=60, pattern=r"^\S([^\p{Cc}]*\S)?$")
+    panels: list[PlainName] = Field(max_length=50)
+    sizes: dict[PlainName, dict[PlainName, Share]] = Field(
+        max_length=20, description="Percent of a group that each of its parts takes."
+    )
+    chart: LayoutChart
+
+    @field_validator("sizes")
+    @classmethod
+    def _few_parts(cls, value: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+        if any(len(parts) > 20 for parts in value.values()):
+            raise ValueError("a group has at most 20 parts")
+        return value
+
+
+class LayoutList(BaseModel):
+    layouts: list[Layout]
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)

@@ -8,7 +8,7 @@ import {
 
 import type { HarnessApi } from "./client";
 import { useApi } from "./context";
-import type { AccountSnapshot, BacktestSpec, OrderTicket, Timeframe } from "./types";
+import type { AccountSnapshot, BacktestSpec, Layout, OrderTicket, Timeframe } from "./types";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -26,6 +26,7 @@ export const keys = {
   backtests: ["backtests"],
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
+  layouts: ["layouts"],
   conversations: ["conversations"],
   conversation: (id: string) => ["conversations", id],
 } as const;
@@ -168,6 +169,35 @@ export const useRunBacktest = () => {
       client.setQueryData(keys.backtest(run.id), run);
       return client.invalidateQueries({ queryKey: keys.backtests, exact: true });
     },
+  });
+};
+
+export const useLayouts = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.layouts,
+    queryFn: ({ signal }) => api.listLayouts({ signal }),
+  });
+};
+
+const refreshLayouts = (client: QueryClient) =>
+  client.invalidateQueries({ queryKey: keys.layouts });
+
+export const useSaveLayout = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (layout: Layout) => api.saveLayout(layout),
+    onSettled: () => refreshLayouts(client),
+  });
+};
+
+export const useDeleteLayout = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api.deleteLayout(name),
+    onSettled: () => refreshLayouts(client),
   });
 };
 

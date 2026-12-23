@@ -73,12 +73,20 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
+| `GET /api/v1/preferences/layouts` | `{"layouts":[Layout]}`, by name: the caller's own |
+| `POST /api/v1/preferences/layouts` body `Layout` | `Layout`. Replaces the one of the same name, whatever its capitals; 409 with 30 already |
+| `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}` |
 
 ```jsonc
 // Event
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
  "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
+
+// Layout: a saved screen, without stocks or orders. "panels" may name one that this version lacks: skip it and say so.
+// Null in "chart" keeps what is on the screen. A share is a percent of its group.
+{"version":1,"name":"Morning","panels":["watchlist","orders"],"sizes":{"columns":{"left":19,"centre":58,"right":23}},
+ "chart":{"timeframe":"1d"|null,"style":"candles|line"|null,"indicators":{"rsi":true}}}
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},

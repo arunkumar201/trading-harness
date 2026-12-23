@@ -10,6 +10,7 @@ import type {
   EventsData,
   FeedState,
   InstrumentList,
+  Layout,
   MarketOverview,
   OrderTicket,
   OrderView,
@@ -71,6 +72,12 @@ export interface HarnessApi {
   dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
+
+  /** The saved layouts of the person who is signed in, by name. */
+  listLayouts(options?: CallOptions): Promise<Layout[]>;
+  /** Replaces the layout of the same name. Rejects with status 409 when there is no room. */
+  saveLayout(layout: Layout): Promise<Layout>;
+  deleteLayout(name: string): Promise<void>;
 
   streamChat(
     request: { conversation_id: string | null; message: string },

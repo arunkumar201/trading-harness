@@ -49,7 +49,8 @@ tests/            browser tests against the production build
   with a notice. A layout from a newer `version` is refused.
 - Drawings (`features/chart/drawings`) are kept by symbol with time and price, never pixels, so they stay
   in place at any zoom and on every timeframe. A trend line shows only where both its points are loaded.
-- Both stay in this browser. A layout can be downloaded and added on another computer.
+- Layouts are kept by the backend for each login, so they are on every computer. Drawings stay in this
+  browser. A layout can also be downloaded as a file and added elsewhere.
 - <kbd>Ctrl K</kbd> finds stocks, panels, layouts and chart actions. <kbd>B</kbd> and <kbd>S</kbd> on the
   chart or a watchlist row fill in the ticket. No key and no entry of the search box may send an order:
   that takes Review, and then a second press. `workspace/one-press.test.tsx` checks it.

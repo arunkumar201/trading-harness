@@ -3,7 +3,7 @@ import { LayoutDashboardIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react
 import { Button } from "@/components/ui/button";
 import { AccountStrip } from "@/features/trading";
 
-import { openLayouts } from "./layouts/store";
+import { openLayouts } from "./layouts/dialog-store";
 import { openPalette } from "./palette-store";
 import { usePreferences } from "./preferences";
 import { StatusMenu } from "./status-menu";

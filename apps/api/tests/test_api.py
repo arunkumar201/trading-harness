@@ -318,6 +318,9 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/users",
         "PATCH /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}",
+        "GET /api/v1/preferences/layouts",
+        "POST /api/v1/preferences/layouts",
+        "DELETE /api/v1/preferences/layouts",
         "GET /api/v1/services",
         "GET /api/v1/tools",
         "POST /api/v1/tools/{name}",
@@ -347,7 +350,7 @@ def test_the_contract_lists_every_route() -> None:
     text = (Path(__file__).parents[3] / "docs/contract.md").read_text()
     written = set()
     for method, path, more in re.findall(
-        r"^\| `(GET|POST|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
+        r"^\| `(GET|POST|PATCH|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
     ):
         written |= {f"{method} {path}"} | ({f"{method} {path}{more}"} if more else set())
     paths = create_app(Settings()).openapi()["paths"]
@@ -383,6 +386,8 @@ async def test_money_is_text(client: Client) -> None:
         "RiskLimits": [account["limits"]],
     }
     schemas = create_app(Settings()).openapi()["components"]["schemas"]
+    # The limits are also something the API takes, so the shape that comes out has its own name.
+    schemas["RiskLimits"] = schemas["RiskLimits-Output"]
 
     def kinds(field: dict[str, Any]) -> set[str]:
         return {option["type"] for option in field.get("anyOf", [field])} - {"null"}

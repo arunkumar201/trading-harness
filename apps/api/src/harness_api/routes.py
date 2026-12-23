@@ -220,6 +220,36 @@ def _user(row: UserRow) -> schemas.UserView:
     return schemas.UserView(name=row.name, role=Role(row.role), created_at=row.created_at)
 
 
+@api.get(
+    "/preferences/layouts",
+    response_model=schemas.LayoutList,
+    tags=["preferences"],
+    dependencies=[VIEWER],
+)
+async def list_layouts(app: App, request: Request) -> Response:
+    return json_response({"layouts": await app.layouts.all(caller_of(request).user)})
+
+
+@api.post(
+    "/preferences/layouts",
+    response_model=schemas.Layout,
+    responses=_CONFLICT,
+    tags=["preferences"],
+    dependencies=[TRADER],
+)
+async def save_layout(app: App, request: Request, body: schemas.Layout) -> Response:
+    await app.layouts.save(caller_of(request).user, body)
+    return json_response(body)
+
+
+@api.delete("/preferences/layouts", status_code=204, tags=["preferences"], dependencies=[TRADER])
+async def remove_layout(
+    app: App, request: Request, name: Annotated[str, Query(max_length=60)]
+) -> Response:
+    await app.layouts.remove(caller_of(request).user, name)
+    return Response(status_code=204)
+
+
 @api.get("/services", response_model=schemas.ServicesView, tags=["services"], dependencies=[VIEWER])
 async def services(app: App) -> Response:
     return json_response(

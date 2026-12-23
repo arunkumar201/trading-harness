@@ -7,7 +7,7 @@ import { useDrawings } from "@/features/chart/drawings/store";
 import { renderPanel } from "@/test/render";
 
 import { closePalette } from "./palette-store";
-import { closeLayouts } from "./layouts/store";
+import { closeLayouts } from "./layouts/dialog-store";
 import { useIntents, usePreferences } from "./preferences";
 import { Workspace } from "./workspace";
 

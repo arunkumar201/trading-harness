@@ -1,6 +1,12 @@
 import { DownloadIcon, Trash2Icon } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 
+import { errorMessage } from "@/api/client";
+import { useApi } from "@/api/context";
+import { cleanName, LayoutError, LONGEST_NAME, readLayout, sameName } from "@/api/layout";
+import { useDeleteLayout, useLayouts, useSaveLayout } from "@/api/queries";
+import type { Layout } from "@/api/types";
+import { ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,33 +18,27 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-import {
-  cleanName,
-  currentLayout,
-  LayoutError,
-  LONGEST_NAME,
-  readLayout,
-  type Layout,
-} from "./layout";
+import { currentLayout } from "./layout";
 import { returnFocus } from "../focus-return";
 import { openLayout } from "./open-layout";
-import { closeLayouts, MOST_LAYOUTS, sameName, useLayouts, useLayoutsDialog } from "./store";
+import { closeLayouts, useLayoutsDialog } from "./dialog-store";
 
 const LARGEST_FILE = 100_000;
-const NO_ROOM = `There is room for ${MOST_LAYOUTS} layouts. Delete one first.`;
 
 /** Saves the screen as it is under a name, and lists what was saved. */
 export function LayoutsDialog() {
   const open = useLayoutsDialog((state) => state.open);
+  const sample = useApi().kind === "sample";
   return (
     <Dialog open={open} onOpenChange={(next) => useLayoutsDialog.setState({ open: next })}>
       <DialogContent onCloseAutoFocus={returnFocus}>
         <DialogHeader>
           <DialogTitle>Layouts</DialogTitle>
           <DialogDescription>
-            A layout holds the open tabs, the sizes of the panels and how the chart looks. Layouts
-            stay in this browser. To use one on another computer, download it and add the file
-            there.
+            A layout holds the open tabs, the sizes of the panels and how the chart looks.{" "}
+            {sample
+              ? "With the sample market, layouts stay in this browser."
+              : "Your layouts are on every computer where you sign in."}
           </DialogDescription>
         </DialogHeader>
         <SaveForm />
@@ -53,16 +53,22 @@ function SaveForm() {
   const id = useId();
   const [name, setName] = useState("");
   const [message, setMessage] = useState("");
-  const save = useLayouts((state) => state.save);
+  const saved = useLayouts().data;
+  const save = useSaveLayout();
   const wanted = cleanName(name);
-  const taken = useLayouts(({ saved }) => saved.some((item) => sameName(item.name, wanted)));
+  const taken = saved?.some((item) => sameName(item.name, wanted));
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (save.isPending) return;
     if (!wanted) return setMessage("Give the layout a name.");
-    if (!save(currentLayout(wanted))) return setMessage(NO_ROOM);
-    setMessage(`Saved ${wanted}.`);
-    setName("");
+    save.mutate(currentLayout(wanted), {
+      onSuccess: () => {
+        setMessage(`Saved ${wanted}.`);
+        setName("");
+      },
+      onError: (error) => setMessage(errorMessage(error)),
+    });
   };
 
   return (
@@ -80,7 +86,9 @@ function SaveForm() {
             setMessage("");
           }}
         />
-        <Button type="submit">{taken ? "Replace" : "Save"}</Button>
+        <Button type="submit" aria-disabled={save.isPending}>
+          {taken ? "Replace" : "Save"}
+        </Button>
       </div>
       <p role="status" className="min-h-4 text-xs text-muted-foreground">
         {message}
@@ -90,11 +98,21 @@ function SaveForm() {
 }
 
 function SavedLayouts() {
-  const saved = useLayouts((state) => state.saved);
-  const remove = useLayouts((state) => state.remove);
+  const { data: saved, error, refetch } = useLayouts();
+  const remove = useDeleteLayout();
   const list = useRef<HTMLDivElement>(null);
+
+  if (!saved) {
+    if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
+    return <LoadingState label="Loading your layouts" rows={2} />;
+  }
   return (
     <div ref={list} tabIndex={-1} className="outline-none">
+      {remove.error && (
+        <p role="alert" className="pb-1 text-xs text-destructive">
+          {errorMessage(remove.error)}
+        </p>
+      )}
       {saved.length ? (
         <ul aria-label="Saved layouts" className="max-h-60 overflow-y-auto border-y">
           {saved.map((layout) => (
@@ -124,9 +142,9 @@ function SavedLayouts() {
                 size="icon-sm"
                 aria-label={`Delete ${layout.name}`}
                 onClick={() => {
-                  remove(layout.name);
-                  // This button is about to go, and the keyboard must not be left nowhere.
+                  // The row goes once the backend has answered, and takes this button with it.
                   list.current?.focus();
+                  remove.mutate(layout.name);
                 }}
               >
                 <Trash2Icon aria-hidden />
@@ -144,17 +162,20 @@ function SavedLayouts() {
 function AddFile() {
   const id = useId();
   const [message, setMessage] = useState("");
-  const save = useLayouts((state) => state.save);
+  const saved = useLayouts().data;
+  const save = useSaveLayout();
 
   const add = async (file: File) => {
     try {
       const layout = await readFile(file);
-      const taken = useLayouts.getState().saved.some((item) => sameName(item.name, layout.name));
-      if (taken) {
+      if (saved?.some((item) => sameName(item.name, layout.name))) {
         setMessage(`There is a layout named ${layout.name} already. Delete it first.`);
-      } else setMessage(save(layout) ? `Added ${layout.name}.` : NO_ROOM);
+        return;
+      }
+      await save.mutateAsync(layout);
+      setMessage(`Added ${layout.name}.`);
     } catch (error) {
-      setMessage(error instanceof LayoutError ? error.message : "The file could not be read.");
+      setMessage(error instanceof LayoutError ? error.message : errorMessage(error));
     }
   };
 
@@ -165,6 +186,7 @@ function AddFile() {
         id={id}
         type="file"
         accept="application/json,.json"
+        disabled={!saved}
         onChange={(event) => {
           const file = event.target.files?.[0];
           // Emptied, so choosing the same file again counts as a change.
