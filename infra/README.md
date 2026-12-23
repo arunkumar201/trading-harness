@@ -18,7 +18,7 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 | Address | What |
 |---|---|
 | http://localhost:3100 | The app |
-| http://localhost:8000/docs | API reference |
+| http://localhost:3100/api/openapi.json | API description (OpenAPI), after you sign in |
 | http://localhost:3001 | Grafana, with `--metrics` (user `admin`, password in `.env`) |
 | http://localhost:9090 | Prometheus, with `--metrics` |
 | http://localhost:3000 | WorldMonitor, with `--worldmonitor` |
