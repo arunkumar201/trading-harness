@@ -139,6 +139,24 @@ test("backtests: runs one and keeps it in the list", async ({ page }) => {
   await checkAccessibility(page);
 });
 
+test("research: starts a run, shows its report and keeps it in the list", async ({ page }) => {
+  await open(page);
+  const research = await showTab(page, "Research");
+  await expect(research).toContainText("No research to show");
+  await research.getByRole("button", { name: "Research ZELQORA" }).click();
+  const claims = page.getByRole("region", { name: "Report" }).getByRole("list", { name: "Claims" });
+  await expect(claims).toContainText("ZELQORA closed at", { timeout: 20_000 });
+  await expect(research).toContainText("Sample data");
+  await expect(research).toContainText("No AI model is connected");
+  await expect(research.getByRole("list", { name: "Research runs" })).toContainText("Done");
+  await checkAccessibility(page);
+  // The chat opens the report of a run that it started.
+  await showTab(page, "Positions");
+  await say(page, "/research NIMBRASK");
+  await page.getByRole("button", { name: "Open research" }).click();
+  await expect(claims).toContainText("NIMBRASK closed at", { timeout: 20_000 });
+});
+
 test("news: says that world events are not connected", async ({ page }) => {
   await open(page);
   const news = await showTab(page, "News");

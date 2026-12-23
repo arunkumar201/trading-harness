@@ -20,7 +20,7 @@ class Role(StrEnum):
     """What a caller may do. Each role may also do what the ones before it may."""
 
     VIEWER = "viewer"
-    """Read."""
+    """Read, with the tools that only read too."""
     TRADER = "trader"
     """Trade on paper, stop trading, use the chat and run backtests."""
     ADMIN = "admin"

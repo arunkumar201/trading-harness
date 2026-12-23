@@ -22,6 +22,10 @@ const NAMES: Record<string, string> = {
   scan_live_analysis: "Live analysis ranking",
   get_analysis_events: "Live analysis changes",
   get_service_status: "Services",
+  start_research: "Research",
+  get_research_report: "Research report",
+  list_research_runs: "Research runs",
+  cancel_research: "Stop research",
 };
 
 /** `market.get_quote`, `market__get_quote` and `get_quote` are all "Price". */
@@ -82,3 +86,9 @@ export function resultBacktestId(tool: ToolCallView): string | null {
   const names = changesBacktests(tool.name) ? ["backtest_id", "run_id", "id"] : ["backtest_id"];
   return names.map((name) => findText(data, [name])).find(Boolean) ?? null;
 }
+
+/** A run that a tool started, read or stopped. */
+export const resultResearchId = (tool: ToolCallView): string | null =>
+  tool.result && /(^|[._/])(start_research|get_research_report|cancel_research)$/.test(tool.name)
+    ? findText(tool.result.data, ["run_id"])
+    : null;

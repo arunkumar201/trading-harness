@@ -4,11 +4,51 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from harness.tools import Effect
+from harness.tools import Effect, Tool
 from starlette.requests import HTTPConnection
 
 from harness_api.context import Caller, Role
 from harness_api.http import ApiError
+
+# The tools a viewer may run: they only look something up. Any other tool needs a trader, a new one
+# too until it is added here. ``Effect.READ`` alone is not enough: ``run_backtest`` and
+# ``get_factor_ic`` have it, yet they take a backtest worker, and the first one saves a run.
+VIEWER_TOOLS = frozenset(
+    {
+        "list_instruments",
+        "get_price_history",
+        "get_market_overview",
+        "get_market_regime",
+        "get_quote",
+        "get_live_analysis",
+        "scan_live_analysis",
+        "get_analysis_events",
+        "get_company_announcements",
+        "get_world_events",
+        "get_world_market_data",
+        "get_stock_news",
+        "get_event_impacts",
+        "get_research_report",
+        "list_research_runs",
+        "get_paper_account",
+        "get_paper_performance",
+        "get_service_status",
+        "list_alerts",
+        "list_notifications",
+        "list_forecasts",
+        "get_forecast",
+        "get_forecast_scorecard",
+        "list_model_states",
+        "get_stock_forecast",
+    }
+)
+
+
+def role_for(tool: Tool | None) -> Role:
+    """Who may run ``tool`` by name. A tool that isn't there needs a trader too."""
+    if tool is not None and tool.effect is Effect.READ and tool.name in VIEWER_TOOLS:
+        return Role.VIEWER
+    return Role.TRADER
 
 
 def caller_of(connection: HTTPConnection) -> Caller:
@@ -39,20 +79,6 @@ class RoleCheck:
 
     def __call__(self, connection: HTTPConnection) -> None:
         check_role(caller_of(connection), self.needed)
-
-
-class ToolRoleCheck(RoleCheck):
-    """Running a tool needs a trader. One that only reads is open to a viewer."""
-
-    def __call__(self, connection: HTTPConnection) -> None:
-        name = connection.path_params["name"]
-        reads = any(
-            # A backtest changes no account, but it is saved and it costs minutes of computing. Its
-            # own route needs a trader too.
-            tool.name == name and tool.effect is Effect.READ and name != "run_backtest"
-            for tool in connection.app.state.services.registry.tools()
-        )
-        check_role(caller_of(connection), Role.VIEWER if reads else self.needed)
 
 
 def require_role(needed: Role) -> RoleCheck:

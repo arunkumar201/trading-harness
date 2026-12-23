@@ -14,6 +14,9 @@ const ChartPanel = lazy(async () => ({ default: (await import("@/features/chart"
 const BacktestsPanel = lazy(async () => ({
   default: (await import("@/features/backtests")).BacktestsPanel,
 }));
+const ResearchPanel = lazy(async () => ({
+  default: (await import("@/features/research")).ResearchPanel,
+}));
 const PredictionsPanel = lazy(async () => ({
   default: (await import("@/features/predictions")).PredictionsPanel,
 }));
@@ -38,6 +41,7 @@ const PANELS = {
   alerts: { title: "Alerts", content: <AlertsPanel /> },
   predictions: { title: "Predictions", content: <PredictionsPanel /> },
   backtests: { title: "Backtests", content: <BacktestsPanel /> },
+  research: { title: "Research", content: <ResearchPanel /> },
   news: { title: "News", content: <NewsPanel /> },
   audit: { title: "Audit", content: <AuditPanel /> },
   data: { title: "Data", content: <DataStatusPanel /> },

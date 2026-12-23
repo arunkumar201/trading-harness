@@ -86,6 +86,21 @@ _FACTOR_NAMES: dict[Factor, tuple[str, str, str]] = {
 _SIGN: dict[int, Direction] = {-1: -1, 0: 0, 1: 1}
 
 
+def _label(factor: Factor, move: int) -> str:
+    up, down, spoken_of = _FACTOR_NAMES[factor]
+    return {1: up, -1: down, 0: spoken_of}[move]
+
+
+def _reason(row: Exposure, move: int) -> str:
+    """The row's reason for this move. Both of them when the factor is only spoken of."""
+    if row.reason_down is None or move > 0:
+        return row.reason
+    if move < 0:
+        return row.reason_down
+    up, down = _label(row.factor, 1), _label(row.factor, -1)
+    return f"{up}: {row.reason}; {down}: {row.reason_down}"
+
+
 def _row_for(rows: Sequence[Exposure], stock: Instrument) -> Exposure | None:
     """The closest row: the stock's own, then its sector's, then the whole market's."""
     sector = (stock.sector.strip() or NSE_LARGE_CAPS.get(stock.symbol, ("",))[0]).casefold()
@@ -133,13 +148,12 @@ def map_events(
                 if row is None:
                     continue
                 linked = True
-                up, down, spoken_of = _FACTOR_NAMES[factor]
-                label = {1: up, -1: down, 0: spoken_of}[move]
+                label = _label(factor, move)
                 out.append(
                     EventImpact(
                         event_id=event.id,
                         instrument_id=stock.symbol,
-                        path=[label, row.reason, stock.symbol],
+                        path=[label, _reason(row, move), stock.symbol],
                         direction=_SIGN[move * row.direction],
                         strength=row.strength,
                         rule_id=row.id,

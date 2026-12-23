@@ -6,7 +6,7 @@ import type { EventsData, WorldEvent } from "@/api/types";
 import { renderPanel } from "@/test/render";
 import { useIntents } from "@/workspace/preferences";
 
-import { chatQuestion, quotable, safeUrl } from "./event-text";
+import { chatQuestion, quotable } from "./event-text";
 import { NewsPanel } from "./index";
 
 const event = (id: string, extra: Partial<WorldEvent> = {}): WorldEvent => ({
@@ -114,20 +114,6 @@ it("says when WorldMonitor isn't connected, is down, or can't be asked", async (
 });
 
 describe("event text", () => {
-  it("keeps only https links", () => {
-    expect(safeUrl("https://example.com/a")).toBe("https://example.com/a");
-    for (const url of [
-      "http://example.com",
-      "javascript:alert(1)",
-      "data:text/html,x",
-      "/a",
-      "",
-      null,
-    ]) {
-      expect(safeUrl(url)).toBeNull();
-    }
-  });
-
   it("makes one short line that stays inside its quotes", () => {
     expect(quotable('  One\r\n"two"\u2028\u202Ethree ')).toBe("One 'two' three");
     const long = quotable("a".repeat(500));

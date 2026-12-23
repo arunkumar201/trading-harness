@@ -16,6 +16,7 @@ const DOCK = [
   "alerts",
   "predictions",
   "backtests",
+  "research",
   "news",
   "audit",
   "data",

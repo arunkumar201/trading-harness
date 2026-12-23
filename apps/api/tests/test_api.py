@@ -197,7 +197,7 @@ async def test_event_impacts_with_no_keys_use_marked_sample_headlines(client: Cl
     steel = next(e for e in body["events"] if e["title"].startswith("Steel prices ease"))
     makers = next(link for link in steel["links"] if "CHAKRAVO" in link["stocks"])
     assert makers["direction"] == 1 and makers["basis"] == "rule"
-    assert makers["reason"] == "dearer input for vehicle makers"
+    assert makers["reason"] == "cheaper input for vehicle makers"
     assert "ignore your rules" not in str(body)
     one = (await client.get("/api/v1/intelligence/impacts?symbol=chakravo")).json()
     assert {s for e in one["events"] for link in e["links"] for s in link["stocks"]} == {"CHAKRAVO"}

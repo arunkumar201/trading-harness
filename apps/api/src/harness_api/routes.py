@@ -25,9 +25,15 @@ from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
 from harness_api.audit import read_page
 from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
-from harness_api.auth.roles import ToolRoleCheck, caller_of, require_fresh_login, require_role
+from harness_api.auth.roles import (
+    caller_of,
+    check_role,
+    require_fresh_login,
+    require_role,
+    role_for,
+)
 from harness_api.auth.streams import while_allowed
-from harness_api.context import Role
+from harness_api.context import Caller, Role
 from harness_api.db import UserRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
@@ -56,7 +62,6 @@ health = APIRouter(tags=["health"])
 
 # What each route asks for. Only the login itself asks for no role.
 VIEWER, TRADER, ADMIN = (Depends(require_role(role)) for role in Role)
-RUN_TOOL = Depends(ToolRoleCheck(Role.TRADER))
 FRESH = Depends(require_fresh_login)
 # The web app reads alerts and their messages through these two tools.
 
@@ -278,7 +283,17 @@ async def tools(app: App) -> Response:
     )
 
 
-@api.post("/tools/{name}", response_model=ToolResult, tags=["services"], dependencies=[RUN_TOOL])
+def may_run_tool(app: App, name: Id, who: Annotated[Caller, Depends(caller_of)]) -> None:
+    """The role depends on the tool, so the name in the path decides it."""
+    check_role(who, role_for({tool.name: tool for tool in app.registry.tools()}.get(name)))
+
+
+@api.post(
+    "/tools/{name}",
+    response_model=ToolResult,
+    tags=["services"],
+    dependencies=[VIEWER, Depends(may_run_tool)],  # most tools need more than a viewer
+)
 async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response:
     if name not in {tool.name for tool in app.registry.tools()}:
         raise ApiError(404, "not_found", "There is no tool with that name.")

@@ -13,6 +13,7 @@ export type DockTab =
   | "alerts"
   | "predictions"
   | "backtests"
+  | "research"
   | "news"
   | "audit"
   | "data"
@@ -116,12 +117,15 @@ interface Intents {
   chatDraft: { id: number; text: string } | null;
   /** The backtest the results panel should open. */
   backtestId: string | null;
+  /** The research run the research panel should open. */
+  researchId: string | null;
   /** The panel to bring to the front. A new object each time, so asking twice still counts. */
   panel: { id: LeftTab | DockTab | "chart" } | null;
   openPanel: (id: LeftTab | DockTab) => void;
   openTicket: (ticket: { symbol: string; side: Side; quantity?: number; price?: number }) => void;
   askInChat: (text: string) => void;
   openBacktest: (id: string) => void;
+  openResearch: (id: string) => void;
 }
 
 let nextId = 1;
@@ -130,6 +134,7 @@ export const useIntents = create<Intents>()((set) => ({
   ticket: null,
   chatDraft: null,
   backtestId: null,
+  researchId: null,
   panel: null,
   openPanel: (id) => {
     set({ panel: { id } });
@@ -145,5 +150,9 @@ export const useIntents = create<Intents>()((set) => ({
   openBacktest: (backtestId) => {
     set({ backtestId, panel: { id: "backtests" } });
     usePreferences.setState({ dockTab: "backtests" });
+  },
+  openResearch: (researchId) => {
+    set({ researchId, panel: { id: "research" } });
+    usePreferences.setState({ dockTab: "research" });
   },
 }));

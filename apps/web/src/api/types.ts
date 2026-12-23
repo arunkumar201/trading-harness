@@ -226,6 +226,64 @@ export type ServicesData = From<
   }
 >;
 
+/** Research on one stock by the backend's research agents. Not a backtest. */
+export interface ResearchRun {
+  run_id: string;
+  symbol: string;
+  question: string;
+  status: ResearchStatus;
+  created_at: string;
+}
+
+/** All of its text is untrusted: a model that had read the web wrote it, or a stranger did. */
+export interface ResearchClaim {
+  text: string;
+  /** Ids of `ResearchReport.sources`. */
+  sources: string[];
+  agent: string;
+  /** The sources don't prove it. */
+  opinion: boolean;
+  /** Why the reviewer or the checks lowered it. */
+  note: string | null;
+}
+
+export interface ResearchSource {
+  id: string;
+  title: string;
+  /** Its own words, cut short. Empty in old reports. */
+  quote: string;
+  url: string | null;
+  /** The publisher's own date. */
+  as_of: string | null;
+  /** When the backend first had it. */
+  available_at: string | null;
+  provider: string;
+  synthetic: boolean;
+}
+
+export interface ResearchReport {
+  symbol: string;
+  question: string;
+  created_at: string;
+  model: string;
+  claims: ResearchClaim[];
+  sources: ResearchSource[];
+  /** What the reviewer and the checks took out, each with the reason. */
+  removed: string[];
+  warnings: string[];
+  synthetic: boolean;
+}
+
+/** `report` is there only once the run is done. */
+export interface ResearchAnswer {
+  run_id: string;
+  status: ResearchStatus;
+  report: ResearchReport | null;
+}
+
+export const RESEARCH_STATUSES = ["queued", "running", "done", "failed", "cancelled"] as const;
+export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
+
 export type ToolResult = From<"ToolResult", "summary" | "data" | "source" | "as_of" | "synthetic">;
 
 // Predictions ------------------------------------------------------------------------------------
