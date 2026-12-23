@@ -285,6 +285,8 @@ def test_symbol_problems() -> None:
         {"order_type": "LIMIT", "price": float("inf")},
         {"order_type": "LIMIT", "price": -1},
         {"quantity": 0},
+        {"quantity": True},
+        {"order_type": "LIMIT", "price": True},
         {"live": True},
     ],
 )
