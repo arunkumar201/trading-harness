@@ -1,4 +1,6 @@
-"""The checks every order passes, in deterministic code. A missing input means the order is denied.
+"""The checks every order passes, in deterministic code.
+
+A missing or unreadable input, or a check that fails to run, means the order is denied.
 
 The account gathers the facts into a :class:`RiskContext`; the checks here only read it. That keeps
 one list of rules for placing an order, for previewing one, and for a waiting order about to fill.
@@ -6,6 +8,7 @@ one list of rules for placing an order, for previewing one, and for a waiting or
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -19,10 +22,13 @@ from harness.money import PAISE, exact, inr, money
 from harness.orders import Side
 from harness.risk.state import TradingState, allows
 
+log = logging.getLogger(__name__)
+
 
 class ReasonCode(StrEnum):
     """Why an order was denied or cancelled. The names are stable; the sentences may change."""
 
+    INPUT_MISSING = "INPUT_MISSING"
     TRADING_HALTED = "TRADING_HALTED"
     TRADING_REDUCING = "TRADING_REDUCING"
     SIMULATED_PRICE = "SIMULATED_PRICE"
@@ -202,6 +208,33 @@ class RiskContext:
 Check = Callable[[RiskContext], Denial | None]
 
 
+def _inputs(c: RiskContext) -> Denial | None:
+    """A NaN, an infinity or a negative amount would get past a comparison with a limit."""
+
+    def number(x: object) -> bool:
+        return isinstance(x, Decimal) and x.is_finite()
+
+    ok: dict[str, bool] = {}
+    for name in ("equity", "day_start_equity", "peak_equity", "free_cash"):
+        ok[name] = number(getattr(c, name))
+    for name in ("charges", "symbol_exposure", "sector_exposure", "gross_exposure"):
+        ok[name] = number(getattr(c, name)) and getattr(c, name) >= 0
+    # With no price the value is 0, and the instrument check says why.
+    ok["value"] = number(c.value) and (c.value > 0 or (c.value == 0 and c.last is None))
+    for name in ("price", "trigger_price", "last"):
+        x = getattr(c, name)
+        ok[name] = x is None or (number(x) and x > 0)
+    ok["quantity"] = type(c.quantity) is int and c.quantity > 0
+    for name in ("held", "sellable", "bought_this_session"):
+        ok[name] = type(getattr(c, name)) is int
+    for name in ("recent_orders", "strategy_fills"):
+        ok[name] = type(getattr(c, name)) is int and getattr(c, name) >= 0
+    if all(ok.values()):
+        return None
+    bad = ", ".join(name for name, good in ok.items() if not good)
+    return Denial(ReasonCode.INPUT_MISSING, f"The order can't be checked: bad {bad}.")
+
+
 def _state(c: RiskContext) -> Denial | None:
     if allows(c.trading_state, c.side, c.quantity, c.sellable):
         return None
@@ -214,13 +247,19 @@ def _state(c: RiskContext) -> Denial | None:
     return Denial(ReasonCode.TRADING_HALTED, f"Paper trading is stopped: {c.trading_state_reason}")
 
 
+def _tradable(c: RiskContext) -> Denial | None:
+    if c.limits.rule(c.symbol).tradable:
+        return None
+    return Denial(ReasonCode.NOT_TRADABLE, f"Trading in {c.symbol} is switched off.")
+
+
 def _instrument(c: RiskContext) -> Denial | None:
     if not c.simulated_ok:
         return Denial(
             ReasonCode.SIMULATED_PRICE, "The prices are of a different kind than this account's."
         )
-    if not c.limits.rule(c.symbol).tradable:
-        return Denial(ReasonCode.NOT_TRADABLE, f"Trading in {c.symbol} is switched off.")
+    if denial := _tradable(c):
+        return denial
     if c.last is None or not c.listed:
         return Denial(
             ReasonCode.NOT_TRADABLE,
@@ -273,6 +312,11 @@ def _size(c: RiskContext) -> Denial | None:
             "limit for one order.",
         )
     return None
+
+
+def _buy_size(c: RiskContext) -> Denial | None:
+    """A limit on size must not hold back a waiting sell, which only reduces risk."""
+    return None if c.side == "SELL" else _size(c)
 
 
 def _collar(c: RiskContext) -> Denial | None:
@@ -408,13 +452,25 @@ CHECKS: tuple[Check, ...] = (
 )
 
 
+FILL_CHECKS: tuple[Check, ...] = (_tradable, _buy_size, strategy_denial, buy_denial)
+"""Run again when a waiting order is about to fill: limits and prices may have moved."""
+
+
 def decide(context: RiskContext, checks: tuple[Check, ...] = CHECKS) -> Denial | None:
-    """The first check that fails, or None if the order may go ahead."""
-    return next((denial for check in checks if (denial := check(context))), None)
+    """The first check that fails, or None if the order may go ahead. Never raises."""
+    try:
+        return next(
+            (denial for check in (_inputs, *checks) if (denial := check(context))),
+            None,
+        )
+    except Exception:
+        log.exception("risk_check_failed")
+        return Denial(ReasonCode.INPUT_MISSING, "The order can't be checked: a check failed.")
 
 
 __all__ = [
     "CHECKS",
+    "FILL_CHECKS",
     "Denial",
     "InstrumentRule",
     "ReasonCode",
