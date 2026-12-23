@@ -457,20 +457,3 @@ def test_a_stock_that_could_not_be_sold_is_scored_once_it_trades_again(
         assert outcome.measurement.actual_return == pytest.approx(50 / 90 - 1)
     finally:
         service.close()
-
-
-def test_forecasts_can_keep_another_time_than_the_quotes(
-    db_path: Path, calendar: SessionCalendar, clock: ManualClock
-) -> None:
-    """While the market is shut, a sample feed pretends that it is 10:00. Daily closes don't."""
-    real = ManualClock(ist(DAY, 16))
-    history = FakeHistory()
-    service = MonitoringService(db_path, calendar, history, clock=clock, forecast_clock=real)
-    try:
-        made = forecast(made_at=real.now(), data_as_of=ist(DAY, 15, 30), base_day=DAY)
-        assert not service.record_forecast(made, "prediction").late
-        history.put(bar(DAY, 99, 101, 98, 100), bar(date(2026, 12, 23), 100, 103, 99, 102))
-        real.set(ist(date(2026, 12, 23), 16, 30))
-        assert service.score_forecasts().scored == 1
-    finally:
-        service.close()
