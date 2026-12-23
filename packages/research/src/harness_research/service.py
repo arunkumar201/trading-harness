@@ -45,8 +45,12 @@ class ResearchService:
         max_active: int = 3,
         max_per_day: int = 20,
         lease_seconds: float = 30.0,
-        heartbeat_seconds: float = 2.0,
+        heartbeat_seconds: float = 0.5,
     ) -> None:
+        """``heartbeat_seconds`` is how often a worker looks whether its run was cancelled.
+
+        Calls must stop within 2 seconds of a cancel, so it leaves room for a slow or failed look.
+        """
         self.store = store
         self.news = news
         self.model = model
