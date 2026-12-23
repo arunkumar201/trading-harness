@@ -147,6 +147,8 @@ def test_stale_means_old_during_market_hours() -> None:
     now: list[datetime] = [at("10:00:00")]
     feed = MarketFeed(ReplaySource([]), [INFY], clock=lambda: now[0])
     assert feed.is_stale(INFY)
+    for second in range(45, 60):  # a busy stock: a price every second
+        feed.on_tick(tick(f"09:59:{second}", 100))
     feed.on_tick(tick("10:00:00", 100))
     assert not feed.is_stale(INFY)
     now[0] += timedelta(seconds=16)
