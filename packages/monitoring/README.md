@@ -59,6 +59,9 @@ service.metrics.render()  # for /metrics, Prometheus text
 
 ## In the app
 
+`apps/api/src/harness_api/forecasts.py` puts each sample forecast on record after the close. The record and
+its scores keep the real time (`forecast_clock`), because a sample feed runs on a time of its own.
+
 `apps/api/src/harness_api/alerts.py` runs the service in the API process and feeds it live prices. It
 passes `not_fed` for what it has no feed for yet, news and the account, and `create_alert` refuses
 alerts on those. An alert made without `channels` goes to the inbox and every channel that is set up.

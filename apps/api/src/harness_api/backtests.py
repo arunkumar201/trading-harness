@@ -41,18 +41,19 @@ def _start(factory: ProviderFactory) -> None:
     _provider = factory()
 
 
-def _loaded() -> MarketDataProvider:
+def loaded() -> MarketDataProvider:
+    """The provider of the worker process this runs in."""
     assert _provider is not None  # noqa: S101 - set by _start
     return _provider
 
 
 def _warm() -> None:
     with suppress(ToolError):  # no prices loaded yet
-        _loaded().last_session()
+        loaded().last_session()
 
 
 def _backtest(spec: BacktestSpec) -> BacktestReport:
-    return run_backtest(_loaded(), spec)
+    return run_backtest(loaded(), spec)
 
 
 def _tools(provider: MarketDataProvider) -> list[Tool]:
@@ -60,7 +61,7 @@ def _tools(provider: MarketDataProvider) -> list[Tool]:
 
 
 def _tool(name: str, arguments: ToolInput) -> ToolResult:
-    tool = next(t for t in _tools(_loaded()) if t.name == name)
+    tool = next(t for t in _tools(loaded()) if t.name == name)
 
     async def run() -> ToolResult:
         return await tool.handler(arguments)
@@ -71,7 +72,9 @@ def _tool(name: str, arguments: ToolInput) -> ToolResult:
 # --- in the server ----------------------------------------------------------------------------
 
 
-class _Worker:
+class Worker:
+    """One process, started at its first work. After an error or a timeout, call ``stop``."""
+
     def __init__(self, factory: ProviderFactory) -> None:
         self._factory = factory
         self._pool: ProcessPoolExecutor | None = None
@@ -104,8 +107,8 @@ class _Worker:
 class BacktestPool:
     def __init__(self, factory: ProviderFactory, *, workers: int, timeout: float) -> None:
         self._timeout = timeout
-        self._workers = [_Worker(factory) for _ in range(workers)]
-        self._free: asyncio.Queue[_Worker] = asyncio.Queue()
+        self._workers = [Worker(factory) for _ in range(workers)]
+        self._free: asyncio.Queue[Worker] = asyncio.Queue()
         for worker in self._workers:
             self._free.put_nowait(worker)
         self._running: set[asyncio.Task[Any]] = set()

@@ -84,6 +84,8 @@ class Settings(BaseSettings):
 
     # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
     monitoring_db: Path = Path("data/monitoring.db")
+    # Forecast models and the forecasts they made. Written by the API, read by the worker too.
+    forecasts_dir: Path = Path("data/forecasts")
     # From HARNESS_NOTIFY_*. Every channel outside the app is off until it is switched on.
     notify: NotifySettings = NotifySettings()
 

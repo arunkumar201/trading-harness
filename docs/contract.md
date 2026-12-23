@@ -214,7 +214,8 @@ The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an S
 | `delete_alert` | `{"alert_id"}` | `{}` |
 | `list_notifications` | `{"unread_only"?,"before_seq"?,"limit"?}` | `{"notifications":[Notification],"unread":int}`, newest first |
 | `mark_notifications_read` | `{"notification_ids":[str]}` | `{"changed":int}` |
-| `list_forecasts`, `get_forecast`, `get_forecast_scorecard`, `list_audit_log` | see `GET /api/v1/tools` | the forecast record and who changed an alert |
+| `list_forecasts`, `get_forecast`, `get_forecast_scorecard` | see Forecasts below | the forecast record |
+| `list_audit_log` | see `GET /api/v1/tools` | who changed an alert |
 
 ```jsonc
 // AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":"above|below","level"}
@@ -231,6 +232,30 @@ The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an S
 - `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. Without live prices, all are.
 - One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
 - From the chat, alerts can be read but not changed.
+
+## Forecasts (`packages/prediction`, with the record in `packages/monitoring`)
+
+All are tools that only read. With sample prices, the API trains a model for 5 and one for 20 sessions in a process of its
+own, a few minutes after the first start, and then forecasts every stock after each close. A model is trained again when it
+is 60 sessions old or the forecast code changed. Real prices get no forecasts yet. `FORECASTS_DIR` keeps the models and forecasts.
+
+| Tool | Arguments | `data` |
+|---|---|---|
+| `get_stock_rankings` | `{"horizon","allow_experimental"?,"as_of"?,"max_names"?}` | `{"model_id","as_of_session","spec","bullish":[Ranked],"bearish":[Ranked],"considered","rejected":{reason:count},"note","data_kind","model_status"}` |
+| `get_stock_forecast` | `{"instrument_id":"NSE:INFY","horizon"?}` | `{"instrument_id","forecasts":[Forecast]}` |
+| `get_forecast_history` | `{"instrument_id","horizon","limit"?,"since"?}` | `{...,"count","live_count","forecasts":[Forecast]}` |
+| `list_prediction_models` | `{"horizon"?}` | `{"count","models":[{"model_id","status","checks_passed","checks_total","failed_checks":[str],...}]}` |
+| `get_prediction_model_report` | `{"model_id"}` | `{"model"}`, with each check in words |
+| `get_forecast_scorecard` | `{"horizon_sessions"?,"is_sample"?,"decision"?, ...}` | `{"scorecard":{"overall":Scores,"accepted":Scores,"rejected":Scores,"by_regime"}}` |
+
+- `Ranked` is `{"rank","score","forecast":Forecast}`. `Forecast` is described in `packages/prediction/README.md`. Fractions: 0.05 is 5%.
+- Without `data_kind`, the first five read the kind of prices that the app runs on. Nothing saved is a 400 `tool_error`,
+  and `detail` of the `prediction` service says why.
+- The summary starts with the warnings: sample data, a model that failed its checks, a forecast made after the fact.
+- A model on sample prices never passes its checks. Without `allow_experimental` its ranking is empty.
+- A forecast goes on record before the next open or never. The record can't be changed, and is scored once the horizon is over.
+- `is_sample` is false unless given, and `decision` is `accepted`. Send null for the ones that the ranking left out too, which
+  with a sample model are all of them.
 
 ## When paper orders fill
 

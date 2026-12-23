@@ -19,6 +19,7 @@ from typing import TextIO
 import structlog
 from harness.calendar import SessionCalendar
 from harness.market import MarketDataProvider
+from harness.paper import utc_now
 from harness_market import Flag
 from harness_market import Quote as LiveQuote
 from harness_monitoring.clock import SystemClock
@@ -44,7 +45,7 @@ _FROM_PRICES = ("price_level", "percent_move", "volume_jump", "indicator", "stal
 
 
 class FeedClock:
-    """The time for the price feed. It differs from the real time only for sample prices."""
+    """A clock from a function. The feed's differs from the real time only for sample prices."""
 
     def __init__(self, read: Callable[[], datetime]) -> None:
         self._read = read
@@ -149,13 +150,16 @@ def open_alerts(
     provider: MarketDataProvider,
     prices: Feed | None,
     notify: NotifySettings,
+    now: Callable[[], datetime] = utc_now,
 ) -> Alerts:
+    """``now`` is the real time. Forecasts keep to it, because daily closes do."""
     path.parent.mkdir(parents=True, exist_ok=True)
     service = MonitoringService(
         path,
         HarnessCalendar(SessionCalendar()),
         ProviderHistory(provider),
         clock=FeedClock(prices.clock) if prices is not None else None,
+        forecast_clock=FeedClock(now),
         channels=_channels(notify),
     )
     return Alerts(path, service, prices)
