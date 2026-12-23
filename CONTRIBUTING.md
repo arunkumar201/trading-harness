@@ -26,6 +26,7 @@ The scripts work on macOS and Linux. On Windows, use WSL.
 | Test the web app in a browser | `scripts/test.sh e2e`, after `scripts/setup.sh` and `pnpm --dir apps/web exec playwright install chromium` |
 | Run one Python test | `cd packages/harness && uv run --all-packages pytest -k kill_switch` |
 | Run web tests while I type | `pnpm --dir apps/web test:watch` |
+| Update the web types after an API change | `scripts/generate-api-types.sh` |
 | Add a Python package | `uv add --package harness-api httpx` |
 | Add a web package | `pnpm --dir apps/web add zod` |
 

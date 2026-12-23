@@ -42,7 +42,15 @@ connector lives in the API and adds `get_world_events`, `get_world_market_data`.
 
 ## `apps/api` (FastAPI, port 8000)
 
-All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
+All JSON is snake_case. The web app's types come from this API: after a change to its shapes, run
+`scripts/generate-api-types.sh` and commit `apps/web/src/api/schema.gen.ts`. CI fails while that file is old.
+
+Money and prices of the paper account are decimal text, such as `"100000000.01"`, because a JSON number
+can't hold every amount: all rupee fields of `AccountSnapshot`, `OrderView`, `OrderTicket`, `RiskLimits` (also
+`tick_size`) and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
+are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them.
+
+Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 `X-Request-ID` is the trace id. The OpenAPI document is at `/api/openapi.json`, behind login.
 
 | Method and path | Returns |

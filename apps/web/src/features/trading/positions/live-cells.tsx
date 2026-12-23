@@ -7,6 +7,7 @@ import {
   formatSignedInr,
   toneClass,
 } from "@/lib/format";
+import { toNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { selectLast, useQuoteValue } from "@/live/hooks";
 
@@ -14,7 +15,7 @@ import { useLiveHoldings } from "../account/use-live-holdings";
 
 /** The live price, or the account's own last price until the first tick. */
 function useLast({ symbol, last_price }: Position): number {
-  return useQuoteValue(symbol, selectLast) ?? last_price;
+  return useQuoteValue(symbol, selectLast) ?? toNumber(last_price);
 }
 
 export function LastCell({ position }: { position: Position }) {
@@ -26,7 +27,8 @@ export function ValueCell({ position }: { position: Position }) {
 }
 
 /** What was paid, from the account's own figures. `average_price` is rounded and would drift. */
-const costOf = (position: Position): number => position.market_value - position.unrealised_pnl;
+const costOf = ({ market_value, unrealised_pnl }: Position): number =>
+  toNumber(market_value) - toNumber(unrealised_pnl);
 
 export function PnlCell({ position }: { position: Position }) {
   const cost = costOf(position);

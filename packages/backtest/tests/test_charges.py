@@ -84,7 +84,7 @@ def test_the_account_pays_the_rates_of_its_day(day: str, buy_charges: str) -> No
     account = DatedPaperAccount(provider, 1_000_000, slippage_bps=0, clock=SessionClock(provider))
     account.place_order(OrderTicket(symbol="A", side="BUY", quantity=1000))
     provider.advance()
-    assert account.snapshot().charges_paid == float(buy_charges)
+    assert account.snapshot().charges_paid == D(buy_charges)
 
 
 def test_a_sale_in_parts_pays_the_depository_charge_once_a_day() -> None:
@@ -105,7 +105,7 @@ def test_a_sale_in_parts_pays_the_depository_charge_once_a_day() -> None:
     snapshot = account.snapshot()
     paid = {o.id: o.charges for o in snapshot.orders}
     first, second, next_day = (paid[i] for i in ids)
-    assert first - second == pytest.approx(15.34)
+    assert first - second == D("15.34")
     assert next_day == first  # a new day pays it again
     assert snapshot.charges_paid == pytest.approx(bought + first + second + next_day)
 

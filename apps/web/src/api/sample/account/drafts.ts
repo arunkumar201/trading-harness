@@ -2,6 +2,7 @@ import { ApiError } from "../../client";
 import { readDraft } from "../../order-draft";
 import type { OrderDraft, OrderView } from "../../types";
 import { newId } from "../ids";
+import { toMoney } from "../money";
 import { JsonStore } from "../storage";
 import type { PaperAccount } from "./paper-account";
 
@@ -31,8 +32,8 @@ export class OrderDrafts {
     const draft: OrderDraft = {
       id: newId("draft"),
       ticket,
-      estimated_value: value,
-      estimated_charges: charges,
+      estimated_value: toMoney(value),
+      estimated_charges: toMoney(charges),
       expires_at: new Date(this.now() + DRAFT_LIFE_MS).toISOString(),
     };
     this.items = [draft, ...this.items].slice(0, MAX_DRAFTS);
