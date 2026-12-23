@@ -20,6 +20,7 @@ import pytest
 from harness.connectors import MarketConnector
 from harness.market import DataMeta, SyntheticProvider
 from harness.tools import ToolError, ToolRegistry, ToolResult
+from harness.tools.testing import assert_tool_contract
 from harness_research import (
     AnalystConnector,
     Limits,
@@ -455,6 +456,17 @@ async def test_research_tools_through_the_registry(store: SqlRunStore) -> None:
     effects = {t.name: t.effect.value for t in tools.registry.tools()}
     assert {n for n, e in effects.items() if e == "act"} == {"start_research", "cancel_research"}
     assert "simulate" not in effects.values()
+
+    calls: dict[str, dict[str, Any]] = {
+        "start_research": {"symbol": SYMBOL},
+        "get_research_report": {"run_id": run_id},
+        "list_research_runs": {},
+        "cancel_research": {"run_id": run_id},
+        "get_stock_news": {"symbol": SYMBOL},
+    }
+    assert set(calls) == {t.name for t in AnalystConnector(research, tools.run).tools()}
+    for name, arguments in calls.items():
+        await assert_tool_contract(tools.registry.get(name), arguments)
 
 
 # --- how the app joins it ---------------------------------------------------------------------
