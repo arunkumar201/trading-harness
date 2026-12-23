@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # One image for the API and the worker. Build from the repo root.
 
-FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS build
+FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f AS build
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/opt/venv
 RUN pip install --no-cache-dir --root-user-action=ignore uv==0.11.32
 WORKDIR /src
@@ -17,7 +17,7 @@ COPY apps/api apps/api
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --locked --all-packages --no-dev --no-editable
 
-FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+FROM python:3.15-slim-trixie@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
 # LightGBM needs the OpenMP runtime. Debian drops old package versions, so a pinned one breaks later.
 # hadolint ignore=DL3008
 RUN apt-get update \
