@@ -249,7 +249,7 @@ def run_backtest(
         if targets is not None:
             decisions[day] = targets
         snapshot = account.snapshot()
-        equity.append(snapshot.equity)
+        equity.append(float(snapshot.equity))
         for event in account.drain_events():
             if event.type == "OrderCanceled":
                 order = event.payload["order"]

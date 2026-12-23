@@ -1,0 +1,7 @@
+diff --git a/scripts/gate_planted.sh b/scripts/gate_planted.sh
+new file mode 100644
+--- /dev/null
++++ b/scripts/gate_planted.sh
+@@ -0,0 +1,2 @@
++#!/usr/bin/env bash
++echo $1

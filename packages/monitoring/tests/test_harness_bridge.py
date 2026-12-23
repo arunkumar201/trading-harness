@@ -18,7 +18,9 @@ pytest.importorskip("harness")
 from harness.calendar import SessionCalendar as HarnessSessions
 from harness.market import ShareAction, SyntheticProvider
 from harness.tools import Effect, Health, ToolError, ToolRegistry
+from harness.tools.testing import assert_tool_contract
 
+from harness_monitoring.forecasts.models import ForecastRecord
 from harness_monitoring.harness_bridge import (
     HarnessCalendar,
     MonitoringConnector,
@@ -49,6 +51,59 @@ def test_the_connector_works_in_the_app_registry(db_path: Path, clock: ManualClo
     asyncio.run(scenario())
     assert registry.get("create_alert").effect is Effect.SIMULATE
     assert registry.get("get_forecast_scorecard").effect is Effect.READ
+    service.close()
+
+
+def test_every_tool_keeps_the_contract(db_path: Path, clock: ManualClock) -> None:
+    calendar = HarnessCalendar(HarnessSessions({2026: frozenset({HOLIDAY})}))
+    history = ProviderHistory(SyntheticProvider())
+    service = MonitoringService(db_path, calendar, history, clock=clock)
+    tools = {tool.name: tool for tool in MonitoringConnector(service).tools()}
+    now = clock.now()
+    service.record_forecast(
+        ForecastRecord.model_validate(
+            {
+                "forecast_id": "f1",
+                "instrument_id": "NSE:TCS",
+                "model_version": "m1",
+                "made_at": now,
+                "data_as_of": now,
+                "base_day": calendar.local_date(now),
+                "horizon_sessions": 1,
+                "reference_price": "100",
+                "direction": "bullish",
+                "probability": 0.6,
+                "decision": "accepted",
+                "cost_bps": 0,
+                "thesis": {"summary": "s"},
+                "is_sample": False,
+            }
+        ),
+        "test",
+    )
+
+    async def scenario() -> None:
+        trigger = {"kind": "price_level", "side": "above", "level": "100"}
+        made = await assert_tool_contract(
+            tools["create_alert"], {"name": "x", "instrument_id": "NSE:TCS", "trigger": trigger}
+        )
+        alert = {"alert_id": made.data["alert"]["id"]}
+        calls: dict[str, dict[str, object]] = {
+            "list_alerts": {},
+            "set_alert_enabled": {**alert, "enabled": False},
+            "delete_alert": alert,
+            "list_notifications": {},
+            "mark_notifications_read": {"notification_ids": ["n1"]},
+            "list_forecasts": {},
+            "get_forecast": {"forecast_id": "f1"},
+            "get_forecast_scorecard": {},
+            "list_audit_log": {},
+        }
+        assert {"create_alert", *calls} == set(tools)
+        for name, arguments in calls.items():
+            await assert_tool_contract(tools[name], arguments)
+
+    asyncio.run(scenario())
     service.close()
 
 

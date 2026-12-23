@@ -88,7 +88,7 @@ describe("requests", () => {
     order_type: "MARKET",
     status: "REJECTED",
     average_price: null,
-    charges: 0,
+    charges: "0.00",
     reason: "Kill switch is on.",
     placed_at: "2026-12-21T04:00:00Z",
     extra: "ignored",
@@ -131,7 +131,7 @@ describe("requests", () => {
   });
 
   it("escapes ids and keeps the event limit in range", async () => {
-    const events = { events: [], meta: { source: "x", as_of: null, health: "ok", detail: null } };
+    const events = { events: [], meta: { source: "x", as_of: null, health: "ok", detail: "" } };
     const { api, paths } = apiWith(({ path }) => json(path.includes("events") ? events : order));
     await api.cancelOrder("a/b?c");
     await api.getEvents(500);

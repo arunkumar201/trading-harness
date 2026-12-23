@@ -5,7 +5,10 @@ Three parts are built side by side. This page is what they agree on. Change it f
 ## `packages/harness` (Python library, no web, no database)
 
 ```python
-# harness/tools.py     Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, ToolError
+# harness/tools/       Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, and the errors:
+#   ToolError > ToolInputError, ToolTimeout, ToolUnavailable, ToolForbidden
+#   The registry checks the arguments, stops a tool at Tool.timeout_s, and refuses an `admin` tool to everyone
+# harness/tools/testing.py   assert_tool_contract(tool, arguments): the checks every tool must pass
 
 # harness/market.py
 class Bar(BaseModel): date, open, high, low, close, volume
@@ -27,7 +30,7 @@ class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
-# harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), purged_walk_forward(...), factor_ic(...)
+# harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
 # harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
 # harness/connectors.py  MarketConnector(provider), ResearchConnector(provider, on_run=None), PaperConnector(account)
@@ -39,7 +42,15 @@ connector lives in the API and adds `get_world_events`, `get_world_market_data`.
 
 ## `apps/api` (FastAPI, port 8000)
 
-All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
+All JSON is snake_case. The web app's types come from this API: after a change to its shapes, run
+`scripts/generate-api-types.sh` and commit `apps/web/src/api/schema.gen.ts`. CI fails while that file is old.
+
+Money and prices of the paper account are decimal text, such as `"100000000.01"`, because a JSON number
+can't hold every amount: all rupee fields of `AccountSnapshot`, `OrderView`, `OrderTicket`, `RiskLimits` (also
+`tick_size`) and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
+are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them.
+
+Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 `X-Request-ID` is the trace id. The OpenAPI document is at `/api/openapi.json`, behind login.
 
 | Method and path | Returns |
@@ -124,6 +135,8 @@ sends a `: still working` comment line every 15 seconds.
 // OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
 ```
 
+- A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
+  and places nothing.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),
@@ -168,6 +181,30 @@ The chat tool is `draft_paper_order`. It checks the order and changes nothing. I
 Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and returns `OrderView`; confirming again
 returns the same order. 404 unknown, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
 start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
+
+## Core process (internal, port 8001)
+
+`python -m harness_api.core`, one per account, on PostgreSQL only. It holds a row in
+`account_leases` and fences every write with its token. A second one waits. The API doesn't send
+it commands yet: `harness_api.core.commands.CoreClient` is ready for that.
+
+```
+GET  /healthz    200 while the process runs
+GET  /readyz     200 when it owns the account and takes commands, else 503
+POST /commands   Authorization: Bearer $CORE_SECRET
+                 Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
+                 {"command": {...}, "sender": {"kind", "session", "fresh", "conversation", "trace_id"}}
+```
+
+| `command.type` | Fields | Reply |
+|---|---|---|
+| `PlaceOrder` | `ticket` (an `OrderTicket`) | `OrderView` |
+| `CancelOrder` | `order_id` | `OrderView` |
+| `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in |
+| `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs a person who just logged in |
+
+Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`
+(503) means this process doesn't own the account and nothing was changed.
 
 ## `apps/web` (React, Vite, shadcn/ui; dev port 5173)
 

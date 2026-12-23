@@ -1,0 +1,6 @@
+diff --git a/gate_planted.py b/gate_planted.py
+new file mode 100644
+--- /dev/null
++++ b/gate_planted.py
+@@ -0,0 +1,1 @@
++AWS_KEY = "@FAKE_KEY@"

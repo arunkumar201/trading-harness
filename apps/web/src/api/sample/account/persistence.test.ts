@@ -20,7 +20,7 @@ it("opens with three settled positions, their orders and balanced books", async 
   expect(account.orders.every(({ status }) => status === "COMPLETE")).toBe(true);
   expect(account.orders.every(({ placed_at }) => placed_at < "2026-12-22")).toBe(true);
   expect(booksTotal(account)).toBe(STARTING_CASH);
-  expect(account).toMatchObject({ starting_cash: 1_000_000, synthetic: true });
+  expect(account).toMatchObject({ starting_cash: "1000000.00", synthetic: true });
 });
 
 it("lets a first visitor sell, but not shares they just bought", async () => {
@@ -50,14 +50,14 @@ it("keeps the NSE and BSE shares of a company apart", async () => {
 it("comes back after a reload with the same account and sensible prices", async () => {
   const api = open();
   await api.placeOrder(ticket());
-  await api.placeOrder(ticket({ order_type: "LIMIT", price: 500, symbol: "TCS" }));
+  await api.placeOrder(ticket({ order_type: "LIMIT", price: "500", symbol: "TCS" }));
   const before = await api.getAccount();
   const after = await open().getAccount();
   expect(after.cash).toBe(before.cash);
   expect(after.orders).toEqual(before.orders);
   after.positions.forEach((position, i) => {
-    const last = before.positions[i]?.last_price ?? 0;
-    expect(Math.abs(position.last_price / last - 1)).toBeLessThan(0.01);
+    const last = Number(before.positions[i]?.last_price);
+    expect(Math.abs(Number(position.last_price) / last - 1)).toBeLessThan(0.01);
   });
 });
 
@@ -100,7 +100,7 @@ it("fills a waiting order as the live market moves", async () => {
   const last = rows.find(({ symbol }) => symbol === "SBIN")?.last ?? 0;
   const price = Math.round((last - 0.5) * 20) / 20;
   const { id, status } = await api.placeOrder(
-    ticket({ symbol: "SBIN", order_type: "LIMIT", price }),
+    ticket({ symbol: "SBIN", order_type: "LIMIT", price: String(price) }),
   );
   expect(status).toBe("OPEN");
   let found;
@@ -109,5 +109,5 @@ it("fills a waiting order as the live market moves", async () => {
     found = (await api.getAccount()).orders.find((order) => order.id === id);
   }
   expect(found?.status).toBe("COMPLETE");
-  expect(found?.average_price).toBeLessThanOrEqual(price);
+  expect(Number(found?.average_price)).toBeLessThanOrEqual(price);
 });

@@ -1,5 +1,5 @@
 import { type AccountSnapshot, ORDER_TYPES, type OrderView } from "../types";
-import { flag, list, nullable, number, object, oneOf, text } from "./decode";
+import { flag, list, money, nullable, number, object, oneOf, text } from "./decode";
 import { stockKey } from "./market-shapes";
 
 export const orderView = object<OrderView>({
@@ -9,42 +9,41 @@ export const orderView = object<OrderView>({
   quantity: number,
   filled_quantity: number,
   order_type: oneOf(ORDER_TYPES),
-  // Older answers leave these two out.
-  price: nullable(number),
-  trigger_price: nullable(number),
+  price: nullable(money),
+  trigger_price: nullable(money),
   status: oneOf(["OPEN", "PARTIAL", "COMPLETE", "CANCELLED", "REJECTED"]),
-  average_price: nullable(number),
-  charges: number,
+  average_price: nullable(money),
+  charges: money,
   reason: nullable(text),
   placed_at: text,
 });
 
 export const accountSnapshot = object<AccountSnapshot>({
-  cash: number,
-  equity: number,
-  starting_cash: number,
-  realised_pnl: number,
-  unrealised_pnl: number,
-  charges_paid: number,
+  cash: money,
+  equity: money,
+  starting_cash: money,
+  realised_pnl: money,
+  unrealised_pnl: money,
+  charges_paid: money,
   positions: list(
     object({
       symbol: stockKey,
       quantity: number,
-      average_price: number,
-      last_price: number,
-      market_value: number,
-      unrealised_pnl: number,
+      average_price: money,
+      last_price: money,
+      market_value: money,
+      unrealised_pnl: money,
       sellable_quantity: number,
     }),
   ),
   orders: list(orderView),
   limits: object({
-    max_order_value: number,
+    max_order_value: money,
     max_position_pct: number,
     max_open_positions: number,
-    max_daily_loss: number,
+    max_daily_loss: money,
   }),
   kill_switch: object({ engaged: flag, reason: nullable(text) }),
   synthetic: flag,
-  as_of: nullable(text),
+  as_of: text,
 });

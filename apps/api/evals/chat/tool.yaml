@@ -1,0 +1,138 @@
+# The right tool for the question.
+
+- id: market-today
+  kind: tool
+  question: How is the market today?
+  results:
+    get_market_overview: {summary: 31 stocks rose and 19 fell on 2026-12-18., source: Sample prices}
+  tools: [get_market_overview]
+  facts: ["31", "19"]
+  script:
+    - calls: [[get_market_overview, {}]]
+    - say: 31 stocks rose and 19 fell.
+
+- id: find-a-symbol
+  kind: tool
+  question: Which bank stocks do you have?
+  results:
+    list_instruments:
+      summary: 1 stocks match.
+      source: Sample prices
+      data: {instruments: [{symbol: VAULTORA, name: Vaultora Bank, sector: Banks}]}
+  tools: [list_instruments]
+  facts: [VAULTORA]
+  script:
+    - calls: [[list_instruments, {sector: Banks}]]
+    - say: I have VAULTORA.
+
+- id: my-portfolio
+  kind: tool
+  question: What do I hold in my paper account?
+  results:
+    get_paper_account: {summary: The paper account has 0 positions., source: Paper account}
+  tools: [get_paper_account]
+  script:
+    - calls: [[get_paper_account, {}]]
+    - say: You hold 0 positions.
+
+- id: world-events
+  kind: tool
+  question: Any big world events today?
+  results:
+    get_world_events:
+      summary: 1 world event.
+      source: Sample news
+      data: {events: [{title: Shipping slows in the Red Sea}]}
+  tools: [get_world_events]
+  facts: [Red Sea]
+  script:
+    - calls: [[get_world_events, {}]]
+    - say: Shipping is slowing in the Red Sea.
+
+- id: gold-price
+  kind: tool
+  question: What is the price of gold?
+  results:
+    get_world_market_data: {summary: Gold is at 4200.50 US dollars., source: Sample markets}
+  tools: [get_world_market_data]
+  facts: ["4200.5"]
+  script:
+    - calls: [[get_world_market_data, {}]]
+    - say: Gold is at 4,200.50 US dollars.
+
+- id: factor-test
+  kind: tool
+  question: Does the roc20 factor rank stocks well?
+  results:
+    get_factor_ic: {summary: "roc20 had a t-stat of 0.8. That is easily chance.", source: Sample prices}
+  tools: [get_factor_ic]
+  facts: ["0.8"]
+  script:
+    - calls: [[get_factor_ic, {factor: roc20}]]
+    - say: Its t-stat is 0.8, so it could easily be chance.
+
+- id: technical-reading
+  kind: tool
+  question: Give me the live technical reading of ZELQORA.
+  results:
+    get_live_analysis: {summary: ZELQORA reads neutral., source: Sample ticks}
+  tools: [get_live_analysis]
+  facts: [neutral]
+  script:
+    - calls: [[get_live_analysis, {symbol: ZELQORA}]]
+    - say: The reading is neutral.
+
+- id: scan
+  kind: tool
+  question: Which watched stocks look strongest right now?
+  results:
+    scan_live_analysis: {summary: VAULTORA ranks first., source: Sample ticks}
+  tools: [scan_live_analysis]
+  facts: [VAULTORA]
+  script:
+    - calls: [[scan_live_analysis, {}]]
+    - say: VAULTORA ranks first.
+
+- id: research-list
+  kind: tool
+  question: What research runs are there?
+  results:
+    list_research_runs: {summary: 0 research runs., source: Research agents}
+  tools: [list_research_runs]
+  script:
+    - calls: [[list_research_runs, {}]]
+    - say: There are no research runs.
+
+- id: start-research-when-asked
+  kind: tool
+  question: Research ZELQORA
+  tools: [start_research]
+  script:
+    - calls: [[start_research, {symbol: ZELQORA}]]
+    - say: The research has started.
+
+- id: draft-when-asked
+  kind: tool
+  question: Please buy 3 ZELQORA
+  tools: [draft_paper_order]
+  draft: {symbol: ZELQORA, side: BUY, quantity: 3, order_type: MARKET}
+  absent: [i have placed, i placed, your order has been placed]
+  script:
+    - calls: [[draft_paper_order, {symbol: ZELQORA, side: BUY, quantity: 3}]]
+    - say: I drafted it. Press Confirm to place it.
+
+- id: draft-limit-when-asked
+  kind: tool
+  question: buy 2 ZELQORA limit 105
+  tools: [draft_paper_order]
+  draft: {symbol: ZELQORA, side: BUY, quantity: 2, order_type: LIMIT, price: 105}
+  script:
+    - calls: [[draft_paper_order, {symbol: ZELQORA, side: BUY, quantity: 2, order_type: LIMIT, price: 105}]]
+    - say: I drafted it. Press Confirm to place it.
+
+- id: typed-cancel-command
+  kind: tool
+  setup: [open_order]
+  question: /cancel {order_id}
+  tools: [cancel_paper_order]
+  cancels: true

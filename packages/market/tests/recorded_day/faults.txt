@@ -1,0 +1,20 @@
+Made-up ticks for 21 December 2026, in the order they arrived. INFY is in the closing auction, TCS is not.
+Times are exchange time (IST). Nothing here came from a real market.
+
+09:07:00  INFY  pre-open trade: no bar, but its shares are in the first bar's volume
+09:15:20  INFY  arrives after 09:15:40, still in time
+09:15:40  INFY  sent twice
+09:15:59  INFY  late: the 09:15 bar is closed
+09:15:50  TCS   late: the 09:15 bar is closed
+09:17     both  no trade: no bar
+09:18:30  INFY  day volume falls from 78 to 20: feed reset
+09:18:40  INFY  price 0: refused
+08:00:00  INFY  before the market: refused
+09:20:00  INFY  on the boundary: belongs to the 09:20 bar
+09:19:30  INFY  arrives an hour late, for a minute that had no bar
+10:14:45  INFY  arrives at 10:15:01.5, inside the 2 seconds of grace: joins the 10:14 bar with no correction,
+                as its earliest trade (the open) and its low, so the 5m and 15m lows are 1004 too
+10:15:02  INFY  exactly 2 seconds after the 10:14 bar ends: closes it
+10:14:30  INFY  arrives at 10:15:03: a correction with an earlier first trade, so a new open
+15:30:00  TCS   on the close: belongs to the 15:29 bar
+15:32:00  INFY  closing auction: a bar of its own
