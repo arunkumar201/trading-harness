@@ -15,6 +15,7 @@ HELP = """Commands you can use:
 - `/quote SYMBOL` the newest price. `quote SYMBOL` works too
 - `/price SYMBOL` recent prices
 - `/backtest momentum` test a strategy (`momentum`, `mean_reversion` or `equal_weight`)
+- `/replay momentum` the same strategies, order by order through the paper account's rules
 - `/portfolio` your paper account
 - `/buy SYMBOL 10` and `/sell SYMBOL 10` draft a paper order. You confirm it on the card.
   It fills at a later session's close. Add `limit 1500` for a limit order
@@ -39,6 +40,7 @@ COMMANDS = frozenset(
         "price",
         "quote",
         "backtest",
+        "replay",
         "research",
         "report",
         "stop",
@@ -107,9 +109,10 @@ async def run_command(turn: Turn) -> None:
             await _call(turn, "cancel_research", {"run_id": rest.split()[0]})
         else:
             turn.say("Which run? For example `/stop ID`.")
-    elif name == "backtest":
+    elif name in ("backtest", "replay"):
         strategy = rest.split()[0].lower().replace("-", "_") if rest else "momentum"
-        await _call(turn, "run_backtest", {"strategy": strategy})
+        tool = "run_backtest" if name == "backtest" else "replay_backtest"
+        await _call(turn, tool, {"strategy": strategy})
     elif name in ("buy", "sell"):
         await _order(turn, name)
     elif name == "cancel":

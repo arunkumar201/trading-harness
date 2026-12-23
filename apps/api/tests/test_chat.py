@@ -44,6 +44,7 @@ async def test_commands(client: Client) -> None:
         "/quote zelqora": "get_quote",
         "quote ZELQORA": "get_quote",
         "/backtest momentum": "run_backtest",
+        "/replay equal-weight": "replay_backtest",
         "/portfolio": "get_paper_account",
     }.items():
         events = await client.ask(command)

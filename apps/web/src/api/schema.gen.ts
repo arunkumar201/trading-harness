@@ -696,18 +696,18 @@ export interface components {
              */
             initial_capital: number;
             /**
+             * Slippage Bps
+             * @description Price lost on each trade, in hundredths of a percent.
+             * @default 5
+             */
+            slippage_bps: number;
+            /**
              * Costs
              * @description Broker whose delivery charges apply. zero turns them off.
              * @default zerodha
              * @enum {string}
              */
             costs: "zerodha" | "upstox" | "fyers" | "dhan" | "full_service" | "zero";
-            /**
-             * Slippage Bps
-             * @description Price lost on each trade, in hundredths of a percent.
-             * @default 5
-             */
-            slippage_bps: number;
         };
         /**
          * Bar

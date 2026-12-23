@@ -8,6 +8,7 @@ from harness_backtest.engine import RunResult, Split, TradingRun, run_backtest
 from harness_backtest.replay import IndexUniverse, ReplayProvider
 from harness_backtest.report import build_report
 from harness_backtest.strategy import Pacer, RankedStrategy, submit
+from harness_backtest.tool import replay_tool
 
 __all__ = [
     "BandRow",
@@ -27,6 +28,7 @@ __all__ = [
     "charges_for",
     "check_lookahead",
     "rates_on",
+    "replay_tool",
     "run_backtest",
     "submit",
 ]

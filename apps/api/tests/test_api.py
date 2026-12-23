@@ -55,6 +55,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_price_history",
         "get_market_overview",
         "run_backtest",
+        "replay_backtest",
         "get_factor_ic",
         "get_paper_account",
         "draft_paper_order",
@@ -165,6 +166,31 @@ async def test_a_backtest_from_a_tool_is_saved_too(client: Client) -> None:
     assert (await client.get(f"/api/v1/research/backtests/{run_id}")).status_code == 200
 
 
+async def test_a_replay_runs_in_the_pool_and_is_not_saved_or_booked(client: Client) -> None:
+    before = (await client.get("/api/v1/paper/account")).json()
+    reply = await client.post("/api/v1/tools/replay_backtest", json={"arguments": {}})
+    result = reply.json()
+    assert reply.status_code == 200, reply.text
+    assert result["synthetic"] is True and "replayed" in result["summary"]
+    assert result["data"]["orders_filled"] > 0
+    assert (await client.get("/api/v1/research/backtests")).json()["runs"] == []
+    assert (await client.get("/api/v1/paper/account")).json() == before
+
+
+async def test_a_replay_counts_as_a_backtest_for_the_limits(connect: Connect) -> None:
+    async with connect(backtests_per_minute=1) as client:
+        path = "/api/v1/tools/{}"
+        body = {"arguments": {"symbols": ["NOSUCH"]}}
+        first = await client.post(path.format("replay_backtest"), json=body)
+        assert first.status_code == 400 and "NOSUCH" in first.json()["error"]["message"]
+        for tool in ("run_backtest", "replay_backtest"):
+            again = await client.post(path.format(tool), json=body)
+            assert "more than 1 backtests in a minute" in again.json()["error"]["message"]
+    async with connect(backtest_timeout_seconds=0.001) as client:
+        slow = await client.post(path.format("replay_backtest"), json={"arguments": {}})
+        assert "longer than 0.001 seconds" in slow.json()["error"]["message"]
+
+
 async def test_paper_orders(client: Client) -> None:
     placed = (await client.post("/api/v1/paper/orders", json=ORDER)).json()
     assert placed["status"] == "OPEN" and placed["filled_quantity"] == 0  # no known close
@@ -172,6 +198,8 @@ async def test_paper_orders(client: Client) -> None:
     assert account["orders"][0]["status"] == "COMPLETE"
     assert account["positions"][0]["symbol"] == "ZELQORA"
     assert account["orders"][0]["id"] == placed["id"]
+    assert placed["filled_at"] is None
+    assert account["orders"][0]["filled_at"] == f"{account['as_of']}T10:00:00Z"
     assert account["synthetic"] is True
 
     refused = await client.post("/api/v1/paper/orders", json={**ORDER, "side": "SELL"})
@@ -198,8 +226,6 @@ async def test_cancel_and_kill_switch(client: Client) -> None:
     await client.post("/api/v1/paper/orders", json=limit)
     stop = {"engaged": True, "reason": "Lunch"}
     stopped = (await client.post("/api/v1/paper/kill-switch", json=stop)).json()
-    assert placed["filled_at"] is None
-    assert account["orders"][0]["filled_at"] == f"{account['as_of']}T10:00:00Z"
     assert stopped["kill_switch"] == {"engaged": True, "reason": "Lunch"}
     assert all(order["status"] == "CANCELLED" for order in stopped["orders"])
     assert (await client.post("/api/v1/paper/orders", json=ORDER)).json()["status"] == "REJECTED"

@@ -33,6 +33,7 @@ CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
 NO_PRICE_TOOLS = {
     "get_world_events",
     "get_world_market_data",
+    "get_service_status",
     "start_research",
     "get_research_report",  # says so itself once there is a report: test_research_chat.py
     "list_research_runs",
@@ -43,9 +44,11 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_price_history": {"symbol": SYMBOL},
     "get_market_overview": {},
     "run_backtest": {},
+    "replay_backtest": {},
     "get_factor_ic": {"factor": "roc20"},
     "get_paper_account": {},
     "draft_paper_order": {"symbol": SYMBOL, "side": "BUY", "quantity": 1},
+    "get_quote": {"symbol": SYMBOL},
     "get_live_analysis": {"symbol": SYMBOL},
     "scan_live_analysis": {},
     "get_analysis_events": {},

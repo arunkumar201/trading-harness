@@ -22,6 +22,7 @@ from harness.connectors import ResearchConnector
 from harness.market import MarketDataProvider
 from harness.research import BacktestReport, BacktestSpec, run_backtest
 from harness.tools import Tool, ToolError, ToolInput, ToolResult
+from harness_backtest import replay_tool
 
 log = structlog.get_logger("harness_api.backtests")
 
@@ -54,8 +55,12 @@ def _backtest(spec: BacktestSpec) -> BacktestReport:
     return run_backtest(_loaded(), spec)
 
 
+def _tools(provider: MarketDataProvider) -> list[Tool]:
+    return [*ResearchConnector(provider).tools(), replay_tool(provider)]
+
+
 def _tool(name: str, arguments: ToolInput) -> ToolResult:
-    tool = next(t for t in ResearchConnector(_loaded()).tools() if t.name == name)
+    tool = next(t for t in _tools(_loaded()) if t.name == name)
 
     async def run() -> ToolResult:
         return await tool.handler(arguments)
@@ -158,7 +163,7 @@ class BacktestPool:
 
 
 class PooledResearchConnector(ResearchConnector):
-    """The harness's research tools, run in the pool and saved."""
+    """The harness's research tools and the replay, run in the pool. Backtests are saved."""
 
     def __init__(
         self,
@@ -173,7 +178,7 @@ class PooledResearchConnector(ResearchConnector):
         self._save = save
 
     def tools(self) -> list[Tool]:
-        return [replace(tool, handler=self._handler(tool.name)) for tool in super().tools()]
+        return [replace(tool, handler=self._handler(tool.name)) for tool in _tools(self._provider)]
 
     def _handler(self, name: str) -> Callable[[Any], Awaitable[ToolResult]]:
         async def handle(arguments: ToolInput) -> ToolResult:
