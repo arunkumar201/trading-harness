@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
@@ -56,6 +57,8 @@ _SECURITY_HEADERS = {
     "Cache-Control": "no-store",
 }
 _HSTS = "max-age=31536000"
+# A null character in a JSON body, unless its backslash is escaped itself and the text is about one.
+_NULL_IN_JSON = re.compile(rb"(?<!\\)(?:\\\\)*\\u0000")
 
 Check = Callable[[Scope, Headers], Awaitable[Caller]]
 
@@ -118,6 +121,15 @@ def _replay(body: bytes, receive: Receive) -> Receive:
 def route_path(scope: Scope) -> str:
     """The path the router matches: without the prefix a proxy or ``--root-path`` adds."""
     return str(scope["path"]).removeprefix(str(scope.get("root_path", "")))
+
+
+def _has_null(scope: Scope, body: bytes) -> bool:
+    """PostgreSQL can't store a null character, so no path, query or text may bring one in."""
+    return route_path(scope).startswith("/api/") and (
+        "\x00" in scope["path"]
+        or b"%00" in scope.get("query_string", b"")
+        or (b"\\u0000" in body and _NULL_IN_JSON.search(body) is not None)
+    )
 
 
 class RequestMiddleware:
@@ -223,6 +235,10 @@ class RequestMiddleware:
             body = None if refused is not None else await self._read_body(scope, receive)
             if refused is None and body is None:
                 refused = self._too_large()
+            elif body is not None and _has_null(scope, body):
+                refused = error_response(
+                    422, "invalid_request", "The request has a null character in it."
+                )
             if refused is not None:
                 await refused(scope, receive, timed_send)
             else:

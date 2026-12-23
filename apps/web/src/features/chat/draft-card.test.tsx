@@ -29,6 +29,7 @@ const draftOf = (changes: Partial<OrderDraft> = {}): OrderDraft => ({
   },
   estimated_value: "35000",
   estimated_charges: "41.65",
+  draft_hash: "h1",
   expires_at: inMs(5 * MINUTE),
   ...changes,
 });
@@ -103,6 +104,7 @@ const box = () => screen.getByRole("textbox", { name: "Message" });
 const card = () => screen.getByRole("group", { name: "Paper order: Buy 10 TCS" });
 const status = () => within(card()).getByRole("status");
 const button = (name: RegExp) => within(card()).getByRole("button", { name });
+const left = () => Number(/Time left0 min (\d+) s/.exec(card().textContent ?? "")?.[1]);
 const noButton = (name: RegExp) =>
   expect(within(card()).queryByRole("button", { name })).not.toBeInTheDocument();
 
@@ -119,12 +121,16 @@ it("shows the order in plain words and places nothing by itself", async () => {
   await ask({ confirmDraft });
   const text = card();
   expect(text).toHaveTextContent("Paper money");
+  expect(text).toHaveTextContent("AccountPaper account");
+  expect(text).toHaveTextContent("SideBuy");
   expect(text).toHaveTextContent("StockTCS, NSE");
   expect(text).toHaveTextContent("Quantity10 shares");
   expect(text).toHaveTextContent("Order typeLimit");
   expect(text).toHaveTextContent("Price₹3,500.00 or better");
   expect(text).toHaveTextContent("Value, about₹35,000.00");
   expect(text).toHaveTextContent("Charges, about₹41.65");
+  expect(text).toHaveTextContent("Price dataFrom the market");
+  expect(text).toHaveTextContent(/Time left(4 min 5\d|5 min 0) s/);
   expect(status()).toHaveTextContent(/only if you confirm.*Open until \d\d:\d\d:\d\d IST/);
   expect(button(/^Confirm/)).toHaveAccessibleName("Confirm Buy 10 TCS");
   expect(button(/^Dismiss/)).toHaveAccessibleName("Dismiss Buy 10 TCS");
@@ -161,7 +167,7 @@ it("places the order on Confirm, says what became of it and refreshes the accoun
   const { user } = await ask({ confirmDraft, getAccount }, draftOf(), panels);
   expect(getAccount).toHaveBeenCalledOnce();
   await user.click(button(/^Confirm/));
-  expect(confirmDraft).toHaveBeenCalledExactlyOnceWith("d1");
+  expect(confirmDraft).toHaveBeenCalledExactlyOnceWith("d1", "h1");
   expect(status()).toHaveTextContent("Filled at ₹3,490.00. Charges ₹41.50. Order S-4.");
   expect(getAccount).toHaveBeenCalledTimes(2);
   noButton(/^Confirm/);
@@ -259,6 +265,32 @@ it.each([
   expect(card()).toHaveFocus();
 });
 
+it("says so when the draft changed after it was shown, and can't be confirmed again", async () => {
+  const changed = new ApiError("draft_changed", "Changed.", 409);
+  const { user } = await ask({ confirmDraft: confirms().mockRejectedValue(changed) });
+  await user.click(button(/^Confirm/));
+  expect(status()).toHaveTextContent(/changed after it was shown.*placed nothing\.$/);
+  noButton(/^Confirm/);
+  // A new look: the order as it was shown is asked for again, and gets a card of its own.
+  await user.click(button(/^Ask again/));
+  expect(box()).toHaveValue("/buy TCS 10 limit 3500");
+});
+
+it("says that nothing was placed when the backend knows that much", async () => {
+  const stopped = new ApiError("core_unavailable", "Trading can't be reached.", 503);
+  const { user } = await ask({ confirmDraft: confirms().mockRejectedValue(stopped) });
+  await user.click(button(/^Confirm/));
+  expect(status()).toHaveTextContent("Not placed. Trading can't be reached.");
+  expect(button(/^Confirm/)).toBeVisible();
+});
+
+it("counts the time left down, outside the text that a screen reader is told of", async () => {
+  await ask({}, () => draftOf({ expires_at: inMs(30_000) }));
+  const first = left();
+  await waitFor(() => expect(left()).toBeLessThan(first), { timeout: 3000 });
+  expect(status()).not.toHaveTextContent("Time left");
+});
+
 it("expires on its own, without losing the keyboard", async () => {
   await ask({}, () => draftOf({ expires_at: inMs(1000) }));
   act(() => button(/^Confirm/).focus());
@@ -327,6 +359,7 @@ it("drafts and then trades on the sample account", async () => {
   const { user } = renderPanel(<ChatPanel />, api);
   await user.type(box(), "/buy TCS 10{Enter}");
   await screen.findByRole("group", { name: "Paper order: Buy 10 TCS" });
+  expect(card()).toHaveTextContent("Price dataSample data, not a real market");
   expect((await api.getAccount()).orders).toHaveLength(before);
   await user.click(button(/^Confirm/));
   await waitFor(() => expect(status()).toHaveTextContent(/^Filled/));

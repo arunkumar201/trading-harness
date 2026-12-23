@@ -243,6 +243,28 @@ async def test_a_lost_database_costs_no_tries(bus: Bus, engine: AsyncEngine, boo
     assert await bus.dead("orders") == []
 
 
+async def test_restarts_without_a_database_cost_no_tries(
+    bus: Bus, engine: AsyncEngine, booked: Any
+) -> None:
+    refused = 0
+
+    def fail(*_: Any) -> None:
+        nonlocal refused
+        refused += 1
+        raise OperationalError("x", None, OSError("gone"))
+
+    await bus.publish("orders", make("a"))
+    sql_event.listen(engine.sync_engine, "before_cursor_execute", fail)
+    for _ in range(4):  # more often than the message may be tried
+        before = refused
+        async with running(bus, engine, max_tries=2, timeout=0.05):
+            await becomes(lambda before=before: refused > before + 2, True)
+    sql_event.remove(engine.sync_engine, "before_cursor_execute", fail)
+    async with running(bus, engine, max_tries=2, timeout=0.05):
+        await becomes(booked, ["a"])
+    assert await bus.dead("orders") == []
+
+
 # --- only a real Redis can show these ---------------------------------------------------------
 
 KILLED = """

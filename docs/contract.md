@@ -73,6 +73,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
+| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
@@ -90,7 +91,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
-| `POST /api/v1/paper/drafts/{id}/confirm` | `OrderView`; see drafts below |
+| `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
@@ -120,6 +121,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "stocks":["..20 at most"],"stocks_total":1,"stocks_without_prices":["IOC"]}]}
 // A link is a rule written by hand, never a forecast, and `strength` is a judgement. `direction` 0 is unclear. `source` is
 // where the reason comes from. `stocks_without_prices` are named by a rule, but this app has no prices for them.
+
+// DailySourceStatus: the daily prices that the worker collects. Dates are sessions. One is expected from 08:00 IST
+// the next day, and "late" means that the expected one is not complete. "rows" and the rejected rows are those of
+// the last complete session. "problem" is set when a year has no holiday list, and then the gaps are not known.
+{"source":"sample|nse|bse","synthetic":false,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
+ "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
+ "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
@@ -308,11 +316,21 @@ The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an S
 
 ## When paper orders fill
 
-- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the close
-  of each later session, until it fills or is cancelled. Placed from 15:00 IST on, that day's close
-  doesn't count. Screens should say "waits for the next session's close".
-- A split or bonus changes the shares held, pays cash for any part of a share, and cancels the stock's
-  waiting orders (`reason_code` `CORPORATE_ACTION`).
+- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the next
+  close. If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour
+  of a session (from 15:00 IST on a normal day) or later, it is for the next session. Screens should
+  say "waits for the next session's close".
+- On a day without a session an order is `REJECTED` with `reason_code` `NO_SESSION`. The reason names
+  the holiday and the next session. Weekends count too, and so does a year with no holiday list,
+  unless the prices are sample prices.
+- With `MARKET_PROVIDER=bhavcopy` and `INSTRUMENTS_FILE`, tick, lot and price band are those of the day
+  the order is for (`TICK_SIZE`, `LOT_SIZE`, `CIRCUIT_BAND`), and a stock that isn't in the file is
+  refused (`NOT_TRADABLE`). A narrower band in the account's limits still counts. Without the file,
+  the account's limits count alone.
+- Each fill pays the NSE delivery charges of its day, each item rounded to the paisa. The DP charge
+  is taken once for each stock and day.
+- A split or bonus changes the shares held from the morning of its ex-date, pays cash for any part of
+  a share, and cancels the orders placed before it (`reason_code` `CORPORATE_ACTION`).
 
 ## Login
 
@@ -367,10 +385,19 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is
-`{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","expires_at"}}`. The UI shows a card with
-Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and returns `OrderView`; confirming again
-returns the same order. 404 unknown or someone else's, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
-start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
+`{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","draft_hash","expires_at"}}`. The UI
+shows a card with Confirm and Dismiss. No tool can confirm.
+
+`POST /api/v1/paper/drafts/{id}/confirm` with `{"draft_hash":str}` places the order once and returns `OrderView`;
+confirming again returns the same order. `draft_hash` is the one from the draft that the person saw. It covers the
+account, symbol, side, quantity, order type and prices.
+
+- Only a person can confirm: a login with trader rights, or this machine while no login is set up. The token gets 403.
+- 409 `draft_changed` when the saved order is not the one that was shown. This press placed nothing.
+- 404 unknown or someone else's, 410 `draft_expired` (after 5 minutes, `DRAFT_MINUTES`) or `draft_dismissed`, 422 without a `draft_hash`.
+- The risk limits are checked again. A refused order comes back with status `REJECTED` and its `reason`.
+
+A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 
 ## Core process (internal, port 8001)
 
@@ -383,7 +410,9 @@ account itself, so never run `core` beside such an API: that would be two writer
 
 ```
 GET  /healthz    200 while the process runs
-GET  /readyz     200 when it owns the account and takes commands, else 503
+GET  /readyz     200 when it owns the account and takes commands, else 503, with
+                 {"ready", "state": "waiting" | "recovering" | "ready", "books", "limits_version"}
+GET  /metrics    Prometheus text. `outbox_lag_seconds` is the age of the oldest event not yet published
 POST /commands   Authorization: Bearer $CORE_SECRET
                  Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
                  {"command": {...}, "sender": {"kind", "role", "user", "session", "fresh", "conversation", "trace_id", "user_id"}}
@@ -395,11 +424,25 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 | `CancelOrder` | `order_id` | `OrderView` |
 | `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in, and `ACTIVE` an admin |
 | `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs an admin who just logged in |
-| `ConfirmDraft` | `draft_id` | `OrderView`. A second one returns the same order |
+| `ConfirmDraft` | `draft_id`, `draft_hash` | `OrderView`. A second one returns the same order |
 | `Refresh` | | `AccountSnapshot`. `core` sends it to itself every 5 seconds, to book what new prices fill |
 
 Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`
-(503) means this process doesn't own the account and nothing was changed.
+(503) means this process doesn't own the account and nothing was changed. While PostgreSQL can't
+be reached, every command gets 503 `unavailable`.
+
+The account, the order's events, fills, ledger entries, positions and outgoing events are one
+transaction. With `REDIS_URL`, `core` then publishes the events on the topic `orders`
+(`docs/events/README.md`). While Redis is away they wait in the table `outbox`.
+
+Every start checks the account first: cash and holdings are worked out again from the fills and
+compared with what is stored, and every held stock needs a price within 30 seconds. If that passes,
+trading goes on in its earlier state. If not, the account is `HALTED` with the reason,
+`reconciliation_differences_total` rises by the number of differences, and each one is logged with
+the expected and the stored value. Going back to `ACTIVE` is refused with 409 until the books agree.
+
+An order that was on its way when `core` stopped is never sent again. It ends `REJECTED` with
+`reason_code` `NOT_SENT`, or with the outcome that the execution adapter knows.
 
 ## `apps/web` (React, Vite, shadcn/ui; dev port 3100)
 

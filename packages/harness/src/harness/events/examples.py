@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -252,6 +252,38 @@ _STORY: tuple[tuple[Producer, str, Payload], ...] = (
             attempt=2,
             will_retry=True,
             error="The price source timed out after 10 seconds.",
+        ),
+    ),
+    # Added later, so at the end: the numbers and times of the ones above stay the same.
+    ("core", _ACCOUNT, c.OrderTriggered(order_id="paper-7")),
+    (
+        "core",
+        _ACCOUNT,
+        c.SessionStarted(
+            session=date(2026, 12, 23),
+            equity=Money("1000250.00"),
+            day_start_equity=Money("1000100.00"),
+            peak_equity=Money("1000250.00"),
+        ),
+    ),
+    ("core", _ACCOUNT, c.StrategyPaused(strategy_id="momentum", fills=20)),
+    (
+        "core",
+        _ACCOUNT,
+        c.StrategyResumed(
+            actor=c.EventActor(kind="PERSON", id="admin"),
+            reason="Checked its fills.",
+            strategy_id="momentum",
+        ),
+    ),
+    ("core", _ACCOUNT, c.SharesSplit(instrument_id=_RELIANCE, ratio="2", shares=100)),
+    (
+        "core",
+        _ACCOUNT,
+        c.BooksRebuilt(
+            actor=c.EventActor(kind="PERSON", id="admin"),
+            reason="The stored cash was wrong.",
+            differences=("cash should be 850063.77, but is 5.00",),
         ),
     ),
 )

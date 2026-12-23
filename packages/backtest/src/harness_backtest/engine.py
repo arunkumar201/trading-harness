@@ -24,6 +24,8 @@ import numpy as np
 import pandas as pd
 from harness.construction import Sizing, TargetPortfolio, build_targets, diff, equal_weight
 from harness.domain import IndexMembers
+from harness.events import DomainEvent
+from harness.exchange import ExchangeRules
 from harness.ledger import Entry
 from harness.market import Instrument, MarketDataProvider
 from harness.orders import Order
@@ -239,6 +241,9 @@ class RunResult:
     unpriced: list[str] = field(default_factory=list)  # members the source has no prices for
     blocked: dict[str, int] = field(default_factory=dict)
     """Fills that a circuit limit held back, by reason. An order counts again on each such day."""
+    events: list[DomainEvent] = field(default_factory=list)
+    """Everything the account did, in order. ``orders``, ``fills`` and ``ledger`` come from it."""
+    rules: ExchangeRules | None = None
 
     @property
     def starting_cash(self) -> float:
@@ -291,6 +296,7 @@ def run_backtest(
     slippage_bps: float = 5.0,
     account_factory: AccountFactory | None = None,
     universe: IndexUniverse | None = None,
+    rules: ExchangeRules | None = None,
 ) -> RunResult:
     """Replay ``strategy`` on ``source`` through the paper account.
 
@@ -299,9 +305,15 @@ def run_backtest(
     With a ``universe``, ``market.instruments()`` gives the strategy only the index's members of
     each day. A strategy that names its own stocks is not limited by it; the report says so.
 
+    ``rules`` are the exchange's rules that paper trading runs with. Give the same ones to get the
+    same orders: with them an order ends with its session, and tick, lot, band and charges are those
+    of the day. They can't be given with an ``account_factory``, which makes its own account.
+
     No person is there to resume a strategy, so the account's limit on automatic fills is not
     applied here; the report says when paper trading would have paused.
     """
+    if rules is not None and account_factory is not None:
+        raise ValueError("give the rules to the account that account_factory makes")
     started_at = datetime.now(UTC)
     days = sessions(source, start, end)
     if not days:
@@ -325,6 +337,7 @@ def run_backtest(
             account_id="backtest",
             clock=SessionClock(market),
             bands=bands,
+            rules=rules,
         )
     else:
         account = account_factory(market)
@@ -340,6 +353,7 @@ def run_backtest(
     splits: list[Split] = []
     orders: dict[str, OrderView] = {}
     ledger: list[Entry] = []
+    events: list[DomainEvent] = []
     stopped_on = None
     for day in days:
         market.advance_to(day)
@@ -351,6 +365,7 @@ def run_backtest(
         snapshot = account.snapshot()
         equity.append(float(snapshot.equity))
         for event in account.drain_events():
+            events.append(event)
             if "order" in event.payload:
                 state = event.payload["order"]
                 orders[state["id"]] = Order.from_state(state).view(synthetic=snapshot.synthetic)
@@ -360,6 +375,8 @@ def run_backtest(
                 order = event.payload["order"]
                 replaced = order["reason_code"] == ReasonCode.CANCELED_BY_USER
                 cancelled.append("Replaced by a newer decision." if replaced else order["reason"])
+            elif event.type == "OrderExpired":
+                cancelled.append("It didn't fill in the session it was for.")
             elif event.type == "SharesSplit":
                 symbol, ratio = event.payload["entry"]["symbol"], Fraction(event.payload["ratio"])
                 splits.append(Split(day=day, symbol=symbol, ratio=ratio))
@@ -407,7 +424,7 @@ def run_backtest(
         splits=splits,
         orders=list(orders.values()),
         ledger=ledger,
-        versions=versions_of(source, account, days[-1], used, members),
+        versions=versions_of(source, account, days, used, members, rules),
         spec=_spec(
             strategy,
             sizing,
@@ -417,6 +434,7 @@ def run_backtest(
             slippage_bps,
             universe,
             custom=account_factory is not None,
+            rules=rules is not None,
         ),
         started_at=started_at,
         finished_at=datetime.now(UTC),
@@ -426,6 +444,8 @@ def run_backtest(
             - {f"{i.exchange}:{i.symbol}" for i in listed}
         ),
         blocked={reason.value: count for reason, count in account.blocked.items()},
+        events=events,
+        rules=rules,
     )
 
 
@@ -481,6 +501,7 @@ def _spec(
     slippage_bps: float,
     universe: IndexUniverse | None,
     custom: bool,
+    rules: bool,
 ) -> dict[str, Any]:
     """The run's settings as plain JSON values, with the days it really used."""
     settings = asdict(sizing) if is_dataclass(sizing) and not isinstance(sizing, type) else None
@@ -502,4 +523,5 @@ def _spec(
         "limits": account.limits.model_dump(mode="json"),
         "bands": bands.to_state(),
         "universe": None if universe is None else universe.index,
+        "rules": rules,  # whether it had the exchange's own; versions.data holds what they said
     }

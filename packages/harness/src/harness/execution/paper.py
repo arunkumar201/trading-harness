@@ -17,6 +17,7 @@ from harness.execution.adapter import (
     OrderExpired,
     OrderFilled,
     OrderTriggered,
+    VenueOrder,
 )
 from harness.execution.rules import Answer, Ask, BlockReason, FillRules, market_price
 from harness.ledger import fill_id
@@ -91,7 +92,7 @@ class PaperExecution:
         self._rules = rules
         self._blocked: list[BlockedFill] = []
         self._waiting: dict[str, _Waiting] = {}
-        self._taken: set[str] = set()
+        self._taken: dict[str, VenueOrder] = {}
         self._newest: dict[InstrumentId, tuple[datetime, int]] = {}
 
     def submit(self, order: Order) -> None:
@@ -108,15 +109,26 @@ class PaperExecution:
             trigger=None if order.triggered else order.trigger_price,
             filled=order.filled_quantity,
             remaining=order.remaining,
-            accepted_at=as_utc(self._clock()),
+            # Never before it was placed, or a price known by then could fill it.
+            accepted_at=max(as_utc(self._clock()), as_utc(order.placed_at)),
             opens_at=opens_at,
             expires_at=expires_at,
         )
-        self._taken.add(order.id)
+        partly = OrderState.PARTIALLY_FILLED if order.filled_quantity else OrderState.ACCEPTED
+        self._taken[order.id] = VenueOrder(state=partly)
 
     def cancel(self, order_id: str) -> None:
         if self._waiting.pop(order_id, None) is None:
             raise LookupError(f"no order {order_id} is waiting")
+        self._note(order_id, OrderState.CANCELED)
+
+    def find(self, order_id: str) -> VenueOrder | None:
+        """Like the rest of this class, it forgets everything when the process ends."""
+        return self._taken.get(order_id)
+
+    def _note(self, order_id: str, state: OrderState, *fills: OrderFilled) -> None:
+        before = self._taken[order_id].fills
+        self._taken[order_id] = VenueOrder(state=state, fills=(*before, *fills))
 
     def on_quote(self, quote: Quote, quantity: Quantity | None = None) -> list[ExecutionEvent]:
         # Fills first: a trade from just before the close may arrive just after it.
@@ -133,6 +145,7 @@ class PaperExecution:
         over = [w for w in self._waiting.values() if w.expires_at <= now]
         for waiting in over:
             del self._waiting[waiting.order_id]
+            self._note(waiting.order_id, OrderState.EXPIRED)
         return [OrderExpired(order_id=w.order_id, at=w.expires_at) for w in over]
 
     def _match(self, quote: Quote, quantity: Quantity | None) -> list[ExecutionEvent]:
@@ -182,20 +195,21 @@ class PaperExecution:
             shares = answer.shares
             if shares == 0:
                 continue
-            events.append(
-                OrderFilled(
-                    order_id=w.order_id,
-                    at=quote.exchange_ts,
-                    fill_id=fill_id(w.order_id, w.filled),
-                    quantity=Quantity(shares),
-                    price=Price(answer.price),
-                )
+            fill = OrderFilled(
+                order_id=w.order_id,
+                at=quote.exchange_ts,
+                fill_id=fill_id(w.order_id, w.filled),
+                quantity=Quantity(shares),
+                price=Price(answer.price),
             )
+            events.append(fill)
             w.filled += shares
             w.remaining -= shares
+            done = w.remaining == 0
+            self._note(w.order_id, OrderState.FILLED if done else OrderState.PARTIALLY_FILLED, fill)
             if left is not None:
                 left = Quantity(left - shares)
-            if w.remaining == 0:
+            if done:
                 del self._waiting[w.order_id]
         return events
 

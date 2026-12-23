@@ -197,7 +197,8 @@ class QuoteReader:
             run, ahead = str(message["run"]), timedelta(seconds=message["ahead"])
             quotes = [Quote.from_json(row) for row in message["quotes"]]
             stale = {InstrumentId(name) for name in message["stale"]}
-        except (KeyError, TypeError, ValueError):
+            datetime.now(UTC) + ahead  # ``clock`` must not fail later
+        except (KeyError, OverflowError, TypeError, ValueError):
             log.warning("quotes_unreadable")
             return
         self._ahead, self._heard = ahead, time.monotonic()

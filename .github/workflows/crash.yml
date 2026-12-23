@@ -1,0 +1,30 @@
+name: Crash test
+
+# The full size: 100 kills in one replayed day. ci.yml runs a small one on every pull request.
+on:
+  schedule:
+    - cron: "0 20 * * 6" # Saturday night
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: 0.11.32
+
+jobs:
+  crash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      # A new schedule every week. The number is printed, so a failure can be run again.
+      - run: scripts/test.sh crash --kills 100 --seed "$GITHUB_RUN_NUMBER"

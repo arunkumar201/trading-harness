@@ -103,7 +103,7 @@ it("doesn't look signed out when signing out failed", async () => {
     </>,
     {
       ...sample(),
-      getSession: async () => ({ required: true, authenticated: true }),
+      getSession: async () => ({ required: true, authenticated: true, role: "admin", name: null }),
       signOut,
     },
   );
@@ -116,6 +116,18 @@ it("doesn't look signed out when signing out failed", async () => {
   await user.keyboard("{Control>}k{/Control}Sign out{Enter}");
   await vi.waitFor(() => expect(onSignedOut).toHaveBeenCalledOnce());
   expect(useChatStore.getState().conversationId).toBeNull();
+});
+
+it.each([true, false])("stops trading by shortcut with the search open, wide: %s", async (is) => {
+  wide(is);
+  const api = sample();
+  const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, api);
+  await screen.findByText("Active");
+  await user.keyboard("{Control>}k{/Control}");
+  await screen.findByRole("dialog", { name: "Search or run" });
+  await user.keyboard("{Control>}{Shift>}{Backspace}{/Shift}{/Control}");
+  expect(await screen.findByRole("dialog", { name: "Trading is stopped. Why?" })).toBeVisible();
+  expect((await api.getAccount()).trading_state).toBe("HALTED");
 });
 
 it("draws a price change in a small part of the page, not the whole workspace", async () => {

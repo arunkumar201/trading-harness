@@ -1,37 +1,88 @@
 # Shown at http://localhost:9090/alerts. Nothing is sent anywhere until an Alertmanager is added.
+# A new rule needs a page in docs/runbooks and two tests in alerts_test.yml: one where it fires and
+# one where it stays quiet. scripts/test.sh runs them.
 groups:
   - name: app
     rules:
       - alert: ServiceDown
-        expr: up == 0
+        # A stopped worker leaves the DNS list, so it has no "up" at all. core has its own alert.
+        expr: up{job!="core"} == 0 or absent(up{job="worker"})
         for: 1m
         labels: { severity: critical }
-        annotations: { summary: "{{ $labels.job }} is not answering" }
+        annotations:
+          summary: "{{ $labels.job }} is not answering"
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/service-down.md
       - alert: ApiErrors
         expr: sum(rate(http_requests_total{job="api",status=~"5.."}[5m])) / sum(rate(http_requests_total{job="api"}[5m])) > 0.05
         for: 5m
         labels: { severity: critical }
-        annotations: { summary: More than 5% of API requests are failing }
+        annotations:
+          summary: More than 5% of API requests are failing
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/api-errors.md
       # Chat streams for as long as the answer takes, so it would hide a slow price endpoint.
       - alert: ApiSlow
         expr: histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{job="api",route!~".*(chat|stream).*"}[5m]))) > 1
         for: 10m
         labels: { severity: warning }
-        annotations: { summary: 1 in 100 API requests takes over a second }
+        annotations:
+          summary: 1 in 100 API requests takes over a second
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/api-slow.md
   - name: data
     rules:
+      # The worker counts it once for each session, so this shows for an hour. GET /api/v1/data/status
+      # says what is missing for as long as it is.
+      - alert: DailyPricesLate
+        expr: increase(daily_prices_late_total[1h]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "The daily prices of {{ $labels.source }} were not there by 08:00 IST"
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/daily-prices-late.md
       - alert: PostgresDown
         expr: pg_up == 0
         for: 1m
         labels: { severity: critical }
-        annotations: { summary: PostgreSQL is down }
+        annotations:
+          summary: PostgreSQL is down
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/postgres-down.md
       - alert: RedisDown
         expr: redis_up == 0
         for: 1m
         labels: { severity: critical }
-        annotations: { summary: Redis is down }
+        annotations:
+          summary: Redis is down
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/redis-down.md
       - alert: RedisNearlyFull
         expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.85
         for: 5m
         labels: { severity: warning }
-        annotations: { summary: Redis is over 85% full and refuses writes at 100% }
+        annotations:
+          summary: Redis is over 85% full and refuses writes at 100%
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/redis-nearly-full.md
+  - name: trading
+    rules:
+      - alert: CoreDown
+        expr: up{job="core"} == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: core, the one writer of the paper account, is not answering
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/core-down.md
+      # 09:15 to 15:30 in India is 03:45 to 10:00 UTC, which is 225 to 600 minutes after midnight.
+      # Prometheus doesn't know the exchange holidays.
+      - alert: StaleFeed
+        expr: >-
+          market_feed_age_seconds > 30
+          and on () (day_of_week() >= 1 < 6)
+          and on () (hour() * 60 + minute() >= 225 < 600)
+        for: 30s
+        labels: { severity: critical }
+        annotations:
+          summary: No price has arrived for {{ $value | humanizeDuration }} while the market is open
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/stale-feed.md
+      # The messages that wait in Redis now. bus_dead_letters_total counts since the process started.
+      - alert: DeadLetters
+        expr: redis_stream_length{stream=~"harness:bus:.*[.]dead"} > 0
+        labels: { severity: critical }
+        annotations:
+          summary: "Messages given up on in {{ $labels.stream }}: {{ $value }}"
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/dead-letters.md

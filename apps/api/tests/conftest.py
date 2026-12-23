@@ -15,12 +15,15 @@ import httpx
 import pytest
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 sys.path.insert(0, str(Path(__file__).parent))  # tests run in importlib mode
 
 from api_support import PROVIDER, Client, Connect, make_provider
+from core_support import PERSON, ReplayedCore, empty
 from harness.testing import SessionClock
 from harness_api.app import create_app
+from harness_api.context import Caller, set_caller
 from harness_api.db import create_engine, create_sessions, migrate
 from harness_api.services import Overrides
 from harness_api.settings import Settings
@@ -32,6 +35,11 @@ from job_support import MakeQueue
 def _first_session() -> Any:
     yield
     PROVIDER.reset()
+
+
+@pytest.fixture(autouse=True)
+def _nobody_asked() -> None:
+    set_caller(Caller())  # a test that acts as a person must not leave that to the next one
 
 
 @pytest.fixture(autouse=True)
@@ -129,6 +137,47 @@ class RedisServer:
 
     def remove(self) -> None:
         _docker("rm", "--force", "--volumes", self._container)
+
+
+class PostgresServer:
+    """A PostgreSQL of its own, for a test that stops it. It keeps its data and its address."""
+
+    def __init__(self) -> None:
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        self.url = f"postgresql+asyncpg://postgres@127.0.0.1:{port}/postgres"
+        started = _docker(
+            *("run", "--detach", "--publish", f"127.0.0.1:{port}:5432"),
+            *("--env", "POSTGRES_HOST_AUTH_METHOD=trust", _POSTGRES),
+        )
+        self._container = _container("PostgreSQL", started)
+
+    def stop(self) -> None:
+        assert _docker("stop", self._container).returncode == 0
+
+    def start(self) -> None:
+        assert _docker("start", self._container).returncode == 0
+
+    def wait(self) -> None:
+        ready = ("pg_isready", "--host", "127.0.0.1", "--username", "postgres")
+        deadline = time.monotonic() + 60
+        while _docker("exec", self._container, *ready).returncode != 0:
+            assert time.monotonic() < deadline, _docker("logs", self._container).stderr
+            time.sleep(0.2)
+
+    def remove(self) -> None:
+        _docker("rm", "--force", "--volumes", self._container)
+
+
+@pytest.fixture
+def own_postgres() -> Iterator[PostgresServer]:
+    server = PostgresServer()
+    try:
+        server.wait()
+        yield server
+    finally:
+        server.remove()
 
 
 @pytest.fixture(scope="session")
@@ -235,3 +284,26 @@ def connect(database_url: str) -> Connect:
 async def client(connect: Connect) -> AsyncIterator[Client]:
     async with connect() as started:
         yield started
+
+
+@pytest.fixture
+async def engine(postgres_server: str) -> AsyncIterator[AsyncEngine]:
+    """An empty database on PostgreSQL, with its tables."""
+    engine = await empty(postgres_server)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+def replayed(tmp_path: Path) -> Iterator[Any]:
+    """Makes a ``ReplayedCore`` for a database, and ends its process after the test."""
+    set_caller(PERSON)
+    started: list[ReplayedCore] = []
+
+    def make(url: str, redis_url: str = "") -> ReplayedCore:
+        started.append(ReplayedCore(url, tmp_path, redis_url))
+        return started[-1]
+
+    yield make
+    for core in started:
+        core.end()

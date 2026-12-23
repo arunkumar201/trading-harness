@@ -113,6 +113,8 @@ const account: AccountSnapshot = {
     max_daily_loss: "4",
     tick_size: "0.05",
   },
+  trading_state: "HALTED",
+  trading_state_reason: "Stop",
   kill_switch: { engaged: true, reason: "Stop" },
   synthetic: true,
   as_of: "2026-12-21",

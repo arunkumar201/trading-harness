@@ -141,7 +141,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getRisk: read(({ account }) => account.risk()),
     getAudit: (before, { signal } = {}) => respond(({ audit }) => audit.page(before), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
-    confirmDraft: (id) => respond(({ drafts }) => drafts.confirm(id)),
+    confirmDraft: (id, draftHash) => respond(({ drafts }) => drafts.confirm(id, draftHash)),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
@@ -162,7 +162,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ conversations }) => conversations.get(id), signal),
 
     // The sample lives in this browser, so there is nobody to keep out.
-    getSession: async () => ({ required: false, authenticated: false }),
+    getSession: async () => ({
+      required: false,
+      authenticated: false,
+      role: "admin",
+      name: null,
+    }),
     signIn: () => respond(() => undefined),
     signOut: () => respond(() => undefined),
     listUsers: noAdmin,

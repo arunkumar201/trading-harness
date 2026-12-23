@@ -75,8 +75,9 @@ class CorePaperService(PaperService):
         await self._send(SetLimits(limits=limits, reason=reason))
         return await self.snapshot()
 
-    async def confirm(self, draft_id: str) -> OrderView:
-        return OrderView.model_validate(await self._send(ConfirmDraft(draft_id=draft_id)))
+    async def confirm(self, draft_id: str, seen_hash: str) -> OrderView:
+        command = ConfirmDraft(draft_id=draft_id, draft_hash=seen_hash)
+        return OrderView.model_validate(await self._send(command))
 
     async def _send(self, command: Command, key: str | None = None) -> Any:
         try:

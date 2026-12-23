@@ -100,6 +100,42 @@ class JobQueue:
             )
             return added.first() is not None
 
+    async def run_again(self, job: NewJob) -> bool:
+        """Queue a job also when its key was used before, if that run has ended.
+
+        A job that someone cancelled stays cancelled.
+        """
+        if await self.add(job):
+            return True
+        now = self._clock()
+        async with self._sessions.begin() as session:
+            again = await session.scalar(
+                update(JobRow)
+                .where(JobRow.id == job.key, JobRow.status.in_([JobStatus.DONE, JobStatus.FAILED]))
+                .values(
+                    status=JobStatus.QUEUED,
+                    payload=dict(job.payload),
+                    attempts=0,
+                    progress={},
+                    cancel_requested=False,
+                    run_after=job.run_after or now,
+                    error=None,
+                    updated_at=now,
+                )
+                .returning(JobRow.id)
+                .execution_options(synchronize_session=False)
+            )
+            return again is not None
+
+    async def is_active(self, kind: str) -> bool:
+        """Whether a job of this kind waits or runs."""
+        active = JobRow.status.in_([JobStatus.QUEUED, JobStatus.RUNNING])
+        async with self._sessions() as session:
+            found = await session.scalar(
+                select(JobRow.id).where(JobRow.kind == kind, active).limit(1)
+            )
+            return found is not None
+
     async def get(self, key: str) -> Job | None:
         async with self._sessions() as session:
             row = await session.get(JobRow, key)

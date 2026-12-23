@@ -10,6 +10,7 @@ from typing import Literal, get_args
 ErrorCode = Literal[
     "conflict",
     "core_unavailable",
+    "draft_changed",
     "draft_dismissed",
     "draft_expired",
     "error",
@@ -52,6 +53,7 @@ MEANINGS: dict[int, dict[ErrorCode, str]] = {
     },
     409: {
         "conflict": "it doesn't fit how things are now, and the message says why",
+        "draft_changed": "the draft is not the order that was shown. Nothing was placed",
         "login_off": "there is no password to log in with",
     },
     410: {

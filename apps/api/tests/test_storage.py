@@ -5,6 +5,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from api_support import PROVIDER, Client, Connect
@@ -24,7 +25,7 @@ from harness_api.db import (
 )
 from harness_api.paper import PaperService
 from harness_research import metadata as research_metadata
-from sqlalchemy import Connection, func, inspect, select
+from sqlalchemy import Connection, event, func, inspect, select
 
 TICKET = OrderTicket(symbol="ZELQORA", side="BUY", quantity=1)
 
@@ -45,6 +46,36 @@ async def test_migrations_match_the_models(database_url: str) -> None:
         left = await connection.run_sync(lambda c: inspect(c).get_table_names())
     assert left == ["alembic_version"]
     await engine.dispose()
+
+
+async def test_a_migration_that_stops_half_way_can_run_again(database_url: str) -> None:
+    engine = create_engine(database_url)
+    await migrate(engine, "0001")
+
+    @event.listens_for(engine.sync_engine, "before_cursor_execute")
+    def stop(_c: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if "CREATE TABLE login_sessions" in statement:
+            raise RuntimeError("power cut")
+
+    try:
+        with pytest.raises(RuntimeError, match="power cut"):
+            await migrate(engine)
+        event.remove(engine.sync_engine, "before_cursor_execute", stop)
+        async with engine.connect() as connection:
+            tables = await connection.run_sync(lambda c: inspect(c).get_table_names())
+        assert "order_drafts" not in tables  # made just before the stop
+        await migrate(engine)
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("_round", range(5))  # it takes some luck to make them collide
+async def test_processes_that_start_together_migrate_once(database_url: str, _round: int) -> None:
+    engines = [create_engine(database_url) for _ in range(4)]
+    done = await asyncio.gather(*(migrate(engine) for engine in engines), return_exceptions=True)
+    for engine in engines:
+        await engine.dispose()
+    assert done == [None] * 4
 
 
 async def test_everything_survives_a_restart(connect: Connect) -> None:

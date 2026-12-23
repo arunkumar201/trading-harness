@@ -35,6 +35,8 @@ x-backend: &backend
     MONITORING_DB: /data/monitoring.db
     # The forecast models, and the prices behind each forecast.
     FORECAST_DIR: /data/forecasts
+    # Where the worker keeps the daily prices of DAILY_PRICES.
+    MARKET_DATA_DIR: /data/market
     # The worker does it.
     RESEARCH_IN_API: "false"
     # The health checks below and infra/observability/prometheus.yml use these.
@@ -107,12 +109,14 @@ services:
     command: [python, -m, harness_api.core]
     environment:
       <<: *backend-env
-      CORE_HOST: 0.0.0.0 # the API sends it commands
+      CORE_HOST: 0.0.0.0 # the API sends it commands, and Prometheus reads its metrics
+      CORE_RUN_DIR: /run/harness # for scripts/halt.sh
+    volumes: [market-data:/data, core-run:/run/harness]
     healthcheck:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/readyz', timeout=3)"]
 
-  # Runs queued research.
+  # Runs queued research, and the jobs that keep daily prices up to date.
   worker:
     <<: *backend
     command: [python, -m, harness_api.worker]
@@ -231,6 +235,7 @@ services:
     image: oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
     environment:
       REDIS_ADDR: redis://redis:6379
+      REDIS_EXPORTER_CHECK_STREAMS: harness:bus:*.dead # how many messages were given up on
       REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/setup.sh first}
     networks: [data]
 
@@ -247,6 +252,7 @@ volumes:
   # The two names can point at a restored copy: docs/runbooks/restore.md.
   market-data:
     name: ${MARKET_VOLUME:-${COMPOSE_PROJECT_NAME}_market-data}
+  core-run: # keeps the halt file when the container is replaced
   postgres-data:
     name: ${POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_postgres-data}
   redis-data:

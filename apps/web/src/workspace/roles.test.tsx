@@ -24,6 +24,7 @@ const as = (role: Role): HarnessApi => ({
 const account = (engaged: boolean) => async () =>
   makeAccount({
     orders: [makeOrder({ status: "OPEN" })],
+    trading_state: engaged ? "HALTED" : "ACTIVE",
     kill_switch: { engaged, reason: null },
   });
 
@@ -79,9 +80,10 @@ it("shows a viewer an open draft without a way to confirm it", async () => {
     },
     estimated_value: "35000",
     estimated_charges: "41.65",
+    draft_hash: "h1",
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   } as const;
-  renderPanel(<DraftCard draft={draft} />, as("viewer"));
+  renderPanel(<DraftCard draft={draft} synthetic />, as("viewer"));
   expect(await screen.findByText(/^Confirming or dismissing a draft needs a trader/)).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
 });

@@ -10,6 +10,7 @@ Reason codes and actor kinds are open text here, so a new one doesn't need a new
 from __future__ import annotations
 
 from collections.abc import Mapping
+from datetime import date
 from typing import Any, ClassVar, Literal, Self, cast
 from uuid import UUID
 
@@ -85,6 +86,12 @@ class OrderSubmitted(_OrderEvent):
 
 class OrderAccepted(_OrderEvent):
     event_type: ClassVar[str] = "order.accepted.v1"
+
+
+class OrderTriggered(_OrderEvent):
+    """The trigger price traded, so an SL or SL-M order is now a limit or market order."""
+
+    event_type: ClassVar[str] = "order.triggered.v1"
 
 
 class OrderPartiallyFilled(_Fill):
@@ -208,6 +215,52 @@ class LimitsChanged(_ByActor):
     changes: tuple[LimitChange, ...] = Field(min_length=1)
 
 
+class SessionStarted(Payload):
+    """The account moved to a new trading day."""
+
+    event_type: ClassVar[str] = "session.started.v1"
+
+    session: date
+    equity: Money
+    day_start_equity: Money
+    peak_equity: Money
+
+
+class StrategyPaused(Payload):
+    """A strategy used up its automatic fills. A person must let it go on."""
+
+    event_type: ClassVar[str] = "strategy.paused.v1"
+
+    strategy_id: str = Field(min_length=1)
+    fills: int = Field(ge=0)
+
+
+class StrategyResumed(_ByActor):
+    event_type: ClassVar[str] = "strategy.resumed.v1"
+
+    strategy_id: str = Field(min_length=1)
+
+
+class SharesSplit(Payload):
+    """A split or bonus changed the shares held."""
+
+    event_type: ClassVar[str] = "shares.split.v1"
+
+    instrument_id: InstrumentId
+    ratio: str = Field(min_length=1)
+    """New shares for old, such as ``2`` or ``4/3``."""
+    shares: int
+    """How many shares were added, or removed when negative."""
+
+
+class BooksRebuilt(_ByActor):
+    """A person replaced the stored cash and holdings with the ledger's."""
+
+    event_type: ClassVar[str] = "books.rebuilt.v1"
+
+    differences: tuple[str, ...]
+
+
 # --- the market: the stream is the instrument, or the provider for the whole feed -------------
 
 
@@ -309,6 +362,7 @@ EVENTS: Mapping[str, type[Payload]] = {
         OrderDenied,
         OrderSubmitted,
         OrderAccepted,
+        OrderTriggered,
         OrderPartiallyFilled,
         OrderFilled,
         OrderCancelPending,
@@ -320,6 +374,11 @@ EVENTS: Mapping[str, type[Payload]] = {
         PositionChanged,
         TradingStateChanged,
         LimitsChanged,
+        SessionStarted,
+        StrategyPaused,
+        StrategyResumed,
+        SharesSplit,
+        BooksRebuilt,
         QuoteUpdated,
         BarClosed,
         BarCorrected,
@@ -361,6 +420,7 @@ __all__ = [
     "AlertRaised",
     "BarClosed",
     "BarCorrected",
+    "BooksRebuilt",
     "EventActor",
     "FeedRecovered",
     "FeedStale",
@@ -380,10 +440,15 @@ __all__ = [
     "OrderPartiallyFilled",
     "OrderRejected",
     "OrderSubmitted",
+    "OrderTriggered",
     "OrderUnknown",
     "PositionChanged",
     "QuoteUpdated",
     "ResearchFinished",
+    "SessionStarted",
+    "SharesSplit",
+    "StrategyPaused",
+    "StrategyResumed",
     "TradingStateChanged",
     "UnknownEventError",
     "envelope_type",

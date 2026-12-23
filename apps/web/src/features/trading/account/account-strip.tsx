@@ -9,42 +9,38 @@ import { toNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useWatchSymbols } from "@/live/hooks";
 
-import { KillSwitch } from "./kill-switch";
+import { TradingState } from "./trading-state";
 import { useLiveHoldings } from "./use-live-holdings";
 
 export function AccountStrip() {
   const { data: account, isError, refetch } = useAccount();
-  if (!account) {
-    return (
-      <div role="status" className="flex h-12 items-center gap-2 whitespace-nowrap">
-        {isError ? (
-          <>
-            <span className="text-destructive">Paper account did not load</span>
-            <Button size="xs" variant="outline" onClick={() => void refetch()}>
-              Try again
-            </Button>
-          </>
-        ) : (
-          <span className="text-muted-foreground">Loading paper account</span>
-        )}
-      </div>
-    );
-  }
-  const { engaged } = account.kill_switch;
+  // One place for all cases, so a stop that is on its way isn't lost when the account loads.
   return (
     <section
       aria-label="Paper account"
-      className="flex h-12 items-center gap-3 whitespace-nowrap sm:gap-4"
+      className="flex h-12 items-center gap-2 whitespace-nowrap sm:gap-4"
     >
-      <SampleBadge label="Paper money" className="hidden lg:inline-flex" />
-      <LiveFigures account={account} />
-      {engaged && (
-        <p className="rounded-sm bg-destructive px-1.5 py-0.5 text-xs font-semibold text-background">
-          <span className="sm:hidden">Stopped</span>
-          <span className="hidden sm:inline">Trading stopped</span>
-        </p>
+      {account ? (
+        <>
+          <SampleBadge label="Paper money" className="hidden lg:inline-flex" />
+          <LiveFigures account={account} />
+        </>
+      ) : (
+        <div role="status" className="flex items-center gap-2">
+          {isError ? (
+            <>
+              <span className="hidden text-destructive sm:inline">Paper account did not load</span>
+              <span className="text-destructive sm:hidden">No account</span>
+              <Button size="xs" variant="outline" onClick={() => void refetch()}>
+                Try again
+              </Button>
+            </>
+          ) : (
+            <span className="text-muted-foreground">Loading paper account</span>
+          )}
+        </div>
       )}
-      <KillSwitch engaged={engaged} />
+      <TradingState account={account} />
     </section>
   );
 }
@@ -57,7 +53,13 @@ function LiveFigures({ account }: { account: AccountSnapshot }) {
   const equity = toNumber(cash) + useLiveHoldings(positions);
   const pnl = equity - start;
   return (
-    <dl className="flex items-center gap-4">
+    <dl
+      className={cn(
+        "flex items-center gap-4",
+        // Two buttons and the state need the room on a phone.
+        account.trading_state === "REDUCING" && "max-sm:hidden",
+      )}
+    >
       <Figure name="Equity" title={formatInr(equity)}>
         {formatInrWhole(equity)}
       </Figure>

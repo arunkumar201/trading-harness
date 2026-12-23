@@ -106,7 +106,7 @@ class Consumer:
             # Nobody lived to report the last try, so the message may be what stops the process.
             await self._bury(message, "The consumer stopped during the last try")
             return False
-        pause = _FIRST_PAUSE
+        pause, waiting = _FIRST_PAUSE, False
         while True:
             try:
                 async with asyncio.timeout(self._timeout):
@@ -116,7 +116,11 @@ class Consumer:
                 if await is_up(self._engine):
                     await self._failed(message, error)
                     return False
-            # Not the message's fault, so this doesn't count as a try.
+            # Not the message's fault, so this doesn't count as a try. Say so at once: this process
+            # may be stopped before the database is back.
+            if not waiting:
+                await self._bus.uncount(self._topic, self._name, self._member, message)
+                waiting = True
             self._log.warning("bus_waits_for_database", message=message.id)
             await _sleep(pause, stop)
             pause = min(pause * 2, _LONGEST_PAUSE)
