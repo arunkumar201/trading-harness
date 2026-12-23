@@ -45,6 +45,7 @@ from harness_api.paper import PaperService, StoredPaperConnector
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
+from harness_api.telemetry import trace_id, traced
 from harness_api.worldmonitor.client import McpClient
 from harness_api.worldmonitor.connector import WorldMonitorConnector
 
@@ -203,6 +204,8 @@ async def build_services(
         chat_model=model,
         model_name=settings.gemini_model,
         live_news=client is not None,
+        trace_id=trace_id,
+        traced=partial(traced, "research"),
     )
     registry.register(research.connector)  # before the agent reads the tool list
     agent = (

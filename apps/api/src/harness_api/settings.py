@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     draft_minutes: float = Field(default=5, gt=0, le=60)
     max_body_bytes: int = Field(default=64 * 1024, ge=1024)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Where to send traces, such as http://localhost:4318. Without it none are made.
+    otel_exporter_otlp_endpoint: str | None = None
 
     market_provider: Literal["synthetic", "bhavcopy"] = "synthetic"
     market_cache_seconds: float = Field(default=60.0, ge=0)
@@ -121,13 +123,13 @@ class Settings(BaseSettings):
             raise ValueError("WEB_DIST_DIR has no index.html. Build the web app first.")
         return None if value is None else value.resolve()
 
-    @field_validator("worldmonitor_url")
+    @field_validator("worldmonitor_url", "otel_exporter_otlp_endpoint")
     @classmethod
-    def _http_only(cls, value: str | None) -> str | None:
+    def _http_only(cls, value: str | None, info: ValidationInfo) -> str | None:
         if value is None:
             return None
         if not value.startswith(("http://", "https://")):
-            raise ValueError("WORLDMONITOR_URL must start with http:// or https://")
+            raise ValueError(f"{str(info.field_name).upper()} must start with http:// or https://")
         return value.rstrip("/")
 
     @model_validator(mode="after")

@@ -22,8 +22,8 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
-from harness_api.logs import configure_logging
 from harness_api.settings import Settings
+from harness_api.telemetry import configure_logging, configure_tracing
 
 log = structlog.get_logger("harness_api.runtime")
 
@@ -81,7 +81,8 @@ class _Server(uvicorn.Server):
 
 def run(name: str, work: Work, settings: Settings, port: int) -> NoReturn:
     """Exits with 0 after a clean stop, and with 1 when the work failed or ended by itself."""
-    configure_logging(settings.log_level, settings.secret_values())
+    configure_logging(settings.log_level, settings.secret_values(), name)
+    configure_tracing(name, settings.otel_exporter_otlp_endpoint)
     sys.exit(asyncio.run(_serve(name, work, settings, port)))
 
 

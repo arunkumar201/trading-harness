@@ -135,7 +135,7 @@ class SqlRunStore:
             yield connection
 
     async def create(
-        self, request: RunRequest, *, max_active: int, max_per_day: int
+        self, request: RunRequest, *, max_active: int, max_per_day: int, trace_id: str = ""
     ) -> tuple[RunRecord, bool]:
         wanted = _without_nul(request.model_dump())
         async with self._write_first() as connection:
@@ -170,7 +170,7 @@ class SqlRunStore:
                     id=uuid4().hex,
                     **wanted,
                     status=RunStatus.QUEUED.value,
-                    state={},
+                    state={"trace_id": trace_id} if trace_id else {},
                     attempts=0,
                     cancel_requested=False,
                     created_at=now,

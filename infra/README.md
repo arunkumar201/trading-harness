@@ -8,6 +8,7 @@ You need Docker. To edit code you also need [uv](https://docs.astral.sh/uv/), No
 | `scripts/start.sh` | Builds and starts everything in Docker. Add `--metrics` or `--worldmonitor` |
 | `scripts/seed.sh` | Loads sample data into the running app, and the recorded sample day into `data/sample-day` |
 | `scripts/check.sh` | Checks that the running app works |
+| `scripts/trace.sh` | Prints the log of one trace, from every process |
 | `scripts/stop.sh` | Stops everything and keeps your data |
 | `scripts/dev.sh` | Runs the four processes and the web app without Docker, with live reload. Add `--postgres` for a PostgreSQL in Docker instead of a SQLite file |
 | `scripts/test.sh` | Runs the tests |
@@ -21,6 +22,7 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 | http://localhost:3100/api/openapi.json | API description (OpenAPI), after you sign in |
 | http://localhost:3001 | Grafana, with `--metrics` (user `admin`, password in `.env`) |
 | http://localhost:9090 | Prometheus, with `--metrics` |
+| http://localhost:16686 | Jaeger, the trace viewer, with `--metrics` |
 | http://localhost:3000 | WorldMonitor, with `--worldmonitor` |
 
 ## Good to know
@@ -31,7 +33,7 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 - **One role per process:** `harness_core` writes orders and the ledger, `harness_api` and `harness_worker` can only read them, and nobody, `harness_app` included, can change `order_events`, `ledger_lines` or `audit_log`. The rights are in migration `0006`. A migration that adds a table grants its rights too. The containers don't use these roles yet: `harness_app` still runs everything and applies the migrations. To let a process use one, as `harness`: `ALTER ROLE harness_api LOGIN PASSWORD '...'`, then set its `DATABASE_URL` and `AUTO_MIGRATE=false`.
 - **Four processes, one image:** `api`, `market`, `core` and `worker`. Each one stops and restarts alone, for example `docker compose stop worker`. `market` and `core` are empty for now (issues #67 and #50). Never start a second `core`.
 - **The worker runs queued research.** For more at once: `docker compose up --detach --scale worker=3`. With no worker, research waits in the queue.
-- **Logs:** `docker compose logs --follow api market core worker`. Each line is JSON.
+- **Logs:** `docker compose logs --follow api market core worker`. Each line is JSON. `scripts/trace.sh <trace-id>` prints what one request caused, in every process: see [docs/tracing.md](../docs/tracing.md).
 - **Backups:** run `scripts/backup.sh` daily. [Backup and restore](../docs/runbooks/restore.md) says how.
 - **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.
 - **Was the audit log changed?** `docker compose exec api python -m harness_api.audit verify` checks every row and prints the first one that doesn't fit. It can run while the app is in use. It can't see a change by someone who removes the trigger and works out every later hash again, so keep a copy of the newest hash somewhere else if that matters to you.

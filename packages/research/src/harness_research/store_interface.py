@@ -15,11 +15,11 @@ class QueueFull(ToolError):
 
 class RunStore(Protocol):
     async def create(
-        self, request: RunRequest, *, max_active: int, max_per_day: int
+        self, request: RunRequest, *, max_active: int, max_per_day: int, trace_id: str = ""
     ) -> tuple[RunRecord, bool]:
         """Queue a run. ``(record, False)`` when the same request is already queued or running.
 
-        Raises :class:`QueueFull`.
+        A new run starts with ``trace_id`` in its checkpoint. Raises :class:`QueueFull`.
         """
         ...
 

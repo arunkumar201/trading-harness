@@ -41,6 +41,7 @@ class Checkpoint(BaseModel):
     usage: Usage = Field(default_factory=Usage)
     elapsed_seconds: float = 0.0
     model: str = ""
+    trace_id: str = ""  # of the request that queued the run
 
 
 class LostRun(Exception):

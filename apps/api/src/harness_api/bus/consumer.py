@@ -9,8 +9,10 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
+import orjson
 import structlog
 from harness.events import EventEnvelope, UnknownEventError, parse
+from opentelemetry.trace import StatusCode
 from prometheus_client import Counter
 from redis.exceptions import RedisError
 from sqlalchemy import insert
@@ -19,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from harness_api.bus.interface import Bus, Message, Topic
 from harness_api.db import ProcessedEventRow, create_sessions, is_up
+from harness_api.telemetry import traced
 
 log = structlog.get_logger("harness_api.bus")
 
@@ -92,10 +95,17 @@ class Consumer:
             await self._handle(new, stop)
 
     async def _handle(self, message: Message, stop: asyncio.Event) -> None:
+        """The work, and all that is logged about it, in the sender's trace."""
+        with traced(f"{self._name} reads {self._topic}", _trace_id(message)) as span:
+            if not await self._deliver(message, stop):
+                span.set_status(StatusCode.ERROR)
+
+    async def _deliver(self, message: Message, stop: asyncio.Event) -> bool:
+        """False when the work was not done this time."""
         if message.tries > self._max_tries and await is_up(self._engine):
             # Nobody lived to report the last try, so the message may be what stops the process.
             await self._bury(message, "The consumer stopped during the last try")
-            return
+            return False
         pause = _FIRST_PAUSE
         while True:
             try:
@@ -105,14 +115,15 @@ class Consumer:
             except Exception as error:
                 if await is_up(self._engine):
                     await self._failed(message, error)
-                    return
+                    return False
             # Not the message's fault, so this doesn't count as a try.
             self._log.warning("bus_waits_for_database", message=message.id)
             await _sleep(pause, stop)
             pause = min(pause * 2, _LONGEST_PAUSE)
             if stop.is_set():
-                return  # it stays pending, for the next consumer
+                return False  # it stays pending, for the next consumer
         await self._bus.ack(self._topic, self._name, message)
+        return True
 
     async def _once(self, message: Message) -> None:
         try:
@@ -135,6 +146,7 @@ class Consumer:
                 self._log.info("bus_repeat_skipped", event_id=str(event.event_id))
                 return
             await self._handler(event, session)
+        self._log.info("bus_event_handled", type=event.type, event_id=str(event.event_id))
 
     async def _failed(self, message: Message, error: Exception) -> None:
         text = f"{type(error).__name__}: {error}"[:_ERROR_LENGTH]
@@ -148,6 +160,14 @@ class Consumer:
         await self._bus.bury(self._topic, self._name, message, error)
         self._dead_letters.inc()
         self._log.error("bus_dead_letter", message=message.id, tries=message.tries, error=error)
+
+
+def _trace_id(message: Message) -> str:
+    """Read apart from the event, so a message that can't be parsed keeps its trace too."""
+    try:
+        return str(orjson.loads(message.data)["trace_id"])
+    except (ValueError, KeyError, TypeError):
+        return ""
 
 
 async def _sleep(seconds: float, stop: asyncio.Event) -> None:

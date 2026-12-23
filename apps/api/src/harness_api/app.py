@@ -19,17 +19,18 @@ from harness_api import routes
 from harness_api.auth import Access
 from harness_api.context import Caller
 from harness_api.http import RequestMiddleware, install_error_handlers
-from harness_api.logs import configure_logging
 from harness_api.metrics import MetricsMiddleware, RequestMetrics
 from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
+from harness_api.telemetry import configure_logging, configure_tracing
 from harness_api.web import WebApp
 
 log = structlog.get_logger("harness_api")
 
 
 def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAPI:
-    configure_logging(settings.log_level, settings.secret_values())
+    configure_logging(settings.log_level, settings.secret_values(), "api")
+    configure_tracing("api", settings.otel_exporter_otlp_endpoint)
     access = Access(settings)
 
     async def check(scope: Scope, headers: Headers) -> Caller:
