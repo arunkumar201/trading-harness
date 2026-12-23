@@ -11,6 +11,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict
 
 from harness.domain import Price, Quantity, Quote, UtcTime
+from harness.execution.rules import BlockReason
 from harness.orders import Order, OrderState
 
 
@@ -41,6 +42,15 @@ class OrderExpired(_Report):
     """The session ended. Shares filled before that stay filled."""
 
     type: Literal["OrderExpired"] = "OrderExpired"
+
+
+class BlockedFill(_Report):
+    """A trade could have filled this order, or more of it, but a market rule stopped it.
+
+    Not an ``ExecutionEvent``, because the order doesn't change. For counts in a report.
+    """
+
+    reason: BlockReason
 
 
 ExecutionEvent = OrderTriggered | OrderFilled | OrderExpired
@@ -79,6 +89,7 @@ class ExecutionAdapter(Protocol):
 
 
 __all__ = [
+    "BlockedFill",
     "ExecutionAdapter",
     "ExecutionEvent",
     "OrderExpired",

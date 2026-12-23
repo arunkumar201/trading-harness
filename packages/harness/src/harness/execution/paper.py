@@ -3,23 +3,25 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import Decimal
 
 from oq_core.calendar import NSE_CLOSE, NSE_OPEN
 
 from harness.calendar import IST, SessionCalendar
 from harness.domain import Clock, InstrumentId, Price, Quality, Quantity, Quote, as_utc
 from harness.execution.adapter import (
+    BlockedFill,
     ExecutionEvent,
     OrderExpired,
     OrderFilled,
     OrderTriggered,
     VenueOrder,
 )
+from harness.execution.rules import Answer, Ask, BlockReason, FillRules, market_price
 from harness.ledger import fill_id
-from harness.money import PAISE, exact, to_tick
+from harness.money import exact
 from harness.orders import Order, OrderState, Side
 from harness.risk import RiskLimits
 
@@ -31,14 +33,6 @@ _TAKEN = frozenset(
         OrderState.PARTIALLY_FILLED,
     }
 )
-
-
-def market_price(last: Decimal, side: Side, slippage_bps: Decimal, tick: Decimal) -> Decimal:
-    """``last`` with slippage, rounded to the next tick against the trader."""
-    slippage = slippage_bps / 10_000
-    if side == "BUY":
-        return to_tick(last * (1 + slippage), tick, ROUND_CEILING)
-    return max(to_tick(last * (1 - slippage), tick, ROUND_FLOOR), PAISE)
 
 
 @dataclass(slots=True)
@@ -56,6 +50,8 @@ class _Waiting:
     accepted_at: datetime
     opens_at: datetime
     expires_at: datetime
+    blocked: set[BlockReason] = field(default_factory=set)
+    """Reasons already reported."""
 
 
 class PaperExecution:
@@ -69,6 +65,8 @@ class PaperExecution:
       came. When its quantity isn't known, orders fill in full.
     * A stale or suspect price, a repeated trade and one older than the last are ignored.
     * Orders expire at the close of the session they were placed for.
+    * ``rules`` can hold a fill back, make it smaller or change a market order's price, as
+      ``IndianMarketRules`` does. ``take_blocked`` tells why.
 
     ``submit`` and ``cancel`` take effect at once. Nothing is saved: after a restart, submit the
     orders that still wait to a new adapter, which goes on from their filled quantity. ``tick``
@@ -82,6 +80,7 @@ class PaperExecution:
         slippage_bps: float | Decimal = 5,
         tick: Callable[[str], Decimal] | None = None,
         calendar: SessionCalendar | None = None,
+        rules: FillRules | None = None,
     ) -> None:
         if not 0 <= slippage_bps < 10_000:
             raise ValueError("slippage_bps must be between 0 and 10000")
@@ -90,6 +89,8 @@ class PaperExecution:
         self._tick = tick or RiskLimits().tick
         # In a year with no holiday list, an order may expire on a holiday. It never lives longer.
         self._calendar = calendar or SessionCalendar(assume_weekdays=True)
+        self._rules = rules
+        self._blocked: list[BlockedFill] = []
         self._waiting: dict[str, _Waiting] = {}
         self._taken: dict[str, VenueOrder] = {}
         self._newest: dict[InstrumentId, tuple[datetime, int]] = {}
@@ -133,6 +134,11 @@ class PaperExecution:
         # Fills first: a trade from just before the close may arrive just after it.
         return [*self._match(quote, quantity), *self.expire()]
 
+    def take_blocked(self) -> list[BlockedFill]:
+        """What the rules held back since the last call: one for each order and reason."""
+        blocked, self._blocked = self._blocked, []
+        return blocked
+
     def expire(self) -> list[ExecutionEvent]:
         """End the orders whose session is over. Call it after the close, when no trade comes."""
         now = as_utc(self._clock())
@@ -151,6 +157,8 @@ class PaperExecution:
         if newest is not None and (known_at, quote.sequence) <= newest:
             return []
         self._newest[quote.instrument_id] = (known_at, quote.sequence)
+        if self._rules is not None:
+            self._rules.traded(quote.instrument_id, known_at, quantity)
         events: list[ExecutionEvent] = []
         left = quantity
         for w in list(self._waiting.values()):
@@ -166,13 +174,25 @@ class PaperExecution:
                     w.trigger = None
                     events.append(OrderTriggered(order_id=w.order_id, at=quote.exchange_ts))
                 continue
-            price: Decimal = quote.last
-            if w.limit is None:
-                tick = self._tick(w.instrument_id.symbol)
-                price = market_price(quote.last, w.side, self._slippage_bps, tick)
-            elif price > w.limit if buying else price < w.limit:
+            if w.limit is not None and (quote.last > w.limit if buying else quote.last < w.limit):
                 continue
-            shares = w.remaining if left is None else min(w.remaining, left)
+            ask = Ask(
+                order_id=w.order_id,
+                instrument_id=w.instrument_id,
+                side=w.side,
+                at=known_at,
+                last=quote.last,
+                shares=w.remaining if left is None else min(w.remaining, left),
+                tick=self._tick(w.instrument_id.symbol),
+                slippage_bps=self._slippage_bps if w.limit is None else None,
+            )
+            answer = _plain(ask) if self._rules is None else self._rules.answer(ask)
+            if answer.reason is not None and answer.reason not in w.blocked:
+                w.blocked.add(answer.reason)
+                self._blocked.append(
+                    BlockedFill(order_id=w.order_id, at=quote.exchange_ts, reason=answer.reason)
+                )
+            shares = answer.shares
             if shares == 0:
                 continue
             fill = OrderFilled(
@@ -180,7 +200,7 @@ class PaperExecution:
                 at=quote.exchange_ts,
                 fill_id=fill_id(w.order_id, w.filled),
                 quantity=Quantity(shares),
-                price=Price(price),
+                price=Price(answer.price),
             )
             events.append(fill)
             w.filled += shares
@@ -203,4 +223,11 @@ class PaperExecution:
         return as_utc(opens), as_utc(closes)
 
 
-__all__ = ["PaperExecution", "market_price"]
+def _plain(ask: Ask) -> Answer:
+    """Without rules an order takes all it can get."""
+    if ask.slippage_bps is None:
+        return Answer(ask.shares, ask.last)
+    return Answer(ask.shares, market_price(ask.last, ask.side, ask.slippage_bps, ask.tick))
+
+
+__all__ = ["PaperExecution"]
