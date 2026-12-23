@@ -1,0 +1,14 @@
+{
+  "event_id": "40408471-c941-59cf-8c6f-66d6a2135827",
+  "type": "order.denied.v1",
+  "occurred_at": "2026-12-22T04:31:07Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 8,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-2",
+    "reason_code": "MAX_ORDER_VALUE",
+    "reason": "This order is worth ₹3,00,000.00, over the limit of ₹2,00,000.00."
+  }
+}

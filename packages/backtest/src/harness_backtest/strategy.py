@@ -87,8 +87,8 @@ def rebalance(
     for order in snapshot.orders:
         if order.status == "OPEN":
             waiting[order.symbol, order.side] += order.quantity
-    investable = snapshot.equity * (1 - cash_buffer)
-    cap = snapshot.limits.max_order_value * (1 - cash_buffer)
+    investable = float(snapshot.equity) * (1 - cash_buffer)
+    cap = float(snapshot.limits.max_order_value) * (1 - cash_buffer)
     sells: list[OrderTicket] = []
     buys: list[OrderTicket] = []
     for symbol in sorted(set(held) | set(targets)):

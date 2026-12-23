@@ -6,6 +6,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Literal
 
+from harness.risk.state import Actor, ActorKind
+
 # session: a person who logged in. token: a script. local: this machine, with no login set up.
 # anonymous: only the login endpoints. system: the app itself.
 Kind = Literal["session", "token", "local", "anonymous", "system"]
@@ -30,6 +32,13 @@ class Caller:
     def is_person(self) -> bool:
         """Someone at the screen: not a script, not the chat and not the app itself."""
         return self.kind in ("session", "local") and not self.conversation
+
+    @property
+    def as_actor(self) -> Actor:
+        """The same caller for the core. There is one login, and it owns the account."""
+        if self.is_person:
+            return Actor(ActorKind.PERSON, self.actor, admin=True, fresh_login=self.fresh)
+        return Actor(ActorKind.AGENT if self.conversation else ActorKind.SYSTEM, self.actor)
 
     @property
     def rate_key(self) -> str:

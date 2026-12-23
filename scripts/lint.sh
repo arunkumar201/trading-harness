@@ -19,6 +19,9 @@ python() {
     uv run --all-packages ruff check --fix .
     uv run --all-packages ruff format .
   fi
+  # The rules are in .importlinter: which package may import which. First, because a banned import is
+  # often an unused or an unknown one too, and those messages don't name the rule.
+  uv run --all-packages --with import-linter==2.18 lint-imports
   uv run --all-packages ruff check .
   uv run --all-packages ruff format --check .
   local source
@@ -26,12 +29,11 @@ python() {
     say "Types: $source"
     uv run --all-packages mypy "$source"
   done
-  # The rules are in .importlinter: which package may import which.
-  uv run --all-packages --with import-linter==2.18 lint-imports
 }
 
 web() {
   need pnpm "Run scripts/setup.sh first."
+  scripts/generate-api-types.sh --check
   if $fix; then pnpm --dir apps/web format; fi
   pnpm --dir apps/web format:check
   pnpm --dir apps/web lint
@@ -41,7 +43,7 @@ web() {
 infra() {
   need uv "Run scripts/setup.sh first."
   uvx --from shellcheck-py==0.12.0.1 shellcheck -x -P SCRIPTDIR \
-    scripts/*.sh scripts/lib/*.sh .githooks/pre-commit infra/nginx/*.sh infra/postgres/*.sh infra/backup/*.sh
+    scripts/*.sh scripts/lib/*.sh .githooks/pre-commit infra/nginx/*.sh infra/postgres/*.sh infra/deploy/*.sh infra/backup/*.sh
   uvx --from actionlint-py==1.7.12.25 actionlint
 }
 

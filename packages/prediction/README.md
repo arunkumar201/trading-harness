@@ -47,6 +47,23 @@ PredictionTools(store, registry).call("get_stock_rankings", {"horizon": 5})  # f
   `get_stock_forecast`, `get_stock_rankings`, `get_forecast_history`, `list_prediction_models` and
   `get_prediction_model_report`. All are read-only and never train a model.
 
+## Features and labels
+
+`features.FEATURES` is the one registry. Each `FeatureSpec` has a name, a version, the number of
+bars it needs and the columns it reads.
+
+- `build_features(data)` makes the training rows. `compute(spec, data)` answers for the newest
+  session. Both run the same formula, and a test compares them for a replayed day.
+- With too little history the answer is `<NA>`: not available. It is never zero.
+- Raise the version when a formula changes. A test compares each version with saved values.
+- `alpha158.alpha158()` gives the 154 features copied in `vendor/vibe-factors` behind the same
+  interface. The models don't use them yet.
+- `as_of.market_data(view, "NIFTY 100", start)` makes a `MarketData` from an `AsOfView` of
+  `packages/market`: prices, corporate actions and index members as known at that moment.
+- `dataset.build_dataset(data)` adds the labels: the return after charges over the next 1, 5 and
+  20 sessions, from the next open. Each row holds `available_at`, `feature_version` and
+  `dataset_version`, and each label the time it became known.
+
 ## The forecast record
 
 `types.Forecast` is the contract with `packages/monitoring`. All fractions: 0.05 is 5%.
@@ -90,11 +107,15 @@ trade: ignore its prices.
 ## How it is kept honest
 
 - **No lookahead:** every training run rebuilds the features from data cut at several past sessions
-  and compares them. Tests plant three kinds of leak and check that this catches them.
+  and compares them. A failure names the columns that changed. Tests plant leaks and check that
+  this catches them, that shuffled labels give no skill and that features a session late lose
+  almost nothing (a big loss would mean they held the next session).
 - **No survivorship bias:** a stock that stops trading without a delisting record is an error, and
   so is a universe member with no prices.
 - **Walk-forward:** train on the past, test on the next block. Training rows whose result overlaps
-  the test block are purged, plus an embargo at least as long as the horizon.
+  the test block are purged, plus an embargo at least as long as the horizon. A property test
+  checks this over many horizons and period lengths. `report["periods"]` lists each period's
+  training and test dates and results.
 - **Bearish list:** tested on its own, as "these do worse than the rest". The tools show it only
   when that test passed, or when experimental models are asked for. Serving uses the same ranking
   limits and costs as the test.
@@ -121,6 +142,9 @@ of this package's source, and the test report. Its id covers all of them, so cha
 code gives a new model and never reuses an old approval. `reproduce(data, model_id, registry)`
 trains again, saves nothing, and fails if the model or the report differs. Files are text and JSON
 with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
+
+Any edit to `features.py` changes the feature fingerprint, and `forecast` then refuses older models.
+Retrain models saved before the lookahead check began to name the leaking columns.
 
 ## Limits
 

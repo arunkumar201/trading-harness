@@ -12,7 +12,6 @@ from harness.research import (
     factor_ic,
     factor_ids,
     load_factor,
-    purged_walk_forward,
     rebalance_weights,
     run_backtest,
     simulate,
@@ -139,18 +138,14 @@ def test_bad_requests() -> None:
         BacktestSpec(costs="made_up")
 
 
-def test_purged_walk_forward_leaves_no_shared_future() -> None:
-    index = pd.bdate_range("2024-01-01", periods=300)
-    folds = list(purged_walk_forward(index, 100, 40, horizon=10, embargo=5))
-    assert len(folds) == 5
-    for fold in folds:
-        test_lo = index.get_loc(fold.test[0])
-        last = index.get_loc(fold.train[-1])
-        assert last + 10 + 5 == test_lo - 1
-        assert len(fold.train) == 85
-        assert len(fold.test) == 40
-    with pytest.raises(ValueError, match="no training rows"):
-        list(purged_walk_forward(index, 10, 5, horizon=8, embargo=2))
+def test_backtest_periods_follow_each_other_after_the_first_half_year() -> None:
+    report = run_backtest(FrameProvider(frame(np.linspace(100, 200, 500))), BacktestSpec())
+    days = [point.date for point in report.equity]
+    starts = range(126, len(days) - 62, 63)
+    assert len(starts) >= 3
+    assert [(f.test_start, f.test_end) for f in report.folds] == [
+        (days[lo], days[lo + 62]) for lo in starts
+    ]
 
 
 def test_factor_ic_finds_a_planted_signal() -> None:

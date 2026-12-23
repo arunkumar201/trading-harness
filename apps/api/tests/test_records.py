@@ -383,7 +383,7 @@ async def test_migration_from_0001_keeps_the_data(connect: Connect, database_url
         chat = (await client.get("/api/v1/chat/conversations/c1")).json()
         assert [m["content"] for m in chat["messages"]] == ["hello"]
         account = (await client.get("/api/v1/paper/account")).json()
-        assert (account["cash"], account["trading_state"]) == (999777.4, "ACTIVE")
+        assert (account["cash"], account["trading_state"]) == ("999777.40", "ACTIVE")
         assert account["orders"][0]["id"] == "paper-aaaaaaaaaaaa"
         assert (await client.post(ORDERS, json=ORDER)).json()["status"] == "OPEN"
         assert (await verify(client.services.sessions)).ok

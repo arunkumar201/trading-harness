@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
 
-import { STRATEGIES, type BacktestMetrics, type BacktestSpec } from "../../types";
+import { BACKTEST_NUMBERS, STRATEGIES, type BacktestMetrics, type BacktestSpec } from "../../types";
 import { testApi } from "../testing";
 import { cagr, maxDrawdown } from "./metrics";
 import type { PricePanel } from "./panel";
 import { chooseTargets } from "./signals";
 import { simulate } from "./simulate";
+import { checkSpec } from "./spec";
 
 const spec = (changes: Partial<BacktestSpec> = {}): BacktestSpec => ({
   strategy: "momentum",
@@ -124,6 +125,20 @@ it("keeps to the dates and explains a late start", async () => {
   expect(report.equity.at(-1)?.date).toBe("2026-01-30");
   const early = await api.runBacktest(spec({ start: "2010-01-01" }));
   expect(early.report.warnings.join(" ")).toMatch(/first day with enough history/);
+});
+
+const checking = (changes: Partial<BacktestSpec>) => () => checkSpec(spec(changes), () => true);
+
+it("accepts what the form is told it may send, and nothing beyond", async () => {
+  const { numbers } = await testApi().getBacktestRules();
+  for (const field of BACKTEST_NUMBERS) {
+    const { min, max } = numbers[field];
+    expect(checking({ [field]: min })).not.toThrow();
+    expect(checking({ [field]: max })).not.toThrow();
+    expect(checking({ [field]: min - 1 })).toThrow();
+    // There is no most for the capital here, only a sensible one for the form.
+    if (field !== "initial_capital") expect(checking({ [field]: max + 1 })).toThrow();
+  }
 });
 
 it.each([

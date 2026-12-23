@@ -1,0 +1,6 @@
+diff --git a/packages/monitoring/src/harness_monitoring/gate_planted.py b/packages/monitoring/src/harness_monitoring/gate_planted.py
+new file mode 100644
+--- /dev/null
++++ b/packages/monitoring/src/harness_monitoring/gate_planted.py
+@@ -0,0 +1,1 @@
++import harness_api as harness_api

@@ -1,0 +1,24 @@
+{
+  "event_id": "da1da099-98e9-5c10-97db-565cfb8e13d4",
+  "type": "limits.changed.v1",
+  "occurred_at": "2026-12-22T04:31:13Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 14,
+  "trace_id": "example-trace",
+  "payload": {
+    "actor": {
+      "kind": "PERSON",
+      "id": "admin"
+    },
+    "reason": "Smaller orders while testing.",
+    "version": 2,
+    "changes": [
+      {
+        "limit": "max_order_value",
+        "before": "200000.00",
+        "after": "100000.00"
+      }
+    ]
+  }
+}

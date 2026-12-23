@@ -49,26 +49,20 @@ def _normalize_interval(interval: str) -> str:
     return token
 
 
-def _market_bars_per_year(interval: str, market: str) -> int:
-    """Count bars using market sessions, including a partial final intraday bar."""
-    from src.data_gateway.calendars import _annual_sessions
-
+def _market_bars_per_year(interval: str) -> int:
+    """Count NSE / BSE bars, including a partial final intraday bar."""
     token = _normalize_interval(interval)
     if token in _CALENDAR_BARS_PER_YEAR:
         return _CALENDAR_BARS_PER_YEAR[token]
-    days, minutes = _annual_sessions(market)
+    days, minutes = 252, 375  # sessions a year, minutes a session (09:15 to 15:30)
     width = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "1H": 60, "4H": 240}.get(token)
     return days if width is None else days * ((minutes + width - 1) // width)
 
 
-def _bars_for_instruments(interval: str, codes: Iterable[str]) -> int | None:
-    """Use elapsed time for mixed markets even when their nominal bar counts match."""
-    from backtest.engines._market_hooks import _detect_market
-
-    markets = {_detect_market(code) for code in codes}
-    if len(markets) != 1:
-        return None
-    return _market_bars_per_year(interval, markets.pop())
+def _bars_for_instruments(interval: str, codes: Iterable[str]) -> int:
+    """Bars per year for NSE / BSE symbols, which share one session."""
+    del codes
+    return _market_bars_per_year(interval)
 
 
 def effective_bars_per_year(index: Any, default: int = 252) -> int:

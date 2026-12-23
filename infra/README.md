@@ -6,7 +6,7 @@ You need Docker. To edit code you also need [uv](https://docs.astral.sh/uv/), No
 |---|---|
 | `scripts/setup.sh` | Makes `.env` with local passwords and installs the packages |
 | `scripts/start.sh` | Builds and starts everything in Docker. Add `--metrics` or `--worldmonitor` |
-| `scripts/seed.sh` | Loads sample data into the running app |
+| `scripts/seed.sh` | Loads sample data into the running app, and the recorded sample day into `data/sample-day` |
 | `scripts/check.sh` | Checks that the running app works |
 | `scripts/stop.sh` | Stops everything and keeps your data |
 | `scripts/dev.sh` | Runs the API and web app without Docker, with live reload |
@@ -18,7 +18,7 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 | Address | What |
 |---|---|
 | http://localhost:3100 | The app |
-| http://localhost:8000/docs | API reference |
+| http://localhost:3100/api/openapi.json | API description (OpenAPI), after you sign in |
 | http://localhost:3001 | Grafana, with `--metrics` (user `admin`, password in `.env`) |
 | http://localhost:9090 | Prometheus, with `--metrics` |
 | http://localhost:3000 | WorldMonitor, with `--worldmonitor` |

@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "PositionChanged": {
+      "description": "The holding after the change.",
+      "properties": {
+        "instrument_id": {
+          "title": "Instrument Id",
+          "type": "string"
+        },
+        "quantity": {
+          "minimum": 0,
+          "title": "Quantity",
+          "type": "integer"
+        },
+        "sellable_quantity": {
+          "minimum": 0,
+          "title": "Sellable Quantity",
+          "type": "integer"
+        },
+        "cost": {
+          "title": "Cost",
+          "type": "string"
+        }
+      },
+      "required": [
+        "instrument_id",
+        "quantity",
+        "sellable_quantity",
+        "cost"
+      ],
+      "title": "PositionChanged",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "event_id": {
+      "format": "uuid",
+      "title": "Event Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "position.changed.v1",
+      "type": "string"
+    },
+    "occurred_at": {
+      "format": "date-time",
+      "title": "Occurred At",
+      "type": "string"
+    },
+    "producer": {
+      "enum": [
+        "market",
+        "core",
+        "api",
+        "worker"
+      ],
+      "title": "Producer",
+      "type": "string"
+    },
+    "stream_key": {
+      "minLength": 1,
+      "title": "Stream Key",
+      "type": "string"
+    },
+    "sequence": {
+      "minimum": 1,
+      "title": "Sequence",
+      "type": "integer"
+    },
+    "trace_id": {
+      "minLength": 1,
+      "title": "Trace Id",
+      "type": "string"
+    },
+    "payload": {
+      "$ref": "#/$defs/PositionChanged"
+    }
+  },
+  "required": [
+    "event_id",
+    "type",
+    "occurred_at",
+    "producer",
+    "stream_key",
+    "sequence",
+    "trace_id",
+    "payload"
+  ],
+  "title": "position.changed.v1",
+  "type": "object"
+}
