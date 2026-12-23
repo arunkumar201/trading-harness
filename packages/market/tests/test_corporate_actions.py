@@ -68,6 +68,13 @@ def bar(day: date, close: str, volume: int = 1000, **changes: Any) -> TimeBar:
     return replace(made, **changes)
 
 
+def without_zone() -> TimeBar:
+    """A bar that got past its own check, so that the check in ``adjust`` is still tested."""
+    made = bar(FIRST, "1000")
+    object.__setattr__(made, "start", datetime(2026, 12, 7))
+    return made
+
+
 def series(*closes: str) -> list[TimeBar]:
     return [bar(FIRST + timedelta(days=i), close) for i, close in enumerate(closes)]
 
@@ -281,7 +288,7 @@ def test_intraday_bars_use_the_day_in_india() -> None:
         ([bar(FIRST, "1000"), bar(EX, "1", interval="1m")], AS_OF, "one interval"),
         ([bar(FIRST, "1000"), bar(FIRST, "1001")], AS_OF, "same start"),
         ([bar(date(2026, 12, 22), "1000")], AS_OF, "after as_of"),
-        ([bar(FIRST, "1000", start=datetime(2026, 12, 7))], AS_OF, "time zone"),
+        ([without_zone()], AS_OF, "time zone"),
         ([bar(FIRST, "1000")], AS_OF.replace(tzinfo=None), "time zone"),
     ],
 )
