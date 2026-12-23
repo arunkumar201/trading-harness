@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
-import type { BacktestRun, BacktestRunSummary, BacktestSpec } from "@/api/types";
+import type { BacktestJob, BacktestRun, BacktestRunSummary, BacktestSpec } from "@/api/types";
 import { renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
@@ -91,14 +91,20 @@ beforeEach(() => {
 });
 
 it("runs a backtest with the values in the form and shows the result", async () => {
-  const runBacktest = vi.fn(async (spec: BacktestSpec) => makeRun("new", spec));
-  const { user } = renderPanel(<BacktestsPanel />, { listBacktests: async () => [], runBacktest });
+  const startBacktest = vi.fn(async (spec: BacktestSpec) => ({
+    id: "new",
+    run: makeRun("new", spec),
+  }));
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    startBacktest,
+  });
   expect(await screen.findByText("No backtest to show")).toBeVisible();
   const lookback = screen.getByLabelText("Lookback, sessions");
   await user.clear(lookback);
   await user.type(lookback, "60");
   await user.click(screen.getByRole("button", { name: "Run backtest" }));
-  expect(runBacktest).toHaveBeenCalledWith({
+  expect(startBacktest).toHaveBeenCalledWith({
     strategy: "momentum",
     symbols: null,
     start: null,
@@ -127,8 +133,11 @@ it("runs a backtest with the values in the form and shows the result", async () 
 });
 
 it("explains a wrong value next to its field and does not run", async () => {
-  const runBacktest = vi.fn();
-  const { user } = renderPanel(<BacktestsPanel />, { listBacktests: async () => [], runBacktest });
+  const startBacktest = vi.fn();
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    startBacktest,
+  });
   const held = screen.getByLabelText("Stocks to hold");
   await user.clear(held);
   await user.type(held, "2.5");
@@ -138,7 +147,7 @@ it("explains a wrong value next to its field and does not run", async () => {
   expect(held).toHaveAccessibleDescription("Enter a whole number from 1 to 200.");
   expect(held).toHaveFocus();
   expect(screen.getByText("Pick a day after the start.")).toBeVisible();
-  expect(runBacktest).not.toHaveBeenCalled();
+  expect(startBacktest).not.toHaveBeenCalled();
 });
 
 it("accepts every value that the backend accepts", () => {
@@ -169,7 +178,7 @@ it("shows a dash for a number that can't be worked out", async () => {
 it("shows why a run failed and lets the person run again", async () => {
   const { user } = renderPanel(<BacktestsPanel />, {
     listBacktests: async () => [],
-    runBacktest: () => Promise.reject(new ApiError("no_history", "Not enough price history.")),
+    startBacktest: () => Promise.reject(new ApiError("no_history", "Not enough price history.")),
   });
   await user.click(screen.getByRole("button", { name: "Run backtest" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Not enough price history.");
@@ -296,6 +305,7 @@ it("compares runs of the same test without a notice", async () => {
 });
 
 const changed: [string, (run: BacktestRun) => void][] = [
+  ["worked out", ({ report }) => (report.engine = "paper")],
   ["prices", ({ report }) => (report.meta = { ...report.meta, source: "NSE files" })],
   ["prices", ({ report }) => (report.meta = { ...report.meta, as_of: "2026-12-21" })],
   ["prices", ({ report }) => (report.meta = { ...report.meta, synthetic: false })],
@@ -333,11 +343,14 @@ it("compares four runs at most, and leaves the comparison for a run that is aske
 });
 
 it("builds the form from the limits that the backend gives", async () => {
-  const runBacktest = vi.fn(async (spec: BacktestSpec) => makeRun("new", spec));
+  const startBacktest = vi.fn(async (spec: BacktestSpec) => ({
+    id: "new",
+    run: makeRun("new", spec),
+  }));
   const { lookback } = USUAL_RULES.numbers;
   const { user } = renderPanel(<BacktestsPanel />, {
     listBacktests: async () => [],
-    runBacktest,
+    startBacktest,
     getBacktestRules: async () => ({
       strategies: ["mean_reversion"],
       costs: ["dhan", "zero"],
@@ -355,7 +368,7 @@ it("builds the form from the limits that the backend gives", async () => {
   await user.clear(field);
   await user.type(field, "45");
   await user.click(screen.getByRole("button", { name: "Run backtest" }));
-  expect(runBacktest).toHaveBeenCalledWith(
+  expect(startBacktest).toHaveBeenCalledWith(
     expect.objectContaining({ strategy: "mean_reversion", costs: "dhan", lookback: 45 }),
   );
 });
@@ -363,4 +376,67 @@ it("builds the form from the limits that the backend gives", async () => {
 it("measures each fall from the highest value before it", () => {
   const falls = drawdowns([100, 80, 120, 90]);
   [0, -0.2, 0, -0.25].forEach((fall, i) => expect(falls[i]).toBeCloseTo(fall, 10));
+});
+
+const makeJob = (extra: Partial<BacktestJob> = {}): BacktestJob => ({
+  id: "j1",
+  created_at: "2026-12-22T06:00:00Z",
+  strategy: "momentum",
+  state: "running",
+  progress: { done: 200, total: 614 },
+  cancel_requested: false,
+  error: null,
+  ...extra,
+});
+
+it("shows a run that is still going after a reload, then its result", async () => {
+  let jobs = [makeJob()];
+  const runs: BacktestRunSummary[] = [summary("old")];
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [...runs],
+    listBacktestJobs: async () => jobs,
+    getBacktest: async (id) => makeRun(id),
+  });
+  expect(await screen.findByText("Momentum: running")).toBeVisible();
+  expect(screen.getByRole("progressbar", { name: "Sessions done" })).toHaveAttribute(
+    "value",
+    "200",
+  );
+  jobs = [];
+  runs.unshift(summary("j1"));
+  const done = { timeout: 3000 };
+  expect(await screen.findByRole("table", { name: "Run card" }, done)).toBeVisible();
+  const list = within(await screen.findByRole("list", { name: "Earlier backtests" }));
+  await waitFor(() => expect(list.getAllByRole("listitem")).toHaveLength(2));
+});
+
+it("queues a run, and cancels it", async () => {
+  let jobs: BacktestJob[] = [];
+  const cancelBacktest = vi.fn(async () => {
+    jobs = [makeJob({ state: "canceled" })];
+  });
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    listBacktestJobs: async () => jobs,
+    startBacktest: async () => {
+      jobs = [makeJob({ state: "queued", progress: { done: 0, total: 614 } })];
+      return { id: "j1", run: null };
+    },
+    cancelBacktest,
+  });
+  await user.click(await screen.findByRole("button", { name: "Run backtest" }));
+  expect(await screen.findByText("Momentum: waiting")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(cancelBacktest).toHaveBeenCalledWith("j1");
+  expect(await screen.findByText("Momentum: cancelled")).toBeVisible();
+});
+
+it("says why a run in the background failed", async () => {
+  const error = "The backtest took longer than 1800 seconds.";
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    listBacktestJobs: async () => [makeJob({ state: "failed", error })],
+  });
+  await user.click(await screen.findByRole("button", { name: /Momentum\s*Failed/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(error);
 });

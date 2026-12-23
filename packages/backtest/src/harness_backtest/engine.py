@@ -46,6 +46,7 @@ from harness_backtest.strategy import Pacer, Sent, submit
 from harness_backtest.versions import Versions, versions_of
 
 AccountFactory = Callable[[MarketDataProvider], PaperAccount]
+OnSession = Callable[[int, int], None]  # sessions done, and how many there are
 
 
 class TradingRun:
@@ -286,8 +287,10 @@ def run_backtest(
     limits: RiskLimits | None = None,
     bands: PriceBands | None = None,
     slippage_bps: float = 5.0,
+    costs: str = "zerodha",
     account_factory: AccountFactory | None = None,
     universe: IndexUniverse | None = None,
+    on_session: OnSession | None = None,
 ) -> RunResult:
     """Replay ``strategy`` on ``source`` through the paper account.
 
@@ -295,6 +298,9 @@ def run_backtest(
 
     With a ``universe``, ``market.instruments()`` gives the strategy only the index's members of
     each day. A strategy that names its own stocks is not limited by it; the report says so.
+
+    ``costs`` names the broker whose brokerage applies; ``zero`` turns all charges off.
+    ``on_session`` is called after each session. If it raises, the run ends there.
 
     No person is there to resume a strategy, so the account's limit on automatic fills is not
     applied here; the report says when paper trading would have paused.
@@ -318,6 +324,7 @@ def run_backtest(
             market,
             starting_cash,
             limits,
+            costs=costs,
             slippage_bps=slippage_bps,
             account_id="backtest",
             clock=SessionClock(market),
@@ -338,7 +345,7 @@ def run_backtest(
     orders: dict[str, OrderView] = {}
     ledger: list[Entry] = []
     stopped_on = None
-    for day in days:
+    for done, day in enumerate(days, start=1):
         market.advance_to(day)
         shown.advance_to(day)
         now, targets = run.step()
@@ -374,6 +381,8 @@ def run_backtest(
                 )
         if stopped_on is None and snapshot.trading_state == "HALTED":
             stopped_on = day
+        if on_session is not None:
+            on_session(done, len(days))
 
     index = pd.DatetimeIndex(days)
     meta = source.meta()
@@ -389,6 +398,7 @@ def run_backtest(
             decisions,
             cash=float(account.starting_cash),
             slippage_bps=slippage_bps,
+            costs=account.costs,
         ),
         decisions=decisions,
         sent=sent,
@@ -442,13 +452,16 @@ def _benchmark(
     *,
     cash: float,
     slippage_bps: float,
+    costs: str,
 ) -> pd.Series[float]:
     """Daily returns of the stocks the strategy could choose from, in equal parts, after costs."""
     listed = source.instruments()
     own = getattr(strategy, "symbols", None)
     choices = {day: shown_on(listed, members, day) & set(own or _names(listed)) for day in days}
     close = source.panel(_names(listed), start=days[0], end=days[-1])["close"]
-    return equal_parts(close, choices, list(decided), cash=cash, slippage_bps=slippage_bps)
+    return equal_parts(
+        close, choices, list(decided), cash=cash, slippage_bps=slippage_bps, costs=costs
+    )
 
 
 def _names(listed: list[Instrument]) -> list[str]:
@@ -495,6 +508,7 @@ def _spec(
         "end": days[-1].isoformat(),
         "starting_cash": str(account.starting_cash),
         "slippage_bps": float(slippage_bps),
+        "costs": account.costs,
         "limits": account.limits.model_dump(mode="json"),
         "bands": bands.to_state(),
         "universe": None if universe is None else universe.index,

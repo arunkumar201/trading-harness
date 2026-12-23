@@ -204,9 +204,10 @@ class ResearchConnector:
         return (
             Tool(
                 name="run_backtest",
-                description="Test a simple long-only strategy on past prices, after Indian "
+                description="Quickly test a simple long-only strategy on past prices, after Indian "
                 "charges and slippage, against an equal-weight benchmark. Trades happen at the "
-                "next session's close. Pass on the warnings with the result.",
+                "next session's close, in parts of shares and without risk limits. Pass on the "
+                "warnings with the result.",
                 input_model=BacktestSpec,
                 handler=self._run_backtest,
             ),

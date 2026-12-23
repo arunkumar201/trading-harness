@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from api_support import Client, Connect, FakeWorldMonitor
+from api_support import Client, Connect, FakeWorldMonitor, backtest_in, backtest_worker
 from harness.market import BhavcopyProvider
 from harness_api.app import create_app
 from harness_api.settings import Settings
@@ -47,6 +47,8 @@ async def test_services_and_tools(client: Client) -> None:
         "get_price_history",
         "get_market_overview",
         "run_backtest",
+        "start_backtest",
+        "get_backtest",
         "get_factor_ic",
         "get_paper_account",
         "draft_paper_order",
@@ -134,13 +136,13 @@ async def test_events(connect: Connect) -> None:
 
 
 async def test_backtests(client: Client) -> None:
-    created = (
-        await client.post("/api/v1/research/backtests", json={"strategy": "momentum"})
-    ).json()
-    assert set(created) == {"id", "created_at", "report"}
-    assert created["report"]["metrics"]["net_cagr"] is not None
-    again = (await client.get(f"/api/v1/research/backtests/{created['id']}")).json()
-    assert again == created
+    reply = await client.post("/api/v1/research/backtests", json={"strategy": "momentum"})
+    created = reply.json()
+    assert (reply.status_code, created["state"], created["report"]) == (202, "queued", None)
+    async with backtest_worker(client):
+        done = await backtest_in(client, created["id"], "done")
+    assert set(done) == set(created)
+    assert done["report"]["metrics"]["net_cagr"] is not None
     (run,) = (await client.get("/api/v1/research/backtests")).json()["runs"]
     assert set(run) == {"id", "created_at", "strategy", "metrics", "synthetic"}
     bad = await client.post("/api/v1/research/backtests", json={"strategy": "astrology"})
@@ -324,6 +326,7 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/research/backtests",
         "GET /api/v1/research/backtests",
         "GET /api/v1/research/backtests/{run_id}",
+        "POST /api/v1/research/backtests/{run_id}/cancel",
         "GET /api/v1/paper/account",
         "POST /api/v1/paper/orders",
         "DELETE /api/v1/paper/orders/{order_id}",

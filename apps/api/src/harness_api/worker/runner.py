@@ -32,6 +32,10 @@ class NotYet(Exception):
         self.wait = wait
 
 
+class Failed(Exception):
+    """Raise it when another try would end the same way. The job fails at once, with this text."""
+
+
 class LostJob(Exception):
     """This run no longer has the job, so it must write nothing more."""
 
@@ -187,6 +191,8 @@ class JobRunner:
         if isinstance(error, NotYet):
             saved = await queue.put_back(job, error.wait, str(error), count=False)
             return "not_yet" if saved else "lost"
+        if isinstance(error, Failed):
+            return "failed" if await queue.end(job, JobStatus.FAILED, str(error)) else "lost"
         log.error("job_failed", key=job.key, attempt=job.attempts, exc_info=error)
         text = f"{type(error).__name__}: {error}"
         if job.attempts >= queue.max_attempts:

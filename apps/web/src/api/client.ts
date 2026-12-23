@@ -1,9 +1,11 @@
 import type {
   AccountSnapshot,
+  BacktestJob,
   BacktestRun,
   BacktestRunSummary,
   BacktestRules,
   BacktestSpec,
+  BacktestStarted,
   BarSeries,
   ChatEvent,
   Conversation,
@@ -57,8 +59,13 @@ export interface HarnessApi {
 
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
-  runBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestRun>;
-  /** Newest first. */
+  /** Resolves at once. A run without a report yet is in `listBacktestJobs` until it is done. */
+  startBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestStarted>;
+  /** Runs that wait or run now, and those of the last day that failed or were cancelled. */
+  listBacktestJobs(options?: CallOptions): Promise<BacktestJob[]>;
+  /** Rejects with status 409 when the run has already ended. */
+  cancelBacktest(id: string): Promise<void>;
+  /** Finished runs, newest first. */
   listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
 

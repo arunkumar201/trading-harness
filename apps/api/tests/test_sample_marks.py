@@ -9,7 +9,7 @@ import asyncio
 import json
 from typing import Any
 
-from api_support import Client, Connect
+from api_support import Client, Connect, backtest_in, backtest_worker
 from harness_api.analysis_stream import events
 
 SYMBOL = "ZELQORA"
@@ -26,6 +26,7 @@ NO_PRICES = {
     "GET /api/v1/intelligence/events",
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
+    "POST /api/v1/research/backtests/{run_id}/cancel",  # a run that ends has no report
 }
 # Chat passes on tool results. Its own words are covered in test_chat.py.
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
@@ -43,6 +44,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_price_history": {"symbol": SYMBOL},
     "get_market_overview": {},
     "run_backtest": {},
+    "start_backtest": {},
     "get_factor_ic": {"factor": "roc20"},
     "get_paper_account": {},
     "draft_paper_order": {"symbol": SYMBOL, "side": "BUY", "quantity": 1},
@@ -71,8 +73,10 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     }
 
     runs = "/api/v1/research/backtests"
-    run = await ask("POST", runs, {})
-    found["backtest"] = run["report"]["meta"]
+    run = (await client.post(runs, json={})).json()
+    async with backtest_worker(client):
+        await backtest_in(client, run["id"], "done")
+    found["backtest"] = (await ask("POST", runs, {}))["report"]["meta"]
     found["saved backtest"] = (await ask("GET", runs + "/{run_id}", run_id=run["id"]))["report"][
         "meta"
     ]
@@ -90,7 +94,8 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     assert account["positions"]
     found |= {f"order {o['id']} in the account": o for o in account["orders"]}
     found["account"] = await ask("GET", paper + "/account")
-    for name, arguments in TOOLS.items():
+    tools = TOOLS | {"get_backtest": {"run_id": run["id"]}}
+    for name, arguments in tools.items():
         found[f"tool {name}"] = await ask("POST", tool, {"arguments": arguments}, name=name)
     stop = {"engaged": True, "reason": "test"}
     found["kill switch"] = await ask("POST", paper + "/kill-switch", stop)
@@ -120,8 +125,8 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
 
 async def test_every_tool_is_known_here(client: Client) -> None:
     tools = {t["name"] for t in (await client.get("/api/v1/tools")).json()["tools"]}
-    cancel = {"cancel_paper_order"}  # the next test
-    assert tools == TOOLS.keys() | NO_PRICE_TOOLS | cancel, "say here if a new tool shows prices"
+    others = {"cancel_paper_order", "get_backtest"}  # they need an id; both are tested here
+    assert tools == TOOLS.keys() | NO_PRICE_TOOLS | others, "say here if a new tool shows prices"
 
 
 async def test_cancelling_with_the_tool_is_marked(client: Client) -> None:

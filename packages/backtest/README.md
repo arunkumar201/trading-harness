@@ -55,6 +55,17 @@ the `versions` of the data, code, limits and charges. Each version is a hash of 
 uncommitted change or a corrected price shows too. The same run gives the same bytes from
 `result.to_json()`.
 
+## In the app
+
+`run_spec(source, BacktestSpec(...), on_session=...)` is what the app's worker runs. It returns a
+`harness.research.BacktestReport`, the shape of the quick backtest, with `engine="paper"`, this
+package's own figures in `figures` and the run card. `plan_run` checks a spec first and gives the
+fingerprint by which the app knows that it has done a run before. The strategy comes from `STRATEGIES`
+by name and version. The days that only feed the first ranking are left out of the result.
+
+`costs` names the broker, as in the quick version: `full_service` adds 0.5% brokerage and `zero` turns
+all charges off.
+
 ## The report
 
 Every figure is about the past, after costs, and against a benchmark.
@@ -85,7 +96,7 @@ done again from a card.
 
 ## Why the quick version gives another number
 
-`harness.research.run_backtest`, behind the app's API, works a backtest out with arrays. It is for
+`harness.research.run_backtest`, behind the chat's `run_backtest`, works a backtest out with arrays. It is for
 trying ideas. On the same strategy it differs from this package in these ways:
 
 | | Quick (`harness.research`) | This package |

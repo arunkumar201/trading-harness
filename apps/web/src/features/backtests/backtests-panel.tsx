@@ -1,13 +1,21 @@
 import { useIsMutating } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { keys, useBacktest, useBacktests, useRunBacktest } from "@/api/queries";
+import {
+  isActive,
+  keys,
+  useBacktest,
+  useBacktestJobs,
+  useBacktests,
+  useRunBacktest,
+} from "@/api/queries";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { useIntents } from "@/workspace/preferences";
 
 import { BacktestForm } from "./backtest-form";
 import { CompareView } from "./compare-view";
 import { useComparedRuns } from "./compared-runs";
+import { JobView } from "./job-view";
 import { ResultView } from "./result-view";
 import { RunList } from "./run-list";
 
@@ -21,7 +29,10 @@ export function BacktestsPanel() {
   const wanted = useIntents((state) => state.backtestId);
   const { data: runs } = useBacktests();
   const newest = runs?.[0]?.id ?? null;
-  const selectedId = wanted ?? newest;
+  const jobs = useBacktestJobs();
+  // After a reload nothing is picked, so show the run that is still going.
+  const selectedId = wanted ?? jobs.data?.find(isActive)?.id ?? newest;
+  const job = jobs.data?.find(({ id }) => id === selectedId);
   const ticked = useComparedRuns((state) => state.ids);
   // The backend keeps a limited number of runs, so a ticked one may be gone.
   const compared = ticked.filter((id) => runs?.some((run) => run.id === id));
@@ -55,7 +66,7 @@ export function BacktestsPanel() {
           <BacktestForm
             running={isPending}
             error={error}
-            onRun={(spec) => mutate(spec, { onSuccess: (run) => select(run.id) })}
+            onRun={(spec) => mutate(spec, { onSuccess: ({ id }) => select(id) })}
           />
         </section>
         <section
@@ -63,6 +74,7 @@ export function BacktestsPanel() {
           className="max-h-48 overflow-y-auto border-b @3xl:max-h-none @3xl:border-b-0"
         >
           <RunList
+            jobs={jobs.data ?? []}
             selectedId={isComparing ? null : selectedId}
             compared={compared}
             onSelect={select}
@@ -82,6 +94,10 @@ export function BacktestsPanel() {
           </p>
           {isComparing ? (
             <CompareView ids={compared} onClose={() => showComparison(false)} />
+          ) : !jobs.isFetched ? (
+            <LoadingState label="Loading the backtest" />
+          ) : job ? (
+            <JobView key={job.id} job={job} />
           ) : (
             <Result id={selectedId} />
           )}
