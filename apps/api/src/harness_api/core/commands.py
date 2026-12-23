@@ -16,6 +16,7 @@ from harness_api.core.lease import LeaseLost
 from harness_api.http import ApiError
 
 QUEUE_SIZE = 100
+"""How many commands may wait. A stop is taken above it."""
 
 
 class _Model(BaseModel):
@@ -93,19 +94,18 @@ class CommandLoop:
     ) -> None:
         self._handle = handle
         self._writable = writable
-        self._queue: asyncio.Queue[tuple[Request, asyncio.Future[Any]] | None] = asyncio.Queue(
-            QUEUE_SIZE
-        )
+        self._queue: asyncio.Queue[tuple[Request, asyncio.Future[Any]] | None] = asyncio.Queue()
         self._stopped = False
 
     async def submit(self, request: Request) -> Any:
         if self._stopped or not self._writable():
             raise not_writer()
+        command = request.command
+        stops = isinstance(command, SetTradingState) and command.state == "HALTED"
+        if self._queue.qsize() >= QUEUE_SIZE and not stops:  # a flood must not block a stop
+            raise ApiError(503, "unavailable", "Too many commands are waiting.")
         done: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
-        try:
-            self._queue.put_nowait((request, done))  # no await before this: arrival is the order
-        except asyncio.QueueFull:
-            raise ApiError(503, "unavailable", "Too many commands are waiting.") from None
+        self._queue.put_nowait((request, done))  # no await before this: arrival is the order
         return await done
 
     def stop(self) -> None:
