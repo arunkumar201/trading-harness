@@ -84,6 +84,16 @@ def test_every_trading_holiday_is_a_settlement_holiday() -> None:
             assert calendar.holidays.keys() <= calendar.settlement_holidays.keys()
 
 
+def test_nse_and_bse_shut_on_the_same_days() -> None:
+    """Two lists typed in from two exchanges: a slip in one of them shows here."""
+    for year in (2025, 2026, 2027):
+        nse, bse = CALENDARS["NSE", year], CALENDARS["BSE", year]
+        assert nse.holidays.keys() == bse.holidays.keys()
+        assert nse.special_sessions == bse.special_sessions
+        if nse.settlement_holidays is not None and bse.settlement_holidays is not None:
+            assert nse.settlement_holidays.keys() == bse.settlement_holidays.keys()
+
+
 def test_differences_from_the_vendored_calendar_are_the_known_ones() -> None:
     differences = {
         year: sorted(HOLIDAYS_BY_YEAR[year] ^ CALENDARS["NSE", year].holidays.keys())

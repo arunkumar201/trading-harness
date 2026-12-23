@@ -135,10 +135,11 @@ def test_an_unknown_year_raises_everywhere() -> None:
             call()
 
 
-def test_sessions_between_agrees_with_a_day_by_day_count() -> None:
-    calendar = MarketCalendar()
-    first = date(2022, 1, 1)
-    days = [first + timedelta(days=i) for i in range((date(2026, 12, 31) - first).days + 1)]
+@pytest.mark.parametrize(("exchange", "since"), [("NSE", 2022), ("BSE", 2025)])
+def test_sessions_between_agrees_with_a_day_by_day_count(exchange: str, since: int) -> None:
+    calendar = MarketCalendar(exchange=exchange)
+    first = date(since, 1, 1)
+    days = [first + timedelta(days=i) for i in range((date(2027, 12, 31) - first).days + 1)]
     open_days = [calendar.session(day) is not None for day in days]
     for start in range(0, len(days), 97):
         for length in (0, 1, 6, 45, 400):
