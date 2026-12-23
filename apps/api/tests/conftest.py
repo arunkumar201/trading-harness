@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -55,11 +56,12 @@ async def database_url(tmp_path: Path) -> str:
 def pytest_configure(config: pytest.Config) -> None:
     config.addinivalue_line(
         "markers",
-        "integration: needs PostgreSQL. Uses TEST_DATABASE_URL, or else a container of its own",
+        "integration: needs PostgreSQL or Redis. Starts them in Docker, or uses TEST_DATABASE_URL",
     )
 
 
-# The same image as in compose.yaml.
+# The same images as in compose.yaml.
+_REDIS = "redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2"
 _POSTGRES = (
     "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 )
@@ -77,11 +79,7 @@ def postgres_server() -> Iterator[str]:
         *("run", "--detach", "--rm", "--publish", "127.0.0.1::5432"),
         *("--env", "POSTGRES_HOST_AUTH_METHOD=trust", _POSTGRES),
     )
-    if started.returncode != 0:
-        reason = f"no PostgreSQL: {(started.stderr.strip() or 'no output').splitlines()[-1]}"
-        # CI has Docker, so there a skip would hide that nothing was tested.
-        (pytest.fail if os.environ.get("CI") else pytest.skip)(reason)
-    container = started.stdout.strip()
+    container = _container("PostgreSQL", started)
     try:
         # Over TCP: while the image sets itself up, PostgreSQL answers on its socket only.
         ready = ("exec", container, "pg_isready", "--host", "127.0.0.1", "--username", "postgres")
@@ -93,6 +91,64 @@ def postgres_server() -> Iterator[str]:
         yield f"postgresql+asyncpg://postgres@127.0.0.1:{port}/postgres"
     finally:
         _docker("rm", "--force", "--volumes", container)
+
+
+class RedisServer:
+    """A Redis that keeps its data and its address when it restarts, as the one in Compose does."""
+
+    def __init__(self) -> None:
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            port = free.getsockname()[1]
+        self.url = f"redis://127.0.0.1:{port}/0"
+        started = _docker(
+            *("run", "--detach", "--publish", f"127.0.0.1:{port}:6379", _REDIS),
+            *("redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"),
+        )
+        self._container = _container("Redis", started)
+
+    def command(self, *arguments: str) -> str:
+        return _docker("exec", self._container, "redis-cli", *arguments).stdout.strip()
+
+    def stop(self) -> None:
+        assert _docker("stop", self._container).returncode == 0
+
+    def start(self) -> None:
+        assert _docker("start", self._container).returncode == 0
+
+    def wait(self) -> None:
+        deadline = time.monotonic() + 60
+        while self.command("ping") != "PONG":
+            assert time.monotonic() < deadline, _docker("logs", self._container).stdout
+            time.sleep(0.1)
+
+    def remove(self) -> None:
+        _docker("rm", "--force", "--volumes", self._container)
+
+
+@pytest.fixture(scope="session")
+def _redis() -> Iterator[RedisServer]:
+    server = RedisServer()
+    try:
+        server.wait()
+        yield server
+    finally:
+        server.remove()
+
+
+@pytest.fixture
+def redis_server(_redis: RedisServer) -> RedisServer:
+    """A running, empty Redis of the version in compose.yaml."""
+    _redis.command("flushall")
+    return _redis
+
+
+def _container(what: str, started: subprocess.CompletedProcess[str]) -> str:
+    if started.returncode != 0:
+        reason = f"no {what}: {(started.stderr.strip() or 'no output').splitlines()[-1]}"
+        # CI has Docker, so there a skip would hide that nothing was tested.
+        (pytest.fail if os.environ.get("CI") else pytest.skip)(reason)
+    return started.stdout.strip()
 
 
 def _docker(*arguments: str) -> subprocess.CompletedProcess[str]:
