@@ -61,7 +61,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Check the branch name
-        if: github.event_name == 'pull_request'
+        # Dependabot picks its own branch names.
+        if: github.event_name == 'pull_request' && !startsWith(github.head_ref, 'dependabot/')
         env:
           BRANCH: ${{ github.head_ref }}
         run: |
