@@ -8,6 +8,9 @@ import type { components } from "./schema.gen";
 
 type Api = components["schemas"];
 
+/** What a route takes. Write `satisfies RequestBody<"...">` on each body this app sends. */
+export type RequestBody<Name extends keyof Api> = Api[Name];
+
 /**
  * The named fields of an API shape, none of them left out. Fields this app doesn't use stay
  * unnamed. `Nested` gives fields that hold one of this app's own shapes.
