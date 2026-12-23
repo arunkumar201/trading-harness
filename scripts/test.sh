@@ -7,6 +7,7 @@
 #   scripts/test.sh vendor   the copied projects, with their own tests
 #   scripts/test.sh e2e      the web app in a real browser
 #   scripts/test.sh crash    kills core in a replayed day, 10 times or as in: crash --kills 100
+#   scripts/test.sh parity   the same sessions in a backtest and in core give the same orders
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
@@ -57,12 +58,19 @@ crash() {
   uv run --locked --all-packages pytest tests/crash "$@"
 }
 
+# Needs Docker. Not part of "everything".
+parity() {
+  need uv "Run scripts/setup.sh first."
+  uv run --locked --all-packages pytest tests/parity "$@"
+}
+
 case "${1:-all}" in
   python) python ;;
   web) web ;;
   vendor) vendor ;;
   e2e) e2e ;;
   crash) shift; crash "$@" ;;
+  parity) shift; parity "$@" ;;
   all) python; vendor; web ;;
   -h | --help) usage; exit 0 ;;
   *) die "Unknown part $1. See --help." ;;

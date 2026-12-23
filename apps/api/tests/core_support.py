@@ -53,11 +53,17 @@ async def one(engine: AsyncEngine, query: str) -> Any:
 class ReplayedCore:
     """The process in ``replay_core.py``, and the trades that it is sent."""
 
+    entry = Path(__file__).with_name("replay_core.py")
+
     def __init__(self, url: str, folder: Path, redis_url: str = "") -> None:
         self.now, self.number, self.runs = START, 0, 0
         self._url, self._folder, self._redis = url, folder, redis_url
         self.process: subprocess.Popen[bytes] | None = None
         self.newest: dict[str, Any] | None = None
+
+    def environment(self) -> dict[str, str]:
+        """Settings that only this process gets."""
+        return {}
 
     async def feed(self) -> None:
         """Called while a start waits for prices. Sends the newest one again."""
@@ -80,10 +86,11 @@ class ReplayedCore:
             "REPLAY_NOW": self.now.isoformat(),
             "REPLAY_CLOSES": CLOSES.isoformat(),
             "REPLAY_PRICE_WAIT": str(price_wait),
+            **self.environment(),
         }
         with self.log.open("wb") as out:
             self.process = subprocess.Popen(  # noqa: S603, ASYNC220 - our own file, and a quick start
-                [sys.executable, str(Path(__file__).with_name("replay_core.py"))],
+                [sys.executable, str(self.entry)],
                 env=env,
                 cwd=self._folder,
                 stdout=out,

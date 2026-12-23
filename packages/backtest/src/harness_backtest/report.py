@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 from collections import Counter
+from datetime import date
 from typing import Any, cast
 
 import pandas as pd
@@ -186,6 +187,12 @@ def _number(value: Any) -> float | None:
     return round(value, 6) if math.isfinite(value) else None
 
 
+def _band_known(result: RunResult, symbol: str, day: date) -> bool:
+    rule = None if result.rules is None else result.rules.rule(symbol, day)
+    listed = rule is not None and rule.circuit_band_pct is not None
+    return listed or result.bands.known(symbol, day)
+
+
 def _warnings(result: RunResult, filled: int, refused: Counter[str]) -> list[str]:
     out = []
     if result.stopped_on is not None:
@@ -213,7 +220,7 @@ def _warnings(result: RunResult, filled: int, refused: Counter[str]) -> list[str
         out.append(f"Charges before {earliest_day()} use that day's rates, the oldest listed.")
     used = [(s.ticket.symbol, s.day) for s in result.sent]
     used += [(f.symbol, f.day) for f in result.fills]
-    assumed = len({symbol for symbol, day in used if not result.bands.known(symbol, day)})
+    assumed = len({symbol for symbol, day in used if not _band_known(result, symbol, day)})
     if assumed:
         default = result.bands.default
         band = "no" if default is None else f"a {float(default):.0%}"

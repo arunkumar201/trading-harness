@@ -8,14 +8,13 @@ printed, and ``--seed`` runs the same schedule again.
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 import pytest
 from api_support import until
-from core_support import PERSON, check_the_books, empty, one, rows
+from core_support import PERSON, check_the_books, one, rows
 from day import Day, Result, schedule, strategy
 from harness.events import parse
 from harness.sample import read_trades
@@ -28,13 +27,6 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture
-async def engine(postgres_server: str) -> AsyncIterator[AsyncEngine]:
-    engine = await empty(postgres_server)
-    yield engine
-    await engine.dispose()
 
 
 async def play(

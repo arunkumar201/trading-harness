@@ -41,6 +41,11 @@ report = build_report(result)  # JSON-ready, with warnings
 - `run_backtest(..., universe=IndexUniverse("NIFTY 100", history))` gives the strategy only the
   members of each day, as known at that day's close (`harness_market.IndexHistory` holds them). Days
   with no known list use every stock, and the report says so. It also counts members without prices.
+- `run_backtest(..., rules=...)` takes the exchange's rules that paper trading runs with, from
+  `harness_api.core.india.indian_rules`. An order then ends with its session, one on a day without a
+  session is refused, and tick, lot, band and charges are those of the day. Without them an order
+  waits until it fills, which paper trading in the app never does. `tests/parity` plays the same
+  sessions both ways and compares every signal, order, refusal, fill and ledger entry.
 - Every order passes the paper account's risk checks. A refused or cancelled order is counted in the
   report.
 - A risk limit that engages the kill switch stays engaged, and the report says from which day.
@@ -97,8 +102,7 @@ the last two dates in `bars.panel(...)`.
 
 ## Not done yet
 
-- Paper trading charges the dated rates only if it uses `DatedPaperAccount`. The API still builds a
-  plain `PaperAccount`.
+- `check_lookahead` runs without `rules`.
 - Fills are at the close, not the next open, because the paper account works on daily closes.
 - Without a `universe` the stock list is today's, so delisted companies are missing. No index history
   comes with the repo.
