@@ -30,7 +30,9 @@ allows them only when the person's own message asks.
 
 - Researchers gather their data in code, from four read-only tools. The model picks no tool and
   sends nothing, so web text it reads can't make it act.
-- Headlines that read like instructions never reach the model.
+- Headlines that read like instructions never reach the model. A claim or a reviewer's note that
+  reads like one is left out of the report, which the chat model reads. The check is by English
+  patterns only, so `evals/` shows that a text which gets through changes nothing.
 - A claim with no real source is removed. So is one with a figure or date its source doesn't
   hold, with the same unit and direction. Words such as "doubled" are the reviewer's job.
 - A claim that rests only on headlines is always marked opinion.
@@ -54,6 +56,6 @@ NSE companies, for price files that carry only symbols.
 ## Test
 
 ```bash
-uv run --all-packages pytest packages/research/tests
+uv run --all-packages pytest packages/research/tests packages/research/evals
 TEST_DATABASE_URL=postgresql+asyncpg://... uv run --all-packages pytest packages/research/tests
 ```

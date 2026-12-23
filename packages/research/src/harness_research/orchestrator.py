@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from harness_research.budget import Budget, LimitReached
 from harness_research.checkpoint import Findings, Journal, Review, RunTool
 from harness_research.claims import check_claims
-from harness_research.guard import strip_links
+from harness_research.guard import looks_like_instructions, strip_links
 from harness_research.model import Model
 from harness_research.news import NewsSource
 from harness_research.prompts import research_prompt, review_prompt
@@ -228,7 +228,9 @@ def _judge(claims: list[ReportClaim], verdicts: _Verdicts) -> tuple[list[ReportC
             removed.append(f"The reviewer rejected it: {claim.text}")
         else:
             opinion = verdict.verdict == "opinion"
-            note = strip_links(verdict.reason)[:200] if opinion else None
+            note = None
+            if opinion and not looks_like_instructions(verdict.reason):
+                note = strip_links(verdict.reason)[:200]
             kept.append(claim.model_copy(update={"opinion": opinion, "note": note}))
     return kept, removed
 

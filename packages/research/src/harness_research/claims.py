@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from typing import Literal
 
-from harness_research.guard import strip_links
+from harness_research.guard import looks_like_instructions, strip_links
 from harness_research.types import Claim, Source
 
 Kind = Literal["money", "percent", "times", "plain"]
@@ -144,7 +144,10 @@ def check_claims(
         cited = [i for i in dict.fromkeys(claim.sources) if i in sources]
         if not text:
             continue
-        if not cited:
+        # The chat model reads the report, ``removed`` too, so these words go nowhere.
+        if looks_like_instructions(claim.text):
+            removed.append("A claim that read like instructions to an AI was left out.")
+        elif not cited:
             removed.append(f"No source: {text}")
         elif (number := unsupported_figure(text, [sources[i] for i in cited])) is not None:
             removed.append(f"The figure {number} is not in the cited source: {text}")
