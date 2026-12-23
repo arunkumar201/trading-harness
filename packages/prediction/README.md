@@ -90,11 +90,15 @@ trade: ignore its prices.
 ## How it is kept honest
 
 - **No lookahead:** every training run rebuilds the features from data cut at several past sessions
-  and compares them. Tests plant three kinds of leak and check that this catches them.
+  and compares them. A failure names the columns that changed. Tests plant leaks and check that
+  this catches them, that shuffled labels give no skill and that features a session late lose
+  almost nothing (a big loss would mean they held the next session).
 - **No survivorship bias:** a stock that stops trading without a delisting record is an error, and
   so is a universe member with no prices.
 - **Walk-forward:** train on the past, test on the next block. Training rows whose result overlaps
-  the test block are purged, plus an embargo at least as long as the horizon.
+  the test block are purged, plus an embargo at least as long as the horizon. A property test
+  checks this over many horizons and period lengths. `report["periods"]` lists each period's
+  training and test dates and results.
 - **Bearish list:** tested on its own, as "these do worse than the rest". The tools show it only
   when that test passed, or when experimental models are asked for. Serving uses the same ranking
   limits and costs as the test.
@@ -121,6 +125,9 @@ of this package's source, and the test report. Its id covers all of them, so cha
 code gives a new model and never reuses an old approval. `reproduce(data, model_id, registry)`
 trains again, saves nothing, and fails if the model or the report differs. Files are text and JSON
 with hashes, never pickle. MLflow is optional: pass `tracking.MlflowTracker`.
+
+Any edit to `features.py` changes the feature fingerprint, and `forecast` then refuses older models.
+Retrain models saved before the lookahead check began to name the leaking columns.
 
 ## Limits
 
