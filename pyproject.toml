@@ -53,6 +53,7 @@ module = [
     "oq_backtest.*",
     "oq_broker.*",
     "vibe_factors.*",
+    "backtest.engines.india_equity",
     "backtest.metrics",
     "backtest.models",
     "backtest.validation",
