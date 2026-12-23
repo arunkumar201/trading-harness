@@ -45,6 +45,7 @@ _TAG = re.compile(r"<[^>]{0,2000}>")
 _BAD_IN_URL = re.compile(r"[\s\x00-\x1f\x7f<>\"\\]")
 _SPACE = re.compile(r"\s+")
 
+# Every category in WorldMonitor's documentation is here, with a few close spellings.
 _NEWS_CATEGORIES: dict[str, Category] = {
     "conflict": "conflict",
     "military": "conflict",
@@ -58,6 +59,12 @@ _NEWS_CATEGORIES: dict[str, Category] = {
     "disaster": "disaster",
     "environmental": "disaster",
     "cyber": "cyber",
+    "crime": "news",
+    "diplomatic": "news",
+    "general": "news",
+    "health": "news",
+    "infrastructure": "news",
+    "tech": "news",
 }
 _SEVERITIES: dict[str, Severity] = {
     "critical": "high",
@@ -229,19 +236,25 @@ def _event(
     )
 
 
-def news_events(payload: dict[str, Any]) -> Iterator[Event | None]:
+def news_events(
+    payload: dict[str, Any], unknown: dict[str, str] | None = None
+) -> Iterator[Event | None]:
+    """``unknown`` collects event id -> category word, for each word we have no place for."""
     for row in _rows(payload, "insights", "topStories"):
-        category = _NEWS_CATEGORIES.get(str(row.get("category", "")).lower(), "news")
-        yield _event(
+        word = str(row.get("category") or "general").strip().lower()
+        event = _event(
             row,
             title=row.get("primaryTitle"),
-            category=category,
+            category=_NEWS_CATEGORIES.get(word, "other"),
             severity=_severity(row.get("threatLevel")),
             source=row.get("primarySource"),
             url=row.get("primaryLink"),
             when=row.get("pubDate"),
             country=row.get("countryCode"),
         )
+        if event is not None and unknown is not None and word not in _NEWS_CATEGORIES:
+            unknown[event.id] = clean_text(word, 40)
+        yield event
 
 
 def _quake_severity(magnitude: float | None) -> Severity:
