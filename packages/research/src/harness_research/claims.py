@@ -13,7 +13,7 @@ from datetime import date
 from itertools import pairwise
 from typing import Literal
 
-from harness_research.guard import looks_like_instructions, strip_links
+from harness_research.guard import gives_advice, looks_like_instructions, strip_links
 from harness_research.types import Claim, Source
 
 Kind = Literal["money", "percent", "times", "plain"]
@@ -69,6 +69,7 @@ _AFTER = re.compile(
 _WEEKS = re.compile(r"\b52[- ]weeks?\b", re.IGNORECASE)  # a name for a year, not a figure
 # Counts such as "3 months" or "two of 5" need no source. A price or a percentage always does.
 _SMALL = 12
+MAX_UNKNOWN = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -187,10 +188,25 @@ def check_claims(
         # The chat model reads the report, ``removed`` too, so these words go nowhere.
         if looks_like_instructions(claim.text):
             removed.append("A claim that read like instructions to an AI was left out.")
+        elif gives_advice(claim.text):
+            removed.append("A claim that gave advice, a price target, odds or a size was left out.")
         elif not cited:
             removed.append(f"No source: {text}")
         elif (number := unsupported_figure(text, [sources[i] for i in cited])) is not None:
             removed.append(f"The figure {number} is not in the cited source: {text}")
         else:
-            kept.append(Claim(text=text, sources=cited))
+            kept.append(claim.model_copy(update={"text": text, "sources": cited}))
     return kept, removed
+
+
+def check_unknown(said: Sequence[str], sources: Sequence[Source]) -> list[str]:
+    """The gaps a model named that may be shown. A figure in one must be in a source too."""
+    texts = [strip_links(text)[:200] for text in said[:MAX_UNKNOWN]]
+    return [
+        text
+        for text in texts
+        if text
+        and not looks_like_instructions(text)
+        and not gives_advice(text)
+        and unsupported_figure(text, sources) is None
+    ]

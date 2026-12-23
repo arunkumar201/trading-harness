@@ -5,9 +5,9 @@ from __future__ import annotations
 import hashlib
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AliasChoices, AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, AwareDatetime, BaseModel, BeforeValidator, ConfigDict, Field
 
 _MAX_QUOTE = 200
 
@@ -72,11 +72,32 @@ class Source(BaseModel):
         return self.content_sha256 not in (None, content_hash(self.text))
 
 
+# A model may write any word or number here. One that isn't on the list gets the cautious reading.
+Confidence = Annotated[
+    Literal["high", "medium", "low"],
+    BeforeValidator(lambda v: v if v in ("high", "medium", "low") else "low"),
+]
+Side = Annotated[
+    Literal["for", "against", "neutral"],
+    BeforeValidator(lambda v: v if v in ("for", "against", "neutral") else "neutral"),
+]
+
+
+def lowest(*given: Confidence) -> Confidence:
+    """The least sure of them. Nothing in a run ever raises a confidence."""
+    return max(given, key=("high", "medium", "low").index)
+
+
 class Claim(BaseModel):
-    """One statement a researcher made and the ids of the sources behind it."""
+    """One statement a researcher made and the ids of the sources behind it.
+
+    ``side`` is whether it speaks for the stock or against it.
+    """
 
     text: str = Field(min_length=1, max_length=600)
     sources: list[str] = Field(default_factory=list)
+    side: Side = "neutral"
+    confidence: Confidence = "low"
 
 
 class ReportClaim(Claim):
@@ -109,6 +130,12 @@ class Report(BaseModel):
     warnings: list[str] = Field(default_factory=list)
     synthetic: bool = False
     usage: Usage
+    prompts: list[str] = Field(default_factory=list)
+    """The prompt files that were used, with their versions."""
+    unknown: list[str] = Field(default_factory=list)
+    """What matters here and could not be read from the sources."""
+    points_to_weigh: list[str] = Field(default_factory=list)
+    """The end of the report. It leaves the decision to the person."""
 
 
 class RunRecord(BaseModel):

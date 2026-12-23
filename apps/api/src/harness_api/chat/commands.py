@@ -128,12 +128,19 @@ async def _report(turn: Turn, run_id: str) -> None:
     if not isinstance(outcome, ToolResult):
         turn.say(str(outcome))
         return
-    lines = [
-        f"- {claim['text']} [{', '.join(claim['sources'])}]"
-        + (" (opinion)" if claim["opinion"] else "")
-        for claim in outcome.data.get("claims", [])
-    ]
-    turn.say("\n\n".join(filter(None, [describe(outcome), "\n".join(lines)])))
+    parts = [describe(outcome)]
+    for side, heading in (("for", "For"), ("against", "Against"), ("neutral", "Other facts")):
+        lines = [
+            f"- {claim['text']} [{', '.join(claim['sources'])}] "
+            f"({'opinion, ' if claim['opinion'] else ''}{claim['confidence']} confidence)"
+            for claim in outcome.data.get("claims", [])
+            if claim["side"] == side
+        ]
+        if lines:
+            parts.append("\n".join([f"**{heading}**", "", *lines]))
+    if points := outcome.data.get("points_to_weigh"):
+        parts.append("\n".join(["**Points to weigh**", "", *(f"- {point}" for point in points)]))
+    turn.say("\n\n".join(parts))
 
 
 async def _order(turn: Turn, side: str) -> None:
