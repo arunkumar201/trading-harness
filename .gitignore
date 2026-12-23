@@ -4,6 +4,7 @@
 
 .worldmonitor/
 data/
+!packages/research/src/harness_research/data/
 *.db
 
 .venv/

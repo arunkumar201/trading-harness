@@ -45,6 +45,20 @@ allows them only when the person's own message asks.
 No model key: reports list facts and headlines, marked as not analysed. No WorldMonitor: the news
 is made-up sample news and the report says so.
 
+## From an event to stocks
+
+`harness_research.mapping.map_events(events, instruments)` says which of the stocks each event
+bears on, which way, how strongly, under which rule and on what evidence. An event is anything
+with `id`, `title` and `country`. It uses no model, and it is not yet shown in the app.
+
+- A factor (crude oil, rupee, US rates, monsoon, steel, gold) links to stocks through
+  `data/exposures.yaml`. A row with no `https` source is refused. `strength` is a judgement.
+- Direction is read only from words next to the factor. A question, a denial or two opposite
+  moves give 0, and a fall is read as the mirror of a rise.
+- A title that only names a company links to it with direction 0.
+- The 40 examples in `tests/test_mapping.py` were written with the rules, so they show what the
+  rules cover, not how often they are right on new headlines.
+
 ## India first
 
 News is ordered company, then sector, then market, with Indian items first. Bank, auto, FMCG and
