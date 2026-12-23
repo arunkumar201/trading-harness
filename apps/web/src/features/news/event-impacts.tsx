@@ -3,7 +3,7 @@ import { useId } from "react";
 import type { WorldEvent } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { formatQuantity } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
+import { exchangeOf, tickerOf } from "@/lib/instrument";
 import { safeUrl } from "@/lib/safe-url";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -30,7 +30,7 @@ export function EventImpacts({ event, labelledBy }: { event: WorldEvent; labelle
             <li key={`${symbol} ${reason}`} className="break-words">
               <button
                 type="button"
-                aria-label={`Show the ${labelOf(symbol)} chart`}
+                aria-label={`Show the ${tickerOf(symbol)} ${exchangeOf(symbol)} chart`}
                 onClick={() => setSymbol(symbol)}
                 className="rounded-xs align-baseline font-medium underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
               >

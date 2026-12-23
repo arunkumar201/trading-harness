@@ -148,7 +148,7 @@ it("shows each linked stock with its reason, direction and strength", async () =
   expect(link).toHaveAttribute("href", "https://example.com/why");
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
   expect(screen.queryByRole("list", { name: "Linked stocks: Title b" })).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Show the ONGC chart" }));
+  await user.click(screen.getByRole("button", { name: "Show the ONGC NSE chart" }));
   expect(usePreferences.getState().symbol).toBe("ONGC");
 });
 
