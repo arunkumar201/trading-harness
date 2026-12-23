@@ -93,8 +93,19 @@ def test_the_same_days_in_paper_give_the_same_orders(source: SyntheticProvider) 
     assert paper.account.snapshot().cash == back.account.cash
 
 
+def _held(run, day) -> set[str]:
+    return set(run.decisions[day])
+
+
 def test_a_strategy_that_reads_tomorrow_is_caught(source: SyntheticProvider) -> None:
-    assert check_lookahead(source, Peeking, start=START, checks=3)
+    real = run_backtest(source, Peeking(source), start=START)
+    found = check_lookahead(source, Peeking, start=START, checks=3)
+
+    assert found
+    for f in found:
+        # Tomorrow is the first day that changed, so today is the first decision that can.
+        assert f.day == f.scrambled_after
+        assert f.symbols and set(f.symbols) & _held(real, f.day)
 
 
 def test_an_honest_strategy_passes_the_lookahead_check(source: SyntheticProvider) -> None:
@@ -207,7 +218,10 @@ class PeekingAtVolume:
 
 
 def test_a_strategy_that_reads_tomorrows_volume_is_caught(source: SyntheticProvider) -> None:
-    assert check_lookahead(source, PeekingAtVolume, start=START, checks=3)
+    found = check_lookahead(source, PeekingAtVolume, start=START, checks=3)
+
+    assert found
+    assert all(f.symbols and f.day == f.scrambled_after for f in found)
 
 
 # --- paper mode trades like the backtest ---------------------------------------------------------
