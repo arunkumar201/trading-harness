@@ -35,6 +35,10 @@ else
   export HARNESS_API_TOKEN
 fi
 
+# The price store looks for its folder in the environment only, not in .env.
+OPENQUANT_DATA_DIR="$(setting OPENQUANT_DATA_DIR "")"
+export OPENQUANT_DATA_DIR
+
 # Its own project, so it never touches the database of scripts/start.sh.
 dev_db=(--project-name trading-harness-dev --file compose.yaml --file infra/postgres/dev.yaml)
 if $postgres; then
