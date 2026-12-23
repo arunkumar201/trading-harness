@@ -34,6 +34,9 @@ export interface SampleApiOptions {
   latencyMs?: number;
 }
 
+const noAdmin = () =>
+  Promise.reject(new ApiError("unsupported", "The sample has no users and its limits are fixed."));
+
 const DEFAULT_SEED = 2026;
 const MAX_PIECE_MS = 25;
 
@@ -154,6 +157,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getSession: async () => ({ required: false, authenticated: false }),
     signIn: () => respond(() => undefined),
     signOut: () => respond(() => undefined),
+    listUsers: noAdmin,
+    addUser: noAdmin,
+    changeUser: noAdmin,
+    removeUser: noAdmin,
+    getLimits: noAdmin,
+    setLimits: noAdmin,
   };
   return api;
 }

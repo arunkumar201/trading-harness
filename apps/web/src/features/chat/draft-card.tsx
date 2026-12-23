@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
+import { useRefusal } from "@/api/roles";
 import type { OrderDraft, OrderType } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
@@ -31,6 +32,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
   const state = useDrafts(({ drafts }) => drafts[id]);
   const askInChat = useIntents((intents) => intents.askInChat);
   const expired = useExpired(expires_at);
+  const refusal = useRefusal("trader", "Confirming or dismissing a draft");
   const card = useRef<HTMLDivElement>(null);
 
   const undecided = !state || state.kind === "failed";
@@ -72,7 +74,8 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
       <p role="status" className={cn("break-words", bad && "text-destructive")}>
         {text}
       </p>
-      {open && (
+      {open && refusal && <p className="text-xs text-muted-foreground">{refusal}</p>}
+      {open && !refusal && (
         <div className="flex gap-2">
           {/* aria-disabled keeps the focus here, so the person can confirm again after a failure. */}
           <Button
@@ -98,7 +101,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
           </Button>
         </div>
       )}
-      {(refused || shown.kind === "expired" || shown.kind === "gone") && (
+      {!refusal && (refused || shown.kind === "expired" || shown.kind === "gone") && (
         <Button
           size="sm"
           variant="outline"

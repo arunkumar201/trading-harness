@@ -1,4 +1,5 @@
 import {
+  MutationCache,
   QueryCache,
   QueryClient,
   QueryClientProvider,
@@ -7,7 +8,7 @@ import {
 import { useEffect, useState } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
-import { ApiContext } from "@/api/context";
+import { ApiContext, useApi } from "@/api/context";
 import { keys, useSession } from "@/api/queries";
 import type { Session } from "@/api/types";
 import { Toaster } from "@/components/ui/sonner";
@@ -45,6 +46,14 @@ function createQueries(): QueryClient {
         );
       },
     }),
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        // The role may have changed since this page asked, and the buttons go by it.
+        if (error instanceof ApiError && error.code === "forbidden") {
+          void queries.refetchQueries({ queryKey: keys.session });
+        }
+      },
+    }),
     defaultOptions: { queries: { retry: shouldRetry } },
   });
   return queries;
@@ -52,6 +61,7 @@ function createQueries(): QueryClient {
 
 /** The sign-in or the workspace, whichever the backend asks for. */
 function Screen() {
+  const api = useApi();
   const queries = useQueryClient();
   const { data, isFetched } = useSession();
   const setSession = (session: Session) => queries.setQueryData(keys.session, session);
@@ -62,9 +72,14 @@ function Screen() {
   }
   return (
     <SignIn
-      onSignedIn={() => {
+      onSignedIn={async () => {
         queries.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== keys.session[0] });
-        setSession({ required: true, authenticated: true });
+        try {
+          // Before the workspace opens, so it never shows buttons that this person's role can't use.
+          setSession(await api.getSession());
+        } catch {
+          setSession({ required: true, authenticated: true });
+        }
       }}
     />
   );

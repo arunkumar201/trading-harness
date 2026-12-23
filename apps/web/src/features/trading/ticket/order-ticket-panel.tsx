@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { useAccount } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -47,6 +48,8 @@ export function OrderTicketPanel() {
   const session = useTicketSession();
   const account = useAccount();
   const placement = usePlacement();
+  const refusal = useRefusal("trader", "Placing orders");
+  const mayNotAllow = useRefusal("admin", "Allowing trading again");
   useWatchSymbols([session.symbol]);
 
   return (
@@ -71,10 +74,17 @@ export function OrderTicketPanel() {
         <div role="status" className="border-b px-3 py-2">
           <p className="font-medium text-destructive">Trading is stopped</p>
           <p className="text-muted-foreground">
-            {account.data.kill_switch.reason ?? "New paper orders are blocked."} Use "Allow trading
-            again" in the top bar to go on.
+            {account.data.kill_switch.reason ?? "New paper orders are blocked."}{" "}
+            {mayNotAllow
+              ? "An admin can allow it again."
+              : 'Use "Allow trading again" in the top bar to go on.'}
           </p>
         </div>
+      )}
+      {refusal && (
+        <p role="note" className="border-b px-3 py-2 text-muted-foreground">
+          {refusal}
+        </p>
       )}
       {placement.outcome && <ResultNote outcome={placement.outcome} onClose={placement.clear} />}
       {account.data ? (
@@ -84,6 +94,7 @@ export function OrderTicketPanel() {
           seed={session.seed}
           account={account.data}
           placement={placement}
+          refused={refusal !== null}
         />
       ) : account.isError ? (
         <ErrorState error={account.error} onRetry={() => void account.refetch()} />

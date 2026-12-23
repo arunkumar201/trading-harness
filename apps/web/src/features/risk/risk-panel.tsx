@@ -1,4 +1,5 @@
 import { useRisk } from "@/api/queries";
+import { useRefusal, useIsAdmin } from "@/api/roles";
 import type { LimitUse, RiskData } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -20,6 +21,8 @@ const isUsed = (limit: LimitUse): limit is Used => limit.used !== null && limit.
 
 export function RiskPanel() {
   const { data, error, isRefetchError, refetch } = useRisk();
+  const isAdmin = useIsAdmin();
+  const refusal = useRefusal("admin", "Changing limits");
   if (!data) {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
     return <LoadingState label="Loading risk limits" />;
@@ -70,7 +73,9 @@ export function RiskPanel() {
           <p className="border-t px-3 py-2 text-xs text-muted-foreground">
             {data.exceptions.length > 0 &&
               `These stocks have rules of their own: ${data.exceptions.map(labelOf).join(", ")}. `}
-            Limits can&apos;t be changed in this app.
+            {isAdmin
+              ? "Change them under Admin."
+              : (refusal ?? "Limits can't be changed in this app.")}
           </p>
         </div>
       ) : (

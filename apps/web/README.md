@@ -49,6 +49,16 @@ src/
 tests/            browser tests against the production build
 ```
 
+## Roles and the admin screen
+
+The top bar shows who is signed in and their role. A viewer reads; a trader also trades, stops trading,
+and uses the chat and backtests; an admin also allows trading again and has the Admin panel, with users
+and risk limits. The sample has no roles, so nothing is off there and there is no Admin panel.
+
+Changing users or limits needs a sign-in from the last few minutes. When it is older the panel asks for
+the password again and keeps what was typed. Passwords stay in their fields: never put one in React
+state, a query or mutation, storage or a log.
+
 ## When prices stop
 
 - `live/feed.ts` looks at the clock once a second. When the stream is open but no watched price has
@@ -91,8 +101,10 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
 6. Numbers and dates go through `lib/format.ts`. Colour is never the only sign of gain or loss.
 7. Everything works from the keyboard and has a name a screen reader can say.
 8. Tests check what a person sees and does. `src/test/render.tsx` has `renderPanel` with a fake backend.
-9. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
-   `confirmDraft`. Nothing else may call it.
+9. An action that needs a role asks `useRefusal` in `api/roles.ts`, and is off with that reason beside
+   it. This only keeps the screen honest: the backend checks every call.
+10. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
+    `confirmDraft`. Nothing else may call it.
 
 ## What the backend doesn't have yet
 

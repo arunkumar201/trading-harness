@@ -31,6 +31,8 @@ export const keys = {
   account: ["paper", "account"],
   risk: ["paper", "risk"],
   performance: ["paper", "performance"],
+  limits: ["paper", "limits"],
+  users: ["users"],
   audit: ["audit"],
   backtests: ["backtests"],
   // Not under "backtests", which a new run refreshes.
@@ -63,6 +65,23 @@ export const useSession = () => {
     queryFn: ({ signal }) => api.getSession({ signal }),
     staleTime: Infinity,
     retry: false,
+  });
+};
+
+/** Who may sign in. Only an admin may ask. */
+export const useUsers = () => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.users, queryFn: ({ signal }) => api.listUsers({ signal }) });
+};
+
+/** Every limit, to edit. Not refreshed by itself, so that nothing moves under the person's hands. */
+export const useLimits = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.limits,
+    queryFn: ({ signal }) => api.getLimits({ signal }),
+    staleTime: Infinity,
+    gcTime: 0,
   });
 };
 

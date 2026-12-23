@@ -1,0 +1,213 @@
+import { type SubmitEvent, useId, useRef, useState } from "react";
+
+import { useApi } from "@/api/context";
+import { type Role, ROLES, type User, type UserChange } from "@/api/types";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+import { ActionResult } from "./action-result";
+import { useAdminAction } from "./use-admin-action";
+
+const MIN_PASSWORD = 12;
+const NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
+const ROLE_HELP: Record<Role, string> = {
+  viewer: "Looks at everything but the users, and changes nothing.",
+  trader: "Also places and cancels paper orders, stops trading, and uses the chat and backtests.",
+  admin: "Also changes limits, allows trading again and manages users.",
+};
+
+interface Props {
+  /** Null to add one. */
+  user: User | null;
+  /** Nobody else is there yet, so it has to be an admin. */
+  first?: boolean;
+  onDone: (words: string) => void;
+}
+
+export function UserDialog({ user, first = false, onDone }: Props) {
+  const action = useAdminAction();
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (action.busy) return;
+        action.clear();
+        setOpen(next);
+      }}
+    >
+      <DialogTrigger asChild>
+        <Button size="xs" variant="outline" aria-label={user ? `Change ${user.name}` : undefined}>
+          {user ? "Change" : "Add user"}
+        </Button>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{user ? `Change ${user.name}` : "Add a user"}</DialogTitle>
+          <DialogDescription>
+            {user
+              ? "A new role counts from their next click. A new password signs them out everywhere."
+              : "Give them the password yourself. This app doesn't show it again."}
+          </DialogDescription>
+        </DialogHeader>
+        <UserForm
+          user={user}
+          startRole={user?.role ?? (first ? "admin" : "viewer")}
+          action={action}
+          onDone={(words) => {
+            setOpen(false);
+            onDone(words);
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface FormProps {
+  user: User | null;
+  startRole: Role;
+  action: ReturnType<typeof useAdminAction>;
+  onDone: (words: string) => void;
+}
+
+function UserForm({ user, startRole, action, onDone }: FormProps) {
+  const api = useApi();
+  const id = useId();
+  const button = useRef<HTMLButtonElement>(null);
+  const nameField = useRef<HTMLInputElement>(null);
+  // The password stays in its field and out of React state, so it goes away with the dialog.
+  const passwordField = useRef<HTMLInputElement>(null);
+  const [role, setRole] = useState<Role>(startRole);
+  const [problem, setProblem] = useState<{ field: "name" | "password"; text: string } | null>(null);
+
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = user?.name ?? nameField.current?.value.trim().toLowerCase() ?? "";
+    const password = passwordField.current?.value ?? "";
+    if (!user && !NAME.test(name)) {
+      setProblem({
+        field: "name",
+        text: "Use up to 32 letters, digits, dots, dashes or underscores, starting with a letter or digit.",
+      });
+      return nameField.current?.focus();
+    }
+    // By character, as the backend counts.
+    if ((!user || password) && [...password].length < MIN_PASSWORD) {
+      setProblem({ field: "password", text: `Use at least ${MIN_PASSWORD} characters.` });
+      return passwordField.current?.focus();
+    }
+    setProblem(null);
+    const change: UserChange = {
+      ...(role === user?.role ? {} : { role }),
+      ...(password ? { password } : {}),
+    };
+    if (user && !Object.keys(change).length) return onDone(`Nothing was changed for ${name}.`);
+    const made = await action.run(() =>
+      user ? api.changeUser(name, change) : api.addUser({ name, role, password }),
+    );
+    if (made) onDone(user ? `${name} was changed.` : `${name} was added as ${role}.`);
+  };
+
+  const problemIn = (field: "name" | "password") =>
+    problem?.field === field && (
+      <p id={`${id}-${field}-error`} role="alert" className="text-destructive">
+        {problem.text}
+      </p>
+    );
+  const invalid = (field: "name" | "password") =>
+    problem?.field === field
+      ? { "aria-invalid": true, "aria-describedby": `${id}-${field}-error` }
+      : {};
+
+  return (
+    <>
+      <form
+        noValidate
+        autoComplete="off"
+        aria-label={user ? `Change ${user.name}` : "Add a user"}
+        aria-busy={action.busy}
+        onSubmit={(event) => void submit(event)}
+        className="grid gap-4"
+      >
+        {!user && (
+          <div className="grid gap-2">
+            <Label htmlFor={`${id}-name`}>Name</Label>
+            <Input
+              ref={nameField}
+              id={`${id}-name`}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={32}
+              readOnly={action.busy}
+              {...invalid("name")}
+            />
+            {problemIn("name")}
+          </div>
+        )}
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-role`}>Role</Label>
+          <Select
+            value={role}
+            disabled={action.busy}
+            onValueChange={(picked) => setRole(picked as Role)}
+          >
+            <SelectTrigger id={`${id}-role`} aria-describedby={`${id}-role-help`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              {ROLES.map((name) => (
+                <SelectItem key={name} value={name}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p id={`${id}-role-help`} className="text-muted-foreground">
+            {ROLE_HELP[role]}
+          </p>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-password`}>
+            {user ? "New password (empty keeps the old one)" : "Password"}
+          </Label>
+          <Input
+            ref={passwordField}
+            id={`${id}-password`}
+            type="password"
+            autoComplete="new-password"
+            spellCheck={false}
+            maxLength={1024}
+            readOnly={action.busy}
+            {...invalid("password")}
+          />
+          {problemIn("password")}
+        </div>
+        <DialogFooter>
+          <Button ref={button} type="submit" disabled={action.busy}>
+            {action.busy ? "Saving" : user ? "Save" : "Add user"}
+          </Button>
+        </DialogFooter>
+      </form>
+      <ActionResult action={action} button={button} />
+    </>
+  );
+}

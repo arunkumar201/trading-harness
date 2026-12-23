@@ -40,13 +40,44 @@ it("opens the workspace when no sign-in is needed", async () => {
 it("asks for the password first, and for nothing from the backend until then", async () => {
   const getAccount = vi.fn(async () => makeAccount());
   const signIn = vi.fn(async () => {});
-  const user = open({ getSession: async () => LOCKED, getAccount, signIn });
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "viewer", name: null });
+  const user = open({ getSession, getAccount, signIn });
   const field = await password();
   expect(getAccount).not.toHaveBeenCalled();
   await user.type(field, "secret{Enter}");
   expect(signIn).toHaveBeenCalledExactlyOnceWith("secret");
   expect(await workspace()).toBeVisible();
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("secret");
+});
+
+it("opens for the role of whoever signed in", async () => {
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "viewer", name: "asha" });
+  const user = open({ getSession, signIn: async () => {} });
+  await user.type(await password(), "secret{Enter}");
+  expect(await workspace()).toHaveTextContent("Signed in as asha, viewer");
+  const stop = await screen.findByRole("button", { name: "Stop trading" });
+  expect(stop).toHaveAccessibleDescription(/Stopping trading needs a trader/);
+});
+
+it("asks for the role again when a change is refused for lack of rights", async () => {
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce({ required: true, authenticated: true, role: "trader", name: "asha" })
+    .mockResolvedValue({ required: true, authenticated: true, role: "viewer", name: "asha" });
+  const user = open({
+    getSession,
+    setKillSwitch: () => Promise.reject(new ApiError("forbidden", "It needs trader.", 403)),
+  });
+  await user.click(await screen.findByRole("button", { name: "Stop trading" }));
+  await user.click(screen.getByRole("button", { name: "Stop trading" }));
+  await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
+  expect(await screen.findByRole("alert")).toHaveTextContent("It needs trader.");
 });
 
 it("goes back to the sign-in when the session has run out", async () => {

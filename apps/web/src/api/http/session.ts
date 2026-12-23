@@ -1,11 +1,16 @@
 import { ApiError, type CallOptions } from "../client";
-import type { RequestBody, Session } from "../types";
-import { flag, object } from "./decode";
+import { ROLES, type RequestBody, type Session } from "../types";
+import { flag, nullable, object, oneOf, text } from "./decode";
 import { isStatus } from "./errors";
 import type { Transport } from "./transport";
 
 const PATH = "/api/v1/session";
-const session = object<Session>({ required: flag, authenticated: flag });
+const session = object<Session>({
+  required: flag,
+  authenticated: flag,
+  role: nullable(oneOf(ROLES)),
+  name: nullable(text),
+});
 
 export async function getSession(
   transport: Transport,

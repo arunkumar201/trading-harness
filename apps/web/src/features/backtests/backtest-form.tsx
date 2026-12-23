@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useBacktestRules } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import type { BacktestSpec } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,11 +48,12 @@ export function BacktestForm({ running, error, onRun }: BacktestFormProps) {
   const values = formValues(useChanges(), rules);
   const [left, setLeft] = useState<ReadonlySet<Field>>(new Set());
   const today = todayInIndia();
+  const refusal = useRefusal("trader", "Running a backtest");
   const errors = validate(values, today, rules);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (running) return;
+    if (running || refusal) return;
     const wrong = FIELDS.find(({ field }) => errors[field]);
     if (!wrong) return onRun(toSpec(values));
     setLeft(new Set(FIELDS.map(({ field }) => field)));
@@ -120,7 +122,8 @@ export function BacktestForm({ running, error, onRun }: BacktestFormProps) {
             {errorMessage(error)}
           </p>
         )}
-        <Button type="submit" size="sm" disabled={running} className="w-full">
+        {refusal && <p className="text-xs text-muted-foreground">{refusal}</p>}
+        <Button type="submit" size="sm" disabled={running || refusal !== null} className="w-full">
           {running ? "Running…" : "Run backtest"}
         </Button>
       </div>

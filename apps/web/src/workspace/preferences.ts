@@ -15,7 +15,8 @@ export type DockTab =
   | "backtests"
   | "news"
   | "audit"
-  | "data";
+  | "data"
+  | "admin";
 
 interface Preferences {
   theme: Theme;
