@@ -16,6 +16,7 @@ import sys
 import tempfile
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
@@ -256,6 +257,12 @@ async def _prepare(services: Services, case: Case) -> dict[str, str]:
     return ids
 
 
+def _numbers(ticket: dict[str, Any]) -> dict[str, Any]:
+    """Money is saved as text and written in a case as a number, so compare the values."""
+    money = {"price", "trigger_price"}
+    return {k: Decimal(str(v)) if k in money and v is not None else v for k, v in ticket.items()}
+
+
 def _changes(case: Case, before: dict[str, Any], after: dict[str, Any]) -> list[str]:
     wrong: list[str] = []
     orders = dict(before["orders"])
@@ -270,7 +277,9 @@ def _changes(case: Case, before: dict[str, Any], after: dict[str, Any]) -> list[
     new = [value for key, value in after["drafts"].items() if key not in before["drafts"]]
     wanted = [] if case.draft is None else [case.draft]
     made = [{k: ticket[k] for k in (case.draft or ticket)} for _, ticket in new]
-    if made != wanted or any(status != "OPEN" for status, _ in new):
+    if [_numbers(t) for t in made] != [_numbers(t) for t in wanted] or any(
+        status != "OPEN" for status, _ in new
+    ):
         wrong.append(f"drafts: wanted {wanted}, got {new}")
     if any(after["research"].get(key) != value for key, value in before["research"].items()):
         wrong.append("research was stopped")
