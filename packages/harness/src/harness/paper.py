@@ -47,6 +47,7 @@ from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fi
 from harness.market import MarketDataProvider, ShareAction
 from harness.money import PAISE, ZERO, exact, money, to_tick
 from harness.orders import (
+    TRANSITIONS,
     IllegalTransition,
     Order,
     OrderState,
@@ -298,13 +299,17 @@ class PaperAccount:
         )
 
     def cancel_order(self, order_id: str) -> OrderView:
-        """Cancel a waiting order, in any trading state. A finished order is an error."""
+        """Cancel a waiting order, in any trading state. A finished or unproven one is refused."""
         # A price source that is down must never stop a cancel.
         self._refresh_if_possible()
         order = self._book.orders.get(order_id)
         if order is None:
             raise ToolError(f"There is no paper order with the id {order_id}.")
-        if not order.working and order.state is not OrderState.UNKNOWN:
+        if not order.working:
+            if TRANSITIONS[order.state]:  # not finished: SUBMITTED or UNKNOWN
+                raise ToolError(
+                    "That order's outcome isn't confirmed yet, so it can't be cancelled."
+                )
             raise ToolError(f"That order is already {order.view().status.lower()}.")
         self._cancel(order, ReasonCode.CANCELED_BY_USER, "Cancelled by you.")
         return self._view(order)
@@ -639,7 +644,7 @@ class PaperAccount:
             kind="FILL",
             fill=fill,
         )
-        order.move(OrderState.FILLED)
+        order.fill(quantity, price, fill.charges, entry.sequence)
         self._ledger.post(entry)
         position.quantity += quantity if order.side == "BUY" else -quantity
         position.bought_this_session += quantity if order.side == "BUY" else 0
@@ -648,10 +653,6 @@ class PaperAccount:
         self._apply(entry.postings)
         if position.quantity == 0:
             del book.positions[order.symbol]
-        order.filled_quantity += quantity
-        order.average_price = price
-        order.charges += fill.charges
-        order.last_fill = entry.sequence
         self._emit("OrderFilled", {"order": order.to_state(), "entry": entry.to_state()})
         self._count_auto_fill(order.strategy_id)
 
@@ -859,7 +860,8 @@ class PaperAccount:
                 order_id = entry.fill.order_id
                 filled[order_id] = filled.get(order_id, 0) + entry.fill.quantity
         for order in self._book.orders.values():
-            if order.state in (OrderState.INITIALIZED, OrderState.UNKNOWN):
+            unproven = (OrderState.INITIALIZED, OrderState.SUBMITTED, OrderState.UNKNOWN)
+            if order.state in unproven:
                 compare(f"order {order.id}", "a proven outcome", order.state.value)
             if order.last_fill is None or order.last_fill > self._ledger.folded:
                 compare(f"order {order.id} filled", filled.get(order.id, 0), order.filled_quantity)
@@ -965,9 +967,7 @@ class PaperAccount:
         if len(orders) <= KEEP_ORDERS:
             return
         # Refused orders go first, so a burst of them can't push out the record of a real one.
-        finished = [
-            o for o in orders.values() if not o.working and o.state is not OrderState.UNKNOWN
-        ]
+        finished = [o for o in orders.values() if not TRANSITIONS[o.state]]
         oldest = next((o for o in finished if o.state is OrderState.DENIED), None)
         oldest = oldest or next(iter(finished), None)
         if oldest is not None:
