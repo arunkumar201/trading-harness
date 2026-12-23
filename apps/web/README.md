@@ -49,6 +49,17 @@ src/
 tests/            browser tests against the production build
 ```
 
+## When prices stop
+
+- `live/feed.ts` looks at the clock once a second. When the stream is open but no watched price has
+  changed for 4 seconds, the top bar says "Prices stopped" and every price shows its age. The same
+  ages show while the connection is down. It can't tell a broken feed from a closed market or from a
+  list of quiet stocks, so it says so there too.
+- While other prices move, one price is marked after 60 seconds, as in the market service. A real
+  price counts from the exchange's time, a simulated one from its arrival.
+- When prices come back after a lost connection, or after a minute of silence, the chart loads its bars
+  again. The backend's bars fill the hole and replace the candles that were built here.
+
 ## NSE and BSE
 
 The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock
@@ -65,6 +76,8 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
    and not the table. Call `useWatchSymbols` for the symbols a panel shows.
 3. Panels talk through `workspace/preferences.ts` (what is selected) and `useIntents` (fill the ticket,
    ask the chat, open a backtest).
+   Put `<PriceMarks>` beside every live price. It says in words when a price is old, suspect or
+   simulated, so that a frozen number can't pass for a current one.
 4. Anything with `synthetic: true` shows a `<SampleBadge>`.
 5. Every panel has a loading, an empty and an error state, and fills the space it is given
    (`h-full min-h-0`, its own scrolling). It must work from 280px wide.

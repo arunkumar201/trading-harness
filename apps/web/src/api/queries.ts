@@ -6,6 +6,7 @@ import {
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import type { HarnessApi } from "./client";
 import { useApi } from "./context";
@@ -89,6 +90,15 @@ export const useScreener = () => {
 
 export const useBars = (symbol: string, timeframe: Timeframe) =>
   useQuery(barsQuery(useApi(), symbol, timeframe));
+
+/** Bars that were loaded before a break in the prices can miss some, or hold one that has changed. */
+export const useRefreshBars = () => {
+  const client = useQueryClient();
+  return useCallback(
+    () => void client.invalidateQueries({ queryKey: ["market", "bars"] }),
+    [client],
+  );
+};
 
 export const useEvents = (limit = 50) => {
   const api = useApi();

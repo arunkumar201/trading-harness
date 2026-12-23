@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { formatInr, formatInrWhole, formatPrice, formatSignedInr } from "./format";
+import { formatAge, formatInr, formatInrWhole, formatPrice, formatSignedInr } from "./format";
 
 it.each([
   ["0.01", "₹0.01"],
@@ -32,4 +32,15 @@ it("rounds text and numbers alike, and shows a dash for what is no amount", () =
   for (const nothing of ["", "ten", "NaN", "1e5", null, undefined, Number.NaN]) {
     expect(formatInr(nothing)).toBe("–");
   }
+});
+
+it("rounds ages down to one unit", () => {
+  expect([0, 12_900, 60_000, 7_300_000, 86_400_000, 200_000_000].map(formatAge)).toEqual([
+    "0 s",
+    "12 s",
+    "1 min",
+    "2 h",
+    "1 day",
+    "2 days",
+  ]);
 });
