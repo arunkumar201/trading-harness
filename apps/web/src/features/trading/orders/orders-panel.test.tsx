@@ -18,9 +18,9 @@ const ORDERS = [
     status: "OPEN",
     order_type: "SL-M",
     price: null,
-    trigger_price: 90,
+    trigger_price: "90",
   }),
-  makeOrder({ id: "1", symbol: "ITC", status: "COMPLETE", average_price: 95, charges: 3.2 }),
+  makeOrder({ id: "1", symbol: "ITC", status: "COMPLETE", average_price: "95", charges: "3.2" }),
 ];
 
 it("shows orders in the order they come, with words for the status and the reason", async () => {

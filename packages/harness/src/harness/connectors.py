@@ -376,11 +376,8 @@ class PaperConnector:
         preview = await self.read(lambda account: account.preview(ticket))
         if not preview.allowed:
             raise OrderRefused(preview.reason_code or "", preview.reason or "")
-        draft = {
-            "ticket": _json(ticket),
-            "estimated_value": preview.estimated_value,
-            "estimated_charges": preview.estimated_charges,
-        }
+        shown = _json(preview)
+        draft = {name: shown[name] for name in ("ticket", "estimated_value", "estimated_charges")}
         summary = (
             f"Draft paper order, not placed: {ticket.side.lower()} {ticket.quantity} "
             f"{ticket.symbol.strip().upper()}, about ₹{preview.estimated_value:,.2f} plus "

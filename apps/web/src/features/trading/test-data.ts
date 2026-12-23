@@ -4,16 +4,17 @@ export function makePosition(extra: Partial<Position> = {}): Position {
   const position = {
     symbol: "RELIANCE",
     quantity: 10,
-    average_price: 100,
-    last_price: 100,
+    average_price: "100",
+    last_price: "100",
     sellable_quantity: 10,
     ...extra,
   };
-  const market_value = position.quantity * position.last_price;
+  const value = position.quantity * Number(position.last_price);
+  const cost = position.quantity * Number(position.average_price);
   return {
     ...position,
-    market_value,
-    unrealised_pnl: market_value - position.quantity * position.average_price,
+    market_value: value.toFixed(2),
+    unrealised_pnl: (value - cost).toFixed(2),
   };
 }
 
@@ -25,11 +26,11 @@ export function makeOrder(extra: Partial<OrderView> = {}): OrderView {
     quantity: 10,
     filled_quantity: 0,
     order_type: "LIMIT",
-    price: 95,
+    price: "95",
     trigger_price: null,
     status: "OPEN",
     average_price: null,
-    charges: 0,
+    charges: "0",
     reason: null,
     placed_at: "2026-12-22T05:00:00Z",
     ...extra,
@@ -37,7 +38,7 @@ export function makeOrder(extra: Partial<OrderView> = {}): OrderView {
 }
 
 /** The answer of a backend that fills the order at once. */
-export function filled(ticket: OrderTicket, price = 100): OrderView {
+export function filled(ticket: OrderTicket, price = "100"): OrderView {
   return makeOrder({
     symbol: ticket.symbol,
     side: ticket.side,
@@ -48,6 +49,6 @@ export function filled(ticket: OrderTicket, price = 100): OrderView {
     trigger_price: ticket.trigger_price,
     status: "COMPLETE",
     average_price: price,
-    charges: 12.5,
+    charges: "12.50",
   });
 }

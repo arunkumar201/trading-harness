@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AccountSnapshot, BacktestRun, Conversation, MarketOverview } from "../types";
+import { formatInr } from "@/lib/format";
 import { fakeBackend, json, META } from "./fake-backend";
 import { createHttpApi } from "./index";
 
@@ -30,7 +31,7 @@ const run: BacktestRun = {
       top_n: 5,
       rebalance_days: 21,
       initial_capital: 100_000,
-      costs: "nse_delivery",
+      costs: "zerodha",
       slippage_bps: 5,
     },
     metrics,
@@ -52,20 +53,20 @@ const run: BacktestRun = {
 };
 
 const account: AccountSnapshot = {
-  cash: 1,
-  equity: 2,
-  starting_cash: 3,
-  realised_pnl: -4,
-  unrealised_pnl: 5,
-  charges_paid: 6,
+  cash: "1",
+  equity: "2",
+  starting_cash: "3",
+  realised_pnl: "-4",
+  unrealised_pnl: "5",
+  charges_paid: "6",
   positions: [
     {
       symbol: "TCS",
       quantity: 2,
-      average_price: 10,
-      last_price: 11,
-      market_value: 22,
-      unrealised_pnl: 2,
+      average_price: "10",
+      last_price: "11",
+      market_value: "22",
+      unrealised_pnl: "2",
       sellable_quantity: 0,
     },
   ],
@@ -77,19 +78,19 @@ const account: AccountSnapshot = {
       quantity: 2,
       filled_quantity: 2,
       order_type: "SL",
-      price: 10,
-      trigger_price: 9,
+      price: "10",
+      trigger_price: "9",
       status: "COMPLETE",
-      average_price: 10,
-      charges: 1,
+      average_price: "10",
+      charges: "1",
       reason: null,
       placed_at: "2026-12-21T10:00:00Z",
     },
   ],
-  limits: { max_order_value: 1, max_position_pct: 2, max_open_positions: 3, max_daily_loss: 4 },
+  limits: { max_order_value: "1", max_position_pct: 2, max_open_positions: 3, max_daily_loss: "4" },
   kill_switch: { engaged: true, reason: "Stop" },
   synthetic: true,
-  as_of: null,
+  as_of: "2026-12-21",
 };
 
 const conversation: Conversation = {
@@ -131,6 +132,38 @@ describe("answers from the backend", () => {
     expect(await apiFor({ runs: [summary] }).api.listBacktests()).toEqual([summary]);
   });
 
+  it("reads the limits of a backtest from the tool's schema", async () => {
+    const whole = { type: "integer", minimum: 1, maximum: 9, default: 5 };
+    const properties = {
+      strategy: { enum: ["momentum", "one_we_dont_know"] },
+      costs: { enum: ["zerodha", "zero"] },
+      lookback: whole,
+      top_n: whole,
+      rebalance_days: whole,
+      initial_capital: { type: "number", minimum: 10_000, maximum: 1e12, default: 1_000_000 },
+      slippage_bps: whole,
+    };
+    const tools = [
+      { name: "other", input_schema: {} },
+      { name: "run_backtest", input_schema: { properties } },
+    ];
+    const { api, calls } = apiFor({ tools });
+    const rule = { min: 1, max: 9, whole: true, start: 5 };
+    expect(await api.getBacktestRules()).toEqual({
+      strategies: ["momentum"],
+      costs: ["zerodha", "zero"],
+      numbers: {
+        lookback: rule,
+        top_n: rule,
+        rebalance_days: rule,
+        initial_capital: { min: 10_000, max: 1e12, whole: false, start: 1_000_000 },
+        slippage_bps: rule,
+      },
+    });
+    expect(calls[0]?.path).toBe("/api/v1/tools");
+    await expect(apiFor({ tools: [] }).api.getBacktestRules()).rejects.toThrow(/run_backtest/);
+  });
+
   it("reads a backtest where a number can't be worked out", async () => {
     const missing = { ...metrics, net_cagr: null, net_sharpe: null };
     const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics: missing };
@@ -155,6 +188,16 @@ describe("answers from the backend", () => {
       path: "/api/v1/paper/kill-switch",
       body: { engaged: true, reason: "Stop" },
     });
+  });
+
+  it("keeps the last digit of a large amount, and refuses money sent as a number", async () => {
+    const large = { ...account, cash: "100000000.01", equity: "9007199254740993.01" };
+    const read = await apiFor(large).api.getAccount();
+    expect(formatInr(read.cash)).toBe("₹10,00,00,000.01");
+    expect(formatInr(read.equity)).toBe("₹9,00,71,99,25,47,40,993.01");
+    await expect(apiFor({ ...account, cash: 100_000_000.01 }).api.getAccount()).rejects.toThrow(
+      /cash/,
+    );
   });
 
   it("keeps every field of conversations, the overview and the services", async () => {

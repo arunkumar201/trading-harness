@@ -54,6 +54,24 @@ test("trades from the chat only after Confirm, and tests a strategy there", asyn
   await expect(result).toContainText("Return each month");
 });
 
+test("runs two backtests and compares them", async ({ page }) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Backtests" }).click();
+  const run = page.getByRole("button", { name: "Run backtest" });
+  const result = page.getByRole("region", { name: "Result" });
+  const runs = page.getByRole("list", { name: "Earlier backtests" }).getByRole("listitem");
+  await run.click();
+  await expect(result.getByRole("list", { name: "Warnings" })).toContainText("simulated");
+  await expect(result.getByRole("table", { name: "Run card" })).toBeVisible();
+  await expect(runs).toHaveCount(1);
+  await page.getByLabel("Slippage, bps").fill("50");
+  await run.click();
+  await expect(runs).toHaveCount(2);
+  for (const box of await runs.getByRole("checkbox").all()) await box.check();
+  await page.getByRole("button", { name: "Compare 2 runs" }).click();
+  await expect(result.getByRole("note", { name: "Different tests" })).toContainText("slippage");
+});
+
 test("draws every timeframe and keeps the choice after a reload", async ({ page }) => {
   await open(page);
   for (const name of ["1m", "5m", "15m", "1h", "1W"]) {
