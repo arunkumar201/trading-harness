@@ -12,6 +12,8 @@ Times are exchange time (IST). Nothing here came from a real market.
 08:00:00  INFY  before the market: refused
 09:20:00  INFY  on the boundary: belongs to the 09:20 bar
 09:19:30  INFY  arrives an hour late, for a minute that had no bar
+10:14:45  INFY  arrives at 10:15:01.5, inside the 2 seconds of grace: joins the 10:14 bar with no correction,
+                as its earliest trade (the open) and its low, so the 5m and 15m lows are 1004 too
 10:15:02  INFY  exactly 2 seconds after the 10:14 bar ends: closes it
 10:14:30  INFY  arrives at 10:15:03: a correction with an earlier first trade, so a new open
 15:30:00  TCS   on the close: belongs to the 15:29 bar
