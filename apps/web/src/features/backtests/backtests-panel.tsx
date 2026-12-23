@@ -1,4 +1,4 @@
-import { useIsMutating } from "@tanstack/react-query";
+import { useMutationState } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { keys, useBacktest, useBacktests, useRunBacktest } from "@/api/queries";
@@ -26,9 +26,10 @@ export function BacktestsPanel() {
   // The backend keeps a limited number of runs, so a ticked one may be gone.
   const compared = ticked.filter((id) => runs?.some((run) => run.id === id));
   const isComparing = useComparedRuns((state) => state.open) && compared.length > 1;
-  const { mutate, error } = useRunBacktest();
-  // Not `isPending`: that is lost when the person looks at another tab during a run.
-  const isPending = useIsMutating({ mutationKey: keys.runBacktest }) > 0;
+  const { mutateAsync } = useRunBacktest();
+  // Not from `useRunBacktest`: that forgets a run when the person looks at another tab.
+  const lastRun = useMutationState({ filters: { mutationKey: keys.runBacktest } }).at(-1);
+  const isPending = lastRun?.status === "pending";
   const page = useRef<HTMLDivElement>(null);
   const result = useRef<HTMLElement>(null);
 
@@ -54,8 +55,14 @@ export function BacktestsPanel() {
         <section aria-label="Set up" className="border-b @3xl:overflow-y-auto @3xl:border-b-0">
           <BacktestForm
             running={isPending}
-            error={error}
-            onRun={(spec) => mutate(spec, { onSuccess: (run) => select(run.id) })}
+            error={lastRun?.error ?? null}
+            // A promise, because `mutate` drops its callbacks when this panel closes during the run.
+            onRun={(spec) =>
+              void mutateAsync(spec).then(
+                (run) => select(run.id),
+                () => {}, // shown above the button
+              )
+            }
           />
         </section>
         <section
