@@ -79,6 +79,7 @@ it("shows a viewer an open draft without a way to confirm it", async () => {
     },
     estimated_value: "35000",
     estimated_charges: "41.65",
+    draft_hash: "h1",
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   } as const;
   renderPanel(<DraftCard draft={draft} />, as("viewer"));

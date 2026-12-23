@@ -186,7 +186,7 @@ class Core:
                 )
             return await self.paper.set_trading_state(command.state, command.reason)
         if isinstance(command, ConfirmDraft):
-            return await self.paper.confirm(command.draft_id)
+            return await self.paper.confirm(command.draft_id, command.draft_hash)
         if isinstance(command, Refresh):
             return await self.paper.snapshot()
         limits = (await self.paper.set_limits(command.limits, command.reason)).limits

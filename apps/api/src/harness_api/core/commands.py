@@ -48,6 +48,7 @@ class SetLimits(_Model):
 class ConfirmDraft(_Model):
     type: Literal["ConfirmDraft"] = "ConfirmDraft"
     draft_id: str = Field(min_length=1, max_length=64)
+    draft_hash: str = Field(min_length=1, max_length=64)
 
 
 class Refresh(_Model):

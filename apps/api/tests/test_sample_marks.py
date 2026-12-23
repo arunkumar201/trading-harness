@@ -121,9 +121,10 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     tool = "/api/v1/tools/{name}"
     draft = await ask("POST", tool, {"arguments": order}, name="draft_paper_order")
     draft_id = draft["data"]["draft"]["id"]
+    seen = {"draft_hash": draft["data"]["draft"]["draft_hash"]}
     confirm = paper + "/drafts/{draft_id}/confirm"
-    found["confirmed"] = await ask("POST", confirm, draft_id=draft_id)
-    found["confirmed again"] = await ask("POST", confirm, draft_id=draft_id)
+    found["confirmed"] = await ask("POST", confirm, seen, draft_id=draft_id)
+    found["confirmed again"] = await ask("POST", confirm, seen, draft_id=draft_id)
     found["filled account"] = account = await client.next_session()
     assert account["positions"]
     found |= {f"order {o['id']} in the account": o for o in account["orders"]}

@@ -90,7 +90,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
-| `POST /api/v1/paper/drafts/{id}/confirm` | `OrderView`; see drafts below |
+| `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
@@ -367,10 +367,19 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is
-`{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","expires_at"}}`. The UI shows a card with
-Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and returns `OrderView`; confirming again
-returns the same order. 404 unknown or someone else's, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
-start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
+`{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","draft_hash","expires_at"}}`. The UI
+shows a card with Confirm and Dismiss. No tool can confirm.
+
+`POST /api/v1/paper/drafts/{id}/confirm` with `{"draft_hash":str}` places the order once and returns `OrderView`;
+confirming again returns the same order. `draft_hash` is the one from the draft that the person saw. It covers the
+account, symbol, side, quantity, order type and prices.
+
+- Only a person can confirm: a login with trader rights, or this machine while no login is set up. The token gets 403.
+- 409 `draft_changed` when the saved order is not the one that was shown. This press placed nothing.
+- 404 unknown or someone else's, 410 `draft_expired` (after 5 minutes, `DRAFT_MINUTES`) or `draft_dismissed`, 422 without a `draft_hash`.
+- The risk limits are checked again. A refused order comes back with status `REJECTED` and its `reason`.
+
+A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 
 ## Core process (internal, port 8001)
 
@@ -395,7 +404,7 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 | `CancelOrder` | `order_id` | `OrderView` |
 | `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in, and `ACTIVE` an admin |
 | `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs an admin who just logged in |
-| `ConfirmDraft` | `draft_id` | `OrderView`. A second one returns the same order |
+| `ConfirmDraft` | `draft_id`, `draft_hash` | `OrderView`. A second one returns the same order |
 | `Refresh` | | `AccountSnapshot`. `core` sends it to itself every 5 seconds, to book what new prices fill |
 
 Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`

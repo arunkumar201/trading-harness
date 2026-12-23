@@ -262,16 +262,16 @@ class PaperService:
     async def close(self) -> None:
         """Nothing to close here. The one that writes through ``core`` has a connection."""
 
-    async def confirm(self, draft_id: str) -> OrderView:
-        """Place a draft's order exactly once. A second confirm returns that same order."""
-        if caller().conversation:
+    async def confirm(self, draft_id: str, seen_hash: str) -> OrderView:
+        """Place the order the person saw, exactly once. A second confirm returns that order."""
+        if not caller().is_person:
             raise ApiError(403, "forbidden", "Only a person can confirm a draft.")
-        ticket, placed = await self.drafts.look(draft_id)
+        ticket, placed = await self.drafts.look(draft_id, seen_hash)
         if placed is not None:
             return await self._newest(placed)
 
         async def claim(session: AsyncSession) -> None:
-            await self.drafts.claim(session, draft_id)
+            await self.drafts.claim(session, draft_id, seen_hash)
 
         async def record(session: AsyncSession, order: OrderView) -> None:
             await self.drafts.record_order(session, draft_id, order)
@@ -284,7 +284,8 @@ class PaperService:
                 last=record,
             )
         except DraftTaken:
-            _, placed = await self.drafts.look(draft_id)  # raises if dismissed or expired
+            # This raises if it was dismissed, expired or changed.
+            _, placed = await self.drafts.look(draft_id, seen_hash)
             if placed is None:
                 raise ApiError(409, "conflict", "This draft is being confirmed.") from None
             return placed

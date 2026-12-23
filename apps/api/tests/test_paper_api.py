@@ -27,6 +27,7 @@ from sqlalchemy import select
 PASSWORD = "correct horse battery"
 SECRET = "test-only-" + "x" * 32
 OWN = {"Origin": "http://localhost"}
+NO_HASH = {"draft_hash": "0" * 64}
 ORDERS = "/api/v1/paper/orders"
 ACCOUNT = "/api/v1/paper/account"
 STATE = "/api/v1/paper/trading-state"
@@ -212,7 +213,8 @@ async def test_errors_are_the_same_with_either_writer(start: Start) -> None:
         cancelled = (await client.delete(f"{ORDERS}/{order_id}")).json()
         assert (cancelled["status"], cancelled["state"]) == ("CANCELLED", "CANCELED")
         assert code(await client.delete(f"{ORDERS}/{order_id}")) == (409, "conflict")
-        assert code(await client.post("/api/v1/paper/drafts/nope/confirm")) == (404, "not_found")
+        unknown = await client.post("/api/v1/paper/drafts/nope/confirm", json=NO_HASH)
+        assert code(unknown) == (404, "not_found")
 
 
 async def test_the_chat_drafts_and_cancels(start: Start) -> None:
@@ -220,9 +222,11 @@ async def test_the_chat_drafts_and_cancels(start: Start) -> None:
         events = await client.ask("/buy ZELQORA 2")
         draft = next(d["result"]["data"]["draft"] for kind, d in events if kind == "tool_end")
         confirm = f"/api/v1/paper/drafts/{draft['id']}/confirm"
-        order = (await client.post(confirm)).json()
+        seen = {"draft_hash": draft["draft_hash"]}
+        assert code(await client.post(confirm, json=NO_HASH)) == (409, "draft_changed")
+        order = (await client.post(confirm, json=seen)).json()
         assert (order["quantity"], order["state"]) == (2, "ACCEPTED")
-        assert (await client.post(confirm)).json()["id"] == order["id"]
+        assert (await client.post(confirm, json=seen)).json()["id"] == order["id"]
         events = await client.ask(f"/cancel {order['id']}")
         assert next(d for kind, d in events if kind == "tool_end")["ok"] is True
         (listed,) = (await client.get(ORDERS)).json()["orders"]
@@ -290,7 +294,10 @@ async def test_with_core_stopped_writes_give_503_and_reads_work(
             await client.post(STATE, json={"state": "HALTED", "reason": "x"}),
             await client.post("/api/v1/paper/kill-switch", json={"engaged": True}),
             await client.post(LIMITS, json={"limits": limits, "reason": "x"}),
-            await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm"),
+            await client.post(
+                f"/api/v1/paper/drafts/{draft['id']}/confirm",
+                json={"draft_hash": draft["draft_hash"]},
+            ),
         ):
             assert code(reply) == (503, "core_unavailable")
             assert "nothing was changed" in reply.json()["error"]["message"]
@@ -440,7 +447,9 @@ async def test_a_draft_is_its_owners_with_either_writer(start: Start) -> None:
             client.headers.update(origin)
         asha, ravi = people
         made = await asha.post("/api/v1/tools/draft_paper_order", json={"arguments": ORDER})
-        path = f"/api/v1/paper/drafts/{made.json()['data']['draft']['id']}/confirm"
+        draft = made.json()["data"]["draft"]
+        path = f"/api/v1/paper/drafts/{draft['id']}/confirm"
+        seen = {"draft_hash": draft["draft_hash"]}
         for other in (ravi, owner):
-            assert code(await other.post(path)) == (404, "not_found")
-        assert (await asha.post(path)).json()["status"] == "OPEN"
+            assert code(await other.post(path, json=seen)) == (404, "not_found")
+        assert (await asha.post(path, json=seen)).json()["status"] == "OPEN"

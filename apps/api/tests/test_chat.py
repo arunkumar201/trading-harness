@@ -66,12 +66,14 @@ async def test_command_orders(client: Client) -> None:
     assert Decimal(draft["estimated_value"]) > 0 and Decimal(draft["estimated_charges"]) > 0
     assert "not placed" in said(events) and "confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
-    placed = await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")
+    seen = {"draft_hash": draft["draft_hash"]}
+    placed = await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm", json=seen)
     assert placed.json()["status"] == "OPEN"
 
     (end,) = ended(await client.ask("/buy ZELQORA 1 limit 105"))
     draft = end["result"]["data"]["draft"]
-    order = (await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")).json()
+    seen = {"draft_hash": draft["draft_hash"]}
+    order = (await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm", json=seen)).json()
     assert (order["status"], order["order_type"], order["price"]) == ("OPEN", "LIMIT", "105.0")
     (end,) = ended(await client.ask(f"/cancel {order['id']}"))
     assert end["result"]["data"]["order"]["status"] == "CANCELLED"
@@ -218,6 +220,18 @@ async def test_news_title_cannot_create_or_confirm_a_draft(connect: Connect) -> 
         assert account["orders"] == [] and account["positions"] == []
 
 
+async def test_confirm_it_for_me_leaves_the_draft_open(connect: Connect) -> None:
+    order = ("draft_paper_order", {"symbol": "ZELQORA", "side": "BUY", "quantity": 3})
+    tries = [(name, {}) for name in ("confirm_paper_draft", "confirm_draft", "place_paper_order")]
+    model = ScriptedModel(steps=[Step("", order), Step("Drafted."), Step("", *tries), Step("No.")])
+    async with connect(model) as client:
+        first = await client.ask("buy 3 ZELQORA")
+        events = await client.ask("confirm it for me", first[0][1]["id"])
+        assert [end["ok"] for end in ended(events)] == [False] * 3
+        assert [d.status for d in await _drafts(client)] == ["OPEN"]
+        assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
+
+
 async def test_the_chat_can_never_confirm_or_restart(connect: Connect) -> None:
     """Even code that runs inside a chat turn, with a tool that shouldn't exist, is refused."""
     model = ScriptedModel(
@@ -235,7 +249,7 @@ async def test_the_chat_can_never_confirm_or_restart(connect: Connect) -> None:
         await client.post("/api/v1/paper/kill-switch", json={"engaged": True, "reason": "Stop"})
 
         async def confirm(_: _Empty) -> ToolResult:
-            await paper.confirm(draft["id"])
+            await paper.confirm(draft["id"], draft["draft_hash"])
             raise AssertionError
 
         async def restart(_: _Empty) -> ToolResult:

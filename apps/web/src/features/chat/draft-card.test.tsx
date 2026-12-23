@@ -29,6 +29,7 @@ const draftOf = (changes: Partial<OrderDraft> = {}): OrderDraft => ({
   },
   estimated_value: "35000",
   estimated_charges: "41.65",
+  draft_hash: "h1",
   expires_at: inMs(5 * MINUTE),
   ...changes,
 });
@@ -161,7 +162,7 @@ it("places the order on Confirm, says what became of it and refreshes the accoun
   const { user } = await ask({ confirmDraft, getAccount }, draftOf(), panels);
   expect(getAccount).toHaveBeenCalledOnce();
   await user.click(button(/^Confirm/));
-  expect(confirmDraft).toHaveBeenCalledExactlyOnceWith("d1");
+  expect(confirmDraft).toHaveBeenCalledExactlyOnceWith("d1", "h1");
   expect(status()).toHaveTextContent("Filled at ₹3,490.00. Charges ₹41.50. Order S-4.");
   expect(getAccount).toHaveBeenCalledTimes(2);
   noButton(/^Confirm/);
@@ -257,6 +258,15 @@ it.each([
   noButton(/^Confirm/);
   expect(button(/^Ask again/)).toBeVisible();
   expect(card()).toHaveFocus();
+});
+
+it("says so when the draft changed after it was shown, and can't be confirmed again", async () => {
+  const changed = new ApiError("draft_changed", "Changed.", 409);
+  const { user } = await ask({ confirmDraft: confirms().mockRejectedValue(changed) });
+  await user.click(button(/^Confirm/));
+  expect(status()).toHaveTextContent(/changed after it was shown.*placed nothing\.$/);
+  noButton(/^Confirm/);
+  expect(button(/^Ask again/)).toBeVisible();
 });
 
 it("expires on its own, without losing the keyboard", async () => {

@@ -137,18 +137,21 @@ async def test_a_backtest_shows_only_to_whoever_ran_it(connect: Connect) -> None
 
 async def test_a_draft_answers_only_whoever_asked_for_it(connect: Connect) -> None:
     async with everyone(connect) as who:
-        made = (await tool(who["asha"], "draft_paper_order", **ORDER)).json()["data"]["draft"]["id"]
+        made = (await tool(who["asha"], "draft_paper_order", **ORDER)).json()["data"]["draft"]
+        made, seen = made["id"], {"draft_hash": made["draft_hash"]}
         for name in ("ravi", "boss", "owner", "script"):
             for method, end in (("POST", "/confirm"), ("DELETE", "")):
-                missing = await who[name].request(method, f"{DRAFTS}/nope{end}")
-                reply = await who[name].request(method, f"{DRAFTS}/{made}{end}")
-                assert (reply.status_code, reply.json()) == (404, missing.json()), name
+                missing = await who[name].request(method, f"{DRAFTS}/nope{end}", json=seen)
+                reply = await who[name].request(method, f"{DRAFTS}/{made}{end}", json=seen)
+                # Only a person can confirm: a script is refused before anyone looks for it.
+                expected = 403 if (name, method) == ("script", "POST") else 404
+                assert (reply.status_code, reply.json()) == (expected, missing.json()), name
         assert (await who["owner"].get("/api/v1/paper/account")).json()["orders"] == []
 
-        placed = await who["asha"].post(f"{DRAFTS}/{made}/confirm")
+        placed = await who["asha"].post(f"{DRAFTS}/{made}/confirm", json=seen)
         assert placed.json()["status"] == "OPEN"
         # Once it is an order it is on the account that everybody shares, but the draft isn't.
-        assert (await who["ravi"].post(f"{DRAFTS}/{made}/confirm")).status_code == 404
+        assert (await who["ravi"].post(f"{DRAFTS}/{made}/confirm", json=seen)).status_code == 404
         orders = (await who["ravi"].get("/api/v1/paper/orders")).json()["orders"]
         assert [order["id"] for order in orders] == [placed.json()["id"]]
 
