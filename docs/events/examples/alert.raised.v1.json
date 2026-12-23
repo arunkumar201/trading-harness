@@ -1,0 +1,18 @@
+{
+  "event_id": "d855ca7d-036f-5df1-bc17-9ec5febc0ea8",
+  "type": "alert.raised.v1",
+  "occurred_at": "2026-12-22T04:31:21Z",
+  "producer": "worker",
+  "stream_key": "rule-1",
+  "sequence": 1,
+  "trace_id": "example-trace",
+  "payload": {
+    "alert_id": "alert-1",
+    "rule_id": "rule-1",
+    "instrument_id": "NSE:RELIANCE",
+    "severity": "warning",
+    "title": "RELIANCE crossed ₹1,500.00",
+    "body": "The last price is ₹1,500.05.",
+    "is_sample": true
+  }
+}
