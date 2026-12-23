@@ -40,6 +40,7 @@ each() {
 
 web() {
   need pnpm "Run scripts/setup.sh first."
+  scripts/lib/dev_test.sh
   pnpm --dir apps/web test
 }
 
