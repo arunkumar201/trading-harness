@@ -17,6 +17,8 @@ from harness.tools import ToolError
 IST = ZoneInfo("Asia/Kolkata")
 CLOSE_PRICE_FROM = time(15, 0)
 """NSE works the closing price out from trades from this time on, so it is partly known."""
+CLOSE_PRICE_WINDOW = timedelta(minutes=30)
+"""The same on a day with other hours: the last half hour before the close."""
 
 
 # NSE circulars CMTR/71775 (12 December 2025) and CMTR/72260 (15 January 2026 added). The copied
@@ -34,6 +36,11 @@ LISTED_HOLIDAYS: Mapping[int, frozenset[date]] = {
         for year, days in ((2026, _HOLIDAYS_2026), (2027, _HOLIDAYS_2027))
     },
 }
+
+
+def open_of(session: date) -> datetime:
+    """When that session opened, in UTC."""
+    return datetime.combine(session, NSE_OPEN, tzinfo=IST).astimezone(UTC)
 
 
 def close_of(session: date) -> datetime:

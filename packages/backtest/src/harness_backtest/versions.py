@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
@@ -19,6 +19,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from harness.domain import IndexMembers
+from harness.exchange import ExchangeRules
 from harness.market import FIELDS, MarketDataProvider
 from harness.paper import PaperAccount, RiskLimits
 
@@ -31,7 +32,7 @@ from harness_backtest.charges import SCHEDULES
 class Versions:
     data: str
     """Every price, listing and split that the run could read, before its first day too, with the
-    price bands and the index members it was given."""
+    price bands, the index members and the exchange's rules for each stock that it was given."""
     code: str
     """``harness`` and ``harness_backtest``. A strategy kept elsewhere is not in it."""
     limits: str
@@ -93,19 +94,32 @@ def charges_version(account: PaperAccount) -> str:
     return account.costs
 
 
+def _rules(source: MarketDataProvider, rules: ExchangeRules, days: Sequence[date]) -> list[Any]:
+    """What the exchange had set for each session and stock."""
+    symbols = sorted(i.symbol for i in source.instruments())
+    out: list[Any] = []
+    for day in days:
+        known = [rules.rule(symbol, day) for symbol in symbols]
+        out.append([rules.shut(day), [r and r.model_dump(mode="json") for r in known]])
+    return out
+
+
 def versions_of(
     source: MarketDataProvider,
     account: PaperAccount,
-    end: date,
+    days: Sequence[date],
     bands: PriceBands,
     members: Mapping[date, IndexMembers],
+    rules: ExchangeRules | None = None,
 ) -> Versions:
-    given = [
+    given: list[Any] = [
         bands.to_state(),
         [m.model_dump(mode="json") for m in members.values()],
     ]
+    if rules is not None:
+        given.append(_rules(source, rules, days))
     return Versions(
-        data=digest([data_version(source, end), given]),
+        data=digest([data_version(source, days[-1]), given]),
         code=code_version(),
         limits=limits_version(account.limits),
         charges=charges_version(account),

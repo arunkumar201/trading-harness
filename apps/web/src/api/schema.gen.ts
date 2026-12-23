@@ -2220,7 +2220,7 @@ export interface components {
             quantity: number;
             /**
              * Order Type
-             * @description Orders fill at a later session's close, never at one already known. MARKET takes that close. LIMIT waits for price. SL waits for trigger_price, then acts as LIMIT. SL-M waits for trigger_price, then acts as MARKET.
+             * @description Orders fill at a later session's close, never at one already known. In the app they last for one session. MARKET takes that close. LIMIT waits for price. SL waits for trigger_price, then acts as LIMIT. SL-M waits for trigger_price, then acts as MARKET.
              * @default MARKET
              * @enum {string}
              */

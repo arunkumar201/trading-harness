@@ -92,17 +92,21 @@ class CommandLoop:
     """One task runs the commands, one after another, in the order they arrived."""
 
     def __init__(
-        self, handle: Callable[[Request], Awaitable[Any]], writable: Callable[[], bool]
+        self,
+        handle: Callable[[Any], Awaitable[Any]],
+        writable: Callable[[], bool],
+        refusal: Callable[[], ApiError] = not_writer,
     ) -> None:
         self._handle = handle
         self._writable = writable
-        self._queue: asyncio.Queue[tuple[Request, asyncio.Future[Any]] | None] = asyncio.Queue()
+        self._refusal = refusal
+        self._queue: asyncio.Queue[tuple[Any, asyncio.Future[Any]] | None] = asyncio.Queue()
         self._stopped = False
 
-    async def submit(self, request: Request) -> Any:
+    async def submit(self, request: Any) -> Any:
         if self._stopped or not self._writable():
-            raise not_writer()
-        command = request.command
+            raise self._refusal()
+        command = getattr(request, "command", None)
         stops = isinstance(command, SetTradingState) and command.state == "HALTED"
         if self._queue.qsize() >= QUEUE_SIZE and not stops:  # a flood must not block a stop
             raise ApiError(503, "unavailable", "Too many commands are waiting.")
@@ -128,7 +132,7 @@ class CommandLoop:
             request, done = item
             try:
                 if not self._writable():
-                    raise not_writer()
+                    raise self._refusal()
                 result = await self._handle(request)
             except LeaseLost:
                 _fail(done, not_writer())

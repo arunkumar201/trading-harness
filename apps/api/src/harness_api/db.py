@@ -53,6 +53,8 @@ Sessions = async_sessionmaker[AsyncSession]
 
 _MIGRATION_LOCK = 7_203_114
 _BUSY_MS = 5000  # how long SQLite waits for another writer
+NEWS = "outbox"
+"""The PostgreSQL channel that says that the outbox has new rows."""
 
 
 class UtcDateTime(TypeDecorator[datetime]):
@@ -295,7 +297,8 @@ class LoginAttemptRow(Base):
 
 
 # The order core. ``harness_core`` writes these and the other roles only read them (migration 0006).
-# Today's paper account is still the ``paper_accounts`` document until core moves over.
+# ``harness_api.core.repository`` fills them from the events of the ``paper_accounts`` document, in
+# the transaction that saves it.
 
 
 class AccountRow(Base):
@@ -304,6 +307,8 @@ class AccountRow(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    version: Mapped[int] = mapped_column(server_default="0")
+    """The ``paper_accounts.version`` that the rows below match."""
 
 
 class OrderRow(Base):

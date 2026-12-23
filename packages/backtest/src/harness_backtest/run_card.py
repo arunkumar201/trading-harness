@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from harness.construction import Sizing, VolatilityTarget, equal_weight
+from harness.exchange import ExchangeRules
 from harness.market import MarketDataProvider
 from harness.paper import RiskLimits
 from harness.research import BacktestSpec
@@ -96,17 +97,20 @@ def rerun(
     strategy: Strategy | None = None,
     sizing: Sizing | None = None,
     universe: IndexUniverse | None = None,
+    rules: ExchangeRules | None = None,
 ) -> Rerun:
     """Do the run of ``card`` again on ``source`` and compare the outcome.
 
     A built-in strategy and sizing rule are made from the card. Pass any other one yourself, as new
-    as it was before the first run. Pass the ``universe`` too if the run had one.
+    as it was before the first run. Pass the ``universe`` and the ``rules`` too if the run had them.
     """
     spec = card.spec
     if spec["account"] != "backtest":
         raise ValueError("the run used an account of its own, which a run card can't describe")
     if spec["universe"] != (None if universe is None else universe.index):
         raise ValueError(f"the run's universe was {spec['universe']}; pass the same one")
+    if spec.get("rules", False) != (rules is not None):
+        raise ValueError("pass the exchange's rules if the run had them, and only then")
     result = run_backtest(
         source,
         strategy or _strategy(spec["strategy"]),
@@ -119,6 +123,7 @@ def rerun(
         slippage_bps=spec["slippage_bps"],
         costs=spec.get("costs", "zerodha"),  # a card from before brokers could be picked
         universe=universe,
+        rules=rules,
     )
     for name in ("strategy", "sizing"):
         if result.spec[name] != spec[name]:
