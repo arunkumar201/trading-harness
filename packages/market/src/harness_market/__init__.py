@@ -1,5 +1,6 @@
 """Market data for NSE and BSE: providers, calendar, bars, quality flags, history and streaming."""
 
+from harness_market.asof import AsOfView
 from harness_market.bars import BarBuilder, BarEvent
 from harness_market.connector import LiveMarketConnector
 from harness_market.corporate_actions import (
@@ -11,10 +12,12 @@ from harness_market.corporate_actions import (
     UnsupportedAction,
     adjust,
     apply_to_holding,
+    known_actions,
 )
 from harness_market.feed import MarketFeed
 from harness_market.history import StoredHistory, backfill
 from harness_market.ids import InstrumentId
+from harness_market.indices import IndexHistory, IndexMembership, IndexSpan
 from harness_market.list_files import Listing, bse_listing, nse_listing
 from harness_market.live import LiveHub, serve
 from harness_market.manifest import DamagedStore, UnknownVersion
@@ -27,6 +30,7 @@ from harness_market.types import FeedEvent, Flag, Quality, Quote, Tick, TimeBar
 __all__ = [
     "ActionType",
     "AdjustedSeries",
+    "AsOfView",
     "BarBuilder",
     "BarEvent",
     "BarStore",
@@ -36,6 +40,9 @@ __all__ = [
     "Flag",
     "Holding",
     "HoldingChange",
+    "IndexHistory",
+    "IndexMembership",
+    "IndexSpan",
     "InstrumentId",
     "InstrumentMaster",
     "InstrumentVersion",
@@ -58,6 +65,7 @@ __all__ = [
     "apply_to_holding",
     "backfill",
     "bse_listing",
+    "known_actions",
     "nse_listing",
     "serve",
 ]
