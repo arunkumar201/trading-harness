@@ -2,8 +2,9 @@
 
 :class:`TradingRun` is what a paper trading job calls once per new session. :func:`run_backtest`
 calls the same thing over past sessions. Each step moves the account to the new session, which fills
-what was waiting, then asks the strategy what to hold and sends the orders. A buy that needs the
-cash from a sale waits until the sale has filled.
+what was waiting, asks the strategy for signals, turns them into targets and orders with
+:mod:`harness.construction`, and sends the orders. A buy that needs the cash from a sale waits until
+the sale has filled.
 """
 
 from __future__ import annotations
@@ -19,15 +20,17 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
+from harness.construction import Sizing, TargetPortfolio, build_targets, diff, equal_weight
 from harness.market import MarketDataProvider
 from harness.paper import AccountSnapshot, OrderTicket, OrderView, PaperAccount, RiskLimits
 from harness.risk import ReasonCode
+from harness.strategy import BarView, PortfolioView, Strategy
 from harness.testing import SessionClock
 
 from harness_backtest.account import DatedPaperAccount
 from harness_backtest.bands import PriceBands
 from harness_backtest.replay import ReplayProvider, sessions
-from harness_backtest.strategy import STRATEGY_ID, Pacer, Sent, Strategy, rebalance, submit
+from harness_backtest.strategy import Pacer, Sent, submit
 
 AccountFactory = Callable[[MarketDataProvider], PaperAccount]
 
@@ -37,6 +40,9 @@ class TradingRun:
 
     A job that restarts saves ``account.to_state()`` and :meth:`to_state` together after each step,
     and loads both before the next one.
+
+    Orders carry the strategy's id, so the account pauses it after its limit of automatic fills.
+    ``automatic=False`` leaves the id off.
     """
 
     def __init__(
@@ -45,26 +51,31 @@ class TradingRun:
         market: MarketDataProvider,
         strategy: Strategy,
         *,
-        strategy_id: str | None = STRATEGY_ID,
+        sizing: Sizing = equal_weight,
+        automatic: bool = True,
         pause: Callable[[float], None] = time.sleep,
     ) -> None:
         self.account = account
         self.market = market
         self.strategy = strategy
-        self.strategy_id = strategy_id
+        self.sizing = sizing
+        self.strategy_id = strategy.id if automatic else None
         self._pacer = Pacer(pause)
         self._stepped: date | None = None
         self._own: set[str] = set()  # ids of this run's orders that may still be waiting
         # The last decision while some of its buys wait for sales, and the stocks already bought.
-        self._targets: dict[str, float] | None = None
+        self._targets: TargetPortfolio | None = None
         self._bought: set[str] = set()
 
     def to_state(self) -> dict[str, Any]:
         keep = getattr(self.strategy, "to_state", None)
+        targets = self._targets
         return {
             "stepped": None if self._stepped is None else self._stepped.isoformat(),
             "own": sorted(self._own),
-            "targets": self._targets,
+            "targets": None
+            if targets is None
+            else {symbol: str(weight) for symbol, weight in targets.weights.items()},
             "bought": sorted(self._bought),
             "strategy": None if keep is None else keep(),
         }
@@ -73,7 +84,12 @@ class TradingRun:
         stepped = state["stepped"]
         self._stepped = None if stepped is None else date.fromisoformat(stepped)
         self._own = set(state["own"])
-        self._targets = state["targets"]
+        targets = state["targets"]
+        self._targets = (
+            None
+            if targets is None
+            else TargetPortfolio({symbol: Decimal(weight) for symbol, weight in targets.items()})
+        )
         self._bought = set(state["bought"])
         if state["strategy"] is not None:
             cast("Any", self.strategy).restore(state["strategy"])
@@ -90,18 +106,25 @@ class TradingRun:
         self._stepped = day
         self._pacer.reset()
         self.account.refresh()
-        decided = self.strategy.decide(self.market)
+        decided = self._decide()
         sent: list[Sent] = []
         if decided is not None:
-            self._targets, self._bought = dict(decided), set()
-            self._cancel_waiting(sorted(self._waiting_symbols() | set(self._targets)))
-            sent = self._send([t for t in self._tickets(self._targets) if t.side == "SELL"])
+            self._targets, self._bought = decided, set()
+            self._cancel_waiting(sorted(self._waiting_symbols() | set(decided.weights)))
+            sent = self._send([t for t in self._tickets(decided) if t.side == "SELL"])
         if self._targets is not None:
             sent += self._buy(self._targets)
         self._own = {o.id for o in self._waiting()}
-        return sent, None if decided is None else dict(decided)
+        return sent, None if decided is None else {s: float(w) for s, w in decided.weights.items()}
 
-    def _buy(self, targets: Mapping[str, float]) -> list[Sent]:
+    def _decide(self) -> TargetPortfolio | None:
+        bars = BarView(self.market)
+        signals = self.strategy.on_bar(bars, PortfolioView.of(self.account.snapshot()))
+        if signals is None:
+            return None
+        return build_targets(signals, self.account.limits, bars=bars, sizing=self.sizing)
+
+    def _buy(self, targets: TargetPortfolio) -> list[Sent]:
         selling = any(o.side == "SELL" for o in self._waiting())
         sent: list[Sent] = []
         for ticket in self._tickets(targets):
@@ -129,9 +152,9 @@ class TradingRun:
         return sent
 
     def _waiting(self) -> list[OrderView]:
-        """This run's orders that haven't filled. A person's own orders are never touched."""
+        """This run's orders that haven't filled in full. A person's own are never touched."""
         orders = self.account.snapshot().orders
-        return [o for o in orders if o.status == "OPEN" and o.id in self._own]
+        return [o for o in orders if o.status in ("OPEN", "PARTIAL") and o.id in self._own]
 
     def _waiting_symbols(self) -> set[str]:
         return {o.symbol for o in self._waiting()}
@@ -149,10 +172,10 @@ class TradingRun:
         closes = self.market.raw_closes(symbols, start=self.market.last_session())
         return {} if closes.empty else {str(s): float(v) for s, v in closes.iloc[-1].items()}
 
-    def _tickets(self, targets: Mapping[str, float]) -> list[OrderTicket]:
+    def _tickets(self, targets: TargetPortfolio) -> list[OrderTicket]:
         snapshot = self.account.snapshot()
-        symbols = sorted({p.symbol for p in snapshot.positions} | set(targets))
-        return rebalance(snapshot, targets, self._prices(symbols))
+        symbols = sorted({p.symbol for p in snapshot.positions} | set(targets.weights))
+        return diff(targets, snapshot, self._prices(symbols))
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,6 +221,7 @@ def run_backtest(
     source: MarketDataProvider,
     strategy: Strategy,
     *,
+    sizing: Sizing = equal_weight,
     start: date | None = None,
     end: date | None = None,
     starting_cash: float | Decimal = 1_000_000,
@@ -233,7 +257,7 @@ def run_backtest(
         account = account_factory(market)
     # A replay clock spaces the orders by itself, so there is nothing to wait for.
     pause: Callable[[float], None] = time.sleep if account_factory else lambda _: None
-    run = TradingRun(account, market, strategy, strategy_id=None, pause=pause)
+    run = TradingRun(account, market, strategy, sizing=sizing, automatic=False, pause=pause)
 
     equity: list[float] = []
     decisions: dict[date, dict[str, float]] = {}
