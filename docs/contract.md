@@ -60,6 +60,7 @@ All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sen
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
+| `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
 | `POST /api/v1/paper/drafts/{id}/confirm` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
@@ -149,14 +150,34 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 
 | Method and path | Body | Returns |
 |---|---|---|
-| `GET /api/v1/session` | | `{"required":bool,"authenticated":bool}`, always open |
-| `POST /api/v1/session` | `{"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 401 when wrong; 429 after too many tries; 409 `login_off` with no password set |
+| `GET /api/v1/session` | | `{"required":bool,"authenticated":bool,"role":Role\|null,"name":str\|null}`, always open |
+| `POST /api/v1/session` | `{"name":str\|null,"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 401 when wrong; 429 after too many tries; 409 `login_off` with no password set |
 | `DELETE /api/v1/session` | | 204, cookie cleared |
+| `GET /api/v1/users` | | `{"users":[User]}` |
+| `POST /api/v1/users` | `{"name","role":Role,"password"}` | 201 `User`; 409 when the name is taken |
+| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?}` | `User`. A new password signs them out |
+| `DELETE /api/v1/users/{name}` | | 204, and they are signed out |
+
+`Role = "viewer"|"trader"|"admin"`, `User = {"name","role","created_at"}`. Each role may also do what the ones before
+it may, and a role that is too low gets 403 `forbidden`:
+
+- **viewer** reads: every GET but `/users`.
+- **trader** also writes: orders, drafts, stopping trading, chat, tools and backtests. Scripts with the token are traders.
+- **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
+
+Who is who:
+
+- With a name it is a user. The first one is made with `python -m harness_api.auth create-admin`, which asks for the
+  password. There is always at least one admin: a change that would leave none is a 409.
+- Without a name it is the owner, an admin, with the password in `HARNESS_PASSWORD`.
+- A caller on this machine is an admin while there is no password, no token and no user.
 
 - `HARNESS_PASSWORD` (12 characters or more) turns login on. Scripts use `Authorization: Bearer <HARNESS_API_TOKEN>`.
-- With neither set, only this machine can use the API.
-- With a cookie, every POST and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
-- Allowing more trading needs a person whose login is under 15 minutes old (403 `fresh_login_required`). Tokens can't.
+- With neither set and no users, only this machine can use the API.
+- With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
+  So does every WebSocket handshake, with or without a cookie, unless it brings the token.
+- Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old
+  (403 `fresh_login_required`). Tokens can't.
 
 ## Orders from chat: a draft, then a person confirms
 

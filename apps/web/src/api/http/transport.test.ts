@@ -179,11 +179,18 @@ describe("session", () => {
 
   it("explains a wrong password and too many tries", async () => {
     const wait = { error: { code: "too_many_requests", message: "Wait 5 minutes." } };
-    const replies = [json({}, 401), json(wait, 429), json({}, 429)];
+    const replies = [json({}, 401), json(wait, 429), json({}, 429), json({}, 401)];
     const { api } = apiWith(() => replies.shift() ?? json({}));
     expect((await failure(api.signIn("wrong"))).message).toMatch(/password wasn't accepted/);
     expect((await failure(api.signIn("wrong"))).message).toBe("Wait 5 minutes.");
     expect((await failure(api.signIn("wrong"))).message).toMatch(/Too many.*Wait a moment/);
+    expect((await failure(api.signIn("wrong", "asha"))).message).toMatch(/That name or password/);
+  });
+
+  it("sends the name of a person with a login of their own", async () => {
+    const { api, calls } = apiWith(() => new Response(null, { status: 204 }));
+    await api.signIn("secret", "asha");
+    expect(calls[0]?.body).toEqual({ name: "asha", password: "secret" });
   });
 
   it("reads whether a sign-in is needed", async () => {

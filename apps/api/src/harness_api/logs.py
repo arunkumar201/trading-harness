@@ -62,8 +62,9 @@ def configure_logging(level: str, secrets: Iterable[str]) -> None:
     root = logging.getLogger()
     root.handlers = [handler]
     root.setLevel(level)
-    # The request middleware already logs each request once; httpx would log upstream URLs.
-    for name in ("uvicorn.access", "httpx", "httpcore", "alembic"):
+    # The request middleware already logs each request once; httpx would log upstream URLs, and
+    # aiosqlite every value of a query, password hashes included.
+    for name in ("uvicorn.access", "httpx", "httpcore", "alembic", "aiosqlite"):
         logging.getLogger(name).setLevel(logging.WARNING)
     for name in ("uvicorn", "uvicorn.error"):
         logging.getLogger(name).handlers = []

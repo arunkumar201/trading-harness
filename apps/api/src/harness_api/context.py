@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from typing import Literal
 
 from harness.risk.state import Actor, ActorKind
@@ -13,10 +14,27 @@ from harness.risk.state import Actor, ActorKind
 Kind = Literal["session", "token", "local", "anonymous", "system"]
 
 
+class Role(StrEnum):
+    """What a caller may do. Each role may also do what the ones before it may."""
+
+    VIEWER = "viewer"
+    """Read."""
+    TRADER = "trader"
+    """Trade on paper, stop trading, use the chat and run backtests."""
+    ADMIN = "admin"
+    """Change limits, start trading again and manage users."""
+
+    def covers(self, needed: Role) -> bool:
+        order = list(Role)
+        return order.index(self) >= order.index(needed)
+
+
 @dataclass(frozen=True, slots=True)
 class Caller:
     kind: Kind = "system"
     client: str = ""
+    role: Role | None = None  # none: may use no route that asks for a role
+    user: str = ""  # the name of a person with a login of their own
     session: str = ""  # the start of the session's hash, never the cookie
     fresh: bool = False  # logged in a short time ago
     trace_id: str = ""
@@ -25,7 +43,7 @@ class Caller:
     @property
     def actor(self) -> str:
         """The name that goes in the audit log."""
-        name = f"{self.kind}:{self.session}" if self.session else self.kind
+        name = ":".join(part for part in (self.kind, self.user, self.session) if part)
         return f"{name}/chat" if self.conversation else name
 
     @property
@@ -35,9 +53,10 @@ class Caller:
 
     @property
     def as_actor(self) -> Actor:
-        """The same caller for the core. There is one login, and it owns the account."""
+        """The same caller for the core."""
         if self.is_person:
-            return Actor(ActorKind.PERSON, self.actor, admin=True, fresh_login=self.fresh)
+            admin = self.role is Role.ADMIN
+            return Actor(ActorKind.PERSON, self.actor, admin=admin, fresh_login=self.fresh)
         return Actor(ActorKind.AGENT if self.conversation else ActorKind.SYSTEM, self.actor)
 
     @property

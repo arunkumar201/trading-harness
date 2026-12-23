@@ -104,7 +104,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
 
     getSession: (call) => getSession(http, call),
-    signIn: (password) => signIn(http, password),
+    signIn: (password, name) => signIn(http, password, name),
     signOut: () => signOut(http),
   };
 }

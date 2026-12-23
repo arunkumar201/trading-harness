@@ -6,7 +6,9 @@ import { renderPanel } from "@/test/render";
 
 import { SignIn } from "./sign-in";
 
-function setup(signIn = vi.fn<(password: string) => Promise<void>>().mockResolvedValue()) {
+function setup(
+  signIn = vi.fn<(password: string, name?: string) => Promise<void>>().mockResolvedValue(),
+) {
   const onSignedIn = vi.fn();
   const view = renderPanel(<SignIn onSignedIn={onSignedIn} />, { signIn });
   return { ...view, signIn, onSignedIn, field: screen.getByLabelText("Password") };
@@ -40,6 +42,13 @@ describe("SignIn", () => {
     await user.type(field, "right{Enter}");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(onSignedIn).toHaveBeenCalledOnce();
+  });
+
+  it("sends a name when there is one", async () => {
+    const { user, field, signIn } = setup();
+    await user.type(screen.getByLabelText("Name"), " asha ");
+    await user.type(field, "secret{Enter}");
+    expect(signIn).toHaveBeenCalledExactlyOnceWith("secret", "asha");
   });
 
   it("asks for a password when the field is empty", async () => {
