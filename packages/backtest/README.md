@@ -41,6 +41,8 @@ report = build_report(result)  # JSON-ready, with warnings
   plain `PaperAccount`.
 - Fills are at the close, not the next open, because the paper account works on daily closes.
 - The stock list is today's, so delisted companies are missing.
-- BSE charge rates start at October 2024.
+- NSE charge rates start at April 2023 and BSE's at December 2022.
+- How a contract note rounds, and the depository (DP) charge, are not confirmed from an official
+  source. `harness_backtest.charges.SOURCES` marks them.
 
 Run the tests with `uv run pytest packages/backtest`.
