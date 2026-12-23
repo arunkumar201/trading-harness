@@ -9,6 +9,7 @@ const NAMES: Record<string, string> = {
   get_quote: "Price",
   get_price_history: "Price history",
   get_market_overview: "Market overview",
+  get_stock_forecast: "Forecast",
   run_backtest: "Backtest",
   get_factor_ic: "Factor test",
   get_paper_account: "Paper account",

@@ -25,6 +25,14 @@ export const keys = {
   screener: ["market", "screener"],
   bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
   events: ["events"],
+  forecastRankings: (horizon: number, allowExperimental: boolean) => [
+    "forecasts",
+    "rankings",
+    horizon,
+    allowExperimental,
+  ],
+  forecasts: (symbol: string, horizon: number) => ["forecasts", "stock", symbol, horizon],
+  forecastHistory: (symbol: string, horizon: number) => ["forecasts", "history", symbol, horizon],
   account: ["paper", "account"],
   risk: ["paper", "risk"],
   audit: ["audit"],
@@ -121,6 +129,33 @@ export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapsh
     // Waiting orders fill on the server without this page asking, so look again now and then.
     refetchInterval: 5 * SECOND,
     ...(select ? { select } : {}),
+  });
+};
+
+export const useForecastRankings = (horizon: number, allowExperimental: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.forecastRankings(horizon, allowExperimental),
+    queryFn: ({ signal }) => api.getForecastRankings(horizon, allowExperimental, { signal }),
+    staleTime: MINUTE,
+  });
+};
+
+export const useForecasts = (symbol: string, horizon: number) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.forecasts(symbol, horizon),
+    queryFn: ({ signal }) => api.getForecasts(symbol, horizon, { signal }),
+    staleTime: MINUTE,
+  });
+};
+
+export const useForecastHistory = (symbol: string, horizon: number) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.forecastHistory(symbol, horizon),
+    queryFn: ({ signal }) => api.getForecastHistory(symbol, horizon, { signal }),
+    staleTime: MINUTE,
   });
 };
 

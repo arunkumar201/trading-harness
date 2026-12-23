@@ -85,6 +85,7 @@ it.each([
   ["getScreener", ["screener"]],
   ["getEvents", ["data"]],
   ["listBacktests", ["backtests"]],
+  ["getForecasts", ["predictions"]],
 ] satisfies [keyof HarnessApi, PanelId[]][])(
   "shows a failed %s only in the panels that need it",
   async (method, expected) => {

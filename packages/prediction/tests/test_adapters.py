@@ -2,6 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from harness_prediction import SurvivorshipError
 from harness_prediction.adapters import FIELDS, market_data_from_panel
 from harness_prediction.data import DataQualityError
 
@@ -67,3 +68,15 @@ def test_the_universe_is_point_in_time_only_when_the_caller_says_so():
     assert build(panel(), members=members, point_in_time_universe=True).point_in_time_universe
     with pytest.raises(ValueError, match="members"):
         build(panel(), point_in_time_universe=True)
+
+
+def test_a_stock_that_stopped_trading_is_an_error_unless_named():
+    days = pd.bdate_range("2026-01-01", periods=30)
+    frame = pd.DataFrame(100.0, index=days, columns=["ALPHA", "BETA"])
+    frame.loc[days[5] :, "BETA"] = np.nan
+    panel = {name: frame for name in FIELDS}
+    options = {"source": "test", "synthetic": True, "adjusted": True}
+    with pytest.raises(SurvivorshipError):
+        market_data_from_panel(panel, **options)
+    data = market_data_from_panel(panel, suspended=frozenset({"NSE:BETA"}), **options)
+    assert set(data.bars["instrument_id"]) == {"NSE:ALPHA", "NSE:BETA"}

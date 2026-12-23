@@ -178,9 +178,11 @@ class Models:
 
 def _scores(card: ModelCard) -> dict[str, Any]:
     """The results in short. The card in the artifact folder has the whole report."""
+    bearish = card.report.get("portfolio", {}).get("bearish_lag_universe", {}).get("low")
     return {
         "test_sessions": card.report.get("test_sessions"),
         "comparison": card.report.get("comparison"),
+        "bearish_tested": bearish is not None and bearish > 0,
         "failed_checks": [check.name for check in card.checks if not check.passed],
     }
 

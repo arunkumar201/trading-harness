@@ -99,10 +99,10 @@ test("alerts: keeps an alert and refuses one that is already true", async ({ pag
   await expect((await showTab(page, "Alerts")).getByRole("listitem")).toContainText("ZELQORA");
 });
 
-test("predictions: says that this backend has none yet", async ({ page }) => {
+test("predictions: says that no model has made a forecast yet", async ({ page }) => {
   await open(page);
   const predictions = await showTab(page, "Predictions");
-  await expect(predictions).toContainText("The backend doesn't have predictions yet.");
+  await expect(predictions).toContainText("No model has saved a forecast this far ahead yet.");
   await checkAccessibility(page);
 });
 

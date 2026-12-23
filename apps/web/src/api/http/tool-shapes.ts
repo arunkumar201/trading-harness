@@ -1,12 +1,4 @@
-import type {
-  AlertNotifications,
-  AlertTrigger,
-  RankedStock,
-  ServerAlert,
-  StockForecast,
-  StockForecasts,
-  StockRankings,
-} from "../types";
+import type { AlertNotifications, AlertTrigger, ServerAlert } from "../types";
 import {
   type Decode,
   flag,
@@ -20,51 +12,7 @@ import {
   text,
 } from "./decode";
 
-/** The `data` of tool results from packages/prediction and packages/monitoring. */
-
-const modelStatus = oneOf(["approved", "experimental"]);
-
-const forecast = object<StockForecast>({
-  forecast_id: text,
-  instrument_id: text,
-  as_of_session: text,
-  is_backfill: flag,
-  spec: object({ horizon: number, target: number, loss: number }),
-  expected_return: number,
-  net_expected_return: number,
-  prob_positive: number,
-  prob_target: number,
-  prob_loss: number,
-  round_trip_cost: number,
-  model_id: text,
-  model_status: modelStatus,
-  data_kind: oneOf(["real", "sample"]),
-});
-
-export const stockForecasts = object<StockForecasts>({
-  instrument_id: text,
-  forecasts: list(forecast),
-});
-
-const rankedStocks = list(object<RankedStock>({ rank: number, score: number, forecast }));
-
-const counts: Decode<Record<string, number>> = (value, path) =>
-  Object.fromEntries(
-    Object.entries(record(value, path)).map(([key, count]) => [
-      key,
-      number(count, `${path}.${key}`),
-    ]),
-  );
-
-export const stockRankings = object<StockRankings>({
-  as_of_session: nullable(text),
-  bullish: rankedStocks,
-  bearish: rankedStocks,
-  considered: number,
-  rejected: counts,
-  note: text,
-  model_status: nullable(modelStatus),
-});
+/** The `data` of tool results from packages/monitoring. */
 
 /** Python writes a Decimal as text: "1300.50". */
 const decimal: Decode<number> = (value, path) =>

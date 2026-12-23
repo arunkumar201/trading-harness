@@ -40,7 +40,8 @@ class UnknownSymbol(ToolError)
 
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `run_backtest`,
 `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
-connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`.
+connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
+and `get_stock_forecast`.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -67,6 +68,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180` | `{"symbol","bars":[Bar],"meta":DataMeta}` |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
+| `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
+| `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
+| `GET /api/v1/forecasts/rankings?horizon=5&allow_experimental=false` | `ForecastRankings` of the newest session. Without `allow_experimental` only an `active` model is ranked |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
@@ -105,6 +109,18 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "warnings":[str],"meta":DataMeta}
 // BacktestRun = {"id","created_at","report":BacktestReport};  summary = {"id","created_at","strategy","metrics","synthetic"}
 
+// StockForecasts {"symbol","forecasts":[ForecastView],"without":[{"model_id","horizon","as_of","made_at","reason"}],"models":[ForecastModel],"synthetic"}
+// ForecastHistory {"symbol","horizon","forecasts":[ForecastView],"models":[ForecastModel],"synthetic"}
+// ForecastRankings {"horizon","as_of":null,"model":ForecastModel|null,"held_back":bool,"bearish_tested":bool,"bullish":[{"rank","score",
+//   "forecast":ForecastView}],"bearish":[..],"considered":40,"left_out":{"direction_unclear":3},"without_forecast":0,"synthetic"}
+// ForecastView {"id","symbol","model_id","model_retired":bool,"horizon":5,"as_of":"date","target_day":"date","made_at","late":bool,
+//   "probability":0.57,"probability_target","probability_loss","target":0.03,"loss":0.03,"expected_return","round_trip_cost",
+//   "net_expected_return","left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
+// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","track_record":TrackRecord}
+// TrackRecord {"finished":132,"right":71,"right_share":0.54|null,"gain_share":0.52|null,"sessions":14,"since":"date"|null,"needed":100,
+//   "enough":true,"waiting":40,"without_result":1,"late":0,"calibration":[{"low":0.5,"high":0.6,"forecasts":80,"mean_probability",
+//   "gain_share","gain_low","gain_high"}]}
+
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
 // OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
 //   "state":OrderState,"average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at","synthetic":true}
@@ -125,6 +141,21 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // Books = "ok|pending|differences|unreadable|unknown"
 ```
 
+Forecasts are saved by the worker each evening, and the API only reads them:
+
+- `probability` is the chance of a gain before costs, bought at the next open and sold at the close of `target_day`. Chances,
+  shares and returns are fractions.
+- A track record is of one model. It counts each forecast made in time whose result is known, also those that a limit kept out of
+  the ranking. `right`: a gain followed a chance of 50% or more, or none followed a lower one. `gain_share` is how often a gain
+  followed at all, so compare `right_share` with it. Many forecasts end on the same day, and `sessions` counts the days.
+- `enough` is false below `needed` (100) finished forecasts. Say then that the track record is too short.
+- Results come from the app's prices at each new session and are not stored. `result` is `none` when nobody could trade the stock
+  or a price is missing.
+- When several models have a forecast, the `active` one comes first, then `shadow`, then `retired`. Mark a retired model's
+  forecast wherever it shows.
+- With real prices only forecasts from real prices are read, with sample prices only sample ones.
+- 503 `unavailable` when the forecast package can't be loaded, as on a Mac without `libomp`.
+
 Chat stream. Each line is `event: <type>` and `data: <json>`:
 
 - `conversation` `{"id"}` first
@@ -137,8 +168,10 @@ One answer stops at `CHAT_MAX_STEPS` rounds of tools, `CHAT_MAX_TOKENS` or `CHAT
 first two end with an answer from what was found and a sentence saying so, the last with an `error`.
 
 With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
-`/price RELIANCE`, `/backtest momentum`,
+`/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/services`. Same registry, same stream.
+With a key, the app reads the finished answer once more. When it gives a chance in percent that no tool result, question or
+earlier message holds, or leaves out the track record of a forecast, the app adds a sentence that says so.
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
 
 Slash commands work in both modes. `/buy X 10 limit 1500` and `/cancel ID` also exist. Demo symbols are

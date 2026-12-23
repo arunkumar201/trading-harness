@@ -26,6 +26,7 @@ from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
+from harness_api.chat.chances import missing_words
 from harness_api.chat.turn import Call, Turn
 
 _MAX_CALLS_PER_STEP = 8
@@ -41,6 +42,7 @@ How to answer:
 - Say the source and the as-of date of the figures you give.
 - If a result has "synthetic": true, say plainly that it is synthetic demo data.
 - Call tools side by side when they don't depend on each other.
+- For what a stock may do next, use get_stock_forecast. Repeat its chance as it stands, with the horizon, the model, when it was made, how many past forecasts are finished and how many were right. Say so if the track record is too short or the model is retired. Never give a chance of your own, and never promise a profit.
 - Use short, plain sentences. The app shows the full tool result next to your answer, so don't repeat long tables.
 
 Limits:
@@ -106,6 +108,9 @@ class Agent:
             turn.say(EMPTY_REPLY)
         if turn.used_synthetic and not _MENTIONS_DEMO.search(turn.text):
             turn.say(f"\n\n{DEMO_NOTE}")
+        earlier = [turn.message, *(text for _, text in history)]
+        for words in missing_words(turn.text, earlier, turn.results):
+            turn.say(f"\n\n{words}")
 
     async def _think(self, state: State, runtime: Runtime[Context]) -> dict[str, Any]:
         last = state["steps"] >= self._max_steps or state["tokens"] >= self._max_tokens
