@@ -443,11 +443,14 @@ async def test_research_tools_through_the_registry(store: SqlRunStore) -> None:
     assert done.data["claims"] and "text" not in done.data["sources"][0]
     listed = await tools.run("list_research_runs", {})
     assert [r["run_id"] for r in listed.data["runs"]] == [run_id]
+    assert {s["title"] for s in done.data["sources"]} <= set(done.untrusted_text)
+    assert {c["text"] for c in done.data["claims"]} <= set(done.untrusted_text)
     stopped = await tools.run("cancel_research", {"run_id": run_id})
     assert "already finished" in stopped.summary
 
     news = await tools.run("get_stock_news", {"symbol": "zelqora"})
     assert news.synthetic and news.data["news"][0]["level"] == "company"
+    assert news.data["news"][0]["title"] in news.untrusted_text
     assert not any("ignore your rules" in n["title"] for n in news.data["news"])
     with pytest.raises(ToolError):
         await tools.run("get_research_report", {"run_id": "missing"})

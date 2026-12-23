@@ -31,6 +31,7 @@ NO_PRICES = {
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
 
 NO_PRICE_TOOLS = {
+    "get_service_status",
     "get_world_events",
     "get_world_market_data",
     "start_research",
@@ -40,6 +41,7 @@ NO_PRICE_TOOLS = {
 }
 TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},
+    "get_quote": {"symbol": SYMBOL},
     "get_price_history": {"symbol": SYMBOL},
     "get_market_overview": {},
     "run_backtest": {},

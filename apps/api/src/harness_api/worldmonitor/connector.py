@@ -324,6 +324,7 @@ class WorldMonitorConnector:
             },
             source=SOURCE,
             as_of=reading.value.as_of,
+            untrusted_text=[text for event in found for text in (event.title, event.source)],
         )
 
     async def _world_market(self, args: WorldMarketInput) -> ToolResult:
@@ -340,6 +341,7 @@ class WorldMonitorConnector:
             and (not wanted or quote.symbol.upper() in wanted)
         ][: args.limit]
         note = "" if reading.health is Health.OK else f" {reading.detail}"
+        label = (reading.value.sentiment or {}).get("label")
         return ToolResult(
             summary=f"{len(found)} world market quotes from WorldMonitor.{note}",
             data={
@@ -349,4 +351,9 @@ class WorldMonitorConnector:
             },
             source=SOURCE,
             as_of=reading.value.as_of,
+            untrusted_text=[
+                text
+                for text in (label, *(t for quote in found for t in (quote.symbol, quote.name)))
+                if text
+            ],
         )
