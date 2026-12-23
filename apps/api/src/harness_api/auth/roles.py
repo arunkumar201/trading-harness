@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from harness.tools import Effect
 from starlette.requests import HTTPConnection
 
 from harness_api.context import Caller, Role
@@ -38,6 +39,20 @@ class RoleCheck:
 
     def __call__(self, connection: HTTPConnection) -> None:
         check_role(caller_of(connection), self.needed)
+
+
+class ToolRoleCheck(RoleCheck):
+    """Running a tool needs a trader. One that only reads is open to a viewer."""
+
+    def __call__(self, connection: HTTPConnection) -> None:
+        name = connection.path_params["name"]
+        reads = any(
+            # A backtest changes no account, but it is saved and it costs minutes of computing. Its
+            # own route needs a trader too.
+            tool.name == name and tool.effect is Effect.READ and name != "run_backtest"
+            for tool in connection.app.state.services.registry.tools()
+        )
+        check_role(caller_of(connection), Role.VIEWER if reads else self.needed)
 
 
 def require_role(needed: Role) -> RoleCheck:

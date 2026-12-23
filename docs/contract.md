@@ -58,11 +58,11 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | Method and path | Returns |
 |---|---|
 | `GET /healthz` | `{"status":"ok"}`, process is up |
-| `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}` |
+| `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}`. No login, so `detail` is a fixed sentence about the books. The reason of a stop is in `/services` |
 | `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total`. No login; nginx hides it |
 | `GET /api/v1/services` | `{"services":[ConnectorStatus], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}` |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
-| `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult` |
+| `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180` | `{"symbol","bars":[Bar],"meta":DataMeta}` |
@@ -211,8 +211,8 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `Role = "viewer"|"trader"|"admin"`, `User = {"name","role","created_at"}`. Each role may also do what the ones before
 it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users`.
-- **trader** also writes: orders, drafts, stopping trading, chat, tools and backtests. Scripts with the token are traders.
+- **viewer** reads: every GET but `/users`, and the tools that only read.
+- **trader** also writes: orders, drafts, stopping trading, chat, every tool and backtests. Scripts with the token are traders.
 - **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
 
 Who is who:
@@ -224,6 +224,11 @@ Who is who:
 
 - `HARNESS_PASSWORD` (12 characters or more) turns login on. Scripts use `Authorization: Bearer <HARNESS_API_TOKEN>`.
 - With neither set and no users, only this machine can use the API.
+- The cookie is `Secure` on every host but localhost, so a browser on a plain http address drops it. After a 204, ask
+  `GET /session`: `authenticated` false means that the browser didn't keep the cookie.
+- An open stream (`/analysis/stream`, `/chat`) ends within about 5 seconds of a sign-out, the end of the session or the
+  loss of the role. It doesn't count as use of the session.
+- `X-Forwarded-For` counts only from the host in `TRUSTED_PROXY`, which is the web container in Docker.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
   So does every WebSocket handshake, with or without a cookie, unless it brings the token.
 - Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old

@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
+import { useCan } from "@/api/queries";
 import type { OrderDraft, OrderType } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
   const { id, ticket, expires_at } = draft;
   const api = useApi();
   const queries = useQueryClient();
+  const canTrade = useCan("trader");
   const state = useDrafts(({ drafts }) => drafts[id]);
   const askInChat = useIntents((intents) => intents.askInChat);
   const expired = useExpired(expires_at);
@@ -72,7 +74,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
       <p role="status" className={cn("break-words", bad && "text-destructive")}>
         {text}
       </p>
-      {open && (
+      {canTrade && open && (
         <div className="flex gap-2">
           {/* aria-disabled keeps the focus here, so the person can confirm again after a failure. */}
           <Button
@@ -98,7 +100,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
           </Button>
         </div>
       )}
-      {(refused || shown.kind === "expired" || shown.kind === "gone") && (
+      {canTrade && (refused || shown.kind === "expired" || shown.kind === "gone") && (
         <Button
           size="sm"
           variant="outline"

@@ -169,6 +169,24 @@ async def test_a_viewer_reads_and_a_trader_trades(connect: Connect) -> None:
         assert (await who["admin"].post(STATE, json=go)).json()["trading_state"] == "ACTIVE"
 
 
+async def test_a_viewer_may_run_the_tools_that_only_read(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        who = await people(client)
+        viewer, trader = who["viewer"], who["trader"]
+        read = {"arguments": {"symbol": "ZELQORA"}}
+        reply = await viewer.post("/api/v1/tools/get_price_history", json=read)
+        assert reply.status_code == 200 and reply.json()["data"]
+        tools = (await viewer.get("/api/v1/tools")).json()["tools"]
+        changing = {tool["name"] for tool in tools if tool["effect"] != "read"}
+        assert {"draft_paper_order", "cancel_paper_order", "start_research"} <= changing
+        # A backtest changes no account, but its own route needs a trader too. It is saved.
+        for name in (*changing, "run_backtest", "no_such_tool"):
+            refused = await viewer.post(f"/api/v1/tools/{name}", json={"arguments": {}})
+            assert code(refused) == (403, "forbidden"), name
+        reply = await trader.post("/api/v1/tools/draft_paper_order", json={"arguments": ORDER})
+        assert reply.status_code == 200
+
+
 async def test_a_script_is_a_trader(connect: Connect) -> None:
     async with connect(harness_password=PASSWORD, harness_api_token="script-token") as client:
         session = (await client.get("/api/v1/session", headers=TOKEN)).json()

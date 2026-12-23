@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { useAccount } from "@/api/queries";
+import { useAccount, useCan } from "@/api/queries";
 import type { AccountSnapshot } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,9 @@ import { useLiveHoldings } from "./use-live-holdings";
 
 export function AccountStrip() {
   const { data: account, isError, refetch } = useAccount();
+  // Anyone who trades may stop. Going on again is for an admin.
+  const canStop = useCan("trader");
+  const canAllow = useCan("admin");
   if (!account) {
     return (
       <div role="status" className="flex h-12 items-center gap-2 whitespace-nowrap">
@@ -44,7 +47,7 @@ export function AccountStrip() {
           <span className="hidden sm:inline">Trading stopped</span>
         </p>
       )}
-      <KillSwitch engaged={engaged} />
+      {(engaged ? canAllow : canStop) && <KillSwitch engaged={engaged} />}
     </section>
   );
 }

@@ -12,6 +12,7 @@ interface Props {
   selected: boolean;
   /** One row at a time can be reached with Tab. The arrow keys move between rows. */
   tabbable: boolean;
+  canTrade: boolean;
   onSelect: (symbol: string) => void;
   onFocus: (symbol: string) => void;
   onKeyDown: (event: KeyboardEvent, symbol: string) => void;
@@ -24,6 +25,7 @@ export const WatchlistRow = memo(function WatchlistRow({
   name,
   selected,
   tabbable,
+  canTrade,
   onSelect,
   onFocus,
   onKeyDown,
@@ -41,7 +43,7 @@ export const WatchlistRow = memo(function WatchlistRow({
         data-row={symbol}
         tabIndex={tabbable ? 0 : -1}
         aria-current={selected || undefined}
-        aria-keyshortcuts="B S Delete Alt+ArrowUp Alt+ArrowDown"
+        aria-keyshortcuts={`${canTrade ? "B S " : ""}Delete Alt+ArrowUp Alt+ArrowDown`}
         onClick={() => onSelect(symbol)}
         onFocus={() => onFocus(symbol)}
         onKeyDown={(event) => onKeyDown(event, symbol)}
@@ -56,7 +58,7 @@ export const WatchlistRow = memo(function WatchlistRow({
         </span>
         <LiveChangePct symbol={symbol} className="text-right text-xs" />
       </button>
-      <RowMenu symbol={symbol} tabbable={tabbable} onAction={onAction} />
+      <RowMenu symbol={symbol} tabbable={tabbable} canTrade={canTrade} onAction={onAction} />
     </li>
   );
 });

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator
 
 from harness_analysis import Update
 
@@ -12,7 +12,7 @@ KEEP_ALIVE_SECONDS = 15.0
 
 async def events(
     updates: AsyncGenerator[Update, None], keep_alive: float = KEEP_ALIVE_SECONDS
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes]:
     """One ``update`` event per change, and a comment line while the market is quiet."""
     waiting: asyncio.Future[Update] | None = None
     try:

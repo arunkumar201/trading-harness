@@ -382,6 +382,24 @@ async def test_books_that_differ_stop_trading(connect: Connect) -> None:
         assert len(halted) == 1 and halted[0].actor == "system"
 
 
+async def test_readiness_tells_no_stranger_why_trading_stopped(connect: Connect) -> None:
+    async with connect() as client:
+        await client.post(ORDERS, json=ORDER)
+        stop = {"engaged": True, "reason": "Asha is away until Monday"}
+        await client.post("/api/v1/paper/kill-switch", json=stop)
+        async with client.services.sessions.begin() as session:
+            row = (await session.scalars(select(PaperAccountRow))).one()
+            row.state = {**row.state, "cash": "5000000.00"}
+    async with connect() as client:
+        ready = await client.get("/readyz")
+        assert ready.json()["checks"]["books"] == "differences"
+        assert ready.json()["detail"] == (
+            "The books don't match, so paper trading is stopped. Sign in to see more."
+        )
+        inside = (await client.get("/api/v1/services")).json()["trading"]
+        assert inside["reason"] not in ready.text
+
+
 async def test_a_state_that_cannot_be_read_stops_trading(connect: Connect) -> None:
     async with connect() as client:
         await client.post(ORDERS, json=ORDER)

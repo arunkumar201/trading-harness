@@ -24,6 +24,9 @@ class Settings(BaseSettings):
     harness_api_token: SecretStr | None = None
     # With neither a password nor a token, only this machine may call, unless this is true.
     allow_open_api: bool = False
+    # The name of the one computer whose X-Forwarded-For says who is calling. In Docker, the web
+    # container. The API's own port is open on the host, so nobody else may claim an address.
+    trusted_proxy: str | None = None
     session_hours: float = Field(default=12, gt=0, le=24 * 30)
     session_idle_minutes: float = Field(default=60, gt=0)
     # Changing limits or users, or allowing more trading, needs a login younger than this.

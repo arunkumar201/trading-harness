@@ -20,6 +20,7 @@ from harness_api.auth import Access
 from harness_api.context import Caller
 from harness_api.http import RequestMiddleware, install_error_handlers
 from harness_api.metrics import MetricsMiddleware, RequestMetrics
+from harness_api.proxy import TrustedProxy
 from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
@@ -75,7 +76,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     )
     app.state.access = access
     metrics = RequestMetrics()
-    # The last one added runs first: metrics, then CORS, the request layer and gzip.
+    # The last one added runs first: the proxy, metrics, CORS, the request layer and gzip.
     app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
     app.add_middleware(
         RequestMiddleware,
@@ -91,6 +92,8 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
         expose_headers=["Server-Timing", "X-Request-ID"],
     )
     app.add_middleware(MetricsMiddleware, metrics=metrics)
+    if settings.trusted_proxy is not None:
+        app.add_middleware(TrustedProxy, host=settings.trusted_proxy)
 
     # No token: Prometheus reads this inside the Docker network, and nginx hides it outside.
     @app.get("/metrics", include_in_schema=False)

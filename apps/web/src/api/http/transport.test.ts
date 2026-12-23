@@ -195,10 +195,15 @@ describe("session", () => {
   });
 
   it("reads whether a sign-in is needed", async () => {
-    const session = { required: true, authenticated: false };
+    const session = { required: true, authenticated: true, role: "viewer", name: "asha" };
     const { api, paths } = apiWith(() => json(session));
     expect(await api.getSession()).toEqual(session);
     expect(paths()).toEqual(["/api/v1/session"]);
+  });
+
+  it("knows no role from a backend that doesn't send one", async () => {
+    const { api } = apiWith(() => json({ required: true, authenticated: true }));
+    expect(await api.getSession()).toMatchObject({ role: null, name: null });
   });
 
   // The endpoint is always open, so a backend that answers 401 is an older one that wants a token.

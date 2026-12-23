@@ -76,6 +76,9 @@ services:
 
   api:
     <<: *backend
+    environment:
+      <<: *backend-env
+      TRUSTED_PROXY: web # only this container may say who is calling, for the login and rate limits
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     healthcheck:
       <<: *health

@@ -26,7 +26,7 @@ import structlog
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers
-from starlette.requests import cookie_parser
+from starlette.requests import HTTPConnection, cookie_parser
 from starlette.types import Scope
 
 from harness_api.audit import Audit
@@ -188,11 +188,12 @@ class Logins:
             headers={"Retry-After": str(int(_WINDOW.total_seconds()))},
         )
 
-    async def find(self, session_id: str, *, reading: bool) -> Login | None:
+    async def find(self, session_id: str, *, reading: bool, touch: bool = True) -> Login | None:
+        """The login of this session. ``touch`` counts the call as use, which puts off its end."""
         id_hash = self._hash(session_id)
         now = datetime.now(UTC)
         try:
-            login = await self._load(id_hash, now)
+            login = await self._load(id_hash, now, touch)
         except SQLAlchemyError as error:
             if not is_database_down(error):
                 raise
@@ -209,7 +210,7 @@ class Logins:
             self._known.popitem(last=False)
         return login
 
-    async def _load(self, id_hash: str, now: datetime) -> Login | None:
+    async def _load(self, id_hash: str, now: datetime, touch: bool) -> Login | None:
         async with self._sessions() as session:
             found = (
                 await session.execute(
@@ -228,7 +229,7 @@ class Logins:
                 or row.last_seen_at <= now - self._idle
             ):
                 return None
-            if now - row.last_seen_at > _TOUCH_EVERY:
+            if touch and now - row.last_seen_at > _TOUCH_EVERY:
                 await session.execute(
                     update(LoginSessionRow)
                     .where(LoginSessionRow.id_hash == id_hash)
@@ -346,8 +347,25 @@ class Access:
             return Caller("anonymous", client)
         return await self.identify(scope, headers, logins, reading=reading)
 
+    async def still_allows(self, connection: HTTPConnection, logins: Logins, needed: Role) -> bool:
+        """Whether someone who was let in may go on, such as with a stream that is still open."""
+        who: Caller = connection.state.caller
+        if who.kind != "token":  # a token lasts as long as this process
+            try:
+                # An open screen that nobody uses must not keep the session alive.
+                who = await self.identify(connection.scope, connection.headers, logins, touch=False)
+            except ApiError:
+                return False
+        return who.role is not None and who.role.covers(needed)
+
     async def identify(
-        self, scope: Scope, headers: Headers, logins: Logins, *, reading: bool = True
+        self,
+        scope: Scope,
+        headers: Headers,
+        logins: Logins,
+        *,
+        reading: bool = True,
+        touch: bool = True,
     ) -> Caller:
         """The person behind a request, by the cookie or by being at this machine."""
         client, cookie = client_key(scope), session_cookie(headers)
@@ -361,7 +379,7 @@ class Access:
             if not reading:
                 raise ApiError(503, "unavailable", _NO_ANSWER_YET)
             return Caller("local", client, role=Role.VIEWER)
-        login = await logins.find(cookie, reading=reading) if cookie else None
+        login = await logins.find(cookie, reading=reading, touch=touch) if cookie else None
         if login is None:
             raise _unauthorized()
         fresh = datetime.now(UTC) - login.created_at <= self._fresh

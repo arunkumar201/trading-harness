@@ -1,6 +1,7 @@
 import { MoonIcon, SearchIcon, SunIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SignedInAs } from "@/features/session/signed-in-as";
 import { AccountStrip } from "@/features/trading";
 
 import { openPalette } from "./palette-store";
@@ -31,6 +32,7 @@ export function TopBar() {
       <div className="ml-auto min-w-0">
         <AccountStrip />
       </div>
+      <SignedInAs className="hidden max-w-36 truncate text-muted-foreground lg:block" />
       <Button
         variant="ghost"
         size="icon-sm"
