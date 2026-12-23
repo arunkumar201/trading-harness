@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -153,6 +153,42 @@ async def test_a_change_between_the_look_and_the_claim_is_caught(
     assert (await confirm(client, shown)).json()["error"]["code"] == "draft_changed"
     async with client.services.sessions() as session:
         assert await session.scalar(select(OrderDraftRow.status)) == "OPEN"
+    assert (await account(client))["orders"] == []
+
+
+async def test_a_changed_trigger_price_is_not_placed(client: Client) -> None:
+    shown = await draft(client, order_type="SL", price=110, trigger_price=108)
+    async with client.services.sessions.begin() as session:
+        changed = {**shown["ticket"], "trigger_price": 109.0}
+        await session.execute(update(OrderDraftRow).values(ticket=changed))
+    assert (await confirm(client, shown)).json()["error"]["code"] == "draft_changed"
+    assert (await account(client))["orders"] == []
+
+
+async def test_a_placed_draft_answers_only_to_the_hash_that_placed_it(client: Client) -> None:
+    made, other = await draft(client), await draft(client, quantity=3)
+    order = (await confirm(client, made)).json()
+    reply = await confirm(client, {**made, "draft_hash": other["draft_hash"]})
+    assert (reply.status_code, reply.json()["error"]["code"]) == (409, "draft_changed")
+    assert (await confirm(client, made)).json()["id"] == order["id"]
+    assert len((await account(client))["orders"]) == 1
+
+
+async def test_a_draft_that_expires_during_the_confirm_is_not_placed(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    made = await draft(client)
+    look = client.services.paper.drafts.look
+
+    async def look_then_wait(*arguments: str) -> Any:
+        seen = await look(*arguments)
+        async with client.services.sessions.begin() as session:
+            past = datetime.now(UTC) - timedelta(seconds=1)
+            await session.execute(update(OrderDraftRow).values(expires_at=past))
+        return seen
+
+    monkeypatch.setattr(client.services.paper.drafts, "look", look_then_wait)
+    assert (await confirm(client, made)).json()["error"]["code"] == "draft_expired"
     assert (await account(client))["orders"] == []
 
 
