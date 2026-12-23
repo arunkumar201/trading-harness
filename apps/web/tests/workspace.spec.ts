@@ -54,33 +54,6 @@ test("trades from the chat only after Confirm, and tests a strategy there", asyn
   await expect(result).toContainText("Return each month");
 });
 
-test("says that prices stopped, and how old each one is", async ({ page }) => {
-  // The sample market moves on its own timer and whenever something is read from it. So every
-  // timer is held here but the feed's own clock, which moves once a second.
-  await page.addInitScript(() => {
-    const start = window.setInterval;
-    window.setInterval = ((run: () => void, ms: number) =>
-      start(() => {
-        if (ms === 1000 || !document.documentElement.dataset.stopped) run();
-      }, ms)) as typeof window.setInterval;
-  });
-  await open(page);
-  const banner = page.getByRole("banner");
-  const row = page.getByRole("button", { name: /^TCS.*Tata Consultancy/ });
-  await expect(row).not.toContainText("Stale");
-  const market = (stopped: boolean) =>
-    page.evaluate((stop) => {
-      if (stop) document.documentElement.dataset.stopped = "yes";
-      else delete document.documentElement.dataset.stopped;
-    }, stopped);
-  await market(true);
-  await expect(banner).toContainText("Prices stopped", { timeout: 10_000 });
-  await expect(row).toContainText(/Stale \d+ s/);
-  await market(false);
-  await expect(banner).toContainText("Prices live");
-  await expect(row).not.toContainText("Stale");
-});
-
 test("draws every timeframe and keeps the choice after a reload", async ({ page }) => {
   await open(page);
   for (const name of ["1m", "5m", "15m", "1h", "1W"]) {
@@ -142,6 +115,33 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
   }
   const stop = await page.getByRole("button", { name: /Stop/ }).boundingBox();
   expect((stop?.x ?? 0) + (stop?.width ?? 0)).toBeLessThanOrEqual(360);
+});
+
+test("says that prices stopped, and how old each one is", async ({ page }) => {
+  // The sample market moves on its own timer and whenever something is read from it. So every
+  // timer is held here but the feed's own clock, which moves once a second.
+  await page.addInitScript(() => {
+    const start = window.setInterval;
+    window.setInterval = ((run: () => void, ms: number) =>
+      start(() => {
+        if (ms === 1000 || !document.documentElement.dataset.stopped) run();
+      }, ms)) as typeof window.setInterval;
+  });
+  await open(page);
+  const banner = page.getByRole("banner");
+  const row = page.getByRole("button", { name: /^TCS.*Tata Consultancy/ });
+  await expect(row).not.toContainText("Stale");
+  const market = (stopped: boolean) =>
+    page.evaluate((stop) => {
+      if (stop) document.documentElement.dataset.stopped = "yes";
+      else delete document.documentElement.dataset.stopped;
+    }, stopped);
+  await market(true);
+  await expect(banner).toContainText("Prices stopped", { timeout: 10_000 });
+  await expect(row).toContainText(/Stale \d+ s/);
+  await market(false);
+  await expect(banner).toContainText("Prices live");
+  await expect(row).not.toContainText("Stale");
 });
 
 test("keeps the chart's tools whole on a small laptop", async ({ page }) => {
