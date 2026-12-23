@@ -229,7 +229,10 @@ export type AlertTrigger =
       keywords: string[];
       min_severity: number;
       verified_only: boolean;
-    };
+    }
+  | { kind: "stale_feed"; seconds: number }
+  /** `pct_of_limit` is a percentage of the daily loss limit. */
+  | { kind: "daily_loss"; pct_of_limit: number };
 
 export interface ServerAlert {
   id: string;
@@ -237,7 +240,7 @@ export interface ServerAlert {
   status: "active" | "paused" | "done" | "archived";
   created_at: string;
   name: string;
-  /** Null for a news alert about any stock. */
+  /** Null for a daily loss alert, and for a news alert about any stock. */
   instrument_id: string | null;
   trigger: AlertTrigger;
   repeat: "once" | "every";
