@@ -1,7 +1,8 @@
-import type { AccountSnapshot, OrderDraft, OrderTicket, OrderView } from "../../types";
+import type { AccountSnapshot, Money, OrderDraft, OrderTicket, OrderView } from "../../types";
 import { ApiError } from "../../client";
 import { formatInrWhole } from "@/lib/format";
-import { toPaise, toRupees } from "../money";
+import { toNumber } from "@/lib/money";
+import { toPaise } from "../money";
 import type { JsonStore } from "../storage";
 import { fillPrice } from "./fills";
 import { applyFill, costToBuy, equityAt, freeCash, isWaiting, type PriceSource } from "./ledger";
@@ -12,8 +13,8 @@ import { accountView, orderView } from "./view";
 const MAX_ORDERS = 500;
 
 /** A refused order may hold any number, and only whole paise can be saved. */
-function inPaise(value: number | null): number | null {
-  const paise = toPaise(value ?? Number.NaN);
+function inPaise(value: Money | null): number | null {
+  const paise = toPaise(toNumber(value) ?? Number.NaN);
   return Number.isSafeInteger(paise) ? paise : null;
 }
 
@@ -63,7 +64,7 @@ export class PaperAccount {
     return order ? orderView(order) : null;
   }
 
-  /** What an order would come to now, in rupees. Throws the reason when it would be refused. */
+  /** What an order would come to now, in paise. Throws the reason when it would be refused. */
   estimate(order: OrderDraft["ticket"]): { value: number; charges: number } {
     const reason = refusal(this.state, order, this.prices);
     if (reason !== null) throw new ApiError("order_refused", reason, 400);
@@ -74,7 +75,7 @@ export class PaperAccount {
       { ...order, price },
       this.prices.session,
     );
-    return { value: toRupees(price * order.quantity), charges: toRupees(charges) };
+    return { value: price * order.quantity, charges };
   }
 
   cancel(id: string): OrderView {

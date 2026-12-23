@@ -1,6 +1,7 @@
 import { useCallback, useSyncExternalStore } from "react";
 
 import type { Position } from "@/api/types";
+import { toNumber } from "@/lib/money";
 import { useFeed } from "@/live/hooks";
 
 /** What all holdings are worth at live prices. Re-renders only when the sum changes. */
@@ -18,7 +19,7 @@ export function useLiveHoldings(positions: readonly Position[]): number {
   return useSyncExternalStore(subscribe, () => {
     let total = 0;
     for (const { symbol, quantity, last_price } of positions) {
-      total += quantity * (quotes.get(symbol)?.last ?? last_price);
+      total += quantity * (quotes.get(symbol)?.last ?? toNumber(last_price));
     }
     return total;
   });
