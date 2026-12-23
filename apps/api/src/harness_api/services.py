@@ -32,6 +32,7 @@ from harness_api.auth import Logins
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
+from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
@@ -39,6 +40,7 @@ from harness_api.context import Caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.paper import CorePaperService
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
+from harness_api.forecast_reader import ForecastReader
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis
@@ -83,6 +85,7 @@ class Services:
     market_cache: ComputedCache
     provider: MarketDataProvider
     analysis: AnalysisService
+    forecasts: ForecastReader
     registry: ToolRegistry
     runner: ToolRunner
     worldmonitor: WorldMonitorConnector
@@ -207,6 +210,8 @@ async def build_services(
         settings.redis_url.get_secret_value() if settings.redis_url else None,
     )
     registry.register(AnalysisConnector(analysis))
+    forecasts = ForecastReader(sessions, provider)
+    registry.register(ForecastConnector(forecasts))
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -261,6 +266,7 @@ async def build_services(
         market_cache=market_cache,
         provider=provider,
         analysis=analysis,
+        forecasts=forecasts,
         registry=registry,
         runner=runner,
         worldmonitor=worldmonitor,

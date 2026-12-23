@@ -102,10 +102,9 @@ The adapter in `api/http` uses these when they exist and falls back until then. 
 | `BSE:` in a symbol                             | only NSE stocks work with the backend                     |
 | alerts                                         | kept in this browser, checked only while the page is open |
 
-Predictions and alerts are tools without endpoints of their own. They run through
-`POST /api/v1/tools/{name}`, and their shapes are in `api/http/tool-shapes.ts`.
+Alerts are tools without endpoints of their own. They run through `POST /api/v1/tools/{name}`, and
+their shapes are in `api/http/tool-shapes.ts`.
 
-- Without `get_stock_rankings` and `get_stock_forecast` the predictions panel says they are missing.
 - When `GET /api/v1/services` lists `list_alerts`, the backend keeps the alerts. The panel then also
   uses `create_alert`, `set_alert_enabled`, `delete_alert`, `list_notifications` and
   `mark_notifications_read`. Until then alerts stay in this browser.

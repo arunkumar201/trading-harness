@@ -32,6 +32,7 @@ def market_data_from_panel(
     delistings: pd.DataFrame | None = None,
     point_in_time_universe: bool = False,
     calendar: Iterable[date] | None = None,
+    suspended: frozenset[str] = frozenset(),
 ) -> MarketData:
     """``panel`` holds one frame per field, with sessions down and symbols across.
 
@@ -81,5 +82,6 @@ def market_data_from_panel(
         kind=DataKind.SAMPLE if synthetic else DataKind.REAL,
         source=source,
         point_in_time_universe=point_in_time_universe,
+        suspended=suspended,
         calendar=None if calendar is None else pd.DatetimeIndex(pd.to_datetime(list(calendar))),
     )

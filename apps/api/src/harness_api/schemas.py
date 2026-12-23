@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
 
 from harness.market import Bar, DataMeta, Instrument
@@ -138,6 +138,126 @@ class BacktestRunSummary(BaseModel):
 
 class BacktestRunList(BaseModel):
     runs: list[BacktestRunSummary]
+
+
+class CalibrationGroup(BaseModel):
+    """The forecasts whose chance lay from ``low`` up to ``high``, and what followed them."""
+
+    low: float
+    high: float
+    forecasts: int
+    mean_probability: float
+    gain_share: float = Field(description="How often a gain followed.")
+    gain_low: float = Field(description="95% range of gain_share.")
+    gain_high: float
+
+
+class TrackRecord(BaseModel):
+    """What happened after a model's forecasts, also those that the ranking left out."""
+
+    finished: int = Field(description="Forecasts made in time whose result is known.")
+    right: int = Field(
+        description="A gain followed a chance of 50% or more, or none followed a lower one."
+    )
+    right_share: float | None
+    gain_share: float | None = Field(description="How often a gain followed at all.")
+    sessions: int = Field(description="Different days on which the finished forecasts ended.")
+    since: date | None
+    needed: int
+    enough: bool = Field(description="False: the track record is too short to judge the model.")
+    waiting: int
+    without_result: int = Field(description="Ended, but nobody could trade or a price is missing.")
+    late: int = Field(description="Made after the next open. Not counted anywhere else.")
+    calibration: list[CalibrationGroup]
+
+
+class ForecastModel(BaseModel):
+    id: str
+    stage: Literal["candidate", "shadow", "active", "retired"]
+    approved: bool = Field(description="It passed every check of its test report.")
+    trained_until: date
+    synthetic: bool
+    track_record: TrackRecord
+
+
+class ForecastView(BaseModel):
+    """Chances and returns are fractions: 0.05 is 5%."""
+
+    id: str
+    symbol: str
+    model_id: str
+    model_retired: bool
+    horizon: int = Field(description="Trading sessions.")
+    as_of: date = Field(description="The last session whose prices were used.")
+    target_day: date
+    made_at: datetime
+    late: bool = Field(description="Made after the next open, so it is not a live forecast.")
+    probability: float = Field(description="Chance of a gain, before costs.")
+    probability_target: float
+    probability_loss: float
+    target: float = Field(description="The gain that counts as touched.")
+    loss: float = Field(description="The fall that counts as touched, as a positive number.")
+    expected_return: float
+    round_trip_cost: float
+    net_expected_return: float
+    left_out: str | None = Field(description="The limit that kept it out of the ranking.")
+    result: Literal["waiting", "right", "wrong", "none"]
+    actual_return: float | None
+    synthetic: bool
+
+
+class NoForecastView(BaseModel):
+    """The model looked at the stock and gave no forecast."""
+
+    model_id: str
+    horizon: int
+    as_of: date
+    made_at: datetime
+    reason: str
+
+
+class StockForecasts(BaseModel):
+    """The newest answer for each horizon."""
+
+    symbol: str
+    forecasts: list[ForecastView]
+    without: list[NoForecastView]
+    models: list[ForecastModel]
+    synthetic: bool
+
+
+class ForecastHistory(BaseModel):
+    """Newest first."""
+
+    symbol: str
+    horizon: int
+    forecasts: list[ForecastView]
+    models: list[ForecastModel]
+    synthetic: bool
+
+
+class RankedForecast(BaseModel):
+    rank: int
+    score: float
+    forecast: ForecastView
+
+
+class ForecastRankings(BaseModel):
+    """Either list may be empty: no stock passed the limits."""
+
+    horizon: int
+    as_of: date | None
+    model: ForecastModel | None
+    held_back: bool = Field(description="The model is not in use, so nothing is ranked.")
+    bearish_tested: bool = Field(
+        description="False: the bearish list is left out, unless experimental models are allowed."
+    )
+    bullish: list[RankedForecast]
+    bearish: list[RankedForecast]
+    considered: int
+    left_out: dict[str, int] = Field(description="How many stocks each limit removed.")
+    without_forecast: int
+    synthetic: bool
 
 
 class AuditEntry(BaseModel):

@@ -357,6 +357,9 @@ async def test_only_models_in_use_make_forecasts(world: World) -> None:
     card, digest = files.card(model_id), files.digest(model_id)
     assert await world.models.add(card, digest, "Asha")
     assert not await world.models.add(card, digest, "Asha")
+    low = card.report["portfolio"]["bearish_lag_universe"]["low"]
+    row = await world.models.get(model_id)
+    assert row is not None and row.scores["bearish_tested"] is (low is not None and low > 0)
     with pytest.raises(RegistryRefusal, match="other files"):
         await world.models.add(card, "0" * 64, "Asha")
     await Scheduler(world.queue, [world.jobs.plan], clock=world.clock).look()

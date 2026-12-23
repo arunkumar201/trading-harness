@@ -4,6 +4,7 @@ import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
+import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { eventsData, instrumentList, marketOverview, servicesData } from "./market-shapes";
 import { accountSnapshot, auditPage, orderView, riskData } from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
@@ -69,6 +70,25 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       const count = Math.min(MAX_EVENTS, Math.max(1, Math.round(limit)));
       return http.json(`/api/v1/intelligence/events?limit=${count}`, eventsData, { signal });
     },
+
+    getForecastRankings: (horizon, allowExperimental, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/rankings?horizon=${horizon}&allow_experimental=${allowExperimental}`,
+        forecastRankings,
+        { signal },
+      ),
+    getForecasts: (symbol, horizon, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/stocks/${id(symbol)}${horizon === null ? "" : `?horizon=${horizon}`}`,
+        stockForecasts,
+        { signal },
+      ),
+    getForecastHistory: (symbol, horizon, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/stocks/${id(symbol)}/history?horizon=${horizon}`,
+        forecastHistory,
+        { signal },
+      ),
 
     getBacktestRules: ({ signal } = {}) => http.json("/api/v1/tools", backtestRules, { signal }),
     runBacktest: (spec, { signal } = {}) =>

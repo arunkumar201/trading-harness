@@ -46,6 +46,7 @@ async def test_services_and_tools(client: Client) -> None:
         "analysis",
         "analyst",
         "app",
+        "forecasts",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
 
@@ -67,6 +68,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_stock_news",
         "get_world_market_data",
         "get_quote",
+        "get_stock_forecast",
         "get_service_status",
         "get_live_analysis",
         "scan_live_analysis",
@@ -340,6 +342,9 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/research/backtests/{run_id}",
         "GET /api/v1/paper/account",
         "GET /api/v1/paper/risk",
+        "GET /api/v1/forecasts/rankings",
+        "GET /api/v1/forecasts/stocks/{symbol}",
+        "GET /api/v1/forecasts/stocks/{symbol}/history",
         "GET /api/v1/audit",
         "GET /api/v1/paper/orders",
         "POST /api/v1/paper/orders",

@@ -11,6 +11,7 @@ import { SAMPLE_RULES } from "./backtest/spec";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
 import { sampleEvents } from "./events";
+import { sampleForecasts } from "./forecasts";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -101,6 +102,13 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getEvents: (limit, { signal } = {}) =>
       respond(({ market }) => sampleEvents(market.session, limit), signal),
 
+    getForecastRankings: (horizon, allowExperimental, { signal } = {}) =>
+      respond(({ forecasts }) => forecasts.rankings(horizon, allowExperimental), signal),
+    getForecasts: (symbol, horizon, { signal } = {}) =>
+      respond(({ forecasts }) => forecasts.stock(symbol, horizon), signal),
+    getForecastHistory: (symbol, horizon, { signal } = {}) =>
+      respond(({ forecasts }) => forecasts.history(symbol, horizon), signal),
+
     getBacktestRules: read(() => structuredClone(SAMPLE_RULES)),
     runBacktest: (spec, { signal } = {}) =>
       respond(
@@ -171,7 +179,8 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
     audit,
     drafts: new OrderDrafts(account, storage, now),
     views: new MarketViews(market, now),
-    runTool: sampleTools(market, seed, monitoring),
+    forecasts: sampleForecasts(market, seed),
+    runTool: sampleTools(monitoring),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
   };

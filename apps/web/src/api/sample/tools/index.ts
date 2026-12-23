@@ -1,16 +1,12 @@
 import { ApiError } from "../../client";
 import type { ToolResult } from "../../types";
-import type { SampleMarket } from "../market/market";
 import type { SampleMonitoring } from "./monitoring";
-import { stockForecast, stockRankings } from "./predictions";
 
 type Run = (args: never) => ToolResult;
 
 /** The tools that panels run by name. The chat has its own way to the others. */
-export function sampleTools(market: SampleMarket, seed: number, monitoring: SampleMonitoring) {
+export function sampleTools(monitoring: SampleMonitoring) {
   const tools: Record<string, Run> = {
-    get_stock_forecast: (args) => stockForecast(market, seed, args),
-    get_stock_rankings: (args) => stockRankings(market, seed, args),
     create_alert: (args) => monitoring.create(args),
     list_alerts: () => monitoring.list(),
     set_alert_enabled: (args) => monitoring.setEnabled(args),
