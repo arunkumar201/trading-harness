@@ -30,3 +30,13 @@ export function carryRange(
   }
   return { from: range.from + shift, to: range.to + shift };
 }
+
+/** Slides the view just far enough to hold a bar. The same range comes back when it already does. */
+export function revealBar<Range extends LogicalRange>(
+  range: Range,
+  index: number,
+): Range | LogicalRange {
+  if (index >= range.from && index <= range.to) return range;
+  const shift = Math.min(0, index - range.from) + Math.max(0, index - range.to);
+  return { from: range.from + shift, to: range.to + shift };
+}

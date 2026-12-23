@@ -14,13 +14,28 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat } from "@/features/chat";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
-import { closePalette, usePalette } from "./palette-store";
-import { useIntents, usePreferences, type DockTab, type LeftTab } from "./preferences";
+import { focusPanel } from "./focus-panel";
+import { openLayout } from "./layouts/open-layout";
+import { openLayouts, useLayouts } from "./layouts/store";
+import { returnFocus } from "./focus-return";
+import { closePalette, openPalette, usePalette } from "./palette-store";
+import {
+  useIntents,
+  usePreferences,
+  type DockTab,
+  type DrawingKind,
+  type FixedPanel,
+  type LeftTab,
+} from "./preferences";
 
-const PANELS: [LeftTab | DockTab, string][] = [
+const PANELS: [LeftTab | DockTab | FixedPanel, string][] = [
+  ["chart", "Chart"],
+  ["trade", "Trade"],
+  ["chat", "Chat"],
   ["watchlist", "Watchlist"],
   ["screener", "Screener"],
   ["positions", "Positions"],
@@ -34,17 +49,25 @@ const PANELS: [LeftTab | DockTab, string][] = [
   ["data", "Data"],
 ];
 
+const DRAW: [DrawingKind, string][] = [
+  ["trend", "Draw a trend line"],
+  ["level", "Draw a level"],
+  ["range", "Draw a range"],
+];
+
 export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
   const open = usePalette((state) => state.open);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() !== "k" || !(event.metaKey || event.ctrlKey)) return;
       event.preventDefault();
-      usePalette.setState((state) => ({ open: !state.open }));
+      if (usePalette.getState().open) closePalette();
+      else openPalette();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
+  useEffect(() => (open ? returnFocus : undefined), [open]);
 
   return (
     <CommandDialog
@@ -69,15 +92,42 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const symbol = usePreferences((state) => state.symbol);
   const setTimeframe = usePreferences((state) => state.setTimeframe);
   const setTheme = usePreferences((state) => state.setTheme);
-  const { openPanel, openTicket } = useIntents();
+  const watched = usePreferences((state) => state.watchlist.includes(symbol));
+  const addToWatchlist = usePreferences((state) => state.addToWatchlist);
+  const removeFromWatchlist = usePreferences((state) => state.removeFromWatchlist);
+  const { style, indicators, setStyle, setIndicator } = useChartSettings();
+  const layouts = useLayouts((state) => state.saved);
+  const { openPanel, openTicket, startDrawing } = useIntents();
   const canSignOut = useSession().data?.required;
   const actions: [string, () => void][] = [
     [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
     [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
-    ...PANELS.map(([id, title]): [string, () => void] => [`Open ${title}`, () => openPanel(id)]),
+    watched
+      ? [`Remove ${labelOf(symbol)} from the watchlist`, () => removeFromWatchlist(symbol)]
+      : [`Add ${labelOf(symbol)} to the watchlist`, () => addToWatchlist(symbol)],
+    ...PANELS.map(([id, title]): [string, () => void] => [
+      `Open ${title}`,
+      () => {
+        openPanel(id);
+        focusPanel(id);
+      },
+    ]),
+    ...DRAW.map(([kind, title]): [string, () => void] => [title, () => startDrawing(kind)]),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,
       () => setTimeframe(timeframe),
+    ]),
+    style === "candles"
+      ? ["Chart as a line", () => setStyle("line")]
+      : ["Chart as candles", () => setStyle("candles")],
+    ...INDICATORS.map(({ id, label }): [string, () => void] => [
+      `${indicators[id] ? "Hide" : "Show"} ${label} on the chart`,
+      () => setIndicator(id, !indicators[id]),
+    ]),
+    ["Save or manage layouts", openLayouts],
+    ...layouts.map((layout): [string, () => void] => [
+      `Open the layout ${layout.name}`,
+      () => openLayout(layout),
     ]),
     ["Theme: light", () => setTheme("light")],
     ["Theme: dark", () => setTheme("dark")],

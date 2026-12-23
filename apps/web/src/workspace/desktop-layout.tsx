@@ -5,6 +5,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { PanelTabs } from "./panel-tabs";
 import { panelTitle, PanelView, type PanelId } from "./panels";
 import { usePreferences } from "./preferences";
+import { groupRef } from "./layouts/sizes";
 
 const LEFT = ["watchlist", "screener"] as const;
 const DOCK = [
@@ -26,15 +27,17 @@ export function DesktopLayout() {
   const { leftTab, setLeftTab, dockTab, setDockTab } = usePreferences();
 
   return (
-    <ResizablePanelGroup {...columns}>
+    <ResizablePanelGroup {...columns} groupRef={groupRef("columns")}>
       <ResizablePanel id="left" defaultSize="19" minSize={240} maxSize="40">
         <PanelTabs label="Markets" ids={LEFT} value={leftTab} onChange={setLeftTab} />
       </ResizablePanel>
       <Handle label="Resize the market list" />
       <ResizablePanel id="centre" minSize={380}>
-        <ResizablePanelGroup {...centre} orientation="vertical">
+        <ResizablePanelGroup {...centre} groupRef={groupRef("centre")} orientation="vertical">
           <ResizablePanel id="chart" minSize={220}>
-            <PanelView id="chart" />
+            <div data-panel="chart" tabIndex={-1} className="h-full outline-none">
+              <PanelView id="chart" />
+            </div>
           </ResizablePanel>
           <Handle label="Resize the chart" />
           <ResizablePanel id="dock" defaultSize="34" minSize={120}>
@@ -49,7 +52,7 @@ export function DesktopLayout() {
       </ResizablePanel>
       <Handle label="Resize trade and chat" />
       <ResizablePanel id="right" defaultSize="23" minSize={300} maxSize="45">
-        <ResizablePanelGroup {...right} orientation="vertical">
+        <ResizablePanelGroup {...right} groupRef={groupRef("right")} orientation="vertical">
           <ResizablePanel id="trade" defaultSize="57" minSize={160}>
             <Region id="trade" />
           </ResizablePanel>
@@ -75,7 +78,12 @@ function Handle({ label }: { label: string }) {
 function Region({ id }: { id: PanelId }) {
   const title = panelTitle(id);
   return (
-    <section aria-label={title} className="flex h-full min-h-0 flex-col bg-card">
+    <section
+      aria-label={title}
+      data-panel={id}
+      tabIndex={-1}
+      className="flex h-full min-h-0 flex-col bg-card outline-none"
+    >
       <h2 className="flex h-8 shrink-0 items-center border-b px-3 text-sm font-medium">{title}</h2>
       <div className="min-h-0 flex-1">
         <PanelView id={id} />

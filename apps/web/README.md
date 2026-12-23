@@ -60,6 +60,18 @@ tests/            browser tests against the production build
 - When prices come back after a lost connection, or after a minute of silence, the chart loads its bars
   again. The backend's bars fill the hole and replace the candles that were built here.
 
+## Layouts, drawings and keys
+
+- A layout (`workspace/layouts`) is JSON with a `version`: the open tabs, the panel sizes and how the
+  chart looks. It holds no stock, watchlist or order. A panel that this version doesn't have is skipped
+  with a notice. A layout from a newer `version` is refused.
+- Drawings (`features/chart/drawings`) are kept by symbol with time and price, never pixels, so they stay
+  in place at any zoom and on every timeframe. A trend line shows only where both its points are loaded.
+- Both stay in this browser. A layout can be downloaded and added on another computer.
+- <kbd>Ctrl K</kbd> finds stocks, panels, layouts and chart actions. <kbd>B</kbd> and <kbd>S</kbd> on the
+  chart or a watchlist row fill in the ticket. No key and no entry of the search box may send an order:
+  that takes Review, and then a second press. `workspace/one-press.test.tsx` checks it.
+
 ## NSE and BSE
 
 The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock
