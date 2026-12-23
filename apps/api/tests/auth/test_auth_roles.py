@@ -228,6 +228,13 @@ READS: dict[str, dict[str, Any]] = {
     "get_paper_account": {},
     "get_paper_performance": {},
     "get_service_status": {},
+    "list_alerts": {},
+    "list_notifications": {},
+    "list_forecasts": {},
+    "get_forecast": {"forecast_id": "nosuch"},
+    "get_forecast_scorecard": {},
+    "list_model_states": {},
+    "get_stock_forecast": {"symbol": "ZELQORA"},
 }
 WRITES: dict[str, dict[str, Any]] = {
     "run_backtest": {},
@@ -236,6 +243,12 @@ WRITES: dict[str, dict[str, Any]] = {
     "cancel_paper_order": {"order_id": "nosuch"},
     "start_research": {"symbol": "ZELQORA"},
     "cancel_research": {"run_id": "nosuch"},
+    "replay_backtest": {},
+    "create_alert": {},
+    "set_alert_enabled": {},
+    "delete_alert": {},
+    "mark_notifications_read": {},
+    "list_audit_log": {},
 }
 
 
