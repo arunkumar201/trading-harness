@@ -1,6 +1,8 @@
 # Which stocks a factor bears on. `direction` is the effect when the factor goes up: crude oil,
-# steel or gold prices rise, the rupee weakens (usd_inr), US rates rise, or the monsoon is good.
+# steel or gold prices rise, the rupee weakens (usd_inr), US rates rise, or the monsoon is good. For
+# events, up is the event growing: fighting spreads, sanctions, tariffs or a duty are imposed.
 # A fall is read as the mirror image. `sector: market` means every stock.
+# Every row is a rule written by hand, not a forecast: it says how a factor could bear on a stock.
 # `strength` is a judgement, not a measurement. Where a source speaks of an industry ("paint
 # makers") without naming a company, the choice of company is ours.
 - id: crude-ioc
@@ -338,4 +340,244 @@
   strength: medium
   reason: "buyers put off jewellery"
   source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
+  checked_on: 2026-12-23
+- id: west-asia-ioc
+  factor: west_asia_conflict
+  stock: "IOC"
+  direction: -1
+  strength: medium
+  reason: "fuel retailer may struggle to pass on dearer crude"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
+  checked_on: 2026-12-23
+- id: west-asia-bpcl
+  factor: west_asia_conflict
+  stock: "BPCL"
+  direction: -1
+  strength: medium
+  reason: "fuel retailer may struggle to pass on dearer crude"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
+  checked_on: 2026-12-23
+- id: west-asia-hpcl
+  factor: west_asia_conflict
+  stock: "HINDPETRO"
+  direction: -1
+  strength: medium
+  reason: "fuel retailer may struggle to pass on dearer crude"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
+  checked_on: 2026-12-23
+- id: west-asia-indigo
+  factor: west_asia_conflict
+  stock: "INDIGO"
+  direction: -1
+  strength: medium
+  reason: "flight cancellations and dearer jet fuel"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
+  checked_on: 2026-12-23
+- id: west-asia-ongc
+  factor: west_asia_conflict
+  stock: "ONGC"
+  direction: 1
+  strength: low
+  reason: "upstream producer may earn more, less any windfall tax"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/iran-war-nifty-at-24500-bpcl-indigo-lt-kec-hpcl-ioc-shares-may-take-hit-hindalco-infosys-places-to-hide-518688-2026-03-02"
+  checked_on: 2026-12-23
+- id: west-asia-lt
+  factor: west_asia_conflict
+  stock: "LT"
+  direction: -1
+  strength: medium
+  reason: "large order book in the Middle East"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/stock-impact-winners-losers-from-iran-war-primary-secondary-effects-across-10-sectors-518715-2026-03-02"
+  checked_on: 2026-12-23
+- id: west-asia-hal
+  factor: west_asia_conflict
+  stock: "HAL"
+  direction: 1
+  strength: medium
+  reason: "hopes of more aircraft orders as defence spending rises"
+  source: "https://www.motilaloswal.com/learning-centre/2026/3/top-indian-stock-market-sectors-that-benefit-from-war"
+  checked_on: 2026-12-23
+- id: west-asia-bel
+  factor: west_asia_conflict
+  stock: "BEL"
+  direction: 0
+  strength: medium
+  reason: "hopes of more defence orders against parts bought from Israel"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/stock-impact-winners-losers-from-iran-war-primary-secondary-effects-across-10-sectors-518715-2026-03-02"
+  checked_on: 2026-12-23
+- id: west-asia-bdl
+  factor: west_asia_conflict
+  stock: "BDL"
+  direction: 0
+  strength: medium
+  reason: "hopes of more defence orders against parts bought from Israel"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/stock-impact-winners-losers-from-iran-war-primary-secondary-effects-across-10-sectors-518715-2026-03-02"
+  checked_on: 2026-12-23
+- id: pakistan-hal
+  factor: pakistan_conflict
+  stock: "HAL"
+  direction: 1
+  strength: medium
+  reason: "attention on defence orders and how fast they are met"
+  source: "https://www.business-standard.com/markets/news/defence-stocks-in-focus-hal-grse-gain-as-india-conducts-operation-sindoor-125050700321_1.html"
+  checked_on: 2026-12-23
+- id: pakistan-bel
+  factor: pakistan_conflict
+  stock: "BEL"
+  direction: 1
+  strength: medium
+  reason: "attention on defence orders and how fast they are met"
+  source: "https://www.business-standard.com/markets/news/defence-stocks-in-focus-hal-grse-gain-as-india-conducts-operation-sindoor-125050700321_1.html"
+  checked_on: 2026-12-23
+- id: pakistan-bdl
+  factor: pakistan_conflict
+  stock: "BDL"
+  direction: 1
+  strength: medium
+  reason: "attention on defence orders and how fast they are met"
+  source: "https://www.business-standard.com/markets/news/defence-stocks-in-focus-hal-grse-gain-as-india-conducts-operation-sindoor-125050700321_1.html"
+  checked_on: 2026-12-23
+- id: pakistan-indigo
+  factor: pakistan_conflict
+  stock: "INDIGO"
+  direction: -1
+  strength: high
+  reason: "airports shut and flights stop"
+  source: "https://www.business-standard.com/amp/markets/news/indigo-spicejet-aviation-stocks-fly-amid-easing-tensions-between-ind-pak-125051200270_1.html"
+  checked_on: 2026-12-23
+- id: sanctions-reliance
+  factor: russia_oil_sanctions
+  stock: "RELIANCE"
+  direction: -1
+  strength: medium
+  reason: "buys crude straight from Rosneft under a long contract"
+  source: "https://www.tribuneindia.com/news/business/us-sanctions-on-russian-firms-to-hit-reliance-psus-likely-to-keep-buying-russian-oil-via-traders/amp"
+  checked_on: 2026-12-23
+- id: sanctions-ioc
+  factor: russia_oil_sanctions
+  stock: "IOC"
+  direction: -1
+  strength: low
+  reason: "other crude, shipping and insurance cost more, though Fitch expects little effect on margins"
+  source: "https://www.business-standard.com/industry/news/india-omcs-impact-us-sanctions-russian-oil-fitch-ratings-125111701402_1.html"
+  checked_on: 2026-12-23
+- id: sanctions-bpcl
+  factor: russia_oil_sanctions
+  stock: "BPCL"
+  direction: -1
+  strength: low
+  reason: "other crude, shipping and insurance cost more, though Fitch expects little effect on margins"
+  source: "https://www.business-standard.com/industry/news/india-omcs-impact-us-sanctions-russian-oil-fitch-ratings-125111701402_1.html"
+  checked_on: 2026-12-23
+- id: sanctions-hpcl
+  factor: russia_oil_sanctions
+  stock: "HINDPETRO"
+  direction: -1
+  strength: low
+  reason: "other crude, shipping and insurance cost more, though Fitch expects little effect on margins"
+  source: "https://www.business-standard.com/industry/news/india-omcs-impact-us-sanctions-russian-oil-fitch-ratings-125111701402_1.html"
+  checked_on: 2026-12-23
+- id: tariff-gokex
+  factor: us_tariffs_on_india
+  stock: "GOKEX"
+  direction: -1
+  strength: medium
+  reason: "textile exporter that sells to the US"
+  source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
+  checked_on: 2026-12-23
+- id: tariff-welspunliv
+  factor: us_tariffs_on_india
+  stock: "WELSPUNLIV"
+  direction: -1
+  strength: medium
+  reason: "textile exporter that sells to the US"
+  source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
+  checked_on: 2026-12-23
+- id: tariff-avantifeed
+  factor: us_tariffs_on_india
+  stock: "AVANTIFEED"
+  direction: -1
+  strength: medium
+  reason: "shrimp goes to the US"
+  source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
+  checked_on: 2026-12-23
+- id: tariff-apex
+  factor: us_tariffs_on_india
+  stock: "APEX"
+  direction: -1
+  strength: medium
+  reason: "shrimp goes to the US"
+  source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
+  checked_on: 2026-12-23
+- id: tariff-aparinds
+  factor: us_tariffs_on_india
+  stock: "APARINDS"
+  direction: -1
+  strength: low
+  reason: "engineering exporter that sells to the US"
+  source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
+  checked_on: 2026-12-23
+- id: tariff-bharatforg
+  factor: us_tariffs_on_india
+  stock: "BHARATFORG"
+  direction: -1
+  strength: low
+  reason: "car parts exporter whose margins come under pressure"
+  source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
+  checked_on: 2026-12-23
+- id: tariff-motherson
+  factor: us_tariffs_on_india
+  stock: "MOTHERSON"
+  direction: -1
+  strength: low
+  reason: "car parts exporter whose margins come under pressure"
+  source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
+  checked_on: 2026-12-23
+- id: tariff-sonacoms
+  factor: us_tariffs_on_india
+  stock: "SONACOMS"
+  direction: -1
+  strength: low
+  reason: "car parts exporter whose margins come under pressure"
+  source: "https://www.businesstoday.in/markets/stocks/story/trump-tariff-impact-dozens-of-stocks-take-a-beating-do-you-own-any-487175-2025-07-31"
+  checked_on: 2026-12-23
+- id: steel-duty-tatasteel
+  factor: steel_import_duty
+  stock: "TATASTEEL"
+  direction: 1
+  strength: medium
+  reason: "shields local mills from cheap imports"
+  source: "https://www.businesstoday.in/markets/stocks/story/tata-steel-jspl-jsw-steel-sail-shares-gain-as-govt-imposes-12-safeguard-duty-472970-2025-04-22"
+  checked_on: 2026-12-23
+- id: steel-duty-jswsteel
+  factor: steel_import_duty
+  stock: "JSWSTEEL"
+  direction: 1
+  strength: medium
+  reason: "shields local mills from cheap imports"
+  source: "https://www.businesstoday.in/markets/stocks/story/tata-steel-jspl-jsw-steel-sail-shares-gain-as-govt-imposes-12-safeguard-duty-472970-2025-04-22"
+  checked_on: 2026-12-23
+- id: steel-duty-sail
+  factor: steel_import_duty
+  stock: "SAIL"
+  direction: 1
+  strength: medium
+  reason: "shields local mills from cheap imports"
+  source: "https://www.businesstoday.in/markets/stocks/story/tata-steel-jspl-jsw-steel-sail-shares-gain-as-govt-imposes-12-safeguard-duty-472970-2025-04-22"
+  checked_on: 2026-12-23
+- id: steel-duty-jindalstel
+  factor: steel_import_duty
+  stock: "JINDALSTEL"
+  direction: 1
+  strength: medium
+  reason: "shields local mills from cheap imports"
+  source: "https://www.businesstoday.in/markets/stocks/story/tata-steel-jspl-jsw-steel-sail-shares-gain-as-govt-imposes-12-safeguard-duty-472970-2025-04-22"
+  checked_on: 2026-12-23
+- id: election-market
+  factor: india_election
+  sector: "market"
+  direction: 0
+  strength: low
+  reason: "prices swing more around national results, and the direction has differed each time"
+  source: "https://www.angelone.in/news/market-updates/election-result-day-and-market-volatility"
   checked_on: 2026-12-23

@@ -10,6 +10,7 @@ from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
+from harness_research.mapping import LinkedEvent
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -120,6 +121,20 @@ class EventsMeta(BaseModel):
 class EventList(BaseModel):
     events: list[Event]
     meta: EventsMeta
+
+
+class EventImpactsMeta(BaseModel):
+    source: str
+    as_of: str | None
+    synthetic: bool = Field(description="The headlines are made up.")
+    stocks_synthetic: bool = Field(description="The companies that have prices here are made up.")
+    detail: str
+
+
+class EventImpactList(BaseModel):
+    events: list[LinkedEvent]
+    note: str
+    meta: EventImpactsMeta
 
 
 class BacktestRun(BaseModel):

@@ -70,6 +70,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/bars/{symbol}?days=180` | `{"symbol","bars":[Bar],"meta":DataMeta}` |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
+| `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
@@ -93,6 +94,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
  "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
 // "other" is a WorldMonitor category this app doesn't know. The API counts and logs each such story once.
+
+// LinkedEvent  the headline as in Event ("title" and "source" are untrusted text) and its links:
+{"id","title","source","url":null,"country":null,"occurred_at":null,"links":[{"basis":"rule","rule_ids":["crude-ioc"],
+ "what":"crude oil up","reason":"...","direction":-1|0|1,"strength":"low|medium|high","source":"https://..."|null,
+ "stocks":["..20 at most"],"stocks_total":1,"stocks_without_prices":["IOC"]}]}
+// A link is a rule written by hand, never a forecast, and `strength` is a judgement. `direction` 0 is unclear. `source` is
+// where the reason comes from. `stocks_without_prices` are named by a rule, but this app has no prices for them.
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
@@ -160,7 +168,7 @@ first two end with an answer from what was found and a sentence saying so, the l
 
 With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
 `/price RELIANCE`, `/backtest momentum`,
-`/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/services`. Same registry, same stream.
+`/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
 
 Slash commands work in both modes. `/buy X 10 limit 1500` and `/cancel ID` also exist. Demo symbols are
@@ -289,7 +297,7 @@ The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
 ## Research agents (`packages/research`)
 
 Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
-`cancel_research {run_id}`, `get_stock_news {symbol, limit}`. None touches the paper account.
+`cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
 the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id","status","symbol","claims":[{"text","sources","agent","opinion",

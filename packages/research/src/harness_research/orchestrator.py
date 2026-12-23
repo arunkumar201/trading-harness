@@ -193,7 +193,9 @@ class Orchestrator:
 
 
 def _facts(source: Source) -> list[str]:
-    return [source.title] if source.id.startswith("news-") else source.text.splitlines()
+    lines = source.text.splitlines()
+    # A headline stands as its own words, then what our rules link it to.
+    return [source.title, *lines[1:]] if source.id.startswith("news-") else lines
 
 
 def gathered(
