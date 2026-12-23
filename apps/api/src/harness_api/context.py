@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from typing import Literal
@@ -46,6 +48,16 @@ def caller() -> Caller:
 
 def set_caller(value: Caller) -> None:
     _caller.set(value)
+
+
+@contextmanager
+def acting_as(value: Caller) -> Iterator[None]:
+    """``set_caller`` for the work inside, and then back to the one before."""
+    token = _caller.set(value)
+    try:
+        yield
+    finally:
+        _caller.reset(token)
 
 
 def act_for_chat(conversation: str) -> None:
