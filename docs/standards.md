@@ -9,6 +9,9 @@ The rules every person and every agent follows in this repo. CI enforces the one
 | `apps/api` | FastAPI: routes, login, chat, database, background worker | any package |
 | `apps/web` | React and Vite workspace. Talks to the API over HTTP only | nothing in Python |
 | `packages/harness` | Core types, market data, backtests, paper trading, risk limits, tools | nothing of ours |
+| `packages/market` | Instruments, exchange files, live bars, corporate actions, price quality | `harness` |
+| `packages/analysis` | Real-time analysis and scoring of shares | `harness`, `market` |
+| `packages/backtest` | Backtest engine on the paper trading order code, charges, lookahead check | `harness` |
 | `packages/prediction` | Forecast models | `harness` |
 | `packages/monitoring` | Alerts, forecast tracking, audit log, metrics | `harness` |
 | `packages/research` | Research agents and news matching | `harness` |

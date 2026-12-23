@@ -32,7 +32,7 @@ def test_2026_holidays_come_from_the_exchange_circulars() -> None:
 
 def test_a_year_without_a_list_is_refused() -> None:
     with pytest.raises(CalendarGap):
-        MarketCalendar().session(date(2027, 1, 4))
+        MarketCalendar().session(date(2028, 1, 3))
 
 
 def test_closing_auction_changes_hours_only_from_3_august_2026() -> None:
@@ -121,24 +121,25 @@ def test_add_sessions_zero_needs_a_trading_day() -> None:
 
 def test_an_unknown_year_raises_everywhere() -> None:
     calendar = MarketCalendar()
-    assert calendar.covers(date(2026, 12, 31))
-    assert not calendar.covers(date(2027, 1, 1))
+    assert calendar.covers(date(2027, 12, 31))
+    assert not calendar.covers(date(2028, 1, 1))
     assert not calendar.covers(date(2021, 12, 31))
     for call in (
-        lambda: calendar.add_sessions(date(2026, 12, 31), 1),
+        lambda: calendar.add_sessions(date(2027, 12, 31), 1),
         lambda: calendar.add_sessions(date(2022, 1, 3), -1),
-        lambda: calendar.sessions_between(date(2026, 12, 30), date(2027, 1, 2)),
-        lambda: calendar.is_trading_day(date(2027, 1, 2)),  # a weekend is no exception
-        lambda: calendar.is_settlement_day(date(2027, 1, 2)),
+        lambda: calendar.sessions_between(date(2027, 12, 30), date(2028, 1, 2)),
+        lambda: calendar.is_trading_day(date(2028, 1, 2)),  # a weekend is no exception
+        lambda: calendar.is_settlement_day(date(2028, 1, 2)),
     ):
         with pytest.raises(CalendarGap):
             call()
 
 
-def test_sessions_between_agrees_with_a_day_by_day_count() -> None:
-    calendar = MarketCalendar()
-    first = date(2022, 1, 1)
-    days = [first + timedelta(days=i) for i in range((date(2026, 12, 31) - first).days + 1)]
+@pytest.mark.parametrize(("exchange", "since"), [("NSE", 2022), ("BSE", 2025)])
+def test_sessions_between_agrees_with_a_day_by_day_count(exchange: str, since: int) -> None:
+    calendar = MarketCalendar(exchange=exchange)
+    first = date(since, 1, 1)
+    days = [first + timedelta(days=i) for i in range((date(2027, 12, 31) - first).days + 1)]
     open_days = [calendar.session(day) is not None for day in days]
     for start in range(0, len(days), 97):
         for length in (0, 1, 6, 45, 400):
@@ -165,10 +166,42 @@ def test_settlement_days() -> None:
         calendar.is_settlement_day(date(2022, 6, 1))
 
 
-def test_bse_is_refused_until_it_has_its_own_files() -> None:
+@pytest.mark.parametrize("exchange", ["NSE", "BSE"])
+def test_2027_follows_the_exchange_lists(exchange: str) -> None:
+    calendar = MarketCalendar(exchange=exchange)
+    # 261 weekdays less 10 holidays. Muhurat hours for 29 October are not announced, so none.
+    assert calendar.sessions_between(date(2027, 1, 1), date(2027, 12, 31)) == 251
+    assert calendar.session(date(2027, 10, 29)) is None
+    assert calendar.add_sessions(date(2026, 12, 31), 1) == date(2027, 1, 1)
+    # Wed 14 and Thu 15 April are holidays.
+    assert calendar.add_sessions(date(2027, 4, 13), 1) == date(2027, 4, 16)
+    assert calendar.is_trading_day(date(2027, 4, 7))  # Gudhi Padwa: trades, doesn't settle
+    assert not calendar.is_settlement_day(date(2027, 4, 7))
+
+
+@pytest.mark.parametrize(
+    ("day", "opens", "closes"),
+    [
+        (date(2025, 2, 1), time(9, 15), time(15, 30)),
+        (date(2025, 10, 21), time(13, 45), time(14, 45)),
+        (date(2026, 2, 1), time(9, 15), time(15, 30)),
+        (date(2026, 11, 8), time(14, 20), time(15, 30)),
+    ],
+)
+def test_bse_special_sessions(day: date, opens: time, closes: time) -> None:
+    session = MarketCalendar(exchange="BSE").session(day)
+    assert session
+    assert (session.open.time(), session.close.time()) == (opens, closes)
+
+
+def test_bse_refuses_what_it_has_no_notice_for() -> None:
     bse = MarketCalendar(exchange="BSE")
-    assert not bse.covers(date(2026, 6, 1))
+    assert bse.session(date(2026, 1, 15)) is None
+    assert not bse.is_settlement_day(date(2026, 1, 15))  # added by notice 20260112-46
+    assert not bse.covers(date(2024, 6, 3))
     with pytest.raises(CalendarGap, match="BSE"):
-        bse.session(date(2026, 6, 1))
+        bse.session(date(2024, 6, 3))
+    with pytest.raises(CalendarGap, match="settlement"):
+        bse.is_settlement_day(date(2025, 6, 2))  # the 2025 list could not be read
     with pytest.raises(ValueError, match="NYSE"):
         MarketCalendar(exchange="NYSE")

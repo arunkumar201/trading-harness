@@ -11,7 +11,7 @@ case "${1:-}" in
 esac
 
 need uv "Run scripts/setup.sh first."
-need pnpm "Run scripts/setup.sh first."
+need node "Run scripts/setup.sh first."
 [ -d apps/web/node_modules ] || die "Run scripts/setup.sh first."
 mkdir -p data
 
@@ -47,7 +47,8 @@ export VITE_DATA_SOURCE="${VITE_DATA_SOURCE:-api}"
 uv run --all-packages uvicorn harness_api.main:app --port 8000 --reload \
   --reload-dir apps/api --reload-dir packages &
 api=$!
-pnpm --dir apps/web dev &
+# Vite itself, not `pnpm dev`: pnpm runs it as a child that the kill below misses, so it keeps port 3100.
+(cd apps/web && exec node_modules/.bin/vite) &
 web=$!
 
 # Stop both as soon as one ends. bash 3.2 has no "wait -n".
