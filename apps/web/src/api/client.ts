@@ -11,6 +11,8 @@ import type {
   Conversation,
   ConversationSummary,
   EventsData,
+  ForecastHistory,
+  ForecastRankings,
   FeedState,
   ImpactsData,
   InstrumentList,
@@ -26,6 +28,7 @@ import type {
   ScreenerData,
   ServicesData,
   Session,
+  StockForecasts,
   Timeframe,
   ToolResult,
   User,
@@ -69,6 +72,25 @@ export interface HarnessApi {
   getAnnouncements(ticker: string, options?: CallOptions): Promise<AnnouncementsData>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
   getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
+
+  /** The newest session. Only a model in use is ranked, unless experimental ones are allowed. */
+  getForecastRankings(
+    horizon: number,
+    allowExperimental: boolean,
+    options?: CallOptions,
+  ): Promise<ForecastRankings>;
+  /** The newest forecast, with the track record of its model. A null horizon asks for every one. */
+  getForecasts(
+    symbol: string,
+    horizon: number | null,
+    options?: CallOptions,
+  ): Promise<StockForecasts>;
+  /** Past forecasts for a stock and what followed each. */
+  getForecastHistory(
+    symbol: string,
+    horizon: number,
+    options?: CallOptions,
+  ): Promise<ForecastHistory>;
 
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;

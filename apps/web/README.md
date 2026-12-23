@@ -131,7 +131,6 @@ Predictions, alerts and research are tools without endpoints of their own. They 
 `POST /api/v1/tools/{name}`, and their shapes are in `api/http/tool-shapes.ts` and `api/http/analyst-shapes.ts`.
 A viewer may run only the tools that read: see `VIEWER_TOOLS` in the backend.
 
-- Without `get_stock_rankings` and `get_stock_forecast` the predictions panel says they are missing.
 - When `GET /api/v1/services` lists `list_alerts`, the backend keeps the alerts. The panel then also
   uses `create_alert`, `set_alert_enabled`, `delete_alert`, `list_notifications` and
   `mark_notifications_read`. Until then alerts stay in this browser.

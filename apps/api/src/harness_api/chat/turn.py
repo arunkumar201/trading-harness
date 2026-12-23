@@ -31,6 +31,7 @@ class Turn:
     text: str = ""
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     used_synthetic: bool = False
+    results: list[ToolResult] = field(default_factory=list)
 
     def say(self, text: str) -> None:
         if text:
@@ -61,6 +62,7 @@ class Turn:
         record: dict[str, Any] = {"call_id": call.call_id, "name": call.name}
         if isinstance(outcome, ToolResult):
             self.used_synthetic = self.used_synthetic or outcome.synthetic
+            self.results.append(outcome)
             record |= {"ok": True, "result": outcome.model_dump(mode="json")}
         else:
             record |= {"ok": False, "error": str(outcome)}

@@ -286,51 +286,96 @@ export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
 
 export type ToolResult = From<"ToolResult", "summary" | "data" | "source" | "as_of" | "synthetic">;
 
-// Predictions ------------------------------------------------------------------------------------
+// Forecasts --------------------------------------------------------------------------------------
 
-/** All rates and chances are fractions: 0.05 is 5%. Instrument ids look like NSE:RELIANCE. */
-export interface StockForecast {
-  forecast_id: string;
-  instrument_id: string;
-  /** The last session whose prices were used. */
-  as_of_session: string;
-  /** Made after the fact, so it must not pass for a live forecast. */
-  is_backfill: boolean;
-  /** `target` and `loss` are both positive: the gain and the fall that count as touched. */
-  spec: { horizon: number; target: number; loss: number };
-  expected_return: number;
-  net_expected_return: number;
-  prob_positive: number;
-  prob_target: number;
-  prob_loss: number;
-  round_trip_cost: number;
-  model_id: string;
-  model_status: "approved" | "experimental";
-  data_kind: "real" | "sample";
-}
+/** All chances, shares and returns are fractions: 0.05 is 5%. */
+export type CalibrationGroup = From<
+  "CalibrationGroup",
+  "low" | "high" | "forecasts" | "mean_probability" | "gain_share" | "gain_low" | "gain_high"
+>;
 
-export interface StockForecasts {
-  instrument_id: string;
-  forecasts: StockForecast[];
-}
+/** `enough` is false while the record is too short to judge the model. */
+export type TrackRecord = From<
+  "TrackRecord",
+  | "finished"
+  | "right"
+  | "right_share"
+  | "gain_share"
+  | "sessions"
+  | "since"
+  | "needed"
+  | "enough"
+  | "waiting"
+  | "without_result"
+  | "late",
+  { calibration: CalibrationGroup[] }
+>;
 
-export interface RankedStock {
-  rank: number;
-  score: number;
-  forecast: StockForecast;
-}
+export type ForecastModel = From<
+  "ForecastModel",
+  "id" | "stage" | "approved" | "trained_until" | "synthetic",
+  { track_record: TrackRecord }
+>;
+
+/** `target` and `loss` are both positive: the gain and the fall that count as touched. */
+export type ForecastView = From<
+  "ForecastView",
+  | "id"
+  | "symbol"
+  | "model_id"
+  | "model_retired"
+  | "horizon"
+  | "as_of"
+  | "target_day"
+  | "made_at"
+  | "late"
+  | "probability"
+  | "probability_target"
+  | "probability_loss"
+  | "target"
+  | "loss"
+  | "expected_return"
+  | "round_trip_cost"
+  | "net_expected_return"
+  | "left_out"
+  | "result"
+  | "actual_return"
+  | "synthetic"
+>;
+
+/** `without`: the model looked at the stock and gave no forecast, with the reason. */
+export type StockForecasts = From<
+  "StockForecasts",
+  "symbol" | "synthetic",
+  {
+    forecasts: ForecastView[];
+    without: From<"NoForecastView", "model_id" | "horizon" | "as_of" | "made_at" | "reason">[];
+    models: ForecastModel[];
+  }
+>;
+
+/** Newest first. */
+export type ForecastHistory = From<
+  "ForecastHistory",
+  "symbol" | "horizon" | "synthetic",
+  { forecasts: ForecastView[]; models: ForecastModel[] }
+>;
+
+export type RankedForecast = From<"RankedForecast", "rank" | "score", { forecast: ForecastView }>;
 
 /** Either list can be empty. That is a normal answer. */
-export interface StockRankings {
-  as_of_session: string | null;
-  bullish: RankedStock[];
-  bearish: RankedStock[];
-  considered: number;
-  /** How many stocks each limit removed. */
-  rejected: Record<string, number>;
-  note: string;
-  model_status: "approved" | "experimental" | null;
-}
+export type ForecastRankings = From<
+  "ForecastRankings",
+  | "horizon"
+  | "as_of"
+  | "held_back"
+  | "bearish_tested"
+  | "considered"
+  | "left_out"
+  | "without_forecast"
+  | "synthetic",
+  { model: ForecastModel | null; bullish: RankedForecast[]; bearish: RankedForecast[] }
+>;
 
 // Alerts kept by the backend ---------------------------------------------------------------------
 

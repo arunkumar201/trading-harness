@@ -34,6 +34,7 @@ from harness_api.auth import Logins
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
+from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
@@ -41,6 +42,7 @@ from harness_api.context import Caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.paper import CorePaperService
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
+from harness_api.forecast_reader import ForecastReader
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
@@ -85,9 +87,11 @@ class Services:
     cache: Cache
     market_cache: ComputedCache
     provider: MarketDataProvider
+    provider_factory: ProviderFactory  # the same prices, for work in another process
     analysis: AnalysisService
     alerts: Alerts | None
     live: LivePrices | None
+    forecasts: ForecastReader
     registry: ToolRegistry
     runner: ToolRunner
     worldmonitor: WorldMonitorConnector
@@ -193,8 +197,9 @@ async def build_services(
             transport=overrides.core_transport,
         )
         paper = CorePaperService(sessions, provider, audit, core=core, **paper_options)
+    factory = overrides.provider_factory or partial(_provider, settings.market_provider)
     pool = BacktestPool(
-        overrides.provider_factory or partial(_provider, settings.market_provider),
+        factory,
         workers=settings.backtest_workers,
         timeout=settings.backtest_timeout_seconds,
     )
@@ -223,6 +228,8 @@ async def build_services(
             open_alerts, settings.monitoring_db, provider, prices, settings.notify
         )
         registry.register(alerts.connector)
+    forecasts = ForecastReader(sessions, provider)
+    registry.register(ForecastConnector(forecasts))
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -276,9 +283,11 @@ async def build_services(
         cache=cache,
         market_cache=market_cache,
         provider=provider,
+        provider_factory=factory,
         analysis=analysis,
         alerts=alerts,
         live=live,
+        forecasts=forecasts,
         registry=registry,
         runner=runner,
         worldmonitor=worldmonitor,

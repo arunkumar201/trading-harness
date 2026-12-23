@@ -8,10 +8,15 @@ import type {
   Conversation,
   EventLink,
   ImpactsData,
+  ForecastHistory,
+  ForecastModel,
+  ForecastRankings,
+  ForecastView,
   MarketOverview,
   MarketRegime,
   PaperPerformance,
   RiskData,
+  StockForecasts,
 } from "../types";
 import { formatInr } from "@/lib/format";
 import { fakeBackend, json, META } from "./fake-backend";
@@ -136,6 +141,68 @@ const overview: MarketOverview = {
   sectors: [{ sector: "IT", change_pct: 1, members: 2 }],
   movers: { gainers: [mover], losers: [] },
   index: { name: "Equal weight", points: [{ date: "2026-12-21", value: 100 }] },
+};
+
+const forecast: ForecastView = {
+  id: "fc_1",
+  symbol: "TCS",
+  model_id: "m1",
+  model_retired: false,
+  horizon: 5,
+  as_of: "2026-12-21",
+  target_day: "2026-12-29",
+  made_at: "2026-12-21T13:30:00Z",
+  late: false,
+  probability: 0.573,
+  probability_target: 0.4,
+  probability_loss: 0.2,
+  target: 0.03,
+  loss: 0.03,
+  expected_return: 0.02,
+  round_trip_cost: 0.002,
+  net_expected_return: 0.018,
+  left_out: null,
+  result: "waiting",
+  actual_return: null,
+  synthetic: true,
+};
+const model: ForecastModel = {
+  id: "m1",
+  stage: "active",
+  approved: true,
+  trained_until: "2026-06-30",
+  synthetic: true,
+  track_record: {
+    finished: 132,
+    right: 71,
+    right_share: 0.54,
+    gain_share: 0.52,
+    sessions: 14,
+    since: "2026-11-01",
+    needed: 100,
+    enough: true,
+    waiting: 40,
+    without_result: 1,
+    late: 2,
+    calibration: [
+      {
+        low: 0.5,
+        high: 0.6,
+        forecasts: 80,
+        mean_probability: 0.55,
+        gain_share: 0.51,
+        gain_low: 0.4,
+        gain_high: 0.62,
+      },
+    ],
+  },
+};
+const stockForecasts: StockForecasts = {
+  symbol: "TCS",
+  forecasts: [forecast],
+  without: [{ model_id: "m2", horizon: 20, as_of: "2026-12-21", made_at: "x", reason: "no trade" }],
+  models: [model],
+  synthetic: true,
 };
 
 const apiFor = (answer: unknown) => {
@@ -331,6 +398,47 @@ describe("answers from the backend", () => {
       const answer = { ...impacts, events: [{ ...event, links: [{ ...link, ...wrong }] }] };
       await expect(apiFor(answer).api.getImpacts(null)).rejects.toThrow(/links\[0\]/);
     }
+  });
+
+  it("keeps every field of the forecasts and their track record", async () => {
+    const { api, calls } = apiFor(stockForecasts);
+    expect(await api.getForecasts("BSE:TCS", 5)).toEqual(stockForecasts);
+    await api.getForecasts("TCS", null);
+    const history: ForecastHistory = {
+      symbol: "TCS",
+      horizon: 5,
+      forecasts: [{ ...forecast, result: "right", actual_return: 0.01, left_out: "low_liquidity" }],
+      models: [{ ...model, stage: "retired" }],
+      synthetic: true,
+    };
+    expect(await apiFor(history).api.getForecastHistory("TCS", 5)).toEqual(history);
+    const rankings: ForecastRankings = {
+      horizon: 5,
+      as_of: "2026-12-21",
+      model,
+      held_back: false,
+      bearish_tested: true,
+      bullish: [{ rank: 1, score: 0.4, forecast }],
+      bearish: [],
+      considered: 4,
+      left_out: { direction_unclear: 3 },
+      without_forecast: 2,
+      synthetic: true,
+    };
+    const ranked = apiFor(rankings);
+    expect(await ranked.api.getForecastRankings(5, false)).toEqual(rankings);
+    expect([...calls, ...ranked.calls].map(({ path }) => path)).toEqual([
+      "/api/v1/forecasts/stocks/BSE%3ATCS?horizon=5",
+      "/api/v1/forecasts/stocks/TCS",
+      "/api/v1/forecasts/rankings?horizon=5&allow_experimental=false",
+    ]);
+  });
+
+  it("never takes a stage it doesn't know for a model in use", async () => {
+    const odd = { ...stockForecasts, models: [{ ...model, stage: "paused" }] };
+    expect((await apiFor(odd).api.getForecasts("TCS", 5)).models[0]?.stage).toBe("candidate");
+    const lacking = { ...stockForecasts, models: [{ ...model, track_record: null }] };
+    await expect(apiFor(lacking).api.getForecasts("TCS", 5)).rejects.toThrow(/track_record/);
   });
 
   it("keeps the last digit of a large amount, and refuses money sent as a number", async () => {

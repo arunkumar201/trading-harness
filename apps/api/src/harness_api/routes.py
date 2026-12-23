@@ -467,6 +467,55 @@ async def event_impacts(
     )
 
 
+Horizon = Annotated[int, Query(ge=1, le=250, description="Trading sessions ahead.")]
+
+
+@api.get(
+    "/forecasts/rankings",
+    response_model=schemas.ForecastRankings,
+    tags=["forecasts"],
+    dependencies=[VIEWER],
+)
+async def forecast_rankings(
+    app: App, horizon: Horizon = 5, allow_experimental: bool = False
+) -> Response:
+    """The newest session. Without ``allow_experimental`` only a model in use is ranked."""
+    return json_response(
+        await app.forecasts.rankings(horizon, allow_experimental=allow_experimental)
+    )
+
+
+@api.get(
+    "/forecasts/stocks/{symbol}",
+    response_model=schemas.StockForecasts,
+    tags=["forecasts"],
+    dependencies=[VIEWER],
+)
+async def stock_forecasts(app: App, symbol: Id, horizon: Horizon | None = None) -> Response:
+    try:
+        return json_response(await app.forecasts.stock(symbol, horizon))
+    except UnknownSymbol as error:
+        raise ApiError(404, "unknown_symbol", str(error)) from error
+
+
+@api.get(
+    "/forecasts/stocks/{symbol}/history",
+    response_model=schemas.ForecastHistory,
+    tags=["forecasts"],
+    dependencies=[VIEWER],
+)
+async def forecast_history(
+    app: App,
+    symbol: Id,
+    horizon: Horizon = 5,
+    limit: Annotated[int, Query(ge=1, le=250)] = 60,
+) -> Response:
+    try:
+        return json_response(await app.forecasts.history(symbol, horizon, limit))
+    except UnknownSymbol as error:
+        raise ApiError(404, "unknown_symbol", str(error)) from error
+
+
 @api.post(
     "/research/backtests",
     response_model=schemas.BacktestRun,

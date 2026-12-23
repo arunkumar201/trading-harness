@@ -4,19 +4,13 @@ import type { CallOptions, HarnessApi } from "./client";
 import { useApi } from "./context";
 import type { Decode } from "./http/decode";
 import { decoded } from "./http/errors";
-import {
-  alertNotifications,
-  serverAlerts,
-  stockForecasts,
-  stockRankings,
-} from "./http/tool-shapes";
+import { alertNotifications, serverAlerts } from "./http/tool-shapes";
 import { useServices } from "./queries";
 import type { NewAlert, ToolResult } from "./types";
 
-/** Predictions and alerts have no endpoints of their own. They are tools, run by name. */
+/** Alerts have no endpoints of their own. They are tools, run by name. */
 
 const SECOND = 1000;
-const MINUTE = 60 * SECOND;
 /** The most that one call gives. */
 export const LIST_LIMIT = 200;
 
@@ -35,49 +29,9 @@ export async function runTool<T>(
 }
 
 const keys = {
-  rankings: (horizon: number, experimental: boolean) => [
-    "predictions",
-    "rankings",
-    horizon,
-    experimental,
-  ],
-  forecast: (instrumentId: string, horizon: number) => [
-    "predictions",
-    "forecast",
-    instrumentId,
-    horizon,
-  ],
   alerts: ["alerts", "list"],
   notifications: ["alerts", "notifications"],
 } as const;
-
-export const useStockRankings = (horizon: number, allowExperimental: boolean) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.rankings(horizon, allowExperimental),
-    queryFn: ({ signal }) =>
-      runTool(
-        api,
-        "get_stock_rankings",
-        { horizon, allow_experimental: allowExperimental },
-        stockRankings,
-        { signal },
-      ),
-    staleTime: MINUTE,
-  });
-};
-
-export const useStockForecast = (instrumentId: string, horizon: number) => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.forecast(instrumentId, horizon),
-    queryFn: ({ signal }) =>
-      runTool(api, "get_stock_forecast", { instrument_id: instrumentId, horizon }, stockForecasts, {
-        signal,
-      }),
-    staleTime: MINUTE,
-  });
-};
 
 /**
  * Whether the backend keeps alerts itself. `data` is undefined until it has said so. Without live

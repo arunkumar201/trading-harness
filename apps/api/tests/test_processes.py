@@ -68,6 +68,7 @@ def start(database_url: str, tmp_path: Path) -> Iterator[Start]:
             port = free.getsockname()[1]
         env = {
             "DATABASE_URL": database_url,
+            "SAMPLE_MODELS": "false",  # its own tests are in test_sample_models.py
             "CORE_SECRET": "test-only-" + "x" * 32,
             f"{name.upper()}_PORT": str(port),
         }

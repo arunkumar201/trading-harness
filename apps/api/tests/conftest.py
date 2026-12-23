@@ -21,9 +21,11 @@ sys.path.insert(0, str(Path(__file__).parent))  # tests run in importlib mode
 from api_support import PROVIDER, Client, Connect, make_provider
 from harness.testing import SessionClock
 from harness_api.app import create_app
-from harness_api.db import create_engine
+from harness_api.db import create_engine, create_sessions, migrate
 from harness_api.services import Overrides
 from harness_api.settings import Settings
+from harness_api.worker.queue import JobQueue
+from job_support import MakeQueue
 
 
 @pytest.fixture(autouse=True)
@@ -161,6 +163,36 @@ def _docker(*arguments: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 - fixed commands
         [docker, *arguments], capture_output=True, text=True, timeout=300
     )
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.integration)])
+async def jobs_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
+    if request.param == "sqlite":
+        address = f"sqlite+aiosqlite:///{tmp_path / 'jobs.db'}"
+    else:
+        address = request.getfixturevalue("postgres_server")
+    engine = create_engine(address)
+    if request.param == "postgres":
+        async with engine.begin() as connection:
+            await connection.execute(text("DROP SCHEMA public CASCADE"))
+            await connection.execute(text("CREATE SCHEMA public"))
+    await migrate(engine)
+    await engine.dispose()
+    return address
+
+
+@pytest.fixture
+async def make_queue(jobs_url: str) -> AsyncIterator[MakeQueue]:
+    """Each call is another worker, with connections of its own."""
+    engines = []
+
+    def make(**options: object) -> JobQueue:
+        engines.append(create_engine(jobs_url))
+        return JobQueue(create_sessions(engines[-1]), **options)  # type: ignore[arg-type]
+
+    yield make
+    for engine in engines:
+        await engine.dispose()
 
 
 @pytest.fixture

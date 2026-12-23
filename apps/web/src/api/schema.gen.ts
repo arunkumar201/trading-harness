@@ -306,6 +306,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/forecasts/rankings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Forecast Rankings
+         * @description The newest session. Without ``allow_experimental`` only a model in use is ranked.
+         */
+        get: operations["forecast_rankings_api_v1_forecasts_rankings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forecasts/stocks/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stock Forecasts */
+        get: operations["stock_forecasts_api_v1_forecasts_stocks__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/forecasts/stocks/{symbol}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Forecast History */
+        get: operations["forecast_history_api_v1_forecasts_stocks__symbol__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/research/backtests": {
         parameters: {
             query?: never;
@@ -904,6 +958,32 @@ export interface components {
              */
             unchanged: number;
         };
+        /**
+         * CalibrationGroup
+         * @description The forecasts whose chance lay from ``low`` up to ``high``, and what followed them.
+         */
+        CalibrationGroup: {
+            /** Low */
+            low: number;
+            /** High */
+            high: number;
+            /** Forecasts */
+            forecasts: number;
+            /** Mean Probability */
+            mean_probability: number;
+            /**
+             * Gain Share
+             * @description How often a gain followed.
+             */
+            gain_share: number;
+            /**
+             * Gain Low
+             * @description 95% range of gain_share.
+             */
+            gain_low: number;
+            /** Gain High */
+            gain_high: number;
+        };
         /** ChatMessage */
         ChatMessage: {
             /** Id */
@@ -1206,6 +1286,162 @@ export interface components {
             benchmark_return: number | null;
             /** Net Sharpe */
             net_sharpe: number | null;
+        };
+        /**
+         * ForecastHistory
+         * @description Newest first.
+         */
+        ForecastHistory: {
+            /** Symbol */
+            symbol: string;
+            /** Horizon */
+            horizon: number;
+            /** Forecasts */
+            forecasts: components["schemas"]["ForecastView"][];
+            /** Models */
+            models: components["schemas"]["ForecastModel"][];
+            /** Synthetic */
+            synthetic: boolean;
+        };
+        /** ForecastModel */
+        ForecastModel: {
+            /** Id */
+            id: string;
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "candidate" | "shadow" | "active" | "retired";
+            /**
+             * Approved
+             * @description It passed every check of its test report.
+             */
+            approved: boolean;
+            /**
+             * Trained Until
+             * Format: date
+             */
+            trained_until: string;
+            /** Synthetic */
+            synthetic: boolean;
+            track_record: components["schemas"]["TrackRecord"];
+        };
+        /**
+         * ForecastRankings
+         * @description Either list may be empty: no stock passed the limits.
+         */
+        ForecastRankings: {
+            /** Horizon */
+            horizon: number;
+            /** As Of */
+            as_of: string | null;
+            model: components["schemas"]["ForecastModel"] | null;
+            /**
+             * Held Back
+             * @description The model is not in use, so nothing is ranked.
+             */
+            held_back: boolean;
+            /**
+             * Bearish Tested
+             * @description False: the bearish list is left out, unless experimental models are allowed.
+             */
+            bearish_tested: boolean;
+            /** Bullish */
+            bullish: components["schemas"]["RankedForecast"][];
+            /** Bearish */
+            bearish: components["schemas"]["RankedForecast"][];
+            /** Considered */
+            considered: number;
+            /**
+             * Left Out
+             * @description How many stocks each limit removed.
+             */
+            left_out: {
+                [key: string]: number;
+            };
+            /** Without Forecast */
+            without_forecast: number;
+            /** Synthetic */
+            synthetic: boolean;
+        };
+        /**
+         * ForecastView
+         * @description Chances and returns are fractions: 0.05 is 5%.
+         */
+        ForecastView: {
+            /** Id */
+            id: string;
+            /** Symbol */
+            symbol: string;
+            /** Model Id */
+            model_id: string;
+            /** Model Retired */
+            model_retired: boolean;
+            /**
+             * Horizon
+             * @description Trading sessions.
+             */
+            horizon: number;
+            /**
+             * As Of
+             * Format: date
+             * @description The last session whose prices were used.
+             */
+            as_of: string;
+            /**
+             * Target Day
+             * Format: date
+             */
+            target_day: string;
+            /**
+             * Made At
+             * Format: date-time
+             */
+            made_at: string;
+            /**
+             * Late
+             * @description Made after the next open, so it is not a live forecast.
+             */
+            late: boolean;
+            /**
+             * Probability
+             * @description Chance of a gain, before costs.
+             */
+            probability: number;
+            /** Probability Target */
+            probability_target: number;
+            /** Probability Loss */
+            probability_loss: number;
+            /**
+             * Target
+             * @description The gain that counts as touched.
+             */
+            target: number;
+            /**
+             * Loss
+             * @description The fall that counts as touched, as a positive number.
+             */
+            loss: number;
+            /** Expected Return */
+            expected_return: number;
+            /** Round Trip Cost */
+            round_trip_cost: number;
+            /** Net Expected Return */
+            net_expected_return: number;
+            /**
+             * Left Out
+             * @description The limit that kept it out of the ranking.
+             */
+            left_out: string | null;
+            /**
+             * Result
+             * @enum {string}
+             */
+            result: "waiting" | "right" | "wrong" | "none";
+            /** Actual Return */
+            actual_return: number | null;
+            /** Synthetic */
+            synthetic: boolean;
         };
         /**
          * Health
@@ -1511,6 +1747,28 @@ export interface components {
              */
             password: string;
         };
+        /**
+         * NoForecastView
+         * @description The model looked at the stock and gave no forecast.
+         */
+        NoForecastView: {
+            /** Model Id */
+            model_id: string;
+            /** Horizon */
+            horizon: number;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Made At
+             * Format: date-time
+             */
+            made_at: string;
+            /** Reason */
+            reason: string;
+        };
         /** OrderList */
         OrderList: {
             /** Orders */
@@ -1712,6 +1970,14 @@ export interface components {
             /** Quotes */
             quotes: components["schemas"]["LiveQuote"][];
             meta: components["schemas"]["DataMeta"];
+        };
+        /** RankedForecast */
+        RankedForecast: {
+            /** Rank */
+            rank: number;
+            /** Score */
+            score: number;
+            forecast: components["schemas"]["ForecastView"];
         };
         /** Ready */
         Ready: {
@@ -2014,6 +2280,22 @@ export interface components {
              */
             name: string | null;
         };
+        /**
+         * StockForecasts
+         * @description The newest answer for each horizon.
+         */
+        StockForecasts: {
+            /** Symbol */
+            symbol: string;
+            /** Forecasts */
+            forecasts: components["schemas"]["ForecastView"][];
+            /** Without */
+            without: components["schemas"]["NoForecastView"][];
+            /** Models */
+            models: components["schemas"]["ForecastModel"][];
+            /** Synthetic */
+            synthetic: boolean;
+        };
         /** ToolList */
         ToolList: {
             /** Tools */
@@ -2065,6 +2347,57 @@ export interface components {
             input_schema: {
                 [key: string]: unknown;
             };
+        };
+        /**
+         * TrackRecord
+         * @description What happened after a model's forecasts, also those that the ranking left out.
+         */
+        TrackRecord: {
+            /**
+             * Finished
+             * @description Forecasts made in time whose result is known.
+             */
+            finished: number;
+            /**
+             * Right
+             * @description A gain followed a chance of 50% or more, or none followed a lower one.
+             */
+            right: number;
+            /** Right Share */
+            right_share: number | null;
+            /**
+             * Gain Share
+             * @description How often a gain followed at all.
+             */
+            gain_share: number | null;
+            /**
+             * Sessions
+             * @description Different days on which the finished forecasts ended.
+             */
+            sessions: number;
+            /** Since */
+            since: string | null;
+            /** Needed */
+            needed: number;
+            /**
+             * Enough
+             * @description False: the track record is too short to judge the model.
+             */
+            enough: boolean;
+            /** Waiting */
+            waiting: number;
+            /**
+             * Without Result
+             * @description Ended, but nobody could trade or a price is missing.
+             */
+            without_result: number;
+            /**
+             * Late
+             * @description Made after the next open. Not counted anywhere else.
+             */
+            late: number;
+            /** Calibration */
+            calibration: components["schemas"]["CalibrationGroup"][];
         };
         /** TradingStateRequest */
         TradingStateRequest: {
@@ -4389,6 +4722,374 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventImpactList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    forecast_rankings_api_v1_forecasts_rankings_get: {
+        parameters: {
+            query?: {
+                /** @description Trading sessions ahead. */
+                horizon?: number;
+                allow_experimental?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastRankings"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    stock_forecasts_api_v1_forecasts_stocks__symbol__get: {
+        parameters: {
+            query?: {
+                horizon?: number | null;
+            };
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockForecasts"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    forecast_history_api_v1_forecasts_stocks__symbol__history_get: {
+        parameters: {
+            query?: {
+                /** @description Trading sessions ahead. */
+                horizon?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ForecastHistory"];
                 };
             };
             /**

@@ -16,6 +16,7 @@ HELP = """Commands you can use:
 - `/market` the market today
 - `/quote SYMBOL` the newest price. `quote SYMBOL` works too
 - `/price SYMBOL` recent prices
+- `/forecast SYMBOL` the newest forecast, with how often such forecasts were right
 - `/backtest momentum` test a strategy (`momentum`, `mean_reversion` or `equal_weight`)
 - `/replay momentum` the same strategies, order by order through the paper account's rules
 - `/portfolio` your paper account
@@ -43,6 +44,7 @@ COMMANDS = frozenset(
         "impacts",
         "price",
         "quote",
+        "forecast",
         "backtest",
         "replay",
         "research",
@@ -92,6 +94,11 @@ async def run_command(turn: Turn) -> None:
             await _call(turn, "get_quote", {"symbol": rest.split()[0].upper()})
         else:
             turn.say("Which stock? For example `/quote SYMBOL`.")
+    elif name == "forecast":
+        if rest:
+            await _call(turn, "get_stock_forecast", {"symbol": rest.split()[0].upper()})
+        else:
+            turn.say("Which stock? For example `/forecast SYMBOL`.")
     elif name == "analyze":
         if rest:
             await _call(turn, "get_live_analysis", {"symbol": rest.split()[0].upper()})

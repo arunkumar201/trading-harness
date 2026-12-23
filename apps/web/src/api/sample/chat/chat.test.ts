@@ -21,6 +21,7 @@ it.each([
   ["/price tcs", "get_price_history"],
   ["quote RELIANCE", "get_quote"],
   ["/quote tcs", "get_quote"],
+  ["/forecast nse:tcs", "get_stock_forecast"],
   ["/backtest momentum", "run_backtest"],
   ["/portfolio", "get_paper_account"],
   ["/buy RELIANCE 5", "draft_paper_order"],
@@ -96,6 +97,16 @@ it("keeps drafts over a reload, still for one order each", async () => {
   const { id } = await draft(reload(), "/buy LT 3");
   const order = await reload().confirmDraft(id);
   expect((await reload().confirmDraft(id)).id).toBe(order.id);
+});
+
+it("gives a forecast with its track record", async () => {
+  const { text } = await ask(testApi(), "/forecast TCS");
+  expect(text).toMatch(/TCS over 5 sessions: \d+\.\d\d% chance of a gain/);
+  expect(text).toMatch(/\d+ of its [\d,]+ finished forecasts were right/);
+  expect(text).toMatch(/The track record is too short/);
+  expect(text).toMatch(/not proven/);
+  expect(text).not.toMatch(/expected profit|guaranteed/i);
+  expect((await ask(testApi(), "/forecast")).text).toMatch(/Name a stock/);
 });
 
 it("says what went wrong when a tool fails", async () => {

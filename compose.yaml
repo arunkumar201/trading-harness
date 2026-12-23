@@ -33,6 +33,8 @@ x-backend: &backend
     OPENQUANT_DATA_DIR: /data/openquant
     # Alerts, their messages and the forecast record. Only `api` opens it.
     MONITORING_DB: /data/monitoring.db
+    # The forecast models, and the prices behind each forecast.
+    FORECAST_DIR: /data/forecasts
     # The worker does it.
     RESEARCH_IN_API: "false"
     # The health checks below and infra/observability/prometheus.yml use these.

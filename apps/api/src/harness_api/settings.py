@@ -86,6 +86,10 @@ class Settings(BaseSettings):
     monitoring_db: Path = Path("data/monitoring.db")
     # From HARNESS_NOTIFY_*. Every channel outside the app is off until it is switched on.
     notify: NotifySettings = NotifySettings()
+    # The models, and the input of each forecast. The worker reads and writes here.
+    forecast_dir: Path = Path("data/forecasts")
+    # With sample prices the worker trains its own models, so that forecasts show with no commands.
+    sample_models: bool = True
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"

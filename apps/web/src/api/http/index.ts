@@ -5,6 +5,7 @@ import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
+import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import {
   announcementsData,
   eventsData,
@@ -92,6 +93,24 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(
         `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,
         impactsData,
+        { signal },
+      ),
+    getForecastRankings: (horizon, allowExperimental, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/rankings?horizon=${horizon}&allow_experimental=${allowExperimental}`,
+        forecastRankings,
+        { signal },
+      ),
+    getForecasts: (symbol, horizon, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/stocks/${id(symbol)}${horizon === null ? "" : `?horizon=${horizon}`}`,
+        stockForecasts,
+        { signal },
+      ),
+    getForecastHistory: (symbol, horizon, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/stocks/${id(symbol)}/history?horizon=${horizon}`,
+        forecastHistory,
         { signal },
       ),
 

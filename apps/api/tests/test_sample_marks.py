@@ -77,6 +77,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": SYMBOL},
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
+    "get_stock_forecast": {"symbol": SYMBOL},
 }
 
 
@@ -111,6 +112,12 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
 
     found["order"] = placed = await ask("POST", paper + "/orders", order)
     found["cancelled"] = await ask("DELETE", paper + "/orders/{order_id}", order_id=placed["id"])
+    forecasts = "/api/v1/forecasts"
+    found["ranked forecasts"] = await ask("GET", forecasts + "/rankings")
+    found["forecasts"] = await ask("GET", forecasts + "/stocks/{symbol}", symbol=SYMBOL)
+    found["forecast history"] = await ask(
+        "GET", forecasts + "/stocks/{symbol}/history", symbol=SYMBOL
+    )
     tool = "/api/v1/tools/{name}"
     draft = await ask("POST", tool, {"arguments": order}, name="draft_paper_order")
     draft_id = draft["data"]["draft"]["id"]
