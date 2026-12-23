@@ -373,6 +373,50 @@ async def test_a_damaged_file_is_a_gap_with_its_reason(desk: Desk) -> None:
     assert "web page" in gap["detail"]
 
 
+async def test_a_file_without_a_usable_price_is_a_gap(desk: Desk) -> None:
+    desk.exchange.files["20261221"] = (
+        f"{HEADER}\n{MONDAY},STK,1,INE000A01001,HIGHLOW,EQ,10,9,9,10,5".encode()
+    )
+    desk.at(MONDAY, 18)
+    desk.start_worker()
+    job = backfill_job("nse", MONDAY, MONDAY)
+    await desk.queue.add(job)
+    assert (await ended(desk.queue, job.key)).progress["not_ok"] == 1
+    desk.at(date(2026, 12, 22), 9)
+    status = await desk.status()
+    assert status["last_complete_session"] is None
+    assert [(gap["day"], gap["status"]) for gap in status["gaps"]] == [(MONDAY, "failed")]
+
+
+async def test_a_backfill_that_loses_the_exchange_goes_on_later(desk: Desk) -> None:
+    days = trading_days("nse", date(2026, 12, 14), MONDAY)
+    desk.exchange.publish(*days)
+    desk.exchange.down = True
+    desk.at(MONDAY, 19)
+    desk.start_worker()
+    job = backfill_job("nse", days[0], days[-1])
+    await desk.queue.add(job)
+    await desk.waits(job.key, "ConnectError")
+    assert desk.days() == []
+    desk.exchange.down = False
+    desk.clock.forward(minutes=1)
+    done = await ended(desk.queue, job.key)
+    assert done.progress == {"sessions": len(days), "done": len(days), "not_ok": 0}
+    assert desk.days() == days
+
+
+async def test_repair_waits_for_a_backfill(desk: Desk) -> None:
+    day = date(2026, 12, 18)
+    desk.exchange.down = True  # so the backfill stays unfinished
+    desk.at(MONDAY, 21)
+    desk.start_worker()
+    job = backfill_job("nse", day, day)
+    await desk.queue.add(job)
+    await desk.waits(job.key, "ConnectError")
+    await desk.plan()
+    await desk.waits("nse_repair:2026-12-21", "A backfill is not finished yet.")
+
+
 async def test_a_year_without_a_holiday_list_says_so(desk: Desk) -> None:
     desk.clock.now = datetime(2031, 3, 3, tzinfo=UTC)
     status = await desk.status()
