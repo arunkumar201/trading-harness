@@ -1,4 +1,5 @@
 import { ApiError, type CallOptions, type HarnessApi } from "../client";
+import { SampleAudit } from "./account/audit";
 import { OrderDrafts } from "./account/drafts";
 import { openAccount } from "./account/opening";
 import { PaperAccount } from "./account/paper-account";
@@ -108,6 +109,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getBacktest: (id, { signal } = {}) => respond(({ runs }) => runs.get(id), signal),
 
     getAccount: read(({ account }) => account.snapshot()),
+    getRisk: read(({ account }) => account.risk()),
+    getAudit: (before, { signal } = {}) => respond(({ audit }) => audit.page(before), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
     confirmDraft: (id) => respond(({ drafts }) => drafts.confirm(id)),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
@@ -154,7 +157,8 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
       ),
   );
   const state = store.load() ?? openAccount(market, seed);
-  const account = new PaperAccount(market, store, now, state);
+  const audit = new SampleAudit(storage, now);
+  const account = new PaperAccount(market, store, now, state, (...entry) => audit.add(...entry));
   // First in line, so an order that a price fills is filled before anyone sees that price.
   market.onMove(() => account.onPrices());
   const monitoring = new SampleMonitoring(market, storage, now);
@@ -162,6 +166,7 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
   return {
     market,
     account,
+    audit,
     drafts: new OrderDrafts(account, storage, now),
     views: new MarketViews(market, now),
     runTool: sampleTools(market, seed, monitoring),

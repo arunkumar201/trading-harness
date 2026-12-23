@@ -1,5 +1,6 @@
 import type {
   AccountSnapshot,
+  AuditPage,
   BacktestRun,
   BacktestRunSummary,
   BacktestSpec,
@@ -14,6 +15,7 @@ import type {
   OrderTicket,
   OrderView,
   QuoteBatch,
+  RiskData,
   ScreenerData,
   ServicesData,
   Session,
@@ -60,6 +62,10 @@ export interface HarnessApi {
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
 
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
+  /** Every risk limit and how much of it is used now. */
+  getRisk(options?: CallOptions): Promise<RiskData>;
+  /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
+  getAudit(before: number | null, options?: CallOptions): Promise<AuditPage>;
   /** A refused order resolves with status REJECTED and a reason. It does not reject. */
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
   /**

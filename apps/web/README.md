@@ -1,8 +1,8 @@
 # Trading workspace (web)
 
 React, Vite, TypeScript, Tailwind and shadcn/ui. One screen with a watchlist, a chart, a screener,
-paper trading, alerts, news, backtests and a chat beside them. Paper trading only: nothing here can
-reach a broker.
+paper trading, risk limits, alerts, news, backtests, an audit log, the state of the data and a chat
+beside them. Paper trading only: nothing here can reach a broker.
 
 ## Run it
 

@@ -43,7 +43,7 @@ All JSON is snake_case. The web app's types come from this API: after a change t
 
 Money and prices of the paper account are decimal text, such as `"100000000.01"`, because a JSON number
 can't hold every amount: all rupee fields of `AccountSnapshot`, `OrderView`, `OrderTicket`, `RiskLimits` (also
-`tick_size`) and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
+`tick_size`), `LimitUse` and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
 are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them.
 
 Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
@@ -64,6 +64,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
+| `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
+| `GET /api/v1/audit?before=120&limit=100` | `{"entries":[AuditEntry],"next":int\|null}`, newest first. `next` is the `before` of the following page; `limit` is at most 200 |
 | `POST /api/v1/paper/orders` body `OrderTicket` | `OrderView` (a refused order is 200 with `status:"REJECTED"` and `reason`) |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
@@ -105,6 +107,12 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // RiskLimits {"version","max_order_value","max_quantity","max_position_pct","max_sector_pct","max_gross_exposure_pct",
 //   "max_open_positions","max_daily_loss","max_drawdown_pct","price_collar_pct","circuit_band_pct","tick_size",
 //   "max_orders_per_second","max_auto_fills_per_strategy","max_price_age_sessions","instrument_rules"}
+// RiskView {"limits_version":1,"limits":[LimitUse],"exceptions":["SYMBOL"],"trading_state","trading_state_reason","synthetic","as_of"}
+// LimitUse {"name":"max_daily_loss","unit":"inr|percent|count","limit":"30000.00","used":"1200.00"|null,"used_pct":4.0|null,"subject":str|null}
+//   Holdings and waiting buys count, as in the checks. `used` is null for a limit on each single order. `used_pct` is rounded
+//   down, so 100 means the limit is reached. `subject` is the stock, sector or strategy that uses the most. `exceptions` are
+//   the stocks with rules of their own.
+// AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null}
 // Books = "ok|pending|differences|unreadable|unknown"
 ```
 
