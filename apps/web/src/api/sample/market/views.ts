@@ -1,8 +1,9 @@
-import type { MarketOverview, Mover, ScreenerData, ScreenerRow } from "../../types";
+import type { MarketOverview, MarketRegime, Mover, ScreenerData, ScreenerRow } from "../../types";
 import { rsi, sma } from "@/lib/indicators";
 import { at, toRupees } from "../money";
 import { sampleMeta } from "../meta";
 import type { SampleMarket } from "./market";
+import { regimeOf } from "./regime";
 import { isoDate } from "./session";
 
 const YEAR = 252;
@@ -86,6 +87,16 @@ export class MarketViews {
         index: { name: `Sample ${movers.length} index`, points: this.index() },
       };
     });
+  }
+
+  regime(): MarketRegime {
+    const { index, meta } = this.overview();
+    return {
+      ...regimeOf(index.points.map(({ value }) => value)),
+      index: index.name,
+      members: this.market.companies.length,
+      meta,
+    };
   }
 
   private mover({ symbol, name }: { symbol: string; name: string }): Mover {

@@ -51,7 +51,7 @@ class Desk:
         return Desk(self.path, self.calendar, self.clock)
 
     def add(self, trigger: dict[str, Any], **fields: Any) -> str:
-        if trigger["kind"] != "event":
+        if trigger["kind"] not in ("event", "daily_loss"):
             fields.setdefault("instrument_id", STOCK)
         spec = AlertSpec.model_validate({"name": "test", "trigger": trigger, **fields})
         rule = self.store.create(spec, "arun")

@@ -1,17 +1,19 @@
-import type { useStockRankings } from "@/api/tool-queries";
-import type { RankedStock, StockRankings } from "@/api/types";
+import type { useForecastRankings } from "@/api/queries";
+import type { ForecastRankings, RankedForecast } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
+import { formatReturn, formatShare } from "@/lib/forecast-words";
 import { formatDate, toneClass } from "@/lib/format";
-import { toKey } from "@/lib/instrument";
+import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { usePreferences } from "@/workspace/preferences";
 
-import { formatReturn, formatShare, rejectedText } from "./words";
+import { RetiredBadge } from "./model-marks";
+import { leftOutText } from "./words";
 
 interface Props {
   selected: string;
   allowExperimental: boolean;
-  query: ReturnType<typeof useStockRankings>;
+  query: ReturnType<typeof useForecastRankings>;
 }
 
 export function RankingsSection({ selected, allowExperimental, query }: Props) {
@@ -20,9 +22,9 @@ export function RankingsSection({ selected, allowExperimental, query }: Props) {
     <section aria-label="Rankings" className="border-b">
       {data ? (
         <Rankings
-          rankings={data.data}
+          rankings={data}
           selected={selected}
-          isHeldBack={data.data.model_status === "experimental" && !allowExperimental}
+          showsBearish={data.bearish_tested || allowExperimental}
         />
       ) : error ? (
         <ErrorState error={error} onRetry={() => void refetch()} />
@@ -36,32 +38,47 @@ export function RankingsSection({ selected, allowExperimental, query }: Props) {
 function Rankings({
   rankings,
   selected,
-  isHeldBack,
+  showsBearish,
 }: {
-  rankings: StockRankings;
+  rankings: ForecastRankings;
   selected: string;
-  isHeldBack: boolean;
+  showsBearish: boolean;
 }) {
-  const { bullish, bearish, considered, rejected, as_of_session } = rankings;
-  if (isHeldBack && !bullish.length && !bearish.length) {
+  const { bullish, bearish, considered, left_out, as_of, model, without_forecast } = rankings;
+  if (!model) {
+    return <p className="px-2.5 py-3">No model has saved a forecast this far ahead yet.</p>;
+  }
+  if (rankings.held_back) {
     return (
       <p className="px-2.5 py-3">
-        No stock is ranked, because the model has not passed its release checks. To see its ranking
-        anyway, turn on experimental models above.
+        No stock is ranked, because the model{" "}
+        {model.stage === "retired" ? "is retired" : "has not been approved for use"}. To see its
+        ranking anyway, turn on experimental models above.
       </p>
     );
   }
-  const leftOut = rejectedText(rejected);
+  const leftOut = leftOutText(left_out);
   return (
     <>
       <p className="px-2.5 pt-2 text-xs text-muted-foreground">
         {considered} stocks checked
-        {as_of_session && ` on prices up to ${formatDate(as_of_session)}`}.
+        {as_of && ` on prices up to ${formatDate(as_of)}`}, by {model.id}.
         {leftOut && ` Left out: ${leftOut}.`}
+        {without_forecast > 0 && ` ${without_forecast} without a forecast.`}{" "}
+        {model.stage === "retired" && <RetiredBadge />}
       </p>
       <div className="@3xl:grid @3xl:grid-cols-2 @3xl:divide-x">
         <RankingTable title="Bullish" way="rise" stocks={bullish} selected={selected} />
-        <RankingTable title="Bearish" way="fall" stocks={bearish} selected={selected} />
+        {showsBearish ? (
+          <RankingTable title="Bearish" way="fall" stocks={bearish} selected={selected} />
+        ) : (
+          <div className="px-2.5 py-3">
+            <h3 className="font-medium">Bearish</h3>
+            <p className="text-muted-foreground">
+              Not shown, because the model has not passed its own test for this list.
+            </p>
+          </div>
+        )}
       </div>
     </>
   );
@@ -78,12 +95,12 @@ function RankingTable({
 }: {
   title: string;
   way: "rise" | "fall";
-  stocks: readonly RankedStock[];
+  stocks: readonly RankedForecast[];
   selected: string;
 }) {
   const setSymbol = usePreferences((state) => state.setSymbol);
-  const spec = stocks[0]?.forecast.spec;
-  if (!spec) {
+  const first = stocks[0]?.forecast;
+  if (!first) {
     return (
       <div className="px-2.5 py-3">
         <h3 className="font-medium">{title}</h3>
@@ -113,20 +130,20 @@ function RankingTable({
               Gain chance
             </th>
             <th scope="col" className={WIDE}>
-              Touches {formatReturn(spec.target)}
+              Touches {formatReturn(first.target)}
             </th>
             <th scope="col" className={WIDE}>
-              Touches {formatReturn(-spec.loss)}
+              Touches {formatReturn(-first.loss)}
             </th>
           </tr>
         </thead>
         <tbody>
           {stocks.map(({ rank, forecast }) => {
-            const key = toKey(forecast.instrument_id);
+            const key = forecast.symbol;
             const isSelected = key === selected;
             const { expected_return, net_expected_return } = forecast;
             return (
-              <tr key={forecast.forecast_id} className={cn("relative", isSelected && "bg-accent")}>
+              <tr key={forecast.id} className={cn("relative", isSelected && "bg-accent")}>
                 <td className="w-full max-w-0">
                   {/* The button covers the whole row, so a click anywhere selects it. */}
                   <button
@@ -139,7 +156,7 @@ function RankingTable({
                     <span aria-hidden className="font-normal text-muted-foreground">
                       {rank}{" "}
                     </span>
-                    {key}
+                    {labelOf(key)}
                   </button>
                 </td>
                 <td className={cn(WIDE, toneClass(expected_return))}>
@@ -148,9 +165,9 @@ function RankingTable({
                 <td className={cn("num", toneClass(net_expected_return))}>
                   {formatReturn(net_expected_return)}
                 </td>
-                <td className="num">{formatShare(forecast.prob_positive)}</td>
-                <td className={WIDE}>{formatShare(forecast.prob_target)}</td>
-                <td className={WIDE}>{formatShare(forecast.prob_loss)}</td>
+                <td className="num">{formatShare(forecast.probability)}</td>
+                <td className={WIDE}>{formatShare(forecast.probability_target)}</td>
+                <td className={WIDE}>{formatShare(forecast.probability_loss)}</td>
               </tr>
             );
           })}

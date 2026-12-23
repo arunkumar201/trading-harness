@@ -13,13 +13,16 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 import structlog
-from harness.connectors import PaperConnector
+from harness.connectors import PaperAccountInput, PaperConnector
+from harness.limit_use import RiskView
 from harness.market import MarketDataProvider
+from harness.orders import Order
 from harness.paper import (
     AccountSnapshot,
     Clock,
@@ -30,13 +33,16 @@ from harness.paper import (
     TradingState,
     utc_now,
 )
-from harness.tools import Health, Tool, ToolResult
-from sqlalchemy import insert, select, update
+from harness.performance import PaperPerformance, paper_performance
+from harness.risk import RiskLimits
+from harness.tools import Health, Tool, ToolError, ToolResult
+from sqlalchemy import insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
-from harness_api.context import caller
+from harness_api.auth.roles import check_fresh_login, check_role
+from harness_api.context import Role, caller
 from harness_api.db import (
     DomainEventRow,
     OutboxRow,
@@ -104,6 +110,8 @@ class PaperService:
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
+        # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
+        self.fence: Step | None = None
 
     # --- starting -------------------------------------------------------------------------------
 
@@ -151,8 +159,63 @@ class PaperService:
     async def snapshot(self) -> AccountSnapshot:
         return await self.apply(lambda account: account.snapshot(), "account.refresh")
 
+    async def risk(self) -> RiskView:
+        return await self.apply(lambda account: account.risk(), "account.refresh")
+
+    async def performance(self) -> PaperPerformance:
+        """The equity curve and what follows from it, from the sessions in the saved events."""
+
+        def look(account: PaperAccount) -> tuple[AccountSnapshot, list[State]]:
+            return account.snapshot(), _sessions_started(account.pending_events)
+
+        shown, new = await self.apply(look, "account.refresh")
+        row = DomainEventRow
+        async with self._sessions() as session:
+            saved = await session.scalars(
+                select(row.payload)
+                .where(row.account_id == self.account_id, row.type == "SessionStarted")
+                .order_by(row.seq)
+            )
+            # When ``core`` writes, sessions it hasn't saved yet are only in ``new``.
+            started = {event["session"]: event for event in [*new, *saved]}
+        return await asyncio.to_thread(
+            paper_performance,
+            self.provider,
+            [started[day] for day in sorted(started)],
+            as_of=shown.as_of,
+            equity=shown.equity,
+        )
+
     async def place(self, ticket: OrderTicket) -> OrderView:
         return await self.apply(lambda account: account.place_order(ticket), "order.place")
+
+    async def orders(
+        self, limit: int, before: str | None = None
+    ) -> tuple[list[OrderView], str | None]:
+        """Newest first, and the cursor for the page after it. ``before`` is such a cursor."""
+        with suppress(ToolError):  # no prices: the saved orders can still be shown
+            await self.snapshot()
+        return await self._saved_orders(limit, before)
+
+    async def _saved_orders(
+        self, limit: int, before: str | None
+    ) -> tuple[list[OrderView], str | None]:
+        row = PaperOrderRow
+        query = select(row).where(row.account_id == self.account_id)
+        async with self._sessions() as session:
+            if before is not None:
+                last = await session.get(row, (self.account_id, before))
+                if last is None:
+                    raise ApiError(422, "invalid_request", "There is no such cursor.")
+                query = query.where(tuple_(row.placed_at, row.id) < tuple_(last.placed_at, last.id))
+            query = query.order_by(row.placed_at.desc(), row.id.desc()).limit(limit + 1)
+            synthetic = self.provider.synthetic  # the account is per price source
+            found = [
+                Order.from_state(r.detail).view(synthetic=synthetic)
+                for r in await session.scalars(query)
+            ]
+        page = found[:limit]
+        return page, page[-1].id if len(found) > limit else None
 
     async def has_order(self, order_id: str) -> bool:
         async with self._sessions() as session:
@@ -162,21 +225,42 @@ class PaperService:
         return await self.apply(lambda account: account.cancel_order(order_id), "order.cancel")
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
-        """Stopping is open to every caller. Allowing more needs a person who just logged in."""
+        """Any trader but the chat can stop. Allowing more needs a person who just logged in, and
+        starting again needs an admin."""
         who = caller()
+        if state == "ACTIVE":
+            check_role(who, Role.ADMIN)
         if state != "HALTED":
-            if not who.is_person:
-                raise ApiError(403, "forbidden", "Only a person who is logged in can do this.")
-            if not who.fresh:
-                raise ApiError(
-                    403, "fresh_login_required", "Log in again first. This needs a recent login."
-                )
-        operator = who.actor
+            check_fresh_login(who)
         return await self.apply(
-            lambda account: account.set_trading_state(state, operator=operator, reason=reason),
+            lambda account: account.set_trading_state(state, actor=who.as_actor, reason=reason),
             f"trading.{state.lower()}",
             reason,
         )
+
+    async def set_limits(self, limits: RiskLimits, reason: str) -> AccountSnapshot:
+        """Only an admin who just logged in. ``limits.version`` is the version that was edited."""
+        who = caller()
+        check_role(who, Role.ADMIN)
+        check_fresh_login(who)
+
+        def change(account: PaperAccount) -> AccountSnapshot:
+            now = account.limits.version
+            if limits.model_copy(update={"version": now}) == account.limits:
+                return account.snapshot()  # a repeat changes nothing
+            if limits.version != now:
+                raise ApiError(
+                    409,
+                    "conflict",
+                    f"The limits changed meanwhile and are at version {now}. Load them again.",
+                )
+            account.set_limits(limits, operator=who.actor, reason=reason)
+            return account.snapshot()
+
+        return await self.apply(change, "limits.change", reason)
+
+    async def close(self) -> None:
+        """Nothing to close here. The one that writes through ``core`` has a connection."""
 
     async def confirm(self, draft_id: str) -> OrderView:
         """Place a draft's order exactly once. A second confirm returns that same order."""
@@ -261,10 +345,13 @@ class PaperService:
                         if not changed or await self._save(session, version, before, after):
                             if changed:
                                 _only_a_person_loosens(before, after)
+                                _only_an_admin_changes_limits(before, after)
                                 await self._record(session, version + 1, before, after, events)
                                 await self._write_audit(session, action, reason, before, after)
                             if last is not None:
                                 await last(session, outcome)
+                            if self.fence is not None:
+                                await self.fence(session)
                             committing = True
                             await session.commit()
                             if changed:
@@ -394,16 +481,18 @@ class PaperService:
         after: State,
     ) -> None:
         old, new = _orders(before), _orders(after)
+        with_limits = _limits_changed(before, after)
         touched = [order_id for order_id, order in new.items() if old.get(order_id) != order]
         if reason is None:
             reason = next((r for i in touched if (r := new[i].get("reason"))), None)
         await self._audit.add(
             session,
             action,
+            target=self.account_id,
             before=None
             if before is None
-            else _summary(before, [old[i] for i in touched if i in old]),
-            after=_summary(after, [new[i] for i in touched]),
+            else _summary(before, [old[i] for i in touched if i in old], with_limits),
+            after=_summary(after, [new[i] for i in touched], with_limits),
             reason=reason,
             limits_version=after["limits"]["version"],
         )
@@ -443,6 +532,10 @@ def _differences(account: PaperAccount) -> tuple[str, ...]:
     return tuple(str(d) for d in account.reconcile())
 
 
+def _sessions_started(events: Iterable[DomainEvent]) -> list[State]:
+    return [event.payload for event in events if event.type == "SessionStarted"]
+
+
 def _orders(state: State | None) -> dict[str, dict[str, Any]]:
     return {order["id"]: order for order in (state or {}).get("orders", [])}
 
@@ -454,7 +547,16 @@ def _trading(state: State) -> tuple[TradingState, str | None]:
     return ("HALTED", stop["reason"]) if stop["engaged"] else ("ACTIVE", None)
 
 
-def _summary(state: State, orders: list[dict[str, Any]]) -> dict[str, Any]:
+def _limits_changed(before: State | None, after: State) -> bool:
+    if before is None:
+        return False
+    # Saved before limits had a version: the first one.
+    return bool(before["limits"].get("version", 1) != after["limits"]["version"])
+
+
+def _summary(
+    state: State, orders: list[dict[str, Any]], with_limits: bool = False
+) -> dict[str, Any]:
     trading, reason = _trading(state)
     return {
         "trading_state": trading,
@@ -462,6 +564,7 @@ def _summary(state: State, orders: list[dict[str, Any]]) -> dict[str, Any]:
         "cash": state["cash"],
         "positions": {symbol: p["quantity"] for symbol, p in state["positions"].items()},
         "orders": orders,
+        **({"limits": state["limits"]} if with_limits else {}),
     }
 
 
@@ -471,6 +574,13 @@ def _only_a_person_loosens(before: State | None, after: State) -> None:
         return
     if _FREEDOM[_trading(after)[0]] > _FREEDOM[_trading(before)[0]]:
         raise ApiError(403, "forbidden", "Only a person who is logged in can start trading again.")
+
+
+def _only_an_admin_changes_limits(before: State | None, after: State) -> None:
+    """The same for the limits, whatever code ran."""
+    if _limits_changed(before, after):
+        check_role(caller(), Role.ADMIN)
+        check_fresh_login(caller())
 
 
 @dataclass(frozen=True, slots=True)
@@ -492,15 +602,35 @@ class StoredPaperConnector(PaperConnector):
     def tools(self) -> Iterable[Tool]:
         for tool in super().tools():
             if tool.name == "draft_paper_order":
-                yield Tool(
-                    tool.name,
-                    tool.description,
-                    tool.input_model,
-                    self._saving_draft(tool.handler),
-                    tool.effect,
-                )
+                yield replace(tool, handler=self._saving_draft(tool.handler))
             else:
                 yield tool
+        yield Tool(
+            name="get_paper_performance",
+            description="How the paper account did since it started: daily equity, return after "
+            "charges, worst fall, volatility and Sharpe, against holding every stock equally. "
+            "Fractions: 0.05 is 5%. A figure without a value says why; never estimate it.",
+            input_model=PaperAccountInput,
+            handler=self._performance,
+        )
+
+    async def _performance(self, args: PaperAccountInput) -> ToolResult:
+        found = await self._service.performance()
+        parts = [
+            f"{name}: {metric.reason if metric.value is None else f'{metric.value:.2%}.'}"
+            for name, metric in (
+                ("Return after charges", found.total_return),
+                ("Benchmark", found.benchmark.total_return),
+                ("Worst fall", found.max_drawdown),
+            )
+        ]
+        return ToolResult(
+            summary=f"The paper account from {found.since} to {found.as_of}. {' '.join(parts)}",
+            data=found.model_dump(mode="json"),
+            source=f"Paper account on {found.source}",
+            as_of=found.as_of.isoformat(),
+            synthetic=found.synthetic,
+        )
 
     def _saving_draft(
         self, check: Callable[[Any], Awaitable[ToolResult]]
@@ -523,8 +653,11 @@ class StoredPaperConnector(PaperConnector):
                 return Health.DOWN, DATABASE_DOWN
             raise
 
+    async def cancel(self, order_id: str) -> OrderView:
+        return await self._service.cancel(order_id)
+
     async def read[T](self, action: Callable[[PaperAccount], T]) -> T:
         return await self._service.apply(action, "account.refresh")
 
     async def change[T](self, action: Callable[[PaperAccount], T]) -> T:
-        return await self._service.apply(action, "order.cancel")
+        raise RuntimeError("the paper service makes every change")

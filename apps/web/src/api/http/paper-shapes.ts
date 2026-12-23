@@ -1,5 +1,13 @@
-import { type AccountSnapshot, ORDER_TYPES, type OrderView } from "../types";
-import { flag, list, nullable, number, object, oneOf, text } from "./decode";
+import {
+  type AccountSnapshot,
+  type AuditPage,
+  type Metric,
+  ORDER_TYPES,
+  type OrderView,
+  type PaperPerformance,
+  type RiskData,
+} from "../types";
+import { flag, list, money, nullable, number, object, oneOf, text, withDefault } from "./decode";
 import { stockKey } from "./market-shapes";
 
 export const orderView = object<OrderView>({
@@ -9,42 +17,109 @@ export const orderView = object<OrderView>({
   quantity: number,
   filled_quantity: number,
   order_type: oneOf(ORDER_TYPES),
-  // Older answers leave these two out.
-  price: nullable(number),
-  trigger_price: nullable(number),
+  price: nullable(money),
+  trigger_price: nullable(money),
   status: oneOf(["OPEN", "PARTIAL", "COMPLETE", "CANCELLED", "REJECTED"]),
-  average_price: nullable(number),
-  charges: number,
+  average_price: nullable(money),
+  charges: money,
   reason: nullable(text),
   placed_at: text,
+  filled_at: nullable(text),
+  state: nullable(
+    oneOf([
+      "INITIALIZED",
+      "DENIED",
+      "SUBMITTED",
+      "ACCEPTED",
+      "PARTIALLY_FILLED",
+      "FILLED",
+      "CANCEL_PENDING",
+      "CANCELED",
+      "REJECTED",
+      "EXPIRED",
+      "UNKNOWN",
+    ]),
+  ),
 });
 
 export const accountSnapshot = object<AccountSnapshot>({
-  cash: number,
-  equity: number,
-  starting_cash: number,
-  realised_pnl: number,
-  unrealised_pnl: number,
-  charges_paid: number,
+  cash: money,
+  equity: money,
+  starting_cash: money,
+  realised_pnl: money,
+  unrealised_pnl: money,
+  charges_paid: money,
   positions: list(
     object({
       symbol: stockKey,
       quantity: number,
-      average_price: number,
-      last_price: number,
-      market_value: number,
-      unrealised_pnl: number,
+      average_price: money,
+      last_price: money,
+      market_value: money,
+      unrealised_pnl: money,
       sellable_quantity: number,
     }),
   ),
   orders: list(orderView),
   limits: object({
-    max_order_value: number,
+    max_order_value: money,
     max_position_pct: number,
     max_open_positions: number,
-    max_daily_loss: number,
+    max_daily_loss: money,
+    tick_size: withDefault(money, "0.01"),
   }),
   kill_switch: object({ engaged: flag, reason: nullable(text) }),
   synthetic: flag,
-  as_of: nullable(text),
+  as_of: text,
+});
+
+export const riskData = object<RiskData>({
+  limits_version: number,
+  limits: list(
+    object({
+      name: text,
+      unit: oneOf(["inr", "percent", "count"]),
+      limit: money,
+      used: nullable(money),
+      used_pct: nullable(number),
+      subject: nullable(text),
+    }),
+  ),
+  exceptions: list(stockKey),
+  trading_state: oneOf(["ACTIVE", "REDUCING", "HALTED"]),
+  trading_state_reason: nullable(text),
+  synthetic: flag,
+  as_of: text,
+});
+
+const metric = object<Metric>({ value: nullable(number), reason: nullable(text) });
+
+export const paperPerformance = object<PaperPerformance>({
+  since: text,
+  as_of: text,
+  sessions: number,
+  points: list(object({ date: text, equity: money, benchmark: nullable(number) })),
+  total_return: metric,
+  max_drawdown: metric,
+  volatility: metric,
+  sharpe: metric,
+  benchmark: object({ name: text, note: text, total_return: metric }),
+  excess_return: metric,
+  source: text,
+  synthetic: flag,
+});
+
+export const auditPage = object<AuditPage>({
+  entries: list(
+    object({
+      seq: number,
+      at: text,
+      actor: text,
+      action: text,
+      reason: nullable(text),
+      limits_version: nullable(number),
+      trace_id: nullable(text),
+    }),
+  ),
+  next: nullable(number),
 });

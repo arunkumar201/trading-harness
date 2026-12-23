@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import suppress
+from dataclasses import replace
 from typing import Any
 
 import structlog
@@ -21,6 +22,7 @@ from harness.connectors import ResearchConnector
 from harness.market import MarketDataProvider
 from harness.research import BacktestReport, BacktestSpec, run_backtest
 from harness.tools import Tool, ToolError, ToolInput, ToolResult
+from harness_backtest import replay_tool
 
 log = structlog.get_logger("harness_api.backtests")
 
@@ -39,22 +41,26 @@ def _start(factory: ProviderFactory) -> None:
     _provider = factory()
 
 
-def _loaded() -> MarketDataProvider:
+def loaded() -> MarketDataProvider:
     assert _provider is not None  # noqa: S101 - set by _start
     return _provider
 
 
 def _warm() -> None:
     with suppress(ToolError):  # no prices loaded yet
-        _loaded().last_session()
+        loaded().last_session()
 
 
 def _backtest(spec: BacktestSpec) -> BacktestReport:
-    return run_backtest(_loaded(), spec)
+    return run_backtest(loaded(), spec)
+
+
+def _tools(provider: MarketDataProvider) -> list[Tool]:
+    return [*ResearchConnector(provider).tools(), replay_tool(provider)]
 
 
 def _tool(name: str, arguments: ToolInput) -> ToolResult:
-    tool = next(t for t in ResearchConnector(_loaded()).tools() if t.name == name)
+    tool = next(t for t in _tools(loaded()) if t.name == name)
 
     async def run() -> ToolResult:
         return await tool.handler(arguments)
@@ -65,7 +71,7 @@ def _tool(name: str, arguments: ToolInput) -> ToolResult:
 # --- in the server ----------------------------------------------------------------------------
 
 
-class _Worker:
+class Worker:
     def __init__(self, factory: ProviderFactory) -> None:
         self._factory = factory
         self._pool: ProcessPoolExecutor | None = None
@@ -101,8 +107,8 @@ class _Worker:
 class BacktestPool:
     def __init__(self, factory: ProviderFactory, *, workers: int, timeout: float) -> None:
         self._timeout = timeout
-        self._workers = [_Worker(factory) for _ in range(workers)]
-        self._free: asyncio.Queue[_Worker] = asyncio.Queue()
+        self._workers = [Worker(factory) for _ in range(workers)]
+        self._free: asyncio.Queue[Worker] = asyncio.Queue()
         for worker in self._workers:
             self._free.put_nowait(worker)
         self._running: set[asyncio.Task[Any]] = set()
@@ -160,7 +166,7 @@ class BacktestPool:
 
 
 class PooledResearchConnector(ResearchConnector):
-    """The harness's research tools, run in the pool and saved."""
+    """The harness's research tools and the replay, run in the pool. Backtests are saved."""
 
     def __init__(
         self,
@@ -175,10 +181,7 @@ class PooledResearchConnector(ResearchConnector):
         self._save = save
 
     def tools(self) -> list[Tool]:
-        return [
-            Tool(t.name, t.description, t.input_model, self._handler(t.name), t.effect)
-            for t in super().tools()
-        ]
+        return [replace(tool, handler=self._handler(tool.name)) for tool in _tools(self._provider)]
 
     def _handler(self, name: str) -> Callable[[Any], Awaitable[ToolResult]]:
         async def handle(arguments: ToolInput) -> ToolResult:

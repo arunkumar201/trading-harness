@@ -1,11 +1,16 @@
 import { ApiError, type CallOptions } from "../client";
-import type { Session } from "../types";
-import { flag, object } from "./decode";
+import { ROLES, type RequestBody, type Session } from "../types";
+import { flag, nullable, object, oneOf, text } from "./decode";
 import { isStatus } from "./errors";
 import type { Transport } from "./transport";
 
 const PATH = "/api/v1/session";
-const session = object<Session>({ required: flag, authenticated: flag });
+const session = object<Session>({
+  required: flag,
+  authenticated: flag,
+  role: nullable(oneOf(ROLES)),
+  name: nullable(text),
+});
 
 export async function getSession(
   transport: Transport,
@@ -24,14 +29,17 @@ export async function getSession(
 }
 
 /** The password is sent once and kept nowhere. The backend answers with an httpOnly cookie. */
-export async function signIn(transport: Transport, password: string): Promise<void> {
+export async function signIn(transport: Transport, password: string, name?: string): Promise<void> {
   try {
-    await transport.send(PATH, { method: "POST", body: { password } });
+    await transport.send(PATH, {
+      method: "POST",
+      body: (name ? { name, password } : { password }) satisfies RequestBody<"LoginRequest">,
+    });
   } catch (error) {
     if (isStatus(error, 401)) {
       throw new ApiError(
         "unauthorized",
-        "That password wasn't accepted. Check it and try again.",
+        `That ${name ? "name or " : ""}password wasn't accepted. Check it and try again.`,
         401,
       );
     }

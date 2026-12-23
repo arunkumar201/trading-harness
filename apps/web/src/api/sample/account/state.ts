@@ -19,6 +19,8 @@ export interface StoredOrder {
   charges: number;
   reason: string | null;
   placedAt: string;
+  /** Left out while it waits, and on orders saved before this was kept. */
+  filledAt?: string;
 }
 
 export interface Holding {
@@ -29,6 +31,11 @@ export interface Holding {
   /** The session of the latest buy, and how many shares it added. They can't be sold in it (T+1). */
   boughtSession: number;
   boughtQuantity: number;
+}
+
+export interface SessionEquity {
+  session: number;
+  equity: number;
 }
 
 export interface AccountState {
@@ -42,7 +49,9 @@ export interface AccountState {
   nextOrder: number;
   kill: { engaged: boolean; reason: string | null };
   /** Equity at the previous close, which the daily loss is measured from. */
-  dayStart: { session: number; equity: number };
+  dayStart: SessionEquity;
+  /** Equity at each close since the account opened. An account saved by an older version has none. */
+  closes?: SessionEquity[];
 }
 
 export const STARTING_CASH = 1_000_000 * 100;
@@ -52,6 +61,8 @@ export const LIMITS = {
   max_position_pct: 25,
   max_open_positions: 10,
   max_daily_loss: 30_000,
+  /** The bands of the exchange decide. No step of theirs is smaller. */
+  tick_size: 0.01,
 } as const;
 
 /** Cash plus the cost of what is held plus charges, less realised profit, is always the starting cash. */
@@ -72,6 +83,9 @@ const isHolding = (value: unknown): boolean =>
   value["quantity"] > 0 &&
   [value["cost"], value["boughtSession"], value["boughtQuantity"]].every(isWhole);
 
+const isSessionEquity = (value: unknown): boolean =>
+  isRecord(value) && isWhole(value["session"]) && isWhole(value["equity"]);
+
 const STATUSES: unknown[] = ["OPEN", "COMPLETE", "CANCELLED", "REJECTED"];
 const TYPES: readonly unknown[] = ORDER_TYPES;
 
@@ -86,20 +100,20 @@ const isOrder = (value: unknown): boolean =>
   isWhole(value["filled"]) &&
   isWhole(value["charges"]) &&
   [value["price"], value["trigger"], value["averagePrice"]].every((v) => orNull(isWhole, v)) &&
-  orNull(isText, value["reason"]);
+  orNull(isText, value["reason"]) &&
+  (value["filledAt"] === undefined || isText(value["filledAt"]));
 
 /** Browser storage can be edited or half written, so a saved account is checked before it is used. */
 export function isAccountState(value: unknown): value is AccountState {
   if (!isRecord(value)) return false;
-  const { kill, dayStart, holdings, orders } = value;
+  const { kill, dayStart, closes, holdings, orders } = value;
   return (
     ["seed", "cash", "realised", "charges", "nextOrder"].every((name) => isWhole(value[name])) &&
     isRecord(kill) &&
     typeof kill["engaged"] === "boolean" &&
     orNull(isText, kill["reason"]) &&
-    isRecord(dayStart) &&
-    isWhole(dayStart["session"]) &&
-    isWhole(dayStart["equity"]) &&
+    isSessionEquity(dayStart) &&
+    (closes === undefined || (Array.isArray(closes) && closes.every(isSessionEquity))) &&
     Array.isArray(holdings) &&
     holdings.every(isHolding) &&
     Array.isArray(orders) &&

@@ -31,12 +31,30 @@ x-backend: &backend
     REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/setup.sh first}@redis:6379/0
     # Where MARKET_PROVIDER=bhavcopy keeps the exchange's price files. The rest of the disk is read-only.
     OPENQUANT_DATA_DIR: /data/openquant
+    # Alerts, their messages and the forecast record. Only `api` opens it.
+    MONITORING_DB: /data/monitoring.db
+    # The forecast models, and the prices behind each forecast.
+    FORECAST_DIR: /data/forecasts
+    # The worker does it.
+    RESEARCH_IN_API: "false"
+    # The health checks below and infra/observability/prometheus.yml use these.
+    CORE_PORT: 8001
+    MARKET_PORT: 8002
+    WORKER_PORT: 8003
+    # scripts/start.sh --metrics sets it. Without it no traces are made.
+    OTEL_EXPORTER_OTLP_ENDPOINT: ${JAEGER_URL:-}
   volumes: [market-data:/data]
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
   networks: [data, app, integrations]
   stop_grace_period: 30s
+
+x-health: &health
+  interval: 10s
+  timeout: 5s
+  retries: 6
+  start_period: 30s
 
 services:
   web:
@@ -62,25 +80,58 @@ services:
 
   api:
     <<: *backend
+    # Only core writes the account. The API sends it each change, signed with CORE_SECRET from .env.
+    environment:
+      <<: *backend-env
+      CORE_URL: http://core:8001
+      TRUSTED_PROXY: web # only this container may say who is calling, for the login and rate limits
     ports: ["127.0.0.1:${API_PORT:-8000}:8000"]
     healthcheck:
+      <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 6
-      start_period: 30s
 
-  # Runs queued research. Optional: the API does it unless RESEARCH_IN_API=false. infra/README.md says how.
+  # Live prices for the other processes. Never start a second copy: readers would switch between the two.
+  market:
+    <<: *backend
+    command: [python, -m, harness_api.market]
+    environment:
+      <<: *backend-env
+      HEALTH_HOST: 0.0.0.0 # Prometheus reads its metrics
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8002/readyz', timeout=3)"]
+
+  # The one writer of an account, so never start a second copy.
+  core:
+    <<: *backend
+    command: [python, -m, harness_api.core]
+    environment:
+      <<: *backend-env
+      CORE_HOST: 0.0.0.0 # the API sends it commands
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/readyz', timeout=3)"]
+
+  # Runs queued research.
   worker:
     <<: *backend
-    profiles: [worker]
     command: [python, -m, harness_api.worker]
+    environment:
+      <<: *backend-env
+      HEALTH_HOST: 0.0.0.0 # Prometheus reads its metrics
     depends_on:
       api: { condition: service_healthy } # the API applies the database migrations
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8003/readyz', timeout=3)"]
 
   postgres:
-    image: postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5
+    # postgres:18-alpine with age, to encrypt the backups.
+    image: trading-harness/postgres:${IMAGE_TAG:-local}
+    build: infra/backup
     restart: unless-stopped
+    # Every change is archived within a minute. Nothing is kept until scripts/backup.sh has run once.
+    command: [postgres, -c, archive_mode=on, -c, archive_timeout=60, -c, "archive_command=archive-wal %p %f"]
     environment:
       POSTGRES_USER: harness
       POSTGRES_DB: harness
@@ -90,6 +141,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./infra/postgres/roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
+      - ${BACKUP_DIR:-./backups}:/backup
     networks: [data]
     security_opt: ["no-new-privileges:true"]
     shm_size: 256m
@@ -125,7 +177,7 @@ services:
   prometheus:
     <<: *hardened
     profiles: [metrics]
-    image: prom/prometheus:v3.8.0@sha256:d936808bdea528155c0154a922cd42fd75716b8bb7ba302641350f9f3eaeba09
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -155,10 +207,18 @@ services:
       - grafana-data:/var/lib/grafana
     networks: [app]
 
+  # Shows how long each step of a trace took. Keeps the newest traces in memory only.
+  jaeger:
+    <<: *hardened
+    profiles: [metrics]
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    ports: ["127.0.0.1:${JAEGER_PORT:-16686}:16686"]
+    networks: [app]
+
   postgres-exporter:
     <<: *hardened
     profiles: [metrics]
-    image: prometheuscommunity/postgres-exporter:v0.18.1@sha256:fb96c4413985d4b23ab02b19022b3d70a86c8e0a62f41ab15ebb6f4673781a5d
+    image: prometheuscommunity/postgres-exporter:v0.21.1@sha256:3b8e05a84282cd1199ad2fb6c66f362738bf4c68c1547d8f4226a34a7dd6d8d7
     environment:
       DATA_SOURCE_URI: postgres:5432/harness?sslmode=disable
       DATA_SOURCE_USER: harness_monitor
@@ -168,7 +228,7 @@ services:
   redis-exporter:
     <<: *hardened
     profiles: [metrics]
-    image: oliver006/redis_exporter:v1.80.0@sha256:cd5fad1591e585db5b58beec7fca427027c61a4349f50109af67cf2f07964d02
+    image: oliver006/redis_exporter:v1.100.0@sha256:726d1dfe7f19aba7118541081a4991e367f6e6fda012756ab3cea3a3a9852ea9
     environment:
       REDIS_ADDR: redis://redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD:?run scripts/setup.sh first}
@@ -184,8 +244,11 @@ networks:
     external: true
 
 volumes:
+  # The two names can point at a restored copy: docs/runbooks/restore.md.
   market-data:
+    name: ${MARKET_VOLUME:-${COMPOSE_PROJECT_NAME}_market-data}
   postgres-data:
+    name: ${POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_postgres-data}
   redis-data:
   prometheus-data:
   grafana-data:

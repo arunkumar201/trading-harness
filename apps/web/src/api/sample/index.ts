@@ -1,4 +1,5 @@
 import { ApiError, type CallOptions, type HarnessApi } from "../client";
+import { SampleAudit } from "./account/audit";
 import { OrderDrafts } from "./account/drafts";
 import { openAccount } from "./account/opening";
 import { PaperAccount } from "./account/paper-account";
@@ -6,9 +7,13 @@ import { isAccountState, type AccountState } from "./account/state";
 import { wait } from "./async";
 import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
+import { SAMPLE_RULES } from "./backtest/spec";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
+import { sampleAnnouncements } from "./announcements";
 import { sampleEvents } from "./events";
+import { sampleImpacts } from "./impacts";
+import { sampleForecasts } from "./forecasts";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -17,6 +22,7 @@ import { SAMPLE_SERVICES } from "./services";
 import { browserStorage, JsonStore } from "./storage";
 import { sampleTools } from "./tools";
 import { SampleMonitoring } from "./tools/monitoring";
+import { SampleResearch } from "./tools/research";
 
 export interface SampleApiOptions {
   /** The same seed always gives the same price history. */
@@ -29,6 +35,9 @@ export interface SampleApiOptions {
   /** How long each answer takes, to look like a network. */
   latencyMs?: number;
 }
+
+const noAdmin = () =>
+  Promise.reject(new ApiError("unsupported", "The sample has no users and its limits are fixed."));
 
 const DEFAULT_SEED = 2026;
 const MAX_PIECE_MS = 25;
@@ -72,6 +81,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       meta: sampleMeta(market.session),
     })),
     getOverview: read(({ views }) => views.overview()),
+    getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
     getBars: (symbol, timeframe, { signal } = {}) =>
       respond(({ market }) => {
@@ -99,6 +109,23 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getEvents: (limit, { signal } = {}) =>
       respond(({ market }) => sampleEvents(market.session, limit), signal),
 
+    getAnnouncements: (ticker, { signal } = {}) =>
+      respond(({ market }) => sampleAnnouncements(market, ticker), signal),
+    getImpacts: (ticker, { signal } = {}) =>
+      respond(({ market }) => {
+        if (ticker !== null && !market.has(ticker)) {
+          throw new ApiError("unknown_symbol", `${ticker} is not in the sample market.`, 404);
+        }
+        return sampleImpacts(market.session, ticker);
+      }, signal),
+    getForecastRankings: (horizon, allowExperimental, { signal } = {}) =>
+      respond(({ forecasts }) => forecasts.rankings(horizon, allowExperimental), signal),
+    getForecasts: (symbol, horizon, { signal } = {}) =>
+      respond(({ forecasts }) => forecasts.stock(symbol, horizon), signal),
+    getForecastHistory: (symbol, horizon, { signal } = {}) =>
+      respond(({ forecasts }) => forecasts.history(symbol, horizon), signal),
+
+    getBacktestRules: read(() => structuredClone(SAMPLE_RULES)),
     runBacktest: (spec, { signal } = {}) =>
       respond(
         async ({ market, runs }) => runs.add(await runBacktest(market, spec, signal), now()),
@@ -108,6 +135,11 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getBacktest: (id, { signal } = {}) => respond(({ runs }) => runs.get(id), signal),
 
     getAccount: read(({ account }) => account.snapshot()),
+    getPerformance: read(({ account, views }) =>
+      account.performance(views.overview().index.points),
+    ),
+    getRisk: read(({ account }) => account.risk()),
+    getAudit: (before, { signal } = {}) => respond(({ audit }) => audit.page(before), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
     confirmDraft: (id) => respond(({ drafts }) => drafts.confirm(id)),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
@@ -133,6 +165,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getSession: async () => ({ required: false, authenticated: false }),
     signIn: () => respond(() => undefined),
     signOut: () => respond(() => undefined),
+    listUsers: noAdmin,
+    addUser: noAdmin,
+    changeUser: noAdmin,
+    removeUser: noAdmin,
+    getLimits: noAdmin,
+    setLimits: noAdmin,
   };
   return api;
 }
@@ -154,7 +192,8 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
       ),
   );
   const state = store.load() ?? openAccount(market, seed);
-  const account = new PaperAccount(market, store, now, state);
+  const audit = new SampleAudit(storage, now);
+  const account = new PaperAccount(market, store, now, state, (...entry) => audit.add(...entry));
   // First in line, so an order that a price fills is filled before anyone sees that price.
   market.onMove(() => account.onPrices());
   const monitoring = new SampleMonitoring(market, storage, now);
@@ -162,9 +201,11 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
   return {
     market,
     account,
+    audit,
     drafts: new OrderDrafts(account, storage, now),
     views: new MarketViews(market, now),
-    runTool: sampleTools(market, seed, monitoring),
+    forecasts: sampleForecasts(market, seed),
+    runTool: sampleTools(monitoring, new SampleResearch(market, storage, now)),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
   };

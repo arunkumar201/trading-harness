@@ -1,0 +1,14 @@
+{
+  "event_id": "1bb88f7a-8db7-5fbe-bb6c-a70b4515a5a2",
+  "type": "order.cancel_pending.v1",
+  "occurred_at": "2026-12-22T04:31:08Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 9,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-3",
+    "reason_code": "CANCELED_BY_USER",
+    "reason": "Cancelled by you."
+  }
+}

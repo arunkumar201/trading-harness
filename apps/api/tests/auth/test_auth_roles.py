@@ -1,0 +1,430 @@
+"""Who may do what: a role on every route, a recent login for the most sensitive ones."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+from dataclasses import replace
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from api_support import Client, Connect, client_for
+from fastapi import Depends, WebSocket
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import iter_route_contexts
+from harness.tools import Effect, Tool, ToolInput
+from harness_api.app import create_app
+from harness_api.auth.roles import (
+    VIEWER_TOOLS,
+    RoleCheck,
+    require_fresh_login,
+    require_role,
+    role_for,
+)
+from harness_api.context import Caller, Role, set_caller
+from harness_api.db import AuditRow, LoginSessionRow
+from harness_api.http import ApiError
+from harness_api.routes import may_run_tool
+from harness_api.settings import Settings
+from sqlalchemy import select, update
+
+PASSWORD = "correct horse battery"
+OWN = {"Origin": "http://localhost"}
+FOREIGN = {"Origin": "http://evil.example"}
+TOKEN = {"Authorization": "Bearer script-token"}
+ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
+LIMITS = "/api/v1/paper/limits"
+STATE = "/api/v1/paper/trading-state"
+# These answer before anyone has signed in.
+PUBLIC = {
+    "GET /healthz",
+    "GET /readyz",
+    "GET /metrics",
+    "GET /api/v1/session",
+    "POST /api/v1/session",
+    "DELETE /api/v1/session",
+}
+RUN_TOOL = "POST /api/v1/tools/{name}"
+ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
+
+
+async def sign_in(client: Client, name: str | None = None, password: str = PASSWORD) -> Client:
+    """The same browser, signed in as someone else."""
+    body = {"password": password} | ({"name": name} if name else {})
+    reply = await client.post("/api/v1/session", json=body, headers=OWN)
+    assert reply.status_code == 204, reply.text
+    client.headers.update(OWN)
+    return client
+
+
+async def people(client: Client) -> dict[str, Client]:
+    """One signed-in browser for each role."""
+    owner = await sign_in(client)
+    for role in ("admin", "trader", "viewer"):
+        person = {"name": f"a-{role}", "role": role, "password": PASSWORD}
+        assert (await owner.post("/api/v1/users", json=person)).status_code == 201
+    return {
+        role: await sign_in(client_for(client), f"a-{role}")
+        for role in ("admin", "trader", "viewer")
+    }
+
+
+async def make_logins_old(client: Client) -> None:
+    async with client.services.sessions.begin() as session:
+        for row in await session.scalars(select(LoginSessionRow)):
+            await session.execute(
+                update(LoginSessionRow)
+                .where(LoginSessionRow.id_hash == row.id_hash)
+                .values(created_at=row.created_at - timedelta(minutes=6))
+            )
+
+
+def code(reply: Any) -> tuple[int, str]:
+    return reply.status_code, reply.json()["error"]["code"]
+
+
+# --- every route ------------------------------------------------------------------------------
+
+
+def routes() -> dict[str, list[Any]]:
+    """Every route the app has, a WebSocket included, with the checks that run before it."""
+    return {
+        f"{method} {route.path}": list(checks(getattr(route, "dependant", None)))
+        for route in iter_route_contexts(create_app(Settings()).routes)
+        for method in route.methods or ["SOCKET"]
+    }
+
+
+def checks(dependant: Dependant | None) -> Iterator[Any]:
+    if dependant is not None:
+        yield dependant.call
+        for inner in dependant.dependencies:
+            yield from checks(inner)
+
+
+def roles_in(found: list[Any]) -> list[Role]:
+    return [check.needed for check in found if isinstance(check, RoleCheck)]
+
+
+def test_every_route_names_one_role() -> None:
+    found = {name: roles_in(checks) for name, checks in routes().items()}
+    assert len(found) > 25
+    assert {name for name, roles in found.items() if not roles} == PUBLIC | ANY_LOGIN
+    assert all(len(roles) <= 1 for roles in found.values())
+
+
+def test_no_write_is_open_to_a_viewer() -> None:
+    writes = [
+        roles_in(checks)
+        for name, checks in routes().items()
+        if name not in PUBLIC | {RUN_TOOL} and not name.startswith(("GET ", "HEAD "))
+    ]
+    assert len(writes) > 10
+    assert all(Role.VIEWER not in roles for roles in writes)
+    assert may_run_tool in routes()[RUN_TOOL]  # it asks for a role by tool, tested below
+
+
+def test_what_needs_a_recent_login() -> None:
+    fresh = {name for name, checks in routes().items() if require_fresh_login in checks}
+    # Starting trading again needs one too, but stopping doesn't, and they share a route.
+    assert fresh == {
+        "POST /api/v1/paper/limits",
+        "POST /api/v1/users",
+        "PATCH /api/v1/users/{name}",
+        "DELETE /api/v1/users/{name}",
+    }
+
+
+# --- roles ------------------------------------------------------------------------------------
+
+
+async def test_every_write_checks_session_role_and_origin(connect: Connect) -> None:
+    """401 without a session, 403 with too low a role, 403 from another site."""
+    async with connect(harness_password=PASSWORD) as client:
+        who = await people(client)
+        stranger = client_for(client)
+        for name in routes():
+            method, path = name.split(" ")
+            if name in PUBLIC or method in ("GET", "HEAD"):
+                continue
+            path = re.sub(r"{\w+}", "x", path)
+            assert code(await stranger.request(method, path, headers=OWN)) == (401, "unauthorized")
+            assert code(await who["viewer"].request(method, path)) == (403, "forbidden"), name
+            foreign = await who["admin"].request(method, path, headers=FOREIGN)
+            assert code(foreign) == (403, "forbidden")
+            assert "another site" in foreign.text
+
+
+async def test_a_viewer_reads_and_a_trader_trades(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        who = await people(client)
+        viewer, trader = who["viewer"], who["trader"]
+        assert (await viewer.get("/api/v1/session")).json() == {
+            "required": True,
+            "authenticated": True,
+            "role": "viewer",
+            "name": "a-viewer",
+        }
+        assert (await viewer.get("/api/v1/paper/account")).status_code == 200
+        assert code(await viewer.get("/api/v1/users")) == (403, "forbidden")
+
+        assert (await trader.post("/api/v1/paper/orders", json=ORDER)).json()["status"] == "OPEN"
+        stop = {"state": "HALTED", "reason": "Stop"}
+        assert (await trader.post(STATE, json=stop)).json()["trading_state"] == "HALTED"
+        go = {"state": "ACTIVE", "reason": "Checked"}
+        assert code(await trader.post(STATE, json=go)) == (403, "forbidden")
+        release = {"engaged": False, "reason": "Checked"}
+        again = await trader.post("/api/v1/paper/kill-switch", json=release)
+        assert code(again) == (403, "forbidden")
+        assert (await who["admin"].post(STATE, json=go)).json()["trading_state"] == "ACTIVE"
+
+
+async def test_a_viewer_may_run_the_tools_that_only_read(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        who = await people(client)
+        viewer, trader = who["viewer"], who["trader"]
+        read = {"arguments": {"symbol": "ZELQORA"}}
+        reply = await viewer.post("/api/v1/tools/get_price_history", json=read)
+        assert reply.status_code == 200 and reply.json()["data"]
+        tools = (await viewer.get("/api/v1/tools")).json()["tools"]
+        changing = {tool["name"] for tool in tools if tool["effect"] != "read"}
+        assert {"draft_paper_order", "cancel_paper_order", "start_research"} <= changing
+        # A backtest changes no account, but its own route needs a trader too. It is saved.
+        for name in (*changing, "run_backtest", "no_such_tool"):
+            refused = await viewer.post(f"/api/v1/tools/{name}", json={"arguments": {}})
+            assert code(refused) == (403, "forbidden"), name
+        reply = await trader.post("/api/v1/tools/draft_paper_order", json={"arguments": ORDER})
+        assert reply.status_code == 200
+
+
+async def test_a_script_is_a_trader(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD, harness_api_token="script-token") as client:
+        session = (await client.get("/api/v1/session", headers=TOKEN)).json()
+        assert (session["authenticated"], session["role"]) == (True, "trader")
+        assert code(await client.get("/api/v1/users", headers=TOKEN)) == (403, "forbidden")
+        assert code(await client.post(LIMITS, json={}, headers=TOKEN)) == (403, "forbidden")
+
+
+# --- tools ------------------------------------------------------------------------------------
+
+# Every tool the app has is in one of these two. A new one fails the test until someone decides.
+READS: dict[str, dict[str, Any]] = {
+    "list_instruments": {},
+    "get_price_history": {"symbol": "ZELQORA"},
+    "get_market_overview": {},
+    "get_market_regime": {},
+    "get_quote": {"symbol": "ZELQORA"},
+    "get_live_analysis": {"symbol": "ZELQORA"},
+    "scan_live_analysis": {},
+    "get_analysis_events": {},
+    "get_company_announcements": {"symbol": "ZELQORA"},
+    "get_world_events": {},
+    "get_world_market_data": {},
+    "get_stock_news": {"symbol": "ZELQORA"},
+    "get_event_impacts": {},
+    "get_research_report": {"run_id": "nosuch"},
+    "list_research_runs": {},
+    "get_paper_account": {},
+    "get_paper_performance": {},
+    "get_service_status": {},
+    "list_alerts": {},
+    "list_notifications": {},
+    "list_forecasts": {},
+    "get_forecast": {"forecast_id": "nosuch"},
+    "get_forecast_scorecard": {},
+    "list_model_states": {},
+    "get_stock_forecast": {"symbol": "ZELQORA"},
+}
+WRITES: dict[str, dict[str, Any]] = {
+    "run_backtest": {},
+    "get_factor_ic": {},
+    "draft_paper_order": ORDER,
+    "cancel_paper_order": {"order_id": "nosuch"},
+    "start_research": {"symbol": "ZELQORA"},
+    "cancel_research": {"run_id": "nosuch"},
+    "replay_backtest": {},
+    "create_alert": {},
+    "set_alert_enabled": {},
+    "delete_alert": {},
+    "mark_notifications_read": {},
+    "list_audit_log": {},
+}
+
+
+async def test_a_viewer_runs_the_tools_that_only_read(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD, research_in_api=False) as client:
+        found = [tool.name for tool in client.services.registry.tools()]
+        assert sorted(found) == sorted([*READS, *WRITES])
+        assert set(READS) == VIEWER_TOOLS
+
+        who = await people(client)
+
+        async def run(role: str, name: str, arguments: dict[str, Any]) -> Any:
+            body = {"arguments": arguments}
+            return await who[role].post(f"/api/v1/tools/{name}", json=body)
+
+        for name, arguments in READS.items():
+            reply = await run("viewer", name, arguments)
+            # 400 is the tool's own answer, such as a service that isn't connected: it did run.
+            assert reply.status_code in (200, 400), (name, reply.text)
+        for name, arguments in WRITES.items():
+            assert code(await run("viewer", name, arguments)) == (403, "forbidden"), name
+            assert code(await run("viewer", name, {"no": 1})) == (403, "forbidden"), name
+        assert (await run("viewer", "list_research_runs", {})).json()["data"]["runs"] == []
+        for role in ("trader", "admin"):
+            for name in ("start_research", "draft_paper_order"):
+                assert (await run(role, name, WRITES[name])).status_code == 200, (role, name)
+        assert code(await run("viewer", "nosuch", {})) == (403, "forbidden")
+        assert code(await run("trader", "nosuch", {})) == (404, "not_found")
+
+        # The chat can run any tool and costs model money, so it stays with traders.
+        ask = {"conversation_id": None, "message": "/research ZELQORA"}
+        assert code(await who["viewer"].post("/api/v1/chat", json=ask)) == (403, "forbidden")
+
+
+@pytest.mark.parametrize("effect", [Effect.SIMULATE, Effect.ACT, Effect.ADMIN])
+def test_a_tool_that_starts_to_write_is_closed_to_viewers(effect: Effect) -> None:
+    async def never(_: Any) -> Any:
+        raise AssertionError
+
+    tool = Tool("get_quote", "", ToolInput, never)
+    assert role_for(tool) is Role.VIEWER
+    assert role_for(replace(tool, effect=effect)) is Role.TRADER
+    assert role_for(replace(tool, name="get_new_thing")) is Role.TRADER
+
+
+# --- limits -----------------------------------------------------------------------------------
+
+
+async def test_only_an_admin_with_a_recent_login_changes_limits(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        who = await people(client)
+        limits = (await who["admin"].get("/api/v1/paper/account")).json()["limits"]
+        body = {"limits": {**limits, "max_quantity": 5}, "reason": "Smaller orders"}
+        assert code(await who["trader"].post(LIMITS, json=body)) == (403, "forbidden")
+
+        changed = (await who["admin"].post(LIMITS, json=body)).json()["limits"]
+        assert (changed["max_quantity"], changed["version"]) == (5, limits["version"] + 1)
+        order = {**ORDER, "quantity": 6}
+        refused = (await who["trader"].post("/api/v1/paper/orders", json=order)).json()
+        assert refused["status"] == "REJECTED"
+        async with client.services.sessions() as session:
+            row = await session.scalar(select(AuditRow).where(AuditRow.action == "limits.change"))
+        assert row is not None and row.before and row.after
+        assert row.actor.startswith("session:a-admin:") and row.reason == "Smaller orders"
+        assert '"max_quantity":100000' in row.before and '"max_quantity":5' in row.after
+
+        # Someone who still has the old limits on screen can't undo the change by accident.
+        stale = {**body, "limits": {**body["limits"], "max_quantity": 6}}
+        assert code(await who["admin"].post(LIMITS, json=stale)) == (409, "conflict")
+        # One left out would go back to its default.
+        few = {"limits": {"version": 2, "max_quantity": 7}, "reason": "x"}
+        assert code(await who["admin"].post(LIMITS, json=few)) == (422, "invalid_request")
+
+        await make_logins_old(client)
+        body["limits"] = {**changed, "max_quantity": 9}
+        assert code(await who["admin"].post(LIMITS, json=body)) == (403, "fresh_login_required")
+        await sign_in(who["admin"], "a-admin")
+        assert (await who["admin"].post(LIMITS, json=body)).json()["limits"]["max_quantity"] == 9
+
+
+async def test_no_other_code_can_change_limits(client: Client) -> None:
+    """The last line of defence, for code that doesn't come in through the route."""
+    paper = client.services.paper
+    limits = (await paper.snapshot()).limits
+    for who in (
+        Caller(),
+        Caller("token", role=Role.TRADER),
+        Caller("session", role=Role.TRADER, fresh=True),
+        Caller("session", role=Role.ADMIN),
+        Caller("session", role=Role.ADMIN, fresh=True, conversation="c1"),
+    ):
+        set_caller(who)
+        with pytest.raises(ApiError) as refused:
+            await paper.apply(
+                lambda account: account.set_limits(limits, operator="x", reason="x"), "x"
+            )
+        assert refused.value.status == 403
+    set_caller(Caller())
+    assert (await paper.snapshot()).limits.version == limits.version
+
+
+# --- WebSocket --------------------------------------------------------------------------------
+
+
+async def shake_hands(client: Client, *headers: tuple[bytes, bytes]) -> str:
+    """What the server answers to a WebSocket handshake."""
+    sent: list[Any] = []
+
+    async def receive() -> Any:
+        return {"type": "websocket.connect"}
+
+    async def send(message: Any) -> None:
+        sent.append(message["type"])
+
+    scope = {
+        "type": "websocket",
+        "scheme": "ws",
+        "path": "/api/v1/test-socket",
+        "query_string": b"",
+        "headers": [(b"host", b"localhost"), *headers],
+        "client": ("127.0.0.1", 5000),
+        "subprotocols": [],
+    }
+    await client._transport.app(scope, receive, send)  # type: ignore[attr-defined]
+    return str(sent[0])
+
+
+async def test_a_websocket_needs_our_origin_a_session_and_a_role(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        who = await people(client)
+        app = client._transport.app  # type: ignore[attr-defined]
+
+        async def talk(socket: WebSocket) -> None:
+            await socket.accept()
+
+        app.router.add_api_websocket_route(
+            "/api/v1/test-socket", talk, dependencies=[Depends(require_role(Role.TRADER))]
+        )
+
+        def cookie(role: str) -> tuple[bytes, bytes]:
+            return b"cookie", f"harness_session={who[role].cookies['harness_session']}".encode()
+
+        ours = (b"origin", b"http://localhost")
+        assert await shake_hands(client, ours, cookie("trader")) == "websocket.accept"
+        for headers in (
+            (ours,),  # no session
+            (cookie("trader"),),  # no origin
+            ((b"origin", b"http://evil.example"), cookie("trader")),
+            ((b"origin", b"http://localhost.evil.example"), cookie("trader")),
+        ):
+            assert await shake_hands(client, *headers) == "websocket.close"
+        assert await shake_hands(client, ours, cookie("viewer")) == "websocket.close"
+
+
+# --- secrets ----------------------------------------------------------------------------------
+
+
+async def test_no_password_or_session_id_is_logged(
+    connect: Connect, capfd: pytest.CaptureFixture[str]
+) -> None:
+    async with connect(harness_password=PASSWORD, log_level="DEBUG") as client:
+        await sign_in(client)
+        secret, typed = "a quiet new secret", "typed in the wrong box"
+        person = {"name": "asha", "role": "admin", "password": secret}
+        assert (await client.post("/api/v1/users", json=person)).status_code == 201
+        await client.patch("/api/v1/users/asha", json={"password": secret + "!"})
+        await client.post("/api/v1/users", json={"name": "x", "role": "none", "password": typed})
+        for body in ({"name": typed, "password": typed}, {"name": "asha", "password": typed}):
+            assert (await client.post("/api/v1/session", json=body)).status_code == 401
+        sessions = [client.cookies["harness_session"]]
+        await sign_in(client, "asha", secret + "!")
+        sessions.append(client.cookies["harness_session"])
+        async with client.services.sessions() as session:
+            rows = (await session.scalars(select(AuditRow))).all()
+    out = capfd.readouterr()
+    kept = out.out + out.err + "".join(f"{row.before}{row.after}{row.reason}" for row in rows)
+    assert '"event":"request"' in kept
+    for private in (PASSWORD, secret, typed, "$argon2id$", *sessions):
+        assert private not in kept

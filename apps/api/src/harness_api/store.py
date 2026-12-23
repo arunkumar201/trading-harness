@@ -1,4 +1,7 @@
-"""Reads and writes for conversations and backtest runs."""
+"""Reads and writes for conversations and backtest runs.
+
+Each caller finds only their own. Another person's id gives the same answer as one that isn't there.
+"""
 
 from __future__ import annotations
 
@@ -8,12 +11,21 @@ from typing import Any
 
 from harness.research import BacktestReport
 from sqlalchemy import insert, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from harness_api.context import caller
 from harness_api.db import BacktestRow, ConversationRow, MessageRow, Sessions
 
 
 def new_id() -> str:
     return uuid.uuid4().hex
+
+
+async def _own[R: (ConversationRow, BacktestRow)](
+    session: AsyncSession, table: type[R], row_id: str
+) -> R | None:
+    row = await session.get(table, row_id)
+    return row if row is not None and row.owner_id == caller().owner else None
 
 
 class ConversationStore:
@@ -22,14 +34,16 @@ class ConversationStore:
 
     async def create(self, title: str) -> str:
         now = datetime.now(UTC)
-        row = ConversationRow(id=new_id(), title=title, created_at=now, updated_at=now)
+        row = ConversationRow(
+            id=new_id(), owner_id=caller().owner, title=title, created_at=now, updated_at=now
+        )
         async with self._sessions.begin() as session:
             session.add(row)
         return row.id
 
     async def exists(self, conversation_id: str) -> bool:
         async with self._sessions() as session:
-            return await session.get(ConversationRow, conversation_id) is not None
+            return await _own(session, ConversationRow, conversation_id) is not None
 
     async def add_message(
         self,
@@ -73,7 +87,12 @@ class ConversationStore:
         return [(role, content) for role, content in reversed(rows) if content]
 
     async def list_recent(self, limit: int = 50) -> list[dict[str, Any]]:
-        query = select(ConversationRow).order_by(ConversationRow.updated_at.desc()).limit(limit)
+        query = (
+            select(ConversationRow)
+            .where(ConversationRow.owner_id == caller().owner)
+            .order_by(ConversationRow.updated_at.desc())
+            .limit(limit)
+        )
         async with self._sessions() as session:
             rows = (await session.scalars(query)).all()
         return [
@@ -93,7 +112,7 @@ class ConversationStore:
             .order_by(MessageRow.seq)
         )
         async with self._sessions() as session:
-            conversation = await session.get(ConversationRow, conversation_id)
+            conversation = await _own(session, ConversationRow, conversation_id)
             if conversation is None:
                 return None
             messages = (await session.scalars(query)).all()
@@ -121,6 +140,7 @@ class BacktestStore:
         body = report.model_dump(mode="json")
         row = BacktestRow(
             id=new_id(),
+            owner_id=caller().owner,
             created_at=datetime.now(UTC),
             strategy=report.spec.strategy,
             synthetic=report.meta.synthetic,
@@ -141,6 +161,7 @@ class BacktestStore:
                 BacktestRow.metrics,
                 BacktestRow.synthetic,
             )
+            .where(BacktestRow.owner_id == caller().owner)
             .order_by(BacktestRow.created_at.desc())
             .limit(limit)
         )
@@ -149,7 +170,7 @@ class BacktestStore:
 
     async def get(self, run_id: str) -> dict[str, Any] | None:
         async with self._sessions() as session:
-            row = await session.get(BacktestRow, run_id)
+            row = await _own(session, BacktestRow, run_id)
         if row is None:
             return None
         return {"id": row.id, "created_at": row.created_at, "report": row.report}

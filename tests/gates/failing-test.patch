@@ -1,0 +1,7 @@
+diff --git a/apps/api/tests/test_gate_planted.py b/apps/api/tests/test_gate_planted.py
+new file mode 100644
+--- /dev/null
++++ b/apps/api/tests/test_gate_planted.py
+@@ -0,0 +1,2 @@
++def test_gate_planted() -> None:
++    assert 1 + 1 == 3

@@ -1,54 +1,71 @@
 /**
- * The shapes the workspace uses. They follow docs/contract.md at the root of the repository.
+ * The shapes the workspace uses. What the API sends or takes comes from schema.gen.ts, which
+ * scripts/generate-api-types.sh writes, so a field that is renamed there breaks the build here.
+ * The rest is written by hand: shapes the API doesn't have yet, or sends as events or tool data.
  * JSON stays snake_case so a field has one name from the database to the screen.
  */
+import type { components } from "./schema.gen";
 
-export type Health = "ok" | "degraded" | "down" | "not_configured";
+type Api = components["schemas"];
 
-export interface DataMeta {
-  source: string;
-  as_of: string | null;
-  adjusted: boolean;
-  /** True when no real market produced this data. The UI must say so wherever it shows. */
-  synthetic: boolean;
-  issues: string[];
-}
+/** What a route takes. Write `satisfies RequestBody<"...">` on each body this app sends. */
+export type RequestBody<Name extends keyof Api> = Api[Name];
+
+/**
+ * The named fields of an API shape, none of them left out. Fields this app doesn't use stay
+ * unnamed. `Nested` gives fields that hold one of this app's own shapes.
+ */
+type From<
+  Name extends keyof Api,
+  Field extends keyof Api[Name],
+  Nested extends { [K in keyof Nested]: K extends keyof Api[Name] ? unknown : never } = object,
+> = { [K in Exclude<Field, keyof Nested>]-?: Exclude<Api[Name][K], undefined> } & Nested;
+
+/**
+ * Rupees as decimal text, such as "100000000.01". Show it with lib/format.ts, and use lib/money.ts
+ * for the few sums that need a number.
+ */
+export type Money = string;
+
+export type Health = Api["Health"];
+
+/** `synthetic`: no real market produced this data. The UI must say so wherever it shows. */
+export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synthetic" | "issues">;
 
 /** Whether this backend asks for a password, and whether this browser has given it. */
-export interface Session {
-  required: boolean;
-  authenticated: boolean;
-}
+export type Session = From<"SessionView", "required" | "authenticated"> &
+  /** Backends from before the roles send neither. */
+  Partial<From<"SessionView", "role" | "name">>;
+
+/** Each role may also do what the ones before it may. */
+export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Role[];
+export type Role = Api["Role"];
+
+export type User = From<"UserView", "name" | "role" | "created_at">;
+/** The password is sent and never comes back. Never keep one in state, a cache or storage. */
+export type NewUser = From<"NewUserRequest", "name" | "role" | "password">;
+export type UserChange = Partial<{ role: Role; password: string }>;
 
 // Market -----------------------------------------------------------------------------------------
 
-export interface Instrument {
-  symbol: string;
-  name: string;
-  sector: string;
-  exchange: string;
-  isin: string | null;
-}
+export type Instrument = From<"Instrument", "symbol" | "name" | "sector" | "exchange" | "isin">;
 
-export interface InstrumentList {
-  instruments: Instrument[];
-  meta: DataMeta;
-}
+export type InstrumentList = From<
+  "InstrumentList",
+  never,
+  { instruments: Instrument[]; meta: DataMeta }
+>;
 
 export const TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d", "1w"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
-export interface Bar {
+/** Prices are numbers here and in quotes: a chart needs them, and nothing is booked from them. */
+export interface Bar extends From<"Bar", "open" | "high" | "low" | "close" | "volume"> {
   /**
    * Start of the bar in Unix seconds. Intraday bars are true instants. Daily and weekly bars are
    * midnight UTC of their calendar day, so format those in UTC.
    */
   time: number;
-  open: number;
-  high: number;
-  low: number;
-  close: number;
-  volume: number;
 }
 
 export interface BarSeries {
@@ -71,7 +88,12 @@ export interface Quote {
   time: number;
   /** True when `last` is a day's close and not a current price. `time` then says which day. */
   is_close?: boolean;
+  /** How far the source trusts this price. Without it, nothing is known to be wrong. */
+  quality?: PriceQuality;
 }
+
+/** The words of `harness.domain.Quality`. `suspect`: odd enough to check before relying on it. */
+export type PriceQuality = "ok" | "stale" | "suspect" | "simulated";
 
 export interface QuoteBatch {
   quotes: Quote[];
@@ -80,21 +102,30 @@ export interface QuoteBatch {
 
 export type FeedState = "connecting" | "live" | "delayed" | "offline";
 
-export interface Mover {
-  symbol: string;
-  name: string;
-  close: number;
-  change_pct: number;
-  spark: number[];
-}
+export type Mover = From<"Mover", "symbol" | "name" | "close" | "change_pct" | "spark">;
 
-export interface MarketOverview {
-  meta: DataMeta;
-  breadth: { advances: number; declines: number; unchanged: number };
-  sectors: { sector: string; change_pct: number; members: number }[];
-  movers: { gainers: Mover[]; losers: Mover[] };
-  index: { name: string; points: { date: string; value: number }[] };
-}
+export type MarketOverview = From<
+  "OverviewData",
+  "breadth" | "sectors" | "index",
+  { meta: DataMeta; movers: From<"Movers", never, { gainers: Mover[]; losers: Mover[] }> }
+>;
+
+/**
+ * What the market has been doing, by fixed rules on past closes. Not a forecast. The figures are in
+ * percent, and null while the state is "unknown".
+ */
+export type MarketRegime = From<
+  "MarketRegime",
+  | "state"
+  | "index"
+  | "trend_pct"
+  | "volatility_pct"
+  | "usual_volatility_pct"
+  | "volatility_ratio"
+  | "sessions"
+  | "members",
+  { meta: DataMeta }
+>;
 
 export interface ScreenerRow {
   symbol: string;
@@ -116,91 +147,245 @@ export interface ScreenerData {
 
 // News and events --------------------------------------------------------------------------------
 
-export interface WorldEvent {
-  id: string;
-  title: string;
-  category: "news" | "conflict" | "economic" | "disaster" | "cyber" | "other";
-  severity: "low" | "medium" | "high" | "unknown";
-  country: string | null;
-  source: string;
-  url: string | null;
-  occurred_at: string | null;
-}
+export type WorldEvent = From<
+  "Event",
+  "id" | "title" | "category" | "severity" | "country" | "source" | "url" | "occurred_at"
+>;
 
-export interface EventsData {
-  events: WorldEvent[];
-  meta: { source: string; as_of: string | null; health: Health; detail: string | null };
-}
+export type EventsData = From<
+  "EventList",
+  never,
+  { events: WorldEvent[]; meta: From<"EventsMeta", "source" | "as_of" | "health" | "detail"> }
+>;
+
+/** `category`, `subject` and `attachment` are outside text: show them as plain text only. */
+export type Announcement = From<
+  "CompanyAnnouncement",
+  "date" | "category" | "subject" | "attachment"
+>;
+
+/** What a company told NSE, newest first. */
+export type AnnouncementsData = From<
+  "AnnouncementList",
+  "symbol",
+  {
+    announcements: Announcement[];
+    meta: From<"AnnouncementsMeta", "source" | "as_of" | "synthetic" | "rejected" | "issues">;
+  }
+>;
+
+/** One rule, written by hand, that ties a headline to stocks. `direction` 0 is unclear. */
+export type EventLink = From<
+  "EventLink",
+  | "basis"
+  | "rule_ids"
+  | "what"
+  | "reason"
+  | "direction"
+  | "strength"
+  | "source"
+  | "stocks"
+  | "stocks_total"
+  | "stocks_without_prices"
+>;
+
+export type LinkedEvent = From<
+  "LinkedEvent",
+  "id" | "title" | "source" | "url" | "country" | "occurred_at",
+  { links: EventLink[] }
+>;
+
+/** `synthetic`: the headlines are made up. `stocks_synthetic`: the stocks are. */
+export type ImpactsData = From<
+  "EventImpactList",
+  "note",
+  {
+    events: LinkedEvent[];
+    meta: From<
+      "EventImpactsMeta",
+      "source" | "as_of" | "synthetic" | "stocks_synthetic" | "detail"
+    >;
+  }
+>;
 
 // Services and tools -----------------------------------------------------------------------------
 
-export interface ConnectorStatus {
-  name: string;
+export type ConnectorStatus = From<
+  "ConnectorStatus",
+  "name" | "title" | "health" | "detail" | "tools"
+>;
+
+/** `live_trading` is always false today. It stays a boolean, so that a true one would be seen. */
+export type ServicesData = From<
+  "ServicesView",
+  never,
+  {
+    services: ConnectorStatus[];
+    chat: From<"ChatMode", "mode" | "model">;
+    live_trading: boolean;
+  }
+>;
+
+/** Research on one stock by the backend's research agents. Not a backtest. */
+export interface ResearchRun {
+  run_id: string;
+  symbol: string;
+  question: string;
+  status: ResearchStatus;
+  created_at: string;
+}
+
+/** All of its text is untrusted: a model that had read the web wrote it, or a stranger did. */
+export interface ResearchClaim {
+  text: string;
+  /** Ids of `ResearchReport.sources`. */
+  sources: string[];
+  agent: string;
+  /** The sources don't prove it. */
+  opinion: boolean;
+  /** Why the reviewer or the checks lowered it. */
+  note: string | null;
+  /** Whether it speaks for the stock. Neutral in old reports. */
+  side: ResearchSide;
+  confidence: ResearchConfidence;
+}
+
+export const RESEARCH_SIDES = ["for", "against", "neutral"] as const;
+export type ResearchSide = (typeof RESEARCH_SIDES)[number];
+export const RESEARCH_CONFIDENCES = ["high", "medium", "low"] as const;
+export type ResearchConfidence = (typeof RESEARCH_CONFIDENCES)[number];
+
+export interface ResearchSource {
+  id: string;
   title: string;
-  health: Health;
-  detail: string;
-  tools: string[];
-}
-
-export interface ServicesData {
-  services: ConnectorStatus[];
-  chat: { mode: "gemini" | "commands"; model: string | null };
-  live_trading: boolean;
-}
-
-export interface ToolResult {
-  summary: string;
-  data: Record<string, unknown>;
-  source: string;
+  /** Its own words, cut short. Empty in old reports. */
+  quote: string;
+  url: string | null;
+  /** The publisher's own date. */
   as_of: string | null;
+  /** When the backend first had it. */
+  available_at: string | null;
+  provider: string;
   synthetic: boolean;
 }
 
-// Predictions ------------------------------------------------------------------------------------
-
-/** All rates and chances are fractions: 0.05 is 5%. Instrument ids look like NSE:RELIANCE. */
-export interface StockForecast {
-  forecast_id: string;
-  instrument_id: string;
-  /** The last session whose prices were used. */
-  as_of_session: string;
-  /** Made after the fact, so it must not pass for a live forecast. */
-  is_backfill: boolean;
-  /** `target` and `loss` are both positive: the gain and the fall that count as touched. */
-  spec: { horizon: number; target: number; loss: number };
-  expected_return: number;
-  net_expected_return: number;
-  prob_positive: number;
-  prob_target: number;
-  prob_loss: number;
-  round_trip_cost: number;
-  model_id: string;
-  model_status: "approved" | "experimental";
-  data_kind: "real" | "sample";
+export interface ResearchReport {
+  symbol: string;
+  question: string;
+  created_at: string;
+  model: string;
+  claims: ResearchClaim[];
+  sources: ResearchSource[];
+  /** What the reviewer and the checks took out, each with the reason. */
+  removed: string[];
+  warnings: string[];
+  /** What a person has to weigh, in whole sentences. Empty in old reports. */
+  points_to_weigh: string[];
+  synthetic: boolean;
 }
 
-export interface StockForecasts {
-  instrument_id: string;
-  forecasts: StockForecast[];
+/** `report` is there only once the run is done. */
+export interface ResearchAnswer {
+  run_id: string;
+  status: ResearchStatus;
+  report: ResearchReport | null;
 }
 
-export interface RankedStock {
-  rank: number;
-  score: number;
-  forecast: StockForecast;
-}
+export const RESEARCH_STATUSES = ["queued", "running", "done", "failed", "cancelled"] as const;
+export type ResearchStatus = (typeof RESEARCH_STATUSES)[number];
+
+export type ToolResult = From<"ToolResult", "summary" | "data" | "source" | "as_of" | "synthetic">;
+
+// Forecasts --------------------------------------------------------------------------------------
+
+/** All chances, shares and returns are fractions: 0.05 is 5%. */
+export type CalibrationGroup = From<
+  "CalibrationGroup",
+  "low" | "high" | "forecasts" | "mean_probability" | "gain_share" | "gain_low" | "gain_high"
+>;
+
+/** `enough` is false while the record is too short to judge the model. */
+export type TrackRecord = From<
+  "TrackRecord",
+  | "finished"
+  | "right"
+  | "right_share"
+  | "gain_share"
+  | "sessions"
+  | "since"
+  | "needed"
+  | "enough"
+  | "waiting"
+  | "without_result"
+  | "late",
+  { calibration: CalibrationGroup[] }
+>;
+
+export type ForecastModel = From<
+  "ForecastModel",
+  "id" | "stage" | "approved" | "trained_until" | "synthetic",
+  { track_record: TrackRecord }
+>;
+
+/** `target` and `loss` are both positive: the gain and the fall that count as touched. */
+export type ForecastView = From<
+  "ForecastView",
+  | "id"
+  | "symbol"
+  | "model_id"
+  | "model_retired"
+  | "horizon"
+  | "as_of"
+  | "target_day"
+  | "made_at"
+  | "late"
+  | "probability"
+  | "probability_target"
+  | "probability_loss"
+  | "target"
+  | "loss"
+  | "expected_return"
+  | "round_trip_cost"
+  | "net_expected_return"
+  | "left_out"
+  | "result"
+  | "actual_return"
+  | "synthetic"
+>;
+
+/** `without`: the model looked at the stock and gave no forecast, with the reason. */
+export type StockForecasts = From<
+  "StockForecasts",
+  "symbol" | "synthetic",
+  {
+    forecasts: ForecastView[];
+    without: From<"NoForecastView", "model_id" | "horizon" | "as_of" | "made_at" | "reason">[];
+    models: ForecastModel[];
+  }
+>;
+
+/** Newest first. */
+export type ForecastHistory = From<
+  "ForecastHistory",
+  "symbol" | "horizon" | "synthetic",
+  { forecasts: ForecastView[]; models: ForecastModel[] }
+>;
+
+export type RankedForecast = From<"RankedForecast", "rank" | "score", { forecast: ForecastView }>;
 
 /** Either list can be empty. That is a normal answer. */
-export interface StockRankings {
-  as_of_session: string | null;
-  bullish: RankedStock[];
-  bearish: RankedStock[];
-  considered: number;
-  /** How many stocks each limit removed. */
-  rejected: Record<string, number>;
-  note: string;
-  model_status: "approved" | "experimental" | null;
-}
+export type ForecastRankings = From<
+  "ForecastRankings",
+  | "horizon"
+  | "as_of"
+  | "held_back"
+  | "bearish_tested"
+  | "considered"
+  | "left_out"
+  | "without_forecast"
+  | "synthetic",
+  { model: ForecastModel | null; bullish: RankedForecast[]; bearish: RankedForecast[] }
+>;
 
 // Alerts kept by the backend ---------------------------------------------------------------------
 
@@ -229,7 +414,10 @@ export type AlertTrigger =
       keywords: string[];
       min_severity: number;
       verified_only: boolean;
-    };
+    }
+  | { kind: "stale_feed"; seconds: number }
+  /** `pct_of_limit` is a percentage of the daily loss limit. */
+  | { kind: "daily_loss"; pct_of_limit: number };
 
 export interface ServerAlert {
   id: string;
@@ -237,7 +425,9 @@ export interface ServerAlert {
   status: "active" | "paused" | "done" | "archived";
   created_at: string;
   name: string;
-  /** Null for a news alert about any stock. */
+  /** It fired on made-up prices, which never end an alert that waits for real ones. */
+  fired_on_sample: boolean;
+  /** Null for a daily loss alert, and for a news alert about any stock. */
   instrument_id: string | null;
   trigger: AlertTrigger;
   repeat: "once" | "every";
@@ -276,164 +466,248 @@ export interface AlertNotifications {
 
 // Research ---------------------------------------------------------------------------------------
 
-export const STRATEGIES = ["momentum", "mean_reversion", "equal_weight"] as const;
-export type Strategy = (typeof STRATEGIES)[number];
+export type Strategy = Api["BacktestSpec"]["strategy"];
+export const STRATEGIES = [
+  "momentum",
+  "mean_reversion",
+  "equal_weight",
+] as const satisfies readonly Strategy[];
 
-export interface BacktestSpec {
-  strategy: Strategy;
-  symbols: string[] | null;
-  start: string | null;
-  end: string | null;
-  lookback: number;
-  top_n: number;
-  rebalance_days: number;
-  initial_capital: number;
-  costs: string;
-  slippage_bps: number;
+export type BacktestSpec = From<
+  "BacktestSpec",
+  | "strategy"
+  | "symbols"
+  | "start"
+  | "end"
+  | "lookback"
+  | "top_n"
+  | "rebalance_days"
+  | "initial_capital"
+  | "costs"
+  | "slippage_bps"
+>;
+
+export type BrokerCosts = BacktestSpec["costs"];
+export const BROKER_COSTS = [
+  "zerodha",
+  "upstox",
+  "fyers",
+  "dhan",
+  "full_service",
+  "zero",
+] as const satisfies readonly BrokerCosts[];
+
+export const BACKTEST_NUMBERS = [
+  "lookback",
+  "top_n",
+  "rebalance_days",
+  "initial_capital",
+  "slippage_bps",
+] as const satisfies readonly (keyof BacktestSpec)[];
+export type BacktestNumber = (typeof BACKTEST_NUMBERS)[number];
+
+export interface NumberRule {
+  min: number;
+  max: number;
+  whole: boolean;
+  start: number;
+}
+
+/** What the backend's `run_backtest` tool accepts, from the schema it publishes. */
+export interface BacktestRules {
+  strategies: Strategy[];
+  costs: BrokerCosts[];
+  numbers: Record<BacktestNumber, NumberRule>;
 }
 
 /** Rates are fractions: 0.12 is 12%. Null when it can't be worked out. */
-export interface BacktestMetrics {
-  net_cagr: number | null;
-  gross_cagr: number | null;
-  net_sharpe: number | null;
-  net_max_drawdown: number | null;
-  annual_turnover: number | null;
-  cost_drag: number | null;
-  total_cost_inr: number | null;
-  final_net_value: number | null;
-}
+export type BacktestMetrics = From<
+  "BacktestMetrics",
+  | "net_cagr"
+  | "gross_cagr"
+  | "net_sharpe"
+  | "net_max_drawdown"
+  | "annual_turnover"
+  | "cost_drag"
+  | "total_cost_inr"
+  | "final_net_value"
+>;
 
-export interface CostBreakdown {
-  brokerage: number;
-  stt: number;
-  exchange: number;
-  sebi: number;
-  gst: number;
-  stamp_duty: number;
-  slippage: number;
-}
+export type CostBreakdown = From<
+  "CostTotals",
+  "brokerage" | "stt" | "exchange" | "sebi" | "gst" | "stamp_duty" | "slippage"
+>;
 
-export interface EquityPoint {
-  date: string;
-  gross: number;
-  net: number;
-  benchmark: number;
-}
+/** A day that lacks a value is left out before it gets here. */
+export type EquityPoint = From<
+  "EquityPoint",
+  "date",
+  { gross: number; net: number; benchmark: number }
+>;
 
-export interface Fold {
-  fold: number;
-  test_start: string;
-  test_end: string;
-  net_return: number | null;
-  benchmark_return: number | null;
-  net_sharpe: number | null;
-}
+export type Fold = From<
+  "FoldReport",
+  "fold" | "test_start" | "test_end" | "net_return" | "benchmark_return" | "net_sharpe"
+>;
 
-export interface BacktestReport {
-  spec: BacktestSpec;
-  metrics: BacktestMetrics;
-  costs: CostBreakdown;
-  equity: EquityPoint[];
-  folds: Fold[];
-  warnings: string[];
-  meta: DataMeta;
-}
+export type BacktestReport = From<
+  "BacktestReport",
+  "warnings",
+  {
+    spec: BacktestSpec;
+    metrics: BacktestMetrics;
+    costs: CostBreakdown;
+    equity: EquityPoint[];
+    folds: Fold[];
+    meta: DataMeta;
+  }
+>;
 
-export interface BacktestRun {
-  id: string;
-  created_at: string;
-  report: BacktestReport;
-}
+export type BacktestRun = From<"BacktestRun", "id" | "created_at", { report: BacktestReport }>;
 
-export interface BacktestRunSummary {
-  id: string;
-  created_at: string;
-  strategy: Strategy;
-  metrics: BacktestMetrics;
-  synthetic: boolean;
-}
+export type BacktestRunSummary = From<
+  "BacktestRunSummary",
+  "id" | "created_at" | "synthetic",
+  { strategy: Strategy; metrics: BacktestMetrics }
+>;
 
 // Paper trading ----------------------------------------------------------------------------------
 
-export type Side = "BUY" | "SELL";
-export const ORDER_TYPES = ["MARKET", "LIMIT", "SL", "SL-M"] as const;
-export type OrderType = (typeof ORDER_TYPES)[number];
-export type OrderStatus = "OPEN" | "PARTIAL" | "COMPLETE" | "CANCELLED" | "REJECTED";
+export type Side = Api["OrderView"]["side"];
+export type OrderType = Api["OrderView"]["order_type"];
+export const ORDER_TYPES = [
+  "MARKET",
+  "LIMIT",
+  "SL",
+  "SL-M",
+] as const satisfies readonly OrderType[];
+export type OrderStatus = Api["OrderView"]["status"];
 
-export interface OrderTicket {
-  symbol: string;
-  side: Side;
-  quantity: number;
-  order_type: OrderType;
-  /** Set for LIMIT and SL only. */
-  price: number | null;
-  /** Set for SL and SL-M only. */
-  trigger_price: number | null;
-  /** Sending the same id again returns the first order instead of placing another. */
-  client_order_id: string;
-}
+export type OrderTicket = From<
+  "PlaceOrderRequest",
+  "symbol" | "side" | "quantity" | "order_type",
+  {
+    /** Set for LIMIT and SL only. The API also takes a number, but this app always sends text. */
+    price: Money | null;
+    /** Set for SL and SL-M only. */
+    trigger_price: Money | null;
+    /** Sending the same id again returns the first order instead of placing another. */
+    client_order_id: string;
+  }
+>;
 
-export interface OrderView {
-  id: string;
-  symbol: string;
-  side: Side;
-  quantity: number;
-  filled_quantity: number;
-  order_type: OrderType;
-  price: number | null;
-  trigger_price: number | null;
-  status: OrderStatus;
-  average_price: number | null;
-  charges: number;
-  reason: string | null;
-  placed_at: string;
+export interface OrderView extends From<
+  "OrderView",
+  | "id"
+  | "symbol"
+  | "side"
+  | "quantity"
+  | "filled_quantity"
+  | "order_type"
+  | "price"
+  | "trigger_price"
+  | "status"
+  | "average_price"
+  | "charges"
+  | "reason"
+  | "placed_at"
+  | "filled_at"
+> {
+  /** The exact state behind `status`, from a backend that sends it. */
+  state?: Api["OrderState"] | null;
 }
 
 /** An order that the chat prepared. It is placed only when a person confirms it, and only once. */
 export interface OrderDraft {
   id: string;
   ticket: Omit<OrderTicket, "client_order_id">;
-  estimated_value: number | null;
-  estimated_charges: number | null;
+  estimated_value: Money | null;
+  estimated_charges: Money | null;
   expires_at: string;
 }
 
-export interface Position {
-  symbol: string;
-  quantity: number;
-  average_price: number;
-  last_price: number;
-  market_value: number;
-  unrealised_pnl: number;
-  /** Shares bought today can't be sold until the next session (T+1). */
-  sellable_quantity: number;
-}
+/** Shares bought today can't be sold until the next session (T+1): see `sellable_quantity`. */
+export type Position = From<
+  "PositionView",
+  | "symbol"
+  | "quantity"
+  | "average_price"
+  | "last_price"
+  | "market_value"
+  | "unrealised_pnl"
+  | "sellable_quantity"
+>;
 
-export interface RiskLimits {
-  max_order_value: number;
-  /** In percent of equity. */
-  max_position_pct: number;
-  max_open_positions: number;
-  max_daily_loss: number;
-}
+/** `max_position_pct` is in percent of equity. */
+export type RiskLimits = From<
+  "RiskLimits-Output",
+  "max_order_value" | "max_position_pct" | "max_open_positions" | "max_daily_loss" | "tick_size"
+>;
 
-/** `realised_pnl` and `unrealised_pnl` are before charges. */
-export interface AccountSnapshot {
-  cash: number;
-  equity: number;
-  starting_cash: number;
-  realised_pnl: number;
-  unrealised_pnl: number;
-  charges_paid: number;
-  positions: Position[];
-  /** Newest first. */
-  orders: OrderView[];
-  limits: RiskLimits;
-  kill_switch: { engaged: boolean; reason: string | null };
-  synthetic: boolean;
-  as_of: string | null;
-}
+/** Every limit, as an admin edits and sends back the whole set. `version` is the one it came from. */
+export type LimitSet = From<"RiskLimits-Output", keyof Api["RiskLimits-Output"]>;
+
+/** `realised_pnl` and `unrealised_pnl` are before charges. The newest order comes first. */
+export type AccountSnapshot = From<
+  "AccountSnapshot",
+  | "cash"
+  | "equity"
+  | "starting_cash"
+  | "realised_pnl"
+  | "unrealised_pnl"
+  | "charges_paid"
+  | "synthetic"
+  | "as_of",
+  {
+    positions: Position[];
+    orders: OrderView[];
+    limits: RiskLimits;
+    kill_switch: From<"KillSwitchView", "engaged" | "reason">;
+  }
+>;
+
+/** `used` is null for a limit on each order. `used_pct` is rounded down: 100 means it is reached. */
+export type LimitUse = From<
+  "LimitUse",
+  "name" | "unit" | "limit" | "used" | "used_pct" | "subject"
+>;
+
+export type RiskData = From<
+  "RiskView",
+  | "limits_version"
+  | "exceptions"
+  | "trading_state"
+  | "trading_state_reason"
+  | "synthetic"
+  | "as_of",
+  { limits: LimitUse[] }
+>;
+
+/** A fraction or a ratio. When `value` is null, `reason` says why. */
+export type Metric = From<"Metric", "value" | "reason">;
+
+/** The account at each close, after charges. `benchmark` starts at 100. */
+export type PaperPerformance = From<
+  "PaperPerformance",
+  "since" | "as_of" | "sessions" | "source" | "synthetic",
+  {
+    points: From<"PerformancePoint", "date" | "equity" | "benchmark">[];
+    total_return: Metric;
+    max_drawdown: Metric;
+    volatility: Metric;
+    sharpe: Metric;
+    benchmark: From<"Benchmark", "name" | "note", { total_return: Metric }>;
+    excess_return: Metric;
+  }
+>;
+
+export type AuditEntry = From<
+  "AuditEntry",
+  "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id"
+>;
+
+/** Newest first. `next` asks for the page after this one, and is null on the last. */
+export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
 // Chat -------------------------------------------------------------------------------------------
 
@@ -446,32 +720,21 @@ export type ChatEvent =
   | { type: "done"; message_id: string | null }
   | { type: "error"; message: string };
 
-export interface ChatToolCall {
-  call_id: string;
-  name: string;
-  arguments: Record<string, unknown>;
-  ok: boolean;
-  result: ToolResult | null;
-  error: string | null;
-}
+export type ChatToolCall = From<
+  "ChatToolCall",
+  "call_id" | "name" | "arguments" | "ok" | "error",
+  { result: ToolResult | null }
+>;
 
-export interface ChatMessage {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  tool_calls: ChatToolCall[];
-  created_at: string;
-}
+export type ChatMessage = From<
+  "ChatMessage",
+  "id" | "role" | "content" | "created_at",
+  { tool_calls: ChatToolCall[] }
+>;
 
-export interface ConversationSummary {
-  id: string;
-  title: string;
-  created_at: string;
-  updated_at: string;
-}
+export type ConversationSummary = From<
+  "ConversationSummary",
+  "id" | "title" | "created_at" | "updated_at"
+>;
 
-export interface Conversation {
-  id: string;
-  title: string;
-  messages: ChatMessage[];
-}
+export type Conversation = From<"ConversationView", "id" | "title", { messages: ChatMessage[] }>;

@@ -7,6 +7,7 @@ import { usePreferences } from "@/workspace/preferences";
 
 import { AddSymbol } from "./add-symbol";
 import { MarketLine } from "./market-line";
+import { RegimeLine } from "./regime-line";
 import { useRowControls } from "./use-row-controls";
 import { WatchlistRow } from "./watchlist-row";
 
@@ -38,6 +39,7 @@ export function WatchlistPanel() {
   return (
     <div className="flex h-full min-h-0 flex-col">
       <MarketLine />
+      <RegimeLine />
       <AddSymbol watchlist={watchlist} inputRef={rows.addRef} onPick={pick} />
       {watchlist.length ? (
         <ul

@@ -2,26 +2,13 @@ import { ChevronDownIcon } from "lucide-react";
 
 import { useApi } from "@/api/context";
 import { useServices } from "@/api/queries";
-import type { FeedState, Health } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { SignedInAs } from "@/features/session/signed-in-as";
 import { useFeedStatus } from "@/live/hooks";
+import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { cn } from "@/lib/utils";
-
-const FEED: Record<FeedState, string> = {
-  connecting: "Connecting",
-  live: "Prices live",
-  delayed: "Prices delayed",
-  offline: "Prices offline",
-};
-
-const HEALTH: Record<Health, string> = {
-  ok: "Working",
-  degraded: "Partly working",
-  down: "Not answering",
-  not_configured: "Not connected",
-};
 
 /** What is connected, and whether the prices on screen are live. */
 export function StatusMenu() {
@@ -30,13 +17,17 @@ export function StatusMenu() {
   const detail = useFeedStatus((status) => status.detail);
   const synthetic = useFeedStatus((status) => status.meta?.synthetic ?? false);
   const { data, isError } = useServices();
+  const broken = state === "offline" || state === "stopped";
   return (
     <>
+      <span role="status" className="sr-only">
+        {broken && FEED_WORD[state]}
+      </span>
       <Popover>
         <PopoverTrigger asChild>
           <Button variant="ghost" size="sm" className="gap-1.5 px-2 font-normal">
-            <span className={cn("whitespace-nowrap", state === "offline" && "text-destructive")}>
-              {FEED[state]}
+            <span className={cn("whitespace-nowrap", broken && "text-destructive")}>
+              {FEED_WORD[state]}
             </span>
             <ChevronDownIcon aria-hidden className="text-muted-foreground" />
           </Button>
@@ -47,6 +38,8 @@ export function StatusMenu() {
             <p className="text-xs text-muted-foreground">
               {detail ?? "Paper trading only. Live trading is off."}
             </p>
+            {/* The top bar has no room for it on a phone. */}
+            <SignedInAs className="sm:hidden" />
           </div>
           {isError && <p className="px-3 py-2 text-destructive">The list did not load.</p>}
           <ul>
@@ -55,7 +48,7 @@ export function StatusMenu() {
                 <p className="flex justify-between gap-3">
                   <span className="font-medium">{service.title}</span>
                   <span className={cn(service.health === "down" && "text-destructive")}>
-                    {HEALTH[service.health]}
+                    {HEALTH_WORD[service.health]}
                   </span>
                 </p>
                 <p className="text-xs text-muted-foreground">{service.detail}</p>

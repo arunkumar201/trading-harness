@@ -24,18 +24,26 @@ def test_2026_uses_the_exchange_list() -> None:
     assert calendar.session_count(date(2026, 1, 1), date(2026, 12, 31)) == 261 - 16
 
 
+def test_2027_uses_the_exchange_list() -> None:
+    calendar = SessionCalendar()
+    assert not calendar.is_session(date(2027, 3, 22))
+    assert not calendar.is_session(date(2027, 10, 29))  # muhurat only
+    assert calendar.next_session(date(2027, 4, 13)) == date(2027, 4, 16)
+    assert calendar.session_count(date(2027, 1, 1), date(2027, 12, 31)) == 261 - 10
+
+
 def test_unlisted_year_is_refused_not_guessed() -> None:
     calendar = SessionCalendar()
-    with pytest.raises(CalendarGap, match="2027"):
-        calendar.is_session(date(2027, 3, 2))
+    with pytest.raises(CalendarGap, match="2028"):
+        calendar.is_session(date(2028, 3, 2))
     with pytest.raises(CalendarGap):
-        calendar.next_session(date(2026, 12, 31))
+        calendar.next_session(date(2027, 12, 31))
 
 
 def test_unlisted_year_can_be_supplied_or_assumed() -> None:
-    day = date(2027, 3, 2)
+    day = date(2028, 3, 2)
     assert SessionCalendar(assume_weekdays=True).is_session(day)
-    assert not SessionCalendar({2027: frozenset({day})}).is_session(day)
+    assert not SessionCalendar({2028: frozenset({day})}).is_session(day)
 
 
 def test_last_completed_session_waits_for_the_close() -> None:
@@ -85,7 +93,7 @@ def test_stale_by_repeat_and_by_age() -> None:
 
 
 def test_year_without_a_list_is_reported_once() -> None:
-    bars = [bar(date(2026, 12, 31), 100), bar(date(2027, 1, 4), 101), bar(date(2027, 1, 11), 102)]
+    bars = [bar(date(2027, 12, 31), 100), bar(date(2028, 1, 3), 101), bar(date(2028, 1, 10), 102)]
     issues = check_bars(bars, SessionCalendar())
     assert len(issues) == 1
-    assert "Not checked for 2027" in issues[0].detail
+    assert "Not checked for 2028" in issues[0].detail

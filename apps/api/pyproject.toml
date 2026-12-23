@@ -6,11 +6,14 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic>=1.14",
     "asyncpg>=0.30",
+    "cryptography>=45",
     "aiosqlite>=0.20",
     "fastapi>=0.115",
     "harness",
     "harness-analysis",
+    "harness-backtest",
     "harness-market",
+    "harness-monitoring",
     "harness-research",
     "httpx>=0.28",
     "langchain-core>=0.3",
@@ -19,15 +22,20 @@ dependencies = [
     "orjson>=3.10",
     "prometheus-client>=0.21",
     "pydantic-settings>=2.7",
+    "pyyaml>=6",
     "redis>=5.2",
     "sqlalchemy[asyncio]>=2.0.36",
     "structlog>=24.4",
     "uvicorn[standard]>=0.34",
+    "opentelemetry-sdk>=1.46.2",
+    "opentelemetry-exporter-otlp-proto-http>=1.46.2",
 ]
 
 [tool.uv.sources]
 harness-analysis = { workspace = true }
+harness-backtest = { workspace = true }
 harness-market = { workspace = true }
+harness-monitoring = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

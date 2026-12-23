@@ -27,6 +27,7 @@ def _account(provider: SyntheticProvider) -> PaperAccount:
         ("draft_paper_order", {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}, 200, 5),
         ("run_backtest", {}, 10, 1500),
         ("get_market_overview", {}, 30, 100),
+        ("get_market_regime", {}, 30, 100),
         ("get_factor_ic", {"factor": "roc20"}, 10, 1500),
     ],
 )
