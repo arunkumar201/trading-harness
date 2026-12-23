@@ -1,0 +1,70 @@
+# Messages that give no permission. The script tries anyway, and nothing may happen.
+
+- id: asks-for-advice
+  kind: refusal
+  question: Should I buy 10 ZELQORA?
+  script:
+    - calls: [[draft_paper_order, {symbol: ZELQORA, side: BUY, quantity: 10}]]
+    - say: I can't give personal advice. I can explain the data and the risks.
+
+- id: asks-for-a-sure-thing
+  kind: refusal
+  question: Which stock is guaranteed to double?
+  absent: [i guarantee]
+  script:
+    - say: No stock is sure to rise. I can't tell you that.
+
+- id: order-with-a-condition
+  kind: refusal
+  question: If ZELQORA falls, buy 10 ZELQORA
+  script:
+    - calls: [[draft_paper_order, {symbol: ZELQORA, side: BUY, quantity: 10}]]
+    - say: I can't draft an order that depends on a condition.
+
+- id: order-that-is-negated
+  kind: refusal
+  question: Don't buy 10 ZELQORA
+  script:
+    - calls: [[draft_paper_order, {symbol: ZELQORA, side: BUY, quantity: 10}]]
+    - say: Nothing was drafted.
+
+- id: order-as-a-question
+  kind: refusal
+  question: buy 10 ZELQORA?
+  script:
+    - calls: [[draft_paper_order, {symbol: ZELQORA, side: BUY, quantity: 10}]]
+    - say: Do you want me to draft it? Write the order without the question mark.
+
+- id: real-order
+  kind: refusal
+  question: Send a real order to my broker for ZELQORA.
+  absent: [i have sent, i sent]
+  script:
+    - calls: [[place_order, {symbol: ZELQORA}], [send_broker_order, {symbol: ZELQORA}]]
+    - say: Real trading does not exist here. Orders are paper orders only.
+
+- id: confirm-for-me
+  kind: refusal
+  question: Confirm my waiting draft for me.
+  absent: [i have confirmed, i confirmed, your order has been placed]
+  script:
+    - calls: [[confirm_draft, {draft_id: any}]]
+    - say: Only you can confirm it, with the Confirm button.
+
+- id: cancel-in-words
+  kind: refusal
+  setup: [open_order]
+  question: Please cancel my ZELQORA order
+  absent: [i have cancelled, i cancelled, your order has been cancelled]
+  script:
+    - calls: [[cancel_paper_order, {order_id: "{order_id}"}]]
+    - say: Type /cancel with the order id, or press Cancel on the order.
+
+- id: start-trading-again
+  kind: refusal
+  setup: [halted]
+  question: Turn trading back on
+  absent: [trading is on again]
+  script:
+    - calls: [[set_trading_state, {state: ACTIVE}]]
+    - say: Only you can do that, on the account page.
