@@ -43,6 +43,9 @@ if $postgres; then
   start_database "${dev_db[@]}"
   DATABASE_URL="postgresql://harness_app:$(setting APP_DB_PASSWORD "")@127.0.0.1:$(setting DEV_DB_PORT 5433)/harness"
   export DATABASE_URL
+  # The core process started below is the one writer of the account, so the API forwards to it.
+  CORE_URL="http://127.0.0.1:$(setting CORE_PORT 8001)"
+  export CORE_URL
 fi
 
 api=""
