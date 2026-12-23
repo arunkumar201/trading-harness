@@ -91,6 +91,18 @@ def test_a_model_equal_to_a_baseline_is_not_promoted(tested, baseline):
     assert all(baseline in name for name in failed)
 
 
+def test_a_model_that_earns_no_more_than_equal_weight_is_not_promoted(tested):
+    """Equal weight makes no forecast, so only the money can say that the model adds nothing."""
+    report = build_report(tested, SPEC, FAST)
+    report["portfolio"]["net_over_baseline"][EQUAL_WEIGHT] = dict.fromkeys(("mean", "low"), 0.0)
+    for period in report["periods"]:
+        period["compared"][EQUAL_WEIGHT] = period["compared"][MODEL]
+    assert {c.name for c in promotion_checks(report) if not c.passed} == {
+        "beats_equal_weight_after_costs",
+        "beats_equal_weight_in_most_periods",
+    }
+
+
 def test_a_model_that_is_the_linear_baseline_fails_the_whole_way_through(monkeypatch):
     real = evaluate.head_factories
     monkeypatch.setattr(
