@@ -86,8 +86,28 @@ service.metrics.render()  # for /metrics, Prometheus text
 - Missing prices are never guessed. Those forecasts wait, then count as unresolved. They are tried
   again once a day, and the scorecard warns while any is left out.
 
+## Can a model still be trusted?
+
+After scoring, each model gets a state for each horizon, judged on its newest results: the last 20
+horizons, which is 20 target days for 1 session and 100 for 5. Real and sample data are kept apart.
+
+| State | Means |
+|---|---|
+| `watch` | fewer than 30 results or 10 horizons, or no better than always saying the base rate |
+| `healthy` | a better Brier score than that, and higher chances went with higher returns |
+| `stop_using` | a worse Brier score than that, by more than chance explains |
+
+- Turning to `stop_using` sends one warning and writes an audit entry. The model stays stopped until
+  a person calls `service.models.allow_again(key, person=..., reason=...)`. No tool can do it.
+  Afterwards only sessions that end later count.
+- `service.models.may_use(ModelKey(model_id, horizon))` answers the code that picks a model.
+  Nothing asks it yet: `packages/prediction` can't import this package, so the app has to join them.
+- `list_model_states` shows every state. `get_forecast_scorecard` has the numbers of today.
+
 ## Limits
 
+- A model whose chances all stay close to the base rate can turn random and only reach `watch`:
+  its Brier score hardly changes. Long horizons are slow too: 20 sessions need 200 target days.
 - Run one live engine per database file. A second one won't repeat an alert, but isn't a hot standby.
 - SQLite on one machine. Several API servers would need Postgres behind `db.py`.
 - Prices during an outage are never seen, so a level that was touched only then doesn't fire.

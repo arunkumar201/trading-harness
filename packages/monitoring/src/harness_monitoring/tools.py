@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from .alerts.rules import AlertSpec, InstrumentId
 from .alerts.store import AlertExpiredError, AlertLimitError, StoredRule, UnknownAlertError
 from .forecasts.ledger import StoredForecast, UnknownForecastError
+from .forecasts.model_state import ModelState
 from .forecasts.models import Decision
 from .forecasts.scorecard import ScorecardFilter
 from .notify.inapp import IN_APP, InboxItem
@@ -167,6 +168,14 @@ class MonitoringTools:
                 self._scorecard,
             ),
             MonitoringTool(
+                "list_model_states",
+                "Whether each forecast model is healthy, on watch or must not be used, and why,"
+                " with the numbers from the day it last changed."
+                " Only a person can allow a stopped model again, and not with a tool.",
+                NoInput,
+                self._models,
+            ),
+            MonitoringTool(
                 "list_audit_log",
                 "Who changed what, newest first.",
                 AuditInput,
@@ -310,6 +319,28 @@ class MonitoringTools:
                 text += " That is too few to judge the model."
         return ToolOutput(
             text, {"scorecard": card.model_dump(mode="json")}, is_sample=query.is_sample
+        )
+
+    def _models(self, query: NoInput, actor: str) -> ToolOutput:
+        found = self._service.models.list()
+        rows = [
+            {
+                "model_version": m.key.model_version,
+                "horizon_sessions": m.key.horizon_sessions,
+                "is_sample": m.key.is_sample,
+                "state": m.state.value,
+                "since": _iso(m.at),
+                "changed_by": m.actor,
+                "reason": m.reason,
+                "measures_then": m.measures,
+            }
+            for m in found
+        ]
+        stopped = sum(m.state is ModelState.STOP_USING for m in found)
+        return ToolOutput(
+            f"{_count(rows, 'model state')} {stopped} must not be used.",
+            {"models": rows},
+            is_sample=any(m.key.is_sample for m in found),
         )
 
     def _audit(self, query: AuditInput, actor: str) -> ToolOutput:
