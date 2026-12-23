@@ -23,6 +23,7 @@ NO_PRICES = {
     "DELETE /api/v1/session",
     "GET /api/v1/services",
     "GET /api/v1/tools",
+    "GET /api/v1/audit",
     "GET /api/v1/intelligence/events",
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
@@ -92,6 +93,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     assert account["positions"]
     found |= {f"order {o['id']} in the account": o for o in account["orders"]}
     found["account"] = await ask("GET", paper + "/account")
+    found["risk"] = await ask("GET", paper + "/risk")
     for name, arguments in TOOLS.items():
         found[f"tool {name}"] = await ask("POST", tool, {"arguments": arguments}, name=name)
     stop = {"engaged": True, "reason": "test"}

@@ -100,3 +100,14 @@ it("has an empty state", async () => {
   await user.click(screen.getByRole("radio", { name: "Waiting 0" }));
   expect(screen.getByText("No orders are waiting")).toBeVisible();
 });
+
+it("draws only the rows in view of a long list", async () => {
+  // jsdom has no layout, and the list draws only what fits.
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
+  const orders = Array.from({ length: 500 }, (_, i) => makeOrder({ id: String(i) }));
+  renderPanel(<OrdersPanel />, { getAccount: async () => makeAccount({ orders }) });
+  expect(await screen.findByRole("table")).toHaveAttribute("aria-rowcount", "501");
+  await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(2));
+  expect(screen.getAllByRole("row").length).toBeLessThan(40);
+});

@@ -5,7 +5,7 @@ import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { eventsData, instrumentList, marketOverview, servicesData } from "./market-shapes";
-import { accountSnapshot, orderView } from "./paper-shapes";
+import { accountSnapshot, auditPage, orderView, riskData } from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import { backtestRun, backtestRuns } from "./research-shapes";
 import { fetchScreener } from "./screener";
@@ -84,6 +84,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     getAccount: ({ signal } = {}) =>
       http.json("/api/v1/paper/account", accountSnapshot, { signal }),
+    getRisk: ({ signal } = {}) => http.json("/api/v1/paper/risk", riskData, { signal }),
+    getAudit: (before, { signal } = {}) =>
+      http.json(`/api/v1/audit${before === null ? "" : `?before=${before}`}`, auditPage, {
+        signal,
+      }),
     placeOrder: (ticket) =>
       http.json("/api/v1/paper/orders", orderView, { method: "POST", body: orderBody(ticket) }),
     confirmDraft: (draft) =>

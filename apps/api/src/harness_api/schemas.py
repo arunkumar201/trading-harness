@@ -116,6 +116,23 @@ class BacktestRunList(BaseModel):
     runs: list[BacktestRunSummary]
 
 
+class AuditEntry(BaseModel):
+    seq: int
+    at: datetime
+    actor: str
+    action: str
+    reason: str | None
+    limits_version: int | None
+    trace_id: str | None
+
+
+class AuditPage(BaseModel):
+    """Newest first. ``next`` is the ``before`` of the following page, or null at the end."""
+
+    entries: list[AuditEntry]
+    next: int | None
+
+
 class ChatToolCall(BaseModel):
     call_id: str
     name: str

@@ -80,10 +80,13 @@ for (const theme of ["dark", "light"] as const) {
     for (const tab of [
       "Positions",
       "Orders",
+      "Risk",
       "Alerts",
       "Predictions",
       "Backtests",
       "News",
+      "Audit",
+      "Data",
       "Screener",
     ]) {
       await page.getByRole("tab", { name: tab }).click();
@@ -102,6 +105,9 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
     "Watchlist",
     "Trade",
     "Positions",
+    "Risk",
+    "Audit",
+    "Data",
     "Chat",
     "Screener",
     "Alerts",

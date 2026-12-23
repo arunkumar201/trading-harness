@@ -55,6 +55,6 @@ export class OrderDrafts {
     if (Date.parse(draft.expires_at) <= this.now()) {
       throw new ApiError("draft_expired", "This order draft has expired.", 410);
     }
-    return this.account.place({ ...draft.ticket, client_order_id: id });
+    return this.account.place({ ...draft.ticket, client_order_id: id }, "draft.confirm");
   }
 }

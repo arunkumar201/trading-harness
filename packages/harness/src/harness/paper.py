@@ -45,6 +45,7 @@ from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
 from harness.execution import market_price
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
+from harness.limit_use import RiskView, limit_uses
 from harness.market import MarketDataProvider, ShareAction
 from harness.money import ZERO, Rupees, exact, money
 from harness.orders import (
@@ -403,6 +404,29 @@ class PaperAccount:
 
     # --- reading --------------------------------------------------------------------------------
 
+    def risk(self) -> RiskView:
+        """Every risk limit and how much of it is used now."""
+        self.refresh()
+        book = self._book
+        exposure, sectors, _ = self._committed()
+        return RiskView(
+            limits_version=self._limits.version,
+            limits=limit_uses(
+                self._limits,
+                equity=self._equity(),
+                day_start_equity=book.day_start_equity,
+                peak_equity=book.peak_equity,
+                exposure=exposure,
+                sectors=sectors,
+                auto_fills=book.auto_fills,
+            ),
+            exceptions=sorted(self._limits.instrument_rules),
+            trading_state=self._state,
+            trading_state_reason=self._state_reason,
+            synthetic=self._synthetic,
+            as_of=book.session,
+        )
+
     def snapshot(self) -> AccountSnapshot:
         self.refresh()
         return self._snapshot()
@@ -720,17 +744,7 @@ class PaperAccount:
         """The facts for ``order``, leaving the order itself out of what is already committed."""
         book, symbol = self._book, order.symbol
         value = (price or self._expected_price(order)) * order.remaining
-        exposure: dict[str, Decimal] = {}
-        sectors: dict[str, str] = {}
-        reserved = ZERO
-        for name, p in book.positions.items():
-            exposure[name], sectors[name] = p.value, p.sector
-        for other in self._working():
-            if other.side == "BUY" and other is not order:
-                worth = self._expected_price(other) * other.remaining
-                reserved += worth + self._charges("BUY", worth)
-                exposure[other.symbol] = exposure.get(other.symbol, ZERO) + worth
-                sectors.setdefault(other.symbol, other.sector)
+        exposure, sectors, reserved = self._committed(order)
         held = book.positions.get(symbol)
         second = now - timedelta(seconds=1)
         return RiskContext(
@@ -771,6 +785,23 @@ class PaperAccount:
             strategy_fills=book.auto_fills.get(order.strategy_id or "", 0),
             names=frozenset(exposure),
         )
+
+    def _committed(
+        self, leaving_out: Order | None = None
+    ) -> tuple[dict[str, Decimal], dict[str, str], Decimal]:
+        """Holdings plus waiting buys by stock, their sectors, and the cash those buys hold."""
+        exposure: dict[str, Decimal] = {}
+        sectors: dict[str, str] = {}
+        reserved = ZERO
+        for name, p in self._book.positions.items():
+            exposure[name], sectors[name] = p.value, p.sector
+        for other in self._working():
+            if other.side == "BUY" and other is not leaving_out:
+                worth = self._expected_price(other) * other.remaining
+                reserved += worth + self._charges("BUY", worth)
+                exposure[other.symbol] = exposure.get(other.symbol, ZERO) + worth
+                sectors.setdefault(other.symbol, other.sector)
+        return exposure, sectors, reserved
 
     def _working(self) -> list[Order]:
         return [o for o in self._book.orders.values() if o.working]

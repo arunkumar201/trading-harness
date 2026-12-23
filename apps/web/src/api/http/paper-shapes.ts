@@ -1,4 +1,10 @@
-import { type AccountSnapshot, ORDER_TYPES, type OrderView } from "../types";
+import {
+  type AccountSnapshot,
+  type AuditPage,
+  ORDER_TYPES,
+  type OrderView,
+  type RiskData,
+} from "../types";
 import { flag, list, money, nullable, number, object, oneOf, text } from "./decode";
 import { stockKey } from "./market-shapes";
 
@@ -46,4 +52,38 @@ export const accountSnapshot = object<AccountSnapshot>({
   kill_switch: object({ engaged: flag, reason: nullable(text) }),
   synthetic: flag,
   as_of: text,
+});
+
+export const riskData = object<RiskData>({
+  limits_version: number,
+  limits: list(
+    object({
+      name: text,
+      unit: oneOf(["inr", "percent", "count"]),
+      limit: money,
+      used: nullable(money),
+      used_pct: nullable(number),
+      subject: nullable(text),
+    }),
+  ),
+  exceptions: list(stockKey),
+  trading_state: oneOf(["ACTIVE", "REDUCING", "HALTED"]),
+  trading_state_reason: nullable(text),
+  synthetic: flag,
+  as_of: text,
+});
+
+export const auditPage = object<AuditPage>({
+  entries: list(
+    object({
+      seq: number,
+      at: text,
+      actor: text,
+      action: text,
+      reason: nullable(text),
+      limits_version: nullable(number),
+      trace_id: nullable(text),
+    }),
+  ),
+  next: nullable(number),
 });
