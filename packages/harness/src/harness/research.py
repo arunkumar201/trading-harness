@@ -1,4 +1,8 @@
-"""Backtests and factor tests that don't flatter the strategy.
+"""Quick backtests and factor tests, worked out with arrays, that don't flatter the strategy.
+
+The quick backtest is for trying ideas. It holds parts of shares and knows no orders, risk limits
+or ledger, so run a strategy through ``harness_backtest`` before you trust it. That package's README
+lists what makes the two differ.
 
 Built on ``oq_backtest``: its Indian charges, slippage and metrics. Two things are stricter here:
 
