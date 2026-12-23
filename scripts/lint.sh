@@ -41,7 +41,7 @@ web() {
 infra() {
   need uv "Run scripts/setup.sh first."
   uvx --from shellcheck-py==0.12.0.1 shellcheck -x -P SCRIPTDIR \
-    scripts/*.sh scripts/lib/*.sh .githooks/pre-commit infra/nginx/*.sh infra/postgres/*.sh
+    scripts/*.sh scripts/lib/*.sh .githooks/pre-commit infra/nginx/*.sh infra/postgres/*.sh infra/deploy/*.sh
   uvx --from actionlint-py==1.7.12.25 actionlint
 }
 
