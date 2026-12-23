@@ -18,6 +18,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import timedelta
+from pathlib import Path
 from typing import Any, Literal
 
 import structlog
@@ -50,6 +51,7 @@ from harness_api.core.commands import (
     not_writer,
 )
 from harness_api.core.execution import Execution
+from harness_api.core.halt import Halt
 from harness_api.core.lease import Lease, LeaseLost
 from harness_api.core.recovery import Recovery, refuse
 from harness_api.core.relay import OutboxRelay
@@ -63,6 +65,7 @@ from harness_api.settings import Settings
 log = structlog.get_logger("harness_api.core")
 
 _MAX_BODY = 64 * 1024
+_HALT_CHECK_SECONDS = 1.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +85,7 @@ class Core:
         self,
         paper: PaperService,
         lease: Lease,
+        run_dir: Path,
         execution: Execution | None = None,
         *,
         price_wait: timedelta = timedelta(seconds=30),
@@ -95,6 +99,7 @@ class Core:
         self.limits_version: int | None = None
         """Set once the account is checked and its limits are loaded. Orders wait for that."""
         self.commands = CommandLoop(self._step, self.ready, self._refusal)
+        self.halt = Halt(run_dir, self._stop_trading, self._is_halted)
         paper.fence = lease.fence
 
     def ready(self) -> bool:
@@ -127,10 +132,12 @@ class Core:
             return
         log.info("lease_taken", account=self.lease.account_id, token=self.lease.token)
         renewing = asyncio.create_task(self._renew(stop))
+        watching: asyncio.Task[None] | None = None
         working: asyncio.Task[None] | None = None
         expiring: asyncio.Task[None] | None = None
         try:
             await self.recovery.run()
+            await self.halt.check()  # before anything can trade
             self.limits_version = await self.paper.apply(
                 lambda account: account.limits.version, "limits.load"
             )
@@ -139,8 +146,12 @@ class Core:
             working = asyncio.create_task(self.commands.run())
             if self.execution is not None:
                 expiring = asyncio.create_task(self._expire())
+            watching = asyncio.create_task(self._watch_halt_file())
             stopping = asyncio.create_task(stop.wait())
-            await asyncio.wait({working, renewing, stopping}, return_when=asyncio.FIRST_COMPLETED)
+            async with self.halt.listen():
+                await asyncio.wait(
+                    {working, renewing, watching, stopping}, return_when=asyncio.FIRST_COMPLETED
+                )
             stopping.cancel()
         finally:
             if expiring is not None:
@@ -152,7 +163,11 @@ class Core:
                     await working
                 if renewing.done():
                     renewing.result()
+                if watching is not None and watching.done():
+                    watching.result()
             finally:
+                if watching is not None:
+                    watching.cancel()
                 renewing.cancel()
                 with contextlib.suppress(SQLAlchemyError, OSError):
                     await self.lease.release()  # if this fails, it expires by itself
@@ -213,7 +228,30 @@ class Core:
             log.warning("execution_behind", error=type(error).__name__)
         return result
 
+    async def _watch_halt_file(self) -> None:
+        while True:
+            await asyncio.sleep(_HALT_CHECK_SECONDS)
+            try:
+                await self.halt.check()
+            except LeaseLost:
+                raise
+            except Exception as error:  # the file stays, so the next round tries again
+                log.error("halt_not_saved", error=type(error).__name__)
+
+    async def _is_halted(self) -> bool:
+        return (await self.paper.look())[0] == "HALTED"
+
+    async def _stop_trading(self, by: str, reason: str) -> None:
+        """Goes ahead of the waiting commands, so that none of them can start trading again."""
+        self.commands.refuse_waiting(
+            ApiError(409, "conflict", "Trading was stopped first. Nothing was changed.")
+        )
+        set_caller(Caller("system", session=by))
+        await self.paper.set_trading_state("HALTED", reason)
+        log.warning("trading_halted", by=by, reason=reason)
+
     async def _handle(self, request: Request) -> Any:
+        await self.halt.check()
         command, who = request.command, request.sender.caller()
         set_caller(who)
         if isinstance(command, PlaceOrder):
@@ -225,6 +263,12 @@ class Core:
                 raise ApiError(404, "not_found", "There is no paper order with that id.")
             return await self.paper.cancel(command.order_id)
         if isinstance(command, SetTradingState):
+            if command.state != "HALTED" and self.halt.engaged():
+                raise ApiError(
+                    409,
+                    "conflict",
+                    "The halt file still stops trading. See docs/runbooks/kill-switch.md.",
+                )
             if command.state != "HALTED" and not (report := await self.recovery.check()).ok:
                 raise refuse(report)
             return await self.paper.set_trading_state(command.state, command.reason)
@@ -371,6 +415,7 @@ async def serve(
         core = Core(
             paper,
             Lease(sessions, paper.account_id, holder, settings.core_lease_seconds),
+            settings.core_run_dir,
             None if execution is None else execution(paper),
             price_wait=price_wait,
         )
