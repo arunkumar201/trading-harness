@@ -282,6 +282,14 @@ class MarketData:
             result[at] |= inside
         return result
 
+    def members_on(self, session: pd.Timestamp) -> pd.Index:
+        """The universe of one session, in order, with or without a trade."""
+        names = sorted(self.members["instrument_id"].unique())
+        keys = pd.DataFrame({"instrument_id": names, "session": session})
+        listed = [n for n, inside in zip(names, self.membership(keys), strict=True) if inside]
+        found: pd.Index = pd.Index(listed, name="instrument_id")
+        return found
+
     def survivorship_warning(self) -> str | None:
         """A reason to distrust the universe, or None."""
         if not self.point_in_time_universe:

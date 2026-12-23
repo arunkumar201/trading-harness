@@ -1,5 +1,7 @@
 import numpy as np
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
 
 from harness_prediction.splits import purged_blocks, walk_forward_folds
 
@@ -57,3 +59,54 @@ def test_one_long_suspension_does_not_purge_the_whole_training_set(rows):
     assert at[first.test].min() == 0  # the first block is still held out
     assert len(first.train) > len(at) // 2
     assert stuck not in first.test  # it cannot be predicted without using overlapping rows
+
+
+@st.composite
+def labelled_rows(draw):
+    """Rows over some sessions; a label ends at the horizon, later (suspension) or never (NaT)."""
+    horizon = draw(st.integers(1, 30))
+    count = draw(st.integers(20, 120))
+    calendar = CALENDAR[:count]
+    at = np.repeat(np.arange(count), 2)
+    late = draw(st.lists(st.sampled_from([0, 0, 0, 1, 25]), min_size=len(at), max_size=len(at)))
+    end = at + horizon + np.array(late)
+    label_end = np.append(calendar, np.datetime64("NaT", "ns"))[np.minimum(end, count)]
+    return at, calendar, label_end
+
+
+def _assert_apart(at, end, fold, embargo):
+    """No training label window touches a test label window, with the embargo between them."""
+    first, last = at[fold.test], end[fold.test]
+    for a, b in zip(at[fold.train], end[fold.train], strict=True):
+        assert np.all((b + embargo < first) | (a > last + embargo))
+
+
+@settings(max_examples=200, deadline=None)
+@given(
+    data=labelled_rows(),
+    min_train=st.integers(1, 60),
+    test_size=st.integers(1, 40),
+    embargo=st.integers(0, 30),
+    max_train=st.none() | st.integers(1, 60),
+    blocks=st.integers(2, 10),
+)
+def test_no_training_label_overlaps_a_test_period(
+    data, min_train, test_size, embargo, max_train, blocks
+):
+    at, calendar, label_end = data
+    known = ~np.isnat(label_end)
+    end = np.where(known, np.searchsorted(calendar, label_end), len(calendar))
+    for fold in walk_forward_folds(
+        calendar[at],
+        label_end,
+        calendar,
+        min_train=min_train,
+        test_size=test_size,
+        embargo=embargo,
+        max_train=max_train,
+    ):
+        assert known[fold.train].all()
+        assert end[fold.train].max() + embargo < at[fold.test].min()
+    at, end, label_end = at[known], end[known], label_end[known]
+    for fold in purged_blocks(calendar[at], label_end, calendar, blocks=blocks, embargo=embargo):
+        _assert_apart(at, end, fold, embargo)
