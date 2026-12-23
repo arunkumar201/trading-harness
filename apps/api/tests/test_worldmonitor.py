@@ -11,6 +11,7 @@ from api_support import PAYLOADS, FakeWorldMonitor
 from harness.tools import Health, ToolRegistry, ToolUnavailable
 from harness.tools.testing import assert_tool_contract
 from harness_api.cache import MemoryCache
+from harness_api.settings import Settings
 from harness_api.worldmonitor.client import CircuitBreaker, CircuitOpen, McpClient, UpstreamError
 from harness_api.worldmonitor.connector import EventsSnapshot, SnapshotCache, WorldMonitorConnector
 from harness_api.worldmonitor.normalise import (
@@ -72,6 +73,15 @@ async def test_only_connection_errors_are_retried() -> None:
         with pytest.raises(UpstreamError):
             await make(fake, retries=2).call_tool("get_market_data", {})
     assert (down.attempts, refused.attempts) == (3, 1)
+
+
+async def test_it_waits_5_seconds_and_retries_twice_unless_told_otherwise() -> None:
+    fake = FakeWorldMonitor("down")
+    client = McpClient("http://wm.test", None, transport=fake, backoff=0.001)
+    with pytest.raises(UpstreamError):
+        await client.call_tool("get_market_data", {})
+    assert fake.attempts == 3
+    assert Settings.model_fields["worldmonitor_timeout_seconds"].default == 5
 
 
 async def test_breaker_opens_tests_once_and_closes() -> None:
