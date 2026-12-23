@@ -131,6 +131,19 @@ def test_limit_waits_then_fills_no_worse_than_limit() -> None:
     reconcile(acc)
 
 
+def test_a_sell_limit_waits_then_fills_no_worse_than_limit() -> None:
+    acc = account({"A": [100, 100, 100, 103, 106]})
+    filled(acc, buy())
+    acc.provider.advance()
+    order = acc.place_order(sell(order_type="LIMIT", price=105))
+    acc.provider.advance()
+    assert acc.snapshot().orders[0].status == "OPEN"
+    acc.provider.advance()
+    sold = acc.snapshot().orders[0]
+    assert (sold.id, sold.status, sold.average_price) == (order.id, "COMPLETE", 106)
+    reconcile(acc)
+
+
 def test_skipped_sessions_are_replayed_in_order() -> None:
     acc = account({"A": [100, 90, 100]})
     acc.place_order(buy(order_type="LIMIT", price=95))
