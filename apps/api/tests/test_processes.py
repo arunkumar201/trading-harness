@@ -66,7 +66,11 @@ def start(database_url: str, tmp_path: Path) -> Iterator[Start]:
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
-        env = {"DATABASE_URL": database_url, f"{name.upper()}_PORT": str(port)}
+        env = {
+            "DATABASE_URL": database_url,
+            "CORE_SECRET": "test-only-" + "x" * 32,
+            f"{name.upper()}_PORT": str(port),
+        }
         arguments = ["-m", f"harness_api.{name}"]
         if script is not None:
             arguments = ["-c", script, str(port)]
@@ -81,19 +85,17 @@ def start(database_url: str, tmp_path: Path) -> Iterator[Start]:
         started.process.wait()
 
 
-def test_the_four_processes_start_together_and_stop_alone(start: Start) -> None:
-    running = {name: start(name) for name in NAMES}  # on one new database, which they all migrate
+def test_the_four_processes_start_together_and_stop_alone(start: Start, database_url: str) -> None:
+    # core runs on PostgreSQL only: set TEST_DATABASE_URL to include it here
+    names = [n for n in NAMES if n != "core" or database_url.startswith("postgresql")]
+    running = {name: start(name) for name in names}  # on one new database, which they all migrate
     for started in running.values():
         started.wait_for(200)
         assert started.status("/healthz") == 200
     assert running["worker"].status("/metrics") == 200  # Prometheus reads it
 
     assert running.pop("worker").stop() == 0
-    assert {name: started.status() for name, started in running.items()} == {
-        "api": 200,
-        "market": 200,
-        "core": 200,
-    }
+    assert {started.status() for started in running.values()} == {200}
     for name, started in running.items():
         assert started.stop() == 0, name
 

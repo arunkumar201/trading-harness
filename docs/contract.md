@@ -169,6 +169,30 @@ Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and
 returns the same order. 404 unknown, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
 start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 
+## Core process (internal, port 8001)
+
+`python -m harness_api.core`, one per account, on PostgreSQL only. It holds a row in
+`account_leases` and fences every write with its token. A second one waits. The API doesn't send
+it commands yet: `harness_api.core.commands.CoreClient` is ready for that.
+
+```
+GET  /healthz    200 while the process runs
+GET  /readyz     200 when it owns the account and takes commands, else 503
+POST /commands   Authorization: Bearer $CORE_SECRET
+                 Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
+                 {"command": {...}, "sender": {"kind", "session", "fresh", "conversation", "trace_id"}}
+```
+
+| `command.type` | Fields | Reply |
+|---|---|---|
+| `PlaceOrder` | `ticket` (an `OrderTicket`) | `OrderView` |
+| `CancelOrder` | `order_id` | `OrderView` |
+| `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in |
+| `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs a person who just logged in |
+
+Commands run one at a time, in the order they arrive. Errors use the API's shape; `not_writer`
+(503) means this process doesn't own the account and nothing was changed.
+
 ## `apps/web` (React, Vite, shadcn/ui; dev port 5173)
 
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.

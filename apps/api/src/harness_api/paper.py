@@ -104,6 +104,8 @@ class PaperService:
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
+        # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
+        self.fence: Step | None = None
 
     # --- starting -------------------------------------------------------------------------------
 
@@ -264,6 +266,8 @@ class PaperService:
                                 await self._write_audit(session, action, reason, before, after)
                             if last is not None:
                                 await last(session, outcome)
+                            if self.fence is not None:
+                                await self.fence(session)
                             committing = True
                             await session.commit()
                             if changed:
