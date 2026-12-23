@@ -68,6 +68,9 @@ class CorporateAction:
     ratio: tuple[int, int] | None = None
     """Its meaning depends on the type, see ``ActionType``."""
     amount: Decimal | None = None
+    action_id: str | None = None
+    """The same on a corrected record and the one it corrects. Keep both: the newest that was
+    available counts. A record without an id is never replaced."""
 
     def __post_init__(self) -> None:
         if not isinstance(self.instrument, InstrumentId):
@@ -116,6 +119,22 @@ class AdjustedSeries:
     """A hash of ``actions``. The same actions give the same text in any order."""
 
 
+def known_actions(actions: Iterable[CorporateAction], at: datetime) -> list[CorporateAction]:
+    """The actions available at ``at``, each corrected one as its newest record said then."""
+    _need_zone("at", at)
+    newest: dict[object, CorporateAction] = {}
+    for action in actions:
+        if action.available_at > at:
+            continue
+        key = action if action.action_id is None else (action.instrument, action.action_id)
+        old = newest.get(key)
+        if old is not None and old != action and old.available_at == action.available_at:
+            raise ValueError(f"Two records of {action.action_id} became available together.")
+        if old is None or old.available_at < action.available_at:
+            newest[key] = action
+    return list(newest.values())
+
+
 def adjust(
     bars: Sequence[TimeBar],
     actions: Iterable[CorporateAction],
@@ -137,10 +156,9 @@ def adjust(
     first = min(days, default=today)
     used = {
         action
-        for action in actions
+        for action in known_actions(actions, as_of)
         if bars
         and action.instrument == bars[0].instrument
-        and action.available_at <= as_of
         and first < action.ex_date <= today
         and (include_dividends or action.type is not ActionType.CASH_DIVIDEND)
     }
@@ -300,7 +318,7 @@ def _scaled(bar: TimeBar, factor: Fraction, multiple: Fraction) -> TimeBar:
     )
 
 
-def _finished_at(bar: TimeBar) -> datetime:
+def finished_at(bar: TimeBar) -> datetime:
     """When a bar's numbers stop changing: its length after its start, or the day's end."""
     day = bar.start.astimezone(IST).date()
     close = AUCTION_END if day >= CLOSING_AUCTION_FROM else CLOSE
@@ -318,7 +336,7 @@ def _check_bars(bars: Sequence[TimeBar], as_of: datetime) -> None:
         _need_zone("bar.start", bar.start)
         if bar.start > as_of:
             raise ValueError(f"The bar of {bar.start} is after as_of, {as_of}.")
-        if _finished_at(bar) > as_of:
+        if finished_at(bar) > as_of:
             raise ValueError(f"The bar of {bar.start} is not finished at {as_of}.")
     if len({bar.instrument for bar in bars}) > 1:
         raise ValueError("Adjust the bars of one instrument at a time.")

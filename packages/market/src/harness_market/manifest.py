@@ -11,6 +11,7 @@ leaves files that no version lists, and the last version as it was.
 
 A manifest holds the whole list of files, or, for a long list, only what changed since its
 ``parent``. The hash covers the parent's name, so it still fixes every file of the version.
+``published_at`` says when the version was made. Manifests from before that field don't have it.
 """
 
 from __future__ import annotations
@@ -23,8 +24,11 @@ import sys
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from harness.domain import as_utc
 
 if sys.platform != "win32":
     import fcntl
@@ -103,12 +107,16 @@ class Manifests:
         _save(self.folder / file.path, data)
         return file
 
-    def publish(self, added: Sequence[DataFile], removed: Sequence[DataFile] = ()) -> str:
+    def publish(self, added: Sequence[DataFile], removed: Sequence[DataFile], at: datetime) -> str:
         """Make a new version. ``removed`` files leave the list and stay on disk."""
         parent = self.newest()
         old, steps = self._resolve(parent)
         files, steps = _change(old, added, removed), steps + 1
-        content: dict[str, Any] = {"dataset": self.dataset, "parent": parent}
+        content: dict[str, Any] = {
+            "dataset": self.dataset,
+            "parent": parent,
+            "published_at": as_utc(at).isoformat(),
+        }
         if len(files) <= _LONG or steps >= _LONG:
             content["files"], steps = [asdict(f) for f in files], 0
         else:
@@ -120,6 +128,17 @@ class Manifests:
         self._point_to(version)
         self._last = (version, files, steps)
         return version
+
+    def versions(self) -> list[tuple[str, datetime | None]]:
+        """Every version up to the newest, oldest first, and when each was published."""
+        found = []
+        version: str | None = self.newest()
+        while version is not None:
+            content = self._load(version)
+            at = content.get("published_at")
+            found.append((version, None if at is None else datetime.fromisoformat(at)))
+            version = content["parent"]
+        return found[::-1]
 
     def read_checked(self, file: DataFile) -> bytes:
         try:
