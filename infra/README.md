@@ -6,10 +6,11 @@ You need Docker. To edit code you also need [uv](https://docs.astral.sh/uv/), No
 |---|---|
 | `scripts/setup.sh` | Makes `.env` with local passwords and installs the packages |
 | `scripts/start.sh` | Builds and starts everything in Docker. Add `--metrics` or `--worldmonitor` |
-| `scripts/seed.sh` | Loads sample data into the running app |
+| `scripts/seed.sh` | Loads sample data into the running app, and the recorded sample day into `data/sample-day` |
 | `scripts/check.sh` | Checks that the running app works |
+| `scripts/trace.sh` | Prints the log of one trace, from every process |
 | `scripts/stop.sh` | Stops everything and keeps your data |
-| `scripts/dev.sh` | Runs the API and web app without Docker, with live reload |
+| `scripts/dev.sh` | Runs the four processes and the web app without Docker, with live reload. Add `--postgres` for a PostgreSQL in Docker instead of a SQLite file |
 | `scripts/test.sh` | Runs the tests |
 | `scripts/lint.sh` | Checks style and types. Add `--fix` to correct what it can |
 
@@ -18,18 +19,29 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 | Address | What |
 |---|---|
 | http://localhost:3100 | The app |
-| http://localhost:8000/docs | API reference |
+| http://localhost:3100/api/openapi.json | API description (OpenAPI), after you sign in |
 | http://localhost:3001 | Grafana, with `--metrics` (user `admin`, password in `.env`) |
 | http://localhost:9090 | Prometheus, with `--metrics` |
+| http://localhost:16686 | Jaeger, the trace viewer, with `--metrics` |
 | http://localhost:3000 | WorldMonitor, with `--worldmonitor` |
 
 ## Good to know
 
-- **Only this computer can open the app.** Sign in with `HARNESS_PASSWORD` from `.env`; scripts send `HARNESS_API_TOKEN`. `scripts/setup.sh` makes both. To let others in, set `BIND_ADDRESS` in `.env`. The web container refuses to start without both. Put a proxy with HTTPS in front before you open it to the internet.
+- **Only this computer can open the app.** Sign in with `HARNESS_PASSWORD` from `.env`; scripts send `HARNESS_API_TOKEN`. `scripts/setup.sh` makes both. To let others in, set `BIND_ADDRESS` in `.env`. The web container refuses to start without both.
+- **Other computers can sign in over https only.** The login cookie is `Secure` on every address but localhost, so on `http://192.168.1.20:3100` the browser throws it away, and the sign-in page says so. Put a proxy with HTTPS in front, on your own network too, and have it pass on the `Host` header.
+- **Who is calling:** the API believes the address that the web container gives it, and nobody else's (`TRUSTED_PROXY`). Login tries, chat and backtests are limited for each address. Behind a proxy of your own the web container sees only that proxy, so everyone counts as one address: let the proxy limit login tries itself. Docker Desktop also hides the addresses of other computers.
+- **People and roles:** `HARNESS_PASSWORD` signs in the owner. To give someone a login of their own, first make an admin with `docker compose exec api python -m harness_api.auth create-admin`, which asks for a name and a password. An admin adds the others with `POST /api/v1/users`; `docs/contract.md` says what a viewer, a trader and an admin may do.
 - **Real NSE prices:** set `MARKET_PROVIDER=bhavcopy` in `.env`, load the files with `docker compose run --rm api oq sync --start 2024-01-01 --end 2024-12-31`, then run `scripts/start.sh`. They stay in the `market-data` volume.
-- **Database roles:** the app signs in as `harness_app` and the metrics exporter as `harness_monitor`. `harness` is the superuser, for backups and repairs. The roles are made when the database is first created, so a database from before this needs `scripts/stop.sh --delete-data`, which erases it.
-- **Research runs inside the API.** To give it its own processes, set `RESEARCH_IN_API=false` in `.env`, run `scripts/start.sh`, then `docker compose --profile worker up --detach --scale worker=3`. With `false` and no worker, research waits in the queue.
-- **Logs:** `docker compose logs --follow api worker`. Each line is JSON.
-- **Database copy:** `docker compose exec -T postgres pg_dump -U harness -Fc harness > harness.dump`
-- **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.
+- **Database roles:** the app signs in as `harness_app` and the metrics exporter as `harness_monitor`. `harness` is the superuser, for backups and repairs. `scripts/start.sh` adds the process roles below to an older database. One from before `harness_app` still needs `scripts/stop.sh --delete-data`, which erases it.
+- **One role per process:** `harness_core` writes orders and the ledger, `harness_api` and `harness_worker` can only read them, and nobody, `harness_app` included, can change `order_events`, `ledger_lines` or `audit_log`. The rights are in migration `0006`. A migration that adds a table grants its rights too. The containers don't use these roles yet: `harness_app` still runs everything and applies the migrations. To let a process use one, as `harness`: `ALTER ROLE harness_api LOGIN PASSWORD '...'`, then set its `DATABASE_URL` and `AUTO_MIGRATE=false`.
+- **Four processes, one image:** `api`, `market`, `core` and `worker`. Each one stops and restarts alone, for example `docker compose stop worker`. `core` is empty for now (issue #50). Never start a second `core` or `market`.
+- **Live prices** come from `market`, which sends the newest price of each stock over Redis. While it is down, the analysis calls its prices stale. While the exchange is closed, sample prices start again at 10:00 whenever `market` starts. After you restart it then, restart `api` too, or the analysis waits until the sample clock has caught up.
+- **The worker runs queued research and the background jobs of the `jobs` table.** For more at once: `docker compose up --detach --scale worker=3`. With no worker, both wait in the queue. A job of a worker that died starts again within a minute.
+- **A failed job** stays in the table with its `error`: `SELECT id, attempts, error FROM jobs WHERE status = 'failed'`.
+- **Forecasts:** from 18:30 IST on session days the worker saves the forecasts of each model in use, before the next session opens. With sample prices the worker trains two models by itself on its first start, which takes a few minutes, and forecasts with them as `shadow` models (`SAMPLE_MODELS=false` turns this off). With real prices no model comes with the app. `python -m harness_api.worker.models` in the worker container lists the models, adds one from `FORECAST_DIR/models`, moves it to `shadow`, `active` or `retired`, and makes an old forecast again. `active` needs a model that passed every check of its test report.
+- **Logs:** `docker compose logs --follow api market core worker`. Each line is JSON. `scripts/trace.sh <trace-id>` prints what one request caused, in every process: see [docs/tracing.md](../docs/tracing.md).
+- **Backups:** run `scripts/backup.sh` daily. [Backup and restore](../docs/runbooks/restore.md) says how.
+- **Price alerts** run in `api` and stay in `/data/monitoring.db` in the `market-data` volume. To get them by Telegram, e-mail or webhook too, fill in `HARNESS_NOTIFY_*` in `.env`.
+- **Alerts about the servers** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.
+- **Was the audit log changed?** `docker compose exec api python -m harness_api.audit verify` checks every row and prints the first one that doesn't fit. It can run while the app is in use. It can't see a change by someone who removes the trigger and works out every later hash again, so keep a copy of the newest hash somewhere else if that matters to you.
 - **WorldMonitor** is AGPL-3.0. It runs as a separate stack with its own Redis, is downloaded into `.worldmonitor/`, and is reached over HTTP. After you change a key it uses, edit `.worldmonitor/.env` too and run `scripts/worldmonitor.sh start`.

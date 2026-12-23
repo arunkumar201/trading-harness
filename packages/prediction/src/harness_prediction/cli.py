@@ -7,8 +7,9 @@ import json
 from collections.abc import Sequence
 from pathlib import Path
 
-from .engine import forecast, summary, train
+from .engine import answer, summary, train
 from .evaluate import TrainSettings
+from .inputs import InputStore
 from .registry import FileModelRegistry
 from .sample import sample_market
 from .store import SqliteForecastStore
@@ -38,10 +39,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0 if result.ok else 1
         data = sample_market(stocks=args.stocks, sessions=args.sessions, signal=args.signal)
         settings = TrainSettings(min_train_sessions=200)
+        # What a rebuild needs. See rebuild.py.
+        InputStore(args.dir / "inputs").save(data.truncated(data.sessions[-1].date()))
         for spec in DEFAULT_SPECS:
             card = train(data, spec, settings, registry)
             print(summary(card))
-            print(f"  saved {store.save(forecast(data, card.model_id, registry))} new forecasts")
+            found = answer(data, card.model_id, registry)
+            print(f"  saved {store.save(found.forecasts)} new forecasts")
+            for refused in found.refused:
+                print(f"  no forecast for {refused.instrument_id}: {refused.reason}")
     return 0
 
 

@@ -1,19 +1,31 @@
 import type { HarnessApi } from "../client";
-import type { OrderTicket } from "../types";
+import type { OrderTicket, RequestBody } from "../types";
+import { limitsOf, user, userList } from "./admin-shapes";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
-import { eventsData, instrumentList, marketOverview, servicesData } from "./market-shapes";
-import { accountSnapshot, orderView } from "./paper-shapes";
+import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
+import {
+  announcementsData,
+  eventsData,
+  impactsData,
+  instrumentList,
+  marketOverview,
+  marketRegime,
+  servicesData,
+} from "./market-shapes";
+import { accountSnapshot, auditPage, orderView, paperPerformance, riskData } from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
-import { backtestRun, backtestRuns } from "./research-shapes";
+import { backtestRules, backtestRun, backtestRuns } from "./research-shapes";
 import { fetchScreener } from "./screener";
 import { getSession, signIn, signOut } from "./session";
 import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
 const MAX_EVENTS = 100;
+const ANNOUNCEMENTS = 30;
+const IMPACTS = 30;
 
 export interface HttpApiOptions {
   /** Empty for the page's own origin, which the session cookie needs. */
@@ -48,7 +60,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     runTool: (name, args, { signal } = {}) =>
       http.json(`/api/v1/tools/${id(name)}`, toolResult, {
         method: "POST",
-        body: { arguments: args },
+        body: { arguments: { ...args } } satisfies RequestBody<"ToolRunRequest">,
         signal,
       }),
 
@@ -56,6 +68,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/market/instruments", instrumentList, { signal }),
     getOverview: ({ signal } = {}) =>
       http.json("/api/v1/market/overview", marketOverview, { signal }),
+    getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),
     getBars: (symbol, timeframe, call) => fetchBars(http, symbol, timeframe, call),
     getScreener: (call) => fetchScreener(http, call),
     streamQuotes: (symbols, handlers) => {
@@ -70,10 +83,42 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       return http.json(`/api/v1/intelligence/events?limit=${count}`, eventsData, { signal });
     },
 
+    getAnnouncements: (ticker, { signal } = {}) =>
+      http.json(
+        `/api/v1/market/announcements/${id(ticker)}?limit=${ANNOUNCEMENTS}`,
+        announcementsData,
+        { signal },
+      ),
+    getImpacts: (ticker, { signal } = {}) =>
+      http.json(
+        `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,
+        impactsData,
+        { signal },
+      ),
+    getForecastRankings: (horizon, allowExperimental, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/rankings?horizon=${horizon}&allow_experimental=${allowExperimental}`,
+        forecastRankings,
+        { signal },
+      ),
+    getForecasts: (symbol, horizon, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/stocks/${id(symbol)}${horizon === null ? "" : `?horizon=${horizon}`}`,
+        stockForecasts,
+        { signal },
+      ),
+    getForecastHistory: (symbol, horizon, { signal } = {}) =>
+      http.json(
+        `/api/v1/forecasts/stocks/${id(symbol)}/history?horizon=${horizon}`,
+        forecastHistory,
+        { signal },
+      ),
+
+    getBacktestRules: ({ signal } = {}) => http.json("/api/v1/tools", backtestRules, { signal }),
     runBacktest: (spec, { signal } = {}) =>
       http.json("/api/v1/research/backtests", backtestRun, {
         method: "POST",
-        body: spec,
+        body: spec satisfies RequestBody<"BacktestSpec">,
         signal,
         timeoutMs: BACKTEST_TIMEOUT_MS,
       }),
@@ -84,6 +129,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     getAccount: ({ signal } = {}) =>
       http.json("/api/v1/paper/account", accountSnapshot, { signal }),
+    getPerformance: ({ signal } = {}) =>
+      http.json("/api/v1/paper/performance", paperPerformance, { signal }),
+    getRisk: ({ signal } = {}) => http.json("/api/v1/paper/risk", riskData, { signal }),
+    getAudit: (before, { signal } = {}) =>
+      http.json(`/api/v1/audit${before === null ? "" : `?before=${before}`}`, auditPage, {
+        signal,
+      }),
     placeOrder: (ticket) =>
       http.json("/api/v1/paper/orders", orderView, { method: "POST", body: orderBody(ticket) }),
     confirmDraft: (draft) =>
@@ -94,7 +146,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     setKillSwitch: (engaged, reason) =>
       http.json("/api/v1/paper/kill-switch", accountSnapshot, {
         method: "POST",
-        body: { engaged, reason },
+        body: { engaged, reason } satisfies RequestBody<"KillSwitchRequest">,
       }),
 
     streamChat: (request, call) => streamChat(http, request, call),
@@ -104,7 +156,18 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
 
     getSession: (call) => getSession(http, call),
-    signIn: (password) => signIn(http, password),
+    signIn: (password, name) => signIn(http, password, name),
     signOut: () => signOut(http),
+
+    listUsers: async ({ signal } = {}) =>
+      (await http.json("/api/v1/users", userList, { signal })).users,
+    addUser: ({ name, role, password }) =>
+      http.json("/api/v1/users", user, { method: "POST", body: { name, role, password } }),
+    changeUser: (name, change) =>
+      http.json(`/api/v1/users/${id(name)}`, user, { method: "PATCH", body: change }),
+    removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
+    getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
+    setLimits: (limits, reason) =>
+      http.json("/api/v1/paper/limits", limitsOf, { method: "POST", body: { limits, reason } }),
   };
 }

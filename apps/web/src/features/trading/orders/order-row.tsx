@@ -1,18 +1,28 @@
-import { memo } from "react";
+import { memo, type Ref } from "react";
 import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
 import { useCancelOrder } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { formatDateTime, formatInr, formatPrice, formatQuantity, formatTime } from "@/lib/format";
-import { isWaiting, orderName, SIDE_WORD, STATUS_WORD } from "@/lib/order-words";
+import { canCancel, orderName, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 
-export const OrderRow = memo(function OrderRow({ order }: { order: OrderView }) {
+export const OrderRow = memo(function OrderRow({
+  order,
+  index,
+  rowRef,
+}: {
+  order: OrderView;
+  /** Its place in the whole list, which can have more rows than are drawn. */
+  index: number;
+  rowRef: Ref<HTMLTableRowElement> | undefined;
+}) {
   return (
-    <tr>
+    <tr ref={rowRef} data-index={index} aria-rowindex={index + 2}>
       <td className="hidden text-muted-foreground @md:table-cell">
         <time dateTime={order.placed_at} title={formatDateTime(order.placed_at)}>
           {formatTime(order.placed_at)}
@@ -36,19 +46,21 @@ export const OrderRow = memo(function OrderRow({ order }: { order: OrderView }) 
       <td className="num hidden @3xl:table-cell">{formatInr(order.charges)}</td>
       <td className="py-1 whitespace-normal!">
         <span className={cn(order.status === "REJECTED" && "text-destructive")}>
-          {STATUS_WORD[order.status]}
+          {statusWord(order)}
         </span>
         {order.reason && (
           <span className="block min-w-24 text-xs text-muted-foreground">{order.reason}</span>
         )}
       </td>
-      <td className="num">{isWaiting(order.status) && <CancelButton order={order} />}</td>
+      <td className="num">{canCancel(order) && <CancelButton order={order} />}</td>
     </tr>
   );
 });
 
 function CancelButton({ order }: { order: OrderView }) {
   const cancel = useCancelOrder();
+  // The panel says why, once for all rows.
+  if (useRefusal("trader", "Cancelling orders")) return null;
   return (
     <Button
       variant="outline"

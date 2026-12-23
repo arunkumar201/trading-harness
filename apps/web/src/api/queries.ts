@@ -1,10 +1,13 @@
 import {
   queryOptions,
+  useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
+import { useCallback } from "react";
 
 import type { HarnessApi } from "./client";
 import { useApi } from "./context";
@@ -19,11 +22,29 @@ export const keys = {
   services: ["services"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
+  regime: ["market", "regime"],
   screener: ["market", "screener"],
   bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
   events: ["events"],
+  announcements: (ticker: string) => ["announcements", ticker],
+  impacts: (ticker: string | null) => ["impacts", ticker],
+  forecastRankings: (horizon: number, allowExperimental: boolean) => [
+    "forecasts",
+    "rankings",
+    horizon,
+    allowExperimental,
+  ],
+  forecasts: (symbol: string, horizon: number) => ["forecasts", "stock", symbol, horizon],
+  forecastHistory: (symbol: string, horizon: number) => ["forecasts", "history", symbol, horizon],
   account: ["paper", "account"],
+  risk: ["paper", "risk"],
+  performance: ["paper", "performance"],
+  limits: ["paper", "limits"],
+  users: ["users"],
+  audit: ["audit"],
   backtests: ["backtests"],
+  // Not under "backtests", which a new run refreshes.
+  backtestRules: ["backtest-rules"],
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   conversations: ["conversations"],
@@ -55,6 +76,23 @@ export const useSession = () => {
   });
 };
 
+/** Who may sign in. Only an admin may ask. */
+export const useUsers = () => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.users, queryFn: ({ signal }) => api.listUsers({ signal }) });
+};
+
+/** Every limit, to edit. Not refreshed by itself, so that nothing moves under the person's hands. */
+export const useLimits = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.limits,
+    queryFn: ({ signal }) => api.getLimits({ signal }),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+};
+
 export const useServices = () => {
   const api = useApi();
   return useQuery({
@@ -72,6 +110,18 @@ export const useOverview = () => {
     queryKey: keys.overview,
     queryFn: ({ signal }) => api.getOverview({ signal }),
     staleTime: MINUTE,
+    // It stands beside prices that move, so it can't stay as it was when the page opened.
+    refetchInterval: MINUTE,
+  });
+};
+
+export const useRegime = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.regime,
+    queryFn: ({ signal }) => api.getRegime({ signal }),
+    // It changes once a day, but a page can stay open for longer than that.
+    refetchInterval: 5 * MINUTE,
   });
 };
 
@@ -87,11 +137,39 @@ export const useScreener = () => {
 export const useBars = (symbol: string, timeframe: Timeframe) =>
   useQuery(barsQuery(useApi(), symbol, timeframe));
 
+/** Bars that were loaded before a break in the prices can miss some, or hold one that has changed. */
+export const useRefreshBars = () => {
+  const client = useQueryClient();
+  return useCallback(
+    () => void client.invalidateQueries({ queryKey: ["market", "bars"] }),
+    [client],
+  );
+};
+
 export const useEvents = (limit = 50) => {
   const api = useApi();
   return useQuery({
     queryKey: [...keys.events, limit],
     queryFn: ({ signal }) => api.getEvents(limit, { signal }),
+    refetchInterval: 2 * MINUTE,
+  });
+};
+
+export const useAnnouncements = (ticker: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.announcements(ticker),
+    queryFn: ({ signal }) => api.getAnnouncements(ticker, { signal }),
+    staleTime: 5 * MINUTE,
+  });
+};
+
+/** Every stock when `ticker` is null. */
+export const useImpacts = (ticker: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.impacts(ticker),
+    queryFn: ({ signal }) => api.getImpacts(ticker, { signal }),
     refetchInterval: 2 * MINUTE,
   });
 };
@@ -108,15 +186,81 @@ export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapsh
   });
 };
 
-const refreshAccount = (client: QueryClient) =>
-  client.invalidateQueries({ queryKey: keys.account });
+/** Grows by one point for each session, so there is no need to ask often. */
+export const usePerformance = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.performance,
+    queryFn: ({ signal }) => api.getPerformance({ signal }),
+    refetchInterval: MINUTE,
+  });
+};
+
+export const useForecastRankings = (horizon: number, allowExperimental: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.forecastRankings(horizon, allowExperimental),
+    queryFn: ({ signal }) => api.getForecastRankings(horizon, allowExperimental, { signal }),
+    staleTime: MINUTE,
+  });
+};
+
+export const useForecasts = (symbol: string, horizon: number) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.forecasts(symbol, horizon),
+    queryFn: ({ signal }) => api.getForecasts(symbol, horizon, { signal }),
+    staleTime: MINUTE,
+  });
+};
+
+export const useForecastHistory = (symbol: string, horizon: number) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.forecastHistory(symbol, horizon),
+    queryFn: ({ signal }) => api.getForecastHistory(symbol, horizon, { signal }),
+    staleTime: MINUTE,
+  });
+};
+
+export const useRisk = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.risk,
+    queryFn: ({ signal }) => api.getRisk({ signal }),
+    refetchInterval: 5 * SECOND,
+  });
+};
+
+export const useAudit = () => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: keys.audit,
+    queryFn: ({ pageParam, signal }) => api.getAudit(pageParam, { signal }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (page) => page.next,
+    refetchInterval: 15 * SECOND,
+  });
+};
+
+/**
+ * Reads again everything that an order or a stop changes: the account, the use of its limits and
+ * the log. A success waits for that, so a button stays off until the new state shows. A failure
+ * must not: with the backend down it would keep the person waiting for the message.
+ */
+const refreshAccount = (client: QueryClient, error: Error | null) => {
+  const fresh = Promise.all(
+    [keys.account, keys.risk, keys.audit].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
+  return error ? undefined : fresh;
+};
 
 export const usePlaceOrder = () => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
     mutationFn: (ticket: OrderTicket) => api.placeOrder(ticket),
-    onSettled: () => refreshAccount(client),
+    onSettled: (_, error) => refreshAccount(client, error),
   });
 };
 
@@ -125,7 +269,7 @@ export const useCancelOrder = () => {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => api.cancelOrder(id),
-    onSettled: () => refreshAccount(client),
+    onSettled: (_, error) => refreshAccount(client, error),
   });
 };
 
@@ -136,7 +280,7 @@ export const useKillSwitch = () => {
     mutationFn: ({ engaged, reason }: { engaged: boolean; reason: string }) =>
       api.setKillSwitch(engaged, reason),
     onSuccess: (account) => client.setQueryData(keys.account, account),
-    onError: () => refreshAccount(client),
+    onSettled: (_, error) => refreshAccount(client, error),
   });
 };
 
@@ -148,14 +292,30 @@ export const useBacktests = () => {
   });
 };
 
-export const useBacktest = (id: string | null) => {
+/** Asked once: the rules change only when the backend does. */
+export const useBacktestRules = () => {
   const api = useApi();
   return useQuery({
-    queryKey: keys.backtest(id ?? ""),
-    queryFn: ({ signal }) => api.getBacktest(id ?? "", { signal }),
-    enabled: id !== null,
+    queryKey: keys.backtestRules,
+    queryFn: ({ signal }) => api.getBacktestRules({ signal }),
     staleTime: Infinity,
   });
+};
+
+const backtestQuery = (api: HarnessApi, id: string) =>
+  queryOptions({
+    queryKey: keys.backtest(id),
+    queryFn: ({ signal }) => api.getBacktest(id, { signal }),
+    staleTime: Infinity,
+  });
+
+export const useBacktest = (id: string | null) =>
+  useQuery({ ...backtestQuery(useApi(), id ?? ""), enabled: id !== null });
+
+/** Whole reports, in the order of `ids`. */
+export const useBacktestReports = (ids: readonly string[]) => {
+  const api = useApi();
+  return useQueries({ queries: ids.map((id) => backtestQuery(api, id)) });
 };
 
 export const useRunBacktest = () => {

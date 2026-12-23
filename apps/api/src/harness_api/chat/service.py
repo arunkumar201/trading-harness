@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
 from typing import Any
 
 import orjson
@@ -55,8 +55,9 @@ class ChatService:
         self._timeout = total_timeout
         self._history = history_messages
         self._names = names
+        self._saving: set[asyncio.Task[str]] = set()
 
-    async def stream(self, conversation_id: str | None, message: str) -> AsyncIterator[bytes]:
+    async def stream(self, conversation_id: str | None, message: str) -> AsyncGenerator[bytes]:
         """One turn as server-sent events. Closing the stream early stops the turn."""
         queue: asyncio.Queue[Item | None] = asyncio.Queue()
         task = asyncio.create_task(self._turn(conversation_id, message, queue))
@@ -117,17 +118,22 @@ class ChatService:
         text = turn.text if failure is None else f"{turn.text}\n\n{failure}".strip()
         if not text and not turn.tool_calls:
             return None
-        saving = asyncio.ensure_future(
+        # A task of its own: when a person leaves, the server cancels this turn again and again
+        # until it ends, so waiting for the save here would cancel the save too.
+        saving = asyncio.create_task(
             self._store.add_message(conversation_id, "assistant", text, turn.tool_calls)
         )
+        self._saving.add(saving)
+        saving.add_done_callback(self._saved)
         try:
             return await asyncio.shield(saving)
-        except asyncio.CancelledError:
-            await saving
-            raise
         except Exception:
-            log.exception("chat_save_failed")
-            return None
+            return None  # logged by _saved, which also runs when nobody waits any more
+
+    def _saved(self, saving: asyncio.Task[str]) -> None:
+        self._saving.discard(saving)
+        if not saving.cancelled() and (error := saving.exception()) is not None:
+            log.error("chat_save_failed", exc_info=error)
 
     async def _answer(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         # Commands also work next to the agent: they are quicker and need no model call.

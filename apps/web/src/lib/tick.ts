@@ -26,10 +26,18 @@ const BANDS: Record<Exchange, readonly (readonly [upTo: number, step: number])[]
 
 const DEFAULT_STEP = 0.05;
 
-/** `reference` is a recent price of the stock. Without one the most common step is used. */
-export function tickSize(reference: number | null | undefined, exchange: Exchange): number {
-  if (!reference || reference <= 0) return DEFAULT_STEP;
-  return BANDS[exchange].find(([upTo]) => reference <= upTo)?.[1] ?? DEFAULT_STEP;
+/**
+ * `reference` is a recent price of the stock. Without one the most common step is used. `least` is
+ * the account's own smallest step, which can be larger than the exchange's.
+ */
+export function tickSize(
+  reference: number | null | undefined,
+  exchange: Exchange,
+  least = 0,
+): number {
+  const known = reference && reference > 0;
+  const band = known ? BANDS[exchange].find(([upTo]) => reference <= upTo) : undefined;
+  return Math.max(least, band?.[1] ?? DEFAULT_STEP);
 }
 
 export function isOnTick(price: number, step: number): boolean {

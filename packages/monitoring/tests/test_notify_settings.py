@@ -5,7 +5,7 @@ import traceback
 import pytest
 
 from harness_monitoring.notify.settings import NotifySettings, SettingsError, redact
-from test_notify_support import PASSWORD, TOKEN, VAPID_KEY
+from test_notify_support import PASSWORD, SIGNING_KEY, TOKEN, VAPID_KEY
 from test_notify_support import no_network as no_network
 
 ENV = {
@@ -22,6 +22,9 @@ ENV = {
     "HARNESS_NOTIFY_WEBPUSH_VAPID_PUBLIC_KEY": "public",
     "HARNESS_NOTIFY_WEBPUSH_VAPID_PRIVATE_KEY": VAPID_KEY,
     "HARNESS_NOTIFY_WEBPUSH_VAPID_SUBJECT": "mailto:me@example.com",
+    "HARNESS_NOTIFY_WEBHOOK_ENABLED": "true",
+    "HARNESS_NOTIFY_WEBHOOK_URL": "https://hooks.example.com:8443/in/SECRET-path?a=1",
+    "HARNESS_NOTIFY_WEBHOOK_SIGNING_KEY": SIGNING_KEY,
     "UNRELATED": "x",
 }
 
@@ -49,12 +52,22 @@ def test_everything_is_off_by_default() -> None:
             "HARNESS_NOTIFY_WEBPUSH_VAPID_PRIVATE_KEY",
             "HARNESS_NOTIFY_WEBPUSH_VAPID_SUBJECT",
         ),
+        "webhook": (
+            "HARNESS_NOTIFY_WEBHOOK_ENABLED",
+            "HARNESS_NOTIFY_WEBHOOK_URL",
+            "HARNESS_NOTIFY_WEBHOOK_SIGNING_KEY",
+        ),
     }
 
 
 def test_complete_settings_are_ready() -> None:
     settings = NotifySettings.from_env(ENV)
-    assert settings.describe_missing() == {"telegram": (), "email": (), "webpush": ()}
+    assert settings.describe_missing() == {
+        "telegram": (),
+        "email": (),
+        "webpush": (),
+        "webhook": (),
+    }
     assert settings.telegram.disabled_reason() is None
 
 
@@ -83,6 +96,16 @@ def test_secrets_do_not_show() -> None:
         ("EMAIL_TO_ADDRESS", "a@b.com\nBcc: SECRET@x.com"),
         ("EMAIL_TO_ADDRESS", "a@b.com, SECRET@x.com"),
         ("EMAIL_FROM_ADDRESS", "SECRET"),
+        ("WEBHOOK_URL", "http://example.com/SECRET"),
+        ("WEBHOOK_URL", "https://"),
+        ("WEBHOOK_URL", "https://:443/SECRET"),
+        ("WEBHOOK_URL", "https://me:SECRET@example.com/"),
+        ("WEBHOOK_URL", "https://example.com:SECRET/"),
+        ("WEBHOOK_URL", "https://example.com/a\r\nX-SECRET: 1"),
+        ("WEBHOOK_URL", "https://[SECRET/"),
+        ("WEBHOOK_SIGNING_KEY", "SECRET"),
+        ("WEBHOOK_SIGNING_KEY", "whsec_SECRET"),
+        ("WEBHOOK_SIGNING_KEY", "whsec_not base64 SECRET SECRET SECRET SECRET"),
     ],
 )
 def test_a_bad_value_is_named_but_not_shown(name: str, value: str) -> None:

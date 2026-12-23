@@ -1,8 +1,8 @@
 # Trading workspace (web)
 
 React, Vite, TypeScript, Tailwind and shadcn/ui. One screen with a watchlist, a chart, a screener,
-paper trading, alerts, news, backtests and a chat beside them. Paper trading only: nothing here can
-reach a broker.
+paper trading and how it performed, risk limits, alerts, news, backtests, research reports, an audit log, the state of the data and a chat
+beside them. Paper trading only: nothing here can reach a broker.
 
 ## Run it
 
@@ -24,7 +24,14 @@ development. For a backend that has only `HARNESS_API_TOKEN`, set the same varia
 which then adds it to each call.
 
 `pnpm check` runs the format check, lint, types, unit tests and the build. `pnpm test:e2e` runs the
-browser tests (`CHROMIUM_PATH` points it at a browser you already have).
+browser tests (`CHROMIUM_PATH` points it at a browser you already have, `E2E_PORT` moves the sample
+app off port 3100). There are two sets:
+
+- `tests/workspace.spec.ts` drives the web app alone, on its sample data.
+- `tests/stack/` drives it as the backend serves it: every screen, the main path from sign-in to a
+  fill, and the failures. Each test starts its own backend with its own database, on a free port and
+  with no key. It needs the Python environment from `scripts/setup.sh`. `server.py` there holds the
+  prices on a fixed day until a test closes the next one.
 
 ## Where things are
 
@@ -42,6 +49,52 @@ src/
 tests/            browser tests against the production build
 ```
 
+## Roles and the admin screen
+
+The top bar shows who is signed in and their role. A viewer reads; a trader also trades, stops trading,
+and uses the chat, backtests and research; an admin also allows trading again and has the Admin panel, with users
+and risk limits. The sample has no roles, so nothing is off there and there is no Admin panel.
+
+Changing users or limits needs a sign-in from the last few minutes. When it is older the panel asks for
+the password again and keeps what was typed. Passwords stay in their fields: never put one in React
+state, a query or mutation, storage or a log.
+
+## When prices stop
+
+- `live/feed.ts` looks at the clock once a second. When the stream is open but no watched price has
+  changed for 4 seconds, the top bar says "Prices stopped" and every price shows its age. The same
+  ages show while the connection is down. It can't tell a broken feed from a closed market or from a
+  list of quiet stocks, so it says so there too.
+- While other prices move, one price is marked after 60 seconds, as in the market service. A real
+  price counts from the exchange's time, a simulated one from its arrival.
+- When prices come back after a lost connection, or after a minute of silence, the chart loads its bars
+  again. The backend's bars fill the hole and replace the candles that were built here.
+
+## News that isn't ours
+
+The news panel has three views: headlines, the stocks that headlines could touch, and what the company on
+the chart told NSE. All of that text comes from outside, so it is shown as plain text. A link needs https,
+and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
+rules written by hand, and the view always says so.
+
+## Research reports
+
+The research panel starts research on the stock on the chart, lists the runs and opens a report. Claims,
+titles and quotes were written by strangers, or by a model that had read them. So they are plain text, a link
+needs https and shows its host, and a claim that its sources don't prove is marked as an opinion.
+
+## Layouts, drawings and keys
+
+- A layout (`workspace/layouts`) is JSON with a `version`: the open tabs, the panel sizes and how the
+  chart looks. It holds no stock, watchlist or order. A panel that this version doesn't have is skipped
+  with a notice. A layout from a newer `version` is refused.
+- Drawings (`features/chart/drawings`) are kept by symbol with time and price, never pixels, so they stay
+  in place at any zoom and on every timeframe. A trend line shows only where both its points are loaded.
+- Both stay in this browser. A layout can be downloaded and added on another computer.
+- <kbd>Ctrl K</kbd> finds stocks, panels, layouts and chart actions. <kbd>B</kbd> and <kbd>S</kbd> on the
+  chart or a watchlist row fill in the ticket. No key and no entry of the search box may send an order:
+  that takes Review, and then a second press. `workspace/one-press.test.tsx` checks it.
+
 ## NSE and BSE
 
 The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock
@@ -50,7 +103,7 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
 
 ## Rules for changes
 
-1. A panel gets data from `api/queries.ts`, or `api/tool-queries.ts` for what the backend offers only
+1. A panel gets data from `api/queries.ts`, or `api/tool-queries.ts` and `api/research-queries.ts` for what the backend offers only
    as a tool, and live prices from `live/hooks.ts`. It never calls `fetch`.
    A change of the backend contract stays inside `api/http`.
 2. Live prices never go into React state, context or the query cache. Show one with `<LivePrice>` or
@@ -58,14 +111,18 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
    and not the table. Call `useWatchSymbols` for the symbols a panel shows.
 3. Panels talk through `workspace/preferences.ts` (what is selected) and `useIntents` (fill the ticket,
    ask the chat, open a backtest).
+   Put `<PriceMarks>` beside every live price. It says in words when a price is old, suspect or
+   simulated, so that a frozen number can't pass for a current one.
 4. Anything with `synthetic: true` shows a `<SampleBadge>`.
 5. Every panel has a loading, an empty and an error state, and fills the space it is given
    (`h-full min-h-0`, its own scrolling). It must work from 280px wide.
 6. Numbers and dates go through `lib/format.ts`. Colour is never the only sign of gain or loss.
 7. Everything works from the keyboard and has a name a screen reader can say.
 8. Tests check what a person sees and does. `src/test/render.tsx` has `renderPanel` with a fake backend.
-9. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
-   `confirmDraft`. Nothing else may call it.
+9. An action that needs a role asks `useRefusal` in `api/roles.ts`, and is off with that reason beside
+   it. This only keeps the screen honest: the backend checks every call.
+10. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
+    `confirmDraft`. Nothing else may call it.
 
 ## What the backend doesn't have yet
 
@@ -82,10 +139,10 @@ The adapter in `api/http` uses these when they exist and falls back until then. 
 | `BSE:` in a symbol                             | only NSE stocks work with the backend                     |
 | alerts                                         | kept in this browser, checked only while the page is open |
 
-Predictions and alerts are tools without endpoints of their own. They run through
-`POST /api/v1/tools/{name}`, and their shapes are in `api/http/tool-shapes.ts`.
+Predictions, alerts and research are tools without endpoints of their own. They run through
+`POST /api/v1/tools/{name}`, and their shapes are in `api/http/tool-shapes.ts` and `api/http/analyst-shapes.ts`.
+A viewer may run only the tools that read: see `VIEWER_TOOLS` in the backend.
 
-- Without `get_stock_rankings` and `get_stock_forecast` the predictions panel says they are missing.
 - When `GET /api/v1/services` lists `list_alerts`, the backend keeps the alerts. The panel then also
   uses `create_alert`, `set_alert_enabled`, `delete_alert`, `list_notifications` and
   `mark_notifications_read`. Until then alerts stay in this browser.

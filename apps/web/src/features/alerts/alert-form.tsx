@@ -4,6 +4,7 @@ import type { Quote } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { labelOf } from "@/lib/instrument";
 import { useFeed, useQuoteValue } from "@/live/hooks";
 
 export interface AlertChoice<Id extends string> {
@@ -55,7 +56,7 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
     >
       <div className="flex flex-wrap items-end gap-2">
         <div className="flex min-w-40 flex-1 flex-col gap-1.5 @lg:max-w-60">
-          <Label htmlFor={`${id}-condition`}>When {symbol}</Label>
+          <Label htmlFor={`${id}-condition`}>When {labelOf(symbol)}</Label>
           <select
             id={`${id}-condition`}
             value={choice.id}

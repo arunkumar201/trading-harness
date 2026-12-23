@@ -1,14 +1,21 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { Session } from "@/api/types";
-import { fakeApi, makeAccount } from "@/test/render";
+import { useChatStore } from "@/features/chat/store";
+import { fakeApi, makeAccount, SAMPLE_META } from "@/test/render";
+import { closePalette } from "@/workspace/palette-store";
 
 import { App } from "./app";
 
 vi.mock("@/features/chart", () => ({ ChartPanel: () => <p>Chart</p> }));
+
+afterEach(() => {
+  vi.useRealTimers();
+  closePalette();
+});
 
 const OPEN: Session = { required: false, authenticated: false };
 const LOCKED: Session = { required: true, authenticated: false };
@@ -21,6 +28,7 @@ function open(methods: Partial<HarnessApi>) {
   return userEvent.setup();
 }
 
+const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 const workspace = () => screen.findByRole("banner");
 const password = () => screen.findByLabelText("Password");
 
@@ -33,13 +41,44 @@ it("opens the workspace when no sign-in is needed", async () => {
 it("asks for the password first, and for nothing from the backend until then", async () => {
   const getAccount = vi.fn(async () => makeAccount());
   const signIn = vi.fn(async () => {});
-  const user = open({ getSession: async () => LOCKED, getAccount, signIn });
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "viewer", name: null });
+  const user = open({ getSession, getAccount, signIn });
   const field = await password();
   expect(getAccount).not.toHaveBeenCalled();
   await user.type(field, "secret{Enter}");
   expect(signIn).toHaveBeenCalledExactlyOnceWith("secret");
   expect(await workspace()).toBeVisible();
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("secret");
+});
+
+it("opens for the role of whoever signed in", async () => {
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "viewer", name: "asha" });
+  const user = open({ getSession, signIn: async () => {} });
+  await user.type(await password(), "secret{Enter}");
+  expect(await workspace()).toHaveTextContent("Signed in as asha, viewer");
+  const stop = await screen.findByRole("button", { name: "Stop trading" });
+  expect(stop).toHaveAccessibleDescription(/Stopping trading needs a trader/);
+});
+
+it("asks for the role again when a change is refused for lack of rights", async () => {
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce({ required: true, authenticated: true, role: "trader", name: "asha" })
+    .mockResolvedValue({ required: true, authenticated: true, role: "viewer", name: "asha" });
+  const user = open({
+    getSession,
+    setKillSwitch: () => Promise.reject(new ApiError("forbidden", "It needs trader.", 403)),
+  });
+  await user.click(await screen.findByRole("button", { name: "Stop trading" }));
+  await user.click(screen.getByRole("button", { name: "Stop trading" }));
+  await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
+  expect(await screen.findByRole("alert")).toHaveTextContent("It needs trader.");
 });
 
 it("goes back to the sign-in when the session has run out", async () => {
@@ -49,6 +88,32 @@ it("goes back to the sign-in when the session has run out", async () => {
     .mockResolvedValue(LOCKED);
   open({ getSession, getAccount: refused });
   expect(await password()).toHaveFocus();
+});
+
+it("clears the last person's chat from the screen when someone signs in after a session ran out", async () => {
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "trader", name: "ravi" });
+  useChatStore.setState({
+    conversationId: "of-asha",
+    draft: "half a question",
+    messages: [
+      {
+        id: "m1",
+        role: "user",
+        content: "My secret plan",
+        tools: [],
+        state: "done",
+        error: null,
+        mayHaveTraded: false,
+      },
+    ],
+  });
+  const user = open({ getSession, signIn: async () => {} });
+  await user.type(await password(), "secret{Enter}");
+  expect(await workspace()).toBeVisible();
+  expect(useChatStore.getState()).toMatchObject({ conversationId: null, draft: "", messages: [] });
 });
 
 it("shows no sign-in for a refusal that a password can't fix", async () => {
@@ -71,4 +136,44 @@ it("signs out from the palette", async () => {
   await user.keyboard("{Control>}k{/Control}Sign out{Enter}");
   expect(await password()).toBeVisible();
   expect(signOut).toHaveBeenCalledOnce();
+});
+
+it("leaves no palette open behind the sign-in when a session runs out", async () => {
+  let over = false;
+  const user = open({
+    getSession: async () => ({ required: true, authenticated: !over }),
+    getAccount: async () => (over ? refused() : makeAccount()),
+    signIn: async () => {
+      over = false;
+    },
+  });
+  await workspace();
+  await user.keyboard("{Control>}k{/Control}");
+  expect(screen.getByRole("dialog", { name: "Search or run" })).toBeVisible();
+  over = true;
+  await user.type(await screen.findByLabelText("Password", {}, { timeout: 8000 }), "secret{Enter}");
+  expect(await workspace()).toBeVisible();
+  expect(screen.queryByRole("dialog")).toBeNull();
+}, 15_000);
+
+it("loads what failed during an outage once the backend answers again", async () => {
+  vi.useFakeTimers();
+  let down = true;
+  const answer = <T,>(value: T) =>
+    vi.fn(async () => {
+      if (down) throw new ApiError("unreachable", "No answer.");
+      return value;
+    });
+  const listInstruments = answer({ instruments: [], meta: SAMPLE_META });
+  open({ getSession: answer(OPEN), getAccount: answer(makeAccount()), listInstruments });
+  await wait(20_000);
+  const tries = listInstruments.mock.calls.length;
+  await wait(20_000);
+  expect(listInstruments).toHaveBeenCalledTimes(tries);
+  down = false;
+  // Only the account is asked for again and again.
+  await wait(10_000);
+  expect(listInstruments).toHaveBeenCalledTimes(tries + 1);
+  await wait(20_000);
+  expect(listInstruments).toHaveBeenCalledTimes(tries + 1);
 });

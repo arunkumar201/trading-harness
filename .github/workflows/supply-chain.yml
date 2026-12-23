@@ -1,0 +1,56 @@
+name: Supply chain
+
+# Known holes and licenses in what we install or copy, and a list of it all (SBOM).
+# Weekly as well, because a new advisory or an ended exception needs no change of ours.
+on:
+  pull_request:
+    paths:
+      - uv.lock
+      - apps/web/pnpm-lock.yaml
+      - vendor/**
+      - infra/supply-chain/**
+      - .github/workflows/supply-chain.yml
+  schedule:
+    - cron: "30 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  OSV_VERSION: v2.8.1
+  OSV_SHA256: 57f5f728d1d2e5fe74c38e9e900d3ce707316b206360cfc3a798eb997d183b1f # pragma: allowlist secret
+
+jobs:
+  dependencies:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Get OSV-Scanner
+        run: |
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/$OSV_VERSION/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum --check
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          echo "OSV_SCANNER=$RUNNER_TEMP/osv-scanner" >>"$GITHUB_ENV"
+      - run: python3 -m unittest discover --start-directory infra/supply-chain
+      # Made first, so that a failing run still has it. Exit code 1 only says there are findings.
+      - name: Write the SBOMs
+        run: |
+          for part in python:uv.lock web:apps/web/pnpm-lock.yaml; do
+            "$OSV_SCANNER" scan source --lockfile="${part#*:}" --all-packages --format=cyclonedx-1 \
+              --output-file="sbom-${part%%:*}.cdx.json" || [ $? -eq 1 ]
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ github.sha }}
+          path: sbom-*.cdx.json
+          if-no-files-found: error
+          retention-days: 90
+      - run: python3 infra/supply-chain/check_vendor.py
+      - name: Check holes and licenses
+        if: success() || failure()
+        run: python3 infra/supply-chain/check_deps.py

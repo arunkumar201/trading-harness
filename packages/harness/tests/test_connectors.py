@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,7 @@ def test_names_effects_and_schemas(registry: ToolRegistry) -> None:
         "list_instruments": Effect.READ,
         "get_price_history": Effect.READ,
         "get_market_overview": Effect.READ,
+        "get_market_regime": Effect.READ,
         "run_backtest": Effect.READ,
         "get_factor_ic": Effect.READ,
         "get_paper_account": Effect.READ,
@@ -48,6 +50,7 @@ def test_names_effects_and_schemas(registry: ToolRegistry) -> None:
         ("list_instruments", {"sector": "it"}, {"instruments", "meta"}),
         ("get_price_history", {"symbol": "zelqora", "days": 30}, {"symbol", "bars", "meta"}),
         ("get_market_overview", {}, {"meta", "breadth", "sectors", "movers", "index"}),
+        ("get_market_regime", {}, {"state", "trend_pct", "volatility_pct", "sessions", "meta"}),
         ("run_backtest", {}, {"run_id", "spec", "metrics", "equity", "folds", "warnings"}),
         ("get_factor_ic", {"factor": "roc20"}, {"ic_mean", "t_stat_non_overlapping"}),
         ("get_paper_account", {}, {"cash", "equity", "positions", "orders", "limits"}),
@@ -78,7 +81,7 @@ async def test_draft_places_nothing(demo: SyntheticProvider) -> None:
     draft = result.data["draft"]
     assert draft.keys() == {"ticket", "estimated_value", "estimated_charges"}
     assert OrderTicket.model_validate(draft["ticket"]).quantity == 2
-    assert draft["estimated_value"] > draft["estimated_charges"] > 0
+    assert Decimal(draft["estimated_value"]) > Decimal(draft["estimated_charges"]) > 0
     assert connector.account.to_state() == before
     assert connector.account.pending_events == ()
 

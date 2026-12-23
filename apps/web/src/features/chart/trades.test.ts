@@ -6,36 +6,40 @@ import { day, ist, makeBar, makeOrder } from "./fixtures";
 import { barForTrade, paperActivity, tradeMarkers } from "./trades";
 
 describe("paperActivity", () => {
-  it("has finished orders as trades and waiting ones as price levels", () => {
+  it("has every fill as a trade and waiting ones as price levels", () => {
     const account = makeAccount({
       positions: [
         {
           symbol: "TCS",
           quantity: 10,
-          average_price: 99.5,
-          last_price: 100,
-          market_value: 1000,
-          unrealised_pnl: 5,
+          average_price: "99.5",
+          last_price: "100",
+          market_value: "1000",
+          unrealised_pnl: "5",
           sellable_quantity: 0,
         },
       ],
       orders: [
         makeOrder({ id: "a" }),
-        makeOrder({ id: "b", status: "REJECTED" }),
+        makeOrder({ id: "b", status: "REJECTED", filled_quantity: 0 }),
         makeOrder({ id: "c", symbol: "INFY" }),
+        makeOrder({ id: "e", status: "OPEN", filled_quantity: 0 }),
         makeOrder({
           id: "d",
           side: "SELL",
           status: "PARTIAL",
           filled_quantity: 4,
           order_type: "SL",
-          price: 90,
-          trigger_price: 91,
+          price: "90",
+          trigger_price: "91",
         }),
       ],
     });
     const { trades, levels } = paperActivity(account, "TCS");
-    expect(trades).toHaveLength(1);
+    expect(trades.map(({ side, quantity }) => [side, quantity])).toEqual([
+      ["BUY", 10],
+      ["SELL", 4],
+    ]);
     expect(levels.map(({ title, price }) => [title, price])).toEqual([
       ["Avg 10", 99.5],
       ["Sell 6 limit", 90],
@@ -71,9 +75,15 @@ describe("barForTrade", () => {
   });
 });
 
-const trade = (side: "BUY" | "SELL", quantity: number, date: string) => ({
+const trade = (
+  side: "BUY" | "SELL",
+  quantity: number,
+  date: string,
+  filledAt: string | null = null,
+) => ({
   side,
   quantity,
+  filledAt,
   placedAt: `${date}T10:00:00+05:30`,
 });
 
@@ -88,4 +98,32 @@ it("tradeMarkers adds up each side of a bar, oldest first", () => {
     { time: day("2026-12-21"), side: "BUY", text: "B 12" },
     { time: day("2026-12-22"), side: "SELL", text: "S 1,500" },
   ]);
+});
+
+it("has the filled part of a cancelled order as a trade", () => {
+  const orders = [makeOrder({ status: "CANCELLED", filled_quantity: 3 })];
+  expect(paperActivity(makeAccount({ orders }), "TCS").trades).toMatchObject([{ quantity: 3 }]);
+});
+
+describe("a trade that filled in a later session than it was placed", () => {
+  // Placed on Friday, filled at Tuesday's close.
+  const late = trade("BUY", 5, "2026-12-18", "2026-12-22T10:00:00Z");
+
+  it("is on the day it filled", () => {
+    const bars = ["2026-12-18", "2026-12-21", "2026-12-22"].map((date) => makeBar(day(date), 100));
+    expect(tradeMarkers([late], bars, "1d")).toMatchObject([{ time: day("2026-12-22") }]);
+  });
+
+  it("is in the week it filled", () => {
+    const bars = ["2026-12-14", "2026-12-21"].map((date) => makeBar(day(date), 100));
+    expect(tradeMarkers([late], bars, "1w")).toMatchObject([{ time: day("2026-12-21") }]);
+  });
+
+  it("is on the last bar of that session, not on the next one", () => {
+    const bars = ["2026-12-22T15:20", "2026-12-22T15:25", "2026-12-23T09:15"].map((moment) =>
+      makeBar(ist(moment), 100),
+    );
+    expect(tradeMarkers([late], bars, "5m")).toMatchObject([{ time: ist("2026-12-22T15:25") }]);
+    expect(tradeMarkers([late], bars.slice(2), "5m")).toEqual([]);
+  });
 });

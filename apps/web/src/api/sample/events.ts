@@ -8,26 +8,27 @@ type Row = readonly [
   title: string,
   category: WorldEvent["category"],
   severity: WorldEvent["severity"],
+  /** Two letters, as the backend sends it. */
   country: string | null,
 ];
 
 /** All invented. The word "Sample" in each title keeps them from being read as news. */
 const ROWS: readonly Row[] = [
-  [0.2, "Sample: Index futures point to a flat open", "news", "low", "India"],
-  [0.8, "Sample: Large IT company wins a five year cloud contract", "news", "medium", "India"],
-  [1.5, "Sample: Central bank keeps its policy rate unchanged", "economic", "high", "India"],
+  [0.2, "Sample: Index futures point to a flat open", "news", "low", "IN"],
+  [0.8, "Sample: Large IT company wins a five year cloud contract", "news", "medium", "IN"],
+  [1.5, "Sample: Central bank keeps its policy rate unchanged", "economic", "high", "IN"],
   [3, "Sample: Crude oil slips after stock levels rise", "economic", "medium", null],
-  [5, "Sample: Cyclone watch issued for a stretch of the east coast", "disaster", "high", "India"],
-  [7, "Sample: Payment network recovers after a two hour outage", "cyber", "medium", "India"],
-  [10, "Sample: Monthly factory output grows faster than expected", "economic", "medium", "India"],
+  [5, "Sample: Cyclone watch issued for a stretch of the east coast", "disaster", "high", "IN"],
+  [7, "Sample: Payment network recovers after a two hour outage", "cyber", "medium", "IN"],
+  [10, "Sample: Monthly factory output grows faster than expected", "economic", "medium", "IN"],
   [14, "Sample: Shipping lane reopens after talks", "conflict", "medium", null],
-  [18, "Sample: Private bank reports higher quarterly profit", "news", "low", "India"],
-  [22, "Sample: Port workers end a three day strike", "other", "low", "India"],
-  [27, "Sample: Steel makers ask for a longer import duty", "news", "low", "India"],
+  [18, "Sample: Private bank reports higher quarterly profit", "news", "low", "IN"],
+  [22, "Sample: Port workers end a three day strike", "other", "low", "IN"],
+  [27, "Sample: Steel makers ask for a longer import duty", "news", "low", "IN"],
   [33, "Sample: Software supplier fixes a serious security hole", "cyber", "high", null],
   [40, "Sample: Border trade paused at one crossing", "conflict", "medium", null],
-  [47, "Sample: Light earthquake felt in the hills, no damage", "disaster", "low", "India"],
-  [55, "Sample: Consumer price growth eases for a second month", "economic", "high", "India"],
+  [47, "Sample: Light earthquake felt in the hills, no damage", "disaster", "low", "IN"],
+  [55, "Sample: Consumer price growth eases for a second month", "economic", "high", "IN"],
 ];
 
 /** Counted back from the session's opening, so an event keeps its time when it is read again. */

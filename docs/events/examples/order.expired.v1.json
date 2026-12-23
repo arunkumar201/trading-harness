@@ -1,0 +1,12 @@
+{
+  "event_id": "8e38ae97-3b37-5f6e-8ffe-ed8f0782ba34",
+  "type": "order.expired.v1",
+  "occurred_at": "2026-12-22T04:31:11Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 12,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-5"
+  }
+}

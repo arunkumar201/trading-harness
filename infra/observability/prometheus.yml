@@ -9,7 +9,9 @@ scrape_configs:
     static_configs: [{ targets: [api:8000] }]
   # DNS lookup, so every copy started with --scale worker=N is found.
   - job_name: worker
-    dns_sd_configs: [{ names: [worker], type: A, port: 9100 }]
+    dns_sd_configs: [{ names: [worker], type: A, port: 8003 }]
+  - job_name: market
+    static_configs: [{ targets: [market:8002] }]
   - job_name: postgres
     static_configs: [{ targets: [postgres-exporter:9187] }]
   - job_name: redis

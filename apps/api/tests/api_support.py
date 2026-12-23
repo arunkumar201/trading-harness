@@ -7,17 +7,23 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
+import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, contextmanager
 from datetime import date
+from functools import cache
 from typing import Any
 
 import httpx
 from harness.market import SyntheticProvider
+from harness_api.app import create_app
 from harness_api.services import Services
+from harness_api.settings import Settings
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessageChunk, BaseMessage
+from langchain_core.messages.ai import UsageMetadata
 from langchain_core.messages.tool import tool_call_chunk
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from pydantic import Field
@@ -49,8 +55,14 @@ PROVIDER = make_provider()
 class Step:
     """One model reply: text, tool calls, or both. ``wait`` delays it."""
 
-    def __init__(self, text: str = "", *calls: tuple[str, dict[str, Any]], wait: float = 0) -> None:
-        self.text, self.calls, self.wait = text, calls, wait
+    def __init__(
+        self,
+        text: str = "",
+        *calls: tuple[str, dict[str, Any]],
+        wait: float = 0,
+        tokens: int = 0,
+    ) -> None:
+        self.text, self.calls, self.wait, self.tokens = text, calls, wait, tokens
 
 
 class ScriptedModel(BaseChatModel):
@@ -90,7 +102,10 @@ class ScriptedModel(BaseChatModel):
             tool_call_chunk(name=name, args=json.dumps(args), id=f"c{len(self.seen)}_{i}", index=i)
             for i, (name, args) in enumerate(step.calls)
         ]
-        yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=chunks))
+        usage = UsageMetadata(input_tokens=step.tokens, output_tokens=0, total_tokens=step.tokens)
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(content="", tool_call_chunks=chunks, usage_metadata=usage)
+        )
 
 
 def read_events(body: str) -> list[tuple[str, dict[str, Any]]]:
@@ -102,8 +117,39 @@ def read_events(body: str) -> list[tuple[str, dict[str, Any]]]:
     return out
 
 
+@cache
+def _documented() -> list[tuple[str, re.Pattern[str], dict[str, Any]]]:
+    """Each operation in the OpenAPI file: its method, its path and its answers."""
+    paths = create_app(Settings()).openapi()["paths"]
+    return [
+        (method.upper(), re.compile(re.sub(r"{\w+}", "[^/]+", path)), operation["responses"])
+        for path, item in paths.items()
+        for method, operation in item.items()
+    ]
+
+
+def check_documented(reply: httpx.Response) -> None:
+    """Fail when a route answers with an error that its OpenAPI entry doesn't list."""
+    if reply.status_code < 400 or not reply.request.url.path.startswith("/api/"):
+        return
+    for method, path, answers in _documented():
+        if method == reply.request.method and path.fullmatch(reply.request.url.path):
+            code = reply.json()["error"]["code"]
+            said = answers.get(str(reply.status_code), {}).get("description", "")
+            assert f"`{code}`" in said, f"{method} {path.pattern}: {reply.status_code} {code}"
+
+
 class Client(httpx.AsyncClient):
     services: Services
+
+    async def request(self, method: str, url: Any, **options: Any) -> httpx.Response:
+        """Gives an order an id of its own, as the web app does, and checks each error."""
+        body = options.get("json")
+        if method == "POST" and str(url).endswith("/paper/orders") and isinstance(body, dict):
+            options["json"] = {"client_order_id": uuid.uuid4().hex, **body}
+        reply = await super().request(method, url, **options)
+        check_documented(reply)
+        return reply
 
     async def next_session(self) -> dict[str, Any]:
         """A day passes. Returns the account, with what filled at the new close."""

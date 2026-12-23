@@ -23,9 +23,11 @@ The scripts work on macOS and Linux. On Windows, use WSL.
 | Run everything as in production | `scripts/start.sh`, then `scripts/stop.sh` |
 | Fix formatting and check style and types | `scripts/lint.sh --fix` |
 | Run the tests | `scripts/test.sh`, or `scripts/test.sh python` or `web` |
-| Test the web app in a browser | `scripts/test.sh e2e`, after `pnpm --dir apps/web exec playwright install chromium` |
+| Test the web app in a browser | `scripts/test.sh e2e`, after `scripts/setup.sh` and `pnpm --dir apps/web exec playwright install chromium` |
+| Test the database rights and partitions | `uv run --all-packages pytest apps/api -m integration`. It starts its own PostgreSQL in Docker, and is skipped without Docker |
 | Run one Python test | `cd packages/harness && uv run --all-packages pytest -k kill_switch` |
 | Run web tests while I type | `pnpm --dir apps/web test:watch` |
+| Update the web types after an API change | `scripts/generate-api-types.sh` |
 | Add a Python package | `uv add --package harness-api httpx` |
 | Add a web package | `pnpm --dir apps/web add zod` |
 
@@ -33,7 +35,7 @@ Docker, ports, metrics and WorldMonitor are in [infra/README.md](infra/README.md
 
 ## From issue to merge
 
-1. Pick an issue and make a branch with a type in front: `git switch -c feat/42-kill-switch`. Types: `feat`, `bug`, `chore`, `docs`, `refactor`, `test`, `perf`. CI refuses other names.
+1. Pick an issue and claim it, so that nobody does it twice: comment "taking this" and change its label to `status:in-progress`. Then make one branch for it, with a type in front: `git switch -c feat/42-kill-switch`. Types: `feat`, `bug`, `chore`, `docs`, `refactor`, `test`, `perf`. CI refuses other names. Never push to `main`.
 2. Read [docs/standards.md](docs/standards.md) for where the code goes, and `docs/contract.md` if you change the API.
 3. Write the change and a test that fails without it.
 4. Commit. The hook checks the parts you changed: secrets, formatting, types and imports.

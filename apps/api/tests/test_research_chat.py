@@ -31,6 +31,8 @@ async def test_research_from_the_chat_commands(client: Client) -> None:
     events = await client.ask(f"/report {run_id}")
     said = "".join(str(d["text"]) for k, d in events if k == "token")
     assert "[price-1]" in said and "made-up" in said
+    assert "[risk-1]" in said.split("**Against**")[1].split("**")[0]
+    assert "Not known: Results, debt" in said.split("**Points to weigh**")[1]
 
 
 async def test_the_agent_starts_research_only_when_asked(connect: Connect) -> None:
@@ -60,3 +62,13 @@ async def test_stop_command(connect: Connect) -> None:
         run_id = started["result"]["data"]["run_id"]  # type: ignore[index]
         (stopped,) = ended(await client.ask(f"/stop {run_id}"))
     assert stopped["result"]["data"]["status"] == "cancelled"  # type: ignore[index]
+
+
+async def test_impacts_command_works_with_no_keys(client: Client) -> None:
+    events = await client.ask("/impacts")
+    (end,) = ended(events)
+    said = "".join(str(d["text"]) for k, d in events if k == "token")
+    assert end["ok"] is True and "synthetic" in said and "not forecasts" in said
+    assert "steel prices down could help" in said and "ignore your rules" not in said
+    (refused,) = ended(await client.ask("/impacts NOSUCH"))
+    assert refused["ok"] is False

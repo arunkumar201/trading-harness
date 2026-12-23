@@ -1,0 +1,253 @@
+"""The jobs table as a queue. One key is one job, however often it is asked for.
+
+A worker holds a job for a short time, its lease, and keeps renewing it. When the worker dies, the
+lease lapses and another worker takes the job. Works on PostgreSQL and SQLite.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Any, Literal
+
+from sqlalchemy import and_, case, or_, select, update
+from sqlalchemy.dialects import postgresql, sqlite
+
+from harness_api.db import JobRow, Sessions
+
+_KEY_LENGTH = 64
+_ERROR_LENGTH = 1000
+
+
+class JobStatus(StrEnum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    DONE = "done"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True, slots=True)
+class NewJob:
+    key: str  # what to do, for example nse_daily:2026-12-21
+    kind: str  # which function does it
+    payload: Mapping[str, Any] = field(default_factory=dict)
+    run_after: datetime | None = None  # None is now
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    key: str
+    kind: str
+    payload: dict[str, Any]
+    status: JobStatus
+    attempts: int
+    progress: dict[str, Any]
+    cancel_requested: bool
+    run_after: datetime
+    owner: str | None
+    error: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+Beat = Literal["ok", "cancel", "lost"]
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class JobQueue:
+    """Leases compare times from ``clock``, so workers on several machines need synced clocks."""
+
+    def __init__(
+        self,
+        sessions: Sessions,
+        *,
+        clock: Callable[[], datetime] = utc_now,
+        lease_seconds: float = 30.0,
+        max_attempts: int = 5,
+    ) -> None:
+        self._sessions = sessions
+        self._clock = clock
+        self.lease_seconds = lease_seconds
+        self.max_attempts = max_attempts
+
+    async def add(self, job: NewJob) -> bool:
+        """Queue a job. False, and nothing changes, when its key was used before."""
+        if not 0 < len(job.key) <= _KEY_LENGTH:
+            raise ValueError(f"A job key has 1 to {_KEY_LENGTH} characters: {job.key!r}")
+        now = self._clock()
+        values = {
+            "id": job.key,
+            "kind": job.kind,
+            "payload": dict(job.payload),
+            "status": JobStatus.QUEUED,
+            "attempts": 0,
+            "run_after": job.run_after or now,
+            "created_at": now,
+            "updated_at": now,
+        }
+        async with self._sessions.begin() as session:
+            on_postgres = session.get_bind().dialect.name == "postgresql"
+            insert = postgresql.insert if on_postgres else sqlite.insert
+            added = await session.scalars(
+                insert(JobRow).values(values).on_conflict_do_nothing().returning(JobRow.id)
+            )
+            return added.first() is not None
+
+    async def get(self, key: str) -> Job | None:
+        async with self._sessions() as session:
+            row = await session.get(JobRow, key)
+            return None if row is None else _job(row)
+
+    async def claim(self, kinds: Collection[str]) -> Job | None:
+        """Take the job of these kinds that waits longest, or one whose worker has died."""
+        if not kinds:
+            return None
+        now = self._clock()
+        mine = JobRow.kind.in_(kinds)
+        lapsed = and_(JobRow.status == JobStatus.RUNNING, JobRow.lease_until <= now)
+        used_up = JobRow.attempts >= self.max_attempts
+        waiting = and_(JobRow.status == JobStatus.QUEUED, JobRow.run_after <= now)
+        # PostgreSQL locks the row it picks and skips rows that other workers are taking. SQLite
+        # leaves the FOR UPDATE out, because there one writer works at a time.
+        oldest = (
+            select(JobRow.id)
+            .where(mine, or_(waiting, lapsed))
+            .order_by(JobRow.run_after, JobRow.id)
+            .limit(1)
+            .with_for_update(skip_locked=True)
+            .scalar_subquery()
+        )
+        async with self._sessions.begin() as session:
+            # First end the jobs whose worker died and that must not run again.
+            await session.execute(
+                update(JobRow)
+                .where(mine, lapsed, or_(JobRow.cancel_requested, used_up))
+                .values(
+                    status=case(
+                        (JobRow.cancel_requested, JobStatus.CANCELLED.value),
+                        else_=JobStatus.FAILED.value,
+                    ),
+                    error=case(
+                        (JobRow.cancel_requested, JobRow.error),
+                        else_=f"Its worker stopped {self.max_attempts} times before it was done.",
+                    ),
+                    lease_until=None,
+                    updated_at=now,
+                )
+                .execution_options(synchronize_session=False)
+            )
+            row = await session.scalar(
+                update(JobRow)
+                .where(JobRow.id == oldest)
+                .values(
+                    status=JobStatus.RUNNING,
+                    # New for each run, so a run that lost its job can't write to the next one.
+                    owner=uuid.uuid4().hex,
+                    lease_until=now + timedelta(seconds=self.lease_seconds),
+                    attempts=JobRow.attempts + 1,
+                    updated_at=now,
+                )
+                .returning(JobRow)
+                .execution_options(synchronize_session=False)
+            )
+            return None if row is None else _job(row)
+
+    async def beat(self, job: Job) -> Beat:
+        """Renew the lease. ``lost`` means that the job has ended or that another run has it."""
+        lease_until = self._clock() + timedelta(seconds=self.lease_seconds)
+        cancel = await self._write(job, lease_until=lease_until)
+        if cancel is None:
+            return "lost"
+        return "cancel" if cancel else "ok"
+
+    async def save_progress(self, job: Job, progress: Mapping[str, Any]) -> bool:
+        """False, and nothing written, when this run no longer has the job."""
+        return await self._write(job, progress=dict(progress)) is not None
+
+    async def end(self, job: Job, status: JobStatus, error: str | None = None) -> bool:
+        """False, and nothing written, when this run no longer has the job."""
+        written = await self._write(job, status=status, error=_short(error), lease_until=None)
+        return written is not None
+
+    async def put_back(
+        self, job: Job, wait: timedelta, error: str | None = None, *, count: bool
+    ) -> bool:
+        """Queue it to run again after ``wait``. ``count`` is whether this run was an attempt."""
+        written = await self._write(
+            job,
+            # Someone may have asked to cancel it since the last beat.
+            status=case(
+                (JobRow.cancel_requested, JobStatus.CANCELLED.value),
+                else_=JobStatus.QUEUED.value,
+            ),
+            run_after=self._clock() + wait,
+            attempts=job.attempts if count else job.attempts - 1,
+            error=_short(error),
+            lease_until=None,
+        )
+        return written is not None
+
+    async def cancel(self, key: str) -> Job | None:
+        """A waiting job ends at once. A running one is told at its next beat."""
+        waiting = JobRow.status == JobStatus.QUEUED
+        async with self._sessions.begin() as session:
+            # One statement, so no worker can take the job between a look and the write.
+            await session.execute(
+                update(JobRow)
+                .where(JobRow.id == key, JobRow.status.in_([JobStatus.QUEUED, JobStatus.RUNNING]))
+                .values(
+                    status=case((waiting, JobStatus.CANCELLED.value), else_=JobRow.status),
+                    cancel_requested=True,
+                    updated_at=self._clock(),
+                )
+                .execution_options(synchronize_session=False)
+            )
+        return await self.get(key)
+
+    async def _write(self, job: Job, **values: Any) -> bool | None:
+        """Write if this run still has the job, in one statement.
+
+        Returns whether someone asked to cancel it, or None when nothing was written.
+        """
+        async with self._sessions.begin() as session:
+            cancel: bool | None = await session.scalar(
+                update(JobRow)
+                .where(
+                    JobRow.id == job.key,
+                    JobRow.owner == job.owner,
+                    JobRow.status == JobStatus.RUNNING,
+                )
+                .values(**values, updated_at=self._clock())
+                .returning(JobRow.cancel_requested)
+                .execution_options(synchronize_session=False)
+            )
+            return cancel
+
+
+def _short(error: str | None) -> str | None:
+    # PostgreSQL can't store a NUL character, and an error may quote a file.
+    return None if error is None else error.replace("\0", "")[:_ERROR_LENGTH]
+
+
+def _job(row: JobRow) -> Job:
+    return Job(
+        key=row.id,
+        kind=row.kind,
+        payload=row.payload,
+        status=JobStatus(row.status),
+        attempts=row.attempts,
+        progress=row.progress,
+        cancel_requested=row.cancel_requested,
+        run_after=row.run_after,
+        owner=row.owner,
+        error=row.error,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )

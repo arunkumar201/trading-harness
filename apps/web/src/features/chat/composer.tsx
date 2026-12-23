@@ -2,6 +2,7 @@ import { ArrowUpIcon, SquareIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { flushSync } from "react-dom";
 
+import { useRefusal } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
@@ -34,6 +35,7 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
   const [active, setActive] = useState(0);
   const [closedAt, setClosedAt] = useState<string | null>(null);
   const menuId = useId();
+  const refusal = useRefusal("trader", "Asking in the chat");
   useDraftFromOtherPanels(focus);
 
   const matches = closedAt === text ? [] : matchCommands(text);
@@ -92,6 +94,8 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
       send();
     }
   };
+
+  if (refusal) return <p className="border-t p-3 text-muted-foreground">{refusal}</p>;
 
   return (
     <form

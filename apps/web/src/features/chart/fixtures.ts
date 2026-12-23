@@ -16,10 +16,11 @@ export function makeOrder(extra: Partial<OrderView> = {}): OrderView {
     price: null,
     trigger_price: null,
     status: "COMPLETE",
-    average_price: 100,
-    charges: 0,
+    average_price: "100.00",
+    charges: "0.00",
     reason: null,
     placed_at: "2026-12-22T10:00:00+05:30",
+    filled_at: null,
     ...extra,
   };
 }

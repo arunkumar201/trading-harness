@@ -214,6 +214,44 @@ describe("placing", () => {
     }
   });
 
+  it("says at once that no answer came, also while the account can't be read", async () => {
+    let down = false;
+    const { user } = renderPanel(<OrderTicketPanel />, {
+      getAccount: () => (down ? new Promise(() => {}) : Promise.resolve(makeAccount())),
+      placeOrder: async () => {
+        down = true;
+        throw new ApiError("unreachable", "The backend isn't answering.");
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Review order" }));
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No clear answer/);
+    expect(button("Back")).toHaveAttribute("aria-disabled", "false");
+  });
+
+  it.each(["unavailable", "core_unavailable", "not_writer"])(
+    "says an order was not placed when the backend says so with %s",
+    async (code) => {
+      const { user } = await setup({}, async () => {
+        throw new ApiError(code, "Nothing was changed.", 503);
+      });
+      await user.click(button("Review order"));
+      await user.keyboard("{Enter}");
+      const note = await screen.findByRole("alert");
+      expect(note).toHaveTextContent("Not placed: Buy 1 RELIANCE");
+      expect(note).not.toHaveTextContent(/may have gone through/);
+    },
+  );
+
+  it("does not say so of an outcome the backend can't tell", async () => {
+    const { user } = await setup({}, async () => {
+      throw new ApiError("outcome_unknown", "We can't tell whether that was saved.", 503);
+    });
+    await user.click(button("Review order"));
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/No clear answer/);
+  });
+
   it("gives a changed order a new id", async () => {
     const { user, place } = await setup({}, async () => {
       throw new ApiError("network", "The backend can't be reached.");
@@ -228,6 +266,19 @@ describe("placing", () => {
     await waitFor(() => expect(place).toHaveBeenCalledTimes(2));
     const [first, second] = place.mock.calls.map(([ticket]) => ticket.client_order_id);
     expect(second).not.toBe(first);
+  });
+
+  it("does not call an order waiting while its outcome is not proven", async () => {
+    const { user } = await setup({}, async (ticket) => ({
+      ...filled(ticket),
+      status: "OPEN",
+      state: "UNKNOWN",
+    }));
+    await user.click(button("Review order"));
+    await user.keyboard("{Enter}");
+    const note = await screen.findByRole("alert");
+    expect(note).toHaveTextContent("Not confirmed: Buy 1 RELIANCE");
+    expect(note).toHaveTextContent(/Do not send it again/);
   });
 
   it("shows why the backend rejected an order", async () => {
@@ -287,6 +338,14 @@ describe("filling in", () => {
     expect(screen.getByText("₹9,99,000.00")).toBeVisible();
     tick(makeQuote("RELIANCE", 110, { time: 2 }));
     expect(screen.getByText("₹1,100.00")).toBeVisible();
+  });
+
+  it("takes a waiting market order off the free cash, at the live price", async () => {
+    const waiting = makeOrder({ symbol: "TCS", order_type: "MARKET", price: null });
+    const { tick } = await setup({ orders: [waiting] });
+    tick(makeQuote("TCS", 200));
+    expect(screen.getByText(/₹2,000\.00 is held for waiting orders/)).toBeVisible();
+    expect(screen.getByText("₹9,97,900.00")).toBeVisible();
   });
 
   it("picks a share of what can be bought or sold", async () => {

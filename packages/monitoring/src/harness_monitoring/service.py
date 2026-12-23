@@ -21,6 +21,7 @@ from .calendar import CalendarError, TradingCalendar
 from .clock import Clock, SystemClock
 from .db import Database
 from .forecasts.ledger import ForecastLedger, StoredForecast
+from .forecasts.model_state import ModelWatch
 from .forecasts.models import ForecastRecord, Outcome
 from .forecasts.outcomes import EvaluationSummary, OutcomeEvaluator
 from .forecasts.scorecard import ScorecardService
@@ -38,7 +39,7 @@ from .ops.health import (
     HealthRegistry,
 )
 from .ops.metrics import Metrics
-from .types import MarketEvent, PriceHistory, Quote
+from .types import AccountDay, MarketEvent, PriceHistory, Quote
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +57,7 @@ class MonitoringService:
         clock: Clock | None = None,
         channels: Sequence[Channel] = (),
         thesis_channels: Sequence[str] = (IN_APP,),
+        model_channels: Sequence[str] = (IN_APP,),
         score_every: timedelta = timedelta(minutes=10),
     ) -> None:
         self.clock = clock or SystemClock()
@@ -63,6 +65,7 @@ class MonitoringService:
         self.metrics = Metrics()
         self._score_every = score_every
         self._retried_on: date | None = None
+        self._judge_models = False
         self._thesis_channels = tuple(thesis_channels)
 
         self._live_db = Database(path)
@@ -111,19 +114,19 @@ class MonitoringService:
         )
 
         # Scoring.
+        work_audit = AuditLog(self._work_db, self.clock)
+        work_ledger = ForecastLedger(self._work_db, calendar, self.clock, work_audit, self.metrics)
         self._evaluator = OutcomeEvaluator(
+            self._work_db, work_ledger, calendar, history, self.clock, self.metrics
+        )
+        self._model_watch = ModelWatch(
             self._work_db,
-            ForecastLedger(
-                self._work_db,
-                calendar,
-                self.clock,
-                AuditLog(self._work_db, self.clock),
-                self.metrics,
-            ),
+            ScorecardService(self._work_db, work_ledger),
             calendar,
-            history,
             self.clock,
-            self.metrics,
+            work_audit,
+            Outbox(self._work_db, self.clock),
+            channels=model_channels,
         )
 
         # API and chat.
@@ -133,6 +136,16 @@ class MonitoringService:
             self._api_db, calendar, self.clock, self.audit, self.metrics
         )
         self.scorecards = ScorecardService(self._api_db, self.forecasts)
+        self.models = ModelWatch(
+            self._api_db,
+            self.scorecards,
+            calendar,
+            self.clock,
+            self.audit,
+            Outbox(self._api_db, self.clock),
+            channels=model_channels,
+        )
+        """For reading a model's state, and for a person to allow a stopped model again."""
         self.theses = ThesisMonitor(
             self._api_db, self.forecasts, calendar, self.clock, self.audit, self.metrics
         )
@@ -169,6 +182,10 @@ class MonitoringService:
             self._wake()
         return firings
 
+    def on_account(self, account: AccountDay) -> tuple[Firing, ...]:
+        """The account's result so far today. Errors are raised: send it again."""
+        return self.engine.on_account(account)
+
     def tick(self) -> tuple[Firing, ...]:
         """Housekeeping, about once a second. ``run`` calls it."""
         fired = self.engine.tick()
@@ -186,14 +203,23 @@ class MonitoringService:
         return self.forecasts.record(forecast, actor)
 
     def score_forecasts(self) -> EvaluationSummary:
-        """Compare every forecast whose horizon has ended with the real result.
+        """Compare every forecast whose horizon has ended with the real result, and judge the
+        models on it.
 
         The first run of each day also retries the unresolved ones: a stock that was locked or
         suspended trades again, and leaving it out would flatter the scores.
         """
         today = self.calendar.local_date(self.clock.now())
-        summary = self._evaluator.run(retry_unresolved=today != self._retried_on)
+        first_today = today != self._retried_on
+        summary = self._evaluator.run(retry_unresolved=first_today)
         self._retried_on = today
+        # A flag, so that a judging that fails after the results are saved is tried again.
+        self._judge_models |= first_today or summary.scored > 0
+        if self._judge_models:
+            changes = self._model_watch.refresh()
+            self._judge_models = False
+            if changes:
+                self._wake()
         return summary
 
     def latest_outcome(self, forecast_id: str) -> Outcome | None:
@@ -317,5 +343,9 @@ class PriceFeedCheck:
         )
 
     def _is_quiet(self, instrument_id: str, now: datetime) -> bool:
-        last = self._service.engine.gate.last_accepted(instrument_id)
+        gate = self._service.engine.gate
+        # An app running on sample prices has no real feed to lose, only the sample one.
+        last = gate.last_accepted(instrument_id) or gate.last_accepted(
+            instrument_id, is_sample=True
+        )
         return last is None or now - last > self.MAX_QUIET

@@ -16,6 +16,7 @@ from alert_support import DAY, STOCK, event
 from conftest import HOLIDAY, ist
 from harness_monitoring.calendar import CalendarError, Session, SessionCalendar
 from harness_monitoring.clock import ManualClock
+from harness_monitoring.notify.email import EmailChannel
 from harness_monitoring.notify.settings import NotifySettings
 from harness_monitoring.notify.telegram import TelegramChannel
 from harness_monitoring.service import MonitoringService
@@ -338,6 +339,55 @@ def test_health_says_when_prices_stop(service: MonitoringService, tools: Monitor
     assert health(service)["price_feed"] == "down"
     clock.set(ist(HOLIDAY, 11))
     assert health(service)["price_feed"] == "ok", "no prices are expected on a holiday"
+
+
+def test_an_app_on_sample_prices_has_no_real_feed_to_miss(
+    service: MonitoringService, tools: MonitoringTools, clock: ManualClock
+) -> None:
+    create(tools)
+    service.tick()
+    service.on_quote(quote(service, 100, is_sample=True))
+    assert health(service)["price_feed"] == "ok"
+    clock.advance(timedelta(seconds=61))
+    assert health(service)["price_feed"] == "down"
+
+
+def test_the_list_says_when_only_sample_prices_fired_an_alert(
+    service: MonitoringService, tools: MonitoringTools
+) -> None:
+    assert create(tools)["fired_on_sample"] is False
+    service.tick()
+    assert service.on_quote(quote(service, 1600, is_sample=True)).firings
+    (alert,) = tools.call("list_alerts", {}, actor="a").data["alerts"]
+    assert (alert["status"], alert["fired_on_sample"]) == ("active", True)
+
+
+def test_an_alert_on_data_that_the_app_does_not_send_is_refused(service: MonitoringService) -> None:
+    tools = MonitoringTools(service, not_fed={"daily_loss": "account results"})
+    with pytest.raises(MonitoringToolError, match="no account results"):
+        tools.call("create_alert", {"name": "x", "trigger": {"kind": "daily_loss"}}, actor="a")
+    assert create(tools)["status"] == "active"
+
+
+def test_an_alert_goes_to_every_channel_that_is_set_up_unless_it_names_some(
+    db_path: Path, calendar: SessionCalendar, clock: ManualClock
+) -> None:
+    ready = NotifySettings.model_validate(
+        {"telegram": {"enabled": True, "bot_token": "t", "chat_id": "1"}}
+    )
+    service = MonitoringService(
+        db_path,
+        calendar,
+        FakeHistory(),
+        clock=clock,
+        channels=[TelegramChannel(ready.telegram), EmailChannel(ready.email)],
+    )
+    try:
+        tools = MonitoringTools(service)
+        assert create(tools)["channels"] == ["in_app", "telegram"]
+        assert create(tools, channels=["in_app"])["channels"] == ["in_app"]
+    finally:
+        service.close()
 
 
 def test_a_missing_holiday_list_shows_in_health(db_path: Path, clock: ManualClock) -> None:

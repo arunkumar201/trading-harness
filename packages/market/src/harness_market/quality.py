@@ -57,13 +57,14 @@ class _Recent:
         return True
 
 
-# Limits for ``QualityRules``. They are starting points: tune them on real market days.
+# Limits for ``QualityRules``. On the undamaged sample day of ``harness.sample`` none of them fires
+# (``tests/test_quality_day.py``). They are starting points: tune them on real market days.
 MAX_STALE = timedelta(seconds=60)  # even a thin stock is worth a warning after a minute
 GAP_MULTIPLE = 3  # stale after three times the usual gap between prices
 JUMP_MOVES = 10  # a jump is ten times the usual move
 MIN_JUMP_PCT = 1.0  # and at least 1%, so a flat stock's first real move is not flagged
 FUTURE_SKEW = timedelta(seconds=2)
-_ENOUGH = 10  # samples needed before a stock's own habits are used
+_ENOUGH = 10  # samples needed before a stock's own habits are used; see also ``stale_limit``
 
 
 @dataclass(slots=True)
@@ -146,10 +147,15 @@ class QualityRules:
     def stale_limit(
         self, instrument: InstrumentId, default: timedelta, *, cap: timedelta | None = MAX_STALE
     ) -> timedelta:
-        """Never below ``default``: a shorter limit would call ordinary pauses stale."""
+        """Never below ``default``: a shorter limit would call ordinary pauses stale.
+
+        Until a stock has shown its pace the limit is ``MAX_STALE``. At the open nobody knows yet
+        which stocks are thin, and a shorter guess calls each of them stale between its first
+        trades. A busy stock shows its pace within seconds, so the long limit is brief for it.
+        """
         habits = self._habits.get(instrument)
         if habits is None or len(habits.gaps) < _ENOUGH:
-            return default
+            return max(default, MAX_STALE)
         usual = max(timedelta(seconds=GAP_MULTIPLE * median(habits.gaps)), default)
         return usual if cap is None else min(usual, max(cap, default))
 
