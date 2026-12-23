@@ -25,7 +25,6 @@ from prometheus_client import Counter
 from harness_api.core.execution import Execution
 from harness_api.core.reconcile import Report, examine
 from harness_api.core.repository import Repository
-from harness_api.db import Sessions
 from harness_api.http import ApiError
 from harness_api.paper import Books, PaperService
 
@@ -40,13 +39,12 @@ class Recovery:
     def __init__(
         self,
         paper: PaperService,
-        sessions: Sessions,
         execution: Execution | None = None,
         *,
         price_wait: timedelta = timedelta(seconds=30),
     ) -> None:
         self._paper = paper
-        self._sessions = sessions
+        self._sessions = paper.sessions
         self._execution = execution
         self._price_wait = price_wait
         self._calendar = SessionCalendar(assume_weekdays=True)

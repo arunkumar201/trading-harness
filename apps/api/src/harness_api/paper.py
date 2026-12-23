@@ -115,6 +115,10 @@ class PaperService:
         self.prepare: Callable[[PaperAccount], None] | None = None
 
     @property
+    def sessions(self) -> Sessions:
+        return self._sessions
+
+    @property
     def saved(self) -> tuple[int, State] | None:
         """Version and state of the account as this process last read or saved it."""
         return self._saved

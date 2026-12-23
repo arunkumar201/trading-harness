@@ -281,7 +281,7 @@ async def test_recovery_asks_the_venue_about_a_lost_order(
         paper = PaperService(sessions, provider, Audit("test"), clock=lambda: now)
         paper.repository = Repository(paper.account_id)
         execution = Execution(paper, venue, lambda: now)
-        return paper, execution, Recovery(paper, sessions, execution)
+        return paper, execution, Recovery(paper, execution)
 
     paper, execution, recovery = start()
     await recovery.run()

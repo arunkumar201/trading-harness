@@ -79,11 +79,16 @@ class _Expire:
 
 class Core:
     def __init__(
-        self, paper: PaperService, lease: Lease, recovery: Recovery, execution: Execution | None
+        self,
+        paper: PaperService,
+        lease: Lease,
+        execution: Execution | None = None,
+        *,
+        price_wait: timedelta = timedelta(seconds=30),
     ) -> None:
         self.paper = paper
         self.lease = lease
-        self.recovery = recovery
+        self.recovery = Recovery(paper, execution, price_wait=price_wait)
         self.execution = execution
         self._database_down = False
         paper.repository = Repository(paper.account_id)
@@ -363,12 +368,11 @@ async def serve(
             on_commit=relay.wake if relay is not None else lambda: None,
         )
         holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
-        fills = None if execution is None else execution(paper)
         core = Core(
             paper,
             Lease(sessions, paper.account_id, holder, settings.core_lease_seconds),
-            Recovery(paper, sessions, fills, price_wait=price_wait),
-            fills,
+            None if execution is None else execution(paper),
+            price_wait=price_wait,
         )
         app = create_app(core, settings.core_secret.get_secret_value())
         extend(app, core)
