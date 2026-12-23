@@ -1,0 +1,9 @@
+Made-up trades for 21 December 2026, in the order they arrived. No price is real.
+These faults were planted on purpose. Times here are exchange times in IST.
+
+10:30:00 to 10:40:00  NSE:AUSHVERA   gap: nothing for 10 minutes
+11:20:00 to 11:22:00  every stock    feed_gap: nothing for 2 minutes
+12:00:04              NSE:CHAKRAVO   duplicate: sent again 0.4 seconds later (seq 1239)
+12:30:01              NSE:LOHTARA    late: arrives 90 seconds late (seq 1463)
+13:30:05              NSE:SETUVANTA  price_spike: price 1162.1 instead of 929.7 (seq 1526)
+14:00:22              NSE:SWADORA    future_time: exchange time is 4 seconds after it arrives (seq 851)
