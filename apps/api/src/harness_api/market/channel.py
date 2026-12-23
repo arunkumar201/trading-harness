@@ -158,7 +158,8 @@ class QuoteReader:
             message = orjson.loads(data)
             run, ahead = str(message["run"]), timedelta(seconds=message["ahead"])
             quotes = [Quote.from_json(row) for row in message["quotes"]]
-        except (KeyError, TypeError, ValueError):
+            datetime.now(UTC) + ahead  # ``clock`` must not fail later
+        except (KeyError, OverflowError, TypeError, ValueError):
             log.warning("quotes_unreadable")
             return
         if run != self._run:  # the market process started again and counts from 1

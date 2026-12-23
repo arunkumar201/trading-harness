@@ -243,7 +243,13 @@ async def test_the_reader_keeps_the_newest_and_starts_over_with_a_new_sender() -
     reader.receive(message(first, newest))  # the table again: nobody is told twice
     assert reader.hub.latest[ONE] == newest and reader.current
     assert listening.dropped == 0
-    for broken in (b"{", b"[]", b'{"run":"x","ahead":0,"quotes":[{"instrument":"NSE:ONE"}]}'):
+    for broken in (
+        b"{",
+        b"[]",
+        b'{"run":"x","ahead":0,"quotes":[{"instrument":"NSE:ONE"}]}',
+        b'{"run":"x","ahead":1e300,"quotes":[]}',
+        b'{"run":"x","ahead":8e13,"quotes":[]}',
+    ):
         reader.receive(broken)
     assert reader.hub.latest[ONE] == newest
 
