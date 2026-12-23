@@ -29,7 +29,6 @@ from harness_api.telemetry import trace_id, traced
 
 log = structlog.get_logger("harness_api.http")
 
-_REQUEST_ID = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
 _CODES: dict[int, ErrorCode] = {
     400: "invalid_request",
     401: "unauthorized",
