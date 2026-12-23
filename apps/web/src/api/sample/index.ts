@@ -7,6 +7,7 @@ import { isAccountState, type AccountState } from "./account/state";
 import { wait } from "./async";
 import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
+import { SAMPLE_RULES } from "./backtest/spec";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
 import { sampleEvents } from "./events";
@@ -100,6 +101,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getEvents: (limit, { signal } = {}) =>
       respond(({ market }) => sampleEvents(market.session, limit), signal),
 
+    getBacktestRules: read(() => structuredClone(SAMPLE_RULES)),
     runBacktest: (spec, { signal } = {}) =>
       respond(
         async ({ market, runs }) => runs.add(await runBacktest(market, spec, signal), now()),

@@ -1,10 +1,26 @@
 import { ApiError } from "../../client";
-import { STRATEGIES, type BacktestSpec } from "../../types";
+import { STRATEGIES, type BacktestRules, type BacktestSpec } from "../../types";
 
 /** A name for "no charges". Any other name gets Indian delivery charges. */
 export const FREE = "zero";
 export const MIN_DAYS = 40;
 const MAX_LOOKBACK = 252;
+const MAX_HELD = 1000;
+const MIN_CAPITAL = 10_000;
+const MAX_SLIPPAGE = 500;
+
+/** The same limits that `checkSpec` holds to. Every broker's charges are alike here, so one is offered. */
+export const SAMPLE_RULES: BacktestRules = {
+  strategies: [...STRATEGIES],
+  costs: ["zerodha", FREE],
+  numbers: {
+    lookback: { min: 2, max: MAX_LOOKBACK, whole: true, start: 126 },
+    top_n: { min: 1, max: MAX_HELD, whole: true, start: 5 },
+    rebalance_days: { min: 1, max: MAX_LOOKBACK, whole: true, start: 21 },
+    initial_capital: { min: MIN_CAPITAL, max: 1e12, whole: false, start: 1_000_000 },
+    slippage_bps: { min: 0, max: MAX_SLIPPAGE, whole: false, start: 5 },
+  },
+};
 
 const invalid = (message: string) => new ApiError("invalid_backtest", message, 422);
 
@@ -23,14 +39,14 @@ export function checkSpec(spec: BacktestSpec, isKnown: (symbol: string) => boole
   if (!isWhole(spec.lookback, 2, MAX_LOOKBACK)) {
     throw invalid(`Lookback must be a whole number from 2 to ${MAX_LOOKBACK} days.`);
   }
-  if (!isWhole(spec.top_n, 1, 1000)) throw invalid("Hold at least one symbol.");
+  if (!isWhole(spec.top_n, 1, MAX_HELD)) throw invalid("Hold at least one symbol.");
   if (!isWhole(spec.rebalance_days, 1, MAX_LOOKBACK)) {
     throw invalid(`Rebalance every 1 to ${MAX_LOOKBACK} days.`);
   }
-  if (!Number.isFinite(spec.initial_capital) || spec.initial_capital < 10_000) {
+  if (!Number.isFinite(spec.initial_capital) || spec.initial_capital < MIN_CAPITAL) {
     throw invalid("Start with ₹10,000 or more.");
   }
-  if (!(spec.slippage_bps >= 0 && spec.slippage_bps <= 500)) {
+  if (!(spec.slippage_bps >= 0 && spec.slippage_bps <= MAX_SLIPPAGE)) {
     throw invalid("Slippage must be from 0 to 500 basis points.");
   }
   for (const date of [spec.start, spec.end]) {

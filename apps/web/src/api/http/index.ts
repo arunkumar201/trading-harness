@@ -7,7 +7,7 @@ import { DailyQuotes } from "./daily-quotes";
 import { eventsData, instrumentList, marketOverview, servicesData } from "./market-shapes";
 import { accountSnapshot, auditPage, orderView, riskData } from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
-import { backtestRun, backtestRuns } from "./research-shapes";
+import { backtestRules, backtestRun, backtestRuns } from "./research-shapes";
 import { fetchScreener } from "./screener";
 import { getSession, signIn, signOut } from "./session";
 import { Transport } from "./transport";
@@ -70,6 +70,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       return http.json(`/api/v1/intelligence/events?limit=${count}`, eventsData, { signal });
     },
 
+    getBacktestRules: ({ signal } = {}) => http.json("/api/v1/tools", backtestRules, { signal }),
     runBacktest: (spec, { signal } = {}) =>
       http.json("/api/v1/research/backtests", backtestRun, {
         method: "POST",
