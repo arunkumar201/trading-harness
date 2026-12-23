@@ -64,9 +64,10 @@ export interface HarnessApi {
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
   /**
    * Places an order that the chat drafted. Confirming it again gives back the first order. Rejects with
-   * status 404 when the draft is not known and 410 when it has expired.
+   * status 404 when the draft is not known, 410 when it has expired and 409 `draft_changed` when the hash
+   * is not that of the saved order.
    */
-  confirmDraft(id: string): Promise<OrderView>;
+  confirmDraft(id: string, draftHash: string): Promise<OrderView>;
   /** Throws a draft away, so it can't be confirmed from anywhere. */
   dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;

@@ -18,6 +18,7 @@ const orderDraft = object<OrderDraft>({
   }),
   estimated_value: nullable(number),
   estimated_charges: nullable(number),
+  draft_hash: text,
   expires_at: instant,
 });
 

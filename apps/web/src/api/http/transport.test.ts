@@ -113,21 +113,21 @@ describe("requests", () => {
     expect(calls[0]?.init.credentials).toBe("include");
   });
 
-  it("confirms a draft by its id alone and passes on why it can't", async () => {
+  it("confirms a draft by its id and the hash that was shown, and passes on why it can't", async () => {
     const expired = { error: { code: "draft_expired", message: "This draft has expired." } };
     const replies = [json(order), json(expired, 410)];
     const { api, calls } = apiWith(() => replies.shift() ?? json({}, 404));
-    expect(await api.confirmDraft("a/b")).toMatchObject({ id: "o1", status: "REJECTED" });
+    expect(await api.confirmDraft("a/b", "h1")).toMatchObject({ id: "o1", status: "REJECTED" });
     expect(calls[0]).toMatchObject({
       method: "POST",
       path: "/api/v1/paper/drafts/a%2Fb/confirm",
-      body: undefined,
+      body: { draft_hash: "h1" },
     });
-    expect(await failure(api.confirmDraft("d"))).toMatchObject({
+    expect(await failure(api.confirmDraft("d", "h1"))).toMatchObject({
       code: "draft_expired",
       status: 410,
     });
-    expect(await failure(api.confirmDraft("d"))).toMatchObject({ status: 404 });
+    expect(await failure(api.confirmDraft("d", "h1"))).toMatchObject({ status: 404 });
   });
 
   it("escapes ids and keeps the event limit in range", async () => {
