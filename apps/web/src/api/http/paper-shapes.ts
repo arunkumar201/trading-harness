@@ -16,6 +16,21 @@ export const orderView = object<OrderView>({
   charges: money,
   reason: nullable(text),
   placed_at: text,
+  state: nullable(
+    oneOf([
+      "INITIALIZED",
+      "DENIED",
+      "SUBMITTED",
+      "ACCEPTED",
+      "PARTIALLY_FILLED",
+      "FILLED",
+      "CANCEL_PENDING",
+      "CANCELED",
+      "REJECTED",
+      "EXPIRED",
+      "UNKNOWN",
+    ]),
+  ),
 });
 
 export const accountSnapshot = object<AccountSnapshot>({

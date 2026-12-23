@@ -85,6 +85,7 @@ const account: AccountSnapshot = {
       charges: "1",
       reason: null,
       placed_at: "2026-12-21T10:00:00Z",
+      state: "FILLED",
     },
   ],
   limits: { max_order_value: "1", max_position_pct: 2, max_open_positions: 3, max_daily_loss: "4" },

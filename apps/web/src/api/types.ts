@@ -359,7 +359,7 @@ export type OrderTicket = From<
   }
 >;
 
-export type OrderView = From<
+export interface OrderView extends From<
   "OrderView",
   | "id"
   | "symbol"
@@ -374,7 +374,10 @@ export type OrderView = From<
   | "charges"
   | "reason"
   | "placed_at"
->;
+> {
+  /** The exact state behind `status`, from a backend that sends it. */
+  state?: Api["OrderState"] | null;
+}
 
 /** An order that the chat prepared. It is placed only when a person confirms it, and only once. */
 export interface OrderDraft {

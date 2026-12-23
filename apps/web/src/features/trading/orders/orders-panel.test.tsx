@@ -32,6 +32,22 @@ it("shows orders in the order they come, with words for the status and the reaso
   expect(rows[2]).toMatch(/ITC.*95\.00.*₹3\.20.*Filled/);
 });
 
+it("does not pass an order with no proven outcome for a waiting one", async () => {
+  const orders = [
+    makeOrder({ id: "3", symbol: "TCS", state: "UNKNOWN" }),
+    makeOrder({ id: "2", symbol: "INFY", state: "CANCEL_PENDING" }),
+    makeOrder({ id: "1", symbol: "ITC", state: "EXPIRED", status: "CANCELLED" }),
+    makeOrder({ id: "0", symbol: "SBIN", state: "ACCEPTED" }),
+  ];
+  renderPanel(<OrdersPanel />, { getAccount: async () => makeAccount({ orders }) });
+  expect(await screen.findByRole("row", { name: /TCS.*Not confirmed/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /INFY.*Cancelling/ })).toBeVisible();
+  expect(screen.getByRole("row", { name: /ITC.*Expired/ })).toBeVisible();
+  // The first can't be cancelled, and the second already is being cancelled.
+  expect(screen.getAllByRole("button", { name: /^Cancel/ })).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Cancel Buy 10 SBIN" })).toBeVisible();
+});
+
 it("filters", async () => {
   const { user } = renderPanel(<OrdersPanel />, {
     getAccount: async () => makeAccount({ orders: ORDERS }),

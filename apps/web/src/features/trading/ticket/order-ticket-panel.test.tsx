@@ -230,6 +230,19 @@ describe("placing", () => {
     expect(second).not.toBe(first);
   });
 
+  it("does not call an order waiting while its outcome is not proven", async () => {
+    const { user } = await setup({}, async (ticket) => ({
+      ...filled(ticket),
+      status: "OPEN",
+      state: "UNKNOWN",
+    }));
+    await user.click(button("Review order"));
+    await user.keyboard("{Enter}");
+    const note = await screen.findByRole("alert");
+    expect(note).toHaveTextContent("Not confirmed: Buy 1 RELIANCE");
+    expect(note).toHaveTextContent(/Do not send it again/);
+  });
+
   it("shows why the backend rejected an order", async () => {
     const { user } = await setup({}, async (ticket) => ({
       ...filled(ticket),
