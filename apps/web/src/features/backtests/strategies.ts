@@ -1,4 +1,4 @@
-import type { Strategy } from "@/api/types";
+import type { BrokerCosts, Strategy } from "@/api/types";
 
 export const STRATEGY_INFO: Record<Strategy, { title: string; plain: string }> = {
   momentum: {
@@ -12,5 +12,25 @@ export const STRATEGY_INFO: Record<Strategy, { title: string; plain: string }> =
   equal_weight: {
     title: "Equal weight",
     plain: "Puts the same amount in each stock. A simple yardstick for the other two.",
+  },
+};
+
+const delivery = (broker: string) => ({
+  title: broker,
+  plain: `Brokerage, taxes and fees use ${broker} delivery rates.`,
+});
+
+export const COSTS_INFO: Record<BrokerCosts, { title: string; plain: string }> = {
+  zerodha: delivery("Zerodha"),
+  upstox: delivery("Upstox"),
+  fyers: delivery("Fyers"),
+  dhan: delivery("Dhan"),
+  full_service: {
+    title: "Full-service broker",
+    plain: "Brokerage, taxes and fees use the delivery rates of a full-service broker.",
+  },
+  zero: {
+    title: "No charges",
+    plain: "Leaves out brokerage, taxes and fees. A real account always pays them.",
   },
 };

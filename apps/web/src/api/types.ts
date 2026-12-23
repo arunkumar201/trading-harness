@@ -291,6 +291,39 @@ export type BacktestSpec = From<
   | "slippage_bps"
 >;
 
+export type BrokerCosts = BacktestSpec["costs"];
+export const BROKER_COSTS = [
+  "zerodha",
+  "upstox",
+  "fyers",
+  "dhan",
+  "full_service",
+  "zero",
+] as const satisfies readonly BrokerCosts[];
+
+export const BACKTEST_NUMBERS = [
+  "lookback",
+  "top_n",
+  "rebalance_days",
+  "initial_capital",
+  "slippage_bps",
+] as const satisfies readonly (keyof BacktestSpec)[];
+export type BacktestNumber = (typeof BACKTEST_NUMBERS)[number];
+
+export interface NumberRule {
+  min: number;
+  max: number;
+  whole: boolean;
+  start: number;
+}
+
+/** What the backend's `run_backtest` tool accepts, from the schema it publishes. */
+export interface BacktestRules {
+  strategies: Strategy[];
+  costs: BrokerCosts[];
+  numbers: Record<BacktestNumber, NumberRule>;
+}
+
 /** Rates are fractions: 0.12 is 12%. Null when it can't be worked out. */
 export type BacktestMetrics = From<
   "BacktestMetrics",

@@ -152,6 +152,8 @@ sends a `: still working` comment line every 15 seconds.
 // OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
 ```
 
+- The web app builds its backtest form from the `input_schema` of `run_backtest` in `GET /api/v1/tools`: the
+  choices of `strategy` and `costs`, and `minimum`, `maximum` and `default` of each number.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),

@@ -2,6 +2,7 @@ import {
   queryOptions,
   useInfiniteQuery,
   useMutation,
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -28,6 +29,8 @@ export const keys = {
   risk: ["paper", "risk"],
   audit: ["audit"],
   backtests: ["backtests"],
+  // Not under "backtests", which a new run refreshes.
+  backtestRules: ["backtest-rules"],
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   conversations: ["conversations"],
@@ -184,14 +187,30 @@ export const useBacktests = () => {
   });
 };
 
-export const useBacktest = (id: string | null) => {
+/** Asked once: the rules change only when the backend does. */
+export const useBacktestRules = () => {
   const api = useApi();
   return useQuery({
-    queryKey: keys.backtest(id ?? ""),
-    queryFn: ({ signal }) => api.getBacktest(id ?? "", { signal }),
-    enabled: id !== null,
+    queryKey: keys.backtestRules,
+    queryFn: ({ signal }) => api.getBacktestRules({ signal }),
     staleTime: Infinity,
   });
+};
+
+const backtestQuery = (api: HarnessApi, id: string) =>
+  queryOptions({
+    queryKey: keys.backtest(id),
+    queryFn: ({ signal }) => api.getBacktest(id, { signal }),
+    staleTime: Infinity,
+  });
+
+export const useBacktest = (id: string | null) =>
+  useQuery({ ...backtestQuery(useApi(), id ?? ""), enabled: id !== null });
+
+/** Whole reports, in the order of `ids`. */
+export const useBacktestReports = (ids: readonly string[]) => {
+  const api = useApi();
+  return useQueries({ queries: ids.map((id) => backtestQuery(api, id)) });
 };
 
 export const useRunBacktest = () => {
