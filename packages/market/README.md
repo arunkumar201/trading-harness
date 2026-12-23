@@ -29,7 +29,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `data/calendar/` | One file per exchange and year, naming the circulars it came from |
 | `quality.py` | Rejects or flags each tick; lists missing bars |
 | `bars.py` | Bars that close by exchange time; late ticks make corrections |
-| `live.py` | Snapshot and deltas with bounded queues |
+| `live.py` | Snapshot and deltas with bounded queues. `harness_api.market` passes it on to other processes |
 | `feed.py` | Runs a provider, reconnects, saves bars, reports health |
 | `store.py` | Raw and adjusted, sample and real kept apart; every write is a new dataset version |
 | `manifest.py` | Lists each version's files with their hashes, for `BarStore.verify()` |

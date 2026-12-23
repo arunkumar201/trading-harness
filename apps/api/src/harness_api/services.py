@@ -190,7 +190,11 @@ async def build_services(
     registry.register(PooledResearchConnector(provider, pool, limits.backtest, save_run))
     registry.register(StoredPaperConnector(paper))
     registry.register(worldmonitor)
-    analysis, live = await build_analysis(provider, settings.live_sample_ticks_per_second)
+    analysis, live = await build_analysis(
+        provider,
+        settings.live_sample_ticks_per_second,
+        settings.redis_url.get_secret_value() if settings.redis_url else None,
+    )
     registry.register(AnalysisConnector(analysis))
 
     runner = ToolRunner(registry, settings.chat_tool_timeout_seconds)
