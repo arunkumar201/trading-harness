@@ -6,16 +6,42 @@ session that hasn't happened yet. In paper trading the same code reads the live 
 
 from __future__ import annotations
 
-from datetime import date
+from dataclasses import dataclass
+from datetime import date, datetime, time
 from typing import cast
 
 import pandas as pd
+from harness.calendar import IST
+from harness.domain import Coverage, IndexMembers
 from harness.market import Bar, DataMeta, Instrument, MarketDataProvider, Panel, ShareAction
+from harness.ports import IndexSource
 from harness.tools import ToolError
+
+CLOSE = time(15, 30)
+
+
+@dataclass(frozen=True)
+class IndexUniverse:
+    """The members of an index on each day, as known at that day's close."""
+
+    index: str
+    source: IndexSource
+
+    def on(self, day: date) -> IndexMembers:
+        return self.source.index_members(self.index, day, datetime.combine(day, CLOSE, IST))
 
 
 class ReplayProvider:
-    def __init__(self, source: MarketDataProvider, day: date | None = None) -> None:
+    """``universe`` limits ``instruments`` to the index's members of the day. A day without any
+    known list shows every stock."""
+
+    def __init__(
+        self,
+        source: MarketDataProvider,
+        day: date | None = None,
+        universe: IndexUniverse | None = None,
+    ) -> None:
+        self._universe = universe
         self._source = source
         self._day = day or source.last_session()
         self.name = source.name
@@ -31,6 +57,8 @@ class ReplayProvider:
 
     def instruments(self) -> list[Instrument]:
         listed = self._source.instruments()
+        if self._universe is not None:
+            listed = members_of(listed, self._universe.on(self._day))
         close = self._source.panel([i.symbol for i in listed], end=self._day)["close"]
         traded = close.notna().any()
         return [i for i in listed if traded.get(i.symbol, False)]
@@ -63,6 +91,13 @@ class ReplayProvider:
         if start is not None and start > self._day:
             raise ToolError(f"There are no prices after {self._day} yet.")
         return self._source.panel(symbols, start=start, end=self._until(end))
+
+
+def members_of(listed: list[Instrument], known: IndexMembers) -> list[Instrument]:
+    if known.coverage is Coverage.NONE:
+        return listed
+    wanted = {str(m) for m in known.members}
+    return [i for i in listed if f"{i.exchange}:{i.symbol}" in wanted]
 
 
 def sessions(source: MarketDataProvider, start: date | None, end: date | None) -> list[date]:

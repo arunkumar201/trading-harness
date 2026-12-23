@@ -1,4 +1,4 @@
-"""Instruments, where data came from, quotes and bars."""
+"""Instruments, where data came from, quotes, bars and index members."""
 
 from __future__ import annotations
 
@@ -70,4 +70,34 @@ class Bar(_Record):
     provider: str = Field(min_length=1)
 
 
-__all__ = ["Bar", "DataMeta", "Instrument", "Quality", "Quote"]
+class Coverage(StrEnum):
+    """How much of an index's history is known for a day."""
+
+    COMPLETE = "complete"
+    PARTIAL = "partial"
+    """Some members are known, but the list may miss some or hold one that has left."""
+    NONE = "none"
+
+
+class IndexMembers(_Record):
+    """Who was in an index on ``on``, as known at ``known_at``."""
+
+    index: str
+    on: date
+    known_at: UtcTime
+    members: tuple[InstrumentId, ...]
+    coverage: Coverage
+    first_covered: date | None
+    """The first day with a complete list, or None."""
+    sources: tuple[str, ...]
+
+
+__all__ = [
+    "Bar",
+    "Coverage",
+    "DataMeta",
+    "IndexMembers",
+    "Instrument",
+    "Quality",
+    "Quote",
+]
