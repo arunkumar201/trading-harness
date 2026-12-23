@@ -767,7 +767,7 @@ export interface components {
          * Effect
          * @enum {string}
          */
-        Effect: "read" | "simulate" | "act";
+        Effect: "read" | "simulate" | "act" | "admin";
         /** EquityPoint */
         EquityPoint: {
             /**
@@ -1057,6 +1057,8 @@ export interface components {
              * Format: date-time
              */
             placed_at: string;
+            /** Synthetic */
+            synthetic?: boolean | null;
         };
         /**
          * OverviewData
