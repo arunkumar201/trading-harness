@@ -53,6 +53,11 @@ def describe(a: Analysis) -> str:
         text += f" Main risk: {t.risks[0]}"
     elif t.reasons:
         text += f" {t.reasons[0]}"
+    if a.patterns:
+        newest = a.patterns[0]  # the engine puts the newest first
+        text += (
+            f" Newest candlestick pattern: {newest.name} ({newest.direction}, on {newest.date})."
+        )
     return text
 
 

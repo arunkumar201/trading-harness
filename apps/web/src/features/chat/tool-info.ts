@@ -10,6 +10,7 @@ const NAMES: Record<string, string> = {
   get_price_history: "Price history",
   get_market_overview: "Market overview",
   run_backtest: "Backtest",
+  replay_backtest: "Backtest replay",
   get_factor_ic: "Factor test",
   get_paper_account: "Paper account",
   draft_paper_order: "Paper order draft",
@@ -17,6 +18,9 @@ const NAMES: Record<string, string> = {
   cancel_paper_order: "Cancel paper order",
   get_world_events: "News and events",
   get_world_market_data: "World markets",
+  get_live_analysis: "Live analysis",
+  scan_live_analysis: "Live analysis ranking",
+  get_analysis_events: "Live analysis changes",
   get_service_status: "Services",
 };
 

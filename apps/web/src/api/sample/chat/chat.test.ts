@@ -121,6 +121,15 @@ it.each([
   "/sell TCS 1 limit x",
 ])("does not trade on %s", (message) => expect(parseCommand(message).kind).toBe("wrong"));
 
+it.each(["/analyze TCS", "/scan", "/replay momentum"])(
+  "says that %s needs the backend",
+  async (message) => {
+    const { end, text } = await ask(testApi(), message);
+    expect(end).toBeUndefined();
+    expect(text).toMatch(/needs the backend/);
+  },
+);
+
 it("reads orders with a limit and grouped digits", () => {
   expect(parseCommand(" /BUY tcs 1,000 LIMIT 3,250.50 ")).toEqual({
     kind: "order",

@@ -25,6 +25,19 @@ async def test_one_stock(service: AnalysisService) -> None:
         await registry.run("get_live_analysis", {"symbol": "BSE:ZELQORA"})
 
 
+async def test_the_newest_candlestick_pattern_is_in_the_words(service: AnalysisService) -> None:
+    registry = ToolRegistry([AnalysisConnector(service)])
+    views = [service.engine.view(name) for name in service.watch_all()]
+    shown = next(v for v in views if v.patterns)
+    newest = max(shown.patterns, key=lambda p: p.date)
+    summary = (await registry.run("get_live_analysis", {"symbol": shown.instrument})).summary
+    assert f"Newest candlestick pattern: {newest.name} ({newest.direction}, " in summary
+    assert newest.date in summary
+    plain = next(v for v in views if not v.patterns)
+    other = await registry.run("get_live_analysis", {"symbol": plain.instrument})
+    assert "candlestick" not in other.summary
+
+
 async def test_quote(service: AnalysisService) -> None:
     registry = ToolRegistry([AnalysisConnector(service)])
     result = await registry.run("get_quote", {"symbol": "zelqora"})

@@ -139,7 +139,7 @@ One answer stops at `CHAT_MAX_STEPS` rounds of tools, `CHAT_MAX_TOKENS` or `CHAT
 first two end with an answer from what was found and a sentence saying so, the last with an `error`.
 
 With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
-`/price RELIANCE`, `/backtest momentum`,
+`/price RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/services`. Same registry, same stream.
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
 
@@ -182,6 +182,7 @@ sends a `: still working` comment line every 15 seconds.
 
 Tools: `get_quote`, `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
 The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
+The summary of `get_live_analysis` names the newest candlestick pattern, if there is one.
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
 `LIVE_SAMPLE_TICKS_PER_SECOND` (default 40) sets the made-up price feed; 0 turns it off.
 
