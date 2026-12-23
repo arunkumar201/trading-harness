@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# One image for the API and the worker. Build from the repo root.
+# One image for the API, market, core and worker. Build from the repo root.
 
 FROM python:3.13-slim-trixie@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534 AS build
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/opt/venv
@@ -30,5 +30,5 @@ ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 WORKDIR /app
 USER 10001
 EXPOSE 8000
-CMD ["uvicorn", "harness_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", \
+CMD ["python", "-m", "harness_api", "--host", "0.0.0.0", "--port", "8000", "--no-access-log", \
      "--no-server-header", "--timeout-graceful-shutdown", "20"]

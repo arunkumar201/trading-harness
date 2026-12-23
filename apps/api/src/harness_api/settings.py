@@ -61,6 +61,11 @@ class Settings(BaseSettings):
     # Run queued research inside the API. Turn off where a worker process runs it.
     research_in_api: bool = True
 
+    # Where the other processes answer /healthz, /readyz and /metrics.
+    health_host: str = "127.0.0.1"
+    market_port: int = Field(default=8002, ge=1, le=65535)
+    worker_port: int = Field(default=8003, ge=1, le=65535)
+
     # The core process, which needs PostgreSQL. It takes commands on this port.
     core_secret: SecretStr | None = None
     core_host: str = "127.0.0.1"
