@@ -34,7 +34,7 @@ from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 
@@ -43,9 +43,10 @@ from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
+from harness.execution import market_price
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.market import MarketDataProvider, ShareAction
-from harness.money import PAISE, ZERO, Rupees, exact, money, to_tick
+from harness.money import ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
     IllegalTransition,
@@ -585,10 +586,7 @@ class PaperAccount:
         return self._sectors[1]
 
     def _market_price(self, symbol: str, last: Decimal, side: Side) -> Decimal:
-        tick, slippage = self._limits.tick(symbol), self._slippage_bps / 10_000
-        if side == "BUY":
-            return to_tick(last * (1 + slippage), tick, ROUND_CEILING)
-        return max(to_tick(last * (1 - slippage), tick, ROUND_FLOOR), PAISE)
+        return market_price(last, side, self._slippage_bps, self._limits.tick(symbol))
 
     def _expected_price(self, order: Order) -> Decimal:
         """The price used for limits and cash. For buys it is the most the order should pay."""
