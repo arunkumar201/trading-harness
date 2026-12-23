@@ -98,7 +98,7 @@ def test_bars_over_a_feed_gap_are_flagged() -> None:
 def test_gate_fails_closed() -> None:
     gate = TickGate()
     assert gate.check(tick("10:00:00", 100, delay=-60)) is Rejected.FUTURE
-    assert gate.check(tick("10:00:00", 100, day=date(2027, 1, 4))) is Rejected.NO_CALENDAR
+    assert gate.check(tick("10:00:00", 100, day=date(2028, 1, 3))) is Rejected.NO_CALENDAR
     assert gate.check(tick("10:00:00", 100, day=date(2026, 12, 25))) is Rejected.OUTSIDE_SESSION
     assert not isinstance(gate.check(tick("10:00:00", 100)), Rejected)
     assert gate.check(tick("10:00:00", 100, day=date(2026, 12, 18))) is Rejected.OLD_DAY

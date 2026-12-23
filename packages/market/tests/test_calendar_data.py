@@ -64,9 +64,18 @@ def test_a_bad_file_is_refused(tmp_path: Path, old: str, new: str, message: str)
 
 
 def test_the_years_we_hold() -> None:
-    assert sorted(CALENDARS) == [("NSE", year) for year in range(2022, 2027)]
-    counts = {year: len(CALENDARS["NSE", year].holidays) for year in range(2022, 2027)}
-    assert counts == {2022: 13, 2023: 15, 2024: 17, 2025: 14, 2026: 16}
+    held = {key: len(year.holidays) for key, year in CALENDARS.items()}
+    assert held == {
+        ("BSE", 2025): 14,
+        ("BSE", 2026): 16,
+        ("BSE", 2027): 10,
+        ("NSE", 2022): 13,
+        ("NSE", 2023): 15,
+        ("NSE", 2024): 17,
+        ("NSE", 2025): 14,
+        ("NSE", 2026): 16,
+        ("NSE", 2027): 10,
+    }
 
 
 def test_every_trading_holiday_is_a_settlement_holiday() -> None:
