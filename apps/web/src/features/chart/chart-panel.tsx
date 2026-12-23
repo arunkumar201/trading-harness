@@ -1,20 +1,24 @@
 import type { UseQueryResult } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 
 import { ApiError } from "@/api/client";
-import { useAccount, useBars, useRefreshBars } from "@/api/queries";
+import { useAccount, useBars, useEvents, useRefreshBars } from "@/api/queries";
 import type { AccountSnapshot, BarSeries } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
-import { labelOf } from "@/lib/instrument";
+import { labelOf, tickerOf } from "@/lib/instrument";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
 import { ChartCanvas, type ChartHandle } from "./chart-canvas";
 import { ChartHeader } from "./chart-header";
+import { newsItems } from "./news-marks";
 import { paperActivity } from "./trades";
 
-/** Candles, indicators and paper orders for the selected symbol, moving with live prices. */
+/** The most the backend sends at once. */
+const NEWS_ON_CHART = 100;
+
+/** Candles, indicators, news and paper orders for the selected symbol, moving with live prices. */
 export function ChartPanel() {
   const symbol = usePreferences((state) => state.symbol);
   const timeframe = usePreferences((state) => state.timeframe);
@@ -23,6 +27,9 @@ export function ChartPanel() {
   const { data: activity } = useAccount(
     useCallback((account: AccountSnapshot) => paperActivity(account, symbol), [symbol]),
   );
+  // When this fails the chart goes on without the marks, and the news panel says what is wrong.
+  const events = useEvents(NEWS_ON_CHART, { symbols: [tickerOf(symbol)] }).data;
+  const news = useMemo(() => events && newsItems(events), [events]);
   const syntheticFeed = useFeedStatus((status) => status.meta?.synthetic ?? false);
   useWatchSymbols([symbol]);
 
@@ -44,7 +51,13 @@ export function ChartPanel() {
       />
       {ready && bars.isError && <RefreshFailed onRetry={() => void bars.refetch()} />}
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        <ChartCanvas ref={chart} series={bars.data} activity={activity} hidden={!ready} />
+        <ChartCanvas
+          ref={chart}
+          series={bars.data}
+          activity={activity}
+          news={news}
+          hidden={!ready}
+        />
         {!ready && (
           <div className="absolute inset-0 overflow-auto">
             <ChartStatus query={bars} />

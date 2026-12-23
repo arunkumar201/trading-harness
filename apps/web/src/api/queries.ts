@@ -11,7 +11,7 @@ import { useCallback } from "react";
 
 import type { HarnessApi } from "./client";
 import { useApi } from "./context";
-import type { AccountSnapshot, BacktestSpec, OrderTicket, Timeframe } from "./types";
+import type { AccountSnapshot, BacktestSpec, EventFilter, OrderTicket, Timeframe } from "./types";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -103,11 +103,12 @@ export const useRefreshBars = () => {
   );
 };
 
-export const useEvents = (limit = 50) => {
+export const useEvents = (limit = 50, filter: EventFilter = {}) => {
   const api = useApi();
   return useQuery({
-    queryKey: [...keys.events, limit],
-    queryFn: ({ signal }) => api.getEvents(limit, { signal }),
+    queryKey: [...keys.events, limit, filter],
+    queryFn: ({ signal }) => api.getEvents(limit, { ...filter, signal }),
+    enabled: filter.symbols?.length !== 0,
     refetchInterval: 2 * MINUTE,
   });
 };

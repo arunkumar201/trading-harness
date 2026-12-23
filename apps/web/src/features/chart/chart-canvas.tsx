@@ -18,6 +18,7 @@ import { useFeed } from "@/live/hooks";
 import { ChartEngine } from "./chart-engine";
 import { ChartLegend, type LegendState } from "./chart-legend";
 import { readColors, watchTheme } from "./colors";
+import type { NewsItem } from "./news-marks";
 import { useChartSettings } from "./settings";
 import { TIMEFRAME_NAME } from "./time";
 import type { PaperActivity } from "./trades";
@@ -33,12 +34,13 @@ interface ChartCanvasProps {
   /** Undefined while bars load. The canvas stays, so pane heights survive a change of symbol. */
   series: BarSeries | undefined;
   activity: PaperActivity | undefined;
+  news: readonly NewsItem[] | undefined;
   hidden: boolean;
   ref: Ref<ChartHandle>;
 }
 
 /** The bridge between React and the chart engine. Prices reach the engine without a render. */
-export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps) {
+export function ChartCanvas({ series, activity, news, hidden, ref }: ChartCanvasProps) {
   const { quotes } = useFeed();
   const helpId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -89,6 +91,8 @@ export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps)
   useEffect(() => {
     engine.current?.setActivity(activity ?? { trades: [], levels: [] });
   }, [activity]);
+
+  useEffect(() => engine.current?.setNews(news ?? []), [news]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const chart = engine.current;

@@ -117,8 +117,27 @@ class EventsMeta(BaseModel):
     detail: str
 
 
+class EventImpactView(BaseModel):
+    symbol: str
+    direction: Literal["up", "down", "unclear"]
+    strength: Literal["low", "medium", "high"]
+    reason: str = Field(description="May quote the title, so it is untrusted text.")
+    rule_id: str
+    source_url: str | None = Field(description="Where the rule comes from.")
+
+
+class StoredEvent(Event):
+    """An event with the stocks it bears on. An explanation, not a forecast."""
+
+    available_at: datetime = Field(description="When this app first had it.")
+    impacts: list[EventImpactView] = Field(
+        description="At most 8, the strongest first. With symbols or a sector, only those."
+    )
+    linked_stocks: int = Field(description="How many stocks there are, also past the 8.")
+
+
 class EventList(BaseModel):
-    events: list[Event]
+    events: list[StoredEvent]
     meta: EventsMeta
 
 

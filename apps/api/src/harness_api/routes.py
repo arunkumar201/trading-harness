@@ -28,6 +28,8 @@ from harness_api.db import UserRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.services import Services
+from harness_api.world_events import Wanted
+from harness_api.worldmonitor.normalise import Category, Severity
 
 
 def _services(request: Request) -> Services:
@@ -64,6 +66,7 @@ api = APIRouter(
 )
 
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
+_SYMBOLS = rf"^{_SYMBOL.pattern}(,{_SYMBOL.pattern})*$"  # RELIANCE,TCS
 _CONFIRM_ERRORS = _errors(409, 410)
 
 
@@ -305,15 +308,30 @@ async def bars(app: App, symbol: Id, days: Annotated[int, Query(ge=1, le=3650)] 
     tags=["intelligence"],
     dependencies=[VIEWER],
 )
-async def events(app: App, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> Response:
+async def events(
+    app: App,
+    symbols: Annotated[str | None, Query(max_length=6000, pattern=_SYMBOLS)] = None,
+    sector: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    category: Category | None = None,
+    severity: Severity | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> Response:
     reading = await app.worldmonitor.events()
-    snapshot = reading.value
+    if reading.value:
+        # The worker does this too. Here it keeps an app without a worker, and this page, current.
+        await app.world_events.save(reading.value.events)
+    asked = Wanted(
+        symbols=symbols.split(",") if symbols else None,
+        sector=sector,
+        category=category,
+        severity=severity,
+    )
     return json_response(
         {
-            "events": snapshot.events[:limit] if snapshot else [],
+            "events": await app.world_events.find(asked, limit),
             "meta": {
                 "source": app.worldmonitor.title,
-                "as_of": snapshot.as_of if snapshot else None,
+                "as_of": reading.value.as_of if reading.value else None,
                 "health": reading.health,
                 "detail": reading.detail,
             },

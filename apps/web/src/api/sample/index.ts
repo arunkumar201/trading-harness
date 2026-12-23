@@ -98,8 +98,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       return market.stream((changed) => send(wanted.filter((symbol) => changed.has(symbol))));
     },
 
-    getEvents: (limit, { signal } = {}) =>
-      respond(({ market }) => sampleEvents(market.session, limit), signal),
+    getEvents: (limit, { signal, ...filter } = {}) =>
+      respond(({ market }) => sampleEvents(market.session, limit, filter), signal),
 
     getBacktestRules: read(() => structuredClone(SAMPLE_RULES)),
     runBacktest: (spec, { signal } = {}) =>

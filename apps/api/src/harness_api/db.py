@@ -426,6 +426,42 @@ class JobRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class WorldEventRow(Base):
+    """A news story or world event as it was when this app first had it, see ``world_events``."""
+
+    __tablename__ = "world_events"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    title: Mapped[str] = mapped_column(Text)  # untrusted, like source and url
+    category: Mapped[str] = mapped_column(String(16))
+    severity: Mapped[str] = mapped_column(String(16))
+    country: Mapped[str | None] = mapped_column(String(2))
+    source: Mapped[str] = mapped_column(String(80))
+    url: Mapped[str | None] = mapped_column(Text)
+    occurred_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # what the source says
+    available_at: Mapped[datetime] = mapped_column(UtcDateTime)  # when this app first had it
+    # occurred_at, or available_at when that is missing or later than it. Lists go by this.
+    listed_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
+    linked_at: Mapped[datetime | None] = mapped_column(UtcDateTime, index=True)
+
+
+class WorldEventImpactRow(Base):
+    """A stock that an event bears on, and why. From ``harness_research.mapping``."""
+
+    __tablename__ = "world_event_impacts"
+
+    event_id: Mapped[str] = mapped_column(
+        ForeignKey("world_events.id", ondelete="CASCADE"), primary_key=True
+    )
+    symbol: Mapped[str] = mapped_column(String(40), primary_key=True, index=True)
+    rule_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    sector: Mapped[str] = mapped_column(String(80), index=True)
+    direction: Mapped[str] = mapped_column(String(8))  # up, down or unclear
+    strength: Mapped[str] = mapped_column(String(8))
+    reason: Mapped[str] = mapped_column(Text)  # may quote words of the title
+    source_url: Mapped[str | None] = mapped_column(Text)  # where the rule comes from
+
+
 class ForecastRow(Base):
     """The columns of the forecast ledger in ``harness_monitoring``, which is still in SQLite.
 

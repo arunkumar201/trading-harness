@@ -51,6 +51,22 @@ it("marks every event as a sample, newest first, none in the future", async () =
   expect((await testApi().getEvents(3)).events).toHaveLength(3);
 });
 
+it("says why a sample event bears on a stock, and filters by that", async () => {
+  const api = testApi();
+  const { instruments } = await api.listInstruments();
+  const known = new Set(instruments.map(({ symbol }) => symbol));
+  const linked = (await api.getEvents(50)).events.flatMap(({ impacts }) => impacts);
+  expect(linked).not.toHaveLength(0);
+  expect(linked.every(({ symbol, reason }) => known.has(symbol) && reason)).toBe(true);
+  const [oil, ...others] = (await api.getEvents(50, { symbols: ["ONGC", "WIPRO"] })).events;
+  expect(others).toEqual([]);
+  expect(oil?.title).toContain("Crude oil");
+  expect(oil?.impacts.map(({ symbol }) => symbol)).toEqual(["ONGC"]);
+  const metals = await api.getEvents(50, { sector: "Metals & Mining", category: "news" });
+  expect(metals.events.map(({ title }) => title)).toEqual([expect.stringContaining("Steel")]);
+  expect((await api.getEvents(50, { severity: "high", category: "cyber" })).events).toHaveLength(1);
+});
+
 it("reports its services and that nothing trades live", async () => {
   const { services, chat, live_trading } = await testApi().getServices();
   expect(services.map(({ name }) => name)).toEqual([

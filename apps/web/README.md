@@ -60,6 +60,15 @@ tests/            browser tests against the production build
 - When prices come back after a lost connection, or after a minute of silence, the chart loads its bars
   again. The backend's bars fill the hole and replace the candles that were built here.
 
+## News
+
+- The news panel filters by my stocks (the watchlist), a sector, a category and a severity. The backend
+  does the filtering. Only the choice of stocks is kept in this browser.
+- Each linked stock says which way, how strongly and why. A title, a source and a reason are outside
+  text: put them in as text, inside `<bdi>`, and pass every link through `safeUrl`.
+- The chart marks the bars with news about its stock, and the legend shows the titles. News from after
+  hours stands on the next bar. If the news can't be loaded, only the marks are missing.
+
 ## NSE and BSE
 
 The two listings of a company are two stocks, with their own prices, orders and positions. An NSE stock

@@ -9,6 +9,7 @@ import type {
   ChatEvent,
   Conversation,
   ConversationSummary,
+  EventFilter,
   EventsData,
   FeedState,
   InstrumentList,
@@ -55,7 +56,8 @@ export interface HarnessApi {
   /** Sends a first price for every symbol, then changes, until the returned function is called. */
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 
-  getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
+  /** Newest first. With symbols or a sector, each event's impacts are only those that fit. */
+  getEvents(limit: number, options?: CallOptions & EventFilter): Promise<EventsData>;
 
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;

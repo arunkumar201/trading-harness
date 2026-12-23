@@ -56,7 +56,8 @@ is made-up sample news and the report says so.
 
 `harness_research.mapping.map_events(events, instruments)` says which of the stocks each event
 bears on, which way, how strongly, under which rule and on what evidence. An event is anything
-with `id`, `title` and `country`. It uses no model, and it is not yet shown in the app.
+with `id`, `title` and `country`. It uses no model. The app stores the result with each news
+event, for the news panel and the chart.
 
 - A factor (crude oil, rupee, US rates, monsoon, steel, gold) links to stocks through
   `data/exposures.yaml`. A row with no `https` source is refused. `strength` is a judgement.

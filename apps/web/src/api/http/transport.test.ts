@@ -143,6 +143,17 @@ describe("requests", () => {
     ]);
   });
 
+  it("sends only the event filters that are set", async () => {
+    const meta = { source: "x", as_of: null, health: "ok" };
+    const { api, paths } = apiWith(() => json({ events: [], meta }));
+    await api.getEvents(9, { symbols: ["TCS", "M&M"], severity: "high", category: undefined });
+    await api.getEvents(9, { sector: "Oil Gas & Fuels", category: "economic" });
+    expect(paths()).toEqual([
+      "/api/v1/intelligence/events?limit=9&severity=high&symbols=TCS%2CM%26M",
+      "/api/v1/intelligence/events?limit=9&sector=Oil+Gas+%26+Fuels&category=economic",
+    ]);
+  });
+
   it("never assumes data is real when the backend does not say", async () => {
     const { synthetic: _, ...meta } = META;
     const { api } = apiWith(() => json({ instruments: [], meta }));
@@ -153,13 +164,25 @@ describe("requests", () => {
   });
 
   it("shows event kinds it does not know as other and unknown", async () => {
-    const event = { id: "1", title: "T", category: "space", severity: "extreme", source: "s" };
+    const event = {
+      id: "1",
+      title: "T",
+      category: "space",
+      severity: "extreme",
+      source: "s",
+      available_at: "2026-12-22T05:00:00Z",
+      linked_stocks: 1,
+      impacts: [{ symbol: "NSE:TCS", direction: "sideways", strength: "huge", reason: "R" }],
+    };
     const meta = { source: "x", as_of: null, health: "ok" };
     const { api } = apiWith(() => json({ events: [event], meta }));
     expect((await api.getEvents(10)).events[0]).toMatchObject({
       category: "other",
       severity: "unknown",
       url: null,
+      impacts: [
+        { symbol: "TCS", direction: "unclear", strength: "low", reason: "R", source_url: null },
+      ],
     });
   });
 });

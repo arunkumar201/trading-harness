@@ -19,6 +19,8 @@ from harness_api.audit import Audit, verify
 from harness_api.db import create_engine, create_sessions, downgrade, migrate
 from harness_api.services import Overrides
 from harness_api.settings import Settings
+from harness_api.world_events import EventStore, Wanted
+from harness_api.worldmonitor.normalise import Event
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -255,6 +257,30 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
         for table in ("users", "login_sessions", "login_attempts"):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
             assert await run(owner, may_read) is False
+
+
+async def test_news_is_stored_by_the_api_and_the_worker_and_never_rewritten(
+    as_role: dict[str, AsyncEngine],
+) -> None:
+    for number, role in enumerate(("harness_api", "harness_worker")):
+        story = Event(
+            id=str(number),
+            title="US Federal Reserve raises interest rates",
+            category="economic",
+            severity="high",
+            country=None,
+            source="Test Wire",
+            url=None,
+            occurred_at=None,
+        )
+        store = EventStore(create_sessions(as_role[role]), PROVIDER)
+        assert await store.save([story]) == 1
+        assert await store.save([story]) == 0
+        assert (await store.find(Wanted(), 1))[0]["linked_stocks"] > 0
+        for change in ("UPDATE world_events SET title = 'x'", "DELETE FROM world_events"):
+            assert "permission denied for table world_events" in await refused(
+                as_role[role], change
+            )
 
 
 async def test_todays_app_works_with_the_rights_of_its_role(

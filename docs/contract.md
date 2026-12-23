@@ -66,7 +66,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180` | `{"symbol","bars":[Bar],"meta":DataMeta}` |
-| `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
+| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
@@ -87,7 +87,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 ```jsonc
 // Event
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
- "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
+ "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null,
+ "available_at":"ISO","linked_stocks":3,"impacts":[EventImpact]}
+// title, source, url and reason are outside text: show them as text, and open only http(s) links.
+// An event is stored once and stays as it was then. available_at is when this app first had it.
+// EventImpact {"symbol":"TCS","direction":"up|down|unclear","strength":"low|medium|high","reason":"Crude oil up: ...",
+//   "rule_id","source_url":null|"https://..."}. It explains; it is not a forecast. impacts has at most 8, the strongest first, and
+//   linked_stocks counts the stocks in all. With symbols or a sector, both have only the stocks that fit.
 // "other" is a WorldMonitor category this app doesn't know. The API counts and logs each such story once.
 
 // OverviewData
@@ -288,6 +294,9 @@ within 30 seconds with exit code 0. `market` and `core` never import an AI clien
 `market` sends live prices on the Redis channel `harness:quotes`. Read them with `QuoteReader` from
 `harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
 `market` or Redis is gone. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
+
+`worker` asks WorldMonitor for news every five minutes, as the job `collect_events:<time>`, and stores what is new with
+the stocks it bears on. The API stores new events too when someone opens the news, so it also works without a worker.
 
 | Method and path | Returns |
 |---|---|
