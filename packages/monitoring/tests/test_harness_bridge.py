@@ -97,6 +97,7 @@ def test_every_tool_keeps_the_contract(db_path: Path, clock: ManualClock) -> Non
             "list_forecasts": {},
             "get_forecast": {"forecast_id": "f1"},
             "get_forecast_scorecard": {},
+            "list_model_states": {},
             "list_audit_log": {},
         }
         assert {"create_alert", *calls} == set(tools)
