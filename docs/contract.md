@@ -178,7 +178,10 @@ Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `lis
 `start_research` and `cancel_research` have the effect `act`. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
 the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id","status","symbol","claims":[{"text","sources","agent","opinion",
-"note"}],"sources":[{"id","title","url","as_of","provider","synthetic"}],"removed","warnings","synthetic",
-"usage","model"}`. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
+"note"}],"sources":[{"id","title","quote","url","as_of","available_at","content_sha256",
+"provider","synthetic"}],"removed","warnings","synthetic",
+"usage","model"}`. `as_of` is the publisher's own time and
+`available_at` is when this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""`
+and `content_sha256` is null in reports stored before they were kept. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`.

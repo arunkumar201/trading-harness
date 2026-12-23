@@ -11,17 +11,17 @@ import itertools
 import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import date
 from typing import Any
 
 from harness.market import Instrument
-from harness.tools import ToolError, ToolResult
+from harness.tools import ToolError
 
 from harness_research.budget import Budget
-from harness_research.checkpoint import Findings, Journal, RunTool, tool_key
+from harness_research.checkpoint import Answer, Findings, Journal, News, RunTool, tool_key
 from harness_research.guard import looks_like_instructions
-from harness_research.news import NewsFeed, NewsSource, closest_first, match_news
-from harness_research.types import Source
+from harness_research.news import NewsSource, closest_first, match_news
+from harness_research.types import Source, content_hash, short_quote
 
 # Everything a run may call. All of them only read public market data.
 ALLOWED_TOOLS = frozenset(
@@ -41,14 +41,15 @@ class Desk:
     budget: Budget
     _news_lock: asyncio.Lock
 
-    async def tool(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+    async def tool(self, name: str, arguments: dict[str, Any]) -> Answer:
         if name not in ALLOWED_TOOLS:
             raise ToolError(f"Research can't use {name}.")
         key = tool_key(name, arguments)
         saved = self.journal.checkpoint.tools
         if key not in saved:
             self.budget.tool_call()
-            saved[key] = await self.run_tool(name, arguments)
+            result = await self.run_tool(name, arguments)
+            saved[key] = Answer(**result.model_dump())
             await self.journal.save()
         return saved[key]
 
@@ -56,23 +57,27 @@ class Desk:
         result = await self.tool("list_instruments", {"limit": 5000})
         return [Instrument.model_validate(row) for row in result.data["instruments"]]
 
-    async def news(self) -> NewsFeed:
+    async def news(self) -> News:
         async with self._news_lock:
             if self.journal.checkpoint.news is None:
                 self.budget.tool_call()
-                self.journal.checkpoint.news = await self.news_source.latest()
+                feed = await self.news_source.latest()
+                self.journal.checkpoint.news = News(**feed.model_dump())
                 await self.journal.save()
             return self.journal.checkpoint.news
 
 
-def _source(result: ToolResult, source_id: str, title: str, lines: list[str]) -> Source:
+def _source(result: Answer, source_id: str, title: str, lines: list[str]) -> Source:
+    text = "\n".join(lines)
     return Source(
         id=source_id,
         title=title,
-        text="\n".join(lines),
+        text=text,
+        quote=short_quote(text),
+        content_sha256=content_hash(text),
         provider=result.source,
         as_of=result.as_of,
-        fetched_at=datetime.now(UTC),
+        available_at=result.available_at,
         synthetic=result.synthetic,
     )
 
@@ -167,15 +172,18 @@ async def gather_news(desk: Desk) -> Findings:
             continue
         if len(out.sources) == MAX_NEWS:
             break
+        text = f"Headline from {item.source}, matched by {match.level}. {item.title}"
         out.sources.append(
             Source(
                 id=f"news-{len(out.sources) + 1}",
                 title=item.title,
-                text=f"Headline from {item.source}, matched by {match.level}. {item.title}",
+                text=text,
+                quote=short_quote(item.title),
+                content_sha256=content_hash(text),
                 provider=feed.provider,
                 url=item.url,
                 as_of=item.occurred_at,
-                fetched_at=datetime.now(UTC),
+                available_at=feed.available_at,
                 synthetic=feed.synthetic,
             )
         )

@@ -32,7 +32,12 @@ allows them only when the person's own message asks.
   sends nothing, so web text it reads can't make it act.
 - Headlines that read like instructions never reach the model. A claim or a reviewer's note that
   reads like one is left out of the report, which the chat model reads. The check is by English
-  patterns only, so `evals/` shows that a text which gets through changes nothing.
+  patterns only, so `evals/` shows that a text which gets through changes nothing. A plain report
+  that a body may override its own rule is kept.
+- Each stored source keeps `available_at` (when this app first had it, also after a restart), a
+  SHA-256 of its text and a `quote` of at most 200 characters in its own words. If the stored text
+  no longer fits its hash, reading the report warns about it. That catches a slip, not someone who
+  can write to the database and changes the hash too.
 - A claim with no real source is removed. So is one with a figure or date its source doesn't
   hold, with the same unit and direction. Words such as "doubled" are the reviewer's job.
 - A claim that rests only on headlines is always marked opinion.
