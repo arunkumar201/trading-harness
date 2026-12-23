@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
+import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -50,6 +52,7 @@ from harness_api.context import OWNER
 Sessions = async_sessionmaker[AsyncSession]
 
 _MIGRATION_LOCK = 7_203_114
+_BUSY_MS = 5000  # how long SQLite waits for another writer
 
 
 class UtcDateTime(TypeDecorator[datetime]):
@@ -541,6 +544,21 @@ def _dumps(value: Any) -> str:
     return orjson.dumps(value).decode()
 
 
+def _use_wal(cursor: Any) -> None:
+    """WAL lets readers carry on while one writer commits.
+
+    SQLite doesn't wait for a lock here, so two processes that open a new file at once need a retry.
+    """
+    for attempts_left in reversed(range(50)):
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError:
+            if not attempts_left:
+                raise
+            time.sleep(0.02)
+
+
 def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
     parsed = make_url(url)
     if parsed.get_backend_name() != "sqlite":
@@ -575,12 +593,11 @@ def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
     @event.listens_for(engine.sync_engine, "connect")
     def _tune(connection: Any, _: Any) -> None:
         cursor = connection.cursor()
-        # WAL lets readers carry on while one writer commits.
+        _use_wal(cursor)
         for pragma in (
-            "journal_mode=WAL",
             "synchronous=NORMAL",
             "foreign_keys=ON",
-            "busy_timeout=5000",
+            f"busy_timeout={_BUSY_MS}",
         ):
             cursor.execute(f"PRAGMA {pragma}")
         cursor.close()
@@ -627,6 +644,9 @@ async def _run(engine: AsyncEngine, action: Callable[[Config], None]) -> None:
                 text("SELECT pg_advisory_xact_lock(:key)"), {"key": _MIGRATION_LOCK}
             )
         else:
-            # The same for SQLite, which lets a second writer wait here for its busy_timeout.
-            await connection.exec_driver_sql("BEGIN IMMEDIATE")
+            # SQLite's driver opens no transaction for CREATE TABLE. Without one, a migration that
+            # stops half way leaves tables behind and can't run again. It also puts others in line.
+            await connection.execute(text("PRAGMA busy_timeout=60000"))
+            await connection.execute(text("BEGIN IMMEDIATE"))
+            await connection.execute(text(f"PRAGMA busy_timeout={_BUSY_MS}"))
         await connection.run_sync(lambda sync: action(alembic_config(sync)))
