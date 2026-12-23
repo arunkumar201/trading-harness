@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, AwareDatetime, BaseModel, ConfigDict, Field
+
+_MAX_QUOTE = 200
 
 
 class RunRequest(BaseModel):
@@ -30,10 +33,22 @@ class RunStatus(StrEnum):
         return self in (RunStatus.DONE, RunStatus.FAILED, RunStatus.CANCELLED)
 
 
+def content_hash(text: str) -> str:
+    """SHA-256 of ``text`` as the store keeps it, which is without NUL characters."""
+    return hashlib.sha256(text.replace("\0", "").encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def short_quote(text: str) -> str:
+    """The start of ``text``, cut between words so that a figure is never cut in half."""
+    if len(text) <= _MAX_QUOTE:
+        return text
+    return text[: _MAX_QUOTE + 1].rsplit(maxsplit=1)[0][:_MAX_QUOTE]
+
+
 class Source(BaseModel):
     """One stored thing a claim can point to: a price summary, a news item and so on.
 
-    ``text`` is untrusted: it may have come from the open web.
+    ``text`` is untrusted: it may have come from the open web. So are ``title`` and ``quote``.
     """
 
     id: str
@@ -42,8 +57,19 @@ class Source(BaseModel):
     provider: str
     url: str | None = None
     as_of: str | None = None
-    fetched_at: datetime
+    available_at: AwareDatetime = Field(
+        validation_alias=AliasChoices("available_at", "fetched_at")  # reports stored earlier
+    )
+    """When this app first had it. ``as_of`` is only what the publisher says."""
+    quote: str = ""
+    """Its own words, copied and short. Empty in reports stored before quotes were kept."""
+    content_sha256: str | None = None
     synthetic: bool = False
+
+    @property
+    def changed(self) -> bool:
+        """Whether ``text`` is no longer what was read. Unknown counts as unchanged."""
+        return self.content_sha256 not in (None, content_hash(self.text))
 
 
 class Claim(BaseModel):
