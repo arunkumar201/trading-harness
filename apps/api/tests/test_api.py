@@ -43,6 +43,7 @@ async def test_services_and_tools(client: Client) -> None:
         "research",
         "paper",
         "worldmonitor",
+        "announcements",
         "analysis",
         "analyst",
         "app",
@@ -69,6 +70,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_stock_news",
         "get_event_impacts",
         "get_world_market_data",
+        "get_company_announcements",
         "get_quote",
         "get_service_status",
         "get_live_analysis",
@@ -78,6 +80,18 @@ async def test_services_and_tools(client: Client) -> None:
     assert tools["draft_paper_order"]["effect"] == "simulate"
     assert tools["draft_paper_order"]["connector"] == "paper"
     assert tools["get_price_history"]["input_schema"]["type"] == "object"
+
+
+async def test_company_announcements(client: Client) -> None:
+    path = "/api/v1/market/announcements/"
+    body = (await client.get(path + "zelqora?limit=2")).json()
+    assert body["symbol"] == "ZELQORA" and body["meta"]["synthetic"] is True
+    newest, older = (a["date"] for a in body["announcements"])
+    assert newest > older
+    body = (await client.get(f"{path}ZELQORA?as_of={older}")).json()
+    assert body["announcements"][0]["date"] == older
+    assert (await client.get(path + "not%20one")).status_code == 404
+    assert (await client.get(path + "ZELQORA?limit=51")).status_code == 422
 
 
 async def test_run_tool(client: Client) -> None:
@@ -381,6 +395,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/overview",
         "GET /api/v1/market/regime",
         "GET /api/v1/market/bars/{symbol}",
+        "GET /api/v1/market/announcements/{symbol}",
         "GET /api/v1/intelligence/events",
         "GET /api/v1/intelligence/impacts",
         "POST /api/v1/research/backtests",

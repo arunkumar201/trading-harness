@@ -21,6 +21,7 @@ from harness.paper import Clock, utc_now
 from harness.research import BacktestReport
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
+from harness_market import AnnouncementsConnector, AnnouncementStore
 from harness_research import Research, build_research
 from langchain_core.language_models import BaseChatModel
 from redis.asyncio import Redis
@@ -201,6 +202,7 @@ async def build_services(
     registry.register(PooledResearchConnector(provider, pool, limits.backtest, save_run))
     registry.register(StoredPaperConnector(paper))
     registry.register(worldmonitor)
+    registry.register(AnnouncementsConnector(AnnouncementStore(clock=overrides.clock)))
     analysis, live = await build_analysis(
         provider,
         settings.live_sample_ticks_per_second,
