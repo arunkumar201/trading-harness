@@ -28,21 +28,28 @@ trap cleanup EXIT
 base="$(git stash create)"
 base="${base:-HEAD}"
 
-# Built from two halves, so the repo never holds a string that the secret scan stops.
+# Built from two halves, so the repo never holds a string that the secret scan stops. The scanner
+# knows the first. The second stands alone in a note, where only the shapes in lint.sh find it.
 fake_key="AKIA""QJ7RZ2MPLK4XW9TD"
+bare_key="AIza""$(printf 'Qj7Rz%.0s' 1 2 3 4 5 6 7)"
 
 failed=""
 
+plant_key() {
+  local content
+  content="$(<"$1")"
+  printf '%s\n' "${content/@FAKE_KEY@/$2}" >"$1"
+}
+
 # gate NAME EXPECTED SCRIPT PART: with NAME.patch applied, "SCRIPT PART" must fail and print EXPECTED.
 gate() {
-  local name=$1 expected=$2 script=$3 part=$4 file content status=0
+  local name=$1 expected=$2 script=$3 part=$4 status=0
   git worktree add --quiet --detach "$tree" "$base"
   git -C "$tree" apply "$ROOT/tests/gates/$name.patch"
-  if [ "$name" = fake-key ]; then
-    file="$tree/gate_planted.py"
-    content="$(<"$file")"
-    printf '%s\n' "${content/@FAKE_KEY@/$fake_key}" >"$file"
-  fi
+  case $name in
+    fake-key) plant_key "$tree/gate_planted.py" "$fake_key" ;;
+    bare-key) plant_key "$tree/gate_planted.md" "$bare_key" ;;
+  esac
   if [ "$part" = web ] &&
     ! pnpm --dir "$tree/apps/web" install --frozen-lockfile --prefer-offline >"$log" 2>&1; then
     status=install
@@ -69,8 +76,13 @@ gate wrong-type "Incompatible types in assignment" lint.sh python
 gate redis-in-core "harness is not allowed to import redis" lint.sh python
 gate app-in-package "harness_monitoring is not allowed to import harness_api" lint.sh python
 gate fake-key "AWS Access Key" lint.sh secrets
+gate bare-key "Looks like a real key in" lint.sh secrets
+gate shell-script SC2086 lint.sh infra
+gate workflow '"runs-on" section is missing' lint.sh infra
+gate no-license "vendor/gate-planted has no LICENSE file" lint.sh licenses
 gate failing-test test_gate_planted test.sh python
 gate web-format "src/gate-planted.ts" lint.sh web
+gate web-lint no-console lint.sh web
 gate web-type "error TS2322" lint.sh web
 
 [ -z "$failed" ] || die "These gates did not stop their violation:$failed"
