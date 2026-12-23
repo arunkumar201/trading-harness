@@ -1,5 +1,6 @@
 import { useApi } from "@/api/context";
 import { errorMessage } from "@/api/client";
+import { useCan } from "@/api/queries";
 import { useCreateAlert } from "@/api/tool-queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { useWatchSymbols } from "@/live/hooks";
@@ -15,6 +16,7 @@ import { readAlert, SERVER_CHOICES, startLevel } from "./server-rules";
 
 /** Alerts that the backend keeps and checks. */
 export function ServerAlerts() {
+  const canChange = useCan("trader");
   const isSample = useApi().kind === "sample";
   const symbol = usePreferences((state) => state.symbol);
   const inBrowser = useAlerts((state) => state.alerts);
@@ -24,7 +26,14 @@ export function ServerAlerts() {
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
         {/* A new key fills the form in again for another symbol. */}
-        <NewAlertForm key={symbol} symbol={symbol} />
+        {canChange ? (
+          <NewAlertForm key={symbol} symbol={symbol} />
+        ) : (
+          <p className="border-b px-2.5 py-3 text-muted-foreground">
+            Your login only reads: you see the alerts, but can't change them. An admin can change
+            that.
+          </p>
+        )}
         <div className="@2xl:grid @2xl:grid-cols-2 @2xl:divide-x">
           <section aria-label="Your alerts">
             <ServerAlertList />

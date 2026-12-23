@@ -1,4 +1,5 @@
 import {
+  MutationCache,
   QueryCache,
   QueryClient,
   QueryClientProvider,
@@ -34,10 +35,19 @@ function createQueries(): QueryClient {
         void queries.refetchQueries({ queryKey: keys.session }, { cancelRefetch: false });
       },
     }),
+    mutationCache: new MutationCache({
+      onError: (error) => {
+        // Someone may have changed this person's role since the page asked for it.
+        if (!(error instanceof ApiError && error.code === "forbidden")) return;
+        void queries.refetchQueries({ queryKey: keys.session }, { cancelRefetch: false });
+      },
+    }),
     defaultOptions: { queries: { retry: shouldRetry } },
   });
   return queries;
 }
+
+const SIGNED_OUT: Session = { required: true, authenticated: false, role: null, name: null };
 
 /** The sign-in or the workspace, whichever the backend asks for. */
 function Screen() {
@@ -47,13 +57,13 @@ function Screen() {
   if (!isFetched) return <LoadingState label="Opening the workspace" />;
   // With no answer the workspace opens all the same, where each panel says what is wrong.
   if (!data?.required || data.authenticated) {
-    return <Workspace onSignedOut={() => setSession({ required: true, authenticated: false })} />;
+    return <Workspace onSignedOut={() => setSession(SIGNED_OUT)} />;
   }
   return (
     <SignIn
-      onSignedIn={() => {
+      onSignedIn={(session) => {
         queries.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== keys.session[0] });
-        setSession({ required: true, authenticated: true });
+        setSession(session);
       }}
     />
   );

@@ -1,13 +1,34 @@
 import { LoaderCircle } from "lucide-react";
 import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
-import { errorMessage } from "@/api/client";
+import { ApiError, errorMessage, type HarnessApi } from "@/api/client";
 import { useApi } from "@/api/context";
+import type { Session } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+/** Who the backend says is here now. The right password alone doesn't mean that the cookie was kept. */
+async function confirmSession(api: HarnessApi): Promise<Session> {
+  let session: Session;
+  try {
+    session = await api.getSession();
+  } catch {
+    // The password was right. If the backend is gone now, the panels say so.
+    return { required: true, authenticated: true, role: null, name: null };
+  }
+  if (session.required && !session.authenticated) {
+    throw new ApiError(
+      "cookie_refused",
+      location.protocol === "https:"
+        ? "The password is right, but this browser didn't keep the sign-in. Allow cookies for this site and try again."
+        : "The password is right, but this browser didn't keep the sign-in, because this address isn't secure. Open the app over https, or on the computer that runs it at localhost.",
+    );
+  }
+  return session;
+}
+
+export function SignIn({ onSignedIn }: { onSignedIn: (session: Session) => void }) {
   const api = useApi();
   const id = useId();
   // The password stays in the field and out of React state, so it is gone once the field is cleared.
@@ -31,8 +52,10 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
     }
     setError(null);
     setBusy(true);
+    let session: Session;
     try {
       await (name.trim() ? api.signIn(password, name.trim()) : api.signIn(password));
+      session = await confirmSession(api);
     } catch (reason) {
       setError(errorMessage(reason));
       setBusy(false);
@@ -40,7 +63,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       return;
     }
     setBusy(false);
-    onSignedIn();
+    onSignedIn(session);
   };
 
   return (

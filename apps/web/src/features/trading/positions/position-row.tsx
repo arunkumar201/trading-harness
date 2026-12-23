@@ -14,10 +14,11 @@ interface Props {
   position: Position;
   /** The id of the text that explains why shares bought today can't be sold yet. */
   noteId: string;
+  canTrade: boolean;
 }
 
 /** Only the live cells inside follow the price. The row itself changes with the account. */
-export const PositionRow = memo(function PositionRow({ position, noteId }: Props) {
+export const PositionRow = memo(function PositionRow({ position, noteId, canTrade }: Props) {
   const { symbol, quantity, average_price, sellable_quantity } = position;
   const isSelected = usePreferences((state) => state.symbol === symbol);
   const selectSymbol = usePreferences((state) => state.setSymbol);
@@ -52,19 +53,21 @@ export const PositionRow = memo(function PositionRow({ position, noteId }: Props
       <td className="num py-1">
         <PnlCell position={position} />
       </td>
-      <td className="num">
-        <Button
-          variant="outline"
-          size="xs"
-          className="relative z-1"
-          disabled={sellable_quantity === 0}
-          aria-label={`Sell ${labelOf(symbol)}`}
-          aria-describedby={isPartlyLocked ? noteId : undefined}
-          onClick={() => openTicket({ symbol, side: "SELL", quantity: sellable_quantity })}
-        >
-          Sell
-        </Button>
-      </td>
+      {canTrade && (
+        <td className="num">
+          <Button
+            variant="outline"
+            size="xs"
+            className="relative z-1"
+            disabled={sellable_quantity === 0}
+            aria-label={`Sell ${labelOf(symbol)}`}
+            aria-describedby={isPartlyLocked ? noteId : undefined}
+            onClick={() => openTicket({ symbol, side: "SELL", quantity: sellable_quantity })}
+          >
+            Sell
+          </Button>
+        </td>
+      )}
     </tr>
   );
 });

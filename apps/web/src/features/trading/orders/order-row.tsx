@@ -2,7 +2,7 @@ import { memo, type Ref } from "react";
 import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
-import { useCancelOrder } from "@/api/queries";
+import { useCan, useCancelOrder } from "@/api/queries";
 import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ export const OrderRow = memo(function OrderRow({
   index: number;
   rowRef: Ref<HTMLTableRowElement> | undefined;
 }) {
+  const canTrade = useCan("trader");
   return (
     <tr ref={rowRef} data-index={index} aria-rowindex={index + 2}>
       <td className="hidden text-muted-foreground @md:table-cell">
@@ -51,7 +52,9 @@ export const OrderRow = memo(function OrderRow({
           <span className="block min-w-24 text-xs text-muted-foreground">{order.reason}</span>
         )}
       </td>
-      <td className="num">{isWaiting(order.status) && <CancelButton order={order} />}</td>
+      <td className="num">
+        {canTrade && isWaiting(order.status) && <CancelButton order={order} />}
+      </td>
     </tr>
   );
 });

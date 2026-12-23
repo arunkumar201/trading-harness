@@ -1,6 +1,7 @@
 import { CheckIcon } from "lucide-react";
 
 import { errorMessage } from "@/api/client";
+import { useCan } from "@/api/queries";
 import { LIST_LIMIT, useAlertNotifications, useMarkRead } from "@/api/tool-queries";
 import type { AlertNotification } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
@@ -13,6 +14,7 @@ const SEVERITY = { info: null, warning: "Warning", critical: "Critical" } as con
 
 export function NotificationList() {
   const { data, error, refetch } = useAlertNotifications();
+  const canMark = useCan("trader");
   const markRead = useMarkRead();
   const notifications = data?.data.notifications ?? [];
   const unread = notifications.filter(({ read_at }) => !read_at).map(({ id }) => id);
@@ -24,7 +26,7 @@ export function NotificationList() {
         {data && data.data.unread > 0 && (
           <span className="text-xs text-muted-foreground">{data.data.unread} unread</span>
         )}
-        {unread.length > 1 && (
+        {canMark && unread.length > 1 && (
           <Button
             variant="outline"
             size="xs"
@@ -51,7 +53,7 @@ export function NotificationList() {
                 key={item.id}
                 item={item}
                 busy={markRead.isPending}
-                onRead={() => markRead.mutate([item.id])}
+                onRead={canMark ? () => markRead.mutate([item.id]) : undefined}
               />
             ))}
           </ul>
@@ -82,7 +84,7 @@ function NotificationRow({
 }: {
   item: AlertNotification;
   busy: boolean;
-  onRead: () => void;
+  onRead: (() => void) | undefined;
 }) {
   const severity = SEVERITY[item.severity];
   return (
@@ -98,7 +100,7 @@ function NotificationRow({
           {item.is_sample && <SampleBadge label="Sample" />}
         </p>
       </div>
-      {!item.read_at && (
+      {!item.read_at && onRead && (
         <Button
           variant="ghost"
           size="icon-xs"

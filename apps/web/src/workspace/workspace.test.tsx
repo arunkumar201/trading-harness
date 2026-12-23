@@ -103,7 +103,12 @@ it("doesn't look signed out when signing out failed", async () => {
     </>,
     {
       ...sample(),
-      getSession: async () => ({ required: true, authenticated: true }),
+      getSession: async () => ({
+        required: true,
+        authenticated: true,
+        role: "admin" as const,
+        name: null,
+      }),
       signOut,
     },
   );

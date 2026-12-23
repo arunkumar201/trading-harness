@@ -1,11 +1,16 @@
 import { ApiError, type CallOptions } from "../client";
-import type { Session } from "../types";
-import { flag, object } from "./decode";
+import { ROLES, type Session } from "../types";
+import { flag, nullable, object, oneOf, text } from "./decode";
 import { isStatus } from "./errors";
 import type { Transport } from "./transport";
 
 const PATH = "/api/v1/session";
-const session = object<Session>({ required: flag, authenticated: flag });
+const session = object<Session>({
+  required: flag,
+  authenticated: flag,
+  role: nullable(oneOf(ROLES)),
+  name: nullable(text),
+});
 
 export async function getSession(
   transport: Transport,
@@ -17,7 +22,7 @@ export async function getSession(
     // A backend from before the sign-in. It says 401 here, and everywhere, when it wants a token,
     // which a page can't give. The panels then show its reason.
     if (isStatus(error, 404) || isStatus(error, 401)) {
-      return { required: false, authenticated: false };
+      return { required: false, authenticated: false, role: null, name: null };
     }
     throw error;
   }

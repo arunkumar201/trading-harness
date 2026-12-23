@@ -13,10 +13,10 @@ function restore(symbol: string, index: number): void {
 }
 
 /**
- * Focus, order and removal for the rows. The handlers read the list when they run, so they never
- * change and memoised rows stay still.
+ * Focus, order and removal for the rows. The handlers read the list when they run, so they
+ * change only with the role and memoised rows stay still.
  */
-export function useRowControls(watchlist: readonly string[]) {
+export function useRowControls(watchlist: readonly string[], canTrade: boolean) {
   const listRef = useRef<HTMLUListElement>(null);
   const addRef = useRef<HTMLInputElement>(null);
   /** The row to focus once the changed list is on screen. */
@@ -37,27 +37,32 @@ export function useRowControls(watchlist: readonly string[]) {
     pending.current = null;
   }, [watchlist, focusRow]);
 
-  const onAction = useCallback((symbol: string, action: RowAction) => {
-    const { watchlist: list, moveInWatchlist, removeFromWatchlist } = usePreferences.getState();
-    const index = list.indexOf(symbol);
-    if (action === "buy" || action === "sell") {
-      useIntents.getState().openTicket({ symbol, side: action === "buy" ? "BUY" : "SELL" });
-    } else if (action === "remove") {
-      if (index < 0) return;
-      pending.current = list[index + 1] ?? list[index - 1] ?? "";
-      removeFromWatchlist(symbol);
-      toast(`${labelOf(symbol)} removed from the watchlist`, {
-        // Sonner puts focus back where it was before the toast.
-        action: { label: "Undo", onClick: () => restore(symbol, index) },
-      });
-    } else {
-      const by = action === "up" ? -1 : 1;
-      if (list[index + by] === undefined) return;
-      pending.current = symbol;
-      moveInWatchlist(symbol, by);
-      setAnnouncement(`${labelOf(symbol)} is now ${index + by + 1} of ${list.length}`);
-    }
-  }, []);
+  const onAction = useCallback(
+    (symbol: string, action: RowAction) => {
+      const { watchlist: list, moveInWatchlist, removeFromWatchlist } = usePreferences.getState();
+      const index = list.indexOf(symbol);
+      if (action === "buy" || action === "sell") {
+        if (canTrade) {
+          useIntents.getState().openTicket({ symbol, side: action === "buy" ? "BUY" : "SELL" });
+        }
+      } else if (action === "remove") {
+        if (index < 0) return;
+        pending.current = list[index + 1] ?? list[index - 1] ?? "";
+        removeFromWatchlist(symbol);
+        toast(`${labelOf(symbol)} removed from the watchlist`, {
+          // Sonner puts focus back where it was before the toast.
+          action: { label: "Undo", onClick: () => restore(symbol, index) },
+        });
+      } else {
+        const by = action === "up" ? -1 : 1;
+        if (list[index + by] === undefined) return;
+        pending.current = symbol;
+        moveInWatchlist(symbol, by);
+        setAnnouncement(`${labelOf(symbol)} is now ${index + by + 1} of ${list.length}`);
+      }
+    },
+    [canTrade],
+  );
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent, symbol: string) => {
