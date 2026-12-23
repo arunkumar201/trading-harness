@@ -184,4 +184,16 @@ the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id
 "note"}],"sources":[{"id","title","url","as_of","provider","synthetic"}],"removed","warnings","synthetic",
 "usage","model"}`. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
 
-The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`.
+The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
+`compose.yaml` and `scripts/dev.sh` do.
+
+## Background processes (internal)
+
+`python -m harness_api.market` (port 8002), `.core` (8001) and `.worker` (8003). SIGTERM ends each one, and the API,
+within 30 seconds with exit code 0. `market` and `core` never import an AI client.
+
+| Method and path | Returns |
+|---|---|
+| `GET /healthz` | 200 `{"status":"ok"}`, process is up |
+| `GET /readyz` | `{"ready": bool}`: 200 when it can do its job, else 503. `core` is ready only after recovery |
+| `GET /metrics` | Prometheus text |
