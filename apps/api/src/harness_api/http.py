@@ -152,15 +152,15 @@ class RequestMiddleware:
     async def _socket(self, scope: Scope, receive: Receive, send: Send) -> None:
         """The same check before the handshake is answered. A refusal reaches the browser as 403."""
         headers = Headers(scope=scope)
-        trace_id = uuid.uuid4().hex
         structlog.contextvars.clear_contextvars()
-        structlog.contextvars.bind_contextvars(trace_id=trace_id)
         checked = route_path(scope).startswith("/api/")
-        if not checked or await self._refusal(scope, headers, trace_id) is not None:
-            log.info("socket_refused", path=scope["path"])
-            await send({"type": "websocket.close", "code": 1008})
-            return
-        await self.app(scope, receive, send)
+        # No span: a socket stays open for as long as the screen does.
+        with traced("socket", record=False):
+            if not checked or await self._refusal(scope, headers) is not None:
+                log.info("socket_refused", path=scope["path"])
+                await send({"type": "websocket.close", "code": 1008})
+                return
+            await self.app(scope, receive, send)
 
     def _too_large(self) -> Response:
         return error_response(

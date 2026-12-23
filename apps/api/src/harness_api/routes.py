@@ -23,7 +23,7 @@ from harness_api.analysis_stream import events as analysis_events
 from harness_api.audit import read_page
 from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
 from harness_api.auth.roles import caller_of, require_fresh_login, require_role
-from harness_api.context import Caller, Role
+from harness_api.context import Role
 from harness_api.db import UserRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
