@@ -42,7 +42,7 @@ from harness_api.core.commands import (
 from harness_api.core.lease import Lease, LeaseLost
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
-from harness_api.logs import configure_logging
+from harness_api.telemetry import configure_logging, configure_tracing
 from harness_api.paper import PaperService
 from harness_api.settings import Settings
 
@@ -68,7 +68,7 @@ class Core:
         await self._take(stop)
         if self.lease.token is None:  # stopped while waiting
             return
-        log.info("lease_taken", account=self.lease.account_id, token=self.lease.token)
+        log.info("lease_taken", account=self.lease.account_id, fencing_token=self.lease.token)
         renewing = asyncio.create_task(self._renew(stop))
         working: asyncio.Task[None] | None = None
         try:
@@ -225,7 +225,8 @@ def _provider(kind: str) -> MarketDataProvider:
 
 async def main() -> int:
     settings = Settings()
-    configure_logging(settings.log_level, settings.secret_values())
+    configure_logging(settings.log_level, settings.secret_values(), "core")
+    configure_tracing("core", settings.otel_exporter_otlp_endpoint)
     url = settings.database_url.get_secret_value()
     if settings.core_secret is None or not url.startswith("postgresql"):
         log.error("core_not_configured", needs="CORE_SECRET and a PostgreSQL DATABASE_URL")
