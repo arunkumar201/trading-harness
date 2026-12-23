@@ -33,7 +33,18 @@ export type Health = Api["Health"];
 export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synthetic" | "issues">;
 
 /** Whether this backend asks for a password, and whether this browser has given it. */
-export type Session = From<"SessionView", "required" | "authenticated">;
+export type Session = From<"SessionView", "required" | "authenticated"> &
+  /** Backends from before the roles send neither. */
+  Partial<From<"SessionView", "role" | "name">>;
+
+/** Each role may also do what the ones before it may. */
+export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Role[];
+export type Role = Api["Role"];
+
+export type User = From<"UserView", "name" | "role" | "created_at">;
+/** The password is sent and never comes back. Never keep one in state, a cache or storage. */
+export type NewUser = From<"NewUserRequest", "name" | "role" | "password">;
+export type UserChange = Partial<{ role: Role; password: string }>;
 
 // Market -----------------------------------------------------------------------------------------
 
@@ -516,6 +527,9 @@ export type RiskLimits = From<
   "RiskLimits-Output",
   "max_order_value" | "max_position_pct" | "max_open_positions" | "max_daily_loss" | "tick_size"
 >;
+
+/** Every limit, as an admin edits and sends back the whole set. `version` is the one it came from. */
+export type LimitSet = From<"RiskLimits-Output", keyof Api["RiskLimits-Output"]>;
 
 /** `realised_pnl` and `unrealised_pnl` are before charges. The newest order comes first. */
 export type AccountSnapshot = From<

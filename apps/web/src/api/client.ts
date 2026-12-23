@@ -14,8 +14,10 @@ import type {
   FeedState,
   ImpactsData,
   InstrumentList,
+  LimitSet,
   MarketOverview,
   MarketRegime,
+  NewUser,
   OrderTicket,
   OrderView,
   PaperPerformance,
@@ -26,6 +28,8 @@ import type {
   Session,
   Timeframe,
   ToolResult,
+  User,
+  UserChange,
 } from "./types";
 
 /** Each call can be stopped. A stopped call rejects with an AbortError. */
@@ -106,6 +110,16 @@ export interface HarnessApi {
    */
   signIn(password: string, name?: string): Promise<void>;
   signOut(): Promise<void>;
+
+  // For admins only. A change rejects with code "fresh_login_required" when the sign-in is too old.
+  listUsers(options?: CallOptions): Promise<User[]>;
+  addUser(user: NewUser): Promise<User>;
+  /** A new password signs that person out everywhere. */
+  changeUser(name: string, change: UserChange): Promise<User>;
+  removeUser(name: string): Promise<void>;
+  getLimits(options?: CallOptions): Promise<LimitSet>;
+  /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
+  setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;
 }
 
 export class ApiError extends Error {

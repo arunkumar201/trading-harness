@@ -1,8 +1,9 @@
 import { OctagonXIcon, PlayIcon } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { ApiError, errorMessage } from "@/api/client";
 import { useKillSwitch } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -14,6 +15,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 const STOP = {
   action: "Stop trading",
@@ -43,6 +45,42 @@ export function KillSwitch({ engaged }: { engaged: boolean }) {
   const [stopping, setStopping] = useState(!engaged);
   const trigger = engaged ? ALLOW : STOP;
   const words = stopping ? STOP : ALLOW;
+  const reasonId = useId();
+  // Any trader can stop. Starting again is for an admin.
+  const mayNotStop = useRefusal("trader", "Stopping trading");
+  const mayNotAllow = useRefusal("admin", "Allowing trading again");
+  const refusal = engaged ? mayNotAllow : mayNotStop;
+  const look = (
+    <>
+      {engaged ? <PlayIcon aria-hidden /> : <OctagonXIcon aria-hidden />}
+      <span className="hidden sm:inline">{trigger.action}</span>
+      <span className="sm:hidden">{engaged ? "Allow" : "Stop"}</span>
+    </>
+  );
+
+  if (refusal && !open) {
+    return (
+      <Tooltip>
+        <TooltipTrigger asChild>
+          {/* aria-disabled and not disabled, so the keyboard can still reach the reason. */}
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={trigger.action}
+            aria-disabled
+            aria-describedby={reasonId}
+            className="cursor-not-allowed opacity-50"
+          >
+            {look}
+          </Button>
+        </TooltipTrigger>
+        <span id={reasonId} className="sr-only">
+          {refusal}
+        </span>
+        <TooltipContent>{refusal}</TooltipContent>
+      </Tooltip>
+    );
+  }
 
   return (
     <AlertDialog
@@ -61,9 +99,7 @@ export function KillSwitch({ engaged }: { engaged: boolean }) {
           aria-label={trigger.action}
           className={engaged ? undefined : "border-destructive text-destructive"}
         >
-          {engaged ? <PlayIcon aria-hidden /> : <OctagonXIcon aria-hidden />}
-          <span className="hidden sm:inline">{trigger.action}</span>
-          <span className="sm:hidden">{engaged ? "Allow" : "Stop"}</span>
+          {look}
         </Button>
       </AlertDialogTrigger>
       <AlertDialogContent>

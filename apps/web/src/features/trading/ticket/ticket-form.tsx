@@ -46,9 +46,11 @@ interface Props {
   seed: TicketSeed | null;
   account: AccountSnapshot;
   placement: Placement;
+  /** This person's role may not place orders. The panel says so. */
+  refused: boolean;
 }
 
-export function TicketForm({ symbol, seed, account, placement }: Props) {
+export function TicketForm({ symbol, seed, account, placement, refused }: Props) {
   const { quotes } = useFeed();
   const { kind } = useApi();
   const exchange = exchangeOf(symbol);
@@ -65,7 +67,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
   const [focusRequest, setFocusRequest] = useState(seed ? 1 : 0);
   const form = useRef<HTMLFormElement>(null);
   const quantity = useRef<HTMLInputElement>(null);
-  const stopped = account.kill_switch.engaged;
+  const blocked = account.kill_switch.engaged || refused;
 
   useEffect(() => {
     if (focusRequest) quantity.current?.focus();
@@ -135,7 +137,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
         ticket={reviewing}
         account={account}
         isPending={placement.isPending}
-        blocked={stopped}
+        blocked={blocked}
         onBack={backToForm}
         onPlace={() => {
           void placement.send(reviewing).then((answered) => answered && backToForm());
@@ -155,7 +157,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
         review();
       }}
     >
-      <fieldset disabled={stopped} className="min-h-0 flex-1 overflow-y-auto">
+      <fieldset disabled={blocked} className="min-h-0 flex-1 overflow-y-auto">
         <div className="flex flex-col gap-3 p-3">
           <SegmentedControl
             legend="Side"
@@ -228,7 +230,7 @@ export function TicketForm({ symbol, seed, account, placement }: Props) {
       </fieldset>
       <div className="flex flex-col gap-3 border-t p-3">
         <ValueLines order={toOrder(symbol, draft)} account={account} />
-        <Button type="submit" disabled={stopped || placement.isPending}>
+        <Button type="submit" disabled={blocked || placement.isPending}>
           Review order
         </Button>
       </div>

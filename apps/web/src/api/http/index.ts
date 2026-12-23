@@ -1,5 +1,6 @@
 import type { HarnessApi } from "../client";
 import type { OrderTicket, RequestBody } from "../types";
+import { limitsOf, user, userList } from "./admin-shapes";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
@@ -138,5 +139,16 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getSession: (call) => getSession(http, call),
     signIn: (password, name) => signIn(http, password, name),
     signOut: () => signOut(http),
+
+    listUsers: async ({ signal } = {}) =>
+      (await http.json("/api/v1/users", userList, { signal })).users,
+    addUser: ({ name, role, password }) =>
+      http.json("/api/v1/users", user, { method: "POST", body: { name, role, password } }),
+    changeUser: (name, change) =>
+      http.json(`/api/v1/users/${id(name)}`, user, { method: "PATCH", body: change }),
+    removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
+    getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
+    setLimits: (limits, reason) =>
+      http.json("/api/v1/paper/limits", limitsOf, { method: "POST", body: { limits, reason } }),
   };
 }

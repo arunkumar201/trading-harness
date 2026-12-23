@@ -3,6 +3,7 @@ import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
 import { useCancelOrder } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
@@ -58,6 +59,8 @@ export const OrderRow = memo(function OrderRow({
 
 function CancelButton({ order }: { order: OrderView }) {
   const cancel = useCancelOrder();
+  // The panel says why, once for all rows.
+  if (useRefusal("trader", "Cancelling orders")) return null;
   return (
     <Button
       variant="outline"

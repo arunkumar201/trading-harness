@@ -1,6 +1,7 @@
 import { MoonIcon, SearchIcon, SunIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SignedInAs } from "@/features/session/signed-in-as";
 import { AccountStrip } from "@/features/trading";
 
 import { openPalette } from "./palette-store";
@@ -28,6 +29,7 @@ export function TopBar() {
         <kbd className="ml-auto hidden font-sans text-2xs md:inline">{MODIFIER}K</kbd>
       </Button>
       <StatusMenu />
+      <SignedInAs className="hidden max-w-40 truncate whitespace-nowrap sm:block" />
       <div className="ml-auto min-w-0">
         <AccountStrip />
       </div>

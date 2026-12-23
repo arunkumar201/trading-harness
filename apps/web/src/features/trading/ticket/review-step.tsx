@@ -13,7 +13,7 @@ interface Props {
   ticket: OrderTicket;
   account: AccountSnapshot;
   isPending: boolean;
-  /** Trading was stopped while the order was being reviewed. */
+  /** Trading was stopped, or the role changed, while the order was being reviewed. */
   blocked: boolean;
   onPlace: () => void;
   onBack: () => void;

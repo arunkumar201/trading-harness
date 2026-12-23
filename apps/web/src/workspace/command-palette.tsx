@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useInstruments, useSession } from "@/api/queries";
+import { useIsAdmin } from "@/api/roles";
 import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
@@ -76,10 +77,12 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const setTheme = usePreferences((state) => state.setTheme);
   const { openPanel, openTicket } = useIntents();
   const canSignOut = useSession().data?.required;
+  const isAdmin = useIsAdmin();
   const actions: [string, () => void][] = [
     [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
     [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
     ...PANELS.map(([id, title]): [string, () => void] => [`Open ${title}`, () => openPanel(id)]),
+    ...(isAdmin ? [["Open Admin", () => openPanel("admin")] as [string, () => void]] : []),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,
       () => setTimeframe(timeframe),
