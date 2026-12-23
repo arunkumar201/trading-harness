@@ -1,5 +1,5 @@
 import type { HarnessApi } from "../client";
-import type { AccountSnapshot, OrderTicket } from "../types";
+import type { AccountSnapshot, Money, OrderTicket } from "../types";
 import { createSampleApi, type SampleApiOptions } from "./index";
 
 /** Tuesday 22 December 2026, 11:00:20 IST. */
@@ -36,13 +36,14 @@ export const ticket = (changes: Partial<OrderTicket> = {}): OrderTicket => ({
   ...changes,
 });
 
-const paise = (rupees: number) => Math.round(rupees * 100);
+const paise = (rupees: Money) => Math.round(Number(rupees) * 100);
 
 /** Cash plus the cost of what is held plus charges, less realised profit, in paise. */
 export const booksTotal = (account: AccountSnapshot): number =>
   paise(account.cash) +
   account.positions.reduce(
-    (sum, { average_price, quantity }) => sum + Math.round(average_price * quantity * 100),
+    // Not from `average_price`, which is rounded to the paisa.
+    (sum, position) => sum + paise(position.market_value) - paise(position.unrealised_pnl),
     0,
   ) +
   paise(account.charges_paid) -

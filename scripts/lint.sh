@@ -32,6 +32,7 @@ python() {
 
 web() {
   need pnpm "Run scripts/setup.sh first."
+  scripts/generate-api-types.sh --check
   if $fix; then pnpm --dir apps/web format; fi
   pnpm --dir apps/web format:check
   pnpm --dir apps/web lint
