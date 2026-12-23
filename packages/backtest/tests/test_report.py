@@ -114,6 +114,17 @@ def test_returns_of_zero_are_not_defined_and_not_an_error() -> None:
     assert report["sharpe_interval"] is None
 
 
+def test_steady_growth_has_no_sharpe_ratio_instead_of_a_huge_one() -> None:
+    # The same return every day, apart from the rounding of the numbers.
+    days = pd.bdate_range("2024-01-01", periods=40)
+    curve = pd.Series(100 * 1.001 ** np.arange(1, 41), index=days)
+
+    figures = measure(curve, 100.0)
+
+    assert figures.values["sharpe"] is None
+    assert "no risk to divide by" in figures.not_defined["sharpe"]
+
+
 def test_one_session_is_not_an_error() -> None:
     report = build_report(run({"A": [100.0]}))
 
@@ -270,6 +281,15 @@ def _churn(sessions: int) -> RunResult:
     return run({"A": [100.0 + i % 3 for i in range(sessions)]}, *turns)
 
 
+def _flat(sessions: int) -> RunResult:
+    return run({"A": [100.0] * sessions}, None)
+
+
+def _three(others: float) -> RunResult:
+    prices = {"A": [100.0, 100.0, 110.0], **{n: [100.0, 100.0, others] for n in "BC"}}
+    return run(prices, dict.fromkeys("ABC", 0.1))
+
+
 SETS_OFF: dict[str, tuple[str, Callable[[], RunResult]]] = {
     "made-up prices": (
         "These prices are made up",
@@ -341,6 +361,23 @@ def test_each_warning_is_set_off(name: str) -> None:
     words, make = SETS_OFF[name]
 
     assert len([w for w in build_report(make())["warnings"] if words in w]) == 1
+
+
+@pytest.mark.parametrize(
+    ("words", "sets_off", "does_not"),
+    [
+        ("trades were closed, too few", lambda: _churn(88), lambda: _churn(89)),  # 29 and 30
+        ("less than a year", lambda: _flat(251), lambda: _flat(252)),
+        # A gains 10%. The two others gain 5% each, then 6% each.
+        ("came from one stock", lambda: _three(105.0), lambda: _three(106.0)),
+    ],
+    ids=["trades", "year", "one stock"],
+)
+def test_a_warning_begins_at_its_limit(
+    words: str, sets_off: Callable[[], RunResult], does_not: Callable[[], RunResult]
+) -> None:
+    assert [w for w in build_report(sets_off())["warnings"] if words in w]
+    assert not [w for w in build_report(does_not())["warnings"] if words in w]
 
 
 def test_a_long_broad_run_with_known_inputs_sets_off_none_of_them() -> None:
