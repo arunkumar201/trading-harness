@@ -132,6 +132,38 @@ describe("answers from the backend", () => {
     expect(await apiFor({ runs: [summary] }).api.listBacktests()).toEqual([summary]);
   });
 
+  it("reads the limits of a backtest from the tool's schema", async () => {
+    const whole = { type: "integer", minimum: 1, maximum: 9, default: 5 };
+    const properties = {
+      strategy: { enum: ["momentum", "one_we_dont_know"] },
+      costs: { enum: ["zerodha", "zero"] },
+      lookback: whole,
+      top_n: whole,
+      rebalance_days: whole,
+      initial_capital: { type: "number", minimum: 10_000, maximum: 1e12, default: 1_000_000 },
+      slippage_bps: whole,
+    };
+    const tools = [
+      { name: "other", input_schema: {} },
+      { name: "run_backtest", input_schema: { properties } },
+    ];
+    const { api, calls } = apiFor({ tools });
+    const rule = { min: 1, max: 9, whole: true, start: 5 };
+    expect(await api.getBacktestRules()).toEqual({
+      strategies: ["momentum"],
+      costs: ["zerodha", "zero"],
+      numbers: {
+        lookback: rule,
+        top_n: rule,
+        rebalance_days: rule,
+        initial_capital: { min: 10_000, max: 1e12, whole: false, start: 1_000_000 },
+        slippage_bps: rule,
+      },
+    });
+    expect(calls[0]?.path).toBe("/api/v1/tools");
+    await expect(apiFor({ tools: [] }).api.getBacktestRules()).rejects.toThrow(/run_backtest/);
+  });
+
   it("reads a backtest where a number can't be worked out", async () => {
     const missing = { ...metrics, net_cagr: null, net_sharpe: null };
     const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics: missing };
