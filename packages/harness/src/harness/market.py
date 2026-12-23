@@ -492,6 +492,21 @@ class OverviewData(BaseModel):
     index: IndexSeries
 
 
+def daily_moves(close: np.ndarray) -> np.ndarray:
+    """Each stock's move from one session to the next, a fraction. NaN if a price is missing."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        moves = close[1:] / close[:-1] - 1.0
+    moves[~np.isfinite(moves)] = np.nan
+    return cast("np.ndarray", moves)
+
+
+def index_level(moves: np.ndarray) -> np.ndarray:
+    """An equal-weight index from ``daily_moves``: 100 on the first session."""
+    counts = np.isfinite(moves).sum(axis=1)
+    daily = np.divide(np.nansum(moves, axis=1), counts, out=np.zeros(len(moves)), where=counts > 0)
+    return cast("np.ndarray", 100.0 * np.cumprod(np.r_[1.0, 1.0 + daily]))
+
+
 def market_overview(
     provider: MarketDataProvider, *, top: int = 5, sessions: int = 252
 ) -> OverviewData:
@@ -502,16 +517,12 @@ def market_overview(
     frame = provider.panel([i.symbol for i in instruments], start=since)["close"]
     frame = frame.iloc[-(sessions + 1) :]
     close = frame.to_numpy(dtype=float)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        moves = close[1:] / close[:-1] - 1.0
-    moves[~np.isfinite(moves)] = np.nan
+    moves = daily_moves(close)
     change = moves[-1] * 100.0 if len(moves) else np.full(len(instruments), np.nan)
     if not np.isfinite(change).any():
         meta.issues.append("There is no earlier session to compare with.")
 
-    counts = np.isfinite(moves).sum(axis=1)
-    daily = np.divide(np.nansum(moves, axis=1), counts, out=np.zeros(len(moves)), where=counts > 0)
-    level = 100.0 * np.cumprod(np.r_[1.0, 1.0 + daily])
+    level = index_level(moves)
     points = [
         IndexPoint(date=d, value=round(v, 2))
         for d, v in zip(cast("pd.DatetimeIndex", frame.index).date, level.tolist(), strict=True)
@@ -563,6 +574,8 @@ __all__ = [
     "ShareAction",
     "SyntheticProvider",
     "UnknownSymbol",
+    "daily_moves",
+    "index_level",
     "market_overview",
     "splits_and_bonuses",
 ]

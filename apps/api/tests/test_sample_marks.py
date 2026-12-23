@@ -48,6 +48,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},
     "get_price_history": {"symbol": SYMBOL},
     "get_market_overview": {},
+    "get_market_regime": {},
     "run_backtest": {},
     "get_factor_ic": {"factor": "roc20"},
     "get_paper_account": {},
@@ -74,6 +75,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     found = {
         "instruments": (await ask("GET", "/api/v1/market/instruments"))["meta"],
         "overview": (await ask("GET", "/api/v1/market/overview"))["meta"],
+        "regime": (await ask("GET", "/api/v1/market/regime"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
     }
 
