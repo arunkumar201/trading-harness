@@ -5,7 +5,10 @@ Three parts are built side by side. This page is what they agree on. Change it f
 ## `packages/harness` (Python library, no web, no database)
 
 ```python
-# harness/tools.py     Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, ToolError
+# harness/tools/       Connector, Tool, ToolInput, ToolResult, ToolRegistry, Effect, Health, and the errors:
+#   ToolError > ToolInputError, ToolTimeout, ToolUnavailable, ToolForbidden
+#   The registry checks the arguments, stops a tool at Tool.timeout_s, and refuses an `admin` tool to everyone
+# harness/tools/testing.py   assert_tool_contract(tool, arguments): the checks every tool must pass
 
 # harness/market.py
 class Bar(BaseModel): date, open, high, low, close, volume
