@@ -35,6 +35,9 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `manifest.py` | Lists each version's files with their hashes, for `BarStore.verify()` |
 | `corporate_actions.py` | Splits, bonuses and dividends as events; prices adjusted for what was known |
 | `reference.py` | Instrument master with dates: tick, lot, band, sector, renames |
+| `indices.py` | Who was in an index on a day, as known at a moment, and how complete that list is |
+| `asof.py` | Prices, instruments, actions and index members as known at one moment |
+| `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
 | `testing.py` | The checks every daily source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
@@ -73,6 +76,43 @@ source.reports  # per day: ok, closed or missing, and the rejected rows
 A day that can't be read is reported as `failed` and the other days go on (if every day fails,
 the error is raised). `absent` on a day's report names the wanted stocks its file did not hold.
 
+## List files
+
+Nothing is downloaded: save the day's files yourself (check the exchange's terms first).
+
+```python
+master = InstrumentMaster.from_csv("master.csv")  # InstrumentMaster([]) the first time
+listing = nse_listing(security_gz, sec_list_csv, day)  # NSE_CM_security_*.csv.gz, sec_list.csv
+master = listing.apply_to(master)
+master = bse_listing(bse_security_csv, day).apply_to(master)  # BSE_EQ_SCRIP_*.csv
+master.to_csv("master.csv")
+listing.rejected  # rows that could not be read; those stocks stay as they were
+```
+
+No real file has been read yet, and BSE's header has not been seen at all. No sector comes from
+these files, and no circuit band from BSE's.
+
+## What was known on a day
+
+```python
+view = AsOfView(at, prices=store, instruments=master.versions, actions=actions, indices=history)
+view.bars([InstrumentId("NSE:INFY")])  # a price corrected after `at` shows its old value
+view.index_members("NIFTY 100", day)  # members, coverage, first covered day, sources
+IndexHistory.from_csv("members.csv", "spans.csv")
+```
+
+- `members.csv` has one row per stay of a stock in an index: `index, instrument, valid_from,
+  valid_to, available_at, source, withdrawn`. Correct a row by adding one with a later
+  `available_at`. `valid_to` is the last day in the index.
+- `spans.csv` (`index, first, last, source`) says for which days `members.csv` has everyone. On
+  those days the coverage is `complete`. Elsewhere it is `partial`, or `none` with no member known.
+- A bar's first stored value counts as known when its day ended, even if it was loaded years later.
+  A changed value counts from when it was stored. Corrections stored before versions had a time
+  count from the next write.
+- An instrument record without `available_at` counts from the start of its `valid_from` day.
+- No index history comes with this package. The terms of niftyindices.com (read on 23 December
+  2026) don't allow copying its lists without written permission.
+
 ## Joining the API (not wired yet)
 
 ```python
@@ -105,7 +145,7 @@ all in `packages/market`.
 | Issue | Covered | What it does | What is missing |
 |---|---|---|---|
 | #61 Calendar | Most | NSE files for 2022 to 2026 with circular numbers, special sessions, settlement days (not 2022), `add_sessions` | 2027, 2020 and 2021, any BSE file (BSE pages did not open); a person should compare the circulars once |
-| #62 Instrument master | Most | Dated records, lookup by symbol, ISIN and day, renames, delisting, list import, CSV, used by the tick gate | A real instrument list, Parquet |
+| #62 Instrument master | Most | Dated records, lookup by symbol, ISIN and day, renames, delisting, NSE and BSE list files, CSV, used by the tick gate | Never run on a real file, no sectors, no BSE bands, Parquet |
 | #63 Corporate actions | Most | Split, bonus and cash dividend as events, exact fractions, known-at time, holdings | Rights, merger and symbol change raise an error; not yet used by `StoredHistory` |
 | #64 Daily file adapters | Most | NSE (both layouts) and BSE readers, row checks, missing or closed, file hash, contract checks | Never run against the exchanges, terms of use unchecked, BSE address unverified, no schedule |
 | #65 History store | Most | Versions, old versions readable, `verify`, crash safety | `read()` of 10 years for 500 stocks takes about 15 s (`read_table` under 1 s); old versions are never cleaned up |
