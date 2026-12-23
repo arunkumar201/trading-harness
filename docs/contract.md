@@ -41,7 +41,8 @@ class UnknownSymbol(ToolError)
 
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
 `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
-connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`.
+connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
+and `get_paper_performance`, which reads the saved history.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -73,6 +74,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
+| `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
 | `GET /api/v1/audit?before=120&limit=100` | `{"entries":[AuditEntry],"next":int\|null}`, newest first. `next` is the `before` of the following page; `limit` is at most 200 |
 | `GET /api/v1/paper/orders?limit=50&cursor=` | `{"orders":[OrderView],"next_cursor":str\|null}`, newest first. Send `next_cursor` as `cursor` for older ones; null means there are none. `limit` is at most 200 |
 | `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
@@ -133,6 +135,14 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   Holdings and waiting buys count, as in the checks. `used` is null for a limit on each single order. `used_pct` is rounded
 //   down, so 100 means the limit is reached. `subject` is the stock, sector or strategy that uses the most. `exceptions` are
 //   the stocks with rules of their own.
+// PaperPerformance {"since":"date","as_of":"date","sessions":3,"points":[{"date","equity":"100000.00","benchmark":100.0|null}],
+//   "total_return":Metric,"max_drawdown":Metric,"volatility":Metric,"sharpe":Metric,
+//   "benchmark":{"name","note","total_return":Metric},"excess_return":Metric,"source","synthetic"}
+// Metric {"value":0.05|null,"reason":str|null}. `value` is a fraction, and `reason` says why it is null: a return and a fall
+//   need 2 sessions, `volatility` and `sharpe` 21. `equity` is what the account recorded at that close, after charges, and is
+//   never worked out again from later prices. `max_drawdown` is 0 or below. `volatility` and `sharpe` are for 252 sessions,
+//   with a risk-free rate of 0. The benchmark holds every stock listed today in equal weight, rebalanced daily, without charges,
+//   from 100. `excess_return` is `total_return` less the benchmark's.
 // AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null}
 // Books = "ok|pending|differences|unreadable|unknown"
 ```

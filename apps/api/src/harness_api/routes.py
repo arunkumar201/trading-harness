@@ -13,6 +13,7 @@ from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
 from harness.market import OverviewData, UnknownSymbol
 from harness.paper import AccountSnapshot, OrderView, TradingState
+from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
 from harness.tools import ToolError, ToolResult
@@ -374,6 +375,13 @@ async def paper_account(app: App) -> Response:
 @api.get("/paper/risk", response_model=RiskView, tags=["paper"], dependencies=[VIEWER])
 async def paper_risk(app: App) -> Response:
     return json_response(await app.paper.risk())
+
+
+@api.get(
+    "/paper/performance", response_model=PaperPerformance, tags=["paper"], dependencies=[VIEWER]
+)
+async def paper_performance(app: App) -> Response:
+    return json_response(await app.paper.performance())
 
 
 @api.get("/audit", response_model=schemas.AuditPage, tags=["audit"], dependencies=[VIEWER])

@@ -19,7 +19,7 @@ from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
 import structlog
-from harness.connectors import PaperConnector
+from harness.connectors import PaperAccountInput, PaperConnector
 from harness.limit_use import RiskView
 from harness.market import MarketDataProvider
 from harness.orders import Order
@@ -33,6 +33,7 @@ from harness.paper import (
     TradingState,
     utc_now,
 )
+from harness.performance import PaperPerformance, paper_performance
 from harness.risk import RiskLimits
 from harness.tools import Health, Tool, ToolError, ToolResult
 from sqlalchemy import insert, select, tuple_, update
@@ -160,6 +161,30 @@ class PaperService:
 
     async def risk(self) -> RiskView:
         return await self.apply(lambda account: account.risk(), "account.refresh")
+
+    async def performance(self) -> PaperPerformance:
+        """The equity curve and what follows from it, from the sessions in the saved events."""
+
+        def look(account: PaperAccount) -> tuple[AccountSnapshot, list[State]]:
+            return account.snapshot(), _sessions_started(account.pending_events)
+
+        shown, new = await self.apply(look, "account.refresh")
+        row = DomainEventRow
+        async with self._sessions() as session:
+            saved = await session.scalars(
+                select(row.payload)
+                .where(row.account_id == self.account_id, row.type == "SessionStarted")
+                .order_by(row.seq)
+            )
+            # When ``core`` writes, sessions it hasn't saved yet are only in ``new``.
+            started = {event["session"]: event for event in [*new, *saved]}
+        return await asyncio.to_thread(
+            paper_performance,
+            self.provider,
+            [started[day] for day in sorted(started)],
+            as_of=shown.as_of,
+            equity=shown.equity,
+        )
 
     async def place(self, ticket: OrderTicket) -> OrderView:
         return await self.apply(lambda account: account.place_order(ticket), "order.place")
@@ -507,6 +532,10 @@ def _differences(account: PaperAccount) -> tuple[str, ...]:
     return tuple(str(d) for d in account.reconcile())
 
 
+def _sessions_started(events: Iterable[DomainEvent]) -> list[State]:
+    return [event.payload for event in events if event.type == "SessionStarted"]
+
+
 def _orders(state: State | None) -> dict[str, dict[str, Any]]:
     return {order["id"]: order for order in (state or {}).get("orders", [])}
 
@@ -576,6 +605,32 @@ class StoredPaperConnector(PaperConnector):
                 yield replace(tool, handler=self._saving_draft(tool.handler))
             else:
                 yield tool
+        yield Tool(
+            name="get_paper_performance",
+            description="How the paper account did since it started: daily equity, return after "
+            "charges, worst fall, volatility and Sharpe, against holding every stock equally. "
+            "Fractions: 0.05 is 5%. A figure without a value says why; never estimate it.",
+            input_model=PaperAccountInput,
+            handler=self._performance,
+        )
+
+    async def _performance(self, args: PaperAccountInput) -> ToolResult:
+        found = await self._service.performance()
+        parts = [
+            f"{name}: {metric.reason if metric.value is None else f'{metric.value:.2%}.'}"
+            for name, metric in (
+                ("Return after charges", found.total_return),
+                ("Benchmark", found.benchmark.total_return),
+                ("Worst fall", found.max_drawdown),
+            )
+        ]
+        return ToolResult(
+            summary=f"The paper account from {found.since} to {found.as_of}. {' '.join(parts)}",
+            data=found.model_dump(mode="json"),
+            source=f"Paper account on {found.source}",
+            as_of=found.as_of.isoformat(),
+            synthetic=found.synthetic,
+        )
 
     def _saving_draft(
         self, check: Callable[[Any], Awaitable[ToolResult]]
