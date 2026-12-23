@@ -52,6 +52,8 @@ export const LIMITS = {
   max_position_pct: 25,
   max_open_positions: 10,
   max_daily_loss: 30_000,
+  /** The bands of the exchange decide. No step of theirs is smaller. */
+  tick_size: 0.01,
 } as const;
 
 /** Cash plus the cost of what is held plus charges, less realised profit, is always the starting cash. */

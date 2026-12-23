@@ -7,7 +7,7 @@ import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { formatInr, formatQuantity, formatTime } from "@/lib/format";
 import { exchangeOf, tickerOf } from "@/lib/instrument";
-import { orderName, outcomeText, STATUS_WORD } from "@/lib/order-words";
+import { orderName, outcomeText, statusWord } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 import { useIntents } from "@/workspace/preferences";
 
@@ -158,7 +158,7 @@ function describe(shown: Shown, expiresAt: string): { text: string; bad?: boolea
     case "answered": {
       const { order } = shown;
       return {
-        text: `${STATUS_WORD[order.status]}. ${outcomeText(order)} Order ${order.id}.`,
+        text: `${statusWord(order)}. ${outcomeText(order)} Order ${order.id}.`,
         bad: order.status === "REJECTED",
       };
     }

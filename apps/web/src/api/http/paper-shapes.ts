@@ -5,7 +5,7 @@ import {
   type OrderView,
   type RiskData,
 } from "../types";
-import { flag, list, money, nullable, number, object, oneOf, text } from "./decode";
+import { flag, list, money, nullable, number, object, oneOf, text, withDefault } from "./decode";
 import { stockKey } from "./market-shapes";
 
 export const orderView = object<OrderView>({
@@ -22,6 +22,21 @@ export const orderView = object<OrderView>({
   charges: money,
   reason: nullable(text),
   placed_at: text,
+  state: nullable(
+    oneOf([
+      "INITIALIZED",
+      "DENIED",
+      "SUBMITTED",
+      "ACCEPTED",
+      "PARTIALLY_FILLED",
+      "FILLED",
+      "CANCEL_PENDING",
+      "CANCELED",
+      "REJECTED",
+      "EXPIRED",
+      "UNKNOWN",
+    ]),
+  ),
 });
 
 export const accountSnapshot = object<AccountSnapshot>({
@@ -48,6 +63,7 @@ export const accountSnapshot = object<AccountSnapshot>({
     max_position_pct: number,
     max_open_positions: number,
     max_daily_loss: money,
+    tick_size: withDefault(money, "0.01"),
   }),
   kill_switch: object({ engaged: flag, reason: nullable(text) }),
   synthetic: flag,

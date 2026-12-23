@@ -74,7 +74,7 @@ export const resultDraft = (tool: ToolCallView): OrderDraft | null =>
 export function resultBacktestId(tool: ToolCallView): string | null {
   if (!tool.result) return null;
   const { data } = tool.result;
-  const named = findText(data, ["backtest_id", "run_id"]);
-  if (named || !changesBacktests(tool.name)) return named;
-  return findText(data, ["id"]);
+  // A research run has a run_id too, and there is no backtest behind it.
+  const names = changesBacktests(tool.name) ? ["backtest_id", "run_id", "id"] : ["backtest_id"];
+  return names.map((name) => findText(data, [name])).find(Boolean) ?? null;
 }

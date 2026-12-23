@@ -51,6 +51,7 @@ export function accountView(state: AccountState, prices: PriceSource): AccountSn
       ...LIMITS,
       max_order_value: toMoney(LIMITS.max_order_value * 100),
       max_daily_loss: toMoney(LIMITS.max_daily_loss * 100),
+      tick_size: toMoney(LIMITS.tick_size * 100),
     },
     kill_switch: { ...state.kill },
     synthetic: true,

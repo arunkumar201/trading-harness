@@ -24,8 +24,13 @@ const sameOrder = (ticket: OrderTicket, order: OrderFields): boolean =>
   samePrice(ticket.price, order.price) &&
   samePrice(ticket.trigger_price, order.trigger_price);
 
+/** Codes of a 503 that say nothing was changed. `outcome_unknown` is not one of them. */
+const NOTHING_CHANGED = ["unavailable", "core_unavailable", "not_writer"];
+
 const wasRefused = (error: unknown): boolean =>
-  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
+  error instanceof ApiError &&
+  ((error.status >= 400 && error.status < 500 && error.status !== 408) ||
+    NOTHING_CHANGED.includes(error.code));
 
 /**
  * Orders that never got an answer. Kept for this tab outside the panel, which goes away when another

@@ -43,7 +43,11 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
       usePalette.setState((state) => ({ open: !state.open }));
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      // The sign-in takes over when a session runs out. It must not come back open after that.
+      closePalette();
+    };
   }, []);
 
   return (
