@@ -30,6 +30,6 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 - **Database roles:** the app signs in as `harness_app` and the metrics exporter as `harness_monitor`. `harness` is the superuser, for backups and repairs. The roles are made when the database is first created, so a database from before this needs `scripts/stop.sh --delete-data`, which erases it.
 - **Research runs inside the API.** To give it its own processes, set `RESEARCH_IN_API=false` in `.env`, run `scripts/start.sh`, then `docker compose --profile worker up --detach --scale worker=3`. With `false` and no worker, research waits in the queue.
 - **Logs:** `docker compose logs --follow api worker`. Each line is JSON.
-- **Database copy:** `docker compose exec -T postgres pg_dump -U harness -Fc harness > harness.dump`
+- **Backups:** run `scripts/backup.sh` daily. [Backup and restore](../docs/runbooks/restore.md) says how.
 - **Alerts** show in Prometheus only. Sending them needs an Alertmanager, which isn't set up.
 - **WorldMonitor** is AGPL-3.0. It runs as a separate stack with its own Redis, is downloaded into `.worldmonitor/`, and is reached over HTTP. After you change a key it uses, edit `.worldmonitor/.env` too and run `scripts/worldmonitor.sh start`.

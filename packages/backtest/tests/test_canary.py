@@ -1,7 +1,7 @@
 """Strategies that peek must be caught, and honest ones must not be."""
 
 from calendar import monthrange
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, timedelta
 from typing import get_args
 
@@ -12,6 +12,7 @@ from harness import research
 from harness.calendar import SessionCalendar
 from harness.market import MarketDataProvider, SyntheticProvider
 from harness.research import BacktestSpec
+from harness.strategy import BarView, PortfolioView, Signal
 from harness.testing import FrameProvider, frame
 from harness_backtest import Lookahead, RankedStrategy, check_lookahead
 from harness_backtest.canary import ScrambledFuture
@@ -29,15 +30,25 @@ def _equal(symbols: list[str]) -> dict[str, float]:
     return {s: 1 / len(symbols) for s in symbols}
 
 
+def _signals(weights: Mapping[str, float]) -> list[Signal]:
+    return [Signal(symbol, weight) for symbol, weight in weights.items()]
+
+
+def _as_written(signals: Sequence[Signal], bars: BarView) -> dict[str, float]:
+    return {s.symbol: s.strength for s in signals}
+
+
 class ScalesByTheWholeSeries:
     """Buys what is furthest below its highest close, counting the highs still to come."""
 
     def __init__(self, source: MarketDataProvider) -> None:
         self._high = source.panel(_symbols(source))["close"].max()
 
-    def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-        close = market.panel(_symbols(market))["close"].iloc[-1]
-        return _equal([str(s) for s in (close / self._high).nsmallest(3).index])
+    id = "canary"
+
+    def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+        close = bars.panel(_symbols(bars))["close"].iloc[-1]
+        return _signals(_equal([str(s) for s in (close / self._high).nsmallest(3).index]))
 
 
 class TodaysIndex:
@@ -48,8 +59,10 @@ class TodaysIndex:
         value = (panel["close"] * panel["volume"]).iloc[-20:].mean()
         self._members = [str(s) for s in value.nlargest(5).index]
 
-    def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-        return _equal(self._members)
+    id = "canary"
+
+    def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+        return _signals(_equal(self._members))
 
 
 @pytest.mark.parametrize("canary", [ScalesByTheWholeSeries, TodaysIndex])
@@ -68,15 +81,17 @@ class BuysSurvivors:
     def __init__(self, source: MarketDataProvider) -> None:
         self._b_survives = bool(pd.notna(source.panel(["B"])["close"]["B"].iloc[-1]))
 
-    def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-        return {"A": 0.1, "B": 0.1} if self._b_survives else {"A": 0.1}
+    id = "canary"
+
+    def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+        return _signals({"A": 0.1, "B": 0.1} if self._b_survives else {"A": 0.1})
 
 
 def test_leaving_out_a_stock_that_later_stops_trading_is_caught() -> None:
     # Noise keeps the gaps where they are, so only cutting the future off shows this one.
     provider = FrameProvider(frame({"A": [100.0] * 8, "B": [50.0] * 5 + [float("nan")] * 3}))
 
-    first, *_ = check_lookahead(provider, BuysSurvivors, checks=3)
+    first, *_ = check_lookahead(provider, BuysSurvivors, sizing=_as_written, checks=3)
 
     assert (first.day, first.symbols) == (date(2024, 1, 1), ("B",))
     assert "panel" not in vars(provider)  # the source is put back as it was
@@ -93,10 +108,12 @@ def test_knowing_when_the_data_ends_is_caught(ask: str) -> None:
             assert end is not None
             self._end = end
 
-        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-            return {} if (self._end - market.last_session()).days < 3 else {"A": 0.1}
+        id = "canary"
 
-    assert check_lookahead(provider, SellsBeforeTheEnd, checks=3)
+        def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+            return _signals({} if (self._end - bars.session).days < 3 else {"A": 0.1})
+
+    assert check_lookahead(provider, SellsBeforeTheEnd, sizing=_as_written, checks=3)
 
 
 def test_a_last_digit_difference_is_not_a_peek_but_a_small_one_is() -> None:
@@ -112,10 +129,12 @@ def test_a_last_digit_difference_is_not_a_peek_but_a_small_one_is() -> None:
                 self._weight = 0.1 * (1 + built * step)
                 built += 1
 
-            def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-                return {"A": self._weight}
+            id = "canary"
 
-        return check_lookahead(provider, Drifts, checks=3)
+            def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+                return _signals({"A": self._weight})
+
+        return check_lookahead(provider, Drifts, sizing=_as_written, checks=3)
 
     assert drifts_by(1e-15) == []
     assert drifts_by(1e-6)
@@ -128,11 +147,17 @@ def test_a_strategy_that_breaks_without_its_future_is_caught() -> None:
         def __init__(self, _: MarketDataProvider) -> None:
             self._close = provider.panel(["A"])["close"]["A"]
 
-        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-            now = len(market.panel(["A"])["close"]) - 1
-            return {"A": 0.1} if self._close.iloc[now + 30] > self._close.iloc[now] else {}
+        id = "canary"
 
-    first, *_ = check_lookahead(provider, ReadsAhead, end=date(2024, 1, 10), checks=3, seeds=())
+        def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+            now = len(bars.panel(["A"])["close"]) - 1
+            return _signals(
+                {"A": 0.1} if self._close.iloc[now + 30] > self._close.iloc[now] else {}
+            )
+
+    first, *_ = check_lookahead(
+        provider, ReadsAhead, sizing=_as_written, end=date(2024, 1, 10), checks=3, seeds=()
+    )
 
     assert (first.day, first.symbols) == (date(2024, 1, 1), ("A",))
     assert first.error is not None
@@ -144,11 +169,13 @@ def test_a_strategy_that_breaks_on_the_real_prices_is_an_error() -> None:
     class Broken:
         def __init__(self, _: MarketDataProvider) -> None: ...
 
-        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
+        id = "canary"
+
+        def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
             raise KeyError("no such stock")
 
     with pytest.raises(KeyError, match="no such stock"):
-        check_lookahead(FrameProvider(frame({"A": [100.0] * 8})), Broken)
+        check_lookahead(FrameProvider(frame({"A": [100.0] * 8})), Broken, sizing=_as_written)
 
 
 def test_month_end_comes_from_the_calendar_not_from_later_prices(source: SyntheticProvider) -> None:
@@ -160,18 +187,22 @@ def test_month_end_comes_from_the_calendar_not_from_later_prices(source: Synthet
             days = prices.panel(stock)["close"].index.to_series()
             self._ends = set(days.groupby(days.dt.to_period("M")).max().dt.date)
 
-        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-            return _equal(stock) if market.last_session() in self._ends else {}
+        id = "canary"
+
+        def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+            return _signals(_equal(stock) if bars.session in self._ends else {})
 
     class FromTheCalendar:
         def __init__(self, _: MarketDataProvider) -> None:
             self._calendar = SessionCalendar(assume_weekdays=True)  # as the made-up prices do
 
-        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
-            day = market.last_session()
+        id = "canary"
+
+        def on_bar(self, bars: BarView, portfolio: PortfolioView) -> list[Signal]:
+            day = bars.session
             month_end = day.replace(day=monthrange(day.year, day.month)[1])
             left = self._calendar.session_count(day + timedelta(days=1), month_end)
-            return _equal(stock) if left == 0 else {}
+            return _signals(_equal(stock) if left == 0 else {})
 
     end = date(2024, 8, 16)
     assert check_lookahead(source, FromThePrices, start=START, end=end, checks=3)
