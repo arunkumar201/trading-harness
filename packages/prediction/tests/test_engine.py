@@ -113,14 +113,22 @@ def test_shuffled_labels_give_no_skill(found):
     assert abs(_rank_correlation(found[0], shuffle)) < 0.04
 
 
-def test_features_one_session_late_do_not_score_much_better(found):
-    """A big jump would mean the features are dated a session too early somewhere."""
+def test_features_are_not_dated_a_session_too_early(found):
+    """The planted pattern is slow, so honest features lose almost nothing a session late.
 
-    def late(frame, labels, names):
-        older = frame.groupby("instrument_id")[list(names)].shift(1)
-        return frame.assign(**{name: older[name] for name in names}), labels
+    Features that already hold the next session lose a lot, because the delay takes it away.
+    """
 
-    assert _rank_correlation(found[0], late) < _rank_correlation(found[0]) + 0.02
+    def score(sessions_late):
+        def moved(frame, labels, names):
+            columns = frame.groupby("instrument_id")[list(names)].shift(sessions_late)
+            return frame.assign(**{name: columns[name] for name in names}), labels
+
+        return _rank_correlation(found[0], moved)
+
+    leaking, dated, late = score(-1), score(0), score(1)
+    assert dated - late < 0.03
+    assert leaking - dated > 0.03  # the same comparison does see a planted leak
 
 
 def test_sample_data_can_never_be_approved(found):
