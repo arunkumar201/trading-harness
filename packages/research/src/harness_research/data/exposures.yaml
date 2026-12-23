@@ -1,0 +1,341 @@
+# Which stocks a factor bears on. `direction` is the effect when the factor goes up: crude oil,
+# steel or gold prices rise, the rupee weakens (usd_inr), US rates rise, or the monsoon is good.
+# A fall is read as the mirror image. `sector: market` means every stock.
+# `strength` is a judgement, not a measurement. Where a source speaks of an industry ("paint
+# makers") without naming a company, the choice of company is ours.
+- id: crude-ioc
+  factor: crude_oil
+  stock: "IOC"
+  direction: -1
+  strength: high
+  reason: "fuel retailer can't always pass costs on"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-bpcl
+  factor: crude_oil
+  stock: "BPCL"
+  direction: -1
+  strength: high
+  reason: "fuel retailer can't always pass costs on"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-hpcl
+  factor: crude_oil
+  stock: "HINDPETRO"
+  direction: -1
+  strength: high
+  reason: "fuel retailer can't always pass costs on"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-ongc
+  factor: crude_oil
+  stock: "ONGC"
+  direction: 1
+  strength: medium
+  reason: "upstream producer may gain for a while"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-reliance
+  factor: crude_oil
+  stock: "RELIANCE"
+  direction: 0
+  strength: medium
+  reason: "dearer feedstock against stronger refining margins"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-asianpaint
+  factor: crude_oil
+  stock: "ASIANPAINT"
+  direction: -1
+  strength: high
+  reason: "paint inputs come from crude"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-bergepaint
+  factor: crude_oil
+  stock: "BERGEPAINT"
+  direction: -1
+  strength: high
+  reason: "paint inputs come from crude"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-indigo
+  factor: crude_oil
+  stock: "INDIGO"
+  direction: -1
+  strength: high
+  reason: "jet fuel is a large airline cost"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-mrf
+  factor: crude_oil
+  stock: "MRF"
+  direction: -1
+  strength: medium
+  reason: "tyre inputs and freight depend on crude"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-apollotyre
+  factor: crude_oil
+  stock: "APOLLOTYRE"
+  direction: -1
+  strength: medium
+  reason: "tyre inputs and freight depend on crude"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-ultratech
+  factor: crude_oil
+  stock: "ULTRACEMCO"
+  direction: -1
+  strength: low
+  reason: "cement relies on fuel-heavy transport"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: crude-fmcg
+  factor: crude_oil
+  sector: "fmcg"
+  direction: -1
+  strength: low
+  reason: "dearer logistics and packaging"
+  source: "https://www.businesstoday.in/india/story/from-ril-to-airlines-which-indian-sectors-get-impacted-most-when-crude-prices-rise-528299-2026-04-30"
+  checked_on: 2026-12-23
+- id: usdinr-it
+  factor: usd_inr
+  sector: "it"
+  direction: 1
+  strength: high
+  reason: "earnings in dollars, costs in rupees"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: usdinr-pharma
+  factor: usd_inr
+  sector: "pharma"
+  direction: 1
+  strength: medium
+  reason: "exports to the US"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: usdinr-ioc
+  factor: usd_inr
+  stock: "IOC"
+  direction: -1
+  strength: medium
+  reason: "imports priced in dollars"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: usdinr-bpcl
+  factor: usd_inr
+  stock: "BPCL"
+  direction: -1
+  strength: medium
+  reason: "imports priced in dollars"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: usdinr-hpcl
+  factor: usd_inr
+  stock: "HINDPETRO"
+  direction: -1
+  strength: medium
+  reason: "imports priced in dollars"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: usdinr-indigo
+  factor: usd_inr
+  stock: "INDIGO"
+  direction: -1
+  strength: medium
+  reason: "airline depends on imports"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: usdinr-asianpaint
+  factor: usd_inr
+  stock: "ASIANPAINT"
+  direction: -1
+  strength: low
+  reason: "imported raw materials"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: usdinr-bergepaint
+  factor: usd_inr
+  stock: "BERGEPAINT"
+  direction: -1
+  strength: low
+  reason: "imported raw materials"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: usdinr-fmcg
+  factor: usd_inr
+  sector: "fmcg"
+  direction: -1
+  strength: low
+  reason: "imported raw materials"
+  source: "https://www.business-standard.com/amp/markets/news/it-pharma-to-gain-most-from-rupee-fall-don-t-jump-to-buy-yet-analysts-125112400232_1.html"
+  checked_on: 2026-12-23
+- id: us-rates-it
+  factor: us_rates
+  sector: "it"
+  direction: -1
+  strength: medium
+  reason: "rate-sensitive technology exporters"
+  source: "https://www.theweek.in/news/biz-tech/2026/12/10/indian-shares-fall-fed-rate-hike.amp.html"
+  checked_on: 2026-12-23
+- id: us-rates-market
+  factor: us_rates
+  sector: "market"
+  direction: -1
+  strength: low
+  reason: "lower returns in Indian shares"
+  source: "https://newsonair.gov.in/us-monetary-policy-developments-impact-indian-financial-markets-says-rbi/"
+  checked_on: 2026-12-23
+- id: monsoon-fmcg
+  factor: monsoon
+  sector: "fmcg"
+  direction: 1
+  strength: medium
+  reason: "rural demand"
+  source: "https://www.hdfcfund.com/learn/deep-dives/tuesday-talking-point/steady-rains-could-aid-rural-gains"
+  checked_on: 2026-12-23
+- id: monsoon-heromotoco
+  factor: monsoon
+  stock: "HEROMOTOCO"
+  direction: 1
+  strength: medium
+  reason: "two-wheeler demand"
+  source: "https://www.hdfcfund.com/learn/deep-dives/tuesday-talking-point/steady-rains-could-aid-rural-gains"
+  checked_on: 2026-12-23
+- id: monsoon-bajaj-auto
+  factor: monsoon
+  stock: "BAJAJ-AUTO"
+  direction: 1
+  strength: low
+  reason: "two-wheeler demand"
+  source: "https://www.hdfcfund.com/learn/deep-dives/tuesday-talking-point/steady-rains-could-aid-rural-gains"
+  checked_on: 2026-12-23
+- id: monsoon-mm
+  factor: monsoon
+  stock: "M&M"
+  direction: 1
+  strength: medium
+  reason: "tractor sales"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/below-normal-monsoon-stocks-likely-to-be-impacted-as-el-nino-odds-rise-525774-2026-04-15"
+  checked_on: 2026-12-23
+- id: monsoon-escorts
+  factor: monsoon
+  stock: "ESCORTS"
+  direction: 1
+  strength: medium
+  reason: "tractor sales"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/below-normal-monsoon-stocks-likely-to-be-impacted-as-el-nino-odds-rise-525774-2026-04-15"
+  checked_on: 2026-12-23
+- id: monsoon-nhpc
+  factor: monsoon
+  stock: "NHPC"
+  direction: 1
+  strength: low
+  reason: "hydro power output"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/below-normal-monsoon-stocks-likely-to-be-impacted-as-el-nino-odds-rise-525774-2026-04-15"
+  checked_on: 2026-12-23
+- id: monsoon-ntpc
+  factor: monsoon
+  stock: "NTPC"
+  direction: -1
+  strength: low
+  reason: "less coal power is needed"
+  source: "https://www.businesstoday.in/amp/markets/stocks/story/below-normal-monsoon-stocks-likely-to-be-impacted-as-el-nino-odds-rise-525774-2026-04-15"
+  checked_on: 2026-12-23
+- id: monsoon-chambal
+  factor: monsoon
+  stock: "CHAMBLFERT"
+  direction: 1
+  strength: low
+  reason: "fertiliser demand"
+  source: "https://www.business-standard.com/amp/markets/news/fertiliser-stocks-in-focus-on-hopes-of-normal-monsoon-rcf-surges-8-125041700656_1.html"
+  checked_on: 2026-12-23
+- id: monsoon-rcf
+  factor: monsoon
+  stock: "RCF"
+  direction: 1
+  strength: low
+  reason: "fertiliser demand"
+  source: "https://www.business-standard.com/amp/markets/news/fertiliser-stocks-in-focus-on-hopes-of-normal-monsoon-rcf-surges-8-125041700656_1.html"
+  checked_on: 2026-12-23
+- id: steel-tatasteel
+  factor: steel
+  stock: "TATASTEEL"
+  direction: 1
+  strength: high
+  reason: "mills earn more per tonne"
+  source: "https://www.engineeringnews.co.za/article/indian-steel-prices-set-to-rise-further-on-coking-coal-costs-demand-revival-2026-09-08"
+  checked_on: 2026-12-23
+- id: steel-jswsteel
+  factor: steel
+  stock: "JSWSTEEL"
+  direction: 1
+  strength: high
+  reason: "mills earn more per tonne"
+  source: "https://www.engineeringnews.co.za/article/indian-steel-prices-set-to-rise-further-on-coking-coal-costs-demand-revival-2026-09-08"
+  checked_on: 2026-12-23
+- id: steel-sail
+  factor: steel
+  stock: "SAIL"
+  direction: 1
+  strength: high
+  reason: "mills earn more per tonne"
+  source: "https://www.engineeringnews.co.za/article/indian-steel-prices-set-to-rise-further-on-coking-coal-costs-demand-revival-2026-09-08"
+  checked_on: 2026-12-23
+- id: steel-auto
+  factor: steel
+  sector: "auto"
+  direction: -1
+  strength: medium
+  reason: "dearer input for vehicle makers"
+  source: "https://www.autocarpro.in/news/subtle-steel-price-increases-add-fresh-pressure-on-auto-costs-130712"
+  checked_on: 2026-12-23
+- id: steel-infra
+  factor: steel
+  sector: "infra"
+  direction: -1
+  strength: low
+  reason: "dearer input for construction"
+  source: "https://www.engineeringnews.co.za/article/indian-steel-prices-set-to-rise-further-on-coking-coal-costs-demand-revival-2026-09-08"
+  checked_on: 2026-12-23
+- id: gold-muthoot
+  factor: gold
+  stock: "MUTHOOTFIN"
+  direction: 1
+  strength: high
+  reason: "pledged gold is worth more, so loans grow"
+  source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
+  checked_on: 2026-12-23
+- id: gold-manappuram
+  factor: gold
+  stock: "MANAPPURAM"
+  direction: 1
+  strength: high
+  reason: "pledged gold is worth more, so loans grow"
+  source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
+  checked_on: 2026-12-23
+- id: gold-titan
+  factor: gold
+  stock: "TITAN"
+  direction: -1
+  strength: medium
+  reason: "buyers put off jewellery"
+  source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
+  checked_on: 2026-12-23
+- id: gold-kalyan
+  factor: gold
+  stock: "KALYANKJIL"
+  direction: -1
+  strength: medium
+  reason: "buyers put off jewellery"
+  source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
+  checked_on: 2026-12-23
+- id: gold-senco
+  factor: gold
+  stock: "SENCO"
+  direction: -1
+  strength: medium
+  reason: "buyers put off jewellery"
+  source: "https://www.business-standard.com/amp/markets/news/manappuram-fin-muthoot-gains-jewellery-stocks-fall-after-gold-prices-rise-125061300519_1.html"
+  checked_on: 2026-12-23
