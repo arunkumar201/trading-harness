@@ -36,6 +36,35 @@ event = parse(text)  # UnknownEventError for a type this process doesn't know
 
 In tests, take one from `harness.events.examples.EXAMPLES["order.accepted.v1"]`.
 
+## Between processes
+
+`harness_api.bus` carries events over Redis Streams (8.2 or newer). Topics: `orders`, `market`, `alerts` and `jobs`. Quotes don't go this way, because only the newest one matters.
+
+```python
+bus = RedisBus.from_url(url)
+await bus.publish("orders", event)
+
+
+async def book(event, session): ...  # work in this session, and don't commit
+
+
+await Consumer(bus, engine, topic="orders", name="core", handler=book).run(process.stop)
+```
+
+- The work and the note that it is done (`processed_events`) are one database transaction, so a crash or a repeat does the work once. A call to another service inside the handler can still happen twice.
+- A handler gets 15 seconds. A message that fails or is left behind is tried again after that, and the ones behind it go on. So events can arrive out of order: compare `sequence` where that matters.
+- After 5 tries a message moves to the dead letters, and `bus_dead_letters_total` rises. Time without a database doesn't count as a try.
+- An event of an unknown type is skipped.
+- A message stays in Redis until every consumer has finished it. After you remove or rename a consumer, delete its old one, or the topic grows until Redis is full: `XGROUP DESTROY harness:bus:orders <name>`.
+- In tests, use `MemoryBus()`.
+
+List the dead letters, and send them again once the cause is fixed. Consumers that already handled one skip it:
+
+```bash
+docker compose exec api python -m harness_api.bus.dead --topic orders
+docker compose exec api python -m harness_api.bus.dead --topic orders --replay all  # or ids
+```
+
 ## Change an event
 
 - A new optional field keeps the version. Consumers ignore fields they don't know.
