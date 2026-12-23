@@ -9,7 +9,7 @@ forecast is not a tool either: only the prediction engine may do that, through
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -105,8 +105,13 @@ class MonitoringTool:
 
 
 class MonitoringTools:
-    def __init__(self, service: MonitoringService) -> None:
+    def __init__(
+        self, service: MonitoringService, *, not_fed: Mapping[str, str] | None = None
+    ) -> None:
+        """``not_fed`` maps each trigger kind that the app sends no data for to what is missing.
+        Such an alert could never fire, so ``create_alert`` refuses it."""
         self._service = service
+        self._not_fed = not_fed or {}
         self.all: tuple[MonitoringTool, ...] = (
             MonitoringTool(
                 "create_alert",
@@ -206,7 +211,14 @@ class MonitoringTools:
     # --- alerts
 
     def _create(self, spec: AlertSpec, actor: str) -> ToolOutput:
+        if missing := self._not_fed.get(spec.trigger.kind):
+            raise MonitoringToolError(
+                f"That alert could never fire: this app gives alerts no {missing}."
+            )
         known = {c.name: c.enabled for c in self._service.channels}
+        if "channels" not in spec.model_fields_set:
+            # Someone who set up a channel wants alerts there. The inbox is always one of them.
+            spec = spec.model_copy(update={"channels": tuple(c for c, on in known.items() if on)})
         unknown = [c for c in spec.channels if c not in known]
         if unknown:
             raise MonitoringToolError(f"There is no channel named {', '.join(unknown)}.")
@@ -217,26 +229,37 @@ class MonitoringTools:
         note = f" {', '.join(off)} isn't set up yet, so nothing goes there." if off else ""
         if IN_APP not in spec.channels and len(off) == len(spec.channels):
             note += " Add in_app to see it in the app."
-        return ToolOutput(f"The alert “{spec.name}” is on.{note}", {"alert": _rule_data(rule)})
+        return ToolOutput(f"The alert “{spec.name}” is on.{note}", {"alert": self._rule_data(rule)})
 
     def _list(self, query: ListAlertsInput, actor: str) -> ToolOutput:
         rules = self._service.alerts.list(
             status=query.status, instrument_id=query.instrument_id, limit=query.limit
         )
-        return ToolOutput(_count(rules, "alert"), {"alerts": [_rule_data(r) for r in rules]})
+        return ToolOutput(_count(rules, "alert"), {"alerts": [self._rule_data(r) for r in rules]})
 
     def _set_enabled(self, query: SetAlertInput, actor: str) -> ToolOutput:
         store = self._service.alerts
         change = store.resume if query.enabled else store.pause
         rule = change(query.alert_id, actor)
         return ToolOutput(
-            f"The alert “{rule.spec.name}” is {rule.status}.", {"alert": _rule_data(rule)}
+            f"The alert “{rule.spec.name}” is {rule.status}.", {"alert": self._rule_data(rule)}
         )
 
     def _delete(self, query: AlertIdInput, actor: str) -> ToolOutput:
         rule = self._service.alerts.require(query.alert_id)
         self._service.alerts.archive(query.alert_id, actor)
         return ToolOutput(f"The alert “{rule.spec.name}” is deleted.")
+
+    def _rule_data(self, rule: StoredRule) -> dict[str, Any]:
+        sample = self._service.alerts.state(rule.rule_id, rule.revision, is_sample=True)
+        return {
+            "id": rule.rule_id,
+            "status": rule.status,
+            "created_at": _iso(rule.created_at),
+            # Sample prices never end an alert, so its status alone would say that it still waits.
+            "fired_on_sample": sample is not None and sample.episode > 0,
+            **rule.spec.model_dump(mode="json"),
+        }
 
     # --- notifications
 
@@ -345,15 +368,6 @@ def notification_data(item: InboxItem) -> dict[str, Any]:
         "is_sample": n.is_sample,
         "created_at": _iso(n.created_at),
         "read_at": None if item.read_at is None else _iso(item.read_at),
-    }
-
-
-def _rule_data(rule: StoredRule) -> dict[str, Any]:
-    return {
-        "id": rule.rule_id,
-        "status": rule.status,
-        "created_at": _iso(rule.created_at),
-        **rule.spec.model_dump(mode="json"),
     }
 
 
