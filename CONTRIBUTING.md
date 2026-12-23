@@ -27,6 +27,7 @@ The scripts work on macOS and Linux. On Windows, use WSL.
 | Test the database rights and partitions | `uv run --all-packages pytest apps/api -m integration`. It starts its own PostgreSQL in Docker, and is skipped without Docker |
 | Run one Python test | `cd packages/harness && uv run --all-packages pytest -k kill_switch` |
 | Run web tests while I type | `pnpm --dir apps/web test:watch` |
+| Update the web types after an API change | `scripts/generate-api-types.sh` |
 | Add a Python package | `uv add --package harness-api httpx` |
 | Add a web package | `pnpm --dir apps/web add zod` |
 

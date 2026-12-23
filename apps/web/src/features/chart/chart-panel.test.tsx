@@ -161,7 +161,7 @@ describe("ChartPanel", () => {
   });
 
   it("marks paper orders and draws the average and waiting prices", async () => {
-    const waiting = makeOrder({ id: "w", status: "OPEN", filled_quantity: 0, price: 380 });
+    const waiting = makeOrder({ id: "w", status: "OPEN", filled_quantity: 0, price: "380" });
     const account = makeAccount({ orders: [waiting, makeOrder()] });
     renderPanel(<ChartPanel />, backend({ getAccount: () => Promise.resolve(account) }));
     await ready();

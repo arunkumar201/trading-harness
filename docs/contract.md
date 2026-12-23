@@ -42,7 +42,15 @@ connector lives in the API and adds `get_world_events`, `get_world_market_data`.
 
 ## `apps/api` (FastAPI, port 8000)
 
-All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
+All JSON is snake_case. The web app's types come from this API: after a change to its shapes, run
+`scripts/generate-api-types.sh` and commit `apps/web/src/api/schema.gen.ts`. CI fails while that file is old.
+
+Money and prices of the paper account are decimal text, such as `"100000000.01"`, because a JSON number
+can't hold every amount: all rupee fields of `AccountSnapshot`, `OrderView`, `OrderTicket`, `RiskLimits` (also
+`tick_size`) and drafts. A ticket's `price` and `trigger_price` are also accepted as numbers. Share counts
+are whole numbers. Market prices and backtest results are numbers, since nothing is booked from them.
+
+Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 `X-Request-ID` is the trace id. The OpenAPI document is at `/api/openapi.json`, behind login.
 
 | Method and path | Returns |
@@ -127,6 +135,8 @@ sends a `: still working` comment line every 15 seconds.
 // OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
 ```
 
+- The web app builds its backtest form from the `input_schema` of `run_backtest` in `GET /api/v1/tools`: the
+  choices of `strategy` and `costs`, and `minimum`, `maximum` and `default` of each number.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),
