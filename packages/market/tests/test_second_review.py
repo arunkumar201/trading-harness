@@ -77,7 +77,8 @@ def test_the_open_is_not_stale_because_of_the_pre_open_price() -> None:
     feed = feed_at(clock)
     play(feed, clock, tick("09:07:00", 100))
     assert feed.quality(INFY, at("09:15:05")) is Quality.OK
-    assert feed.quality(INFY, at("09:15:20")) is Quality.STALE
+    assert feed.quality(INFY, at("09:15:59")) is Quality.OK
+    assert feed.quality(INFY, at("09:16:01")) is Quality.STALE
     assert feed.quality(INFY, at("09:15:05", NEXT)) is Quality.STALE, "yesterday's price is old"
 
 
