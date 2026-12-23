@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from src.tools.path_utils import FileRoots
-
 import hashlib
 import io
 import json
@@ -284,47 +282,3 @@ def load_frozen_benchmark(manifest_path: str, manifest: dict, config: dict) -> F
     prices = read_benchmark_prices(raw, entry.get("timezone"))
     visible = slice_calendar(prices, config["start_date"], config["end_date"]).copy()
     return FrozenBenchmarkInput(ticker, visible)
-
-
-def load_frozen_frames(manifest_path: str, config: dict, *, roots: FileRoots) -> tuple[dict, dict]:
-    """Read sealed price inputs, filtering before a strategy sees any rows.
-
-    Args:
-        manifest_path: Manifest inside an allowed run root.
-        config: Requested symbols, date range, and bar interval.
-
-    Returns:
-        Frames and the original snapshot metadata.
-
-    Raises:
-        ValueError: If a file changed, escapes the snapshot, or lacks coverage.
-    """
-    from src.tools.path_utils import safe_run_dir
-
-    path = Path(manifest_path).expanduser().resolve()
-    safe_run_dir(str(path.parent), roots=roots)
-    manifest = json.loads(path.read_text(encoding="utf-8"))
-    if manifest.get("schema_version") != 1:
-        raise ValueError("unsupported frozen-data manifest")
-    if manifest.get("interval") != config.get("interval", "1D"):
-        raise ValueError("frozen data interval differs from the requested interval")
-    frames = {}
-    for code in config["codes"]:
-        code = code.removeprefix("local:")
-        entry = manifest.get("frames", {}).get(code)
-        if entry is None:
-            raise ValueError(f"frozen snapshot has no data for {code}")
-        raw = read_frozen_input(path.parent, entry, code)
-        frame = read_calendar_csv(raw, calendar_timezone(entry))
-        if not isinstance(frame.index, pd.DatetimeIndex) or not frame.index.is_unique:
-            raise ValueError(f"frozen input needs distinct dated bars: {code}")
-        frame = frame.sort_index()
-        frame = slice_calendar(frame, config["start_date"], config["end_date"]).copy()
-        if frame.empty:
-            raise ValueError(f"frozen input has no bars in the requested window: {code}")
-        if not {"open", "high", "low", "close"}.issubset(frame.columns):
-            raise ValueError(f"frozen input lacks OHLC fields: {code}")
-        validate_ohlc(frame, strategy="raise", allow_nonpositive_prices=config.get("allow_nonpositive_prices", False))
-        frame.attrs.update(frame_attrs(entry, code))
-        frames[code] = frame
-    return frames, manifest
