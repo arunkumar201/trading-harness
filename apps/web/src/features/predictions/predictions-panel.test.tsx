@@ -301,3 +301,9 @@ it("promises nothing", async () => {
   expect(container).not.toHaveTextContent(/expected profit|guaranteed/i);
   expect(container).toHaveTextContent("Forecasts are estimates and are often wrong.");
 });
+
+it("names a BSE stock as the rest of the workspace does", async () => {
+  usePreferences.setState({ symbol: "BSE:TCS" });
+  show();
+  expect(await screen.findByRole("region", { name: "Forecast for TCS BSE" })).toBeVisible();
+});
