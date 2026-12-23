@@ -98,14 +98,18 @@ for (const theme of ["dark", "light"] as const) {
     for (const tab of [
       "Positions",
       "Orders",
+      "Risk",
       "Alerts",
       "Predictions",
       "Backtests",
       "News",
+      "Audit",
+      "Data",
       "Screener",
     ]) {
       await page.getByRole("tab", { name: tab }).click();
-      await page.waitForTimeout(300);
+      await expect(page.getByRole("tabpanel", { name: tab })).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);
       const { violations } = await new AxeBuilder({ page }).analyze();
       expect(violations.map(({ id, nodes }) => [tab, id, nodes[0]?.html])).toEqual([]);
     }
@@ -119,6 +123,9 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
     "Watchlist",
     "Trade",
     "Positions",
+    "Risk",
+    "Audit",
+    "Data",
     "Chat",
     "Screener",
     "Alerts",

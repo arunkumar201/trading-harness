@@ -114,6 +114,18 @@ class Audit:
         await session.execute(update(AuditHeadRow).where(AuditHeadRow.id == 1).values(hash=digest))
 
 
+async def read_page(
+    sessions: Sessions, *, before: int | None, limit: int
+) -> tuple[list[AuditRow], int | None]:
+    """Up to ``limit`` rows older than ``before``, newest first, and where the next page starts."""
+    query = select(AuditRow).order_by(AuditRow.seq.desc()).limit(limit + 1)
+    if before is not None:
+        query = query.where(AuditRow.seq < before)
+    async with sessions() as session:
+        rows = list((await session.scalars(query)).all())
+    return rows[:limit], rows[limit - 1].seq if len(rows) > limit else None
+
+
 async def verify(sessions: Sessions) -> AuditCheck:
     """Walk the whole chain and report the first row that was changed, removed or added."""
     async with sessions() as session:

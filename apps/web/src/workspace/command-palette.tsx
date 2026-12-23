@@ -25,10 +25,13 @@ const PANELS: [LeftTab | DockTab, string][] = [
   ["screener", "Screener"],
   ["positions", "Positions"],
   ["orders", "Orders"],
+  ["risk", "Risk"],
   ["alerts", "Alerts"],
   ["predictions", "Predictions"],
   ["backtests", "Backtests"],
   ["news", "News"],
+  ["audit", "Audit"],
+  ["data", "Data"],
 ];
 
 export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {

@@ -1,0 +1,20 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "web: dev server",
+      "type": "shell",
+      "command": "pnpm --dir apps/web dev",
+      "options": { "env": { "VITE_DATA_SOURCE": "api" } },
+      "isBackground": true,
+      "problemMatcher": {
+        "pattern": { "regexp": "^error: (.*)$", "message": 1 },
+        "background": {
+          "activeOnStart": true,
+          "beginsPattern": "VITE",
+          "endsPattern": "Local.*http"
+        }
+      }
+    }
+  ]
+}

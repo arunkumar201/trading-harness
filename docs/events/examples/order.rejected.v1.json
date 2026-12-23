@@ -1,0 +1,14 @@
+{
+  "event_id": "a8bec0af-bbef-57a3-ac9f-16e06a0e6ec1",
+  "type": "order.rejected.v1",
+  "occurred_at": "2026-12-22T04:31:10Z",
+  "producer": "core",
+  "stream_key": "paper-main",
+  "sequence": 11,
+  "trace_id": "example-trace",
+  "payload": {
+    "order_id": "paper-4",
+    "reason_code": "VENUE_REFUSED",
+    "reason": "The stock is suspended."
+  }
+}

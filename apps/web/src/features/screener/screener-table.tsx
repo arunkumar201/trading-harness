@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
+import { SpacerRow } from "@/components/spacer-row";
 import { useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -109,7 +110,7 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
       >
         <TableHeader sort={sort} onSort={onSort} />
         <tbody>
-          <Spacer height={before} />
+          <SpacerRow height={before} />
           {rows.map(({ index, key }) => {
             const item = items[index];
             return (
@@ -131,22 +132,9 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
               )
             );
           })}
-          <Spacer height={after} />
+          <SpacerRow height={after} />
         </tbody>
       </table>
     </div>
-  );
-}
-
-/**
- * Stands in for the rows that are not drawn, so the scroll bar has the right length. One cell with
- * no colSpan: a wider one would give space to the columns that narrow panels hide.
- */
-function Spacer({ height }: { height: number }) {
-  if (height <= 0) return null;
-  return (
-    <tr aria-hidden>
-      <td aria-hidden style={{ height, padding: 0, border: 0 }} />
-    </tr>
   );
 }

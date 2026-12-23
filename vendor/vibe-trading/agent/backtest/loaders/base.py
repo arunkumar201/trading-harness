@@ -45,151 +45,20 @@ def acquisition_error_kind(exc: Exception) -> str:
 
 
 
-# The supported LSE contract settles in GBP. Yahoo may declare an individual
-# ``.L`` line in pence (``GBp``), pounds (``GBP``), another currency, or no
-# currency at all. Loaders must normalize declared pence to pounds and reject
-# every non-GBP/unknown line before the static GBP market accounting sees it.
-_GBP_PENCE_CURRENCY = "GBp"
-_PRICE_COLUMNS = ("open", "high", "low", "close")
-_UK_EQUITY_PATTERN = re.compile(r"^[A-Z0-9&.\-]+\.L$", re.I)
-# Venues that list lines in a second currency, whose market is one static
-# pool in the first. BYMA quotes GGAL.BA in ARS and GGALD.BA in USD (the
-# trailing D is not a rule: YPFD.BA is a peso line); the TSX quotes DLR.TO in
-# CAD and DLR-U.TO in USD. Yahoo declares each, and every priced source in
-# these markets' chains is Yahoo or yfinance, so the declared currency decides.
-_SINGLE_CURRENCY_VENUES: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"^[A-Z0-9]{4}\.T$", re.I), "JPY"),
-    (re.compile(r"^[A-Z0-9&.\-]+\.BA$", re.I), "ARS"),
-    (re.compile(r"^[A-Z0-9]+\.SA$", re.I), "BRL"),
-    (re.compile(r"^[A-Z0-9&.\-]+\.(?:TO|V)$", re.I), "CAD"),
-    # Euronext, Xetra, SIX and Borsa Italiana also list ETF lines in USD/GBP
-    # beside the home-currency line; only the home line enters the pool.
-    (re.compile(r"^[A-Z0-9&.\-]+\.(?:DE|PA|AS|MI)$", re.I), "EUR"),
-    (re.compile(r"^[A-Z0-9&.\-]+\.SW$", re.I), "CHF"),
-    (re.compile(r"^[A-Z0-9&.\-]+\.WA$", re.I), "PLN"),
-    # TWSE also lists foreign-currency ETF lines (Yahoo: 00625K.TW CNY,
-    # 00636K.TW USD); the Taiwan engine prices in TWD only.
-    (re.compile(r"^[A-Z0-9]+\.TWO?$", re.I), "TWD"),
-)
-
-
-def _venue_currency(code: str) -> str | None:
-    """Return the one currency a symbol's venue pool accepts, or None if unconstrained."""
-    code = str(code).strip()
-    return next(
-        (cur for pattern, cur in _SINGLE_CURRENCY_VENUES if pattern.match(code)), None
-    )
-
-
-def is_lse_symbol(code: str) -> bool:
-    """Return whether a project symbol uses the supported LSE ``.L`` form.
-
-    The suffix identifies the venue, not the quote currency. Every caller must
-    still inspect source metadata through :func:`normalize_lse_quote_currency`
-    before emitting bars.
-    """
-    return bool(_UK_EQUITY_PATTERN.match(str(code).strip()))
-
-
-def scale_pence_to_currency(
-    frame: pd.DataFrame, currency: str
-) -> tuple[pd.DataFrame, str]:
-    """Convert GBp-quoted OHLC prices to GBP (÷100) when the source says GBp.
-
-    Args:
-        frame: OHLCV frame with float price columns.
-        currency: Quote currency declared by the source (e.g. ``"GBp"`` for
-            LSE pence-quoted names; ``"USD"``/``"EUR"``/``"GBP"`` pass
-            through).
-
-    Returns:
-        ``(frame, applied)``: the (possibly scaled) frame, and the conversion
-        applied — ``"GBp→GBP (÷100)"`` when scaled, else ``"none"``.
-    """
-    if currency != _GBP_PENCE_CURRENCY or frame is None or frame.empty:
-        return frame, "none"
-    scaled = frame.copy()
-    for column in _PRICE_COLUMNS:
-        scaled[column] = scaled[column] / 100.0
-    return scaled, "GBp→GBP (÷100)"
-
-
-def declared_currency_required(code: str) -> bool:
-    """Return whether ``code``'s suffix names a venue that quotes in several currencies.
-
-    A loader must read the source's declared currency for such a symbol and
-    pass it to :func:`normalize_declared_quote_currency` before emitting bars.
-    """
-    return is_lse_symbol(code) or _venue_currency(code) is not None
-
-
 def normalize_declared_quote_currency(
     frame: pd.DataFrame, code: str, currency: str | None
 ) -> pd.DataFrame:
-    """Hold a frame to its market's currency contract and record the declared quote.
-
-    Args:
-        frame: Normalized OHLCV frame.
-        code: The project symbol the frame belongs to.
-        currency: Quote currency declared by the source, if any.
-
-    Returns:
-        The frame with ``attrs["quote_currency"]`` set whenever a currency was
-        declared (GBP for an LSE line after pence scaling).
+    """Record the declared quote currency, refusing anything but rupees.
 
     Raises:
-        ValueError: If an LSE line is not declared GBP/GBp, or a BYMA / TSX
-            line is not declared in its market's currency -- each would enter a
-            single-currency pool in the wrong unit.
+        ValueError: The source declares a currency other than INR.
     """
-    if is_lse_symbol(code):
-        return normalize_lse_quote_currency(frame, currency)
     declared = currency.strip() if isinstance(currency, str) else ""
-    required = _venue_currency(code)
-    if required is not None and declared != required:
-        raise ValueError(
-            f"{code} must be quoted in {required} to enter that market's pool; "
-            f"the source declared {declared or 'no currency'!r}"
-        )
+    if declared and declared != "INR":
+        raise ValueError(f"{code} must be quoted in INR; the source declared {declared!r}")
     if declared:
         frame.attrs["quote_currency"] = declared
     return frame
-
-
-def normalize_lse_quote_currency(
-    frame: pd.DataFrame, currency: str | None
-) -> pd.DataFrame:
-    """Normalize a declared LSE quote into the engine's GBP-only contract.
-
-    Args:
-        frame: Normalized OHLCV frame.
-        currency: Quote currency declared by the source.
-
-    Returns:
-        A frame quoted in GBP with per-symbol conversion provenance attached.
-
-    Raises:
-        ValueError: If the source declares USD/another currency or omits the
-            currency. Passing such bars into the static ``uk_equity=GBP``
-            accounting contract would silently mix currencies.
-    """
-    declared = currency.strip() if isinstance(currency, str) else ""
-    normalized = frame.copy()
-    if declared in {_GBP_PENCE_CURRENCY, "p"}:
-        normalized, conversion = scale_pence_to_currency(
-            normalized, _GBP_PENCE_CURRENCY
-        )
-    elif declared == "GBP":
-        conversion = "none"
-    else:
-        label = declared or "missing"
-        raise ValueError(
-            "LSE quote currency must be declared as GBP or GBp; " f"got {label!r}"
-        )
-
-    normalized.attrs["quote_currency"] = "GBP"
-    normalized.attrs["currency_conversion"] = conversion
-    return normalized
 
 
 class NoAvailableSourceError(Exception):
@@ -473,72 +342,30 @@ def _window_bound(value: str | None, zone: str, *, upper: bool) -> pd.Timestamp 
 def label_intraday_bars(
     frame: pd.DataFrame | None,
     *,
-    source: str,
-    code: str,
     interval: str,
     start_date: str | None = None,
     end_date: str | None = None,
-    declared_timezone: str | None = None,
 ) -> pd.DataFrame | None:
-    """Put a loader's intraday bars on the exchange's clock, stamped at bar open.
-
-    The one place a source's native labels become the project convention: a
-    tz-aware index in the exchange's IANA zone (``calendars.json``
-    ``exchange_timezones``), each label the bar's open. The source's own clock
-    comes from ``intraday_sources``: naive labels are read in its declared
-    zone (``"exchange"`` means the instrument's own zone) and labels that
-    already carry an offset keep their instant. A source stamping bars at
-    their close is moved back to the open: one interval, or to the previous
-    bar's close on the same local day when that is later, so a session's
-    first bar after a break opens where it resumed.
-
-    Daily and coarser intervals are returned unchanged: they keep naive
-    session dates.
+    """Label intraday bar opens on the India exchange clock.
 
     Args:
-        frame: Loader output for one symbol, indexed by bar label.
-        source: Registered loader name.
-        code: Project symbol the frame belongs to.
+        frame: OHLCV frame indexed by bar open, naive (UTC) or timezone-aware.
         interval: Interval the bars were fetched at.
-        start_date: Optional inclusive window start; a date is the exchange's
-            local day.
-        end_date: Optional inclusive window end; a date covers its whole
-            local day.
-        declared_timezone: Exchange zone the source reported for the
-            instrument, used only when its market names none.
+        start_date: Optional inclusive window start; a date is the exchange's local day.
+        end_date: Optional inclusive window end; a date covers its whole local day.
 
     Returns:
-        The relabelled frame with ``attrs`` ``timezone`` (the exchange zone)
-        and ``timestamp_basis`` ``"bar_open"``; ``frame`` itself when it is
-        ``None`` or the interval is not intraday.
-
-    Raises:
-        ValueError: The source declares no intraday clock, or no zone is known
-            for the instrument.
+        The relabelled frame with ``attrs`` ``timezone`` and ``timestamp_basis``;
+        ``frame`` itself when it is ``None`` or the interval is not intraday.
     """
     if frame is None or not is_intraday_interval(interval):
         return frame
-    from src.data_gateway.calendars import exchange_timezone, intraday_source_clock
-
-    clock = intraday_source_clock(source)
-    zone = exchange_timezone(code, declared_timezone)
+    zone = "Asia/Kolkata"  # NSE and BSE; naive labels from a source are UTC
     out = frame.copy()
     index = pd.DatetimeIndex(out.index)
     if index.tz is None:
-        native = zone if clock["timezone"] == "exchange" else clock["timezone"]
-        index = index.tz_localize(native, ambiguous="raise", nonexistent="raise")
+        index = index.tz_localize("UTC")
     index = index.tz_convert(zone)
-    if clock["timestamp_basis"] == "bar_end" and len(index):
-        ends = index
-        opens = ends - interval_timedelta(interval)
-        previous = ends[:-1]
-        same_day = previous.normalize() == ends[1:].normalize()
-        later = same_day & (previous > opens[1:])
-        values = opens.asi8.copy()
-        values[1:][later] = previous.asi8[later]
-        index = pd.DatetimeIndex(pd.to_datetime(values, utc=True)).tz_convert(zone)
-    elif clock["timestamp_basis"] != "bar_open":
-        raise ValueError(f"source {source!r} declares an unknown timestamp basis {clock['timestamp_basis']!r}")
     index.name = frame.index.name or "trade_date"
     out.index = index
     lower = _window_bound(start_date, zone, upper=False)
@@ -784,34 +611,14 @@ _LOADER_FRAME_METADATA_ATTRS = (
 
 
 def loader_cache_enabled() -> bool:
-    """Return whether the local market-data cache is explicitly enabled.
-
-    Returns:
-        True only when the config yields a real ``True``. Any other value —
-        including a truthy non-bool from a stubbed config — leaves the opt-in
-        cache off.
-    """
-    from src.config.accessor import get_env_config
-
-    return get_env_config().data.vibe_trading_data_cache is True
+    """Return whether the local market-data cache is explicitly enabled."""
+    return os.getenv("VIBE_TRADING_DATA_CACHE", "").strip().lower() in {"1", "true", "yes", "on"}
 
 
 def loader_cache_root() -> Path:
-    """Return the root directory for opt-in loader cache files.
-
-    The configured override is honored only when it is a genuine non-blank
-    ``str``. A non-string value (e.g. a stubbed config in tests) would
-    otherwise reach ``Path()`` via ``__fspath__`` and yield a *relative* path,
-    which resolves against the CWD and writes market data inside the working
-    tree — the repository forbids caching data in the repo.
-
-    Returns:
-        The configured cache root, or the default under the user's home.
-    """
-    from src.config.accessor import get_env_config
-
-    root = get_env_config().data.vibe_trading_data_cache_root
-    if isinstance(root, str) and root.strip():
+    """Return the configured cache root, or the default under the user's home."""
+    root = os.getenv("VIBE_TRADING_DATA_CACHE_ROOT", "")
+    if root.strip():
         return Path(root).expanduser()
     return Path.home() / ".vibe-trading" / "cache" / "loaders"
 
