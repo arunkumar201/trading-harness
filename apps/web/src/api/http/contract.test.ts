@@ -88,6 +88,8 @@ const account: AccountSnapshot = {
     },
   ],
   limits: { max_order_value: "1", max_position_pct: 2, max_open_positions: 3, max_daily_loss: "4" },
+  trading_state: "HALTED",
+  trading_state_reason: "Stop",
   kill_switch: { engaged: true, reason: "Stop" },
   synthetic: true,
   as_of: "2026-12-21",

@@ -30,7 +30,9 @@ export type Health = Api["Health"];
 export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synthetic" | "issues">;
 
 /** Whether this backend asks for a password, and whether this browser has given it. */
-export type Session = From<"SessionView", "required" | "authenticated">;
+/** `role` is null while nobody is signed in. `name` is null for the owner and for scripts. */
+export type Session = From<"SessionView", "required" | "authenticated" | "role" | "name">;
+export type Role = NonNullable<Session["role"]>;
 
 // Market -----------------------------------------------------------------------------------------
 
@@ -337,6 +339,7 @@ export type BacktestRunSummary = From<
 // Paper trading ----------------------------------------------------------------------------------
 
 export type Side = Api["OrderView"]["side"];
+export type TradingState = Api["AccountSnapshot"]["trading_state"];
 export type OrderType = Api["OrderView"]["order_type"];
 export const ORDER_TYPES = [
   "MARKET",
@@ -414,6 +417,8 @@ export type AccountSnapshot = From<
   | "realised_pnl"
   | "unrealised_pnl"
   | "charges_paid"
+  | "trading_state"
+  | "trading_state_reason"
   | "synthetic"
   | "as_of",
   {

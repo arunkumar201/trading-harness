@@ -10,8 +10,8 @@ import { App } from "./app";
 
 vi.mock("@/features/chart", () => ({ ChartPanel: () => <p>Chart</p> }));
 
-const OPEN: Session = { required: false, authenticated: false };
-const LOCKED: Session = { required: true, authenticated: false };
+const OPEN: Session = { required: false, authenticated: false, role: null, name: null };
+const LOCKED: Session = { required: true, authenticated: false, role: null, name: null };
 const refused = async () => {
   throw new ApiError("unauthorized", "Sign in to continue.", 401);
 };
@@ -33,19 +33,24 @@ it("opens the workspace when no sign-in is needed", async () => {
 it("asks for the password first, and for nothing from the backend until then", async () => {
   const getAccount = vi.fn(async () => makeAccount());
   const signIn = vi.fn(async () => {});
-  const user = open({ getSession: async () => LOCKED, getAccount, signIn });
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "trader", name: "asha" });
+  const user = open({ getSession, getAccount, signIn });
   const field = await password();
   expect(getAccount).not.toHaveBeenCalled();
   await user.type(field, "secret{Enter}");
   expect(signIn).toHaveBeenCalledExactlyOnceWith("secret");
   expect(await workspace()).toBeVisible();
+  await waitFor(() => expect(getSession).toHaveBeenCalledTimes(2));
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("secret");
 });
 
 it("goes back to the sign-in when the session has run out", async () => {
   const getSession = vi
     .fn<HarnessApi["getSession"]>()
-    .mockResolvedValueOnce({ required: true, authenticated: true })
+    .mockResolvedValueOnce({ required: true, authenticated: true, role: "admin", name: null })
     .mockResolvedValue(LOCKED);
   open({ getSession, getAccount: refused });
   expect(await password()).toHaveFocus();
@@ -66,7 +71,10 @@ it("opens the workspace when the backend does not answer", async () => {
 
 it("signs out from the palette", async () => {
   const signOut = vi.fn(async () => {});
-  const user = open({ getSession: async () => ({ required: true, authenticated: true }), signOut });
+  const user = open({
+    getSession: async () => ({ required: true, authenticated: true, role: "admin", name: null }),
+    signOut,
+  });
   await workspace();
   await user.keyboard("{Control>}k{/Control}Sign out{Enter}");
   expect(await password()).toBeVisible();

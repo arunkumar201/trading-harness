@@ -66,6 +66,9 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
 8. Tests check what a person sees and does. `src/test/render.tsx` has `renderPanel` with a fake backend.
 9. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
    `confirmDraft`. Nothing else may call it.
+10. "Stop trading" stops with one press, and Ctrl+Shift+Backspace does the same from anywhere in the
+    workspace, also while the account doesn't load. Put no question in front of it, and use that
+    shortcut for nothing else. The question comes on the way back to active.
 
 ## What the backend doesn't have yet
 

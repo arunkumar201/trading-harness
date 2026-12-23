@@ -130,7 +130,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ conversations }) => conversations.get(id), signal),
 
     // The sample lives in this browser, so there is nobody to keep out.
-    getSession: async () => ({ required: false, authenticated: false }),
+    getSession: async () => ({
+      required: false,
+      authenticated: false,
+      role: "admin",
+      name: null,
+    }),
     signIn: () => respond(() => undefined),
     signOut: () => respond(() => undefined),
   };

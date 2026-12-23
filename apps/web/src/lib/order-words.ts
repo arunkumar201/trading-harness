@@ -1,4 +1,4 @@
-import type { OrderStatus, OrderView, Side } from "@/api/types";
+import type { OrderStatus, OrderView, Side, TradingState } from "@/api/types";
 import { formatInr, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
@@ -10,6 +10,12 @@ export const STATUS_WORD: Record<OrderStatus, string> = {
   COMPLETE: "Filled",
   CANCELLED: "Cancelled",
   REJECTED: "Rejected",
+};
+
+export const STATE_WORD: Record<TradingState, string> = {
+  ACTIVE: "Active",
+  REDUCING: "Reducing only",
+  HALTED: "Halted",
 };
 
 export const isWaiting = (status: OrderStatus): boolean =>

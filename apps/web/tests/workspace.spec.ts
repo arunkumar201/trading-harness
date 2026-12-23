@@ -45,6 +45,9 @@ test("trades from the chat only after Confirm, and tests a strategy there", asyn
   await expect(draft).toContainText("Filled");
   await expect(draft).toBeFocused();
   await expect(orders).toHaveCount(before + 1);
+  await page.getByRole("tab", { name: "Positions" }).click();
+  const positions = page.getByRole("tabpanel", { name: "Positions" });
+  await expect(positions.getByRole("row", { name: /TCS/ })).toBeVisible();
   await box.fill("/backtest momentum");
   await box.press("Escape");
   await box.press("Enter");
@@ -66,10 +69,22 @@ test("draws every timeframe and keeps the choice after a reload", async ({ page 
 
 test("stops trading and refuses orders until it is allowed again", async ({ page }) => {
   await open(page);
+  const banner = page.getByRole("banner");
+  const review = page.getByRole("button", { name: "Review order" });
+  await expect(banner).toContainText("Active");
   await page.getByRole("button", { name: "Stop trading" }).click();
-  await page.getByRole("alertdialog").getByRole("button", { name: "Stop trading" }).click();
-  await expect(page.getByRole("banner")).toContainText("Trading stopped");
-  await expect(page.getByRole("button", { name: "Review order" })).toBeDisabled();
+  await page.getByRole("dialog").getByRole("button", { name: "Done for now" }).click();
+  await expect(banner).toContainText("Halted");
+  await expect(review).toBeDisabled();
+  await page.getByRole("button", { name: "Allow trading again" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Allow paper trading again?" })
+    .getByRole("button", { name: "Allow trading again" })
+    .click();
+  await expect(banner).toContainText("Active");
+  await expect(review).toBeEnabled();
+  await page.keyboard.press("Control+Shift+Backspace");
+  await expect(banner).toContainText("Halted");
 });
 
 for (const theme of ["dark", "light"] as const) {

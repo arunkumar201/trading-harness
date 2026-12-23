@@ -20,6 +20,7 @@ import { useDark } from "@/workspace/theme";
 import { Workspace } from "@/workspace/workspace";
 
 const MAX_RETRIES = 2;
+const SIGNED_OUT: Session = { required: true, authenticated: false, role: null, name: null };
 
 /** Trying again can fix a dropped connection, never a refusal. */
 const shouldRetry = (count: number, error: Error): boolean =>
@@ -47,13 +48,15 @@ function Screen() {
   if (!isFetched) return <LoadingState label="Opening the workspace" />;
   // With no answer the workspace opens all the same, where each panel says what is wrong.
   if (!data?.required || data.authenticated) {
-    return <Workspace onSignedOut={() => setSession({ required: true, authenticated: false })} />;
+    return <Workspace onSignedOut={() => setSession(SIGNED_OUT)} />;
   }
   return (
     <SignIn
       onSignedIn={() => {
         queries.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== keys.session[0] });
-        setSession({ required: true, authenticated: true });
+        setSession({ ...SIGNED_OUT, authenticated: true });
+        // For the name and the role, which the sign-in itself does not say.
+        void queries.invalidateQueries({ queryKey: keys.session });
       }}
     />
   );

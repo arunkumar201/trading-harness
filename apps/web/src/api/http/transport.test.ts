@@ -194,7 +194,7 @@ describe("session", () => {
   });
 
   it("reads whether a sign-in is needed", async () => {
-    const session = { required: true, authenticated: false };
+    const session = { required: true, authenticated: true, role: "trader", name: "asha" };
     const { api, paths } = apiWith(() => json(session));
     expect(await api.getSession()).toEqual(session);
     expect(paths()).toEqual(["/api/v1/session"]);

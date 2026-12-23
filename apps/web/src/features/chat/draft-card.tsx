@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
 import type { OrderDraft, OrderType } from "@/api/types";
@@ -7,7 +7,7 @@ import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { formatInr, formatQuantity, formatTime } from "@/lib/format";
 import { exchangeOf, tickerOf } from "@/lib/instrument";
-import { orderName, outcomeText, STATUS_WORD } from "@/lib/order-words";
+import { orderName, outcomeText, SIDE_WORD, STATUS_WORD } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 import { useIntents } from "@/workspace/preferences";
 
@@ -23,8 +23,8 @@ const TYPE_WORD: Record<OrderType, string> = {
   "SL-M": "Stop-loss, then market",
 };
 
-/** An order the chat proposes. Only a press on Confirm places it. */
-export function DraftCard({ draft }: { draft: OrderDraft }) {
+/** An order the chat proposes. Only a press on Confirm places it. `synthetic` is about its prices. */
+export function DraftCard({ draft, synthetic }: { draft: OrderDraft; synthetic: boolean }) {
   const { id, ticket, expires_at } = draft;
   const api = useApi();
   const queries = useQueryClient();
@@ -66,7 +66,7 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
             <p className="min-w-0 font-semibold break-words">{orderName(ticket)}</p>
             <SampleBadge label="Paper money" />
           </div>
-          <Details draft={draft} atClose={api.kind === "api"} />
+          <Details draft={draft} synthetic={synthetic} atClose={api.kind === "api"} open={open} />
         </>
       )}
       <p role="status" className={cn("break-words", bad && "text-destructive")}>
@@ -112,9 +112,21 @@ export function DraftCard({ draft }: { draft: OrderDraft }) {
   );
 }
 
-function Details({ draft, atClose }: { draft: OrderDraft; atClose: boolean }) {
+function Details({
+  draft,
+  synthetic,
+  atClose,
+  open,
+}: {
+  draft: OrderDraft;
+  synthetic: boolean;
+  atClose: boolean;
+  open: boolean;
+}) {
   const { ticket } = draft;
-  const lines: [string, string][] = [
+  const lines: [string, ReactNode][] = [
+    ["Account", "Paper account"],
+    ["Side", SIDE_WORD[ticket.side]],
     ["Stock", `${tickerOf(ticket.symbol)}, ${exchangeOf(ticket.symbol)}`],
     [
       "Quantity",
@@ -129,9 +141,12 @@ function Details({ draft, atClose }: { draft: OrderDraft; atClose: boolean }) {
     ["Price", ticket.price === null ? "The market price" : `${formatInr(ticket.price)} or better`],
     ["Value, about", formatInr(draft.estimated_value)],
     ["Charges, about", formatInr(draft.estimated_charges)],
+    ["Price data", synthetic ? "Sample data, not a real market" : "From the market"],
   );
   // The backend never fills at the moment an order is placed. The sample market does.
   if (atClose) lines.push(["Fills", "At the next session's close or later"]);
+  // Not in the status line below, which a screen reader would read out each second.
+  if (open) lines.push(["Time left", <TimeLeft key="time" until={draft.expires_at} />]);
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
       {lines.map(([name, value]) => (
@@ -142,6 +157,16 @@ function Details({ draft, atClose }: { draft: OrderDraft; atClose: boolean }) {
       ))}
     </dl>
   );
+}
+
+function TimeLeft({ until }: { until: string }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.ceil((Date.parse(until) - now) / 1000));
+  return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
 }
 
 const MAY_EXIST = "The order may have gone through. Look under Orders before you ask again.";

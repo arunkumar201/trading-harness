@@ -64,12 +64,16 @@ export function OrderTicketPanel() {
           <CloseNote symbol={session.symbol} className="w-full text-right" />
         </div>
       </header>
-      {account.data?.kill_switch.engaged && (
+      {account.data && account.data.trading_state !== "ACTIVE" && (
         <div role="status" className="border-b px-3 py-2">
-          <p className="font-medium text-destructive">Trading is stopped</p>
+          <p className="font-medium text-destructive">
+            {account.data.trading_state === "HALTED"
+              ? "Trading is stopped"
+              : "Only sells go through"}
+          </p>
           <p className="text-muted-foreground">
-            {account.data.kill_switch.reason ?? "New paper orders are blocked."} Use "Allow trading
-            again" in the top bar to go on.
+            {account.data.trading_state_reason ?? "New paper orders are blocked."} Use "Allow
+            trading again" in the top bar to go on.
           </p>
         </div>
       )}

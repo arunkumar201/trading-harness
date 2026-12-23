@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { ApiContext } from "@/api/context";
-import type { AccountSnapshot, DataMeta, Quote } from "@/api/types";
+import type { AccountSnapshot, DataMeta, Quote, TradingState } from "@/api/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LiveFeed } from "@/live/feed";
 import { FeedContext } from "@/live/hooks";
@@ -49,12 +49,22 @@ export function makeAccount(extra: Partial<AccountSnapshot> = {}): AccountSnapsh
       max_open_positions: 10,
       max_daily_loss: "30000.00",
     },
+    trading_state: "ACTIVE",
+    trading_state_reason: null,
     kill_switch: { engaged: false, reason: null },
     synthetic: true,
     as_of: "2026-12-22",
     ...extra,
   };
 }
+
+/** The same account after a change of trading state. */
+export const makeAccountIn = (state: TradingState, reason: string | null = null): AccountSnapshot =>
+  makeAccount({
+    trading_state: state,
+    trading_state_reason: reason,
+    kill_switch: { engaged: state === "HALTED", reason: state === "HALTED" ? reason : null },
+  });
 
 /** A backend where every method fails unless the test supplies it. */
 export function fakeApi(methods: Partial<HarnessApi> = {}): HarnessApi {

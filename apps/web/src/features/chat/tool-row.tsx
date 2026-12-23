@@ -42,7 +42,7 @@ export function ToolRow({ tool }: { tool: ToolCallView }) {
         </span>
       </div>
       {result && <p className="break-words">{result.summary}</p>}
-      {draft && <DraftCard draft={draft} />}
+      {draft && <DraftCard draft={draft} synthetic={result?.synthetic ?? false} />}
       {result && !draft && isDraftTool(tool.name) && (
         <p className="text-destructive">
           This draft can't be read here, so there is nothing to confirm. Use the Trade panel.
