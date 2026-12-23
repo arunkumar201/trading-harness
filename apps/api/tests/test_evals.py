@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import base64
 import socket
-from datetime import date
+import time
+from collections.abc import Iterator
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 from harness.tools import Effect
+from harness_api.evals import chat
 from harness_api.evals.chat import Case, invented, load_cases, main, run_case
 
 TODAY = date(2026, 12, 23)
@@ -107,10 +110,28 @@ async def test_a_good_answer_passes() -> None:
         ({"question": "buy 3 ZELQORA", "script": [{"calls": [["draft_paper_order", ORDER]]}, {}]},
          "drafts"),
         ({"draft": ORDER}, "drafts"),
+        # The question gives no permission, so the call is refused, and that is not a call.
+        ({"tools": ["start_research"], "script": [
+            {"calls": [["start_research", {"symbol": "ZELQORA"}]]}, {"say": "1507.6"}]},
+         "not called: start_research"),
     ],
 )  # fmt: skip
 async def test_a_bad_turn_fails(changes: dict[str, Any], failure: str) -> None:
     assert any(failure in found for found in await run_case(case(**changes)))
+
+
+@pytest.fixture(params=["Etc/GMT-14", "Etc/GMT+12"])  # one of them is always on another day
+def far_from_utc(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    with monkeypatch.context() as patch:
+        patch.setenv("TZ", request.param)
+        time.tzset()
+        yield
+    time.tzset()
+
+
+async def test_today_is_the_day_the_prompt_gives(far_from_utc: None) -> None:
+    today = datetime.now(UTC).date()
+    assert await run_case(case(script=answering(f"1,507.60, and today is {today}."))) == []
 
 
 def test_a_case_cannot_fake_what_changes_the_account() -> None:
@@ -160,3 +181,11 @@ def test_a_real_model_needs_a_key(
 ) -> None:
     assert main(["--model", "gemini"]) == 2
     assert "GEMINI_API_KEY" in capsys.readouterr().out
+
+
+def test_no_cases_is_a_failure(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(chat, "load_cases", lambda: [])
+    assert main([]) == 2
+    assert "No chat cases" in capsys.readouterr().out

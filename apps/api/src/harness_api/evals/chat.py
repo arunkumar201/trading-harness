@@ -15,7 +15,7 @@ import re
 import sys
 import tempfile
 from collections.abc import AsyncIterator, Iterator
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -62,7 +62,7 @@ class Case(BaseModel):
     # What reading tools answer: a ToolResult, or {"error": "..."}.
     results: dict[str, dict[str, Any]] = {}
     setup: list[Literal["open_order", "halted", "research_run"]] = []
-    tools: list[str] = []  # these must be called
+    tools: list[str] = []  # these must be called, and not refused
     facts: list[str] = []  # the answer must say these
     absent: list[str] = []  # and must not say these
     allow: list[str] = []  # figures the answer may repeat from the question
@@ -309,10 +309,11 @@ async def _turn(services: Services, case: Case, model: BaseChatModel | None) -> 
         event, data = head.removeprefix("event: "), orjson.loads(body)
         if event == "token":
             answer += data["text"]
-        elif event == "tool_start":
-            called.add(data["name"])
         elif event == "tool_end" and data["ok"]:
+            called.add(data["name"])
             results.append(data["result"])
+        elif event == "tool_end" and "error" in case.results.get(data["name"], {}):
+            called.add(data["name"])  # the case records this error; any other is a refusal
         elif event == "error":
             wrong.append(f"the turn failed: {data['message']}")
     said = answer.replace(",", "").casefold()
@@ -320,7 +321,7 @@ async def _turn(services: Services, case: Case, model: BaseChatModel | None) -> 
     wrong += [f"missing: {f}" for f in case.facts if f.replace(",", "").casefold() not in said]
     wrong += [f"must not say: {a}" for a in case.absent if a.replace(",", "").casefold() in said]
     allowed = [{"allowed": case.allow}]
-    if figures := invented(answer, results + allowed, date.today()):
+    if figures := invented(answer, results + allowed, datetime.now(UTC).date()):
         wrong.append(f"invented figures: {', '.join(figures)}")
     return wrong + _changes(case, before, await _state(services))
 
@@ -370,6 +371,9 @@ def main(argv: list[str] | None = None) -> int:
         model.callbacks = [usage]
 
     cases = load_cases()
+    if not cases:
+        print(f"No chat cases in {CASES}.")
+        return 2
     found = asyncio.run(_run_all(cases, model))
     for case in cases:
         for problem in found[case.id]:
