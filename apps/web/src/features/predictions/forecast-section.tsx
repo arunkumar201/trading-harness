@@ -1,10 +1,12 @@
+import type { ReactNode } from "react";
+
 import type { useStockForecast } from "@/api/tool-queries";
 import type { StockForecast } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { formatDate, toneClass } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
+import { cn } from "@/lib/utils";
 
-import { Figure } from "./figure";
 import { formatReturn, formatShare } from "./words";
 
 interface Props {
@@ -68,5 +70,14 @@ function Figures({ forecast }: { forecast: StockForecast }) {
         />
       </dl>
     </>
+  );
+}
+
+function Figure({ label, value, tone }: { label: string; value: ReactNode; tone?: string }) {
+  return (
+    <div className="flex flex-col justify-between gap-0.5">
+      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dd className={cn("font-semibold", tone)}>{value}</dd>
+    </div>
   );
 }

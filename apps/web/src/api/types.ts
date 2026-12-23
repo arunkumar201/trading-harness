@@ -264,9 +264,6 @@ export interface RankedStock {
 
 /** Either list can be empty. That is a normal answer. */
 export interface StockRankings {
-  /** Missing when nothing is saved. */
-  model_id: string | null;
-  data_kind: "real" | "sample" | null;
   as_of_session: string | null;
   bullish: RankedStock[];
   bearish: RankedStock[];
@@ -275,32 +272,6 @@ export interface StockRankings {
   rejected: Record<string, number>;
   note: string;
   model_status: "approved" | "experimental" | null;
-}
-
-export interface PredictionModel {
-  model_id: string;
-  checks_passed: number;
-  checks_total: number;
-  /** Their short names, such as `ranks_stocks`. */
-  failed_checks: string[];
-}
-
-/** How the forecasts on record compared with what happened. Fractions, and null while unknown. */
-export interface ForecastScores {
-  /** Always n + unresolved + pending + late. */
-  total: number;
-  /** Those with a result. The figures below are about these. */
-  n: number;
-  unresolved: number;
-  pending: number;
-  late: number;
-  warnings: string[];
-  hit_rate: number | null;
-  hit_rate_ci95: { low: number; high: number } | null;
-  /** How often the price went up. */
-  base_rate: number | null;
-  brier_score: number | null;
-  mean_net_return: number | null;
 }
 
 // Alerts kept by the backend ---------------------------------------------------------------------

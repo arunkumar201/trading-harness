@@ -122,21 +122,10 @@ test("alerts: keeps an alert and refuses one that is already true", async ({ pag
   await expect((await showTab(page, "Alerts")).getByRole("listitem")).toContainText("ZELQORA");
 });
 
-test("predictions: says that there are none, then shows them with their track record", async ({
-  page,
-  stack,
-}) => {
+test("predictions: says that this backend has none yet", async ({ page }) => {
   await open(page);
   const predictions = await showTab(page, "Predictions");
-  await expect(predictions).toContainText("There are no forecasts yet.");
-  await checkAccessibility(page);
-
-  await stack.command("forecasts");
-  await expect(predictions.getByRole("note", { name: "Warning" })).toContainText("SAMPLE DATA");
-  await expect(predictions).toContainText("Chance of a gain");
-  await expect(predictions).toContainText("the model has not passed its release checks");
-  await expect(predictions).toContainText(/Passed \d+ of \d+ release checks/);
-  await expect(predictions).toContainText("40 forecasts on record, 0 with a result, 40 waiting");
+  await expect(predictions).toContainText("The backend doesn't have predictions yet.");
   await checkAccessibility(page);
 });
 

@@ -14,7 +14,7 @@ const PYTHON = resolve("../../.venv/bin/python");
 export interface Stack {
   url: string;
   /** See server.py for the commands. */
-  command: (name: "next-session" | "expire" | "forecasts") => Promise<void>;
+  command: (name: "next-session" | "expire") => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -79,7 +79,7 @@ export const test = base.extend<{ stack: Stack }>({
         command: async (name) => {
           const seen = log.length;
           server.stdin.write(`${name}\n`);
-          await expect.poll(() => log.slice(seen), { timeout: 60_000 }).toContain(`done ${name}`);
+          await expect.poll(() => log.slice(seen)).toContain(`done ${name}`);
         },
       });
     } finally {

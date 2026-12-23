@@ -3,7 +3,6 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { testApi } from "@/api/sample/testing";
-import type { ServicesData } from "@/api/types";
 import { renderPanel } from "@/test/render";
 import { labelOf } from "@/lib/instrument";
 import { usePreferences } from "@/workspace/preferences";
@@ -81,8 +80,6 @@ it("says plainly that no stock passed, and shows a warning it doesn't know in fu
     rejected: { direction_unclear: 8, return_too_small_after_costs: 42 },
     note: "No stock passed the limits for this session.",
     model_status: "approved",
-    model_id: null,
-    data_kind: null,
   };
   show(async (name) => {
     if (name === "get_stock_forecast") {
@@ -108,66 +105,6 @@ it("says when the backend doesn't have predictions", async () => {
 it("names the field when the answer has another shape", async () => {
   show(async () => ({ summary: "", data: {}, source: "x", as_of: null, synthetic: false }));
   expect(await screen.findByText(/can't read \(field data\.bullish\)/)).toBeVisible();
-});
-
-it("shows which checks the model failed and that no forecast has a result yet", async () => {
-  show();
-  const checks = await screen.findByRole("region", { name: "Model checks" });
-  expect(await within(checks).findByText("Passed 0 of 1 release checks.")).toBeVisible();
-  expect(within(checks).getByText("real data")).toBeInTheDocument();
-  const record = screen.getByRole("region", { name: "Track record" });
-  expect(await within(record).findByText(/No forecast is on record yet/)).toBeVisible();
-});
-
-it("shows how earlier forecasts turned out, with the limits of the figures", async () => {
-  const overall = {
-    total: 80,
-    n: 40,
-    unresolved: 0,
-    pending: 40,
-    late: 0,
-    warnings: ["The 40 forecasts end on only 1 different days."],
-    hit_rate: 0.45,
-    hit_rate_ci95: { low: 0.307, high: 0.602 },
-    base_rate: 0.5,
-    brier_score: 0.2534,
-    mean_net_return: -0.004,
-  };
-  const { runTool } = testApi();
-  const spy = vi.fn(async (name: string, args: object) => {
-    const answer = await runTool(name, args);
-    return name === "get_forecast_scorecard"
-      ? { ...answer, data: { scorecard: { overall } } }
-      : answer;
-  });
-  show(spy);
-  const record = await screen.findByRole("region", { name: "Track record" });
-  expect(await within(record).findByText("45.00%")).toBeVisible();
-  expect(record).toHaveTextContent("on sample prices");
-  expect(record).toHaveTextContent("80 forecasts on record, 40 with a result, 40 waiting");
-  expect(record).toHaveTextContent("likely 30.70% to 60.20%");
-  expect(record).toHaveTextContent("-0.40%");
-  expect(record).toHaveTextContent("end on only 1 different days");
-  expect(spy).toHaveBeenCalledWith(
-    "get_forecast_scorecard",
-    { horizon_sessions: 5, is_sample: true, decision: null },
-    expect.anything(),
-  );
-});
-
-it("says how far the backend is while the first forecasts are being made", async () => {
-  const detail = "Sample forecasts are being made. The first ones take a few minutes.";
-  const prediction = { name: "prediction", title: "", health: "degraded", detail, tools: [] };
-  renderPanel(<PredictionsPanel />, {
-    runTool: () =>
-      Promise.reject(
-        new ApiError("tool_error", "No sample forecasts are saved for horizon 5.", 400),
-      ),
-    getServices: async () => ({ services: [prediction] }) as unknown as ServicesData,
-  });
-  expect(await screen.findByText("There are no forecasts yet.")).toBeVisible();
-  expect(await screen.findByText(detail)).toBeVisible();
-  expect(screen.getByRole("radio", { name: "20 sessions" })).toBeVisible();
 });
 
 it("says why a list is kept back, and doesn't call it a normal empty one", async () => {

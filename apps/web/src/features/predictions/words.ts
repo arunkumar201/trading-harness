@@ -25,9 +25,6 @@ export const rejectedText = (rejected: Record<string, number>): string =>
     .map(([reason, count]) => `${count} ${REASONS[reason] ?? reason.replaceAll("_", " ")}`)
     .join(", ");
 
-/** `prob_target_beats_base_rate` is "prob target beats base rate". */
-export const checkName = (name: string): string => name.replaceAll("_", " ");
-
 /** A fraction as a signed return: 0.012 is +1.20% */
 export const formatReturn = (fraction: number): string => formatPercent(fraction * 100);
 

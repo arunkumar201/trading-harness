@@ -1,8 +1,6 @@
 import type {
   AlertNotifications,
   AlertTrigger,
-  ForecastScores,
-  PredictionModel,
   RankedStock,
   ServerAlert,
   StockForecast,
@@ -26,7 +24,6 @@ import {
 /** The `data` of tool results from packages/prediction and packages/monitoring. */
 
 const modelStatus = oneOf(["approved", "experimental"]);
-const dataKind = oneOf(["real", "sample"]);
 
 const forecast = object<StockForecast>({
   forecast_id: text,
@@ -42,7 +39,7 @@ const forecast = object<StockForecast>({
   round_trip_cost: number,
   model_id: text,
   model_status: modelStatus,
-  data_kind: dataKind,
+  data_kind: oneOf(["real", "sample"]),
 });
 
 export const stockForecasts = object<StockForecasts>({
@@ -61,8 +58,6 @@ const counts: Decode<Record<string, number>> = (value, path) =>
   );
 
 export const stockRankings = object<StockRankings>({
-  model_id: nullable(text),
-  data_kind: nullable(dataKind),
   as_of_session: nullable(text),
   bullish: rankedStocks,
   bearish: rankedStocks,
@@ -70,35 +65,6 @@ export const stockRankings = object<StockRankings>({
   rejected: counts,
   note: text,
   model_status: nullable(modelStatus),
-});
-
-export const predictionModels = object<{ models: PredictionModel[] }>({
-  models: list(
-    object({
-      model_id: text,
-      checks_passed: number,
-      checks_total: number,
-      failed_checks: list(text),
-    }),
-  ),
-});
-
-export const forecastScorecard = object<{ scorecard: { overall: ForecastScores } }>({
-  scorecard: object({
-    overall: object({
-      total: number,
-      n: number,
-      unresolved: number,
-      pending: number,
-      late: number,
-      warnings: list(text),
-      hit_rate: nullable(number),
-      hit_rate_ci95: nullable(object({ low: number, high: number })),
-      base_rate: nullable(number),
-      brier_score: nullable(number),
-      mean_net_return: nullable(number),
-    }),
-  }),
 });
 
 /** Python writes a Decimal as text: "1300.50". */

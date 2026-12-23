@@ -39,8 +39,6 @@ const MIN_TURNOVER = 2e7;
 const round = (value: number, digits = 6): number => Number(value.toFixed(digits));
 const chance = (value: number): number => round(Math.min(0.95, Math.max(0.05, value)), 4);
 
-const modelId = (spec: Spec): string => `sample-random-h${spec.horizon}`;
-
 type Forecast = ReturnType<typeof makeForecast>;
 
 function makeForecast(market: SampleMarket, seed: number, symbol: string, spec: Spec) {
@@ -77,7 +75,7 @@ function makeForecast(market: SampleMarket, seed: number, symbol: string, spec: 
     median_turnover: Math.round(at(turnover, TURNOVER_SESSIONS / 2)),
     daily_volatility: volatility,
     regime: "sample",
-    model_id: modelId(spec),
+    model_id: `sample-random-h${spec.horizon}`,
     model_status: "experimental" as const,
     data_kind: "sample" as const,
     data_fingerprint: `sample-${seed}-${session}`,
@@ -198,45 +196,3 @@ export function stockRankings(
     ranking.note,
   );
 }
-
-/** The random numbers are no model, so there is nothing to check but where the prices come from. */
-export function predictionModels(args: { horizon?: number }): ToolResult {
-  const models = SPECS.filter(({ horizon }) => (args.horizon ?? horizon) === horizon).map(
-    (spec) => ({
-      model_id: modelId(spec),
-      checks_passed: 0,
-      checks_total: 1,
-      failed_checks: ["real_data"],
-    }),
-  );
-  return result(
-    { count: models.length, models },
-    null,
-    `${models.length} saved prediction models.`,
-  );
-}
-
-/** Random numbers get no track record. */
-export const forecastScorecard = (): ToolResult => ({
-  summary: "No forecast has a result yet.",
-  data: {
-    scorecard: {
-      overall: {
-        total: 0,
-        n: 0,
-        unresolved: 0,
-        pending: 0,
-        late: 0,
-        warnings: [],
-        hit_rate: null,
-        hit_rate_ci95: null,
-        base_rate: null,
-        brier_score: null,
-        mean_net_return: null,
-      },
-    },
-  },
-  source: "harness-monitoring",
-  as_of: null,
-  synthetic: true,
-});
