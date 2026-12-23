@@ -30,6 +30,7 @@ from sqlalchemy import (
     TypeDecorator,
     UniqueConstraint,
     event,
+    false,
     make_url,
     text,
 )
@@ -374,7 +375,10 @@ class ProcessedEventRow(Base):
 
 
 class JobRow(Base):
-    """Background work. The id comes from who asks, so asking twice makes one job."""
+    """Background work, see ``harness_api.worker.queue``.
+
+    The id comes from who asks, so asking twice makes one job.
+    """
 
     __tablename__ = "jobs"
     __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
@@ -382,8 +386,10 @@ class JobRow(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     kind: Mapped[str] = mapped_column(String(64))
     payload: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
-    status: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16))  # harness_api.worker.queue.JobStatus
     attempts: Mapped[int]
+    progress: Mapped[dict[str, Any]] = mapped_column(JsonColumn, server_default="{}")
+    cancel_requested: Mapped[bool] = mapped_column(server_default=false())
     run_after: Mapped[datetime] = mapped_column(UtcDateTime)
     owner: Mapped[str | None] = mapped_column(String(200))
     lease_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
