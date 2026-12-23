@@ -11,7 +11,7 @@ import { AccountStrip } from "./account-strip";
 
 it("shows live equity and profit since the start, and counts held cash once", async () => {
   const account = makeAccount({
-    cash: 999_000,
+    cash: "999000",
     positions: [makePosition()],
     orders: [makeOrder()],
   });
@@ -21,6 +21,14 @@ it("shows live equity and profit since the start, and counts held cash once", as
   expect(screen.getByText("₹10,00,500")).toBeInTheDocument();
   expect(screen.getByText("+₹500.00 +0.05%")).toBeInTheDocument();
   expect(screen.getByText("₹9,99,000")).toBeInTheDocument();
+});
+
+it("shows a large amount with its last digit right", async () => {
+  const account = makeAccount({ cash: "100000000.01", starting_cash: "100000000.00" });
+  renderPanel(<AccountStrip />, { getAccount: async () => account });
+  // Equity and cash.
+  expect(await screen.findAllByTitle("₹10,00,00,000.01")).toHaveLength(2);
+  expect(screen.getByText(/^\+₹0\.01/)).toBeInTheDocument();
 });
 
 it("stops trading after a question, and allows it again after another", async () => {

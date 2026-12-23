@@ -15,7 +15,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from harness.money import PAISE, exact, inr, money
+from harness.money import PAISE, Rupees, WholePaise, exact, inr, money
 from harness.orders import Side
 from harness.risk.state import TradingState, allows
 
@@ -50,10 +50,10 @@ class ReasonCode(StrEnum):
     CORPORATE_ACTION = "CORPORATE_ACTION"
 
 
-def _whole_paise(tick: float) -> float:
-    if exact(tick) % PAISE:
+def _whole_paise(tick: Decimal) -> Decimal:
+    if tick % PAISE:
         raise ValueError("a tick must be a whole number of paise")
-    return tick
+    return money(tick)
 
 
 class InstrumentRule(BaseModel):
@@ -62,13 +62,13 @@ class InstrumentRule(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
 
     tradable: bool = True
-    tick_size: float | None = Field(default=None, ge=0.01)
+    tick_size: Rupees | None = Field(default=None, ge=PAISE)
     lot_size: int = Field(default=1, ge=1)
     circuit_band_pct: float | None = Field(default=None, gt=0, le=100)
 
     @field_validator("tick_size")
     @classmethod
-    def _tick(cls, tick: float | None) -> float | None:
+    def _tick(cls, tick: Decimal | None) -> Decimal | None:
         return None if tick is None else _whole_paise(tick)
 
 
@@ -81,7 +81,9 @@ class RiskLimits(BaseModel):
     )
 
     version: int = Field(default=1, ge=1, description="Goes up by one with every change.")
-    max_order_value: float = Field(default=200_000, gt=0, description="INR in one order.")
+    max_order_value: WholePaise = Field(
+        default=Decimal(200_000), gt=0, description="INR in one order."
+    )
     max_quantity: int = Field(default=100_000, ge=1, description="Shares in one order.")
     max_position_pct: float = Field(
         default=25, gt=0, le=100, description="Largest share of equity in one stock, in percent."
@@ -93,8 +95,8 @@ class RiskLimits(BaseModel):
         default=100, gt=0, le=100, description="Holdings and waiting buys over equity, in percent."
     )
     max_open_positions: int = Field(default=10, ge=1, description="Stocks held at once.")
-    max_daily_loss: float = Field(
-        default=30_000, gt=0, description="INR lost in one session before trading stops."
+    max_daily_loss: WholePaise = Field(
+        default=Decimal(30_000), gt=0, description="INR lost in one session before trading stops."
     )
     max_drawdown_pct: float = Field(
         default=20, gt=0, le=100, description="Fall from peak equity, in percent, that stops it."
@@ -105,7 +107,9 @@ class RiskLimits(BaseModel):
     circuit_band_pct: float = Field(
         default=20, gt=0, le=100, description="Daily price band around the last close, in percent."
     )
-    tick_size: float = Field(default=0.05, ge=0.01, description="Smallest price step, in INR.")
+    tick_size: Rupees = Field(
+        default=Decimal("0.05"), ge=PAISE, description="Smallest price step, in INR."
+    )
     max_price_age_sessions: int = Field(
         default=1, ge=0, description="Sessions the newest price may be behind the clock."
     )
@@ -121,7 +125,7 @@ class RiskLimits(BaseModel):
 
     @field_validator("tick_size")
     @classmethod
-    def _tick(cls, tick: float) -> float:
+    def _tick(cls, tick: Decimal) -> Decimal:
         return _whole_paise(tick)
 
     @field_validator("instrument_rules")
@@ -133,7 +137,7 @@ class RiskLimits(BaseModel):
         return self.instrument_rules.get(symbol) or _NO_RULE
 
     def tick(self, symbol: str) -> Decimal:
-        return exact(self.rule(symbol).tick_size or self.tick_size)
+        return self.rule(symbol).tick_size or self.tick_size
 
     def band(self, symbol: str) -> Decimal:
         """The daily price band as a fraction."""
@@ -150,7 +154,7 @@ _NO_RULE = InstrumentRule()
 def _strings(value: Any) -> Any:
     if isinstance(value, dict):
         return {k: _strings(v) for k, v in value.items()}
-    return str(exact(value)) if isinstance(value, float) else value
+    return str(exact(value)) if isinstance(value, float | Decimal) else value
 
 
 @dataclass(frozen=True, slots=True)
@@ -266,7 +270,7 @@ def _size(c: RiskContext) -> Denial | None:
             ReasonCode.MAX_QUANTITY,
             f"{c.quantity:,} shares is over the {limits.max_quantity:,} limit for one order.",
         )
-    if c.value > exact(limits.max_order_value):
+    if c.value > limits.max_order_value:
         return Denial(
             ReasonCode.MAX_ORDER_VALUE,
             f"The order is worth about {inr(c.value)}, over the {inr(limits.max_order_value)} "
@@ -292,7 +296,7 @@ def loss_denial(
     limits: RiskLimits, equity: Decimal, day_start: Decimal, peak: Decimal, session: date
 ) -> Denial | None:
     """Set when the day's loss or the fall from the peak has reached its limit."""
-    loss, limit = day_start - equity, money(limits.max_daily_loss)
+    loss, limit = day_start - equity, limits.max_daily_loss
     if loss >= limit:
         return Denial(
             ReasonCode.DAILY_LOSS,

@@ -131,5 +131,5 @@ export const eventsData = object<EventsData>({
       occurred_at: nullable(text),
     }),
   ),
-  meta: object({ source: text, as_of: nullable(text), health, detail: nullable(text) }),
+  meta: object({ source: text, as_of: nullable(text), health, detail: withDefault(text, "") }),
 });

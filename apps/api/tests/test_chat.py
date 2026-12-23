@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -56,7 +57,7 @@ async def test_command_orders(client: Client) -> None:
     (end,) = ended(events)
     draft = end["result"]["data"]["draft"]
     assert (draft["ticket"]["symbol"], draft["ticket"]["quantity"]) == ("ZELQORA", 2)
-    assert draft["estimated_value"] > 0 and draft["estimated_charges"] > 0
+    assert Decimal(draft["estimated_value"]) > 0 and Decimal(draft["estimated_charges"]) > 0
     assert "not placed" in said(events) and "confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
     placed = await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")
@@ -65,7 +66,7 @@ async def test_command_orders(client: Client) -> None:
     (end,) = ended(await client.ask("/buy ZELQORA 1 limit 105"))
     draft = end["result"]["data"]["draft"]
     order = (await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm")).json()
-    assert (order["status"], order["order_type"], order["price"]) == ("OPEN", "LIMIT", 105.0)
+    assert (order["status"], order["order_type"], order["price"]) == ("OPEN", "LIMIT", "105.0")
     (end,) = ended(await client.ask(f"/cancel {order['id']}"))
     assert end["result"]["data"]["order"]["status"] == "CANCELLED"
     account = await client.next_session()

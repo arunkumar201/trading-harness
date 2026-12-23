@@ -1,5 +1,6 @@
-import type { AccountSnapshot, Bar, Side, Timeframe } from "@/api/types";
+import type { AccountSnapshot, Bar, Money, Side, Timeframe } from "@/api/types";
 import { formatQuantity } from "@/lib/format";
+import { toNumber } from "@/lib/money";
 
 import { barTimeAt } from "./time";
 
@@ -44,7 +45,7 @@ export function paperActivity(account: AccountSnapshot, symbol: string): PaperAc
     levels.push({
       id: "position",
       kind: "position",
-      price: position.average_price,
+      price: toNumber(position.average_price),
       title: `Avg ${formatQuantity(position.quantity)}`,
     });
   }
@@ -52,8 +53,9 @@ export function paperActivity(account: AccountSnapshot, symbol: string): PaperAc
     if (order.status !== "OPEN" && order.status !== "PARTIAL") continue;
     const left = formatQuantity(order.quantity - order.filled_quantity);
     const name = `${order.side === "BUY" ? "Buy" : "Sell"} ${left}`;
-    const add = (part: string, price: number | null) => {
-      if (price === null) return;
+    const add = (part: string, amount: Money | null) => {
+      if (amount === null) return;
+      const price = toNumber(amount);
       levels.push({ id: `${order.id}-${part}`, kind: order.side, price, title: `${name} ${part}` });
     };
     add("limit", order.price);
