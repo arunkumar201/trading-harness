@@ -28,13 +28,39 @@ report = build_report(result)  # JSON-ready, with warnings
 - `check_lookahead()` scrambles future prices and volumes, then cuts the future off, and fails a
   strategy whose past decisions change, including one that reads the original source. It names the
   first day and the stocks that changed. Data a strategy took before the check started is not
-  caught, and neither is a choice made from today's stock list.
+  caught, and neither is a choice made from today's stock list. A strategy that raises once the
+  future changed is reported with its error. Weights that differ only in the last digits are not.
 - Charges are the NSE rates of the day, and dated price bands hold back fills at a circuit limit
   (`DatedPaperAccount`). Load the exchange's list with `PriceBands.from_csv`; without it every stock
   is assumed to have a 20% band.
 - Every order passes the paper account's risk checks. A refused or cancelled order is counted in the
   report.
 - A risk limit that engages the kill switch stays engaged, and the report says from which day.
+
+## Month-end and other calendar rules
+
+A strategy sees prices up to `market.last_session()` and gets no trading calendar. Don't work out the
+last session of a month from the dates of a price table taken when the strategy was built:
+`check_lookahead()` fails it, although holidays are known in advance, because it can't tell those
+dates from other news in later prices. Ask the exchange calendar instead:
+
+```python
+from calendar import monthrange
+from datetime import timedelta
+
+from harness.calendar import SessionCalendar
+
+calendar = SessionCalendar()  # SessionCalendar(assume_weekdays=True) for SyntheticProvider
+
+
+def is_month_end(day):  # day = market.last_session()
+    last = day.replace(day=monthrange(day.year, day.month)[1])
+    return calendar.session_count(day + timedelta(days=1), last) == 0
+```
+
+`SessionCalendar` raises `CalendarGap` for a year with no NSE holiday list. Pass such a year's list as
+`extra_holidays`. To trade on the first session of a month you need no calendar: compare the months of
+the last two dates in `market.panel(...)`.
 
 ## Not done yet
 

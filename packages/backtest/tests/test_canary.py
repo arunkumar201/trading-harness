@@ -1,16 +1,18 @@
 """Strategies that peek must be caught, and honest ones must not be."""
 
+from calendar import monthrange
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
 import pytest
 from harness import research
+from harness.calendar import SessionCalendar
 from harness.market import MarketDataProvider, SyntheticProvider
 from harness.research import BacktestSpec
 from harness.testing import FrameProvider, frame
-from harness_backtest import RankedStrategy, check_lookahead
+from harness_backtest import Lookahead, RankedStrategy, check_lookahead
 from harness_backtest.canary import ScrambledFuture
 
 START = date(2024, 7, 1)
@@ -93,6 +95,85 @@ def test_knowing_when_the_data_ends_is_caught(ask: str) -> None:
             return {} if (self._end - market.last_session()).days < 3 else {"A": 0.1}
 
     assert check_lookahead(provider, SellsBeforeTheEnd, checks=3)
+
+
+def test_a_last_digit_difference_is_not_a_peek_but_a_small_one_is() -> None:
+    """Sums over a longer table can round differently, so an honest weight may move by a hair."""
+    provider = FrameProvider(frame({"A": [100.0] * 8}))
+
+    def drifts_by(step: float) -> list[Lookahead]:
+        built = 0
+
+        class Drifts:
+            def __init__(self, _: MarketDataProvider) -> None:
+                nonlocal built
+                self._weight = 0.1 * (1 + built * step)
+                built += 1
+
+            def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
+                return {"A": self._weight}
+
+        return check_lookahead(provider, Drifts, checks=3)
+
+    assert drifts_by(1e-15) == []
+    assert drifts_by(1e-6)
+
+
+def test_a_strategy_that_breaks_without_its_future_is_caught() -> None:
+    provider = FrameProvider(frame({"A": [100.0 + i for i in range(40)]}))
+
+    class ReadsAhead:
+        def __init__(self, _: MarketDataProvider) -> None:
+            self._close = provider.panel(["A"])["close"]["A"]
+
+        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
+            now = len(market.panel(["A"])["close"]) - 1
+            return {"A": 0.1} if self._close.iloc[now + 30] > self._close.iloc[now] else {}
+
+    first, *_ = check_lookahead(provider, ReadsAhead, end=date(2024, 1, 10), checks=3, seeds=())
+
+    assert (first.day, first.symbols) == (date(2024, 1, 1), ("A",))
+    assert first.error is not None
+    assert "IndexError" in first.error
+    assert "panel" not in vars(provider)
+
+
+def test_a_strategy_that_breaks_on_the_real_prices_is_an_error() -> None:
+    class Broken:
+        def __init__(self, _: MarketDataProvider) -> None: ...
+
+        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
+            raise KeyError("no such stock")
+
+    with pytest.raises(KeyError, match="no such stock"):
+        check_lookahead(FrameProvider(frame({"A": [100.0] * 8})), Broken)
+
+
+def test_month_end_comes_from_the_calendar_not_from_later_prices(source: SyntheticProvider) -> None:
+    """The two ways in the README. Both hold a stock on the last session of each month only."""
+    stock = _symbols(source)[:1]
+
+    class FromThePrices:
+        def __init__(self, prices: MarketDataProvider) -> None:
+            days = prices.panel(stock)["close"].index.to_series()
+            self._ends = set(days.groupby(days.dt.to_period("M")).max().dt.date)
+
+        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
+            return _equal(stock) if market.last_session() in self._ends else {}
+
+    class FromTheCalendar:
+        def __init__(self, _: MarketDataProvider) -> None:
+            self._calendar = SessionCalendar(assume_weekdays=True)  # as the made-up prices do
+
+        def decide(self, market: MarketDataProvider) -> Mapping[str, float]:
+            day = market.last_session()
+            month_end = day.replace(day=monthrange(day.year, day.month)[1])
+            left = self._calendar.session_count(day + timedelta(days=1), month_end)
+            return _equal(stock) if left == 0 else {}
+
+    end = date(2024, 8, 16)
+    assert check_lookahead(source, FromThePrices, start=START, end=end, checks=3)
+    assert check_lookahead(source, FromTheCalendar, start=START, end=end, checks=3) == []
 
 
 def _walk_with_a_delisting() -> FrameProvider:

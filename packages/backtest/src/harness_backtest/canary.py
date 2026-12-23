@@ -9,10 +9,12 @@ before the check started is not caught, and neither is today's stock list from `
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+import math
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
+from functools import partial
 from typing import cast
 
 import numpy as np
@@ -128,6 +130,39 @@ class Lookahead:
     day: date  # the decision that changed
     scrambled_after: date  # prices after this day were scrambled or cut off
     symbols: tuple[str, ...]  # the stocks whose weight changed on ``day``
+    error: str | None = None  # what the strategy raised, if it broke once the future changed
+
+
+class _UntilItBreaks:
+    """Asks a strategy until it raises, then decides nothing more."""
+
+    def __init__(self, make: Callable[[], Strategy]) -> None:
+        self._make = make
+        self._strategy: Strategy | None = None
+        self.error: str | None = None
+
+    def decide(self, market: MarketDataProvider) -> Mapping[str, float] | None:
+        if self.error is not None:
+            return None
+        try:
+            if self._strategy is None:
+                self._strategy = self._make()
+            return self._strategy.decide(market)
+        except Exception as error:
+            self.error = f"{type(error).__name__}: {error}"
+            return None
+
+
+def _changed(was: Mapping[str, float] | None, now: Mapping[str, float] | None) -> list[str] | None:
+    """The stocks whose weight differs, or ``None`` if the decision is the same.
+
+    Sums over a longer table can round differently, so the last digits don't count.
+    """
+    if was is None or now is None:
+        return None if was is now else sorted({*(was or {}), *(now or {})})
+    pairs = {s: (was.get(s, 0.0), now.get(s, 0.0)) for s in {*was, *now}}
+    differ = [s for s, (a, b) in pairs.items() if not math.isclose(a, b, abs_tol=1e-12)]
+    return sorted(differ) or None
 
 
 def check_lookahead(
@@ -141,8 +176,9 @@ def check_lookahead(
 ) -> list[Lookahead]:
     """Decisions that changed when the future did. An empty list means none were found.
 
-    Up to ``checks`` decision days are tested, spread over the run. Passing is evidence, not proof:
-    a peek that happens to leave every tested decision the same is missed.
+    A strategy that works on the real prices but raises once the future changed is reported too,
+    with its error. Up to ``checks`` decision days are tested, spread over the run. Passing is
+    evidence, not proof: a peek that happens to leave every tested decision the same is missed.
     """
     real = run_backtest(source, make_strategy(source), start=start, end=end)
     days = list(real.decisions)
@@ -153,18 +189,17 @@ def check_lookahead(
     for day in picked:
         for seed in (*seeds, None):
             future = ScrambledFuture(source, day, seed)
+            strategy = _UntilItBreaks(partial(make_strategy, future))
             with _standing_in(source, future):
-                again = run_backtest(future, make_strategy(future), start=start, end=day)
+                again = run_backtest(future, strategy, start=start, end=day).decisions
             expected = {d: w for d, w in real.decisions.items() if d <= day}
             changed = [
-                d
-                for d in sorted(set(expected) | set(again.decisions))
-                if expected.get(d) != again.decisions.get(d)
+                (d, symbols)
+                for d in sorted({*expected, *again})
+                if (symbols := _changed(expected.get(d), again.get(d))) is not None
             ]
             if changed:
-                was = expected.get(changed[0]) or {}
-                now = again.decisions.get(changed[0]) or {}
-                symbols = tuple(sorted(s for s in {*was, *now} if was.get(s) != now.get(s)))
-                found.append(Lookahead(day=changed[0], scrambled_after=day, symbols=symbols))
+                first, symbols = changed[0]
+                found.append(Lookahead(first, day, tuple(symbols), strategy.error))
                 break
     return found
