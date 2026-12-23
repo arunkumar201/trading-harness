@@ -1,0 +1,266 @@
+"""What only PostgreSQL can show: roles and their rights, append-only tables and partitions.
+
+uv run --all-packages pytest apps/api -m integration
+"""
+
+# ruff: noqa: S608 - only our own constants go into the SQL here
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Any
+
+import httpx
+import pytest
+from api_support import PROVIDER, Client, make_provider
+from harness.testing import SessionClock
+from harness_api.app import create_app
+from harness_api.db import create_engine, downgrade, migrate
+from harness_api.services import Overrides
+from harness_api.settings import Settings
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+pytestmark = pytest.mark.integration
+
+ROLES = ("harness_core", "harness_api", "harness_worker")
+APPEND_ONLY = ("order_events", "ledger_lines", "audit_log")
+NOW = "'2026-12-23 04:00+00'"
+SAMPLE = f"""
+    INSERT INTO accounts VALUES ('a', 'Paper', {NOW});
+    INSERT INTO orders VALUES
+        ('o', 'a', 'key', 'NSE:ZELQORA', 'BUY', 'MARKET', 4, NULL, NULL, 'FILLED', 4, {NOW}, {NOW});
+    INSERT INTO order_events VALUES ('o', 1, 'e1', 'accepted', '{{}}', NULL, {NOW});
+    INSERT INTO fills VALUES ('f', 'o', 4, 10.0525, 1.2, {NOW});
+    INSERT INTO ledger_entries VALUES
+        ('l', 'a', 1, 'FILL', '2026-12-23', 'f', NULL, 0, NULL, NULL, {NOW});
+    INSERT INTO ledger_lines VALUES ('l', 'position:ZELQORA', 40.21);
+    INSERT INTO ledger_lines VALUES ('l', 'charges', 1.2);
+    INSERT INTO ledger_lines VALUES ('l', 'cash', -41.41);
+"""
+BAR = "INSERT INTO bars VALUES ('NSE:ZELQORA', '1d', 'test', '{}', 1, 2, 0.5, 1.5, 100)"
+
+Run = Callable[..., Awaitable[Any]]
+
+
+@pytest.fixture
+async def owner(postgres_server: str) -> AsyncIterator[AsyncEngine]:
+    engine = create_engine(postgres_server)
+    await run(engine, "DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+    await migrate(engine)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def sign_in(owner: AsyncEngine) -> AsyncIterator[Callable[[str], str]]:
+    """The address for a process: a login of its own that has the rights of one role."""
+    for role in ROLES:
+        await run(
+            owner,
+            f"DROP ROLE IF EXISTS test_{role}; "
+            f"CREATE ROLE test_{role} LOGIN PASSWORD 'test' IN ROLE {role}",
+        )
+    yield lambda role: owner.url.set(username=f"test_{role}", password="test").render_as_string(
+        hide_password=False
+    )
+    for role in ROLES:
+        await run(owner, f"DROP ROLE test_{role}")
+
+
+@pytest.fixture
+async def as_role(sign_in: Callable[[str], str]) -> AsyncIterator[dict[str, AsyncEngine]]:
+    engines = {role: create_engine(sign_in(role)) for role in ROLES}
+    yield engines
+    for engine in engines.values():
+        await engine.dispose()
+
+
+async def run(engine: AsyncEngine, sql: str) -> Any:
+    """Run statements in one transaction. Returns the first value of the last one, if it has any."""
+    async with engine.begin() as connection:
+        value = None
+        for statement in filter(str.strip, sql.split(";")):
+            result = await connection.execute(text(statement))
+            value = result.scalar() if result.returns_rows else None
+        return value
+
+
+async def refused(engine: AsyncEngine, sql: str) -> str:
+    with pytest.raises(DBAPIError) as caught:
+        await run(engine, sql)
+    return str(caught.value.orig)
+
+
+async def test_up_down_and_up_again(owner: AsyncEngine) -> None:
+    async def schema() -> list[Any]:
+        async with owner.connect() as connection:
+            rows = await connection.execute(
+                text(
+                    "SELECT table_name, column_name, data_type, numeric_precision, numeric_scale "
+                    "FROM information_schema.columns WHERE table_schema = 'public' ORDER BY 1, 2"
+                )
+            )
+            rights = await connection.execute(
+                text(
+                    "SELECT relname, array(SELECT unnest(relacl)::text ORDER BY 1) FROM pg_class "
+                    "WHERE relnamespace = 'public'::regnamespace AND relname <> 'alembic_version' "
+                    "ORDER BY 1"
+                )
+            )
+            return [*rows.all(), *rights.all()]
+
+    before = await schema()
+    await migrate(owner)
+    assert await schema() == before
+    await downgrade(owner, "-1")
+    await migrate(owner)
+    assert await schema() == before
+    await run(owner, "SELECT add_bars_month('2026-12-23')")
+    await downgrade(owner, "0005")  # before the roles
+    assert not await run(
+        owner, "SELECT count(*) FROM pg_class WHERE relacl::text LIKE '%harness_%'"
+    )
+    await downgrade(owner, "base")
+    await migrate(owner)
+    assert await schema() == before
+
+
+async def test_money_and_times_have_the_right_types(owner: AsyncEngine) -> None:
+    await run(owner, SAMPLE)
+    assert str(await run(owner, "SELECT price FROM fills")) == "10.0525"
+    wrong = """
+        SELECT string_agg(table_name || '.' || column_name, ', ')
+        FROM information_schema.columns
+        WHERE table_schema = 'public' AND (
+            data_type IN ('timestamp without time zone', 'real', 'double precision', 'money')
+            OR data_type = 'numeric' AND (numeric_precision, numeric_scale) <> (20, 4)
+                AND table_name <> 'order_drafts' -- older: a shown estimate in whole paise
+        )
+    """
+    assert await run(owner, wrong) is None
+
+
+async def test_only_core_writes_orders_and_the_ledger(
+    owner: AsyncEngine, as_role: dict[str, AsyncEngine]
+) -> None:
+    for role in ("harness_api", "harness_worker"):
+        for statement in filter(str.strip, SAMPLE.split(";")):
+            assert "permission denied for table" in await refused(as_role[role], statement)
+    await run(as_role["harness_core"], SAMPLE)
+    await run(as_role["harness_core"], "UPDATE orders SET state = 'CANCELED'")
+    for role in ("harness_api", "harness_worker"):
+        for change in ("UPDATE orders SET state = 'FILLED'", "DELETE FROM orders"):
+            assert "permission denied for table orders" in await refused(as_role[role], change)
+        assert await run(as_role[role], "SELECT state FROM orders") == "CANCELED"
+    assert await run(owner, "SELECT sum(amount) FROM ledger_lines") == 0
+
+
+async def test_nobody_changes_the_past(owner: AsyncEngine, as_role: dict[str, AsyncEngine]) -> None:
+    await run(owner, SAMPLE)
+    column = {"order_events": "type = 'x'", "ledger_lines": "amount = 0", "audit_log": "actor = ''"}
+    for table in APPEND_ONLY:
+        for change in (
+            f"UPDATE {table} SET {column[table]}",
+            f"DELETE FROM {table}",
+            f"TRUNCATE {table}",
+        ):
+            for role in ROLES:
+                assert f"permission denied for table {table}" in await refused(
+                    as_role[role], change
+                )
+            # The owner has every right, so for it there is a trigger.
+            assert f"{table} is append-only" in await refused(owner, change)
+
+
+async def test_a_repeat_is_refused(owner: AsyncEngine) -> None:
+    await run(owner, SAMPLE)
+    again = "INSERT INTO processed_events VALUES ('relay', 'e1', now())"
+    await run(owner, again)
+    await run(owner, again.replace("relay", "alerts"))
+    for repeat in (
+        "INSERT INTO orders SELECT 'o2', account_id, idempotency_key, instrument_id, side, "
+        "order_type, quantity, NULL, NULL, state, 0, created_at, updated_at FROM orders",
+        f"INSERT INTO order_events VALUES ('o', 1, 'e2', 'filled', '{{}}', NULL, {NOW})",
+        again,
+    ):
+        with pytest.raises(IntegrityError, match="duplicate key"):
+            await run(owner, repeat)
+
+
+async def test_a_new_month_of_bars_gets_its_partition(as_role: dict[str, AsyncEngine]) -> None:
+    worker = as_role["harness_worker"]
+    december, january = BAR.format("2026-12-31 23:59:59+00"), BAR.format("2027-01-01 00:00+00")
+    assert "no partition of relation" in await refused(worker, december)
+    # Two at once, as two workers would, and then again.
+    add = "SELECT add_bars_month('2026-12-15')"
+    await asyncio.gather(*(run(worker, add) for _ in range(5)))
+    await run(worker, december)
+    assert "no partition of relation" in await refused(worker, january)
+    await run(worker, "SELECT add_bars_month('2027-01-31')")
+    await run(worker, january)
+    rows = "SELECT string_agg(tableoid::regclass::text, ' ' ORDER BY start) FROM bars"
+    assert await run(worker, rows) == "bars_2026_12 bars_2027_01"
+    assert "permission denied" in await refused(as_role["harness_api"], add)
+    assert "permission denied" in await refused(worker, "CREATE TABLE mine (id int)")
+
+
+async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
+    """A migration that adds a table must grant its rights, or no process can use it."""
+    forgotten = """
+        SELECT string_agg(relname, ', ') FROM pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
+            AND relname <> 'alembic_version'
+            AND NOT has_table_privilege('harness_api', oid, 'SELECT')
+    """
+    assert await run(owner, forgotten) is None
+    for role in ("harness_core", "harness_worker"):
+        for table in ("users", "login_sessions", "login_attempts"):
+            may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
+            assert await run(owner, may_read) is False
+
+
+async def test_todays_app_works_with_the_rights_of_its_role(
+    owner: AsyncEngine, sign_in: Callable[[str], str]
+) -> None:
+    password = "correct horse battery"
+    settings = Settings(
+        database_url=sign_in("harness_api"),
+        auto_migrate=False,
+        harness_password=password,
+        live_sample_ticks_per_second=0,
+    )
+    app = create_app(
+        settings,
+        Overrides(
+            provider=PROVIDER,
+            provider_factory=make_provider,
+            clock=SessionClock(PROVIDER),
+            warm_up=False,
+        ),
+    )
+    async with (
+        app.router.lifespan_context(app),
+        Client(transport=httpx.ASGITransport(app), base_url="http://localhost") as client,
+    ):
+        client.headers["origin"] = "http://localhost"
+        wrong = await client.post("/api/v1/session", json={"password": "wrong" * 4})
+        assert wrong.status_code == 401
+        assert (await client.post("/api/v1/session", json={"password": password})).is_success
+        order = {"symbol": "ZELQORA", "side": "BUY", "quantity": 4}
+        assert (await client.post("/api/v1/paper/orders", json=order)).json()["status"] == "OPEN"
+        assert (await client.next_session())["positions"][0]["quantity"] == 4
+        stop = {"engaged": True, "reason": "Stop"}
+        assert (await client.post("/api/v1/paper/kill-switch", json=stop)).is_success
+        assert (await client.post("/api/v1/research/backtests", json={})).is_success
+        assert (await client.ask("/help"))[-1][0] == "done"
+        person = {"name": "asha", "role": "admin", "password": password}
+        assert (await client.post("/api/v1/users", json=person)).status_code == 201
+        assert (await client.patch("/api/v1/users/asha", json={"password": password})).is_success
+        assert (await client.delete("/api/v1/users/asha")).status_code == 409  # the last admin
+        named = {"name": "asha", "password": password}
+        assert (await client.post("/api/v1/session", json=named)).is_success
+        assert (await client.get("/api/v1/session")).json()["name"] == "asha"
+        assert (await client.delete("/api/v1/session")).status_code == 204
+    assert await run(owner, "SELECT count(*) FROM audit_log")

@@ -41,6 +41,26 @@ each() {
 web() {
   need pnpm "Run scripts/setup.sh first."
   pnpm --dir apps/web test
+  bundle
+}
+
+# Everything in the web bundle is public. Build it with a made-up value in each secret setting, also
+# under the VITE_ name that would put it there, and look for that value in what comes out.
+bundle() {
+  local folder name found marker=made-up-secret-in-the-bundle
+  folder="$(mktemp -d)"
+  say "No secret in the web bundle"
+  (
+    while IFS= read -r name; do
+      export "$name=$marker" "VITE_$name=$marker"
+    done < <(grep -oE '^[A-Z_]*(PASSWORD|TOKEN|KEY|SECRET|URL)[A-Z_]*' .env.example)
+    pnpm --dir apps/web exec vite build --outDir "$folder" --emptyOutDir --logLevel warn
+  )
+  [ -f "$folder/index.html" ] || die "The web app was not built"
+  found="$(grep -rl -- "$marker" "$folder" || true)"
+  rm -rf "$folder"
+  [ -z "$found" ] || die "A secret setting ends up in the web bundle:
+$found"
 }
 
 # Builds the app and drives it with sample data. Once per computer, first run:

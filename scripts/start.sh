@@ -30,6 +30,8 @@ fi
 ensure_network
 if $worldmonitor; then scripts/worldmonitor.sh start; fi
 
+# shellcheck disable=SC2119 # the app's own project needs no options
+start_database
 set -- compose
 if $metrics; then set -- "$@" --profile metrics; fi
 docker "$@" up --detach --build --wait --wait-timeout 300 ||

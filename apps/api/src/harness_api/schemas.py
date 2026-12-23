@@ -3,14 +3,25 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self
 
 from harness.market import Bar, DataMeta, Instrument
 from harness.paper import TradingState
 from harness.research import BacktestMetrics, BacktestReport
+from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
-from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    SecretStr,
+    field_validator,
+    model_validator,
+)
 
+from harness_api.context import Role
 from harness_api.worldmonitor.normalise import Event
 
 
@@ -61,6 +72,18 @@ class ServicesView(BaseModel):
 class SessionView(BaseModel):
     required: bool
     authenticated: bool
+    role: Role | None
+    name: str | None = Field(description="Null for the owner and for scripts.")
+
+
+class UserView(BaseModel):
+    name: str
+    role: Role
+    created_at: datetime
+
+
+class UserList(BaseModel):
+    users: list[UserView]
 
 
 class ToolView(BaseModel):
@@ -158,8 +181,69 @@ class ToolRunRequest(_Body):
     arguments: dict[str, Any] = Field(default_factory=dict)
 
 
+def _user_name(value: object) -> object:
+    return value.strip().lower() if isinstance(value, str) else value
+
+
+UserName = Annotated[
+    str,
+    BeforeValidator(_user_name),
+    Field(pattern=r"^[a-z0-9][a-z0-9._-]*$", max_length=32),
+]
+
+
+def _long_enough(value: SecretStr) -> SecretStr:
+    if len(value.get_secret_value()) < 12:
+        raise ValueError("a password needs at least 12 characters")
+    return value
+
+
+NewPassword = Annotated[SecretStr, Field(max_length=1024), AfterValidator(_long_enough)]
+
+
 class LoginRequest(_Body):
+    # Any text, so that a wrong name gets the same answer as a wrong password.
+    name: Annotated[str, BeforeValidator(_user_name)] | None = Field(default=None, max_length=200)
     password: SecretStr = Field(min_length=1, max_length=1024)
+
+
+class NewUserRequest(_Body):
+    name: UserName
+    role: Role
+    password: NewPassword
+
+
+class UserChangeRequest(_Body):
+    role: Role | None = None
+    password: NewPassword | None = None
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.role is None and self.password is None:
+            raise ValueError("give a role or a password")
+        return self
+
+
+class LimitsRequest(_Body):
+    """The whole set of limits, with the ``version`` they were edited from."""
+
+    limits: RiskLimits
+    reason: str = Field(min_length=1, max_length=200)
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("give a reason")
+        return value.strip()
+
+    @field_validator("limits")
+    @classmethod
+    def _all_of_them(cls, value: RiskLimits) -> RiskLimits:
+        # One left out would quietly go back to its default.
+        if missing := sorted(set(RiskLimits.model_fields) - value.model_fields_set):
+            raise ValueError(f"send every limit; missing: {', '.join(missing)}")
+        return value
 
 
 class KillSwitchRequest(_Body):

@@ -43,12 +43,13 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
             stop = asyncio.Event()  # never set: closing cancels the task, and its runs resume
             worker = asyncio.create_task(services.research.service.work(stop))
             services.background.add(worker)
-        if not access.login_required:
+        if not access.configured:
             log.warning(
                 "no_login",
                 detail="Anyone who can reach this port can use the API."
                 if settings.allow_open_api
-                else "No password or token is set. Only this machine can use the API.",
+                else "No password or token is set. Until there is a user, only this machine can "
+                "use the API.",
             )
         log.info(
             "started",
@@ -83,7 +84,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "DELETE"],
+        allow_methods=["GET", "POST", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
         expose_headers=["Server-Timing", "X-Request-ID"],
     )

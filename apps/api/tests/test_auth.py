@@ -6,6 +6,7 @@ from typing import Any
 import httpx
 import pytest
 from api_support import Client, Connect, client_for, database_down
+from harness_api.context import Caller, Role
 from harness_api.db import LoginSessionRow
 from sqlalchemy import select, update
 
@@ -37,7 +38,12 @@ async def age(client: Client, **by: timedelta) -> None:
 
 async def test_login_and_logout(connect: Connect) -> None:
     async with connect(harness_password=PASSWORD) as client:
-        assert (await client.get(SESSION)).json() == {"required": True, "authenticated": False}
+        assert (await client.get(SESSION)).json() == {
+            "required": True,
+            "authenticated": False,
+            "role": None,
+            "name": None,
+        }
         assert (await client.get(ACCOUNT)).status_code == 401
         wrong = await log_in(client, "wrong password")
         assert (wrong.status_code, wrong.json()["error"]["code"]) == (401, "wrong_password")
@@ -49,7 +55,12 @@ async def test_login_and_logout(connect: Connect) -> None:
         assert cookie.startswith("harness_session=")
         assert "httponly" in cookie and "samesite=strict" in cookie and "path=/" in cookie
         assert "secure" not in cookie  # localhost has no TLS
-        assert (await client.get(SESSION)).json() == {"required": True, "authenticated": True}
+        assert (await client.get(SESSION)).json() == {
+            "required": True,
+            "authenticated": True,
+            "role": "admin",
+            "name": None,
+        }
         assert (await client.get(ACCOUNT)).status_code == 200
 
         value = client.cookies["harness_session"]
@@ -146,7 +157,12 @@ async def test_login_tries_have_a_total_limit(connect: Connect) -> None:
 
 async def test_login_needs_a_password_to_be_set(connect: Connect) -> None:
     async with connect() as client:
-        assert (await client.get(SESSION)).json() == {"required": False, "authenticated": True}
+        assert (await client.get(SESSION)).json() == {
+            "required": False,
+            "authenticated": True,
+            "role": "admin",
+            "name": None,
+        }
         reply = await log_in(client)
         assert reply.status_code == 409 and "HARNESS_PASSWORD" in reply.json()["error"]["message"]
     with pytest.raises(ValueError, match="12 characters"):
@@ -233,6 +249,8 @@ async def test_an_open_api_only_answers_this_machine(
     assert (await other.get(SESSION, headers=headers)).json() == {
         "required": False,
         "authenticated": allowed,
+        "role": "admin" if allowed else None,
+        "name": None,
     }
     assert (await other.get("/healthz")).status_code == 200
 
@@ -266,11 +284,33 @@ async def test_only_a_fresh_login_starts_trading_again(connect: Connect) -> None
         assert kill.status_code == 403
 
         await log_in(client)
-        await age(client, created_at=timedelta(minutes=16))
+        await age(client, created_at=timedelta(minutes=6))
         old = await client.post(path, json=go, headers=OWN)
         assert (old.status_code, old.json()["error"]["code"]) == (403, "fresh_login_required")
         await log_in(client)
         assert (await client.post(path, json=go, headers=OWN)).json()["trading_state"] == "ACTIVE"
+
+
+@pytest.mark.parametrize(
+    ("who", "kind", "admin", "fresh"),
+    [
+        (Caller("session", role=Role.ADMIN, fresh=True), "PERSON", True, True),
+        (Caller("session", role=Role.ADMIN), "PERSON", True, False),
+        (Caller("session", role=Role.TRADER, fresh=True), "PERSON", False, True),
+        (Caller("session", role=Role.VIEWER), "PERSON", False, False),
+        (Caller("session", fresh=True), "PERSON", False, True),
+        (Caller("local", role=Role.ADMIN, fresh=True), "PERSON", True, True),
+        (Caller("token", role=Role.TRADER), "SYSTEM", False, False),
+        (Caller("anonymous"), "SYSTEM", False, False),
+        (Caller(), "SYSTEM", False, False),
+        (Caller("session", role=Role.ADMIN, fresh=True, conversation="c1"), "AGENT", False, False),
+        (Caller("token", conversation="c1"), "AGENT", False, False),
+    ],
+)
+def test_who_a_caller_is_to_the_core(who: Caller, kind: str, admin: bool, fresh: bool) -> None:
+    actor = who.as_actor
+    assert (actor.kind, actor.id) == (kind, who.actor)
+    assert (actor.admin, actor.fresh_login) == (admin, fresh)
 
 
 # --- other --------------------------------------------------------------------------------------

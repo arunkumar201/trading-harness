@@ -9,7 +9,7 @@ You need Docker. To edit code you also need [uv](https://docs.astral.sh/uv/), No
 | `scripts/seed.sh` | Loads sample data into the running app |
 | `scripts/check.sh` | Checks that the running app works |
 | `scripts/stop.sh` | Stops everything and keeps your data |
-| `scripts/dev.sh` | Runs the API and web app without Docker, with live reload |
+| `scripts/dev.sh` | Runs the API and web app without Docker, with live reload. Add `--postgres` for a PostgreSQL in Docker instead of a SQLite file |
 | `scripts/test.sh` | Runs the tests |
 | `scripts/lint.sh` | Checks style and types. Add `--fix` to correct what it can |
 
@@ -26,8 +26,10 @@ No keys are needed to start. `.env.example` lists each one and what it adds.
 ## Good to know
 
 - **Only this computer can open the app.** Sign in with `HARNESS_PASSWORD` from `.env`; scripts send `HARNESS_API_TOKEN`. `scripts/setup.sh` makes both. To let others in, set `BIND_ADDRESS` in `.env`. The web container refuses to start without both. Put a proxy with HTTPS in front before you open it to the internet.
+- **People and roles:** `HARNESS_PASSWORD` signs in the owner. To give someone a login of their own, first make an admin with `docker compose exec api python -m harness_api.auth create-admin`, which asks for a name and a password. An admin adds the others with `POST /api/v1/users`; `docs/contract.md` says what a viewer, a trader and an admin may do.
 - **Real NSE prices:** set `MARKET_PROVIDER=bhavcopy` in `.env`, load the files with `docker compose run --rm api oq sync --start 2024-01-01 --end 2024-12-31`, then run `scripts/start.sh`. They stay in the `market-data` volume.
-- **Database roles:** the app signs in as `harness_app` and the metrics exporter as `harness_monitor`. `harness` is the superuser, for backups and repairs. The roles are made when the database is first created, so a database from before this needs `scripts/stop.sh --delete-data`, which erases it.
+- **Database roles:** the app signs in as `harness_app` and the metrics exporter as `harness_monitor`. `harness` is the superuser, for backups and repairs. `scripts/start.sh` adds the process roles below to an older database. One from before `harness_app` still needs `scripts/stop.sh --delete-data`, which erases it.
+- **One role per process:** `harness_core` writes orders and the ledger, `harness_api` and `harness_worker` can only read them, and nobody, `harness_app` included, can change `order_events`, `ledger_lines` or `audit_log`. The rights are in migration `0006`. A migration that adds a table grants its rights too. The containers don't use these roles yet: `harness_app` still runs everything and applies the migrations. To let a process use one, as `harness`: `ALTER ROLE harness_api LOGIN PASSWORD '...'`, then set its `DATABASE_URL` and `AUTO_MIGRATE=false`.
 - **Research runs inside the API.** To give it its own processes, set `RESEARCH_IN_API=false` in `.env`, run `scripts/start.sh`, then `docker compose --profile worker up --detach --scale worker=3`. With `false` and no worker, research waits in the queue.
 - **Logs:** `docker compose logs --follow api worker`. Each line is JSON.
 - **Database copy:** `docker compose exec -T postgres pg_dump -U harness -Fc harness > harness.dump`
