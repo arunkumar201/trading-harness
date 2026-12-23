@@ -7,8 +7,8 @@ version shows everybody's chats to everybody again.
 Two people may now research the same question at once. A downgrade keeps one of such runs
 and stops the others, because the older index allows only one.
 
-Revision ID: 0009
-Revises: 0008
+Revision ID: 0011
+Revises: 0010
 """
 
 from __future__ import annotations
@@ -16,8 +16,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0009"
-down_revision = "0008"
+revision = "0011"
+down_revision = "0010"
 branch_labels = None
 depends_on = None
 

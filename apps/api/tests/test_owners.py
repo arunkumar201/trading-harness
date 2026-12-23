@@ -250,7 +250,7 @@ async def test_old_rows_become_the_owners_and_go_down_again(
     connect: Connect, database_url: str
 ) -> None:
     engine = create_engine(database_url)
-    await migrate(engine, "0008")
+    await migrate(engine, "0010")
     empty = json.dumps({})
     async with engine.begin() as connection:
         for statement in (
@@ -283,7 +283,7 @@ async def test_old_rows_become_the_owners_and_go_down_again(
         async with engine.begin() as connection:
             await connection.exec_driver_sql(second.replace("run2", "run3"))
 
-    await downgrade(engine, "0008")
+    await downgrade(engine, "0010")
     async with engine.connect() as connection:
         left = await connection.execute(text("SELECT id, status FROM research_runs ORDER BY id"))
         assert [tuple(row) for row in left] == [("run", "queued"), ("run2", "cancelled")]
