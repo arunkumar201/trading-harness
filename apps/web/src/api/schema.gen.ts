@@ -57,6 +57,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Users */
+        get: operations["list_users_api_v1_users_get"];
+        put?: never;
+        /** Add User */
+        post: operations["add_user_api_v1_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove User */
+        delete: operations["remove_user_api_v1_users__name__delete"];
+        options?: never;
+        head?: never;
+        /** Change User */
+        patch: operations["change_user_api_v1_users__name__patch"];
+        trace?: never;
+    };
     "/api/v1/services": {
         parameters: {
             query?: never;
@@ -228,40 +264,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/paper/risk": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Paper Risk */
-        get: operations["paper_risk_api_v1_paper_risk_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/audit": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Audit Log */
-        get: operations["audit_log_api_v1_audit_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/paper/orders": {
         parameters: {
             query?: never;
@@ -269,7 +271,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Orders
+         * @description Newest first.
+         */
+        get: operations["list_orders_api_v1_paper_orders_get"];
         put?: never;
         /** Place Order */
         post: operations["place_order_api_v1_paper_orders_post"];
@@ -324,6 +330,23 @@ export interface paths {
         put?: never;
         /** Trading State */
         post: operations["trading_state_api_v1_paper_trading_state_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paper/limits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Limits */
+        post: operations["set_limits_api_v1_paper_limits_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -460,7 +483,7 @@ export interface components {
             positions: components["schemas"]["PositionView"][];
             /** Orders */
             orders: components["schemas"]["OrderView"][];
-            limits: components["schemas"]["RiskLimits"];
+            limits: components["schemas"]["RiskLimits-Output"];
             /**
              * Trading State
              * @enum {string}
@@ -484,36 +507,6 @@ export interface components {
              * @constant
              */
             status: "ok";
-        };
-        /** AuditEntry */
-        AuditEntry: {
-            /** Seq */
-            seq: number;
-            /**
-             * At
-             * Format: date-time
-             */
-            at: string;
-            /** Actor */
-            actor: string;
-            /** Action */
-            action: string;
-            /** Reason */
-            reason: string | null;
-            /** Limits Version */
-            limits_version: number | null;
-            /** Trace Id */
-            trace_id: string | null;
-        };
-        /**
-         * AuditPage
-         * @description Newest first. ``next`` is the ``before`` of the following page, or null at the end.
-         */
-        AuditPage: {
-            /** Entries */
-            entries: components["schemas"]["AuditEntry"][];
-            /** Next */
-            next: number | null;
         };
         /**
          * BacktestMetrics
@@ -852,8 +845,11 @@ export interface components {
         };
         /** ErrorDetail */
         ErrorDetail: {
-            /** Code */
-            code: string;
+            /**
+             * Code
+             * @enum {string}
+             */
+            code: "conflict" | "core_unavailable" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_password";
             /** Message */
             message: string;
         };
@@ -970,7 +966,27 @@ export interface components {
          * InstrumentRule
          * @description What differs from the defaults for one stock.
          */
-        InstrumentRule: {
+        "InstrumentRule-Input": {
+            /**
+             * Tradable
+             * @default true
+             */
+            tradable: boolean;
+            /** Tick Size */
+            tick_size?: number | string | null;
+            /**
+             * Lot Size
+             * @default 1
+             */
+            lot_size: number;
+            /** Circuit Band Pct */
+            circuit_band_pct?: number | null;
+        };
+        /**
+         * InstrumentRule
+         * @description What differs from the defaults for one stock.
+         */
+        "InstrumentRule-Output": {
             /**
              * Tradable
              * @default true
@@ -1004,37 +1020,18 @@ export interface components {
             reason: string | null;
         };
         /**
-         * LimitUse
-         * @description One limit. ``used`` is null for a limit on each order, which has no use between orders.
+         * LimitsRequest
+         * @description The whole set of limits, with the ``version`` they were edited from.
          */
-        LimitUse: {
-            /**
-             * Name
-             * @description The field of RiskLimits, such as max_daily_loss.
-             */
-            name: string;
-            /**
-             * Unit
-             * @enum {string}
-             */
-            unit: "inr" | "percent" | "count";
-            /** Limit */
-            limit: string;
-            /** Used */
-            used?: string | null;
-            /**
-             * Used Pct
-             * @description Percent of the limit. Rounded down, so 100 means it is reached.
-             */
-            used_pct?: number | null;
-            /**
-             * Subject
-             * @description The stock, sector or strategy that uses the most.
-             */
-            subject?: string | null;
+        LimitsRequest: {
+            limits: components["schemas"]["RiskLimits-Input"];
+            /** Reason */
+            reason: string;
         };
         /** LoginRequest */
         LoginRequest: {
+            /** Name */
+            name?: string | null;
             /**
              * Password
              * Format: password
@@ -1061,11 +1058,98 @@ export interface components {
             /** Losers */
             losers: components["schemas"]["Mover"][];
         };
+        /** NewUserRequest */
+        NewUserRequest: {
+            /** Name */
+            name: string;
+            role: components["schemas"]["Role"];
+            /**
+             * Password
+             * Format: password
+             */
+            password: string;
+        };
+        /** OrderList */
+        OrderList: {
+            /** Orders */
+            orders: components["schemas"]["OrderView"][];
+            /**
+             * Next Cursor
+             * @description Send it as cursor for older ones. Null at the end
+             */
+            next_cursor: string | null;
+        };
         /**
-         * OrderTicket
-         * @description An order to simulate.
+         * OrderState
+         * @enum {string}
          */
-        OrderTicket: {
+        OrderState: "INITIALIZED" | "DENIED" | "SUBMITTED" | "ACCEPTED" | "PARTIALLY_FILLED" | "FILLED" | "CANCEL_PENDING" | "CANCELED" | "REJECTED" | "EXPIRED" | "UNKNOWN";
+        /** OrderView */
+        OrderView: {
+            /** Id */
+            id: string;
+            /** Symbol */
+            symbol: string;
+            /**
+             * Side
+             * @enum {string}
+             */
+            side: "BUY" | "SELL";
+            /** Quantity */
+            quantity: number;
+            /** Filled Quantity */
+            filled_quantity: number;
+            /**
+             * Order Type
+             * @enum {string}
+             */
+            order_type: "MARKET" | "LIMIT" | "SL" | "SL-M";
+            /** Price */
+            price: string | null;
+            /** Trigger Price */
+            trigger_price: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "OPEN" | "PARTIAL" | "COMPLETE" | "CANCELLED" | "REJECTED";
+            /** @description The exact state behind status. Null only for an old order that a draft kept. */
+            state?: components["schemas"]["OrderState"] | null;
+            /** Average Price */
+            average_price: string | null;
+            /** Charges */
+            charges: string;
+            /** Reason */
+            reason: string | null;
+            /** Reason Code */
+            reason_code?: string | null;
+            /** Limits Version */
+            limits_version?: number | null;
+            /** Strategy Id */
+            strategy_id?: string | null;
+            /**
+             * Placed At
+             * Format: date-time
+             */
+            placed_at: string;
+        };
+        /**
+         * OverviewData
+         * @description The market on its newest session. Changes are in percent.
+         */
+        OverviewData: {
+            meta: components["schemas"]["DataMeta"];
+            breadth: components["schemas"]["Breadth"];
+            /** Sectors */
+            sectors: components["schemas"]["SectorChange"][];
+            movers: components["schemas"]["Movers"];
+            index: components["schemas"]["IndexSeries"];
+        };
+        /**
+         * PlaceOrderRequest
+         * @description An order from the ticket. The id is needed here, so that a retry can't buy twice.
+         */
+        PlaceOrderRequest: {
             /**
              * Symbol
              * @description Stock symbol.
@@ -1101,68 +1185,9 @@ export interface components {
             trigger_price?: number | string | null;
             /**
              * Client Order Id
-             * @description Optional id of your own. Sending the same id again returns the first order instead of placing another.
+             * @description An id of your own. Sending the same one again returns the first order.
              */
-            client_order_id?: string | null;
-        };
-        /** OrderView */
-        OrderView: {
-            /** Id */
-            id: string;
-            /** Symbol */
-            symbol: string;
-            /**
-             * Side
-             * @enum {string}
-             */
-            side: "BUY" | "SELL";
-            /** Quantity */
-            quantity: number;
-            /** Filled Quantity */
-            filled_quantity: number;
-            /**
-             * Order Type
-             * @enum {string}
-             */
-            order_type: "MARKET" | "LIMIT" | "SL" | "SL-M";
-            /** Price */
-            price: string | null;
-            /** Trigger Price */
-            trigger_price: string | null;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "OPEN" | "PARTIAL" | "COMPLETE" | "CANCELLED" | "REJECTED";
-            /** Average Price */
-            average_price: string | null;
-            /** Charges */
-            charges: string;
-            /** Reason */
-            reason: string | null;
-            /** Reason Code */
-            reason_code?: string | null;
-            /** Limits Version */
-            limits_version?: number | null;
-            /** Strategy Id */
-            strategy_id?: string | null;
-            /**
-             * Placed At
-             * Format: date-time
-             */
-            placed_at: string;
-        };
-        /**
-         * OverviewData
-         * @description The market on its newest session. Changes are in percent.
-         */
-        OverviewData: {
-            meta: components["schemas"]["DataMeta"];
-            breadth: components["schemas"]["Breadth"];
-            /** Sectors */
-            sectors: components["schemas"]["SectorChange"][];
-            movers: components["schemas"]["Movers"];
-            index: components["schemas"]["IndexSeries"];
+            client_order_id: string;
         };
         /** PositionView */
         PositionView: {
@@ -1214,7 +1239,110 @@ export interface components {
          * RiskLimits
          * @description Checked before every order. The defaults suit an account of 10 lakh rupees.
          */
-        RiskLimits: {
+        "RiskLimits-Input": {
+            /**
+             * Version
+             * @description Goes up by one with every change.
+             * @default 1
+             */
+            version: number;
+            /**
+             * Max Order Value
+             * @description INR in one order.
+             * @default 200000
+             */
+            max_order_value: number | string;
+            /**
+             * Max Quantity
+             * @description Shares in one order.
+             * @default 100000
+             */
+            max_quantity: number;
+            /**
+             * Max Position Pct
+             * @description Largest share of equity in one stock, in percent.
+             * @default 25
+             */
+            max_position_pct: number;
+            /**
+             * Max Sector Pct
+             * @description Largest share of equity in one sector, in percent.
+             * @default 50
+             */
+            max_sector_pct: number;
+            /**
+             * Max Gross Exposure Pct
+             * @description Holdings and waiting buys over equity, in percent.
+             * @default 100
+             */
+            max_gross_exposure_pct: number;
+            /**
+             * Max Open Positions
+             * @description Stocks held at once.
+             * @default 10
+             */
+            max_open_positions: number;
+            /**
+             * Max Daily Loss
+             * @description INR lost in one session before trading stops.
+             * @default 30000
+             */
+            max_daily_loss: number | string;
+            /**
+             * Max Drawdown Pct
+             * @description Fall from peak equity, in percent, that stops it.
+             * @default 20
+             */
+            max_drawdown_pct: number;
+            /**
+             * Price Collar Pct
+             * @description Furthest a limit price may be from its reference.
+             * @default 10
+             */
+            price_collar_pct: number;
+            /**
+             * Circuit Band Pct
+             * @description Daily price band around the last close, in percent.
+             * @default 20
+             */
+            circuit_band_pct: number;
+            /**
+             * Tick Size
+             * @description Smallest price step, in INR.
+             * @default 0.05
+             */
+            tick_size: number | string;
+            /**
+             * Max Price Age Sessions
+             * @description Sessions the newest price may be behind the clock.
+             * @default 1
+             */
+            max_price_age_sessions: number;
+            /**
+             * Max Orders Per Second
+             * @description New orders in any second. Cancels are never limited.
+             * @default 5
+             */
+            max_orders_per_second: number;
+            /**
+             * Max Auto Fills Per Strategy
+             * @description Automatic fills before a person must resume a strategy.
+             * @default 20
+             */
+            max_auto_fills_per_strategy: number;
+            /**
+             * Instrument Rules
+             * @description Exceptions for single stocks, by symbol.
+             */
+            instrument_rules?: {
+                [key: string]: components["schemas"]["InstrumentRule-Input"];
+            };
+        };
+        /**
+         * RiskLimits
+         * @description Checked before every order. The defaults suit an account of 10 lakh rupees.
+         */
+        "RiskLimits-Output": {
             /**
              * Version
              * @description Goes up by one with every change.
@@ -1310,35 +1438,15 @@ export interface components {
              * @description Exceptions for single stocks, by symbol.
              */
             instrument_rules?: {
-                [key: string]: components["schemas"]["InstrumentRule"];
+                [key: string]: components["schemas"]["InstrumentRule-Output"];
             };
         };
-        /** RiskView */
-        RiskView: {
-            /** Limits Version */
-            limits_version: number;
-            /** Limits */
-            limits: components["schemas"]["LimitUse"][];
-            /**
-             * Exceptions
-             * @description Stocks with rules of their own.
-             */
-            exceptions: string[];
-            /**
-             * Trading State
-             * @enum {string}
-             */
-            trading_state: "ACTIVE" | "REDUCING" | "HALTED";
-            /** Trading State Reason */
-            trading_state_reason: string | null;
-            /** Synthetic */
-            synthetic: boolean;
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
-        };
+        /**
+         * Role
+         * @description What a caller may do. Each role may also do what the ones before it may.
+         * @enum {string}
+         */
+        Role: "viewer" | "trader" | "admin";
         /** SectorChange */
         SectorChange: {
             /** Sector */
@@ -1366,6 +1474,12 @@ export interface components {
             required: boolean;
             /** Authenticated */
             authenticated: boolean;
+            role: components["schemas"]["Role"] | null;
+            /**
+             * Name
+             * @description Null for the owner and for scripts.
+             */
+            name: string | null;
         };
         /** ToolList */
         ToolList: {
@@ -1445,6 +1559,28 @@ export interface components {
             /** Differences */
             differences: string[];
         };
+        /** UserChangeRequest */
+        UserChangeRequest: {
+            role?: components["schemas"]["Role"] | null;
+            /** Password */
+            password?: string | null;
+        };
+        /** UserList */
+        UserList: {
+            /** Users */
+            users: components["schemas"]["UserView"][];
+        };
+        /** UserView */
+        UserView: {
+            /** Name */
+            name: string;
+            role: components["schemas"]["Role"];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -1512,7 +1648,10 @@ export interface operations {
                     "application/json": components["schemas"]["SessionView"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1521,7 +1660,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1530,7 +1672,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1539,7 +1684,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1548,7 +1696,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -1557,7 +1705,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1566,7 +1714,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1575,7 +1723,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1584,7 +1732,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1615,7 +1768,10 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1624,7 +1780,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1633,7 +1792,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1642,7 +1804,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1651,7 +1816,19 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -1660,7 +1837,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1669,7 +1846,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1678,7 +1855,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1687,7 +1864,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1714,7 +1896,10 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1723,7 +1908,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1732,7 +1920,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1741,7 +1932,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1750,7 +1944,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -1759,7 +1953,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1768,7 +1962,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1777,7 +1971,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1786,7 +1980,530 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_users_api_v1_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    add_user_api_v1_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewUserRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    remove_user_api_v1_users__name__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_user_api_v1_users__name__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1815,7 +2532,10 @@ export interface operations {
                     "application/json": components["schemas"]["ServicesView"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1824,7 +2544,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1833,7 +2556,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1842,7 +2568,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1851,7 +2580,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -1860,7 +2589,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1869,7 +2598,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1878,7 +2607,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1887,7 +2616,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -1916,7 +2650,10 @@ export interface operations {
                     "application/json": components["schemas"]["ToolList"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -1925,7 +2662,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -1934,7 +2674,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1943,7 +2686,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1952,7 +2698,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -1961,7 +2707,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1970,7 +2716,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -1979,7 +2725,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -1988,7 +2734,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2023,7 +2774,10 @@ export interface operations {
                     "application/json": components["schemas"]["ToolResult"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2032,7 +2786,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2041,7 +2798,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2050,7 +2810,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2059,7 +2822,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2068,7 +2831,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2077,7 +2840,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2086,7 +2849,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2095,7 +2858,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2124,7 +2892,10 @@ export interface operations {
                     "application/json": components["schemas"]["InstrumentList"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2133,7 +2904,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2142,7 +2916,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2151,7 +2928,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2160,7 +2940,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2169,7 +2949,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2178,7 +2958,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2187,7 +2967,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2196,7 +2976,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2225,7 +3010,10 @@ export interface operations {
                     "application/json": components["schemas"]["OverviewData"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2234,7 +3022,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2243,7 +3034,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2252,7 +3046,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2261,7 +3058,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2270,7 +3067,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2279,7 +3076,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2288,7 +3085,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2297,7 +3094,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2330,7 +3132,10 @@ export interface operations {
                     "application/json": components["schemas"]["BarSeries"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2339,7 +3144,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2348,7 +3156,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2357,7 +3168,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2366,7 +3180,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2375,7 +3189,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2384,7 +3198,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2393,7 +3207,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2402,7 +3216,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2433,7 +3252,10 @@ export interface operations {
                     "application/json": components["schemas"]["EventList"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2442,7 +3264,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2451,7 +3276,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2460,7 +3288,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2469,7 +3300,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2478,7 +3309,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2487,7 +3318,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2496,7 +3327,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2505,7 +3336,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2534,7 +3370,10 @@ export interface operations {
                     "application/json": components["schemas"]["BacktestRunList"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2543,7 +3382,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2552,7 +3394,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2561,7 +3406,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2570,7 +3418,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2579,7 +3427,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2588,7 +3436,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2597,7 +3445,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2606,7 +3454,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2639,7 +3492,10 @@ export interface operations {
                     "application/json": components["schemas"]["BacktestRun"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2648,7 +3504,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2657,7 +3516,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2666,7 +3528,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2675,7 +3540,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2684,7 +3549,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2693,7 +3558,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2702,7 +3567,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2711,7 +3576,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2742,7 +3612,10 @@ export interface operations {
                     "application/json": components["schemas"]["BacktestRun"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2751,7 +3624,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2760,7 +3636,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2769,7 +3648,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2778,7 +3660,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2787,7 +3669,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2796,7 +3678,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2805,7 +3687,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2814,7 +3696,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2843,7 +3730,10 @@ export interface operations {
                     "application/json": components["schemas"]["AccountSnapshot"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -2852,7 +3742,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -2861,7 +3754,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2870,7 +3766,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2879,7 +3778,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -2888,7 +3787,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2897,7 +3796,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2906,7 +3805,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -2915,7 +3814,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -2926,112 +3830,11 @@ export interface operations {
             };
         };
     };
-    paper_risk_api_v1_paper_risk_get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RiskView"];
-                };
-            };
-            /** @description Bad Request */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Too Many Requests */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    audit_log_api_v1_audit_get: {
+    list_orders_api_v1_paper_orders_get: {
         parameters: {
             query?: {
-                before?: number | null;
                 limit?: number;
+                cursor?: string | null;
             };
             header?: never;
             path?: never;
@@ -3045,10 +3848,13 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AuditPage"];
+                    "application/json": components["schemas"]["OrderList"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3057,7 +3863,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3066,7 +3875,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3075,7 +3887,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3084,7 +3899,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3093,7 +3908,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3102,7 +3917,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3111,7 +3926,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3120,7 +3935,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3140,7 +3960,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["OrderTicket"];
+                "application/json": components["schemas"]["PlaceOrderRequest"];
             };
         };
         responses: {
@@ -3153,7 +3973,10 @@ export interface operations {
                     "application/json": components["schemas"]["OrderView"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3162,7 +3985,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3171,7 +3997,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3180,7 +4009,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3189,7 +4021,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3198,7 +4030,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3207,7 +4039,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3216,7 +4048,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3225,7 +4057,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3256,7 +4093,10 @@ export interface operations {
                     "application/json": components["schemas"]["OrderView"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3265,7 +4105,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3274,7 +4117,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3283,7 +4129,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3292,7 +4141,19 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3301,7 +4162,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3310,7 +4171,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3319,7 +4180,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3328,7 +4189,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3361,7 +4227,10 @@ export interface operations {
                     "application/json": components["schemas"]["AccountSnapshot"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3370,7 +4239,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3379,7 +4251,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3388,7 +4263,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3397,7 +4275,19 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3406,7 +4296,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3415,7 +4305,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3424,7 +4314,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3433,7 +4323,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3466,7 +4361,10 @@ export interface operations {
                     "application/json": components["schemas"]["AccountSnapshot"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3475,7 +4373,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3484,7 +4385,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3493,7 +4397,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3502,7 +4409,19 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3511,7 +4430,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3520,7 +4439,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3529,7 +4448,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3538,7 +4457,146 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_limits_api_v1_paper_limits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LimitsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSnapshot"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3569,7 +4627,10 @@ export interface operations {
                     "application/json": components["schemas"]["OrderView"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3578,7 +4639,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3587,7 +4651,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3596,7 +4663,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3605,7 +4675,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Conflict */
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3614,7 +4687,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Gone */
+            /**
+             * @description - `draft_dismissed`: the draft was dismissed
+             *     - `draft_expired`: the draft is too old
+             */
             410: {
                 headers: {
                     [name: string]: unknown;
@@ -3623,7 +4699,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3632,7 +4708,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3641,7 +4717,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3650,7 +4726,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3659,7 +4735,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3688,7 +4769,10 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3697,7 +4781,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3706,7 +4793,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3715,7 +4805,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3724,7 +4817,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Conflict */
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `login_off`: there is no password to log in with
+             */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3733,7 +4829,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Gone */
+            /**
+             * @description - `draft_dismissed`: the draft was dismissed
+             *     - `draft_expired`: the draft is too old
+             */
             410: {
                 headers: {
                     [name: string]: unknown;
@@ -3742,7 +4841,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3751,7 +4850,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3760,7 +4859,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3769,7 +4868,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3778,7 +4877,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3811,7 +4915,10 @@ export interface operations {
                     "text/event-stream": unknown;
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3820,7 +4927,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3829,7 +4939,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3838,7 +4951,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3847,7 +4963,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3856,7 +4972,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3865,7 +4981,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3874,7 +4990,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3883,7 +4999,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -3912,7 +5033,10 @@ export interface operations {
                     "application/json": components["schemas"]["ConversationList"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3921,7 +5045,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -3930,7 +5057,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -3939,7 +5069,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3948,7 +5081,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -3957,7 +5090,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3966,7 +5099,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3975,7 +5108,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -3984,7 +5117,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4015,7 +5153,10 @@ export interface operations {
                     "application/json": components["schemas"]["ConversationView"];
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4024,7 +5165,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4033,7 +5177,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4042,7 +5189,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4051,7 +5201,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -4060,7 +5210,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4069,7 +5219,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4078,7 +5228,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -4087,7 +5237,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -4118,7 +5273,10 @@ export interface operations {
                     "text/event-stream": unknown;
                 };
             };
-            /** @description Bad Request */
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -4127,7 +5285,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unauthorized */
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
             401: {
                 headers: {
                     [name: string]: unknown;
@@ -4136,7 +5297,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Forbidden */
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -4145,7 +5309,10 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Not Found */
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4154,7 +5321,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Content Too Large */
+            /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {
                     [name: string]: unknown;
@@ -4163,7 +5330,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Unprocessable Content */
+            /** @description - `invalid_request`: a field is missing or wrong */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4172,7 +5339,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Too Many Requests */
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -4181,7 +5348,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Internal Server Error */
+            /** @description - `internal_error`: a fault on our side */
             500: {
                 headers: {
                     [name: string]: unknown;
@@ -4190,7 +5357,12 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Service Unavailable */
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
             503: {
                 headers: {
                     [name: string]: unknown;

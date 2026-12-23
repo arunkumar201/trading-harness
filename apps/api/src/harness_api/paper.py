@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
@@ -21,6 +22,7 @@ import structlog
 from harness.connectors import PaperConnector
 from harness.limit_use import RiskView
 from harness.market import MarketDataProvider
+from harness.orders import Order
 from harness.paper import (
     AccountSnapshot,
     Clock,
@@ -32,8 +34,8 @@ from harness.paper import (
     utc_now,
 )
 from harness.risk import RiskLimits
-from harness.tools import Health, Tool, ToolResult
-from sqlalchemy import insert, select, update
+from harness.tools import Health, Tool, ToolError, ToolResult
+from sqlalchemy import insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -162,6 +164,30 @@ class PaperService:
     async def place(self, ticket: OrderTicket) -> OrderView:
         return await self.apply(lambda account: account.place_order(ticket), "order.place")
 
+    async def orders(
+        self, limit: int, before: str | None = None
+    ) -> tuple[list[OrderView], str | None]:
+        """Newest first, and the cursor for the page after it. ``before`` is such a cursor."""
+        with suppress(ToolError):  # no prices: the saved orders can still be shown
+            await self.snapshot()
+        return await self._saved_orders(limit, before)
+
+    async def _saved_orders(
+        self, limit: int, before: str | None
+    ) -> tuple[list[OrderView], str | None]:
+        row = PaperOrderRow
+        query = select(row).where(row.account_id == self.account_id)
+        async with self._sessions() as session:
+            if before is not None:
+                last = await session.get(row, (self.account_id, before))
+                if last is None:
+                    raise ApiError(422, "invalid_request", "There is no such cursor.")
+                query = query.where(tuple_(row.placed_at, row.id) < tuple_(last.placed_at, last.id))
+            query = query.order_by(row.placed_at.desc(), row.id.desc()).limit(limit + 1)
+            found = [Order.from_state(r.detail).view() for r in await session.scalars(query)]
+        page = found[:limit]
+        return page, page[-1].id if len(found) > limit else None
+
     async def has_order(self, order_id: str) -> bool:
         async with self._sessions() as session:
             return await session.get(PaperOrderRow, (self.account_id, order_id)) is not None
@@ -190,7 +216,9 @@ class PaperService:
         check_fresh_login(who)
 
         def change(account: PaperAccount) -> AccountSnapshot:
-            now = account.snapshot().limits.version
+            now = account.limits.version
+            if limits.model_copy(update={"version": now}) == account.limits:
+                return account.snapshot()  # a repeat changes nothing
             if limits.version != now:
                 raise ApiError(
                     409,
@@ -201,6 +229,9 @@ class PaperService:
             return account.snapshot()
 
         return await self.apply(change, "limits.change", reason)
+
+    async def close(self) -> None:
+        """Nothing to close here. The one that writes through ``core`` has a connection."""
 
     async def confirm(self, draft_id: str) -> OrderView:
         """Place a draft's order exactly once. A second confirm returns that same order."""
@@ -563,8 +594,11 @@ class StoredPaperConnector(PaperConnector):
                 return Health.DOWN, DATABASE_DOWN
             raise
 
+    async def cancel(self, order_id: str) -> OrderView:
+        return await self._service.cancel(order_id)
+
     async def read[T](self, action: Callable[[PaperAccount], T]) -> T:
         return await self._service.apply(action, "account.refresh")
 
     async def change[T](self, action: Callable[[PaperAccount], T]) -> T:
-        return await self._service.apply(action, "order.cancel")
+        raise RuntimeError("the paper service makes every change")

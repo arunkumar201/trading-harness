@@ -110,7 +110,8 @@ async def test_a_failed_save_changes_nothing(client: Client, monkeypatch: Any) -
 
     with monkeypatch.context() as patch:
         patch.setattr(PaperService, "_save", broken)
-        reply = await client.post("/api/v1/paper/orders", json=TICKET.model_dump())
+        ticket = TICKET.model_dump(exclude_none=True)
+        reply = await client.post("/api/v1/paper/orders", json=ticket)
         assert reply.status_code == 500
     assert (await paper.snapshot()).orders == []
 

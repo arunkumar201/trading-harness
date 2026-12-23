@@ -168,6 +168,7 @@ def connect(database_url: str) -> Connect:
     async def start(
         model: BaseChatModel | None = None,
         worldmonitor: httpx.AsyncBaseTransport | None = None,
+        core: httpx.AsyncBaseTransport | None = None,
         **settings: Any,
     ) -> AsyncIterator[Client]:
         if worldmonitor is not None:
@@ -181,6 +182,7 @@ def connect(database_url: str) -> Connect:
                 clock=SessionClock(PROVIDER),
                 chat_model=model,
                 worldmonitor_transport=worldmonitor,
+                core_transport=core,
                 warm_up=False,
             ),
         )

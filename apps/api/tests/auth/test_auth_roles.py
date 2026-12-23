@@ -199,7 +199,8 @@ async def test_only_an_admin_with_a_recent_login_changes_limits(connect: Connect
         assert '"max_quantity":100000' in row.before and '"max_quantity":5' in row.after
 
         # Someone who still has the old limits on screen can't undo the change by accident.
-        assert code(await who["admin"].post(LIMITS, json=body)) == (409, "conflict")
+        stale = {**body, "limits": {**body["limits"], "max_quantity": 6}}
+        assert code(await who["admin"].post(LIMITS, json=stale)) == (409, "conflict")
         # One left out would go back to its default.
         few = {"limits": {"version": 2, "max_quantity": 7}, "reason": "x"}
         assert code(await who["admin"].post(LIMITS, json=few)) == (422, "invalid_request")

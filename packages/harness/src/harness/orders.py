@@ -156,6 +156,10 @@ class OrderView(BaseModel):
     price: Rupees | None
     trigger_price: Rupees | None
     status: Status
+    state: OrderState | None = Field(
+        default=None,
+        description="The exact state behind status. Null only for an old order that a draft kept.",
+    )
     average_price: Rupees | None
     charges: Rupees
     reason: str | None
@@ -366,6 +370,7 @@ class Order:
             price=self.price,
             trigger_price=self.trigger_price,
             status=VIEW_STATUS[self.state],
+            state=self.state,
             average_price=self.average_price,
             charges=self.charges,
             reason=self.reason,
