@@ -21,6 +21,7 @@ from harness.orders import TRANSITIONS, VIEW_STATUS, IllegalTransition, Order, O
 from harness.paper import DomainEvent, InstrumentRule, OrderTicket, PaperAccount, RiskLimits
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
+from pydantic import ValidationError
 
 PERSON = {"operator": "arun", "reason": "checked"}
 
@@ -169,6 +170,13 @@ def test_order_rate_never_blocks_a_cancel() -> None:
     assert acc.place_order(limit(95)).status == "OPEN"
     with pytest.raises(ValueError, match="less than or equal to 9"):
         RiskLimits(max_orders_per_second=10)
+
+
+@pytest.mark.parametrize("name", ["max_order_value", "max_daily_loss", "tick_size"])
+@pytest.mark.parametrize("value", ["1e30", "1e400", "-1", "0", "NaN", "Infinity"])
+def test_a_limit_that_is_no_amount_of_money_is_invalid(name: str, value: str) -> None:
+    with pytest.raises(ValidationError):
+        RiskLimits(**{name: value})
 
 
 def test_a_strategy_stops_after_its_automatic_fills() -> None:
