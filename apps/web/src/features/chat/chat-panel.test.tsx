@@ -253,6 +253,24 @@ it("opens a backtest, and says why a tool failed", async () => {
   expect(useIntents.getState().backtestId).toBe("bt-7");
 });
 
+it("offers no backtest for a research run, which has a run id too", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/research TCS{Enter}");
+  await chat.emit(
+    { type: "tool_start", call_id: "1", name: "start_research", arguments: { symbol: "TCS" } },
+    {
+      type: "tool_end",
+      call_id: "1",
+      name: "start_research",
+      ok: true,
+      result: result({ data: { run_id: "r-1", status: "queued", symbol: "TCS" } }),
+    },
+  );
+  expect(screen.getByRole("button", { name: "Raw data" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Open backtest" })).toBeNull();
+});
+
 it("asks for the account again after a paper order", async () => {
   const chat = manualChat();
   const getAccount = vi.fn(async () => makeAccount());

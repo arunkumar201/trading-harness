@@ -31,6 +31,10 @@ export function outcomeText(order: OrderView): string {
     case "CANCELLED":
       return order.reason ?? "The order was cancelled.";
     default:
+      // On the sample market it fills at once, so a waiting one is waiting for a session to end.
+      if (order.order_type === "MARKET") {
+        return "It fills at the next session's close or later. You can cancel it under Orders.";
+      }
       return "It fills when its price comes. You can cancel it under Orders.";
   }
 }

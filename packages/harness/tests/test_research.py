@@ -57,6 +57,13 @@ def test_future_prices_never_change_the_past(strategy: str) -> None:
     assert before[cut:] != after[cut:]
 
 
+def test_a_start_too_close_to_the_end_blames_the_start_and_not_the_lookback() -> None:
+    close = noise()
+    late = close.index[-5].date()
+    with pytest.raises(ToolError, match=f"only 5 sessions of prices from {late}.*earlier start"):
+        run_backtest(FrameProvider(close), BacktestSpec(lookback=20, start=late))
+
+
 def test_planted_next_day_jump_is_not_captured() -> None:
     """Every fourth session one stock rises 2%, and jumps 5% the session after.
 
