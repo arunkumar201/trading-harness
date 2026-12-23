@@ -9,6 +9,9 @@ uv run --all-packages python -m harness_market --replay day.jsonl  # replay a re
 uv run --all-packages pytest packages/market
 ```
 
+One recorded sample day is in `packages/harness/src/harness/sample/recorded_day/ticks.jsonl`, with its
+planted faults listed beside it in `faults.txt`. Pass it to `--replay` or to `ReplaySource`.
+
 Outside market hours the sample stream pretends it is 10:00 on the last trading day
 (`practice_clock`). Real feeds never do this.
 
