@@ -79,7 +79,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
 | `GET /api/v1/forecasts/rankings?horizon=5&allow_experimental=false` | `ForecastRankings` of the newest session. Without `allow_experimental` only an `active` model is ranked |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
-| `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
+| `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun`. Only your own |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
 | `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
@@ -94,7 +94,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
-| `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}` |
+| `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own |
 
 ```jsonc
 // Event
@@ -191,6 +191,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   never worked out again from later prices. `max_drawdown` is 0 or below. `volatility` and `sharpe` are for 252 sessions,
 //   with a risk-free rate of 0. The benchmark holds every stock listed today in equal weight, rebalanced daily, without charges,
 //   from 100. `excess_return` is `total_return` less the benchmark's.
+// "actor" of a sign-in or sign-out is the session it began or ended, "session:asha:1a2b3c4d". A refused one is "anonymous", or
+// "anonymous:asha" when that name exists.
 // AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null}
 // Books = "ok|pending|differences|unreadable|unknown"
 ```
@@ -341,6 +343,15 @@ Who is who:
 - Without a name it is the owner, an admin, with the password in `HARNESS_PASSWORD`.
 - A caller on this machine is an admin while there is no password, no token and no user.
 
+Chats, backtests, order drafts and research runs belong to whoever made them:
+
+- You list, read, continue, confirm, dismiss and stop only your own. Someone else's id gets the same 404 as one that
+  doesn't exist (from a tool, the same 400). This holds for an admin too.
+- There are three kinds of owner: a user, by an id that a new user of the same name doesn't get; the app's owner, who is
+  the nameless login or this machine without a login; and the token, one owner for all scripts.
+- What was made before owners were recorded is the app's owner's. Without `HARNESS_PASSWORD` nobody sees it once there are users.
+- Trading is shared: everyone sees the one paper account, its orders and the audit log.
+
 - `HARNESS_PASSWORD` (12 characters or more) turns login on. Scripts use `Authorization: Bearer <HARNESS_API_TOKEN>`.
 - With neither set and no users, only this machine can use the API.
 - The cookie is `Secure` on every host but localhost, so a browser on a plain http address drops it. After a 204, ask
@@ -358,7 +369,7 @@ Who is who:
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is
 `{"draft":{"id","ticket":OrderTicket,"estimated_value","estimated_charges","expires_at"}}`. The UI shows a card with
 Confirm and Dismiss. `POST /api/v1/paper/drafts/{id}/confirm` places it once and returns `OrderView`; confirming again
-returns the same order. 404 unknown, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
+returns the same order. 404 unknown or someone else's, 410 `draft_expired` or `draft_dismissed`. A `client_order_id` of your own can't
 start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 
 ## Core process (internal, port 8001)
@@ -375,7 +386,7 @@ GET  /healthz    200 while the process runs
 GET  /readyz     200 when it owns the account and takes commands, else 503
 POST /commands   Authorization: Bearer $CORE_SECRET
                  Idempotency-Key: <id>          required for PlaceOrder; a repeat returns the first order
-                 {"command": {...}, "sender": {"kind", "role", "user", "session", "fresh", "conversation", "trace_id"}}
+                 {"command": {...}, "sender": {"kind", "role", "user", "session", "fresh", "conversation", "trace_id", "user_id"}}
 ```
 
 | `command.type` | Fields | Reply |
@@ -399,7 +410,7 @@ The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
 
 Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
-`start_research` and `cancel_research` have the effect `act`. Chat allows them only on the person's own
+`start_research` and `cancel_research` have the effect `act`. A run belongs to the person who started it. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
 the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id","status","symbol","claims":[{"text","sources","agent","opinion",
 "note"}],"sources":[{"id","title","quote","url","as_of","available_at","content_sha256",

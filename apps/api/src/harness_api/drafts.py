@@ -1,4 +1,4 @@
-"""Orders the chat prepared. A draft changes nothing until a person confirms it, once."""
+"""Orders the chat prepared. A draft changes nothing until its owner confirms it, once."""
 
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ class Drafts:
             await session.execute(
                 insert(OrderDraftRow).values(
                     id=draft_id,
+                    owner_id=caller().owner,
                     account_id=self._account_id,
                     conversation_id=caller().conversation or None,
                     ticket=ticket,
@@ -65,7 +66,9 @@ class Drafts:
         async with self._sessions() as session:
             row = await session.scalar(
                 select(OrderDraftRow).where(
-                    OrderDraftRow.id == draft_id, OrderDraftRow.account_id == self._account_id
+                    OrderDraftRow.id == draft_id,
+                    OrderDraftRow.account_id == self._account_id,
+                    OrderDraftRow.owner_id == caller().owner,
                 )
             )
         if row is None:
@@ -115,6 +118,7 @@ class Drafts:
                 .where(
                     OrderDraftRow.id == draft_id,
                     OrderDraftRow.account_id == self._account_id,
+                    OrderDraftRow.owner_id == caller().owner,
                     OrderDraftRow.status == "OPEN",
                 )
                 .values(status="DISMISSED")

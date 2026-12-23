@@ -149,6 +149,23 @@ async def test_a_different_question_is_a_different_run(store: RunStore) -> None:
     assert created
 
 
+async def test_each_person_reaches_only_their_own_runs(store: RunStore) -> None:
+    request = RunRequest(symbol="TCS", question="Why?")
+    limits = {"max_active": 9, "max_per_day": 9}
+    first, _ = await store.create(request, requested_by="asha", **limits)
+    second, created = await store.create(request, requested_by="ravi", **limits)
+    assert created and second.id != first.id
+    again, created = await store.create(request, requested_by="asha", **limits)
+    assert (again.id, created) == (first.id, False)
+
+    assert [r.id for r in await store.list_recent(requested_by="asha")] == [first.id]
+    assert await store.get(first.id, requested_by="asha") == first
+    assert await store.get(first.id, requested_by="ravi") is None
+    assert await store.cancel(first.id, requested_by="ravi") is None
+    assert await read(store, first.id) == first  # the worker sees it, and it still waits
+    assert len(await store.list_recent()) == 2
+
+
 async def test_a_finished_request_can_be_asked_again(store: RunStore) -> None:
     first = await add(store)
     await take(store)

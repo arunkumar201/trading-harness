@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { Session } from "@/api/types";
+import { useChatStore } from "@/features/chat/store";
 import { fakeApi, makeAccount, SAMPLE_META } from "@/test/render";
 import { closePalette } from "@/workspace/palette-store";
 
@@ -87,6 +88,32 @@ it("goes back to the sign-in when the session has run out", async () => {
     .mockResolvedValue(LOCKED);
   open({ getSession, getAccount: refused });
   expect(await password()).toHaveFocus();
+});
+
+it("clears the last person's chat from the screen when someone signs in after a session ran out", async () => {
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "trader", name: "ravi" });
+  useChatStore.setState({
+    conversationId: "of-asha",
+    draft: "half a question",
+    messages: [
+      {
+        id: "m1",
+        role: "user",
+        content: "My secret plan",
+        tools: [],
+        state: "done",
+        error: null,
+        mayHaveTraded: false,
+      },
+    ],
+  });
+  const user = open({ getSession, signIn: async () => {} });
+  await user.type(await password(), "secret{Enter}");
+  expect(await workspace()).toBeVisible();
+  expect(useChatStore.getState()).toMatchObject({ conversationId: null, draft: "", messages: [] });
 });
 
 it("shows no sign-in for a refusal that a password can't fix", async () => {

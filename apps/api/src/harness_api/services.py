@@ -38,7 +38,7 @@ from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
-from harness_api.context import Caller, set_caller
+from harness_api.context import Caller, caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.paper import CorePaperService
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
@@ -242,6 +242,7 @@ async def build_services(
         live_news=client is not None,
         trace_id=trace_id,
         traced=partial(traced, "research"),
+        requester=lambda: caller().owner,
     )
     registry.register(research.connector)  # before the agent reads the tool list
     agent = (

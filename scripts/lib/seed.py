@@ -10,16 +10,23 @@ import urllib.request
 
 API = os.environ["API_URL"] + "/api/v1"
 TOKEN = os.environ.get("HARNESS_API_TOKEN", "")
+PASSWORD = os.environ.get("HARNESS_PASSWORD", "")
+login = {}
 
 
 def call(method, path, body=None):
     headers = {"Content-Type": "application/json"}
-    if TOKEN:
+    if login:
+        headers.update(login)
+    elif TOKEN and not PASSWORD:
         headers["Authorization"] = f"Bearer {TOKEN}"
     data = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(API + path, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
+            if path == "/session":
+                login["Cookie"] = response.headers["Set-Cookie"].split(";")[0]
+                return None
             return json.load(response)
     except urllib.error.HTTPError as error:
         sys.exit(f"Error: {method} {path} answered {error.code}: {error.read().decode()[:300]}")
@@ -28,6 +35,11 @@ def call(method, path, body=None):
 
 
 def main():
+    # A backtest shows only to whoever ran it, so run it as the person who opens the app.
+    if PASSWORD:
+        call("POST", "/session", {"password": PASSWORD})
+        login["Origin"] = os.environ["API_URL"]
+
     overview = call("GET", "/market/overview")
     if not overview["meta"]["synthetic"]:
         sys.exit("Error: this app uses real prices, so no sample orders were placed.")

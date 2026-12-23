@@ -45,6 +45,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+from harness_api.context import OWNER
+
 Sessions = async_sessionmaker[AsyncSession]
 
 _MIGRATION_LOCK = 7_203_114
@@ -80,13 +82,20 @@ class Base(DeclarativeBase):
     pass
 
 
+def _owner() -> Mapped[str]:
+    """``Caller.owner`` of whoever made the row. One without is the app owner's, never a user's."""
+    return mapped_column(String(32), server_default=OWNER)
+
+
 class ConversationRow(Base):
     __tablename__ = "conversations"
+    __table_args__ = (Index("ix_conversations_owner_updated", "owner_id", "updated_at"),)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = _owner()
     title: Mapped[str] = mapped_column(String(120))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
-    updated_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
 class MessageRow(Base):
@@ -104,9 +113,11 @@ class MessageRow(Base):
 
 class BacktestRow(Base):
     __tablename__ = "backtest_runs"
+    __table_args__ = (Index("ix_backtest_runs_owner_created", "owner_id", "created_at"),)
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
+    owner_id: Mapped[str] = _owner()
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     strategy: Mapped[str] = mapped_column(String(40))
     synthetic: Mapped[bool]
     metrics: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
@@ -163,6 +174,7 @@ class OrderDraftRow(Base):
     __tablename__ = "order_drafts"
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = _owner()
     account_id: Mapped[str] = mapped_column(String(64))
     conversation_id: Mapped[str | None] = mapped_column(String(32), index=True)
     ticket: Mapped[dict[str, Any]] = mapped_column(JsonColumn)

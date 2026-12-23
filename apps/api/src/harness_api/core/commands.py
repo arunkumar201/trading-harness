@@ -72,6 +72,7 @@ class Sender(_Model):
     fresh: bool = False
     conversation: str = Field(default="", max_length=64)
     trace_id: str = Field(default="", max_length=64)
+    user_id: str = Field(default="", max_length=32)
 
     def caller(self) -> Caller:
         return Caller(**self.model_dump())
@@ -172,6 +173,7 @@ class CoreClient:
             fresh=who.fresh,
             conversation=who.conversation,
             trace_id=who.trace_id,
+            user_id=who.user_id,
         )
         try:
             reply = await self._http.post(

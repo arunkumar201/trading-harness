@@ -420,3 +420,27 @@ async def test_performance_needs_a_login(connect: Connect) -> None:
     async with connect(harness_password=PASSWORD) as client:
         assert (await client.get(ACCOUNT)).status_code == 401
         assert (await client.get(PERFORMANCE)).status_code == 401
+
+
+# --- drafts -----------------------------------------------------------------------------------
+
+
+async def test_a_draft_is_its_owners_with_either_writer(start: Start) -> None:
+    """``core`` must learn who asks, or it would refuse everyone or nobody."""
+    password, origin = "correct horse battery", {"origin": "http://localhost"}
+    async with start(harness_password=password) as owner:
+        await owner.post("/api/v1/session", json={"password": password})
+        owner.headers.update(origin)
+        people = []
+        for name, role in (("asha", "admin"), ("ravi", "trader")):
+            person = {"name": name, "role": role, "password": password}
+            assert (await owner.post("/api/v1/users", json=person)).status_code == 201
+            people.append(client := client_for(owner))
+            await client.post("/api/v1/session", json={"name": name, "password": password})
+            client.headers.update(origin)
+        asha, ravi = people
+        made = await asha.post("/api/v1/tools/draft_paper_order", json={"arguments": ORDER})
+        path = f"/api/v1/paper/drafts/{made.json()['data']['draft']['id']}/confirm"
+        for other in (ravi, owner):
+            assert code(await other.post(path)) == (404, "not_found")
+        assert (await asha.post(path)).json()["status"] == "OPEN"

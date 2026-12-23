@@ -52,6 +52,7 @@ class ResearchService:
         heartbeat_seconds: float = 2.0,
         trace_id: Callable[[], str] = str,
         traced: Traced = nullcontext,
+        requester: Callable[[], str] = str,
     ) -> None:
         self.store = store
         self.news = news
@@ -66,9 +67,11 @@ class ResearchService:
         self._heartbeat = heartbeat_seconds
         self._trace_id = trace_id
         self._traced = traced
+        self.requester = requester
 
     async def start(self, symbol: str, question: str = "") -> tuple[RunRecord, bool]:
-        """Queue research on one stock. ``(run, False)`` if the same request is already waiting."""
+        """Queue research on one stock. ``(run, False)`` if this caller's same request
+        is already waiting."""
         symbol = symbol.strip().upper()
         found = await self._run_tool("list_instruments", {"query": symbol, "limit": 5000})
         if not any(row["symbol"] == symbol for row in found.data["instruments"]):
@@ -78,6 +81,7 @@ class ResearchService:
             max_active=self._max_active,
             max_per_day=self._max_per_day,
             trace_id=self._trace_id(),
+            requested_by=self.requester(),
         )
 
     async def work(self, stop: asyncio.Event, *, concurrency: int = 2, idle: float = 1.0) -> None:

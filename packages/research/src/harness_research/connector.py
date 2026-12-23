@@ -79,7 +79,7 @@ class AnalystConnector:
             ),
             Tool(
                 name="list_research_runs",
-                description="The latest research runs and their states.",
+                description="The person's latest research runs and their states.",
                 input_model=ListInput,
                 handler=self._list,
             ),
@@ -126,7 +126,7 @@ class AnalystConnector:
         )
 
     async def _record(self, run_id: str) -> RunRecord:
-        record = await self._service.store.get(run_id)
+        record = await self._service.store.get(run_id, requested_by=self._service.requester())
         if record is None:
             raise ToolError(f"There is no research run with the id {run_id}.")
         return record
@@ -169,7 +169,9 @@ class AnalystConnector:
         )
 
     async def _list(self, args: ListInput) -> ToolResult:
-        runs = await self._service.store.list_recent(args.limit)
+        runs = await self._service.store.list_recent(
+            args.limit, requested_by=self._service.requester()
+        )
         return ToolResult(
             summary=f"{len(runs)} research runs.",
             data={
@@ -188,7 +190,9 @@ class AnalystConnector:
         )
 
     async def _cancel(self, args: RunInput) -> ToolResult:
-        record = await self._service.store.cancel(args.run_id)
+        record = await self._service.store.cancel(
+            args.run_id, requested_by=self._service.requester()
+        )
         if record is None:
             raise ToolError(f"There is no research run with the id {args.run_id}.")
         state = "was stopped" if record.status is RunStatus.CANCELLED else "is stopping"

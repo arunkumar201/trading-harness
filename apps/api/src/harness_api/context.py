@@ -15,6 +15,9 @@ from harness.risk.state import Actor, ActorKind
 # anonymous: only the login endpoints. system: the app itself.
 Kind = Literal["session", "token", "local", "anonymous", "system"]
 
+OWNER = "owner"
+"""Whoever runs this app: the login with the password from the settings, or this machine."""
+
 
 class Role(StrEnum):
     """What a caller may do. Each role may also do what the ones before it may."""
@@ -41,12 +44,25 @@ class Caller:
     fresh: bool = False  # logged in a short time ago
     trace_id: str = ""
     conversation: str = ""  # set while the chat, and not a button, is acting
+    user_id: str = ""  # of the same person. A name can go to someone else later, an id can't
 
     @property
     def actor(self) -> str:
         """The name that goes in the audit log."""
         name = ":".join(part for part in (self.kind, self.user, self.session) if part)
         return f"{name}/chat" if self.conversation else name
+
+    @property
+    def owner(self) -> str:
+        """Whose chats, backtests, drafts and research these are. Each caller sees only their own.
+
+        Never empty. A caller who is nobody in particular gets a name that no person has.
+        """
+        if self.user_id:
+            return self.user_id
+        if self.kind in ("session", "local") and self.role is Role.ADMIN:
+            return OWNER
+        return self.kind
 
     @property
     def is_person(self) -> bool:

@@ -121,6 +121,18 @@ class Audit:
         await session.execute(update(AuditHeadRow).where(AuditHeadRow.id == 1).values(hash=digest))
 
 
+def actor_of(row: AuditRow) -> str:
+    """Who did it. Nobody is signed in yet at a login, so there the name is in what was recorded.
+
+    A refused login stays ``anonymous``, with the name that was tried.
+    """
+    if row.actor != "anonymous" or row.after is None:
+        return row.actor
+    known = orjson.loads(row.after)
+    kind = "session" if "session" in known else row.actor
+    return ":".join(filter(None, (kind, known.get("user"), known.get("session"))))
+
+
 async def read_page(
     sessions: Sessions, *, before: int | None, limit: int
 ) -> tuple[list[AuditRow], int | None]:

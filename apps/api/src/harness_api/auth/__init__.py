@@ -59,6 +59,7 @@ class Login:
     expires_at: datetime
     role: Role
     user: str
+    user_id: str
 
 
 def _digest(value: str) -> bytes:
@@ -244,6 +245,7 @@ class Logins:
                 row.expires_at,
                 role=Role(user.role) if user else Role.ADMIN,
                 user=user.name if user else "",
+                user_id=user.id if user else "",
             )
 
     def _remembered(self, id_hash: str) -> Login | None:
@@ -255,6 +257,11 @@ class Logins:
         id_hash = self._hash(session_id)
         self._known.pop(id_hash, None)
         async with self._sessions.begin() as session:
+            name = await session.scalar(
+                select(UserRow.name)
+                .join(LoginSessionRow, LoginSessionRow.user_id == UserRow.id)
+                .where(LoginSessionRow.id_hash == id_hash)
+            )
             ended = await session.scalar(
                 delete(LoginSessionRow)
                 .where(LoginSessionRow.id_hash == id_hash)
@@ -265,7 +272,7 @@ class Logins:
                     session,
                     "session.logout",
                     target=id_hash[:8],
-                    after={"session": id_hash[:8]},
+                    after={"session": id_hash[:8]} | ({"user": name} if name else {}),
                 )
 
 
@@ -391,6 +398,7 @@ class Access:
             user=login.user,
             session=login.id_hash[:8],
             fresh=fresh,
+            user_id=login.user_id,
         )
 
     def _check_origin(self, scope: Scope, headers: Headers, *, needed: bool) -> None:

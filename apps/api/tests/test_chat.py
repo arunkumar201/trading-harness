@@ -12,6 +12,7 @@ from harness.risk.state import Actor, ActorKind
 from harness.tools import Effect, Tool, ToolInput, ToolResult
 from harness.tools.testing import assert_tool_contract
 from harness_api.chat.agent import DEMO_NOTE, LIMIT_NOTE
+from harness_api.context import Caller, Role, set_caller
 from harness_api.db import OrderDraftRow
 from sqlalchemy import select
 
@@ -443,6 +444,7 @@ async def test_the_model_cannot_use_an_admin_tool(
 async def test_leaving_early_stops_the_turn_and_keeps_it(connect: Connect) -> None:
     model = ScriptedModel(steps=[Step("", ("get_paper_account", {})), Step("late", wait=30)])
     async with connect(model) as client:
+        set_caller(Caller("local", role=Role.ADMIN))  # as the HTTP call would
         stream = client.services.chat.stream(None, "hello")
         seen = b""
         async for part in stream:
@@ -459,6 +461,7 @@ async def test_leaving_early_stops_the_turn_and_keeps_it(connect: Connect) -> No
 async def test_stopping_in_a_browser_keeps_what_was_said(connect: Connect) -> None:
     model = ScriptedModel(steps=[Step("so far", ("get_paper_account", {})), Step("x", wait=30)])
     async with connect(model) as client:
+        set_caller(Caller("local", role=Role.ADMIN))  # as the HTTP call would
         shown = asyncio.Event()
 
         async def send() -> None:

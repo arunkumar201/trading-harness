@@ -14,6 +14,7 @@ import type { Session } from "@/api/types";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LoadingState } from "@/components/panel-states";
+import { clearChatForSignIn } from "@/features/chat";
 import { SignIn } from "@/features/session/sign-in";
 import { LiveFeed } from "@/live/feed";
 import { FeedContext } from "@/live/hooks";
@@ -73,6 +74,7 @@ function Screen() {
   return (
     <SignIn
       onSignedIn={async () => {
+        clearChatForSignIn();
         queries.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== keys.session[0] });
         try {
           // Before the workspace opens, so it never shows buttons that this person's role can't use.

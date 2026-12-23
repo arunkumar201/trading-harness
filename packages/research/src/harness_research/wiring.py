@@ -38,6 +38,7 @@ def build_research(
     limits: Limits | None = None,
     trace_id: Callable[[], str] = str,
     traced: Traced = nullcontext,
+    requester: Callable[[], str] = str,
 ) -> Research:
     """``run_tool`` is the app's tool runner. ``live_news`` is whether WorldMonitor is set up:
     without it the researchers read made-up sample news, and reports say so.
@@ -46,7 +47,7 @@ def build_research(
     they for a model with no setting that caps a reply.
 
     ``trace_id`` gives the id of the request that queues a run, and the run is done inside
-    ``traced`` with that id.
+    ``traced`` with that id. ``requester`` names who is asking now: they reach only their own runs.
     """
     limits = limits or Limits()
     model = None
@@ -62,6 +63,13 @@ def build_research(
     news: NewsSource = ToolNews(run_tool) if live_news else SampleNews()
     store = SqlRunStore(engine)
     service = ResearchService(
-        store, run_tool, news, model, limits=limits, trace_id=trace_id, traced=traced
+        store,
+        run_tool,
+        news,
+        model,
+        limits=limits,
+        trace_id=trace_id,
+        traced=traced,
+        requester=requester,
     )
     return Research(service, AnalystConnector(service, run_tool), store)
