@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from typing import Any
 
 import pytest
@@ -341,10 +340,10 @@ async def test_text_from_outside_is_marked_for_the_model_only(connect: Connect) 
 
 @pytest.mark.parametrize(
     ("mode", "problem"),
-    [(None, "isn't connected"), ("down", "can't be reached|not answering")],
+    [(None, ("isn't connected",)), ("down", ("can't be reached", "not answering"))],
 )
 async def test_the_chat_goes_on_without_worldmonitor(
-    connect: Connect, mode: str | None, problem: str
+    connect: Connect, mode: str | None, problem: tuple[str, ...]
 ) -> None:
     calls = (("get_world_events", {}), ("get_quote", {"symbol": "ZELQORA"}))
     model = ScriptedModel(steps=[Step("", *calls), Step("No world news now.")])
@@ -352,7 +351,7 @@ async def test_the_chat_goes_on_without_worldmonitor(
         events = await client.ask("Any news on ZELQORA?")
     ends = {end["name"]: end for end in ended(events)}
     assert not ends["get_world_events"]["ok"]
-    assert re.search(problem, ends["get_world_events"]["error"])
+    assert any(words in ends["get_world_events"]["error"] for words in problem)
     assert ends["get_quote"]["ok"] and "No world news now." in said(events)
     assert events[-1][0] == "done"
 
