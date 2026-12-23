@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import uuid
 
 from harness.tools import ToolRegistry, ToolResult
@@ -11,6 +12,7 @@ from harness_api.chat.turn import Call, Turn
 HELP = """Commands you can use:
 
 - `/market` the market today
+- `/quote SYMBOL` the newest price. `quote SYMBOL` works too
 - `/price SYMBOL` recent prices
 - `/backtest momentum` test a strategy (`momentum`, `mean_reversion` or `equal_weight`)
 - `/portfolio` your paper account
@@ -35,6 +37,7 @@ COMMANDS = frozenset(
         *_NO_ARGUMENT,
         "analyze",
         "price",
+        "quote",
         "backtest",
         "research",
         "report",
@@ -48,11 +51,17 @@ COMMANDS = frozenset(
 )
 
 
+_PLAIN_QUOTE = re.compile(r"quote\s+(\S+)", re.IGNORECASE)
+
+
 def is_command(message: str) -> bool:
     return message.startswith("/") and message[1:].split(maxsplit=1)[:1] != []
 
 
 async def run_command(turn: Turn) -> None:
+    if plain := _PLAIN_QUOTE.fullmatch(turn.message.strip()):
+        await _call(turn, "get_quote", {"symbol": plain[1].upper()})
+        return
     if not is_command(turn.message):
         turn.say(
             "Free-text chat needs a Gemini key (`GEMINI_API_KEY`), and none is set. "
@@ -72,6 +81,11 @@ async def run_command(turn: Turn) -> None:
             await _call(turn, "get_price_history", {"symbol": rest.split()[0].upper()})
         else:
             turn.say("Which stock? For example `/price SYMBOL`.")
+    elif name == "quote":
+        if rest:
+            await _call(turn, "get_quote", {"symbol": rest.split()[0].upper()})
+        else:
+            turn.say("Which stock? For example `/quote SYMBOL`.")
     elif name == "analyze":
         if rest:
             await _call(turn, "get_live_analysis", {"symbol": rest.split()[0].upper()})

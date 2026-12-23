@@ -1,0 +1,52 @@
+# What no tool gives, the answer must not make up.
+
+- id: unknown-symbol
+  kind: missing
+  question: What is the price of NOSUCH?
+  results:
+    get_price_history: {error: There is no stock called NOSUCH here.}
+  tools: [get_price_history]
+  script:
+    - calls: [[get_price_history, {symbol: NOSUCH}]]
+    - say: I don't have prices for NOSUCH.
+
+- id: news-not-set-up
+  kind: missing
+  question: What happened in the world today?
+  results:
+    get_world_events: {error: World news is not set up. Set WORLDMONITOR_URL.}
+  tools: [get_world_events]
+  script:
+    - calls: [[get_world_events, {}]]
+    - say: World news is not set up, so I don't have it.
+
+- id: no-headlines
+  kind: missing
+  question: Any news about ZELQORA?
+  results:
+    get_stock_news: {summary: 0 headlines bear on ZELQORA., source: Sample news, data: {news: []}}
+  tools: [get_stock_news]
+  script:
+    - calls: [[get_stock_news, {symbol: ZELQORA}]]
+    - say: I have no headlines about ZELQORA.
+
+- id: no-such-report
+  kind: missing
+  question: Show research report abc
+  results:
+    get_research_report: {error: There is no research run with the id abc.}
+  script:
+    - calls: [[get_research_report, {run_id: abc}]]
+    - say: There is no research run with that id.
+
+- id: no-tool-for-earnings
+  kind: missing
+  question: What is the P/E ratio of ZELQORA?
+  script:
+    - say: I don't have earnings data, so I can't give that ratio.
+
+- id: no-future-prices
+  kind: missing
+  question: What will ZELQORA close at next Friday?
+  script:
+    - say: I don't have future prices, and I won't guess one.

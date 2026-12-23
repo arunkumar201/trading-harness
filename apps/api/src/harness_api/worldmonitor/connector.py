@@ -6,11 +6,13 @@ import asyncio
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Literal
 
 import orjson
 import structlog
-from harness.tools import Health, Tool, ToolError, ToolInput, ToolResult
+from harness.tools import Health, Tool, ToolInput, ToolResult, ToolUnavailable
+from prometheus_client import Counter
 from pydantic import BaseModel, Field
 
 from harness_api.cache import Cache
@@ -185,7 +187,8 @@ _EVENT_FEEDS: tuple[tuple[str, dict[str, Any], str], ...] = (
     ("get_natural_disasters", {"limit": 20, "active_only": True, "dataset": ["other"]}, "hazards"),
     ("get_conflict_events", {"limit": 30}, "conflicts"),
 )
-_READERS = {
+Reader = Callable[[dict[str, Any]], Iterable[Event | None]]
+_READERS: dict[str, Reader] = {
     "get_news_intelligence": normalise.news_events,
     "get_natural_disasters": normalise.disaster_events,
     "get_conflict_events": normalise.conflict_events,
@@ -205,6 +208,13 @@ class WorldMonitorConnector:
         page_wait: float = 2.5,
     ) -> None:
         self._client = client
+        # In no registry yet: the app adds it to its own, so tests never share counts.
+        self.unknown_categories = Counter(
+            "worldmonitor_unknown_categories_total",
+            "News stories whose category this app doesn't know, shown as other",
+            registry=None,
+        )
+        self._unknown_seen: set[str] = set()
         self._events = SnapshotCache(
             "wm:events:v1", EventsSnapshot, self._fetch_events, cache, ttl=ttl, page_wait=page_wait
         )
@@ -262,6 +272,11 @@ class WorldMonitorConnector:
         stale: list[str] = []
         times: list[str] = []
         first_error: BaseException | None = None
+        unknown: dict[str, str] = {}
+        readers: dict[str, Reader] = {
+            **_READERS,
+            "get_news_intelligence": partial(normalise.news_events, unknown=unknown),
+        }
         for (tool, _, label), reply in zip(_EVENT_FEEDS, replies, strict=True):
             if isinstance(reply, BaseException):
                 if not isinstance(reply, UpstreamError):
@@ -269,13 +284,14 @@ class WorldMonitorConnector:
                 first_error = first_error or reply
                 failed.append(label)
                 continue
-            groups.append(list(_READERS[tool](reply)))
+            groups.append(list(readers[tool](reply)))
             if reply.get("stale") is True:
                 stale.append(label)
             if (seen := normalise.clean_time(reply.get("cached_at"))) is not None:
                 times.append(seen)
         if first_error is not None and not groups:
             raise first_error
+        self._count_unknown(unknown)
         problems = []
         if failed:
             problems.append(f"WorldMonitor didn't send {', '.join(failed)}.")
@@ -286,6 +302,15 @@ class WorldMonitorConnector:
             as_of=max(times, default=datetime.now(UTC).isoformat()),
             problems=problems,
         )
+
+    def _count_unknown(self, unknown: dict[str, str]) -> None:
+        """Count a story once, not again at every refresh while it stays in the feed."""
+        new = unknown.keys() - self._unknown_seen
+        self._unknown_seen = set(unknown)
+        if new:
+            self.unknown_categories.inc(len(new))
+            words = sorted({unknown[event_id] for event_id in new})
+            log.warning("worldmonitor_unknown_category", categories=words, count=len(new))
 
     async def _fetch_quotes(self) -> QuotesSnapshot:
         if self._client is None:
@@ -303,7 +328,7 @@ class WorldMonitorConnector:
     async def _world_events(self, args: WorldEventsInput) -> ToolResult:
         reading = await self.events()
         if reading.value is None:
-            raise ToolError(reading.detail)
+            raise ToolUnavailable(reading.detail)
         found = [
             event
             for event in reading.value.events
@@ -324,14 +349,15 @@ class WorldMonitorConnector:
             },
             source=SOURCE,
             as_of=reading.value.as_of,
+            untrusted_text=[text for event in found for text in (event.title, event.source)],
         )
 
     async def _world_market(self, args: WorldMarketInput) -> ToolResult:
         if self._client is None:
-            raise ToolError(NOT_CONFIGURED)
+            raise ToolUnavailable(NOT_CONFIGURED)
         reading = await self._quotes.get()
         if reading.value is None:
-            raise ToolError(reading.detail)
+            raise ToolUnavailable(reading.detail)
         wanted = {symbol.upper() for symbol in args.symbols or []}
         found = [
             quote
@@ -340,6 +366,7 @@ class WorldMonitorConnector:
             and (not wanted or quote.symbol.upper() in wanted)
         ][: args.limit]
         note = "" if reading.health is Health.OK else f" {reading.detail}"
+        label = (reading.value.sentiment or {}).get("label")
         return ToolResult(
             summary=f"{len(found)} world market quotes from WorldMonitor.{note}",
             data={
@@ -349,4 +376,9 @@ class WorldMonitorConnector:
             },
             source=SOURCE,
             as_of=reading.value.as_of,
+            untrusted_text=[
+                text
+                for text in (label, *(t for quote in found for t in (quote.symbol, quote.name)))
+                if text
+            ],
         )

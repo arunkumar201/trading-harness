@@ -12,10 +12,13 @@ const IDS = [
   "orders",
   "chat",
   "screener",
+  "risk",
   "alerts",
   "predictions",
   "backtests",
   "news",
+  "audit",
+  "data",
 ] as const satisfies readonly PanelId[];
 
 /** Phones and small windows: one panel at a time. Follows the person to where their tap leads. */

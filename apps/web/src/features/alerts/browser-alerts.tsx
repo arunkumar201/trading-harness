@@ -1,4 +1,5 @@
 import { EmptyState } from "@/components/panel-states";
+import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -65,6 +66,7 @@ export function BrowserAlerts() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t px-2.5 py-1.5 text-xs text-muted-foreground">
         <p>Alerts are kept in this browser and checked only while this page is open.</p>
+        <SamplePricesBadge />
         <NotifyToggle />
       </div>
     </div>

@@ -1,4 +1,4 @@
-import { memo } from "react";
+import { memo, type Ref } from "react";
 import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
@@ -10,9 +10,18 @@ import { formatDateTime, formatInr, formatPrice, formatQuantity, formatTime } fr
 import { isWaiting, orderName, SIDE_WORD, STATUS_WORD } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 
-export const OrderRow = memo(function OrderRow({ order }: { order: OrderView }) {
+export const OrderRow = memo(function OrderRow({
+  order,
+  index,
+  rowRef,
+}: {
+  order: OrderView;
+  /** Its place in the whole list, which can have more rows than are drawn. */
+  index: number;
+  rowRef: Ref<HTMLTableRowElement> | undefined;
+}) {
   return (
-    <tr>
+    <tr ref={rowRef} data-index={index} aria-rowindex={index + 2}>
       <td className="hidden text-muted-foreground @md:table-cell">
         <time dateTime={order.placed_at} title={formatDateTime(order.placed_at)}>
           {formatTime(order.placed_at)}

@@ -12,12 +12,14 @@ against BSE before relying on it.
 from __future__ import annotations
 
 import csv
+import gzip
 import hashlib
 import io
 import logging
 import re
 import time
 import zipfile
+import zlib
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -32,7 +34,7 @@ from harness_market.types import TimeBar, price
 log = logging.getLogger(__name__)
 
 UDIFF_FROM = date(2024, 7, 8)
-_ISIN = re.compile(r"IN[A-Z0-9]{9}[0-9]")
+ISIN = re.compile(r"IN[A-Z0-9]{9}[0-9]")
 _PRICES = ("open", "high", "low", "close")
 
 # our name -> column name, for the two layouts
@@ -162,7 +164,7 @@ class _ExchangeFiles:
             blob = self._fetch(url)
         except FileNotFoundError:
             return DailyFile(self.exchange, day, "closed" if shut else "missing", url)
-        bars, isins, rejected = self._parse(_text(blob), day)
+        bars, isins, rejected = self._parse(file_text(blob), day)
         return DailyFile(
             self.exchange,
             day,
@@ -242,7 +244,7 @@ class _ExchangeFiles:
 
     def _bar(self, row: dict[str, str], day: date) -> TimeBar:
         instrument = InstrumentId.of(self._symbol(row), self.exchange)
-        if not _ISIN.fullmatch(row["isin"]):
+        if not ISIN.fullmatch(row["isin"]):
             raise ValueError("no valid ISIN")
         if self._known is not None and row["isin"] not in self._known:
             raise ValueError("ISIN is not in the instrument list")
@@ -277,16 +279,19 @@ def _file_day(text: str) -> date | None:
     return None
 
 
-def _text(blob: bytes) -> str:
+def file_text(blob: bytes) -> str:
+    """The CSV text of a downloaded file, plain, zipped or gzipped."""
     try:
-        if blob[:2] == b"PK":
+        if blob[:2] == b"\x1f\x8b":
+            blob = gzip.decompress(blob)
+        elif blob[:2] == b"PK":
             with zipfile.ZipFile(io.BytesIO(blob)) as archive:
                 names = [n for n in archive.namelist() if n.lower().endswith(".csv")]
                 if not names:
                     raise FileFormatError("The archive holds no CSV file.")
                 blob = archive.read(names[0])
         text = blob.decode("utf-8-sig")
-    except (zipfile.BadZipFile, UnicodeDecodeError) as error:
+    except (OSError, EOFError, zlib.error, zipfile.BadZipFile, UnicodeDecodeError) as error:
         raise FileFormatError(f"The file is damaged: {error}") from None
     if text.lstrip().startswith("<"):
         raise FileFormatError("The exchange sent a web page instead of the file.")

@@ -15,7 +15,7 @@ from ..calendar import Session
 from ..types import MAX_ONE_DAY_GAP, Quote
 from .bars import Bar, BarBuilder
 from .indicators import build
-from .rules import IndicatorCondition, PercentMove, PriceLevel, VolumeJump
+from .rules import IndicatorCondition, PercentMove, PriceLevel, StaleFeed, VolumeJump
 
 _HUNDRED = Decimal(100)
 _JUMP_NOTE = " (a jump this big can be a split or bonus)"
@@ -232,6 +232,22 @@ class VolumeCheck:
             "average_volume": round(average, 2),
             "multiple": self._multiple,
         }
+
+
+class StaleCheck:
+    """A price arriving ends an outage. The engine's tick says when one has begun."""
+
+    daily = True
+
+    def __init__(self, trigger: StaleFeed) -> None:
+        self.limit = timedelta(seconds=trigger.seconds)
+
+    def on_quote(self, quote: Quote, session: Session) -> Verdict:
+        return Verdict.CLEAR
+
+    def describe(self) -> tuple[str, dict[str, Any]]:
+        seconds = int(self.limit.total_seconds())
+        return f"has had no price for over {seconds} s", {"quiet_seconds": seconds}
 
 
 class IndicatorCheck:

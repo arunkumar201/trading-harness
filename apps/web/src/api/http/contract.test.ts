@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import type { AccountSnapshot, BacktestRun, Conversation, MarketOverview } from "../types";
+import type {
+  AccountSnapshot,
+  AuditPage,
+  BacktestRun,
+  Conversation,
+  MarketOverview,
+  RiskData,
+} from "../types";
 import { formatInr } from "@/lib/format";
 import { fakeBackend, json, META } from "./fake-backend";
 import { createHttpApi } from "./index";
@@ -156,6 +163,41 @@ describe("answers from the backend", () => {
       path: "/api/v1/paper/kill-switch",
       body: { engaged: true, reason: "Stop" },
     });
+  });
+
+  it("keeps every field of the risk limits and the audit log", async () => {
+    const use = { unit: "inr", limit: "30000.00", used: "1200.50", used_pct: 4 } as const;
+    const risk: RiskData = {
+      limits_version: 2,
+      limits: [
+        { name: "max_daily_loss", ...use, subject: null },
+        { name: "max_order_value", ...use, used: null, used_pct: null, subject: "TCS" },
+      ],
+      exceptions: ["TCS"],
+      trading_state: "REDUCING",
+      trading_state_reason: "Careful",
+      synthetic: true,
+      as_of: "2026-12-21",
+    };
+    expect(await apiFor(risk).api.getRisk()).toEqual(risk);
+    const page: AuditPage = {
+      entries: [
+        {
+          seq: 9,
+          at: "2026-12-21T10:00:00Z",
+          actor: "session:1a2b3c4d/chat",
+          action: "order.place",
+          reason: "Why",
+          limits_version: 2,
+          trace_id: "t",
+        },
+      ],
+      next: 9,
+    };
+    const { api, calls } = apiFor(page);
+    expect(await api.getAudit(null)).toEqual(page);
+    await api.getAudit(9);
+    expect(calls.map(({ path }) => path)).toEqual(["/api/v1/audit", "/api/v1/audit?before=9"]);
   });
 
   it("keeps the last digit of a large amount, and refuses money sent as a number", async () => {

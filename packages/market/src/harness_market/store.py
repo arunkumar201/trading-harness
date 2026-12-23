@@ -20,7 +20,9 @@ import pandas as pd
 import pyarrow as pa  # type: ignore[import-untyped]  # ships no types
 import pyarrow.compute as pc  # type: ignore[import-untyped]  # ships no types
 import pyarrow.parquet as pq  # type: ignore[import-untyped]  # ships no types
+from harness.domain import Clock
 
+from harness_market.corporate_actions import finished_at
 from harness_market.ids import InstrumentId
 from harness_market.manifest import DataFile, Manifests
 from harness_market.session import IST
@@ -47,11 +49,19 @@ _Key = tuple[str, datetime]
 
 
 class BarStore:
-    def __init__(self, root: Path | str, *, synthetic: bool, adjusted: bool = False) -> None:
+    def __init__(
+        self,
+        root: Path | str,
+        *,
+        synthetic: bool,
+        adjusted: bool = False,
+        clock: Clock = lambda: datetime.now(UTC),
+    ) -> None:
         self.synthetic = synthetic
         self.adjusted = adjusted
         self._kind = f"{'sample' if synthetic else 'real'}/{'adjusted' if adjusted else 'raw'}"
         self.root = Path(root) / self._kind
+        self._clock = clock
         self._lock = threading.Lock()
         self._manifests: dict[str, Manifests] = {}
 
@@ -87,7 +97,7 @@ class BarStore:
                             removed += old
                             written += changed
                     if added:
-                        dataset.publish(added, removed)
+                        dataset.publish(added, removed, self._clock())
         return written
 
     def read(
@@ -105,6 +115,45 @@ class BarStore:
         ``dataset_version`` first and pass the answer here.
         """
         return _bars(self.read_table(interval, instruments, start, end, version=version), interval)
+
+    def read_as_of(
+        self,
+        interval: str,
+        at: datetime,
+        instruments: Collection[InstrumentId] | None = None,
+        start: date | None = None,
+        end: date | None = None,
+    ) -> list[TimeBar]:
+        """The bars finished by ``at``, with the values they had then. In the order of ``read``.
+
+        A bar's first stored value counts as known when the bar finished, or a history loaded
+        today would show nothing to a past day. A changed value counts from when it was stored.
+        A change stored before versions had a time counts from the next version that has one.
+        """
+        if at.utcoffset() is None:
+            raise ValueError("at must carry a time zone.")
+        today = at.astimezone(IST).date()
+        end = today if end is None else min(end, today)
+        dataset = self._dataset(interval)
+        versions = dataset.versions()
+        known = 0  # the newest version surely published by ``at``
+        for number, (_, published) in enumerate(versions):
+            if published is not None and published > at:
+                break
+            if published is not None:
+                known = number
+        found: dict[_Key, TimeBar] = {}
+        seen: set[str] = set()
+        # shortcut: reads each later version that touches these days, about 250 for a day early
+        # in a year that was stored daily. Keep first values in a file of their own if it is slow.
+        for version, _ in versions[known:]:
+            files = {f.path for f in dataset.files(version) if _overlaps(f.period, start, end)}
+            if files <= seen:
+                continue
+            seen |= files
+            for bar in self.read(interval, instruments, start, end, version=version):
+                found.setdefault((str(bar.instrument), bar.start), bar)
+        return [found[key] for key in sorted(found) if finished_at(found[key]) <= at]
 
     def read_table(
         self,
@@ -162,7 +211,8 @@ class BarStore:
                     return
                 rows = _load(dataset, parts, interval)
                 merged = [rows[k] for k in sorted(rows)]
-                dataset.publish([dataset.add(period, period, _parquet(merged))], parts)
+                whole = dataset.add(period, period, _parquet(merged))
+                dataset.publish([whole], parts, self._clock())
 
     def dataset_version(self, interval: str) -> str:
         """The newest version: the hash of the manifest that lists its files. Cheap to ask.
