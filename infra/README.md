@@ -6,7 +6,7 @@ You need Docker. To edit code you also need [uv](https://docs.astral.sh/uv/), No
 |---|---|
 | `scripts/setup.sh` | Makes `.env` with local passwords and installs the packages |
 | `scripts/start.sh` | Builds and starts everything in Docker. Add `--metrics` or `--worldmonitor` |
-| `scripts/seed.sh` | Loads sample data into the running app |
+| `scripts/seed.sh` | Loads sample data into the running app, and the recorded sample day into `data/sample-day` |
 | `scripts/check.sh` | Checks that the running app works |
 | `scripts/stop.sh` | Stops everything and keeps your data |
 | `scripts/dev.sh` | Runs the four processes and the web app without Docker, with live reload. Add `--postgres` for a PostgreSQL in Docker instead of a SQLite file |

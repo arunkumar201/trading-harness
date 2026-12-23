@@ -2,18 +2,21 @@ from __future__ import annotations
 
 import inspect
 import json
+from dataclasses import replace
 from decimal import Decimal
 
 import harness.paper
 import pytest
 from harness.market import UnknownSymbol
 from harness.paper import OrderTicket, OrderView, PaperAccount, RiskLimits
+from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
 from hypothesis import given, settings
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+ARUN = Actor(ActorKind.PERSON, "arun", admin=True, fresh_login=True)
 LOOSE = RiskLimits(
     max_order_value=1e9,
     max_quantity=10_000_000,
@@ -128,6 +131,19 @@ def test_limit_waits_then_fills_no_worse_than_limit() -> None:
     reconcile(acc)
 
 
+def test_a_sell_limit_waits_then_fills_no_worse_than_limit() -> None:
+    acc = account({"A": [100, 100, 100, 103, 106]})
+    filled(acc, buy())
+    acc.provider.advance()
+    order = acc.place_order(sell(order_type="LIMIT", price=105))
+    acc.provider.advance()
+    assert acc.snapshot().orders[0].status == "OPEN"
+    acc.provider.advance()
+    sold = acc.snapshot().orders[0]
+    assert (sold.id, sold.status, sold.average_price) == (order.id, "COMPLETE", 106)
+    reconcile(acc)
+
+
 def test_skipped_sessions_are_replayed_in_order() -> None:
     acc = account({"A": [100, 90, 100]})
     acc.place_order(buy(order_type="LIMIT", price=95))
@@ -217,12 +233,12 @@ def test_daily_loss_stops_trading() -> None:
     assert "stopped" in acc.place_order(sell(quantity=1)).reason
     # A person can let positions shrink the same session, but not start trading again.
     with pytest.raises(ToolError, match="REDUCING now"):
-        acc.set_kill_switch(False, "go on", operator="arun")
-    acc.set_trading_state("REDUCING", operator="arun", reason="get out")
+        acc.set_kill_switch(False, "go on", actor=ARUN)
+    acc.set_trading_state("REDUCING", actor=ARUN, reason="get out")
     assert acc.place_order(sell(quantity=1)).status == "OPEN"
     assert acc.place_order(buy(quantity=1)).reason_code == "TRADING_REDUCING"
     acc.provider.advance()
-    acc.set_trading_state("ACTIVE", operator="arun", reason="new day")
+    acc.set_trading_state("ACTIVE", actor=ARUN, reason="new day")
     assert acc.place_order(buy(quantity=1)).status == "OPEN"
 
 
@@ -241,11 +257,12 @@ def test_kill_switch_by_hand() -> None:
     assert snapshot.kill_switch.model_dump() == {"engaged": True, "reason": "lunch"}
     assert snapshot.orders[0].status == "CANCELLED"
     assert "lunch" in acc.place_order(buy()).reason
-    for operator, reason in [(None, "back"), ("arun", None), (" ", "back")]:
+    blank = replace(ARUN, id=" ")
+    for actor, reason in [(None, "back"), (ARUN, None), (blank, "back")]:
         with pytest.raises(ToolError, match="name of the person"):
-            acc.set_kill_switch(False, reason, operator=operator)
+            acc.set_kill_switch(False, reason, actor=actor)
     assert acc.trading_state == "HALTED"
-    assert not acc.set_kill_switch(False, "back", operator="arun").kill_switch.engaged
+    assert not acc.set_kill_switch(False, "back", actor=ARUN).kill_switch.engaged
     assert acc.place_order(buy()).status == "OPEN"
 
 

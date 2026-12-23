@@ -29,6 +29,7 @@ class UnknownSymbol(ToolError)
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), purged_walk_forward(...), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
+# harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
 # harness/connectors.py  MarketConnector(provider), ResearchConnector(provider, on_run=None), PaperConnector(account)
 ```
 
@@ -88,7 +89,7 @@ All JSON is snake_case. Errors: `{"error": {"code": "...", "message": "plain sen
 
 // OrderTicket {"symbol","side":"BUY|SELL","quantity":1,"order_type":"MARKET|LIMIT|SL|SL-M","price":null,"trigger_price":null}
 // OrderView {"id","symbol","side","quantity","filled_quantity","order_type","status":"OPEN|PARTIAL|COMPLETE|CANCELLED|REJECTED",
-//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at"}
+//   "average_price","charges","reason":null,"reason_code":null,"limits_version":1,"strategy_id":null,"placed_at","synthetic":true}
 // AccountSnapshot {"cash","equity","starting_cash","realised_pnl","unrealised_pnl","charges_paid",
 //   "positions":[{"symbol","quantity","average_price","last_price","market_value","unrealised_pnl","sellable_quantity"}],
 //   "orders":[OrderView],"limits":RiskLimits,"trading_state":"ACTIVE|REDUCING|HALTED","trading_state_reason":null,
@@ -120,10 +121,12 @@ sends a `: still working` comment line every 15 seconds.
 // ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at"}
 // Conversations list {"conversations":[{"id","title","created_at","updated_at"}]}
 // OrderTicket also takes "client_order_id" (same id returns the first order). OrderView also has "price","trigger_price".
+// OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.
 ```
 
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
-- Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409,
+- Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
+  outcome isn't confirmed),
   bad input 422, `/readyz` 503 when the database is down, 429 with `Retry-After` when too fast.
 - 503 `unavailable` means nothing was changed. 503 `outcome_unknown` means the save may or may not have
   happened: show it as unknown, not failed, and read the account before sending the order again.

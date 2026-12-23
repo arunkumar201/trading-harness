@@ -5,29 +5,38 @@ from harness_backtest.bands import BandRow, PriceBands
 from harness_backtest.canary import Lookahead, check_lookahead
 from harness_backtest.charges import Charges, Rates, charges_for, rates_on
 from harness_backtest.engine import RunResult, Split, TradingRun, run_backtest
-from harness_backtest.replay import ReplayProvider
+from harness_backtest.replay import IndexUniverse, ReplayProvider
 from harness_backtest.report import build_report
-from harness_backtest.strategy import Pacer, RankedStrategy, Strategy, rebalance, submit
+from harness_backtest.run_card import Rerun, RunCard, rerun, run_card
+from harness_backtest.strategy import Pacer, RankedStrategy, submit
+from harness_backtest.versions import Versions
+from harness_backtest.walk_forward import WalkForward, walk_forward
 
 __all__ = [
     "BandRow",
     "Charges",
     "DatedPaperAccount",
+    "IndexUniverse",
     "Lookahead",
     "Pacer",
     "PriceBands",
     "RankedStrategy",
     "Rates",
     "ReplayProvider",
+    "Rerun",
+    "RunCard",
     "RunResult",
     "Split",
-    "Strategy",
     "TradingRun",
+    "Versions",
+    "WalkForward",
     "build_report",
     "charges_for",
     "check_lookahead",
     "rates_on",
-    "rebalance",
+    "rerun",
     "run_backtest",
+    "run_card",
     "submit",
+    "walk_forward",
 ]
