@@ -185,8 +185,51 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Bars */
+        /**
+         * Bars
+         * @description Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``.
+         */
         get: operations["bars_api_v1_market_bars__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quotes
+         * @description The newest live prices. ``symbols`` is a comma list, and unknown ones are left out.
+         */
+        get: operations["quotes_api_v1_market_quotes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/market/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Quote Stream
+         * @description Live prices: all of ``symbols`` first, then each change.
+         */
+        get: operations["quote_stream_api_v1_market_stream_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -734,8 +777,13 @@ export interface components {
         BarSeries: {
             /** Symbol */
             symbol: string;
+            /**
+             * Interval
+             * @enum {string}
+             */
+            interval: "1d" | "1m" | "5m" | "15m" | "1h";
             /** Bars */
-            bars: components["schemas"]["Bar"][];
+            bars: components["schemas"]["Bar"][] | components["schemas"]["IntradayBar"][];
             meta: components["schemas"]["DataMeta"];
         };
         /** Breadth */
@@ -1066,6 +1114,24 @@ export interface components {
             /** Circuit Band Pct */
             circuit_band_pct?: number | null;
         };
+        /** IntradayBar */
+        IntradayBar: {
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            /** Open */
+            open: number;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /** Close */
+            close: number;
+            /** Volume */
+            volume: number;
+        };
         /** KillSwitchRequest */
         KillSwitchRequest: {
             /** Engaged */
@@ -1121,6 +1187,29 @@ export interface components {
             limits: components["schemas"]["RiskLimits-Input"];
             /** Reason */
             reason: string;
+        };
+        /** LiveQuote */
+        LiveQuote: {
+            /** Symbol */
+            symbol: string;
+            /** Last */
+            last: number;
+            /** Open */
+            open: number;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /** Prev Close */
+            prev_close: number;
+            /** Volume */
+            volume: number;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            quality: components["schemas"]["Quality"];
         };
         /** LoginRequest */
         LoginRequest: {
@@ -1301,6 +1390,18 @@ export interface components {
             unrealised_pnl: string;
             /** Sellable Quantity */
             sellable_quantity: number;
+        };
+        /**
+         * Quality
+         * @description How far a price can be trusted right now.
+         * @enum {string}
+         */
+        Quality: "ok" | "stale" | "suspect" | "simulated";
+        /** QuoteBatch */
+        QuoteBatch: {
+            /** Quotes */
+            quotes: components["schemas"]["LiveQuote"][];
+            meta: components["schemas"]["DataMeta"];
         };
         /** Ready */
         Ready: {
@@ -3237,6 +3338,7 @@ export interface operations {
         parameters: {
             query?: {
                 days?: number;
+                interval?: "1d" | "1m" | "5m" | "15m" | "1h";
             };
             header?: never;
             path: {
@@ -3253,6 +3355,246 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BarSeries"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    quotes_api_v1_market_quotes_get: {
+        parameters: {
+            query: {
+                symbols: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuoteBatch"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    quote_stream_api_v1_market_stream_get: {
+        parameters: {
+            query: {
+                symbols: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server-sent events */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": unknown;
                 };
             };
             /**

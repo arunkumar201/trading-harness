@@ -1,8 +1,9 @@
-"""Connects live prices to the real-time analysis that reads them.
+"""Connects live prices to the real-time analysis and the price endpoints that read them.
 
 With Redis, the prices come from the market process. Without it, as in ``scripts/dev.sh``, the API
 runs the sample feed itself. With real history there is no live provider yet, so the analysis
-covers the last finished day. Made-up prices are never put on top of real ones.
+covers the last finished day and the price endpoints answer that there is no feed.
+Made-up prices are never put on top of real ones.
 """
 
 from __future__ import annotations
@@ -20,16 +21,17 @@ from harness_market.providers import practice_clock
 
 from harness_api.market.channel import QuoteReader, connect
 from harness_api.market.feed import sample_feed
+from harness_api.quotes import LivePrices
 
 log = structlog.get_logger("harness_api.live")
 
 
 async def build_analysis(
     provider: MarketDataProvider, sample_ticks_per_second: float, redis_url: str | None = None
-) -> tuple[AnalysisService, Coroutine[Any, Any, None] | None]:
-    """The service, and the work to run in the background if there are live prices.
+) -> tuple[AnalysisService, LivePrices | None, Coroutine[Any, Any, None] | None]:
+    """The service, the live prices if there are any, and then the work to run in the background.
 
-    With them, every stock's history is loaded here, before the app takes requests, so that
+    With live prices, every stock's history is loaded here, before the app takes requests, so that
     loading never competes with them.
     """
     prices: MarketFeed | QuoteReader | None = None
@@ -39,10 +41,10 @@ async def build_analysis(
         else:
             prices = _reader(redis_url)
     if prices is None:
-        return AnalysisService(provider, LiveAnalysisEngine()), None
+        return AnalysisService(provider, LiveAnalysisEngine()), None, None
     service = AnalysisService(provider, LiveAnalysisEngine(), clock=prices.clock)
     await asyncio.to_thread(service.watch_all)
-    return service, _run(service, prices)
+    return service, LivePrices(prices, provider), _run(service, prices)
 
 
 def _reader(redis_url: str) -> QuoteReader | None:

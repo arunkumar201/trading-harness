@@ -270,6 +270,11 @@ async def test_the_api_shows_the_prices_of_the_market_process(
                     if any(v.status == "live" and v.synthetic for v in update.analyses):
                         break
             await stream.aclose()
+            market_url = "/api/v1/market"
+            batch = (await client.get(f"{market_url}/quotes?symbols={SYMBOL}")).json()
+            assert batch["quotes"][0]["quality"] == "simulated" and batch["meta"]["synthetic"]
+            series = (await client.get(f"{market_url}/bars/{SYMBOL}?interval=1m")).json()
+            assert series["bars"] and series["meta"]["synthetic"]
     finally:
         process.stop.set()
         await asyncio.wait_for(market, 10)

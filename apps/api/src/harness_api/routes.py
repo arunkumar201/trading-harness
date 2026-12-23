@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 from datetime import timedelta
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
@@ -27,6 +27,7 @@ from harness_api.context import Role
 from harness_api.db import UserRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
+from harness_api.quotes import LivePrices
 from harness_api.services import Services
 
 
@@ -283,20 +284,69 @@ async def overview(app: App) -> Response:
     tags=["market"],
     dependencies=[VIEWER],
 )
-async def bars(app: App, symbol: Id, days: Annotated[int, Query(ge=1, le=3650)] = 180) -> Response:
+async def bars(
+    app: App,
+    symbol: Id,
+    days: Annotated[int, Query(ge=1, le=3650)] = 180,
+    interval: Literal["1d", schemas.Interval] = "1d",
+) -> Response:
+    """Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``."""
     symbol = symbol.strip().upper()
     if not _SYMBOL.fullmatch(symbol):
         raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
+    if interval != "1d":
+        try:
+            return json_response(_live(app).bars(symbol, interval))
+        except UnknownSymbol as error:
+            raise ApiError(404, "unknown_symbol", str(error)) from error
 
     def compute() -> bytes:
         since = app.provider.last_session() - timedelta(days=days)
         found, meta = app.provider.bars(symbol, start=since)
-        return dumps({"symbol": symbol, "bars": found, "meta": meta})
+        return dumps({"symbol": symbol, "interval": "1d", "bars": found, "meta": meta})
 
     try:
         return json_response(await app.market_cache.get(f"bars:{symbol}:{days}", compute))
     except UnknownSymbol as error:
         raise ApiError(404, "unknown_symbol", str(error)) from error
+
+
+def _live(app: Services) -> LivePrices:
+    if app.live is None:
+        raise ApiError(404, "not_found", "There is no live price feed. Daily prices still work.")
+    return app.live
+
+
+Symbols = Annotated[str, Query(min_length=1, max_length=10_000)]
+
+
+@api.get(
+    "/market/quotes",
+    response_model=schemas.QuoteBatch,
+    tags=["market"],
+    dependencies=[VIEWER],
+)
+async def quotes(app: App, symbols: Symbols) -> Response:
+    """The newest live prices. ``symbols`` is a comma list, and unknown ones are left out."""
+    live = _live(app)
+    return json_response(live.batch(live.named(symbols)))
+
+
+@api.get(
+    "/market/stream",
+    tags=["market"],
+    response_class=StreamingResponse,
+    responses={200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"}},
+    dependencies=[VIEWER],
+)
+async def quote_stream(app: App, symbols: Symbols) -> Response:
+    """Live prices: all of ``symbols`` first, then each change."""
+    live = _live(app)
+    return StreamingResponse(
+        live.events(live.named(symbols)),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @api.get(

@@ -113,7 +113,11 @@ async function fetchIntraday(
     if (interval === undefined || interval === null) transport.markMissing(NO_INTERVALS);
     return interval === timeframe ? intradaySeries(value, at) : null;
   };
-  const raw = await transport.json(path, decode, { signal });
+  const raw = await transport.json(path, decode, { signal }).catch((error: unknown) => {
+    // It knows intervals but runs without a live feed. An unknown stock is another 404.
+    if (error instanceof ApiError && error.code === "not_found") return null;
+    throw error;
+  });
   if (!raw) throw unsupported(timeframe);
   return checked(raw, symbol);
 }

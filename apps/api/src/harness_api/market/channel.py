@@ -6,20 +6,32 @@ that says ``all`` has the whole table, and one goes out every two seconds. It al
 that the market process is alive when no price changes.
 
 Orders, fills, bars and feed events must not get lost, so they never go this way. They belong on
-the event bus (issue #40).
+the event bus (issue #40). A reader builds the bars that a chart shows from the prices it got, so
+their highs and lows can miss a price that was replaced within 0.05 seconds.
 """
 
 from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import orjson
 import structlog
-from harness_market import LiveHub, Quote
+from harness_market import (
+    BarBuilder,
+    InstrumentId,
+    LiveHub,
+    MarketCalendar,
+    Phase,
+    Quality,
+    Quote,
+    Tick,
+)
+from harness_market.quality import Accepted
+from harness_market.session import IST, CalendarGap
 from prometheus_client import Counter, Histogram
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
@@ -46,13 +58,20 @@ def connect(url: str) -> Redis:
 
 
 class QuoteSender:
-    """Sends what a hub publishes. ``clock`` is the clock of the feed behind that hub."""
+    """Sends what a hub publishes. ``clock`` and ``is_stale`` are those of the feed behind it."""
 
-    def __init__(self, hub: LiveHub, redis: Redis, clock: Callable[[], datetime]) -> None:
+    def __init__(
+        self,
+        hub: LiveHub,
+        redis: Redis,
+        clock: Callable[[], datetime],
+        is_stale: Callable[[InstrumentId], bool] = lambda _: False,
+    ) -> None:
         self.connected = False
         self._hub = hub
         self._redis = redis
         self._clock = clock
+        self._is_stale = is_stale
         self._listening = hub.subscribe(bars=False)  # from now on, so no price is missed
         self._run = uuid4().hex
         # Sample prices run on a clock of their own while the market is shut.
@@ -74,9 +93,8 @@ class QuoteSender:
             if not (new or table):
                 continue
             try:
-                await self._redis.publish(
-                    CHANNEL, self._message(self._hub.latest.values() if table else new)
-                )
+                message = self._table() if table else self._message(new)
+                await self._redis.publish(CHANNEL, message)
             except _LOST as error:
                 if self.connected or next_table == 0:
                     log.warning("quotes_not_sent", error=type(error).__name__)
@@ -91,9 +109,15 @@ class QuoteSender:
                 PUBLISH_SECONDS.observe(max((now - quote.received_ts).total_seconds(), 0))
             await asyncio.sleep(_TOGETHER)
 
-    def _message(self, quotes: Iterable[Quote]) -> str:
+    def _table(self) -> str:
+        stale = [who for who in self._hub.latest if self._is_stale(who)]
+        return self._message(self._hub.latest.values(), stale)
+
+    def _message(self, quotes: Iterable[Quote], stale: Collection[str] = ()) -> str:
+        """``stale``: every price that has grown old. Only a message with the whole table says."""
         encoded = ",".join(self._hub.encode(quote) for quote in quotes)
-        return f'{{"run":"{self._run}","ahead":{self._ahead},"quotes":[{encoded}]}}'
+        old = orjson.dumps(list(stale)).decode()
+        return f'{{"run":"{self._run}","ahead":{self._ahead},"stale":{old},"quotes":[{encoded}]}}'
 
 
 class QuoteReader:
@@ -107,6 +131,10 @@ class QuoteReader:
     def __init__(self, redis: Redis, clock: Callable[[], datetime] | None = None) -> None:
         """``clock`` is used until the first message says what time it is for the feed."""
         self.hub = LiveHub()
+        self.builder = BarBuilder()
+        """Today's one-minute bars, from the prices heard since this reader started."""
+        self._calendar = MarketCalendar()
+        self._stale: set[InstrumentId] = set()
         self._redis = redis
         self._first_clock = clock or (lambda: datetime.now(UTC))
         self._ahead: timedelta | None = None
@@ -123,6 +151,13 @@ class QuoteReader:
         if self._ahead is None:
             return self._first_clock()
         return datetime.now(UTC) + self._ahead
+
+    def quality(self, instrument: InstrumentId) -> Quality:
+        """How far the latest price can be trusted now."""
+        quote = self.hub.latest.get(instrument)
+        if quote is None or not self.current or instrument in self._stale:
+            return Quality.STALE
+        return quote.quality
 
     async def run(self) -> None:
         """Until cancelled. A lost connection is made again, and the next table fills the gap."""
@@ -150,6 +185,9 @@ class QuoteReader:
                 if not lost:
                     log.warning("quotes_lost", error=type(error).__name__)
                     lost = True
+                if self._heard is not None:  # the bars since then may miss trades
+                    silent = timedelta(seconds=time.monotonic() - self._heard)
+                    self.builder.lose(self.clock() - silent)
                 await asyncio.sleep(_RETRY_SECONDS)
 
     def receive(self, data: bytes | str) -> None:
@@ -158,14 +196,46 @@ class QuoteReader:
             message = orjson.loads(data)
             run, ahead = str(message["run"]), timedelta(seconds=message["ahead"])
             quotes = [Quote.from_json(row) for row in message["quotes"]]
+            stale = {InstrumentId(name) for name in message["stale"]}
         except (KeyError, TypeError, ValueError):
             log.warning("quotes_unreadable")
             return
+        self._ahead, self._heard = ahead, time.monotonic()
+        now = self.clock()
         if run != self._run:  # the market process started again and counts from 1
             self._run = run
             self.hub.latest.clear()
-        self._ahead, self._heard = ahead, time.monotonic()
+            self._stale.clear()
+            self.builder = BarBuilder()
+            self.builder.watch_from(now)
+            self.builder.lose(now)  # its first minute began before
+        self.builder.recover(now)
         for quote in quotes:
             known = self.hub.latest.get(quote.instrument)
             if known is None or quote.seq > known.seq:
                 self.hub.publish_quote(quote)
+                self._stale.discard(quote.instrument)
+                self._add_to_bars(quote)
+        self._stale |= stale
+
+    def _add_to_bars(self, quote: Quote) -> None:
+        try:
+            session = self._calendar.session(
+                quote.exchange_ts.astimezone(IST).date(),
+                closing_auction=quote.phase is Phase.CLOSING_AUCTION,
+            )
+        except CalendarGap:
+            return
+        if session is None:
+            return
+        # The rise in the day's volume counts the trades whose prices were skipped, too.
+        tick = Tick(
+            instrument=quote.instrument,
+            price=quote.price,
+            quantity=0,
+            exchange_ts=quote.exchange_ts,
+            received_ts=quote.received_ts,
+            source=quote.source,
+            day_volume=quote.day_volume,
+        )
+        self.builder.add(tick, Accepted(session, quote.phase, quote.flags))

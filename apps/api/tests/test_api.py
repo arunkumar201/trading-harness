@@ -334,6 +334,8 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/instruments",
         "GET /api/v1/market/overview",
         "GET /api/v1/market/bars/{symbol}",
+        "GET /api/v1/market/quotes",
+        "GET /api/v1/market/stream",
         "GET /api/v1/intelligence/events",
         "POST /api/v1/research/backtests",
         "GET /api/v1/research/backtests",
