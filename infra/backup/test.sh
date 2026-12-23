@@ -110,8 +110,9 @@ out="$(echo wrong | scripts/restore.sh --into "$target" 2>&1)" && fail "restored
 say "Damaged backups are reported, not restored"
 cluster="$(sql 'select system_identifier from pg_control_system()')"
 base="$cluster/base/$(ls "$BACKUP_DIR/$cluster/base")"
-# shellcheck disable=SC2012 # these names are hexadecimal
-wal="$cluster/wal/$(cd "$BACKUP_DIR/$cluster/wal" && ls ./*.gz.age | tail -n 1 | cut -c3-)"
+# On Linux only the container's users may open the archive folder, so list it from a container.
+wals() { docker run --rm -v "$tmp:/t" --entrypoint sh "$postgres" -c "cd /t/backups/$cluster/wal && ls ./*.gz.age" | cut -c3-; }
+wal="$cluster/wal/$(wals | tail -n 1)"
 for file in "$base/base.tar.gz.age" "$base/files.tar.gz.age" "$wal"; do
   damage "$file"
   refused "a damaged $file" "DAMAGED: $file"
@@ -119,8 +120,7 @@ for file in "$base/base.tar.gz.age" "$base/files.tar.gz.age" "$wal"; do
 done
 refused "a time before the first backup" "No base backup" --time "2000-01-01 00:00+00:00"
 mv_wal() { docker run --rm -v "$tmp:/t" --entrypoint mv "$postgres" "/t/$1" "/t/$2"; }
-# shellcheck disable=SC2012 # these names are hexadecimal
-hole="backups/$cluster/wal/$(cd "$BACKUP_DIR/$cluster/wal" && ls ./*.gz.age | tail -n 2 | head -n 1 | cut -c3-)"
+hole="backups/$cluster/wal/$(wals | tail -n 2 | head -n 1)"
 mv_wal "$hole" hole
 refused "an archive with a hole" "MISSING"
 mv_wal hole "$hole"
