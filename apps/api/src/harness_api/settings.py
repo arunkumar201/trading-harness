@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
     chat_max_steps: int = Field(default=6, ge=1, le=20)
+    # Counted over every model call of one answer. This is what bounds its cost.
+    chat_max_tokens: int = Field(default=200_000, ge=1)
     chat_tool_timeout_seconds: float = Field(default=30.0, gt=0)
     chat_total_timeout_seconds: float = Field(default=120.0, gt=0)
     chat_history_messages: int = Field(default=20, ge=0, le=200)
@@ -61,9 +63,16 @@ class Settings(BaseSettings):
     # Run queued research inside the API. Turn off where a worker process runs it.
     research_in_api: bool = True
 
+    # The core process, which needs PostgreSQL. It takes commands on this port.
+    core_secret: SecretStr | None = None
+    core_host: str = "127.0.0.1"
+    core_port: int = Field(default=8001, ge=1, le=65535)
+    # A lease is renewed every third of this.
+    core_lease_seconds: float = Field(default=15.0, ge=3, le=60)
+
     worldmonitor_url: str | None = None
     worldmonitor_api_key: SecretStr | None = None
-    worldmonitor_timeout_seconds: float = Field(default=8.0, gt=0)
+    worldmonitor_timeout_seconds: float = Field(default=5.0, gt=0)
     worldmonitor_page_wait_seconds: float = Field(default=2.5, gt=0)
     worldmonitor_cache_seconds: float = Field(default=60.0, ge=0)
 
@@ -93,6 +102,13 @@ class Settings(BaseSettings):
             raise ValueError("HARNESS_PASSWORD must have at least 12 characters")
         return value
 
+    @field_validator("core_secret")
+    @classmethod
+    def _hard_to_guess(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and len(value.get_secret_value()) < 32:
+            raise ValueError("CORE_SECRET must have at least 32 characters")
+        return value
+
     @field_validator("web_dist_dir")
     @classmethod
     def _built(cls, value: Path | None) -> Path | None:
@@ -120,6 +136,7 @@ class Settings(BaseSettings):
         secrets = [
             self.harness_password,
             self.harness_api_token,
+            self.core_secret,
             self.gemini_api_key,
             self.worldmonitor_api_key,
             self.redis_url,

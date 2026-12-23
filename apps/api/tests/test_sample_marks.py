@@ -23,6 +23,7 @@ NO_PRICES = {
     "DELETE /api/v1/session",
     "GET /api/v1/services",
     "GET /api/v1/tools",
+    "GET /api/v1/audit",
     "GET /api/v1/intelligence/events",
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
@@ -31,6 +32,7 @@ NO_PRICES = {
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
 
 NO_PRICE_TOOLS = {
+    "get_service_status",
     "get_world_events",
     "get_world_market_data",
     "start_research",
@@ -40,6 +42,7 @@ NO_PRICE_TOOLS = {
 }
 TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},
+    "get_quote": {"symbol": SYMBOL},
     "get_price_history": {"symbol": SYMBOL},
     "get_market_overview": {},
     "run_backtest": {},
@@ -90,6 +93,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     assert account["positions"]
     found |= {f"order {o['id']} in the account": o for o in account["orders"]}
     found["account"] = await ask("GET", paper + "/account")
+    found["risk"] = await ask("GET", paper + "/risk")
     for name, arguments in TOOLS.items():
         found[f"tool {name}"] = await ask("POST", tool, {"arguments": arguments}, name=name)
     stop = {"engaged": True, "reason": "test"}

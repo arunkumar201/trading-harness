@@ -13,6 +13,7 @@ import pandas as pd
 from backtest.metrics import calc_metrics
 from backtest.models import TradeRecord
 from backtest.validation import bootstrap_sharpe_ci
+from harness.domain import Coverage
 
 from harness_backtest.charges import earliest_day
 from harness_backtest.engine import Filled, RunResult, Split
@@ -90,7 +91,7 @@ def trades(result: RunResult) -> list[TradeRecord]:
 def build_report(result: RunResult) -> dict[str, Any]:
     """A JSON-ready report. Rates are fractions; a figure that can't be worked out is ``None``."""
     closed = trades(result)
-    start_cash = result.account.starting_cash
+    start_cash = float(result.account.starting_cash)
     metrics = calc_metrics(
         result.equity, closed, start_cash, bench_ret=result.benchmark, nullable_sortino=True
     )
@@ -110,7 +111,7 @@ def build_report(result: RunResult) -> dict[str, Any]:
         "fills_blocked": dict(result.blocked),
         "orders_refused": dict(refused),
         "orders_cancelled": dict(cancelled),
-        "charges_inr": result.account.charges_paid,
+        "charges_inr": float(result.account.charges_paid),
         "stopped_on": None if stopped is None else stopped.isoformat(),
         "metrics": {name: _number(metrics.get(name)) for name in METRICS},
         "sharpe_interval": None
@@ -120,8 +121,62 @@ def build_report(result: RunResult) -> dict[str, Any]:
             {"date": d.isoformat(), "value": round(float(v), 2)}
             for d, v in zip(index.date, result.equity, strict=True)
         ],
+        "index": _index(result),
         "warnings": _warnings(result, len(result.fills), refused),
     }
+
+
+def _index(result: RunResult) -> dict[str, Any] | None:
+    """Which index gave the stock list, and on how many sessions how much of it was known."""
+    if not result.members:
+        return None
+    last = list(result.members.values())[-1]
+    days = Counter(known.coverage for known in result.members.values())
+    return {
+        "name": last.index,
+        "first_covered": None if last.first_covered is None else last.first_covered.isoformat(),
+        "sources": sorted({s for known in result.members.values() for s in known.sources}),
+        "sessions": {str(coverage): days[coverage] for coverage in Coverage},
+    }
+
+
+def _universe_warnings(result: RunResult) -> list[str]:
+    fixed = (
+        "With real data that leaves out delisted companies, which makes results look better "
+        "(survivorship bias)."
+    )
+    if not result.members:
+        return [f"The stock list is today's list, used for the whole period. {fixed}"]
+    out = []
+    name = next(iter(result.members.values())).index
+    days = Counter(known.coverage for known in result.members.values())
+    if days[Coverage.NONE]:
+        out.append(
+            f"There is no member list of {name} for {days[Coverage.NONE]} of "
+            f"{len(result.members)} sessions, so today's stock list was used on them. {fixed}"
+        )
+    if days[Coverage.PARTIAL]:
+        out.append(
+            f"The member list of {name} may be incomplete on {days[Coverage.PARTIAL]} of "
+            f"{len(result.members)} sessions."
+        )
+    if result.unpriced:
+        out.append(
+            f"{len(result.unpriced)} members of {name} have no prices and were left out, for "
+            f"example {result.unpriced[0]}. If they failed, results look better than they were."
+        )
+    outside = {
+        symbol
+        for day, targets in result.decisions.items()
+        if result.members[day].coverage is not Coverage.NONE
+        for symbol in set(targets) - {m.symbol for m in result.members[day].members}
+    }
+    if outside:
+        out.append(
+            f"The strategy chose {len(outside)} stocks on days they were not known members of "
+            f"{name}."
+        )
+    return out
 
 
 def _number(value: Any) -> float | None:
@@ -152,10 +207,7 @@ def _warnings(result: RunResult, filled: int, refused: Counter[str]) -> list[str
             "Prices are adjusted with every corporate action known today, not only the ones known "
             "on each day."
         )
-    out.append(
-        "The stock list is today's list, used for the whole period. With real data that leaves out "
-        "delisted companies, which makes results look better."
-    )
+    out += _universe_warnings(result)
     first = result.equity.index[0].date()
     if first < earliest_day():
         out.append(f"Charges before {earliest_day()} use that day's rates, the oldest listed.")

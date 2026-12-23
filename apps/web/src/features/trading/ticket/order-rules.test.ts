@@ -81,11 +81,11 @@ describe("money", () => {
 
   it("needs enough cash, less what waiting buy orders hold", () => {
     const account = makeAccount({
-      cash: 10_000,
+      cash: "10000",
       orders: [
-        makeOrder({ quantity: 50, price: 100 }),
-        makeOrder({ quantity: 50, price: 100, status: "CANCELLED" }),
-        makeOrder({ quantity: 50, price: 100, side: "SELL" }),
+        makeOrder({ quantity: 50, price: "100" }),
+        makeOrder({ quantity: 50, price: "100", status: "CANCELLED" }),
+        makeOrder({ quantity: 50, price: "100", side: "SELL" }),
       ],
     });
     expect(heldCash(account)).toBe(5_000);
@@ -100,11 +100,11 @@ describe("money", () => {
 
   it("works out the most to buy from cash, the order limit and the position limit", () => {
     expect(most({})).toBe(1990);
-    expect(most({ cash: 1_000 })).toBe(9);
+    expect(most({ cash: "1000" })).toBe(9);
     expect(most({ positions: [makePosition({ quantity: 2_400 })] })).toBe(99);
     expect(most({ positions: [makePosition({ quantity: 9_000 })] })).toBe(0);
     // A waiting buy of ₹1,00,000 leaves ₹1,50,000 of the ₹2,50,000 allowed in one symbol.
-    expect(most({ orders: [makeOrder({ quantity: 1_000, price: 100 })] })).toBe(1492);
+    expect(most({ orders: [makeOrder({ quantity: 1_000, price: "100" })] })).toBe(1492);
   });
 });
 

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import re
 from collections.abc import Mapping
 from typing import Annotated, Any, ClassVar, Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, SecretStr, ValidationError
 
 PREFIX = "HARNESS_NOTIFY_"
+SIGNING_KEY_PREFIX = "whsec_"
 
 _URL = re.compile(r"https?://\S+", re.IGNORECASE)
 _ADDRESS = re.compile(r"[^\s@,;:<>()\"\\\x00-\x1f\x7f]+@[^\s@,;:<>()\"\\\x00-\x1f\x7f]+")
@@ -32,7 +35,34 @@ def _check_address(value: str) -> str:
     return value
 
 
+def _check_webhook_url(value: SecretStr) -> SecretStr:
+    url = value.get_secret_value()
+    try:
+        parts = urlsplit(url)
+        # Reading the port also checks it. Printable ASCII only: the URL goes into a header.
+        ok = bool(parts.hostname) and parts.port != 0 and re.fullmatch(r"https://[!-~]+", url)
+    except ValueError:  # its text can quote the URL
+        ok = False
+    if not ok or "@" in parts.netloc:
+        raise ValueError("must be an https:// address, without a user name or spaces")
+    return value
+
+
+def _check_signing_key(value: SecretStr) -> SecretStr:
+    text = value.get_secret_value()
+    try:
+        key = base64.b64decode(text.removeprefix(SIGNING_KEY_PREFIX), validate=True)
+    except ValueError:
+        key = b""
+    if not text.startswith(SIGNING_KEY_PREFIX) or len(key) < 24:
+        raise ValueError(f"must be {SIGNING_KEY_PREFIX} and at least 24 random bytes in base64")
+    return value
+
+
 Address = Annotated[str, AfterValidator(_check_address)]
+WebhookUrl = Annotated[SecretStr, AfterValidator(_check_webhook_url)]
+"""Secret, because many services put a key in the address."""
+SigningKey = Annotated[SecretStr, AfterValidator(_check_signing_key)]
 
 
 class ChannelSettings(BaseModel):
@@ -91,12 +121,20 @@ class WebPushSettings(ChannelSettings):
     vapid_subject: str | None = None
 
 
+class WebhookSettings(ChannelSettings):
+    env_prefix = "WEBHOOK"
+
+    url: WebhookUrl | None = None
+    signing_key: SigningKey | None = None
+
+
 class NotifySettings(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
 
     telegram: TelegramSettings = TelegramSettings()
     email: EmailSettings = EmailSettings()
     webpush: WebPushSettings = WebPushSettings()
+    webhook: WebhookSettings = WebhookSettings()
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
@@ -130,6 +168,7 @@ _SECTIONS: dict[str, type[ChannelSettings]] = {
     "telegram": TelegramSettings,
     "email": EmailSettings,
     "webpush": WebPushSettings,
+    "webhook": WebhookSettings,
 }
 
 

@@ -2,7 +2,7 @@ import { ApiError } from "../../client";
 import { STRATEGIES, type BacktestSpec } from "../../types";
 
 /** A name for "no charges". Any other name gets Indian delivery charges. */
-export const FREE = "none";
+export const FREE = "zero";
 export const MIN_DAYS = 40;
 const MAX_LOOKBACK = 252;
 

@@ -1,5 +1,6 @@
 import {
   queryOptions,
+  useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
@@ -23,6 +24,8 @@ export const keys = {
   bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
   events: ["events"],
   account: ["paper", "account"],
+  risk: ["paper", "risk"],
+  audit: ["audit"],
   backtests: ["backtests"],
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
@@ -108,8 +111,31 @@ export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapsh
   });
 };
 
+export const useRisk = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.risk,
+    queryFn: ({ signal }) => api.getRisk({ signal }),
+    refetchInterval: 5 * SECOND,
+  });
+};
+
+export const useAudit = () => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: keys.audit,
+    queryFn: ({ pageParam, signal }) => api.getAudit(pageParam, { signal }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (page) => page.next,
+    refetchInterval: 15 * SECOND,
+  });
+};
+
+/** Everything that an order or a stop changes: the account, the use of its limits and the log. */
 const refreshAccount = (client: QueryClient) =>
-  client.invalidateQueries({ queryKey: keys.account });
+  Promise.all(
+    [keys.account, keys.risk, keys.audit].map((queryKey) => client.invalidateQueries({ queryKey })),
+  );
 
 export const usePlaceOrder = () => {
   const api = useApi();
@@ -136,7 +162,7 @@ export const useKillSwitch = () => {
     mutationFn: ({ engaged, reason }: { engaged: boolean; reason: string }) =>
       api.setKillSwitch(engaged, reason),
     onSuccess: (account) => client.setQueryData(keys.account, account),
-    onError: () => refreshAccount(client),
+    onSettled: () => refreshAccount(client),
   });
 };
 

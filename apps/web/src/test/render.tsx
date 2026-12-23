@@ -35,19 +35,19 @@ export function makeQuote(symbol: string, last: number, extra: Partial<Quote> = 
 
 export function makeAccount(extra: Partial<AccountSnapshot> = {}): AccountSnapshot {
   return {
-    cash: 1_000_000,
-    equity: 1_000_000,
-    starting_cash: 1_000_000,
-    realised_pnl: 0,
-    unrealised_pnl: 0,
-    charges_paid: 0,
+    cash: "1000000.00",
+    equity: "1000000.00",
+    starting_cash: "1000000.00",
+    realised_pnl: "0.00",
+    unrealised_pnl: "0.00",
+    charges_paid: "0.00",
     positions: [],
     orders: [],
     limits: {
-      max_order_value: 200_000,
+      max_order_value: "200000.00",
       max_position_pct: 25,
       max_open_positions: 10,
-      max_daily_loss: 30_000,
+      max_daily_loss: "30000.00",
     },
     kill_switch: { engaged: false, reason: null },
     synthetic: true,

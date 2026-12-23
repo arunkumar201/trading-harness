@@ -48,9 +48,19 @@ def _leak_future_exit_from_universe(data):
 @pytest.mark.parametrize(
     "leaky", [_leak_next_return, _leak_whole_sample_mean, _leak_future_exit_from_universe]
 )
-def test_the_lookahead_check_catches_planted_leaks(market, leaky):
-    with pytest.raises(LookaheadError):
+def test_the_lookahead_check_catches_planted_leaks_and_names_them(market, leaky):
+    with pytest.raises(LookaheadError, match=r"^look-ahead in leak:"):
         assert_no_lookahead(market, build=leaky)
+
+
+def test_a_leak_that_picks_the_stocks_is_named(market):
+    def survivors(data):
+        out = build_features(data)
+        last = data.bars.groupby("instrument_id")["session"].max()
+        return out[out["instrument_id"].map(last) == data.sessions[-1]].reset_index(drop=True)
+
+    with pytest.raises(LookaheadError, match=r"^look-ahead in which stocks are listed:"):
+        assert_no_lookahead(market, build=survivors)
 
 
 def test_changing_the_future_does_not_change_the_past(market, frame):

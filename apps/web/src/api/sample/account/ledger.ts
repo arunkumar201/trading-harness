@@ -63,6 +63,22 @@ export function equityAt(state: AccountState, price: (symbol: string) => number)
   );
 }
 
+/** Holdings plus waiting buys, by stock: what the limits on size count. */
+export function committedTo(
+  state: AccountState,
+  price: (symbol: string) => number,
+): Map<string, number> {
+  const worth = new Map(
+    state.holdings.map(({ symbol, quantity }) => [symbol, quantity * price(symbol)]),
+  );
+  for (const order of state.orders) {
+    if (!isWaiting(order) || order.side !== "BUY") continue;
+    const value = waitingPrice(order) * order.quantity;
+    worth.set(order.symbol, (worth.get(order.symbol) ?? 0) + value);
+  }
+  return worth;
+}
+
 /** Moves cash and shares for a whole fill, and returns the charges. */
 export function applyFill(
   state: AccountState,

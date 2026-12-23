@@ -27,18 +27,6 @@ import pandas as pd
 
 from backtest.constraints import apply_constraints_frame, load_constraints
 from backtest.loaders.base import ohlc_price_policy
-from backtest.loaders.rsshub_events import (
-    FeedSpec,
-    RSSHubEventProvider,
-    enrich_price_frames_with_events,
-    feed_specs_from_config,
-)
-from backtest.loaders.tushare_fundamentals import (
-    SUBDAILY_POLICIES,
-    SubdailyPitError,
-    TushareFundamentalProvider,
-    enrich_price_frames_with_fundamentals,
-)
 from backtest.metric_keys import validate_metric_keys
 from backtest.metrics import (
     bar_returns,
@@ -115,46 +103,6 @@ def _run_card_data_sources(config: Dict[str, Any], loader: Any) -> List[str]:
 
     source = config.get("source")
     return [str(source)] if source else []
-
-
-# ─── Market detection (lightweight, for signal alignment only) ───
-
-_CRYPTO_RE = _re.compile(
-    r"^(?=[A-Z0-9]*[A-Z])[A-Z0-9]+-USDT$|^(?=[A-Z0-9]*[A-Z])[A-Z0-9]+/USDT$", _re.I
-)
-# Forex / metals in their explicit Yahoo notations, plus the bare-6-char
-# whitelist for XAUUSD / XAGUSD / XPTUSD / XPDUSD and G10 currencies. Mirrors
-# ``backtest.engines._market_hooks._MARKET_PATTERNS`` so the ffill-limit
-# decision (``10`` for cross-market vs ``5`` for single-market) reflects the
-# same market classification the engine composite would assign.
-_FX_RE = _re.compile(
-    r"^[A-Z]{3}/[A-Z]{3}$"
-    r"|^[A-Z]{6}\.FX$"
-    r"|^[A-Z]{6}=X$"
-    r"|^(?:XAU|XAG|XPT|XPD|EUR|GBP|JPY|CHF|CAD|AUD|NZD|USD)[A-Z]{3}$",
-    _re.I,
-)
-
-
-def _inactive_equity_bar(symbol, bar):
-    """A reported zero-volume stock bar cannot substantiate a fill."""
-    if "volume" not in bar or bar["volume"] > 0:
-        return False
-    from backtest.engines._market_hooks import _detect_market
-
-    return _detect_market(symbol) in {"us_equity", "hk_equity", "a_share"}
-
-
-def _detect_market_for_align(code: str) -> str:
-    """Lightweight market detection for ffill_limit calculation."""
-    from backtest.engines._market_hooks import _detect_market
-
-    market = _detect_market(code.strip().upper())
-    if market == "crypto":
-        return "crypto"
-    if market == "forex":
-        return "forex"
-    return "equity"
 
 
 # ─── Signal alignment (reused from daily_portfolio logic) ───
@@ -389,8 +337,7 @@ def _align(
     }
 
     # ffill with limit to avoid masking long suspensions (e.g. 3-week halt)
-    # Cross-market needs larger limit (Chinese New Year can be 9-10 bars)
-    ffill_limit = 10 if len({_detect_market_for_align(c) for c in codes}) > 1 else 5
+    ffill_limit = 5
 
     # Build close matrix via numpy direct fill + searchsorted index mapping
     close_arr = np.full((n_dates, n_codes), np.nan)
@@ -517,111 +464,6 @@ def _load_optimizer(config: Dict[str, Any]) -> Optional[Callable]:
         return apply_constraints_frame(out, constraints)
 
     return optimize
-
-
-def _normalise_fundamental_fields(config: Dict[str, Any]) -> dict[str, list[str]]:
-    """Read the optional statement-table field map from backtest config."""
-    raw_fields = config.get("fundamental_fields")
-    if raw_fields in (None, {}):
-        return {}
-    if not isinstance(raw_fields, dict):
-        raise ValueError("fundamental_fields must map table names to field-name lists")
-
-    normalized: dict[str, list[str]] = {}
-    for table, fields in raw_fields.items():
-        if not isinstance(table, str) or not table.strip():
-            raise ValueError("fundamental_fields table names must be non-empty strings")
-        if fields is None:
-            continue
-        if isinstance(fields, str) or not isinstance(fields, Iterable):
-            raise ValueError(f"fundamental_fields[{table!r}] must be a list of field names")
-
-        field_list = list(fields)
-        if not field_list:
-            continue
-        invalid = [field for field in field_list if not isinstance(field, str) or not field.strip()]
-        if invalid:
-            raise ValueError(f"fundamental_fields[{table!r}] contains invalid field names")
-        normalized[table.strip()] = field_list
-    return normalized
-
-
-def _maybe_enrich_fundamentals(
-    data_map: Dict[str, pd.DataFrame],
-    config: Dict[str, Any],
-) -> Dict[str, pd.DataFrame]:
-    """Attach configured Tushare statement fields before signal generation."""
-    fields_by_table = _normalise_fundamental_fields(config)
-    if not fields_by_table:
-        return data_map
-
-    subdaily = str(config.get("fundamental_subdaily", "reject")).strip().lower()
-    if subdaily not in SUBDAILY_POLICIES:
-        raise ValueError(
-            f"fundamental_subdaily must be one of {SUBDAILY_POLICIES}, got {subdaily!r}"
-        )
-
-    try:
-        provider = TushareFundamentalProvider()
-        return enrich_price_frames_with_fundamentals(
-            data_map,
-            provider,
-            fields_by_table,
-            as_of=config.get("end_date", ""),
-            periods=config.get("fundamental_periods"),
-            subdaily=subdaily,
-        )
-    except SubdailyPitError:
-        # A contract error (an intraday frame under the default reject policy)
-        # is the caller's to fix and must not be reworded as a provider
-        # failure. Narrow on purpose: a stray ValueError from inside the
-        # enrichment is a failure and keeps the wrapped message.
-        raise
-    except Exception as exc:
-        raise RuntimeError(
-            f"fundamental_fields requested but Tushare enrichment failed: {exc}"
-        ) from exc
-
-
-def _event_feed_specs(config: Dict[str, Any]) -> List[FeedSpec]:
-    """Parse the optional ``event_feeds`` feed definitions from backtest config.
-
-    ``event_feeds`` is a list of feed-definition dicts (there is no built-in
-    catalogue) — each with ``name``/``route_template``/``event_type`` and an
-    optional ``code_style``. An empty/absent value means "no event enrichment".
-    """
-    raw_feeds = config.get("event_feeds")
-    if raw_feeds in (None, [], {}):
-        return []
-    if not isinstance(raw_feeds, (list, tuple)):
-        raise ValueError("event_feeds must be a list of feed definitions")
-    return feed_specs_from_config(raw_feeds)
-
-
-def _maybe_enrich_events(
-    data_map: Dict[str, pd.DataFrame],
-    config: Dict[str, Any],
-) -> Dict[str, pd.DataFrame]:
-    """Attach a point-in-time-safe ``event_score`` column before signal generation."""
-    specs = _event_feed_specs(config)
-    if not specs:
-        return data_map
-
-    try:
-        provider = RSSHubEventProvider(feeds=specs)
-        if not provider.is_available():
-            raise RuntimeError(f"RSSHub base URL not configured (set ${'RSSHUB_BASE_URL'})")
-        return enrich_price_frames_with_events(
-            data_map,
-            provider,
-            as_of=config.get("end_date", ""),
-            decay_lambda=float(config.get("event_decay_lambda", 0.1)),
-            lookback=int(config.get("event_lookback", 30)),
-        )
-    except Exception as exc:
-        raise RuntimeError(
-            f"event_feeds requested but RSSHub enrichment failed: {exc}"
-        ) from exc
 
 
 # ─── Base Engine ───
@@ -871,7 +713,7 @@ class BaseEngine(ABC):
         if candidate is not None:
             return candidate
 
-        # Last resort: reconstruct the prior close from tushare's pct_chg, which
+        # Last resort: reconstruct the prior close from a source's pct_chg, which
         # is in percentage points. Both inputs sit on the current bar, but their
         # ratio is the PREVIOUS close, so the result is still historical.
         if "pct_chg" in bar.index and "close" in bar.index:
@@ -1132,10 +974,6 @@ class BaseEngine(ABC):
         if not data_map:
             print(json.dumps({"error": "No data fetched"}))
             sys.exit(1)
-        # Frozen run artifacts already contain the enrichment seen by the strategy.
-        if not config.get("frozen_data_manifest"):
-            data_map = _maybe_enrich_fundamentals(data_map, config)
-            data_map = _maybe_enrich_events(data_map, config)
         # The run exports what it was given, not its market's restatement of
         # it: Research Lab freezes the export as a replay's input and the
         # replay prepares it again, so a restated export (a CEDEAR ratio
@@ -1239,7 +1077,7 @@ class BaseEngine(ABC):
         benchmark_metadata = {"benchmark_kind": "equal_weight", "benchmark_label": basket_label}
         external_equity = None
         requested = config.get("benchmark")
-        source = config.get("source", "yfinance")
+        source = config.get("source", "yahoo")
         frozen = bool(config.get("frozen_data_manifest"))
         reference = getattr(loader, "benchmark_input", None) if frozen else None
         ticker = requested
@@ -1858,8 +1696,6 @@ class BaseEngine(ABC):
             return
 
         bar = df.loc[ts]
-        if _inactive_equity_bar(symbol, bar):
-            return
 
         # Close if target is flat or direction changed
         if current_pos is not None:
@@ -2030,8 +1866,6 @@ class BaseEngine(ABC):
             if frame is None or ts not in frame.index:
                 continue
             bar = frame.loc[ts]
-            if _inactive_equity_bar(symbol, bar):
-                continue
 
             if before is None or target_direction != before.direction:
                 if before is not None:
