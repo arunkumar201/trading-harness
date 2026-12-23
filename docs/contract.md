@@ -59,7 +59,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 |---|---|
 | `GET /healthz` | `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}` |
-| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`. No login; nginx hides it |
+| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total`. No login; nginx hides it |
 | `GET /api/v1/services` | `{"services":[ConnectorStatus], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}` |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult` |
@@ -84,6 +84,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // Event
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
  "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
+// "other" is a WorldMonitor category this app doesn't know. The API counts and logs each such story once.
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
