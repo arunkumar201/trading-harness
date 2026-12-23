@@ -18,6 +18,7 @@ docker compose exec -T prometheus promtool query instant http://localhost:9090 '
 | [DeadLetters](dead-letters.md) | A message was given up on |
 | [ApiErrors](api-errors.md) | More than 5% of requests fail |
 | [ApiSlow](api-slow.md) | 1 in 100 requests takes over a second |
+| [DailyPricesLate](daily-prices-late.md) | A session's daily prices were not there by 08:00 IST |
 | [PostgresDown](postgres-down.md) | No database |
 | [RedisDown](redis-down.md) | No Redis |
 | [RedisNearlyFull](redis-nearly-full.md) | Redis is over 85% full |

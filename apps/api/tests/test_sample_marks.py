@@ -102,6 +102,8 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         ],
     }
 
+    (found["daily prices"],) = (await ask("GET", "/api/v1/data/status"))["sources"]
+
     runs = "/api/v1/research/backtests"
     run = await ask("POST", runs, {})
     found["backtest"] = run["report"]["meta"]

@@ -29,6 +29,14 @@ groups:
           runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/api-slow.md
   - name: data
     rules:
+      # The worker counts it once for each session, so this shows for an hour. GET /api/v1/data/status
+      # says what is missing for as long as it is.
+      - alert: DailyPricesLate
+        expr: increase(daily_prices_late_total[1h]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "The daily prices of {{ $labels.source }} were not there by 08:00 IST"
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/daily-prices-late.md
       - alert: PostgresDown
         expr: pg_up == 0
         for: 1m

@@ -73,6 +73,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
+| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
@@ -120,6 +121,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "stocks":["..20 at most"],"stocks_total":1,"stocks_without_prices":["IOC"]}]}
 // A link is a rule written by hand, never a forecast, and `strength` is a judgement. `direction` 0 is unclear. `source` is
 // where the reason comes from. `stocks_without_prices` are named by a rule, but this app has no prices for them.
+
+// DailySourceStatus: the daily prices that the worker collects. Dates are sessions. One is expected from 08:00 IST
+// the next day, and "late" means that the expected one is not complete. "rows" and the rejected rows are those of
+// the last complete session. "problem" is set when a year has no holiday list, and then the gaps are not known.
+{"source":"sample|nse|bse","synthetic":false,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
+ "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
+ "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},

@@ -97,6 +97,27 @@ tests:
       - alertname: ApiSlow
         eval_time: 25m
         exp_alerts: []
+  - name: the prices of one source are not there at 08:00
+    interval: 15s
+    input_series:
+      - { series: 'daily_prices_late_total{job="worker",source="nse"}', values: 0x3 1x20 }
+      - { series: 'daily_prices_late_total{job="worker",source="bse"}', values: 0x23 }
+    alert_rule_test:
+      - alertname: DailyPricesLate
+        eval_time: 3m
+        exp_alerts:
+          - exp_labels: { job: worker, source: nse, severity: warning }
+            exp_annotations:
+              summary: "The daily prices of nse were not there by 08:00 IST"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/daily-prices-late.md
+  - name: the late prices were counted hours ago
+    interval: 1m
+    input_series:
+      - { series: 'daily_prices_late_total{job="worker",source="nse"}', values: 0x3 1x120 }
+    alert_rule_test:
+      - alertname: DailyPricesLate
+        eval_time: 90m
+        exp_alerts: []
   - name: PostgreSQL is gone
     interval: 15s
     input_series:
