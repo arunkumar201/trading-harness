@@ -135,3 +135,8 @@ describe("event text", () => {
     expect(long.endsWith("…")).toBe(true);
   });
 });
+
+it("writes out the country code that the backend sends", async () => {
+  renderPanel(<NewsPanel />, backend([event("a", { country: "IN" })]));
+  expect(await screen.findByText("India")).toBeVisible();
+});

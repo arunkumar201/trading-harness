@@ -3,6 +3,7 @@ import { memo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { formatDateTime, formatInr } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 import { useFeed, useWatchSymbols } from "@/live/hooks";
 
 import { useAlerts, type Alert } from "./alert-store";
@@ -26,7 +27,7 @@ const AlertRow = memo(function AlertRow({ alert }: { alert: Alert }) {
   const remove = useAlerts((state) => state.remove);
   const [problem, setProblem] = useState<string | null>(null);
   const { symbol, triggered } = alert;
-  const name = `${symbol}, ${ruleText(alert)}`;
+  const name = `${labelOf(symbol)}, ${ruleText(alert)}`;
   const Icon = triggered ? BellRingIcon : BellIcon;
 
   return (
@@ -38,7 +39,7 @@ const AlertRow = memo(function AlertRow({ alert }: { alert: Alert }) {
         />
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3">
           <p>
-            <span className="font-medium">{symbol}</span> {ruleText(alert)}
+            <span className="font-medium">{labelOf(symbol)}</span> {ruleText(alert)}
           </p>
           <p className="text-xs text-muted-foreground @lg:ml-auto">
             {triggered

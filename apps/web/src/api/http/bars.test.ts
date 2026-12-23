@@ -101,7 +101,11 @@ describe("intraday bars", () => {
   it("are refused when the backend ignored the interval, and not asked for again", async () => {
     const { api, calls } = setup(() => json(dailyBars("TCS", [1, 2, 3])));
     await expect(api.getBars("TCS", "5m")).rejects.toMatchObject({ code: "unsupported_timeframe" });
-    await expect(api.getBars("TCS", "1h")).rejects.toMatchObject({ code: "unsupported_timeframe" });
+    // A 4xx status, because the app tries anything else twice more and the person waits for it.
+    await expect(api.getBars("TCS", "1h")).rejects.toMatchObject({
+      code: "unsupported_timeframe",
+      status: 404,
+    });
     expect(calls).toHaveLength(1);
     expect((await api.getBars("TCS", "1d")).bars).toHaveLength(3);
   });

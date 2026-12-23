@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
+export function SignIn({ onSignedIn }: { onSignedIn: () => void | Promise<void> }) {
   const api = useApi();
   const id = useId();
   // The password stays in the field and out of React state, so it is gone once the field is cleared.
@@ -39,8 +39,8 @@ export function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
       input.focus();
       return;
     }
+    await onSignedIn();
     setBusy(false);
-    onSignedIn();
   };
 
   return (

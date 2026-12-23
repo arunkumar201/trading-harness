@@ -39,6 +39,7 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.delenv(name.upper(), raising=False)
     for name in [n for n in os.environ if n.startswith("HARNESS_NOTIFY_")]:
         monkeypatch.delenv(name)
+    monkeypatch.setenv("OPENQUANT_DATA_DIR", str(tmp_path / "openquant"))  # nor their data
 
 
 @pytest.fixture

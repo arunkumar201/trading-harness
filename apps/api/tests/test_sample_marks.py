@@ -24,6 +24,7 @@ NO_PRICES = {
     "GET /api/v1/services",
     "GET /api/v1/tools",
     "GET /api/v1/intelligence/events",
+    "GET /api/v1/intelligence/impacts",  # marks its own headlines and stocks: test_api.py
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
     "GET /api/v1/audit",  # who did what; a price in it is one a person typed, not a market price
@@ -68,16 +69,20 @@ TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},
     "get_price_history": {"symbol": SYMBOL},
     "get_market_overview": {},
+    "get_market_regime": {},
     "run_backtest": {},
     "replay_backtest": {},
     "get_factor_ic": {"factor": "roc20"},
     "get_paper_account": {},
+    "get_paper_performance": {},
     "draft_paper_order": {"symbol": SYMBOL, "side": "BUY", "quantity": 1},
     "get_quote": {"symbol": SYMBOL},
     "get_live_analysis": {"symbol": SYMBOL},
     "scan_live_analysis": {},
     "get_analysis_events": {},
     "get_stock_news": {"symbol": SYMBOL},
+    "get_event_impacts": {},
+    "get_company_announcements": {"symbol": SYMBOL},
 }
 
 
@@ -95,7 +100,11 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     found = {
         "instruments": (await ask("GET", "/api/v1/market/instruments"))["meta"],
         "overview": (await ask("GET", "/api/v1/market/overview"))["meta"],
+        "regime": (await ask("GET", "/api/v1/market/regime"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
+        "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
+            "meta"
+        ],
     }
 
     runs = "/api/v1/research/backtests"
@@ -124,6 +133,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     listed = (await ask("GET", paper + "/orders"))["orders"]
     assert listed
     found |= {f"order {o['id']} in the list": o for o in listed}
+    found["performance"] = await ask("GET", paper + "/performance")
     for name, arguments in TOOLS.items():
         found[f"tool {name}"] = await ask("POST", tool, {"arguments": arguments}, name=name)
     stop = {"engaged": True, "reason": "test"}

@@ -6,6 +6,8 @@ import re
 import uuid
 
 from harness.tools import ToolRegistry, ToolResult
+from harness_research.guard import strip_links
+from harness_research.mapping import COULD, LinkedEvent
 
 from harness_api.chat.turn import Call, Turn
 
@@ -21,6 +23,7 @@ HELP = """Commands you can use:
   It fills at a later session's close. Add `limit 1500` for a limit order
 - `/cancel ORDER_ID` cancel an open paper order
 - `/news` world events
+- `/impacts` which stocks the headlines could touch and why. Add a symbol for one stock
 - `/analyze SYMBOL` live technical reading of one stock
 - `/scan` the watched stocks ranked by that reading
 - `/research SYMBOL` research a stock, `/report ID` reads it, `/stop ID` stops it
@@ -37,6 +40,7 @@ COMMANDS = frozenset(
     [
         *_NO_ARGUMENT,
         "analyze",
+        "impacts",
         "price",
         "quote",
         "backtest",
@@ -104,6 +108,8 @@ async def run_command(turn: Turn) -> None:
             await _report(turn, rest.split()[0])
         else:
             turn.say("Which run? For example `/report ID`.")
+    elif name == "impacts":
+        await _impacts(turn, rest.split()[0] if rest else None)
     elif name == "stop":
         if rest:
             await _call(turn, "cancel_research", {"run_id": rest.split()[0]})
@@ -136,6 +142,26 @@ async def _report(turn: Turn, run_id: str) -> None:
         + (" (opinion)" if claim["opinion"] else "")
         for claim in outcome.data.get("claims", [])
     ]
+    turn.say("\n\n".join(filter(None, [describe(outcome), "\n".join(lines)])))
+
+
+async def _impacts(turn: Turn, symbol: str | None) -> None:
+    arguments = {"symbol": symbol} if symbol else {}
+    (outcome,) = await turn.run_all([Call(uuid.uuid4().hex, "get_event_impacts", arguments)])
+    if not isinstance(outcome, ToolResult):
+        turn.say(str(outcome))
+        return
+    lines = []
+    for event in map(LinkedEvent.model_validate, outcome.data["events"]):
+        lines.append(f"- {strip_links(event.title)} ({strip_links(event.source)})")
+        for link in event.links:
+            stocks = ", ".join(link.stocks)
+            if more := link.stocks_total - len(link.stocks):
+                stocks += f" and {more} more"
+            if link.stocks_without_prices:
+                others = ", ".join(link.stocks_without_prices)
+                stocks += f"{'; ' if stocks else ''}{others} (no prices here)"
+            lines.append(f"  - {link.what} {COULD[link.direction]} {stocks}: {link.reason}")
     turn.say("\n\n".join(filter(None, [describe(outcome), "\n".join(lines)])))
 
 

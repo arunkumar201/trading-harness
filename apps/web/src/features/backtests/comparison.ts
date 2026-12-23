@@ -4,7 +4,8 @@ import type { BacktestReport, EquityPoint } from "@/api/types";
 export const toPercent = (fraction: number | null | undefined): number | null =>
   typeof fraction === "number" ? fraction * 100 : null;
 
-const YEAR_MS = 365.25 * 24 * 60 * 60 * 1000;
+/** The backend's year. With calendar years the benchmark would not compare with the run. */
+const SESSIONS_PER_YEAR = 252;
 
 /** How far each value is below the highest one so far, as a fraction of zero or less. */
 export function drawdowns(values: readonly number[]): number[] {
@@ -50,11 +51,11 @@ export function compare(report: BacktestReport): Comparison {
     benchmark: benchmark * scale,
   }));
   const benchmarkFinal = last.benchmark * scale;
-  const years = (Date.parse(last.date) - Date.parse(first.date)) / YEAR_MS;
+  const years = equity.length / SESSIONS_PER_YEAR;
   const growth = benchmarkFinal / spec.initial_capital;
   return {
     equity: rupees,
-    benchmarkCagr: years > 0 && growth > 0 ? growth ** (1 / years) - 1 : null,
+    benchmarkCagr: growth > 0 ? growth ** (1 / years) - 1 : null,
     benchmarkDrawdown: drawdowns(equity.map((point) => point.benchmark)).reduce(
       (worst, fall) => Math.min(worst, fall),
       0,

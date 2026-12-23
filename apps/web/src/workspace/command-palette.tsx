@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useInstruments, useSession } from "@/api/queries";
+import { useIsAdmin } from "@/api/roles";
 import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
@@ -24,6 +25,7 @@ const PANELS: [LeftTab | DockTab, string][] = [
   ["watchlist", "Watchlist"],
   ["screener", "Screener"],
   ["positions", "Positions"],
+  ["performance", "Performance"],
   ["orders", "Orders"],
   ["risk", "Risk"],
   ["alerts", "Alerts"],
@@ -43,7 +45,11 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
       usePalette.setState((state) => ({ open: !state.open }));
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      // The sign-in takes over when a session runs out. It must not come back open after that.
+      closePalette();
+    };
   }, []);
 
   return (
@@ -71,10 +77,12 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const setTheme = usePreferences((state) => state.setTheme);
   const { openPanel, openTicket } = useIntents();
   const canSignOut = useSession().data?.required;
+  const isAdmin = useIsAdmin();
   const actions: [string, () => void][] = [
     [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
     [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
     ...PANELS.map(([id, title]): [string, () => void] => [`Open ${title}`, () => openPanel(id)]),
+    ...(isAdmin ? [["Open Admin", () => openPanel("admin")] as [string, () => void]] : []),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,
       () => setTimeframe(timeframe),

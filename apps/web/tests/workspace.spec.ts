@@ -97,6 +97,7 @@ for (const theme of ["dark", "light"] as const) {
     await open(page);
     for (const tab of [
       "Positions",
+      "Performance",
       "Orders",
       "Risk",
       "Alerts",
@@ -123,6 +124,8 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
     "Watchlist",
     "Trade",
     "Positions",
+    "Performance",
+    "News",
     "Risk",
     "Audit",
     "Data",

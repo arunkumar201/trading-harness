@@ -178,6 +178,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/regime": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Regime */
+        get: operations["regime_api_v1_market_regime_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/market/bars/{symbol}": {
         parameters: {
             query?: never;
@@ -238,6 +255,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/announcements/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Announcements */
+        get: operations["announcements_api_v1_market_announcements__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/intelligence/events": {
         parameters: {
             query?: never;
@@ -247,6 +281,23 @@ export interface paths {
         };
         /** Events */
         get: operations["events_api_v1_intelligence_events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/intelligence/impacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Event Impacts */
+        get: operations["event_impacts_api_v1_intelligence_impacts_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -316,6 +367,23 @@ export interface paths {
         };
         /** Paper Risk */
         get: operations["paper_risk_api_v1_paper_risk_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/paper/performance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Paper Performance */
+        get: operations["paper_performance_api_v1_paper_performance_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -585,6 +653,30 @@ export interface components {
              */
             status: "ok";
         };
+        /** AnnouncementList */
+        AnnouncementList: {
+            /** Symbol */
+            symbol: string;
+            /** Announcements */
+            announcements: components["schemas"]["CompanyAnnouncement"][];
+            meta: components["schemas"]["AnnouncementsMeta"];
+        };
+        /** AnnouncementsMeta */
+        AnnouncementsMeta: {
+            /** Source */
+            source: string;
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /** Synthetic */
+            synthetic: boolean;
+            /** Rejected */
+            rejected: number;
+            /** Issues */
+            issues: string[];
+        };
         /** AuditEntry */
         AuditEntry: {
             /** Seq */
@@ -786,6 +878,14 @@ export interface components {
             bars: components["schemas"]["Bar"][] | components["schemas"]["IntradayBar"][];
             meta: components["schemas"]["DataMeta"];
         };
+        /** Benchmark */
+        Benchmark: {
+            /** Name */
+            name: string;
+            /** Note */
+            note: string;
+            total_return: components["schemas"]["Metric"];
+        };
         /** Breadth */
         Breadth: {
             /**
@@ -855,6 +955,23 @@ export interface components {
             result?: components["schemas"]["ToolResult"] | null;
             /** Error */
             error?: string | null;
+        };
+        /**
+         * CompanyAnnouncement
+         * @description The text is the company's own, so it is untrusted.
+         */
+        CompanyAnnouncement: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Category */
+            category: string;
+            /** Subject */
+            subject: string;
+            /** Attachment */
+            attachment: string | null;
         };
         /** ConnectorStatus */
         ConnectorStatus: {
@@ -989,6 +1106,69 @@ export interface components {
             url: string | null;
             /** Occurred At */
             occurred_at: string | null;
+        };
+        /** EventImpactList */
+        EventImpactList: {
+            /** Events */
+            events: components["schemas"]["LinkedEvent"][];
+            /** Note */
+            note: string;
+            meta: components["schemas"]["EventImpactsMeta"];
+        };
+        /** EventImpactsMeta */
+        EventImpactsMeta: {
+            /** Source */
+            source: string;
+            /** As Of */
+            as_of: string | null;
+            /**
+             * Synthetic
+             * @description The headlines are made up.
+             */
+            synthetic: boolean;
+            /**
+             * Stocks Synthetic
+             * @description The companies that have prices here are made up.
+             */
+            stocks_synthetic: boolean;
+            /** Detail */
+            detail: string;
+        };
+        /**
+         * EventLink
+         * @description One reason why an event could touch some stocks. All of its words are ours.
+         */
+        EventLink: {
+            /**
+             * Basis
+             * @default rule
+             * @constant
+             */
+            basis: "rule";
+            /** Rule Ids */
+            rule_ids: string[];
+            /** What */
+            what: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Direction
+             * @enum {integer}
+             */
+            direction: -1 | 0 | 1;
+            /**
+             * Strength
+             * @enum {string}
+             */
+            strength: "low" | "medium" | "high";
+            /** Source */
+            source: string | null;
+            /** Stocks */
+            stocks: string[];
+            /** Stocks Total */
+            stocks_total: number;
+            /** Stocks Without Prices */
+            stocks_without_prices: string[];
         };
         /** EventList */
         EventList: {
@@ -1188,6 +1368,26 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * LinkedEvent
+         * @description A headline and its links. ``title`` and ``source`` are untrusted text.
+         */
+        LinkedEvent: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Source */
+            source: string;
+            /** Url */
+            url: string | null;
+            /** Country */
+            country: string | null;
+            /** Occurred At */
+            occurred_at: string | null;
+            /** Links */
+            links: components["schemas"]["EventLink"][];
+        };
         /** LiveQuote */
         LiveQuote: {
             /** Symbol */
@@ -1220,6 +1420,65 @@ export interface components {
              * Format: password
              */
             password: string;
+        };
+        /**
+         * MarketRegime
+         * @description The state of the market after ``meta.as_of``, and the figures that decided it.
+         *
+         *     The figures are null when the state is ``unknown``.
+         */
+        MarketRegime: {
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "bullish" | "bearish" | "sideways" | "volatile" | "unknown";
+            /**
+             * Index
+             * @default Equal-weight universe
+             */
+            index: string;
+            /**
+             * Trend Pct
+             * @description Index above (+) or below (-) its 100-session average, percent.
+             */
+            trend_pct?: number | null;
+            /**
+             * Volatility Pct
+             * @description Standard deviation of the last 20 daily moves, percent.
+             */
+            volatility_pct?: number | null;
+            /**
+             * Usual Volatility Pct
+             * @description Median of volatility_pct over the last year.
+             */
+            usual_volatility_pct?: number | null;
+            /**
+             * Volatility Ratio
+             * @description Volatility over its median. Null if the median is zero.
+             */
+            volatility_ratio?: number | null;
+            /**
+             * Sessions
+             * @description Sessions of history used, at most 272.
+             */
+            sessions: number;
+            /**
+             * Members
+             * @description Stocks with a price in the newest session used.
+             */
+            members: number;
+            meta: components["schemas"]["DataMeta"];
+        };
+        /**
+         * Metric
+         * @description A fraction or ratio. When ``value`` is null, ``reason`` says why.
+         */
+        Metric: {
+            /** Value */
+            value: number | null;
+            /** Reason */
+            reason?: string | null;
         };
         /** Mover */
         Mover: {
@@ -1334,6 +1593,52 @@ export interface components {
             sectors: components["schemas"]["SectorChange"][];
             movers: components["schemas"]["Movers"];
             index: components["schemas"]["IndexSeries"];
+        };
+        /**
+         * PaperPerformance
+         * @description Returns are after charges. ``max_drawdown`` is 0 or below. ``volatility`` and ``sharpe`` are
+         *     for a year of 252 sessions, and ``sharpe`` takes the risk-free rate as 0.
+         */
+        PaperPerformance: {
+            /**
+             * Since
+             * Format: date
+             */
+            since: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Sessions */
+            sessions: number;
+            /** Points */
+            points: components["schemas"]["PerformancePoint"][];
+            total_return: components["schemas"]["Metric"];
+            max_drawdown: components["schemas"]["Metric"];
+            volatility: components["schemas"]["Metric"];
+            sharpe: components["schemas"]["Metric"];
+            benchmark: components["schemas"]["Benchmark"];
+            excess_return: components["schemas"]["Metric"];
+            /** Source */
+            source: string;
+            /** Synthetic */
+            synthetic: boolean;
+        };
+        /**
+         * PerformancePoint
+         * @description The account at the close of one session. ``benchmark`` starts at 100.
+         */
+        PerformancePoint: {
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Equity */
+            equity: string;
+            /** Benchmark */
+            benchmark: number | null;
         };
         /**
          * PlaceOrderRequest
@@ -3339,6 +3644,126 @@ export interface operations {
             };
         };
     };
+    regime_api_v1_market_regime_get: {
+        parameters: {
+            query?: {
+                as_of?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarketRegime"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     bars_api_v1_market_bars__symbol__get: {
         parameters: {
             query?: {
@@ -3702,6 +4127,129 @@ export interface operations {
             };
         };
     };
+    announcements_api_v1_market_announcements__symbol__get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                as_of?: string | null;
+            };
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnnouncementList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     events_api_v1_intelligence_events_get: {
         parameters: {
             query?: {
@@ -3720,6 +4268,127 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EventList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    event_impacts_api_v1_intelligence_impacts_get: {
+        parameters: {
+            query?: {
+                symbol?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventImpactList"];
                 };
             };
             /**
@@ -4316,6 +4985,124 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RiskView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    paper_performance_api_v1_paper_performance_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaperPerformance"];
                 };
             };
             /**

@@ -7,6 +7,7 @@ export type Theme = "system" | "dark" | "light";
 export type LeftTab = "watchlist" | "screener";
 export type DockTab =
   | "positions"
+  | "performance"
   | "orders"
   | "risk"
   | "alerts"
@@ -14,7 +15,8 @@ export type DockTab =
   | "backtests"
   | "news"
   | "audit"
-  | "data";
+  | "data"
+  | "admin";
 
 interface Preferences {
   theme: Theme;
@@ -86,6 +88,23 @@ export const usePreferences = create<Preferences>()(
     { name: "harness.preferences", version: 1 },
   ),
 );
+
+/**
+ * Takes over the watchlist when another tab changes it. Without this, the next change here would undo
+ * that one. Each tab keeps its own symbol and panels. Returns how to stop.
+ */
+export function followOtherTabs(): () => void {
+  window.addEventListener("storage", takeWatchlist);
+  return () => window.removeEventListener("storage", takeWatchlist);
+}
+
+function takeWatchlist({ key, newValue }: StorageEvent): void {
+  if (key !== usePreferences.persist.getOptions().name || !newValue) return;
+  const theirs = (JSON.parse(newValue) as { state?: Partial<Preferences> }).state?.watchlist;
+  // Setting an equal list would answer the other tab, which would answer this one, and so on.
+  if (!theirs || theirs.join() === usePreferences.getState().watchlist.join()) return;
+  usePreferences.setState({ watchlist: theirs });
+}
 
 const LEFT_TABS: readonly string[] = ["watchlist", "screener"] satisfies LeftTab[];
 

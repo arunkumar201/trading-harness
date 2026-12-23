@@ -20,6 +20,8 @@ const market = {
   has: (symbol: string) => prices.has(symbol),
   last: (symbol: string) => (prices.get(symbol) ?? 0) * 100,
   previousClose: () => 100_000,
+  days: [],
+  closeOn: () => 100_000,
 };
 
 function trade(symbol: string, rupees: number): void {

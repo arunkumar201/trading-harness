@@ -25,11 +25,23 @@ export const HEALTH_LABELS: Record<Health, string> = {
   not_configured: "Not connected",
 };
 
+const COUNTRY = new Intl.DisplayNames("en", { type: "region" });
+
+/** The backend sends two letters: "IN" is India. Anything else stays as it came. */
+export const countryName = (country: string): string =>
+  /^[A-Z]{2}$/.test(country) ? (COUNTRY.of(country) ?? country) : country;
+
 /** The address when it is a plain https link, otherwise null. */
 export function safeUrl(url: string | null): string | null {
   if (!url || !URL.canParse(url)) return null;
   const parsed = new URL(url);
   return parsed.protocol === "https:" ? parsed.href : null;
+}
+
+/** The same, and only on NSE's own site: the one place an announcement's file can be. */
+export function nseUrl(url: string | null): string | null {
+  const safe = safeUrl(url);
+  return safe && /^https:\/\/([a-z0-9-]+\.)*nseindia\.com\//.test(safe) ? safe : null;
 }
 
 const MAX_TITLE = 200;

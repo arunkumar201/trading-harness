@@ -10,7 +10,9 @@ import { BacktestRuns } from "./backtest/runs";
 import { SAMPLE_RULES } from "./backtest/spec";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
+import { sampleAnnouncements } from "./announcements";
 import { sampleEvents } from "./events";
+import { sampleImpacts } from "./impacts";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -31,6 +33,9 @@ export interface SampleApiOptions {
   /** How long each answer takes, to look like a network. */
   latencyMs?: number;
 }
+
+const noAdmin = () =>
+  Promise.reject(new ApiError("unsupported", "The sample has no users and its limits are fixed."));
 
 const DEFAULT_SEED = 2026;
 const MAX_PIECE_MS = 25;
@@ -74,6 +79,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       meta: sampleMeta(market.session),
     })),
     getOverview: read(({ views }) => views.overview()),
+    getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
     getBars: (symbol, timeframe, { signal } = {}) =>
       respond(({ market }) => {
@@ -101,6 +107,16 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getEvents: (limit, { signal } = {}) =>
       respond(({ market }) => sampleEvents(market.session, limit), signal),
 
+    getAnnouncements: (ticker, { signal } = {}) =>
+      respond(({ market }) => sampleAnnouncements(market, ticker), signal),
+    getImpacts: (ticker, { signal } = {}) =>
+      respond(({ market }) => {
+        if (ticker !== null && !market.has(ticker)) {
+          throw new ApiError("unknown_symbol", `${ticker} is not in the sample market.`, 404);
+        }
+        return sampleImpacts(market.session, ticker);
+      }, signal),
+
     getBacktestRules: read(() => structuredClone(SAMPLE_RULES)),
     runBacktest: (spec, { signal } = {}) =>
       respond(
@@ -111,6 +127,9 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getBacktest: (id, { signal } = {}) => respond(({ runs }) => runs.get(id), signal),
 
     getAccount: read(({ account }) => account.snapshot()),
+    getPerformance: read(({ account, views }) =>
+      account.performance(views.overview().index.points),
+    ),
     getRisk: read(({ account }) => account.risk()),
     getAudit: (before, { signal } = {}) => respond(({ audit }) => audit.page(before), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
@@ -138,6 +157,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getSession: async () => ({ required: false, authenticated: false }),
     signIn: () => respond(() => undefined),
     signOut: () => respond(() => undefined),
+    listUsers: noAdmin,
+    addUser: noAdmin,
+    changeUser: noAdmin,
+    removeUser: noAdmin,
+    getLimits: noAdmin,
+    setLimits: noAdmin,
   };
   return api;
 }

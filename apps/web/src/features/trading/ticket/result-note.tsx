@@ -1,7 +1,7 @@
 import { XIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { orderName, outcomeText, STATUS_WORD } from "@/lib/order-words";
+import { orderName, outcomeText, statusWord } from "@/lib/order-words";
 
 import type { Outcome } from "./use-placement";
 
@@ -25,9 +25,9 @@ function describe(outcome: Outcome): { title: string; detail: string; bad: boole
   if (outcome.kind === "answered") {
     const { order } = outcome;
     return {
-      title: `${STATUS_WORD[order.status]}: ${orderName(order)}`,
+      title: `${statusWord(order)}: ${orderName(order)}`,
       detail: outcomeText(order),
-      bad: order.status === "REJECTED",
+      bad: order.status === "REJECTED" || order.state === "UNKNOWN",
     };
   }
   const name = orderName(outcome.ticket);

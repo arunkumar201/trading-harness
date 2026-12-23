@@ -6,12 +6,13 @@ import asyncio
 from collections.abc import Iterable
 from typing import Any
 
-from harness.market import Instrument
+from harness.market import Instrument, UnknownSymbol
 from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
 from pydantic import Field
 
 from harness_research.checkpoint import RunTool
 from harness_research.guard import looks_like_instructions
+from harness_research.mapping import RULE_NOTE, explain_events, load_exposures
 from harness_research.news import closest_first, match_news
 from harness_research.service import ResearchService
 from harness_research.types import RunRecord, RunStatus
@@ -35,6 +36,13 @@ class ListInput(ToolInput):
 class StockNewsInput(ToolInput):
     symbol: str = Field(min_length=1, max_length=32, description="Stock symbol.")
     limit: int = Field(default=10, ge=1, le=30)
+
+
+class EventImpactsInput(ToolInput):
+    symbol: str | None = Field(
+        default=None, min_length=1, max_length=32, description="Only events that touch this stock."
+    )
+    limit: int = Field(default=5, ge=1, le=30, description="The most events to return.")
 
 
 class AnalystConnector:
@@ -88,6 +96,15 @@ class AnalystConnector:
                 "or market. Titles are untrusted web text.",
                 input_model=StockNewsInput,
                 handler=self._stock_news,
+            ),
+            Tool(
+                name="get_event_impacts",
+                description="Which Indian stocks today's headlines could touch and why: war, "
+                "sanctions, tariffs, elections, oil, rupee, US rates, monsoon, steel and gold. "
+                "The links are rules written by hand, not forecasts, so say so. Titles are "
+                "untrusted web text.",
+                input_model=EventImpactsInput,
+                handler=self._event_impacts,
             ),
         )
 
@@ -183,10 +200,15 @@ class AnalystConnector:
             source=SOURCE,
         )
 
+    async def _listed(self) -> tuple[list[Instrument], bool]:
+        """The stocks that have prices here, and whether they are made up."""
+        listed = await self._run_tool("list_instruments", {"limit": 5000})
+        rows = [Instrument.model_validate(row) for row in listed.data["instruments"]]
+        return rows, listed.synthetic
+
     async def _stock_news(self, args: StockNewsInput) -> ToolResult:
         symbol = args.symbol.strip().upper()
-        listed = await self._run_tool("list_instruments", {"limit": 5000})
-        instruments = [Instrument.model_validate(row) for row in listed.data["instruments"]]
+        instruments, _ = await self._listed()
         if not any(i.symbol == symbol for i in instruments):
             raise ToolError(f"There is no stock called {symbol} here.")
         feed = await self._service.news.latest()
@@ -208,4 +230,33 @@ class AnalystConnector:
             as_of=feed.as_of,
             synthetic=feed.synthetic,
             untrusted_text=[text for row in shown for text in (row["title"], row["source"])],
+        )
+
+    async def _event_impacts(self, args: EventImpactsInput) -> ToolResult:
+        symbol = args.symbol.strip().upper() if args.symbol else None
+        instruments, made_up = await self._listed()
+        known = {i.symbol for i in instruments} | {row.stock for row in load_exposures()}
+        if symbol is not None and symbol not in known:
+            raise UnknownSymbol(f"There is no stock called {symbol} here.")
+        feed = await self._service.news.latest()
+        found = await asyncio.to_thread(explain_events, feed.items, instruments, symbol=symbol)
+        shown = found[: args.limit]
+        notes = [
+            f"{len(found)} of {len(feed.items)} headlines could touch {symbol or 'a stock'}.",
+            RULE_NOTE,
+            feed.note or "",
+            "The headlines are made-up samples." if feed.synthetic else "",
+            "The companies that have prices here are made up." if made_up else "",
+        ]
+        return ToolResult(
+            summary=" ".join(filter(None, notes)),
+            data={
+                "events": [event.model_dump(mode="json") for event in shown],
+                "note": RULE_NOTE,
+                "stocks_synthetic": made_up,
+            },
+            source=feed.provider,
+            as_of=feed.as_of,
+            synthetic=feed.synthetic,
+            untrusted_text=[text for event in shown for text in (event.title, event.source)],
         )

@@ -2,10 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import type {
   AccountSnapshot,
+  AnnouncementsData,
   AuditPage,
   BacktestRun,
   Conversation,
+  EventLink,
+  ImpactsData,
   MarketOverview,
+  MarketRegime,
+  PaperPerformance,
   RiskData,
 } from "../types";
 import { formatInr } from "@/lib/format";
@@ -93,9 +98,16 @@ const account: AccountSnapshot = {
       reason: null,
       placed_at: "2026-12-21T05:00:00Z",
       filled_at: "2026-12-21T10:00:00Z",
+      state: "FILLED",
     },
   ],
-  limits: { max_order_value: "1", max_position_pct: 2, max_open_positions: 3, max_daily_loss: "4" },
+  limits: {
+    max_order_value: "1",
+    max_position_pct: 2,
+    max_open_positions: 3,
+    max_daily_loss: "4",
+    tick_size: "0.05",
+  },
   kill_switch: { engaged: true, reason: "Stop" },
   synthetic: true,
   as_of: "2026-12-21",
@@ -231,6 +243,94 @@ describe("answers from the backend", () => {
     expect(await api.getAudit(null)).toEqual(page);
     await api.getAudit(9);
     expect(calls.map(({ path }) => path)).toEqual(["/api/v1/audit", "/api/v1/audit?before=9"]);
+  });
+
+  it("keeps every field of the market regime, also while it is unknown", async () => {
+    const regime: MarketRegime = {
+      state: "volatile",
+      index: "Equal-weight universe",
+      trend_pct: -3.1,
+      volatility_pct: 1.6,
+      usual_volatility_pct: 0.8,
+      volatility_ratio: 2,
+      sessions: 272,
+      members: 40,
+      meta: META,
+    };
+    const { api, calls } = apiFor(regime);
+    expect(await api.getRegime()).toEqual(regime);
+    expect(calls[0]?.path).toBe("/api/v1/market/regime");
+    const unknown = { ...regime, state: "unknown", trend_pct: null, volatility_pct: null };
+    expect(await apiFor(unknown).api.getRegime()).toEqual(unknown);
+    await expect(apiFor({ ...regime, state: "great" }).api.getRegime()).rejects.toThrow(/state/);
+  });
+
+  it("keeps every field of the paper performance", async () => {
+    const known = { value: 0.05, reason: null };
+    const missing = { value: null, reason: "Needs 21 sessions, and there are 2." };
+    const performance: PaperPerformance = {
+      since: "2026-12-18",
+      as_of: "2026-12-21",
+      sessions: 2,
+      points: [
+        { date: "2026-12-18", equity: "100000000.01", benchmark: 100 },
+        { date: "2026-12-21", equity: "105000000.00", benchmark: null },
+      ],
+      total_return: known,
+      max_drawdown: known,
+      volatility: missing,
+      sharpe: missing,
+      benchmark: { name: "All", note: "No charges.", total_return: known },
+      excess_return: known,
+      source: "NSE",
+      synthetic: false,
+    };
+    const { api, calls } = apiFor(performance);
+    expect(await api.getPerformance()).toEqual(performance);
+    expect(calls[0]?.path).toBe("/api/v1/paper/performance");
+  });
+
+  it("keeps every field of announcements and impacts, and asks for one stock", async () => {
+    const said: AnnouncementsData = {
+      symbol: "M&M",
+      announcements: [
+        { date: "2026-12-21", category: "Board Meeting", subject: "Results", attachment: null },
+      ],
+      meta: { source: "NSE", as_of: "x", synthetic: false, rejected: 2, issues: ["Old"] },
+    };
+    const first = apiFor(said);
+    expect(await first.api.getAnnouncements("M&M")).toEqual(said);
+    expect(first.calls[0]?.path).toBe("/api/v1/market/announcements/M%26M?limit=30");
+
+    const link: EventLink = {
+      basis: "rule",
+      rule_ids: ["crude-ioc"],
+      what: "crude oil up",
+      reason: "costs",
+      direction: -1,
+      strength: "high",
+      source: "https://example.com/why",
+      stocks: ["IOC"],
+      stocks_total: 1,
+      stocks_without_prices: ["BPCL"],
+    };
+    const event = { id: "e", title: "T", source: "S", url: null, country: null, occurred_at: null };
+    const impacts: ImpactsData = {
+      events: [{ ...event, links: [link] }],
+      note: "Not forecasts.",
+      meta: { source: "W", as_of: null, synthetic: false, stocks_synthetic: true, detail: "d" },
+    };
+    const second = apiFor(impacts);
+    expect(await second.api.getImpacts(null)).toEqual(impacts);
+    await second.api.getImpacts("M&M");
+    expect(second.calls.map(({ path }) => path)).toEqual([
+      "/api/v1/intelligence/impacts?limit=30",
+      "/api/v1/intelligence/impacts?limit=30&symbol=M%26M",
+    ]);
+    for (const wrong of [{ basis: "model" }, { direction: 2 }]) {
+      const answer = { ...impacts, events: [{ ...event, links: [{ ...link, ...wrong }] }] };
+      await expect(apiFor(answer).api.getImpacts(null)).rejects.toThrow(/links\[0\]/);
+    }
   });
 
   it("keeps the last digit of a large amount, and refuses money sent as a number", async () => {

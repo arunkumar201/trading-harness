@@ -1,5 +1,6 @@
 import type {
   AccountSnapshot,
+  AnnouncementsData,
   AuditPage,
   BacktestRun,
   BacktestRunSummary,
@@ -11,10 +12,15 @@ import type {
   ConversationSummary,
   EventsData,
   FeedState,
+  ImpactsData,
   InstrumentList,
+  LimitSet,
   MarketOverview,
+  MarketRegime,
+  NewUser,
   OrderTicket,
   OrderView,
+  PaperPerformance,
   QuoteBatch,
   RiskData,
   ScreenerData,
@@ -22,6 +28,8 @@ import type {
   Session,
   Timeframe,
   ToolResult,
+  User,
+  UserChange,
 } from "./types";
 
 /** Each call can be stopped. A stopped call rejects with an AbortError. */
@@ -49,6 +57,7 @@ export interface HarnessApi {
 
   listInstruments(options?: CallOptions): Promise<InstrumentList>;
   getOverview(options?: CallOptions): Promise<MarketOverview>;
+  getRegime(options?: CallOptions): Promise<MarketRegime>;
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
   getBars(symbol: string, timeframe: Timeframe, options?: CallOptions): Promise<BarSeries>;
   getScreener(options?: CallOptions): Promise<ScreenerData>;
@@ -56,6 +65,10 @@ export interface HarnessApi {
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 
   getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
+  /** `ticker` has no exchange in front: these are the company's own words to NSE. */
+  getAnnouncements(ticker: string, options?: CallOptions): Promise<AnnouncementsData>;
+  /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
+  getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
@@ -65,6 +78,8 @@ export interface HarnessApi {
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
 
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
+  /** The account at each close, with its return, its risk and a benchmark. */
+  getPerformance(options?: CallOptions): Promise<PaperPerformance>;
   /** Every risk limit and how much of it is used now. */
   getRisk(options?: CallOptions): Promise<RiskData>;
   /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
@@ -95,6 +110,16 @@ export interface HarnessApi {
    */
   signIn(password: string, name?: string): Promise<void>;
   signOut(): Promise<void>;
+
+  // For admins only. A change rejects with code "fresh_login_required" when the sign-in is too old.
+  listUsers(options?: CallOptions): Promise<User[]>;
+  addUser(user: NewUser): Promise<User>;
+  /** A new password signs that person out everywhere. */
+  changeUser(name: string, change: UserChange): Promise<User>;
+  removeUser(name: string): Promise<void>;
+  getLimits(options?: CallOptions): Promise<LimitSet>;
+  /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
+  setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;
 }
 
 export class ApiError extends Error {

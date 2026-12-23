@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
 
 from harness.domain import Quality
@@ -11,6 +11,7 @@ from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
+from harness_research.mapping import LinkedEvent
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -143,6 +144,29 @@ class QuoteBatch(BaseModel):
     meta: DataMeta
 
 
+class CompanyAnnouncement(BaseModel):
+    """The text is the company's own, so it is untrusted."""
+
+    date: date
+    category: str
+    subject: str
+    attachment: str | None
+
+
+class AnnouncementsMeta(BaseModel):
+    source: str
+    as_of: datetime
+    synthetic: bool
+    rejected: int
+    issues: list[str]
+
+
+class AnnouncementList(BaseModel):
+    symbol: str
+    announcements: list[CompanyAnnouncement]
+    meta: AnnouncementsMeta
+
+
 class EventsMeta(BaseModel):
     source: str
     as_of: str | None
@@ -153,6 +177,20 @@ class EventsMeta(BaseModel):
 class EventList(BaseModel):
     events: list[Event]
     meta: EventsMeta
+
+
+class EventImpactsMeta(BaseModel):
+    source: str
+    as_of: str | None
+    synthetic: bool = Field(description="The headlines are made up.")
+    stocks_synthetic: bool = Field(description="The companies that have prices here are made up.")
+    detail: str
+
+
+class EventImpactList(BaseModel):
+    events: list[LinkedEvent]
+    note: str
+    meta: EventImpactsMeta
 
 
 class BacktestRun(BaseModel):

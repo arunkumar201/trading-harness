@@ -1,7 +1,8 @@
-import type { AccountSnapshot } from "@/api/types";
+import type { AccountSnapshot, OrderView } from "@/api/types";
 import { formatInr, formatQuantity } from "@/lib/format";
 import { exchangeOf, labelOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
+import { isWaiting } from "@/lib/order-words";
 import { isOnTick, tickSize } from "@/lib/tick";
 
 import { needsPrice, needsTrigger, type Draft, type OrderFields, toOrder } from "./draft";
@@ -20,31 +21,45 @@ export function referencePrice(order: PricedOrder, last: number | null): number 
   return own ?? (order.order_type === "MARKET" ? last : null);
 }
 
+/** The price of a stock now, or null. A waiting market order has no price of its own. */
+export type PriceOf = (symbol: string) => number | null;
+const noPrice: PriceOf = () => null;
+
+const remaining = (order: OrderView): number => order.quantity - order.filled_quantity;
+
 /** Cash that waiting buy orders will need. It is still part of the account's cash. */
-export function heldCash({ orders }: Pick<AccountSnapshot, "orders">): number {
+export function heldCash(
+  { orders }: Pick<AccountSnapshot, "orders">,
+  priceOf: PriceOf = noPrice,
+): number {
   let held = 0;
   for (const order of orders) {
-    if (order.side !== "BUY" || (order.status !== "OPEN" && order.status !== "PARTIAL")) continue;
-    held +=
-      (order.quantity - order.filled_quantity) *
-      toNumber(order.price ?? order.trigger_price ?? "0");
+    if (order.side !== "BUY" || !isWaiting(order.status)) continue;
+    const own = order.price ?? order.trigger_price;
+    held += remaining(order) * (own === null ? (priceOf(order.symbol) ?? 0) : toNumber(own));
   }
   return held;
 }
 
-export const freeCash = (account: AccountSnapshot): number =>
-  Math.max(0, toNumber(account.cash) - heldCash(account));
+export const freeCash = (account: AccountSnapshot, priceOf: PriceOf = noPrice): number =>
+  Math.max(0, toNumber(account.cash) - heldCash(account, priceOf));
 
 /** The most shares cash and limits allow at `price`. */
-export function maxBuyQuantity(account: AccountSnapshot, symbol: string, price: number): number {
+export function maxBuyQuantity(
+  account: AccountSnapshot,
+  symbol: string,
+  price: number,
+  priceOf: PriceOf = noPrice,
+): number {
   const { limits } = account;
   const held = account.positions.find((position) => position.symbol === symbol);
-  const waiting = heldCash({ orders: account.orders.filter((order) => order.symbol === symbol) });
+  const sameStock = account.orders.filter((order) => order.symbol === symbol);
+  const waiting = heldCash({ orders: sameStock }, priceOf);
   const room =
     (toNumber(account.equity) * limits.max_position_pct) / 100 -
     toNumber(held?.market_value ?? "0") -
     waiting;
-  const budget = Math.min(freeCash(account), toNumber(limits.max_order_value), room);
+  const budget = Math.min(freeCash(account, priceOf), toNumber(limits.max_order_value), room);
   return Math.max(0, Math.floor(budget / (price * HEADROOM)));
 }
 
@@ -54,13 +69,15 @@ export function validate(
   draft: Draft,
   account: AccountSnapshot,
   last: number | null,
+  priceOf: PriceOf = noPrice,
 ): FieldErrors {
   const order = toOrder(symbol, draft);
   const limit = toNumber(order.price);
   const trigger = toNumber(order.trigger_price);
   const errors: FieldErrors = {};
   // Without a live price, the order's own price says which band it is in.
-  const step = tickSize(last ?? limit ?? trigger, exchangeOf(symbol));
+  const least = toNumber(account.limits.tick_size);
+  const step = tickSize(last ?? limit ?? trigger, exchangeOf(symbol), least);
 
   if (needsPrice(draft.type)) {
     const problem = priceProblem(limit, "limit price", step);
@@ -79,7 +96,7 @@ export function validate(
     }
   }
 
-  const problem = quantityProblem(order, account, last);
+  const problem = quantityProblem(order, account, last, priceOf);
   if (problem) errors.quantity = problem;
   return errors;
 }
@@ -93,6 +110,7 @@ function quantityProblem(
   order: OrderFields,
   account: AccountSnapshot,
   last: number | null,
+  priceOf: PriceOf,
 ): string | null {
   if (!order.quantity) return "Enter a whole number of shares, 1 or more.";
   if (order.side === "SELL") {
@@ -106,7 +124,7 @@ function quantityProblem(
   if (value > toNumber(most)) {
     return `This order is worth ${formatInr(value)}. The limit for one order is ${formatInr(most)}.`;
   }
-  const cash = freeCash(account);
+  const cash = freeCash(account, priceOf);
   if (order.side === "BUY" && value > cash) {
     return `This order needs ${formatInr(value)}. You have ${formatInr(cash)} free.`;
   }
@@ -123,6 +141,16 @@ function sellProblem(order: OrderFields, account: AccountSnapshot): string | nul
     return `You hold ${formatQuantity(quantity)}. You can only sell shares you own (no short selling).`;
   }
   if (order.quantity <= sellable) return null;
+  const promised = account.orders
+    .filter(({ symbol, side, status }) => {
+      return symbol === order.symbol && side === "SELL" && isWaiting(status);
+    })
+    .reduce((sum, item) => sum + remaining(item), 0);
+  if (promised > 0) {
+    const today = quantity - sellable - promised;
+    const others = today > 0 ? ` ${formatQuantity(today)} were bought today (T+1).` : "";
+    return `You can sell ${formatQuantity(sellable)} now. ${formatQuantity(promised)} are in waiting sell orders.${others}`;
+  }
   if (sellable === 0) {
     return "You bought these shares today. You can sell them from the next session (T+1).";
   }

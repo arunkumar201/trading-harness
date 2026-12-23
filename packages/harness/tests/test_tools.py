@@ -197,6 +197,7 @@ async def test_the_built_in_tools_keep_the_contract(demo: SyntheticProvider) -> 
         "list_instruments": {},
         "get_price_history": {"symbol": "ZELQORA", "days": 30},
         "get_market_overview": {},
+        "get_market_regime": {},
         "run_backtest": {},
         "get_factor_ic": {"factor": "roc20"},
         "get_paper_account": {},

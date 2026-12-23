@@ -17,8 +17,12 @@ const BacktestsPanel = lazy(async () => ({
 const PredictionsPanel = lazy(async () => ({
   default: (await import("@/features/predictions")).PredictionsPanel,
 }));
+const PerformancePanel = lazy(async () => ({
+  default: (await import("@/features/performance")).PerformancePanel,
+}));
 const RiskPanel = lazy(async () => ({ default: (await import("@/features/risk")).RiskPanel }));
 const AuditPanel = lazy(async () => ({ default: (await import("@/features/audit")).AuditPanel }));
+const AdminPanel = lazy(async () => ({ default: (await import("@/features/admin")).AdminPanel }));
 const DataStatusPanel = lazy(async () => ({
   default: (await import("@/features/data-status")).DataStatusPanel,
 }));
@@ -28,6 +32,7 @@ const PANELS = {
   screener: { title: "Screener", content: <ScreenerPanel /> },
   chart: { title: "Chart", content: <ChartPanel /> },
   positions: { title: "Positions", content: <PositionsPanel /> },
+  performance: { title: "Performance", content: <PerformancePanel /> },
   orders: { title: "Orders", content: <OrdersPanel /> },
   risk: { title: "Risk", content: <RiskPanel /> },
   alerts: { title: "Alerts", content: <AlertsPanel /> },
@@ -36,6 +41,7 @@ const PANELS = {
   news: { title: "News", content: <NewsPanel /> },
   audit: { title: "Audit", content: <AuditPanel /> },
   data: { title: "Data", content: <DataStatusPanel /> },
+  admin: { title: "Admin", content: <AdminPanel /> },
   trade: { title: "Trade", content: <OrderTicketPanel /> },
   chat: { title: "Chat", content: <ChatPanel /> },
 } satisfies Record<string, { title: string; content: ReactNode }>;

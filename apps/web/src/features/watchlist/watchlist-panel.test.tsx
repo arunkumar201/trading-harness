@@ -3,7 +3,7 @@ import { Toaster } from "sonner";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import type { HarnessApi } from "@/api/client";
-import type { Instrument, MarketOverview } from "@/api/types";
+import type { Instrument, MarketOverview, MarketRegime } from "@/api/types";
 import { makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
@@ -41,6 +41,17 @@ const overview: MarketOverview = {
   movers: { gainers: [], losers: [] },
   index: { name: "Index", points: [] },
 };
+const regime: MarketRegime = {
+  state: "bearish",
+  index: "Index",
+  trend_pct: -3.1,
+  volatility_pct: 0.84,
+  usual_volatility_pct: 0.79,
+  volatility_ratio: 1.06,
+  sessions: 272,
+  members: 50,
+  meta: SAMPLE_META,
+};
 const backend: Partial<HarnessApi> = {
   listInstruments: () => Promise.resolve({ instruments, meta: SAMPLE_META }),
   getOverview: () => Promise.resolve(overview),
@@ -69,6 +80,45 @@ it("shows names, live prices and the market line", async () => {
   tick(makeQuote("TCS", 104.5));
   expect(row("TCS")).toHaveTextContent("104.50");
   expect(row("TCS")).toHaveTextContent("+4.50%");
+});
+
+it("shows the market regime with its day, its figures and that it is sample data", async () => {
+  renderPanel(<WatchlistPanel />, { ...backend, getRegime: () => Promise.resolve(regime) });
+  const line = screen.getByRole("region", { name: "Market regime" });
+  expect(within(line).getByRole("status")).toHaveTextContent("Loading market regime");
+  expect(await within(line).findByText("Bearish")).toBeVisible();
+  expect(line).toHaveTextContent("Close of 22 Dec 2026");
+  expect(line).toHaveTextContent("Trend-3.10%");
+  expect(line).toHaveTextContent("Volatility0.84% (usually 0.79%)");
+  expect(within(line).getByText("Sample")).toBeVisible();
+});
+
+it("has no sample badge on a real regime, and says when there is too little history", async () => {
+  const young = {
+    ...regime,
+    state: "unknown" as const,
+    trend_pct: null,
+    volatility_pct: null,
+    sessions: 40,
+    meta: { ...SAMPLE_META, synthetic: false },
+  };
+  renderPanel(<WatchlistPanel />, { ...backend, getRegime: () => Promise.resolve(young) });
+  const line = screen.getByRole("region", { name: "Market regime" });
+  expect(await within(line).findByText("Not known yet")).toBeVisible();
+  expect(line).toHaveTextContent("There are only 40 sessions of history, too few to tell.");
+  expect(within(line).queryByText("Sample")).not.toBeInTheDocument();
+});
+
+it("offers to load the regime again when it fails", async () => {
+  const getRegime = vi
+    .fn<HarnessApi["getRegime"]>()
+    .mockRejectedValueOnce(new Error("down"))
+    .mockResolvedValue(regime);
+  const { user } = renderPanel(<WatchlistPanel />, { ...backend, getRegime });
+  const line = screen.getByRole("region", { name: "Market regime" });
+  expect(await within(line).findByRole("alert")).toHaveTextContent("Market regime didn't load.");
+  await user.click(within(line).getByRole("button", { name: "Try again" }));
+  expect(await within(line).findByText("Bearish")).toBeVisible();
 });
 
 it("redraws only the price cells on a tick", async () => {
@@ -203,4 +253,23 @@ it("says what to do when the list is empty and when lookups fail", async () => {
   expect(await screen.findByText(/Market summary didn't load/)).toBeVisible();
   await user.type(screen.getByRole("combobox"), "tcs");
   expect(await screen.findByText(/The symbol list didn't load/)).toBeVisible();
+});
+
+it("counts the market again each minute, beside prices that move", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let advances = 3;
+  renderPanel(<WatchlistPanel />, {
+    getOverview: async () => ({
+      meta: SAMPLE_META,
+      breadth: { advances, declines: 1, unchanged: 0 },
+      sectors: [],
+      movers: { gainers: [], losers: [] },
+      index: { name: "Index", points: [] },
+    }),
+  });
+  expect(await screen.findByText("3")).toBeVisible();
+  advances = 7;
+  await act(() => vi.advanceTimersByTimeAsync(61_000));
+  expect(await screen.findByText("7")).toBeVisible();
+  vi.useRealTimers();
 });

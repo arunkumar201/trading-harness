@@ -70,6 +70,11 @@ export class SampleMarket {
     return this.symbol(symbol).previousClose;
   }
 
+  /** The close of a completed session. Paise. */
+  closeOn(symbol: string, day: number): number {
+    return at(this.daily(symbol).close, this.days.indexOf(day));
+  }
+
   quote(symbol: string): Quote {
     return this.symbol(symbol).quote();
   }

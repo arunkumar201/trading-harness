@@ -2,11 +2,11 @@ import type { useStockRankings } from "@/api/tool-queries";
 import type { RankedStock, StockRankings } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { formatDate, toneClass } from "@/lib/format";
-import { toKey } from "@/lib/instrument";
+import { labelOf, toKey } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { usePreferences } from "@/workspace/preferences";
 
-import { formatReturn, formatShare, rejectedText } from "./words";
+import { formatReturn, formatShare, rejectedText, withheldText } from "./words";
 
 interface Props {
   selected: string;
@@ -42,7 +42,7 @@ function Rankings({
   selected: string;
   isHeldBack: boolean;
 }) {
-  const { bullish, bearish, considered, rejected, as_of_session } = rankings;
+  const { bullish, bearish, considered, rejected, as_of_session, note } = rankings;
   if (isHeldBack && !bullish.length && !bearish.length) {
     return (
       <p className="px-2.5 py-3">
@@ -60,8 +60,20 @@ function Rankings({
         {leftOut && ` Left out: ${leftOut}.`}
       </p>
       <div className="@3xl:grid @3xl:grid-cols-2 @3xl:divide-x">
-        <RankingTable title="Bullish" way="rise" stocks={bullish} selected={selected} />
-        <RankingTable title="Bearish" way="fall" stocks={bearish} selected={selected} />
+        <RankingTable
+          title="Bullish"
+          way="rise"
+          stocks={bullish}
+          selected={selected}
+          withheld={withheldText(note, "bullish")}
+        />
+        <RankingTable
+          title="Bearish"
+          way="fall"
+          stocks={bearish}
+          selected={selected}
+          withheld={withheldText(note, "bearish")}
+        />
       </div>
     </>
   );
@@ -75,11 +87,14 @@ function RankingTable({
   way,
   stocks,
   selected,
+  withheld,
 }: {
   title: string;
   way: "rise" | "fall";
   stocks: readonly RankedStock[];
   selected: string;
+  /** Why the service keeps this list back, or null when it doesn't. */
+  withheld: string | null;
 }) {
   const setSymbol = usePreferences((state) => state.setSymbol);
   const spec = stocks[0]?.forecast.spec;
@@ -88,7 +103,8 @@ function RankingTable({
       <div className="px-2.5 py-3">
         <h3 className="font-medium">{title}</h3>
         <p className="text-muted-foreground">
-          No stock passed the limits for an expected {way}. That is a normal answer.
+          {withheld ??
+            `No stock passed the limits for an expected ${way}. That is a normal answer.`}
         </p>
       </div>
     );
@@ -139,7 +155,7 @@ function RankingTable({
                     <span aria-hidden className="font-normal text-muted-foreground">
                       {rank}{" "}
                     </span>
-                    {key}
+                    {labelOf(key)}
                   </button>
                 </td>
                 <td className={cn(WIDE, toneClass(expected_return))}>

@@ -5,6 +5,7 @@ import { ApiError, type HarnessApi } from "@/api/client";
 import { testApi } from "@/api/sample/testing";
 import type { ServicesData } from "@/api/types";
 import { renderPanel } from "@/test/render";
+import { labelOf } from "@/lib/instrument";
 import { usePreferences } from "@/workspace/preferences";
 
 import { PredictionsPanel } from "./index";
@@ -53,7 +54,9 @@ it("ranks with an experimental model only when asked, and a row selects its stoc
   const symbol = first?.title ?? "";
   await user.click(first as HTMLElement);
   expect(usePreferences.getState().symbol).toBe(symbol);
-  expect(await screen.findByRole("region", { name: `Forecast for ${symbol}` })).toBeVisible();
+  expect(
+    await screen.findByRole("region", { name: `Forecast for ${labelOf(symbol)}` }),
+  ).toBeVisible();
   expect(first).toHaveAttribute("aria-current", "true");
 });
 
@@ -165,4 +168,29 @@ it("says how far the backend is while the first forecasts are being made", async
   expect(await screen.findByText("There are no forecasts yet.")).toBeVisible();
   expect(await screen.findByText(detail)).toBeVisible();
   expect(screen.getByRole("radio", { name: "20 sessions" })).toBeVisible();
+});
+
+it("says why a list is kept back, and doesn't call it a normal empty one", async () => {
+  const data = {
+    as_of_session: "2026-12-21",
+    bullish: [],
+    bearish: [],
+    considered: 50,
+    rejected: {},
+    note: "0 bullish of 50 stocks passed.  The bearish list is not shown because this model has not passed its own test for it.",
+    model_status: "approved",
+  };
+  show(async (name) => {
+    if (name === "get_stock_forecast") throw new ApiError("tool_error", "None is saved.", 400);
+    return { summary: data.note, data, source: "x", as_of: null, synthetic: false };
+  });
+  expect(await screen.findByText(/^The bearish list is not shown because/)).toBeVisible();
+  expect(screen.getAllByText(/That is a normal answer/)).toHaveLength(1);
+  expect(screen.queryByText(/expected fall/)).toBeNull();
+});
+
+it("names a BSE stock as the rest of the workspace does", async () => {
+  usePreferences.setState({ symbol: "BSE:TCS" });
+  show();
+  expect(await screen.findByRole("region", { name: "Forecast for TCS BSE" })).toBeVisible();
 });

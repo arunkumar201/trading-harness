@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useServices } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -144,6 +145,9 @@ interface StartersProps {
 
 function Starters({ mode, onPick }: StartersProps) {
   const symbol = usePreferences((state) => state.symbol);
+  if (useRefusal("trader", "Asking in the chat")) {
+    return <p className="mt-auto text-muted-foreground">Open an earlier chat under History.</p>;
+  }
   return (
     <div className="mt-auto flex flex-col gap-2">
       <p className="text-muted-foreground">

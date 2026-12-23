@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { ApiContext } from "@/api/context";
-import type { AccountSnapshot, DataMeta, Quote } from "@/api/types";
+import type { AccountSnapshot, DataMeta, Quote, Role } from "@/api/types";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LiveFeed } from "@/live/feed";
 import { FeedContext } from "@/live/hooks";
@@ -48,6 +48,7 @@ export function makeAccount(extra: Partial<AccountSnapshot> = {}): AccountSnapsh
       max_position_pct: 25,
       max_open_positions: 10,
       max_daily_loss: "30000.00",
+      tick_size: "0.01",
     },
     kill_switch: { engaged: false, reason: null },
     synthetic: true,
@@ -55,6 +56,11 @@ export function makeAccount(extra: Partial<AccountSnapshot> = {}): AccountSnapsh
     ...extra,
   };
 }
+
+/** Someone signed in with this role. */
+export const signedInAs = (role: Role, name = "asha"): Pick<HarnessApi, "getSession"> => ({
+  getSession: async () => ({ required: true, authenticated: true, role, name }),
+});
 
 /** A backend where every method fails unless the test supplies it. */
 export function fakeApi(methods: Partial<HarnessApi> = {}): HarnessApi {

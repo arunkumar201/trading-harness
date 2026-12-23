@@ -2,6 +2,7 @@ import type { useStockForecast } from "@/api/tool-queries";
 import type { StockForecast } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { formatDate, toneClass } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 
 import { Figure } from "./figure";
 import { formatReturn, formatShare } from "./words";
@@ -16,9 +17,9 @@ interface Props {
 export function ForecastSection({ symbol, horizon, query }: Props) {
   const { data, error, refetch } = query;
   return (
-    <section aria-label={`Forecast for ${symbol}`} className="border-b px-2.5 py-2">
+    <section aria-label={`Forecast for ${labelOf(symbol)}`} className="border-b px-2.5 py-2">
       <h3 className="font-medium">
-        {symbol} over {horizon} sessions
+        {labelOf(symbol)} over {horizon} sessions
       </h3>
       {data ? (
         data.data.forecasts.length ? (

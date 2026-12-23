@@ -32,15 +32,18 @@ class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
+# harness/regime.py      market_regime(provider, as_of=None) -> MarketRegime
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
 # harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
 # harness/connectors.py  MarketConnector(provider), ResearchConnector(provider, on_run=None), PaperConnector(account)
 ```
 
-Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `run_backtest`,
+Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
 `replay_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
-connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`.
+connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
+and `get_paper_performance`, which reads the saved history.
+`packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -68,11 +71,15 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
+| `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
+| `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
 | `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
+| `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun` |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
+| `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
 | `GET /api/v1/audit?before=120&limit=100` | `{"entries":[AuditEntry],"next":int\|null}`, newest first. `next` is the `before` of the following page; `limit` is at most 200 |
 | `GET /api/v1/paper/orders?limit=50&cursor=` | `{"orders":[OrderView],"next_cursor":str\|null}`, newest first. Send `next_cursor` as `cursor` for older ones; null means there are none. `limit` is at most 200 |
 | `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
@@ -104,12 +111,35 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // open. They cover the newest day the feed saw and `days` is ignored. They start with the feed, or with the API where
 // prices come over Redis, and there a high or low that lasted under 0.05 seconds can be missing. `meta.issues` says when
 // the first bar is after the open and when trades may be missing.
+// LinkedEvent  the headline as in Event ("title" and "source" are untrusted text) and its links:
+{"id","title","source","url":null,"country":null,"occurred_at":null,"links":[{"basis":"rule","rule_ids":["crude-ioc"],
+ "what":"crude oil up","reason":"...","direction":-1|0|1,"strength":"low|medium|high","source":"https://..."|null,
+ "stocks":["..20 at most"],"stocks_total":1,"stocks_without_prices":["IOC"]}]}
+// A link is a rule written by hand, never a forecast, and `strength` is a judgement. `direction` 0 is unclear. `source` is
+// where the reason comes from. `stocks_without_prices` are named by a rule, but this app has no prices for them.
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
  "sectors":[{"sector":"IT","change_pct":0.4,"members":4}],
  "movers":{"gainers":[Mover],"losers":[Mover]},"index":{"name":"Equal-weight universe","points":[{"date":"...","value":100.0}]}}
 // Mover {"symbol","name","close","change_pct","spark":[..20 closes]}
+
+// MarketRegime. `get_market_regime` has the same data
+{"state":"bullish|bearish|sideways|volatile|unknown","index":"Equal-weight universe","trend_pct":3.1|null,
+ "volatility_pct":0.84|null,"usual_volatility_pct":0.79|null,"volatility_ratio":1.06|null,"sessions":272,"members":40,"meta":DataMeta}
+// Fixed rules on the overview's index, from closes up to `as_of` only. `meta.as_of` is the session used. It describes, it doesn't forecast.
+//   trend = index / its 100-session average - 1. volatility = standard deviation of the last 20 daily moves; usual = its median
+//   over the last 252 sessions. Checked in this order, so volatile wins over a trend:
+//   volatile: volatility >= 1.5 x usual | bullish: trend > +2% | bearish: trend < -2% | sideways: the rest
+//   unknown: under 100 sessions of history. The figures are then null, and `meta.as_of` too if there is no session at all.
+//   A past day with real prices still holds today's stocks, not those that left the market since. `meta.issues` says so.
+
+// AnnouncementList: what a company told NSE. "category", "subject" and "attachment" are untrusted text.
+{"symbol":"INFY","announcements":[{"date":"2026-12-21","category":"Board Meeting","subject":"...","attachment":null|"https://..."}],
+ "meta":{"source":"...","as_of":"ISO","synthetic":false,"rejected":0,"issues":[str]}}
+// It comes from the files of `oq sync-announcements`; with none, it is a made-up sample. "rejected" counts the invalid rows
+// of the files. They hold a day and no time, so a row counts as public from the end of its day in India, or from when its
+// file was written if that was earlier.
 
 // BacktestSpec
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,
@@ -138,6 +168,14 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   Holdings and waiting buys count, as in the checks. `used` is null for a limit on each single order. `used_pct` is rounded
 //   down, so 100 means the limit is reached. `subject` is the stock, sector or strategy that uses the most. `exceptions` are
 //   the stocks with rules of their own.
+// PaperPerformance {"since":"date","as_of":"date","sessions":3,"points":[{"date","equity":"100000.00","benchmark":100.0|null}],
+//   "total_return":Metric,"max_drawdown":Metric,"volatility":Metric,"sharpe":Metric,
+//   "benchmark":{"name","note","total_return":Metric},"excess_return":Metric,"source","synthetic"}
+// Metric {"value":0.05|null,"reason":str|null}. `value` is a fraction, and `reason` says why it is null: a return and a fall
+//   need 2 sessions, `volatility` and `sharpe` 21. `equity` is what the account recorded at that close, after charges, and is
+//   never worked out again from later prices. `max_drawdown` is 0 or below. `volatility` and `sharpe` are for 252 sessions,
+//   with a risk-free rate of 0. The benchmark holds every stock listed today in equal weight, rebalanced daily, without charges,
+//   from 100. `excess_return` is `total_return` less the benchmark's.
 // AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null}
 // Books = "ok|pending|differences|unreadable|unknown"
 ```
@@ -155,7 +193,7 @@ first two end with an answer from what was found and a sentence saying so, the l
 
 With no Gemini key the chat runs in `commands` mode: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
 `/price RELIANCE`, `/backtest momentum`, `/replay momentum`,
-`/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/services`. Same registry, same stream.
+`/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.
 
 Slash commands work in both modes. `/buy X 10 limit 1500` and `/cancel ID` also exist. Demo symbols are
@@ -352,7 +390,7 @@ The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
 ## Research agents (`packages/research`)
 
 Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
-`cancel_research {run_id}`, `get_stock_news {symbol, limit}`. None touches the paper account.
+`cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
 the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id","status","symbol","claims":[{"text","sources","agent","opinion",
@@ -360,7 +398,8 @@ the research", `/stop ID`). `/report ID` reads a run. A done report is `{"run_id
 "provider","synthetic"}],"removed","warnings","synthetic",
 "usage","model"}`. `as_of` is the publisher's own time and
 `available_at` is when this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""`
-and `content_sha256` is null in reports stored before they were kept. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
+and `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement: it
+shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.

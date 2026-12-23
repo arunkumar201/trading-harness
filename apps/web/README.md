@@ -1,7 +1,7 @@
 # Trading workspace (web)
 
 React, Vite, TypeScript, Tailwind and shadcn/ui. One screen with a watchlist, a chart, a screener,
-paper trading, risk limits, alerts, news, backtests, an audit log, the state of the data and a chat
+paper trading and how it performed, risk limits, alerts, news, backtests, an audit log, the state of the data and a chat
 beside them. Paper trading only: nothing here can reach a broker.
 
 ## Run it
@@ -49,6 +49,16 @@ src/
 tests/            browser tests against the production build
 ```
 
+## Roles and the admin screen
+
+The top bar shows who is signed in and their role. A viewer reads; a trader also trades, stops trading,
+and uses the chat and backtests; an admin also allows trading again and has the Admin panel, with users
+and risk limits. The sample has no roles, so nothing is off there and there is no Admin panel.
+
+Changing users or limits needs a sign-in from the last few minutes. When it is older the panel asks for
+the password again and keeps what was typed. Passwords stay in their fields: never put one in React
+state, a query or mutation, storage or a log.
+
 ## When prices stop
 
 - `live/feed.ts` looks at the clock once a second. When the stream is open but no watched price has
@@ -59,6 +69,13 @@ tests/            browser tests against the production build
   price counts from the exchange's time, a simulated one from its arrival.
 - When prices come back after a lost connection, or after a minute of silence, the chart loads its bars
   again. The backend's bars fill the hole and replace the candles that were built here.
+
+## News that isn't ours
+
+The news panel has three views: headlines, the stocks that headlines could touch, and what the company on
+the chart told NSE. All of that text comes from outside, so it is shown as plain text. A link needs https,
+and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
+rules written by hand, and the view always says so.
 
 ## NSE and BSE
 
@@ -84,8 +101,10 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
 6. Numbers and dates go through `lib/format.ts`. Colour is never the only sign of gain or loss.
 7. Everything works from the keyboard and has a name a screen reader can say.
 8. Tests check what a person sees and does. `src/test/render.tsx` has `renderPanel` with a fake backend.
-9. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
-   `confirmDraft`. Nothing else may call it.
+9. An action that needs a role asks `useRefusal` in `api/roles.ts`, and is off with that reason beside
+   it. This only keeps the screen honest: the backend checks every call.
+10. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
+    `confirmDraft`. Nothing else may call it.
 
 ## What the backend doesn't have yet
 

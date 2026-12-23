@@ -93,10 +93,12 @@ export async function fetchDaily(
 }
 
 const NO_INTERVALS = "bar intervals";
+/** With a status that says "not there", so that nobody waits for a second try. */
 const unsupported = (timeframe: Intraday) =>
   new ApiError(
     "unsupported_timeframe",
     `This backend has no ${timeframe} bars yet. Choose 1d or 1w.`,
+    404,
   );
 
 async function fetchIntraday(

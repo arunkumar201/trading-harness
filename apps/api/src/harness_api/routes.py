@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 from collections.abc import AsyncGenerator
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Path, Query, Request
@@ -14,6 +14,8 @@ from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
 from harness.market import OverviewData, UnknownSymbol
 from harness.paper import AccountSnapshot, OrderView, TradingState
+from harness.performance import PaperPerformance
+from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
 from harness.tools import ToolError, ToolResult
 from sqlalchemy.exc import SQLAlchemyError
@@ -301,6 +303,15 @@ async def overview(app: App) -> Response:
     return json_response(await app.market_cache.get("overview", app.overview_json))
 
 
+@api.get("/market/regime", response_model=MarketRegime, tags=["market"], dependencies=[VIEWER])
+async def regime(app: App, as_of: Annotated[date | None, Query(ge=FIRST_DAY)] = None) -> Response:
+    return json_response(
+        await app.market_cache.get(
+            f"regime:{as_of}", lambda: dumps(market_regime(app.provider, as_of))
+        )
+    )
+
+
 @api.get(
     "/market/bars/{symbol}",
     response_model=schemas.BarSeries,
@@ -369,6 +380,27 @@ async def quote_stream(app: App, request: Request, symbols: Symbols) -> Response
 
 
 @api.get(
+    "/market/announcements/{symbol}",
+    response_model=schemas.AnnouncementList,
+    tags=["market"],
+    dependencies=[VIEWER],
+)
+async def announcements(
+    app: App,
+    symbol: Id,
+    limit: Annotated[int, Query(ge=1, le=50)] = 10,
+    as_of: date | None = None,
+) -> Response:
+    symbol = symbol.strip().upper()
+    if not _SYMBOL.fullmatch(symbol):
+        raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
+    found = await app.runner.run(
+        "get_company_announcements", {"symbol": symbol, "limit": limit, "as_of": as_of}
+    )
+    return json_response(found.data)
+
+
+@api.get(
     "/intelligence/events",
     response_model=schemas.EventList,
     tags=["intelligence"],
@@ -385,6 +417,36 @@ async def events(app: App, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> R
                 "as_of": snapshot.as_of if snapshot else None,
                 "health": reading.health,
                 "detail": reading.detail,
+            },
+        }
+    )
+
+
+@api.get(
+    "/intelligence/impacts",
+    response_model=schemas.EventImpactList,
+    tags=["intelligence"],
+    dependencies=[VIEWER],
+)
+async def event_impacts(
+    app: App,
+    symbol: Annotated[str | None, Query(min_length=1, max_length=32)] = None,
+    limit: Annotated[int, Query(ge=1, le=30)] = 10,
+) -> Response:
+    try:
+        found = await app.runner.run("get_event_impacts", {"symbol": symbol, "limit": limit})
+    except UnknownSymbol as error:
+        raise ApiError(404, "unknown_symbol", str(error)) from error
+    return json_response(
+        {
+            "events": found.data["events"],
+            "note": found.data["note"],
+            "meta": {
+                "source": found.source,
+                "as_of": found.as_of,
+                "synthetic": found.synthetic,
+                "stocks_synthetic": found.data["stocks_synthetic"],
+                "detail": found.summary,
             },
         }
     )
@@ -433,6 +495,13 @@ async def paper_account(app: App) -> Response:
 @api.get("/paper/risk", response_model=RiskView, tags=["paper"], dependencies=[VIEWER])
 async def paper_risk(app: App) -> Response:
     return json_response(await app.paper.risk())
+
+
+@api.get(
+    "/paper/performance", response_model=PaperPerformance, tags=["paper"], dependencies=[VIEWER]
+)
+async def paper_performance(app: App) -> Response:
+    return json_response(await app.paper.performance())
 
 
 @api.get("/audit", response_model=schemas.AuditPage, tags=["audit"], dependencies=[VIEWER])

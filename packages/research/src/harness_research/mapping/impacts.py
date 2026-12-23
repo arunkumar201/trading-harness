@@ -20,6 +20,8 @@ from harness_research.mapping.exposures import (
 from harness_research.mapping.factors import moves
 from harness_research.news import NewsItem, match_news
 
+NAMED = "named-in-title"  # the rule for a title that only names the company
+
 
 class Event(Protocol):
     """Anything with these three fields, such as a ``NewsItem``. ``title`` is untrusted text."""
@@ -44,13 +46,40 @@ class EventImpact(BaseModel):
     evidence: list[str]  # ids of the event and of the exposure row
 
 
-_FACTOR_NAMES: dict[Factor, tuple[str, str]] = {
-    "crude_oil": ("crude oil up", "crude oil down"),
-    "usd_inr": ("rupee weaker", "rupee stronger"),
-    "us_rates": ("US rates up", "US rates down"),
-    "monsoon": ("good monsoon", "weak monsoon"),
-    "steel": ("steel prices up", "steel prices down"),
-    "gold": ("gold prices up", "gold prices down"),
+# What a headline says: the factor went up, went down, or is only spoken of.
+_FACTOR_NAMES: dict[Factor, tuple[str, str, str]] = {
+    "crude_oil": ("crude oil up", "crude oil down", "crude oil"),
+    "usd_inr": ("rupee weaker", "rupee stronger", "the rupee"),
+    "us_rates": ("US rates up", "US rates down", "US rates"),
+    "monsoon": ("good monsoon", "weak monsoon", "the monsoon"),
+    "steel": ("steel prices up", "steel prices down", "steel prices"),
+    "gold": ("gold prices up", "gold prices down", "gold prices"),
+    "west_asia_conflict": (
+        "conflict in West Asia grows",
+        "conflict in West Asia eases",
+        "conflict in West Asia",
+    ),
+    "pakistan_conflict": (
+        "conflict between India and Pakistan grows",
+        "conflict between India and Pakistan eases",
+        "conflict between India and Pakistan",
+    ),
+    "russia_oil_sanctions": (
+        "sanctions on Russian oil tighten",
+        "sanctions on Russian oil ease",
+        "sanctions on Russian oil",
+    ),
+    "us_tariffs_on_india": (
+        "US tariffs on India rise",
+        "US tariffs on India fall",
+        "US tariffs on India",
+    ),
+    "steel_import_duty": (
+        "duty on steel imports rises",
+        "duty on steel imports falls",
+        "duty on steel imports",
+    ),
+    "india_election": ("", "", "national election in India"),
 }
 
 
@@ -104,8 +133,8 @@ def map_events(
                 if row is None:
                     continue
                 linked = True
-                # With no clear move, name the factor without saying which way it went.
-                label = _FACTOR_NAMES[factor][move < 0] if move else factor.replace("_", " ")
+                up, down, spoken_of = _FACTOR_NAMES[factor]
+                label = {1: up, -1: down, 0: spoken_of}[move]
                 out.append(
                     EventImpact(
                         event_id=event.id,
@@ -125,7 +154,7 @@ def map_events(
                         path=[reason, stock.symbol],
                         direction=0,
                         strength="low",
-                        rule_id="named-in-title",
+                        rule_id=NAMED,
                         evidence=[event.id],
                     )
                 )
