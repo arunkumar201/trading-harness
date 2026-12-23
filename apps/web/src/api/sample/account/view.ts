@@ -1,10 +1,10 @@
 import type { AccountSnapshot, OrderView } from "../../types";
 import { isoDate } from "../market/session";
-import { toRupees } from "../money";
+import { toMoney } from "../money";
 import { equityAt, sellable, type PriceSource } from "./ledger";
 import { LIMITS, STARTING_CASH, type AccountState, type StoredOrder } from "./state";
 
-const rupeesOrNull = (paise: number | null) => (paise === null ? null : toRupees(paise));
+const moneyOrNull = (paise: number | null) => (paise === null ? null : toMoney(paise));
 
 export function orderView(order: StoredOrder): OrderView {
   return {
@@ -14,11 +14,11 @@ export function orderView(order: StoredOrder): OrderView {
     quantity: order.quantity,
     filled_quantity: order.filled,
     order_type: order.type,
-    price: rupeesOrNull(order.price),
-    trigger_price: rupeesOrNull(order.trigger),
+    price: moneyOrNull(order.price),
+    trigger_price: moneyOrNull(order.trigger),
     status: order.status,
-    average_price: rupeesOrNull(order.averagePrice),
-    charges: toRupees(order.charges),
+    average_price: moneyOrNull(order.averagePrice),
+    charges: toMoney(order.charges),
     reason: order.reason,
     placed_at: order.placedAt,
   };
@@ -28,26 +28,30 @@ export function accountView(state: AccountState, prices: PriceSource): AccountSn
   const equity = equityAt(state, (symbol) => prices.last(symbol));
   const cost = state.holdings.reduce((sum, holding) => sum + holding.cost, 0);
   return {
-    cash: toRupees(state.cash),
-    equity: toRupees(equity),
-    starting_cash: toRupees(STARTING_CASH),
-    realised_pnl: toRupees(state.realised),
-    unrealised_pnl: toRupees(equity - state.cash - cost),
-    charges_paid: toRupees(state.charges),
+    cash: toMoney(state.cash),
+    equity: toMoney(equity),
+    starting_cash: toMoney(STARTING_CASH),
+    realised_pnl: toMoney(state.realised),
+    unrealised_pnl: toMoney(equity - state.cash - cost),
+    charges_paid: toMoney(state.charges),
     positions: state.holdings.map(({ symbol, quantity, cost }) => {
       const last = prices.last(symbol);
       return {
         symbol,
         quantity,
-        average_price: toRupees(cost / quantity),
-        last_price: toRupees(last),
-        market_value: toRupees(last * quantity),
-        unrealised_pnl: toRupees(last * quantity - cost),
+        average_price: toMoney(cost / quantity),
+        last_price: toMoney(last),
+        market_value: toMoney(last * quantity),
+        unrealised_pnl: toMoney(last * quantity - cost),
         sellable_quantity: sellable(state, symbol, prices.session),
       };
     }),
     orders: state.orders.map(orderView),
-    limits: { ...LIMITS },
+    limits: {
+      ...LIMITS,
+      max_order_value: toMoney(LIMITS.max_order_value * 100),
+      max_daily_loss: toMoney(LIMITS.max_daily_loss * 100),
+    },
     kill_switch: { ...state.kill },
     synthetic: true,
     as_of: isoDate(prices.session),

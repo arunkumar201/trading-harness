@@ -20,7 +20,7 @@ dependencies = [
 mlflow = ["mlflow-skinny>=3.0"]
 
 [dependency-groups]
-dev = ["mypy>=1.15", "pandas-stubs", "pytest>=8.3", "ruff>=0.11"]
+dev = ["hypothesis>=6", "mypy>=1.15", "pandas-stubs", "pytest>=8.3", "ruff>=0.11"]
 
 [project.scripts]
 harness-prediction = "harness_prediction.cli:main"

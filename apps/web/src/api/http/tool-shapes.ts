@@ -99,6 +99,8 @@ const TRIGGERS: { [K in AlertTrigger["kind"]]: Decode<TriggerOf<K>> } = {
     min_severity: number,
     verified_only: flag,
   }),
+  stale_feed: object({ kind: oneOf(["stale_feed"]), seconds: number }),
+  daily_loss: object({ kind: oneOf(["daily_loss"]), pct_of_limit: decimal }),
 };
 
 const trigger: Decode<AlertTrigger> = (value, path) => {

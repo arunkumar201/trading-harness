@@ -1,0 +1,33 @@
+# Weekend holidays are left out.
+# Budget session: notice 20241223-12 (23 December 2024). Muhurat: 20250922-21 (22 September 2025).
+# No settlement_holidays: ICCL's 2025 list could not be read (only its September change,
+# 20250904-56). Settlement questions for BSE 2025 are refused.
+
+exchange = "BSE"
+year = 2025
+source_title = "BSE notice: Trading Holidays for the Calendar Year 2025 for Equity, Equity Derivatives and SLB Segments"
+circular_no = "20241213-30"
+circular_date = 2024-12-13
+checked_on = 2026-12-22
+
+holidays = [
+    { date = 2025-02-26, name = "Mahashivratri" },
+    { date = 2025-03-14, name = "Holi" },
+    { date = 2025-03-31, name = "Id-Ul-Fitr" },
+    { date = 2025-04-10, name = "Shri Mahavir Jayanti" },
+    { date = 2025-04-14, name = "Dr. Baba Saheb Ambedkar Jayanti" },
+    { date = 2025-04-18, name = "Good Friday" },
+    { date = 2025-05-01, name = "Maharashtra Day" },
+    { date = 2025-08-15, name = "Independence Day" },
+    { date = 2025-08-27, name = "Ganesh Chaturthi" },
+    { date = 2025-10-02, name = "Mahatma Gandhi Jayanti / Dussehra" },
+    { date = 2025-10-21, name = "Diwali Laxmi Pujan" },
+    { date = 2025-10-22, name = "Diwali Balipratipada" },
+    { date = 2025-11-05, name = "Prakash Gurpurb Sri Guru Nanak Dev" },
+    { date = 2025-12-25, name = "Christmas" },
+]
+
+special_sessions = [
+    { date = 2025-02-01, open = 09:15:00, close = 15:30:00, name = "Union Budget" },
+    { date = 2025-10-21, open = 13:45:00, close = 14:45:00, name = "Muhurat" },
+]

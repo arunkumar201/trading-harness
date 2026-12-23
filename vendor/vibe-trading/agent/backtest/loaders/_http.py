@@ -18,8 +18,6 @@ machines. For batch jobs raise the relevant ``*_MIN_INTERVAL`` env var.
 
 from __future__ import annotations
 
-from src.data_gateway.reads import managed_reader
-
 import json
 import logging
 import random
@@ -157,7 +155,6 @@ def _acquisition_timeout(timeout: float) -> float:
     return timeout
 
 
-@managed_reader
 def throttled_get(
     url: str,
     *,
@@ -205,46 +202,6 @@ def throttled_get(
     )
 
 
-# A JSONP envelope is a JS callback identifier followed by a parenthesized body,
-# optionally terminated by ';'. The identifier is restricted to legal JS names
-# (incl. dotted namespaces like "jQuery.cb") so a plain JSON array/object body —
-# which never starts this way — is left untouched.
-_JSONP_WRAPPER = re.compile(
-    r"^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*\((.*)\)\s*;?\s*$",
-    re.DOTALL,
-)
-
-
-def decode_jsonp_body(text: str) -> Any:
-    """Decode a body that may be bare JSON or a JSONP ``callback(...)`` envelope.
-
-    Free provider surfaces sometimes answer with a JSONP envelope rather than
-    JSON — Eastmoney's news search does so whenever it distrusts the caller —
-    and ``response.json()`` cannot parse that. Plain JSON is decoded as-is
-    first, so parentheses inside string values (article titles are full of
-    them) are never mistaken for an envelope.
-
-    Args:
-        text: Raw response body.
-
-    Returns:
-        The decoded payload, or ``None`` when the body is neither JSON nor a
-        JSONP-wrapped JSON value.
-    """
-    stripped = text.strip()
-    try:
-        return json.loads(stripped)
-    except ValueError:
-        pass
-    match = _JSONP_WRAPPER.match(stripped)
-    if match is None:
-        return None
-    try:
-        return json.loads(match.group(1))
-    except ValueError:
-        return None
-
-
 def throttled_get_json(
     url: str,
     *,
@@ -280,68 +237,3 @@ def throttled_get_json(
         if decoded is None:
             raise
         return decoded
-
-
-@managed_reader
-def throttled_browser_get_json(
-    url: str, *, host_key: str, min_interval: float,
-    params: dict[str, Any] | None = None, timeout: float = 15.0,
-) -> Any:
-    """Retry a fingerprint-filtered public GET through the same host throttle.
-
-    Args:
-        url: Public provider endpoint.
-        host_key: Shared throttle bucket, also used by the plain client.
-        min_interval: Minimum spacing between requests to this provider.
-        params: Query parameters.
-        timeout: Bounded request timeout in seconds.
-
-    Returns:
-        Decoded JSON or JSONP payload.
-
-    Raises:
-        RuntimeError: Optional browser transport is unavailable.
-        ValueError: The response is not JSON or JSONP.
-    """
-    try:
-        from curl_cffi import requests as browser_requests
-    except ImportError as exc:
-        raise RuntimeError("Eastmoney filtered the client TLS fingerprint; install curl_cffi to enable the browser transport.") from exc
-    _THROTTLE.wait(host_key, min_interval)
-    with browser_requests.Session(impersonate="chrome") as session:
-        response = session.get(url, params=params, timeout=_acquisition_timeout(timeout))
-        response.raise_for_status()
-        decoded = decode_jsonp_body(response.text)
-    if decoded is None:
-        raise ValueError("Browser transport returned neither JSON nor JSONP")
-    return decoded
-
-
-@managed_reader
-def throttled_post_json(
-    url: str,
-    *,
-    host_key: str,
-    min_interval: float,
-    json_body: Any,
-    params: dict[str, Any] | None = None,
-    headers: dict[str, str] | None = None,
-    timeout: float = 15.0,
-) -> Any:
-    """Throttled POST of a JSON body that decodes the response as JSON.
-
-    POST twin of :func:`throttled_get_json` for JSON-RPC style providers
-    (e.g. MCP-over-HTTP endpoints): same throttle/session bucketing, plus
-    ``raise_for_status()`` and ``.json()``. A non-2xx status or undecodable
-    body raises for the caller's retry policy to classify.
-    """
-    merged_headers = {"User-Agent": DEFAULT_USER_AGENT}
-    if headers:
-        merged_headers.update(headers)
-    _THROTTLE.wait(host_key, min_interval)
-    session = _session_for(host_key)
-    response = session.post(
-        url, json=json_body, params=params, headers=merged_headers, timeout=_acquisition_timeout(timeout)
-    )
-    response.raise_for_status()
-    return response.json()

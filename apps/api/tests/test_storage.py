@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from alembic.autogenerate import compare_metadata
@@ -75,8 +76,8 @@ async def test_concurrent_orders_all_count(client: Client) -> None:
     account = await client.next_session()
     assert account["positions"][0]["quantity"] == 25
     assert len({o["id"] for o in account["orders"]}) == 25
-    spent = sum(o["average_price"] + o["charges"] for o in account["orders"])
-    assert abs(account["starting_cash"] - account["cash"] - spent) < 0.01
+    spent = sum(Decimal(o["average_price"]) + Decimal(o["charges"]) for o in account["orders"])
+    assert Decimal(account["starting_cash"]) - Decimal(account["cash"]) == spent
 
 
 async def test_two_processes_share_one_account(database_url: str) -> None:

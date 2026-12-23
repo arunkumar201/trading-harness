@@ -1,6 +1,7 @@
 import type { AccountSnapshot } from "@/api/types";
 import { formatInr, formatQuantity } from "@/lib/format";
 import { exchangeOf, labelOf } from "@/lib/instrument";
+import { toNumber } from "@/lib/money";
 import { isOnTick, tickSize } from "@/lib/tick";
 
 import { needsPrice, needsTrigger, type Draft, type OrderFields, toOrder } from "./draft";
@@ -15,7 +16,8 @@ const HEADROOM = 1.005;
 
 /** The price used to work out what an order is worth before it fills. */
 export function referencePrice(order: PricedOrder, last: number | null): number | null {
-  return order.price ?? order.trigger_price ?? (order.order_type === "MARKET" ? last : null);
+  const own = toNumber(order.price ?? order.trigger_price);
+  return own ?? (order.order_type === "MARKET" ? last : null);
 }
 
 /** Cash that waiting buy orders will need. It is still part of the account's cash. */
@@ -23,13 +25,15 @@ export function heldCash({ orders }: Pick<AccountSnapshot, "orders">): number {
   let held = 0;
   for (const order of orders) {
     if (order.side !== "BUY" || (order.status !== "OPEN" && order.status !== "PARTIAL")) continue;
-    held += (order.quantity - order.filled_quantity) * (order.price ?? order.trigger_price ?? 0);
+    held +=
+      (order.quantity - order.filled_quantity) *
+      toNumber(order.price ?? order.trigger_price ?? "0");
   }
   return held;
 }
 
 export const freeCash = (account: AccountSnapshot): number =>
-  Math.max(0, account.cash - heldCash(account));
+  Math.max(0, toNumber(account.cash) - heldCash(account));
 
 /** The most shares cash and limits allow at `price`. */
 export function maxBuyQuantity(account: AccountSnapshot, symbol: string, price: number): number {
@@ -37,8 +41,10 @@ export function maxBuyQuantity(account: AccountSnapshot, symbol: string, price: 
   const held = account.positions.find((position) => position.symbol === symbol);
   const waiting = heldCash({ orders: account.orders.filter((order) => order.symbol === symbol) });
   const room =
-    (account.equity * limits.max_position_pct) / 100 - (held?.market_value ?? 0) - waiting;
-  const budget = Math.min(freeCash(account), limits.max_order_value, room);
+    (toNumber(account.equity) * limits.max_position_pct) / 100 -
+    toNumber(held?.market_value ?? "0") -
+    waiting;
+  const budget = Math.min(freeCash(account), toNumber(limits.max_order_value), room);
   return Math.max(0, Math.floor(budget / (price * HEADROOM)));
 }
 
@@ -50,25 +56,25 @@ export function validate(
   last: number | null,
 ): FieldErrors {
   const order = toOrder(symbol, draft);
+  const limit = toNumber(order.price);
+  const trigger = toNumber(order.trigger_price);
   const errors: FieldErrors = {};
   // Without a live price, the order's own price says which band it is in.
-  const step = tickSize(last ?? order.price ?? order.trigger_price, exchangeOf(symbol));
+  const step = tickSize(last ?? limit ?? trigger, exchangeOf(symbol));
 
   if (needsPrice(draft.type)) {
-    const problem = priceProblem(order.price, "limit price", step);
+    const problem = priceProblem(limit, "limit price", step);
     if (problem) errors.price = problem;
   }
   if (needsTrigger(draft.type)) {
-    const problem = priceProblem(order.trigger_price, "trigger price", step);
+    const problem = priceProblem(trigger, "trigger price", step);
     if (problem) errors.trigger = problem;
   }
   if (order.order_type === "SL" && !errors.price && !errors.trigger) {
-    const price = order.price ?? 0;
-    const trigger = order.trigger_price ?? 0;
-    if (order.side === "BUY" && price < trigger) {
+    if (order.side === "BUY" && (limit ?? 0) < (trigger ?? 0)) {
       errors.price = "To buy, the limit price must be the same as the trigger price or higher.";
     }
-    if (order.side === "SELL" && price > trigger) {
+    if (order.side === "SELL" && (limit ?? 0) > (trigger ?? 0)) {
       errors.price = "To sell, the limit price must be the same as the trigger price or lower.";
     }
   }
@@ -97,7 +103,7 @@ function quantityProblem(
   if (price === null) return null;
   const value = price * order.quantity;
   const { max_order_value: most } = account.limits;
-  if (value > most) {
+  if (value > toNumber(most)) {
     return `This order is worth ${formatInr(value)}. The limit for one order is ${formatInr(most)}.`;
   }
   const cash = freeCash(account);

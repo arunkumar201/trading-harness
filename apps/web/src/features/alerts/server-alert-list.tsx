@@ -67,7 +67,8 @@ function AlertRow({ alert }: { alert: ServerAlert }) {
   const error = setEnabled.error ?? remove.error;
   const { id, status, instrument_id, expires_at } = alert;
   const { text, icon: Icon } = STATUS[status];
-  const stock = instrument_id ? toKey(instrument_id) : "Any stock";
+  const noStock = alert.trigger.kind === "daily_loss" ? "Account" : "Any stock";
+  const stock = instrument_id ? toKey(instrument_id) : noStock;
   const rule = triggerText(alert.trigger);
   const name = ownName(alert);
   const label = `${stock}, ${rule}`;

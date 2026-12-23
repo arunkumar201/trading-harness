@@ -1,0 +1,14 @@
+{
+  "event_id": "d4c7768e-3706-5563-955c-5b8490df7cbb",
+  "type": "feed.stale.v1",
+  "occurred_at": "2026-12-22T04:31:18Z",
+  "producer": "market",
+  "stream_key": "sample",
+  "sequence": 1,
+  "trace_id": "example-trace",
+  "payload": {
+    "provider": "sample",
+    "stale_instruments": 31,
+    "active_instruments": 50
+  }
+}

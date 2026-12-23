@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -78,7 +79,7 @@ async def test_draft_places_nothing(demo: SyntheticProvider) -> None:
     draft = result.data["draft"]
     assert draft.keys() == {"ticket", "estimated_value", "estimated_charges"}
     assert OrderTicket.model_validate(draft["ticket"]).quantity == 2
-    assert draft["estimated_value"] > draft["estimated_charges"] > 0
+    assert Decimal(draft["estimated_value"]) > Decimal(draft["estimated_charges"]) > 0
     assert connector.account.to_state() == before
     assert connector.account.pending_events == ()
 
