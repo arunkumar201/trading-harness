@@ -59,6 +59,21 @@ class MarketEvent:
 
 
 @dataclass(frozen=True, slots=True)
+class AccountDay:
+    """The account's result in one session, for the daily loss rule."""
+
+    session: date
+    """The trading day that ``loss`` belongs to."""
+    loss: Decimal
+    """Equity at the start of the session less equity now. Negative on a day in profit."""
+    max_daily_loss: Decimal
+    """The risk limit that stops trading."""
+    as_of: datetime
+    """When these figures were true. Timezone-aware."""
+    is_sample: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class DailyBar:
     """One finished daily bar. Every bar in one reply must use the same adjustment basis."""
 

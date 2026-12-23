@@ -22,6 +22,7 @@ from harness.paper import DomainEvent, InstrumentRule, OrderTicket, PaperAccount
 from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
+from pydantic import ValidationError
 
 PERSON = {"operator": "arun", "reason": "checked"}
 ARUN = Actor(ActorKind.PERSON, "arun", admin=True, fresh_login=True)
@@ -174,6 +175,13 @@ def test_order_rate_never_blocks_a_cancel() -> None:
         RiskLimits(max_orders_per_second=10)
 
 
+@pytest.mark.parametrize("name", ["max_order_value", "max_daily_loss", "tick_size"])
+@pytest.mark.parametrize("value", ["1e30", "1e400", "-1", "0", "NaN", "Infinity"])
+def test_a_limit_that_is_no_amount_of_money_is_invalid(name: str, value: str) -> None:
+    with pytest.raises(ValidationError):
+        RiskLimits(**{name: value})
+
+
 def test_a_strategy_stops_after_its_automatic_fills() -> None:
     acc = account({"A": [100] * 4}, limits=RiskLimits(max_auto_fills_per_strategy=2))
     waiting = acc.place_order(limit(95), strategy_id="s1")
@@ -234,8 +242,20 @@ def test_no_fill_on_the_locked_side_of_the_circuit() -> None:
     after = {o.id: o.status for o in acc.snapshot().orders}
     assert (after[order.id], after[buy.id]) == ("OPEN", "COMPLETE")  # there are plenty of sellers
     acc.provider.advance()
-    assert next(o for o in acc.snapshot().orders if o.id == order.id).average_price == 81.95
+    assert next(o for o in acc.snapshot().orders if o.id == order.id).average_price == Decimal(
+        "81.95"
+    )
     assert acc.reconcile() == []
+
+
+def test_a_circuit_limit_is_rounded_to_the_tick_and_counted() -> None:
+    # 20% above 101.30 is 121.56, but the highest price that can trade is 121.55.
+    acc = account({"A": [101.3, 121.55, 121.6]})
+    acc.place_order(ticket())
+    acc.place_order(limit(101))  # not reached, so no limit held it back
+    acc.provider.advance()
+    assert {o.status for o in acc.snapshot().orders} == {"OPEN"}
+    assert acc.blocked == {"UPPER_BAND": 1}
 
 
 # --- trading states ---------------------------------------------------------------------------
@@ -696,14 +716,14 @@ def test_preview_changes_nothing_even_in_a_new_session() -> None:
     before = acc.to_state()
     preview = acc.preview(ticket())
     assert preview.allowed
-    assert preview.estimated_price == 94.05
+    assert preview.estimated_price == Decimal("94.05")
     assert preview.estimated_value == 940.5
     assert acc.to_state() == before
     assert acc.pending_events == ()
     acc.place_order(ticket())
     acc.provider.advance()
     order = acc.snapshot().orders[0]
-    assert (order.average_price, order.charges) == (94.05, preview.estimated_charges)
+    assert (order.average_price, order.charges) == (Decimal("94.05"), preview.estimated_charges)
 
 
 # --- package rule -----------------------------------------------------------------------------
@@ -737,7 +757,7 @@ def test_an_order_waits_for_a_later_close() -> None:
     assert acc.snapshot().cash == 1_000_000
     acc.provider.advance()
     filled = acc.snapshot().orders[0]
-    assert (filled.status, filled.average_price) == ("COMPLETE", 104.1)
+    assert (filled.status, filled.average_price) == ("COMPLETE", Decimal("104.1"))
 
 
 @pytest.mark.parametrize("hour", [15, 16])
@@ -749,7 +769,7 @@ def test_late_prices_do_not_let_an_order_fill_in_the_past(hour: int) -> None:
     acc.provider.advance()
     assert acc.snapshot().orders[0].status == "OPEN"
     acc.provider.advance()
-    assert acc.snapshot().orders[0].average_price == 104.1
+    assert acc.snapshot().orders[0].average_price == Decimal("104.1")
 
 
 # --- splits and bonuses ------------------------------------------------------------------------
@@ -775,7 +795,7 @@ def test_a_split_keeps_the_account_whole() -> None:
     after = acc.snapshot()
     assert after.trading_state == "ACTIVE"
     assert after.positions[0].quantity == 200
-    assert after.positions[0].average_price == pytest.approx(50.03, abs=0.01)
+    assert after.positions[0].average_price == Decimal("50.03")
     assert after.equity == before.equity
     assert after.cash == before.cash
     assert acc.reconcile() == []

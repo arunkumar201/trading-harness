@@ -30,6 +30,7 @@ A saved account always starts ``HALTED`` and goes back to its earlier state only
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -43,10 +44,11 @@ from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
-from harness.execution import market_price
+from harness.execution.rules import BlockReason, band_block, band_limits, market_price
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
+from harness.limit_use import RiskView, limit_uses
 from harness.market import MarketDataProvider, ShareAction
-from harness.money import ZERO, exact, money
+from harness.money import ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
     IllegalTransition,
@@ -85,10 +87,10 @@ def utc_now() -> datetime:
 class PositionView(BaseModel):
     symbol: str
     quantity: int
-    average_price: float
-    last_price: float
-    market_value: float
-    unrealised_pnl: float
+    average_price: Rupees
+    last_price: Rupees
+    market_value: Rupees
+    unrealised_pnl: Rupees
     sellable_quantity: int
 
 
@@ -100,12 +102,12 @@ class KillSwitchView(BaseModel):
 class AccountSnapshot(BaseModel):
     """The whole account. ``realised_pnl`` and ``unrealised_pnl`` are before charges."""
 
-    cash: float
-    equity: float
-    starting_cash: float
-    realised_pnl: float
-    unrealised_pnl: float
-    charges_paid: float
+    cash: Rupees
+    equity: Rupees
+    starting_cash: Rupees
+    realised_pnl: Rupees
+    unrealised_pnl: Rupees
+    charges_paid: Rupees
     positions: list[PositionView]
     orders: list[OrderView]
     limits: RiskLimits
@@ -123,9 +125,9 @@ class OrderPreview(BaseModel):
     allowed: bool
     reason_code: str | None
     reason: str | None
-    estimated_price: float
-    estimated_value: float
-    estimated_charges: float
+    estimated_price: Rupees
+    estimated_value: Rupees
+    estimated_charges: Rupees
     limits_version: int
 
 
@@ -223,10 +225,15 @@ class PaperAccount:
             peak_equity=self.starting_cash,
         )
         self._by_client_id: dict[str, str] = {}
+        # shortcut: only grows, move it to the database's unique key once orders are stored there
+        self._old_client_ids: dict[str, None] = {}
+        """Keys of orders that are no longer kept, oldest first."""
         self._orders_made = 0
         self._events_made = 0
         self._events: list[DomainEvent] = []
         self._sectors: tuple[date, dict[str, str]] | None = None
+        self.blocked: Counter[BlockReason] = Counter()
+        """Closes at which a circuit limit alone kept a waiting order from filling. Not saved."""
 
     # --- orders ---------------------------------------------------------------------------------
 
@@ -253,6 +260,10 @@ class PaperAccount:
         ``strategy_id`` marks an order that no person asked for one by one.
         """
         self.refresh()
+        if ticket.client_order_id in self._old_client_ids:
+            raise ToolError(
+                "That client_order_id was already used for an older order. Nothing was placed."
+            )
         if ticket.client_order_id in self._by_client_id:
             return self._view(self._book.orders[self._by_client_id[ticket.client_order_id]])
         last = self._quote(_symbol(ticket))
@@ -267,7 +278,7 @@ class PaperAccount:
                 self._halt(denial.reason, _rule(denial))
             order.move(OrderState.DENIED)
             order.reason, order.reason_code = denial.reason, denial.code.value
-            self._emit("OrderDenied", {"order": order.to_state()})
+            self._emit("OrderDenied", {"order": order.to_state(), "denial": denial.to_state()})
         else:
             order.move(OrderState.ACCEPTED)
             self._emit("OrderAccepted", {"order": order.to_state()})
@@ -292,9 +303,9 @@ class PaperAccount:
             allowed=denial is None,
             reason_code=denial.code.value if denial else None,
             reason=denial.reason if denial else None,
-            estimated_price=float(account._expected_price(order)),
-            estimated_value=float(context.value),
-            estimated_charges=float(context.charges),
+            estimated_price=account._expected_price(order),
+            estimated_value=context.value,
+            estimated_charges=context.charges,
             limits_version=account._limits.version,
         )
 
@@ -396,6 +407,29 @@ class PaperAccount:
 
     # --- reading --------------------------------------------------------------------------------
 
+    def risk(self) -> RiskView:
+        """Every risk limit and how much of it is used now."""
+        self.refresh()
+        book = self._book
+        exposure, sectors, _ = self._committed()
+        return RiskView(
+            limits_version=self._limits.version,
+            limits=limit_uses(
+                self._limits,
+                equity=self._equity(),
+                day_start_equity=book.day_start_equity,
+                peak_equity=book.peak_equity,
+                exposure=exposure,
+                sectors=sectors,
+                auto_fills=book.auto_fills,
+            ),
+            exceptions=sorted(self._limits.instrument_rules),
+            trading_state=self._state,
+            trading_state_reason=self._state_reason,
+            synthetic=self._synthetic,
+            as_of=book.session,
+        )
+
     def snapshot(self) -> AccountSnapshot:
         self.refresh()
         return self._snapshot()
@@ -406,10 +440,10 @@ class PaperAccount:
             PositionView(
                 symbol=symbol,
                 quantity=p.quantity,
-                average_price=float(money(p.cost / p.quantity)) if p.quantity else 0.0,
-                last_price=float(p.last_price),
-                market_value=float(p.value),
-                unrealised_pnl=float(p.value - p.cost),
+                average_price=money(p.cost / p.quantity) if p.quantity else ZERO,
+                last_price=p.last_price,
+                market_value=p.value,
+                unrealised_pnl=p.value - p.cost,
                 sellable_quantity=self._sellable(symbol),
             )
             for symbol, p in sorted(book.positions.items())
@@ -418,12 +452,12 @@ class PaperAccount:
         shown = [o for i, o in enumerate(newest) if i < SHOW_ORDERS or o.working]
         halted = self._state == "HALTED"
         return AccountSnapshot(
-            cash=float(book.cash),
-            equity=float(self._equity()),
-            starting_cash=float(self.starting_cash),
-            realised_pnl=float(book.realised),
-            unrealised_pnl=float(sum((p.value - p.cost for p in book.positions.values()), ZERO)),
-            charges_paid=float(book.charges),
+            cash=book.cash,
+            equity=self._equity(),
+            starting_cash=self.starting_cash,
+            realised_pnl=book.realised,
+            unrealised_pnl=sum((p.value - p.cost for p in book.positions.values()), ZERO),
+            charges_paid=book.charges,
             positions=positions,
             orders=[self._view(o) for o in shown],
             limits=self._limits,
@@ -603,15 +637,21 @@ class PaperAccount:
                 return None
             order.triggered = True
             self._emit("OrderTriggered", {"order": order.to_state()})
-        if previous is not None:
-            # Closed at the circuit limit: only sellers are left at the bottom, buyers at the top.
-            room = previous * self._limits.band(order.symbol)
-            if last >= previous + room if buying else last <= previous - room:
-                return None
+        price = last
         if order.price is None:
-            return self._market_price(order.symbol, last, order.side)
-        crossed = last <= order.price if buying else last >= order.price
-        return last if crossed else None
+            price = self._market_price(order.symbol, last, order.side)
+        elif last > order.price if buying else last < order.price:
+            return None
+        reason = None if previous is None else self._band_block(order, last, previous)
+        if reason is not None:
+            self.blocked[reason] += 1
+            return None
+        return price
+
+    def _band_block(self, order: Order, last: Decimal, previous: Decimal) -> BlockReason | None:
+        """Closed at the circuit limit: only sellers are left at the bottom, buyers at the top."""
+        band, tick = self._limits.band(order.symbol), self._limits.tick(order.symbol)
+        return band_block(order.side, last, *band_limits(previous, band, tick))
 
     def _charges(self, side: Side, value: Decimal) -> Decimal:
         buy, sell = (float(value), 0.0) if side == "BUY" else (0.0, float(value))
@@ -697,8 +737,8 @@ class PaperAccount:
             side=ticket.side,
             quantity=ticket.quantity,
             order_type=ticket.order_type,
-            price=_exact(ticket.price),
-            trigger_price=_exact(ticket.trigger_price),
+            price=ticket.price,
+            trigger_price=ticket.trigger_price,
             client_order_id=ticket.client_order_id,
             strategy_id=strategy_id,
             sector=self._sector_of().get(symbol, ""),
@@ -713,17 +753,7 @@ class PaperAccount:
         """The facts for ``order``, leaving the order itself out of what is already committed."""
         book, symbol = self._book, order.symbol
         value = (price or self._expected_price(order)) * order.remaining
-        exposure: dict[str, Decimal] = {}
-        sectors: dict[str, str] = {}
-        reserved = ZERO
-        for name, p in book.positions.items():
-            exposure[name], sectors[name] = p.value, p.sector
-        for other in self._working():
-            if other.side == "BUY" and other is not order:
-                worth = self._expected_price(other) * other.remaining
-                reserved += worth + self._charges("BUY", worth)
-                exposure[other.symbol] = exposure.get(other.symbol, ZERO) + worth
-                sectors.setdefault(other.symbol, other.sector)
+        exposure, sectors, reserved = self._committed(order)
         held = book.positions.get(symbol)
         second = now - timedelta(seconds=1)
         return RiskContext(
@@ -764,6 +794,23 @@ class PaperAccount:
             strategy_fills=book.auto_fills.get(order.strategy_id or "", 0),
             names=frozenset(exposure),
         )
+
+    def _committed(
+        self, leaving_out: Order | None = None
+    ) -> tuple[dict[str, Decimal], dict[str, str], Decimal]:
+        """Holdings plus waiting buys by stock, their sectors, and the cash those buys hold."""
+        exposure: dict[str, Decimal] = {}
+        sectors: dict[str, str] = {}
+        reserved = ZERO
+        for name, p in self._book.positions.items():
+            exposure[name], sectors[name] = p.value, p.sector
+        for other in self._working():
+            if other.side == "BUY" and other is not leaving_out:
+                worth = self._expected_price(other) * other.remaining
+                reserved += worth + self._charges("BUY", worth)
+                exposure[other.symbol] = exposure.get(other.symbol, ZERO) + worth
+                sectors.setdefault(other.symbol, other.sector)
+        return exposure, sectors, reserved
 
     def _working(self) -> list[Order]:
         return [o for o in self._book.orders.values() if o.working]
@@ -974,6 +1021,7 @@ class PaperAccount:
             del orders[oldest.id]
             if oldest.client_order_id is not None:
                 self._by_client_id.pop(oldest.client_order_id, None)
+                self._old_client_ids[oldest.client_order_id] = None
 
     def to_state(self) -> dict[str, Any]:
         """Everything needed to rebuild the account, as plain JSON values with money as strings.
@@ -1007,6 +1055,7 @@ class PaperAccount:
                 for symbol, p in book.positions.items()
             },
             "orders": [o.to_state() for o in book.orders.values()],
+            "old_client_ids": list(self._old_client_ids),
             "auto_fills": dict(book.auto_fills),
             "ledger": self._ledger.to_state(),
             "orders_made": self._orders_made,
@@ -1087,6 +1136,7 @@ class PaperAccount:
         self._limits = RiskLimits.model_validate(state["limits"])
         self.starting_cash = Decimal(state["starting_cash"])
         self._book = book
+        self._old_client_ids = dict.fromkeys(state.get("old_client_ids", ()))
         self._by_client_id = {
             o.client_order_id: o.id for o in book.orders.values() if o.client_order_id is not None
         }
@@ -1172,10 +1222,6 @@ def _from_version_1(
 
 def _symbol(ticket: OrderTicket) -> str:
     return ticket.symbol.strip().upper()
-
-
-def _exact(price: float | None) -> Decimal | None:
-    return None if price is None else exact(price)
 
 
 def _decimal(value: Fraction) -> Decimal:

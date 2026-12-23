@@ -237,6 +237,8 @@ class RunResult:
     finished_at: datetime
     members: dict[date, IndexMembers] = field(default_factory=dict)  # empty without a universe
     unpriced: list[str] = field(default_factory=list)  # members the source has no prices for
+    blocked: dict[str, int] = field(default_factory=dict)
+    """Fills that a circuit limit held back, by reason. An order counts again on each such day."""
 
     @property
     def starting_cash(self) -> float:
@@ -268,6 +270,7 @@ class RunResult:
             "untraded": self.untraded,
             "members": {d.isoformat(): m.model_dump(mode="json") for d, m in self.members.items()},
             "unpriced": self.unpriced,
+            "blocked": self.blocked,
         }
 
     def to_json(self) -> str:
@@ -346,7 +349,7 @@ def run_backtest(
         if targets is not None:
             decisions[day] = targets
         snapshot = account.snapshot()
-        equity.append(snapshot.equity)
+        equity.append(float(snapshot.equity))
         for event in account.drain_events():
             if "order" in event.payload:
                 state = event.payload["order"]
@@ -422,6 +425,7 @@ def run_backtest(
             {str(m) for known in members.values() for m in known.members}
             - {f"{i.exchange}:{i.symbol}" for i in listed}
         ),
+        blocked={reason.value: count for reason, count in account.blocked.items()},
     )
 
 

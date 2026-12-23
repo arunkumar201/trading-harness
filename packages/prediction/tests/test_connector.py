@@ -7,6 +7,7 @@ import pytest
 pytest.importorskip("harness.tools")
 
 from harness.tools import Effect, Health, ToolError, ToolInput, ToolRegistry
+from harness.tools.testing import assert_tool_contract
 
 from harness_prediction.connector import PredictionConnector
 from harness_prediction.engine import forecast, train
@@ -44,7 +45,7 @@ def test_every_tool_works_through_the_app_registry(tmp_path):
     }
     assert set(calls) == {t.name for t in app.tools()}
     for name, arguments in calls.items():
-        result = asyncio.run(app.run(name, arguments))
+        result = asyncio.run(assert_tool_contract(app.get(name), arguments))
         assert result.synthetic
         assert result.summary.startswith("SAMPLE DATA")
     store.close()

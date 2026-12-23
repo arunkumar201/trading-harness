@@ -44,6 +44,26 @@ export const useChatStore = create<ChatState>()(() => ({
   handledDraftId: 0,
 }));
 
+const LAST_CHAT = "harness.chat";
+
+/** The chat to open again after a reload. For this tab only, and gone when the tab closes. */
+export function rememberChat(id: string | null): void {
+  try {
+    if (id === null) sessionStorage.removeItem(LAST_CHAT);
+    else sessionStorage.setItem(LAST_CHAT, id);
+  } catch {
+    // A blocked storage only means that a reload starts an empty chat.
+  }
+}
+
+export function rememberedChat(): string | null {
+  try {
+    return sessionStorage.getItem(LAST_CHAT);
+  } catch {
+    return null;
+  }
+}
+
 let nextId = 1;
 export const localId = (): string => `local-${nextId++}`;
 

@@ -39,7 +39,8 @@ assert rerun(card, source).same
   future changed is reported with its error. Weights that differ only in the last digits are not.
 - Charges are the NSE rates of the day, and dated price bands hold back fills at a circuit limit
   (`DatedPaperAccount`). Load the exchange's list with `PriceBands.from_csv`; without it every stock
-  is assumed to have a 20% band.
+  is assumed to have a 20% band. The report counts the fills held back, by reason, under
+  `fills_blocked`.
 - `run_backtest(..., universe=IndexUniverse("NIFTY 100", history))` gives the strategy only the
   members of each day, as known at that day's close (`harness_market.IndexHistory` holds them). Days
   with no known list use every stock, and the report says so. It also counts members without prices.

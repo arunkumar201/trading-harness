@@ -40,10 +40,12 @@ each() {
 
 web() {
   need pnpm "Run scripts/setup.sh first."
+  scripts/lib/setup_test.sh
+  scripts/lib/dev_test.sh
   pnpm --dir apps/web test
 }
 
-# Builds the app and drives it with sample data. Once per computer, first run:
+# Builds the app and drives it with sample data, alone and with the backend. Once per computer, first run:
 # pnpm --dir apps/web exec playwright install --with-deps chromium
 e2e() {
   need pnpm "Run scripts/setup.sh first."

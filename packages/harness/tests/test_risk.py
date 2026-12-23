@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import time
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -12,6 +14,7 @@ import pytest
 from harness.paper import InstrumentRule, OrderTicket, PaperAccount, RiskLimits
 from harness.risk import CHECKS, ReasonCode, RiskContext, decide
 from harness.testing import FrameProvider, SessionClock, frame
+from harness.tools import ToolError
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
@@ -56,6 +59,7 @@ def context(**changes: Any) -> RiskContext:
     return RiskContext(**{**facts, **changes})
 
 
+LOT_OF_25 = RiskLimits(instrument_rules={"A": InstrumentRule(lot_size=25)})
 SELL: dict[str, Any] = {"side": "SELL", "held": 10, "sellable": 10}
 
 # The issue's checks, by number: what each one refuses, and an input it cannot do without.
@@ -64,12 +68,20 @@ CASES: list[tuple[str, dict[str, Any], ReasonCode, str]] = [
     ("2 instrument", {"listed": False}, ReasonCode.NOT_TRADABLE, "listed"),
     ("3 price", {"fresh": False}, ReasonCode.PRICE_STALE, "fresh"),
     ("3 simulated", {"simulated_ok": False}, ReasonCode.SIMULATED_PRICE, "simulated_ok"),
-    ("4 steps", {"price": D("100.01")}, ReasonCode.TICK_SIZE, "last"),
-    ("5 size", {"value": D("200000.01")}, ReasonCode.MAX_ORDER_VALUE, "value"),
+    ("4 tick", {"price": D("100.01")}, ReasonCode.TICK_SIZE, "last"),
+    ("4 lot", {"limits": LOT_OF_25}, ReasonCode.LOT_SIZE, "quantity"),
+    ("4 band", {"price": D("120.05")}, ReasonCode.CIRCUIT_BAND, "last"),
+    ("4 trigger", {"trigger_price": D("100.00")}, ReasonCode.TRIGGER_PASSED, "last"),
+    ("5 quantity", {"quantity": 100_001}, ReasonCode.MAX_QUANTITY, "quantity"),
+    ("5 value", {"value": D("200000.01")}, ReasonCode.MAX_ORDER_VALUE, "value"),
     ("6 collar", {"price": D("110.05")}, ReasonCode.PRICE_COLLAR, "limits"),
     ("7 cash", {"free_cash": D("1001.99")}, ReasonCode.INSUFFICIENT_CASH, "free_cash"),
+    ("7 holding", {**SELL, "held": 0, "sellable": 0}, ReasonCode.NO_POSITION, "held"),
     ("7 T+1", {**SELL, "sellable": 9}, ReasonCode.NOT_SELLABLE, "sellable"),
-    ("8 exposure", {"gross_exposure": D("999001")}, ReasonCode.MAX_GROSS, "gross_exposure"),
+    ("8 stocks", {"names": frozenset("BCDEFGHIJK")}, ReasonCode.MAX_POSITIONS, "names"),
+    ("8 stock", {"symbol_exposure": D("249001")}, ReasonCode.MAX_POSITION, "symbol_exposure"),
+    ("8 sector", {"sector_exposure": D("499001")}, ReasonCode.MAX_SECTOR, "sector_exposure"),
+    ("8 gross", {"gross_exposure": D("999001")}, ReasonCode.MAX_GROSS, "gross_exposure"),
     ("9 loss", {"equity": D("970000")}, ReasonCode.DAILY_LOSS, "day_start_equity"),
     ("9 drawdown", {"peak_equity": D("1250000")}, ReasonCode.DRAWDOWN, "peak_equity"),
     ("10 rate", {"recent_orders": 5}, ReasonCode.ORDER_RATE, "recent_orders"),
@@ -95,7 +107,9 @@ def test_each_check_passes_fails_and_refuses_a_missing_input(
     side = SELL if changes.get("side") == "SELL" else {}
     assert code(context(**side)) is None
     assert code(context(**changes)) == expected
-    assert decide(context(**{**side, needed: None})) is not None
+    missing = code(context(**{**side, needed: None}))
+    # A stock without a price today isn't a fault of ours, so it has a reason of its own.
+    assert missing == (ReasonCode.NOT_TRADABLE if needed == "last" else ReasonCode.INPUT_MISSING)
 
 
 @pytest.mark.parametrize(
@@ -112,10 +126,71 @@ def test_each_check_passes_fails_and_refuses_a_missing_input(
         {"recent_orders": -1},
         {"price": D("NaN")},
         {"last": D(0)},
+        {**SELL, "side": None},
+        {**SELL, "side": "sell"},  # only an exact BUY or SELL is a side
+        {"trading_state": "active"},
+        {"fresh": "no"},  # text is true in Python, whatever it says
+        {"listed": 1},
+        {"simulated_ok": "false"},
+        {"symbol": ""},
+        {"symbol": None},
+        {"session": None},
+        {"held": -1},
+        {"bought_this_session": -1},
+        {"day_start_equity": D(-1)},
+        {"peak_equity": D(-1)},
+        {"names": ["A"]},
     ],
 )
 def test_unreadable_inputs_deny(changes: dict[str, Any]) -> None:
     assert code(context(**changes)) == ReasonCode.INPUT_MISSING
+
+
+@pytest.mark.parametrize(
+    ("changes", "limit", "actual"),
+    [
+        ({"trading_state": "HALTED"}, None, "HALTED"),
+        ({"limits": LOT_OF_25}, 25, 10),
+        ({"price": D("100.01")}, D("0.05"), D("100.01")),
+        ({"price": D("120.05")}, D(120), D("120.05")),
+        ({"price": D("79.95")}, D(80), D("79.95")),
+        ({"trigger_price": D("99.00")}, D(100), D(99)),
+        ({"quantity": 100_001}, 100_000, 100_001),
+        ({"value": D("200000.01")}, D(200_000), D("200000.01")),
+        ({"price": D("110.05")}, D(110), D("110.05")),
+        ({"price": D("89.95")}, D(90), D("89.95")),
+        ({"equity": D(970_000)}, D(30_000), D(30_000)),
+        ({"peak_equity": D(1_250_000)}, D(250_000), D(250_000)),
+        ({"recent_orders": 5}, 5, 6),
+        ({"strategy_fills": 20}, 20, 21),
+        ({**SELL, "sellable": 9}, 9, 10),
+        ({"free_cash": D("1001.99")}, D("1001.99"), D(1002)),
+        ({"names": frozenset("BCDEFGHIJK")}, 10, 11),
+        ({"symbol_exposure": D(249_001)}, D(250_000), D(250_001)),
+        ({"gross_exposure": D(999_001)}, D(1_000_000), D(1_000_001)),
+    ],
+)
+def test_a_denial_holds_the_limit_the_actual_value_and_the_version(
+    changes: dict[str, Any], limit: Decimal | int | None, actual: Decimal | int | str
+) -> None:
+    c = context(**changes)
+    c = replace(c, limits=c.limits.model_copy(update={"version": 7}))
+    denial = decide(c)
+    assert denial is not None
+    assert (denial.limit, denial.actual, denial.limits_version) == (limit, actual, 7)
+
+
+def test_the_event_of_a_denied_order_holds_the_numbers() -> None:
+    acc = account({"A": [100, 100]}, limits=RiskLimits(max_quantity=9))
+    order = acc.place_order(OrderTicket(symbol="A", side="BUY", quantity=10))
+    assert order.reason_code == "MAX_QUANTITY"
+    (event,) = acc.drain_events()
+    assert event.payload["denial"] == {
+        "code": "MAX_QUANTITY",
+        "limit": "9",
+        "actual": "10",
+        "limits_version": 1,
+    }
 
 
 def test_a_check_that_raises_denies() -> None:
@@ -141,6 +216,34 @@ def test_an_order_key_is_checked_once() -> None:
     for key in (None, "other"):
         again = acc.place_order(order.model_copy(update={"client_order_id": key}))
         assert again.reason_code == "TRADING_HALTED"
+
+
+@pytest.mark.parametrize("denied", [False, True])
+def test_an_order_key_is_never_used_again_when_its_order_is_no_longer_kept(
+    monkeypatch: pytest.MonkeyPatch, denied: bool
+) -> None:
+    monkeypatch.setattr("harness.paper.KEEP_ORDERS", 2)
+    acc = account({"A": [100, 100]})
+    order = OrderTicket(symbol="A", side="BUY", quantity=1, client_order_id="k")
+    if denied:
+        acc.set_limits(RiskLimits(instrument_rules={"A": InstrumentRule(tradable=False)}), **PERSON)
+    first = acc.place_order(order)
+    assert first.status == ("REJECTED" if denied else "OPEN")
+    if not denied:
+        acc.cancel_order(first.id)
+    acc.set_limits(RiskLimits(), **PERSON)
+    for key in ("x", "y"):
+        acc.place_order(order.model_copy(update={"client_order_id": key}))
+    assert first.id not in {o.id for o in acc.snapshot().orders}
+    state = json.loads(json.dumps(acc.to_state()))
+    acc = PaperAccount.from_state(state, acc.provider, clock=acc._clock)
+    assert acc.to_state() == state
+    with pytest.raises(ToolError, match="already used"):
+        acc.place_order(order)
+    assert acc.to_state() == state  # nothing was placed
+
+    del state["old_client_ids"]  # an account saved before this was kept
+    assert PaperAccount.from_state(state, acc.provider, clock=acc._clock).trading_state == "ACTIVE"
 
 
 @pytest.mark.parametrize(

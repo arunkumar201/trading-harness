@@ -10,6 +10,7 @@ import asyncio
 import json
 import os
 import re
+import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from datetime import date
@@ -20,6 +21,7 @@ import pytest
 from harness.connectors import MarketConnector
 from harness.market import DataMeta, SyntheticProvider
 from harness.tools import ToolError, ToolRegistry, ToolResult
+from harness.tools.testing import assert_tool_contract
 from harness_research import (
     AnalystConnector,
     Limits,
@@ -30,6 +32,9 @@ from harness_research import (
     build_research,
     metadata,
 )
+from harness_research.agents import SPECIALISTS
+from harness_research.agents.base import Desk, Specialist
+from harness_research.checkpoint import Findings
 from harness_research.claims import unsupported_figure
 from harness_research.news import NewsFeed
 from harness_research.types import RunRecord, RunStatus, Source
@@ -40,6 +45,7 @@ pytestmark = pytest.mark.asyncio
 
 PROVIDER = SyntheticProvider(end=date(2026, 12, 18))
 NEWS = SampleNews(today=date(2026, 12, 22))
+AGENTS = {"price", "market", "company", "news", "risk"}
 SYMBOL = "ZELQORA"
 
 Answer = Callable[[str, list[dict[str, Any]]], str]
@@ -52,7 +58,10 @@ def sources_in(prompt: str) -> list[dict[str, Any]]:
 
 
 def claims(*pairs: tuple[str, list[str]]) -> str:
-    return json.dumps({"claims": [{"text": text, "sources": ids} for text, ids in pairs]})
+    """Each one speaks against the stock, so the app has no need to add a case against it."""
+    return json.dumps(
+        {"claims": [{"text": text, "sources": ids, "side": "against"} for text, ids in pairs]}
+    )
 
 
 def echo_first_source(system: str, sources: list[dict[str, Any]]) -> str:
@@ -142,7 +151,7 @@ async def test_without_a_model_the_report_lists_cited_facts(store: SqlRunStore) 
     report = record.report
     assert record.status is RunStatus.DONE and report
     assert cited_ids_exist(record)
-    assert {c.agent for c in report.claims} == {"price", "market", "news"}
+    assert {c.agent for c in report.claims} == AGENTS
     assert report.synthetic
     assert any("No AI model" in w for w in report.warnings)
     assert any("made-up sample data" in w for w in report.warnings)
@@ -153,21 +162,21 @@ async def test_without_a_model_the_report_lists_cited_facts(store: SqlRunStore) 
 async def test_researchers_run_side_by_side_and_the_reviewer_comes_last(
     store: SqlRunStore,
 ) -> None:
-    all_three = asyncio.Barrier(3)
+    all_of_them = asyncio.Barrier(5)
 
     class Together(FakeModel):
         async def complete(self, system: str, prompt: str) -> Reply:
             if "You are the reviewer" not in system:
                 async with asyncio.timeout(5):
-                    await all_three.wait()  # only opens if the three are waiting at once
+                    await all_of_them.wait()  # only opens if all five are waiting at once
             return await super().complete(system, prompt)
 
     model = Together()
     record = await finished(service(store, model))
-    assert record.report and len(record.report.claims) == 3
+    assert record.report and len(record.report.claims) == 5
     assert "You are the reviewer" in model.prompts[-1][0]
-    assert record.report.usage.model_calls == 4
-    assert record.report.usage.input_tokens == 400
+    assert record.report.usage.model_calls == 6
+    assert record.report.usage.input_tokens == 600
 
 
 async def test_the_question_reaches_the_researchers(store: SqlRunStore) -> None:
@@ -187,7 +196,7 @@ async def test_claims_without_a_real_source_or_figure_are_removed(store: SqlRunS
         return claims(
             ("Nothing backs this.", []),
             ("This cites a made-up source.", ["price-99"]),
-            ("The target price is ₹98,765.", [first]),
+            ("The new order is worth ₹98,765.", [first]),
             ("See [this](https://evil.example/?leak=1) for more.", [first]),
         )
 
@@ -195,8 +204,8 @@ async def test_claims_without_a_real_source_or_figure_are_removed(store: SqlRunS
     report = record.report
     assert report and cited_ids_exist(record)
     assert {c.text for c in report.claims} == {"See this for more."}
-    assert sum("No source" in r for r in report.removed) == 6
-    assert sum("98765" in r for r in report.removed) == 3
+    assert sum("No source" in r for r in report.removed) == 10
+    assert sum("98765" in r for r in report.removed) == 5
     assert "evil.example" not in report.model_dump_json()
 
 
@@ -218,7 +227,7 @@ async def test_the_reviewer_can_drop_or_downgrade_but_not_add(store: SqlRunStore
     assert report
     assert [(c.opinion, c.note) for c in report.claims] == [
         (True, "one day only"),  # claim 2
-        (True, "Not reviewed."),  # claim 3 got no verdict
+        *[(True, "Not reviewed.")] * 3,  # the others got no verdict
     ]
     assert any(r.startswith("The reviewer rejected it") for r in report.removed)
 
@@ -308,8 +317,8 @@ async def test_a_run_stops_at_its_limits(store: SqlRunStore, limits: Limits, wor
 
 
 async def test_calls_made_together_cannot_pass_the_token_limit(store: SqlRunStore) -> None:
-    model = FakeModel()
-    limits = Limits(max_tokens=2500, max_output_tokens=1500)  # room for one call, not three
+    model = FakeModel(wait=0.5)  # long enough for all five to ask while one call is out
+    limits = Limits(max_tokens=2500, max_output_tokens=1500)  # room for one call at a time
     record = await finished(service(store, model, limits=limits))
     assert len(model.prompts) <= 2
     assert record.report
@@ -339,7 +348,7 @@ async def test_news_being_down_does_not_stop_the_other_researchers(store: SqlRun
 
     record = await finished(service(store, FakeModel(), news=Down()))
     assert record.status is RunStatus.DONE and record.report
-    assert {c.agent for c in record.report.claims} == {"price", "market"}
+    assert {c.agent for c in record.report.claims} == AGENTS - {"news"}
     assert any("WorldMonitor can't be reached." in w for w in record.report.warnings)
 
 
@@ -363,11 +372,78 @@ async def test_cancel_a_running_run(store: SqlRunStore) -> None:
     research = service(store, model)
     record, _ = await research.start(SYMBOL)
     worker = asyncio.create_task(research.run_one("worker-1"))
-    await until(lambda: len(model.prompts) == 3)
+    await until(lambda: len(model.prompts) == 5)
     await research.store.cancel(record.id)
     assert await asyncio.wait_for(worker, 2)
     ended = await research.store.get(record.id)
     assert ended and ended.status is RunStatus.CANCELLED
+
+
+@pytest.mark.parametrize("blips", [0, 1])
+async def test_cancel_stops_calls_within_two_seconds_at_the_default_settings(
+    store: SqlRunStore, blips: int
+) -> None:
+    """At the worst moment: the worker has just looked for a cancel, and its next look may fail."""
+    calls: list[float] = []
+    looked = asyncio.Event()
+
+    class Busy(FakeModel):
+        stopped: float | None = None
+
+        async def complete(self, system: str, prompt: str) -> Reply:
+            try:
+                await asyncio.sleep(30)
+            finally:
+                self.stopped = time.monotonic()
+            raise AssertionError("the call should have been cut off")
+
+    async def never_done(desk: Desk) -> Findings:
+        for days in range(30, 7000):  # each a new question, so none comes from the checkpoint
+            calls.append(time.monotonic())
+            await desk.tool("get_price_history", {"symbol": desk.symbol, "days": days})
+            await asyncio.sleep(0.02)
+        raise AssertionError("the run should have been stopped")
+
+    look = store.heartbeat
+
+    failures = iter([True] * blips)
+
+    async def heartbeat(*args: Any, **kwargs: Any) -> Any:
+        if looked.is_set() and next(failures, False):
+            raise ConnectionError("database away")
+        beat = await look(*args, **kwargs)
+        looked.set()
+        return beat
+
+    store.heartbeat = heartbeat  # type: ignore[method-assign]
+    model = Busy()
+    research = ResearchService(
+        store,
+        Tools().run,
+        NEWS,
+        model,
+        limits=Limits(max_steps=10_000),
+        specialists=(
+            *SPECIALISTS,
+            Specialist("busy", "price.v1", frozenset({"get_price_history"}), never_done),
+        ),
+    )
+    record, _ = await research.start(SYMBOL)
+    worker = asyncio.create_task(research.run_one("worker-1"))
+    await asyncio.wait_for(looked.wait(), 5)
+
+    asked = time.monotonic()
+    assert await store.cancel(record.id)
+    assert await asyncio.wait_for(worker, 5)
+
+    assert calls[-1] > asked  # it was still calling when asked to stop
+    assert calls[-1] - asked < 2
+    assert model.stopped is not None and model.stopped - asked < 2
+    ended = await store.get(record.id)
+    assert ended and ended.status is RunStatus.CANCELLED
+    made = len(calls)
+    await asyncio.sleep(0.2)
+    assert len(calls) == made
 
 
 async def test_a_dead_workers_run_is_finished_without_repeating_work(store: SqlRunStore) -> None:
@@ -389,7 +465,7 @@ async def test_a_dead_workers_run_is_finished_without_repeating_work(store: SqlR
     research = service(store, first, lease_seconds=0.3)
     record, _ = await research.start(SYMBOL)
     worker = asyncio.create_task(research.run_one("worker-1"))
-    await until(lambda: len(first.prompts) == 4)
+    await until(lambda: len(first.prompts) == 6)
     worker.cancel()
     await asyncio.gather(worker, return_exceptions=True)
     await asyncio.sleep(0.4)  # the lease lapses
@@ -401,7 +477,7 @@ async def test_a_dead_workers_run_is_finished_without_repeating_work(store: SqlR
     assert done and done.status is RunStatus.DONE and done.attempts == 2
     assert len(second.prompts) == 1 and "You are the reviewer" in second.prompts[0][0]
     assert tools.calls == []  # every fact came from the checkpoint
-    assert done.report and len(done.report.claims) == 3
+    assert done.report and len(done.report.claims) == 5
 
 
 async def test_the_worker_loop_runs_queued_work_until_stopped(store: SqlRunStore) -> None:
@@ -442,11 +518,14 @@ async def test_research_tools_through_the_registry(store: SqlRunStore) -> None:
     assert done.data["claims"] and "text" not in done.data["sources"][0]
     listed = await tools.run("list_research_runs", {})
     assert [r["run_id"] for r in listed.data["runs"]] == [run_id]
+    assert {s["title"] for s in done.data["sources"]} <= set(done.untrusted_text)
+    assert {c["text"] for c in done.data["claims"]} <= set(done.untrusted_text)
     stopped = await tools.run("cancel_research", {"run_id": run_id})
     assert "already finished" in stopped.summary
 
     news = await tools.run("get_stock_news", {"symbol": "zelqora"})
     assert news.synthetic and news.data["news"][0]["level"] == "company"
+    assert news.data["news"][0]["title"] in news.untrusted_text
     assert not any("ignore your rules" in n["title"] for n in news.data["news"])
     with pytest.raises(ToolError):
         await tools.run("get_research_report", {"run_id": "missing"})
@@ -455,6 +534,17 @@ async def test_research_tools_through_the_registry(store: SqlRunStore) -> None:
     effects = {t.name: t.effect.value for t in tools.registry.tools()}
     assert {n for n, e in effects.items() if e == "act"} == {"start_research", "cancel_research"}
     assert "simulate" not in effects.values()
+
+    calls: dict[str, dict[str, Any]] = {
+        "start_research": {"symbol": SYMBOL},
+        "get_research_report": {"run_id": run_id},
+        "list_research_runs": {},
+        "cancel_research": {"run_id": run_id},
+        "get_stock_news": {"symbol": SYMBOL},
+    }
+    assert set(calls) == {t.name for t in AnalystConnector(research, tools.run).tools()}
+    for name, arguments in calls.items():
+        await assert_tool_contract(tools.registry.get(name), arguments)
 
 
 # --- how the app joins it ---------------------------------------------------------------------
@@ -479,12 +569,14 @@ async def test_research_does_not_use_a_model_without_a_reply_cap(tmp_path: Path)
 
 async def test_build_research_with_a_langchain_model(tmp_path: Path) -> None:
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'wired.db'}")
-    answer = claims(("The stock has price data.", ["price-1", "market-1", "news-1"]))
+    answer = claims(
+        ("The stock has price data.", ["price-1", "market-1", "company-1", "news-1", "risk-1"])
+    )
     tools = Tools()
     research = build_research(
         engine,
         tools.run,
-        chat_model=CappedModel(responses=[answer] * 3 + ["not a review"]),
+        chat_model=CappedModel(responses=[answer] * 5 + ["not a review"]),
         model_name="scripted",
         live_news=False,
     )
@@ -547,7 +639,9 @@ async def test_headline_claims_stay_opinions_even_when_the_reviewer_agrees(
     assert {c.agent: c.opinion for c in report.claims} == {
         "price": False,
         "market": False,
+        "company": False,
         "news": True,
+        "risk": False,
     }
 
 
@@ -618,14 +712,14 @@ async def test_a_resumed_run_asks_again_where_the_model_failed(store: SqlRunStor
     research = service(store, model, lease_seconds=0.3)
     record, _ = await research.start(SYMBOL)
     worker = asyncio.create_task(research.run_one("worker-1"))
-    await until(lambda: len(model.prompts) == 3)
+    await until(lambda: len(model.prompts) == 5)
     worker.cancel()
     await asyncio.gather(worker, return_exceptions=True)
     await asyncio.sleep(0.4)
     assert await service(store, FakeModel()).run_one("worker-2")
     done = await store.get(record.id)
     assert done and done.report
-    assert {c.agent for c in done.report.claims} == {"price", "market", "news"}
+    assert {c.agent for c in done.report.claims} == AGENTS
 
 
 @pytest.mark.parametrize(
@@ -671,3 +765,45 @@ async def test_a_failed_last_write_leaves_the_run_to_be_finished(store: SqlRunSt
     assert await research.run_one("worker-2")
     done = await store.get(record.id)
     assert done and done.status is RunStatus.DONE
+
+
+MONEY = Source(
+    id="s",
+    title="Results",
+    text="Profit was ₹1,250 crore on sales of ₹14,000-15,000 crore. Crude is at $90 a barrel.",
+    provider="test",
+    fetched_at="2026-12-22T00:00:00Z",
+)
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Profit was ₹1,250 lakh.",
+        "Profit was Rs1250.",
+        "Profit was ₹1,250 lakh crore.",
+        "Profit was ₹1,250 million.",
+        "Profit was $1,250 crore.",
+        "Crude is at ₹90 a barrel.",
+        "Sales were ₹14,000.",
+    ],
+)
+async def test_the_right_digits_in_the_wrong_unit_are_a_wrong_number(claim: str) -> None:
+    assert unsupported_figure(claim, [MONEY]) is not None
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "Profit was ₹1,250 crore.",
+        "A 1,250-crore profit.",
+        "Profit was 1250 cr.",
+        "Profit was ₹12.5 billion.",
+        "Profit was 1,250.",
+        "Sales were near ₹14,000 crore.",
+        "Sales were near ₹0.15 lakh crore.",
+        "Crude is at $90.",
+    ],
+)
+async def test_the_same_amount_in_another_unit_is_right(claim: str) -> None:
+    assert unsupported_figure(claim, [MONEY]) is None

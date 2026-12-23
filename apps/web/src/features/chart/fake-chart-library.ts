@@ -11,7 +11,12 @@ interface FakePane {
   series: Set<object>;
 }
 
-type CrosshairHandler = (event: { logical?: number }) => void;
+interface FakeEvent {
+  logical?: number;
+  point?: { x: number; y: number };
+  paneIndex?: number;
+}
+type CrosshairHandler = (event: FakeEvent) => void;
 
 const scaleApi = () => ({ applyOptions: vi.fn() });
 
@@ -35,6 +40,12 @@ function makeSeries(type: string, paneOf: () => unknown) {
     setSeriesOrder: vi.fn(),
     priceScale: scaleApi,
     getPane: paneOf,
+    primitives: new Set<object>(),
+    attachPrimitive: (primitive: object) => series.primitives.add(primitive),
+    detachPrimitive: (primitive: object) => series.primitives.delete(primitive),
+    // Prices grow upwards and pixels downwards. One pixel is one rupee here.
+    coordinateToPrice: (y: number) => 1000 - y,
+    priceToCoordinate: (price: number) => 1000 - price,
     createPriceLine: (options: Record<string, unknown>) => {
       lines.push(options);
       return Object.assign(options, { applyOptions: vi.fn() });
@@ -50,6 +61,7 @@ function makeChart() {
   let range = { from: 0, to: 100 };
   const panes: FakePane[] = [{ series: new Set() }];
   const handlers = new Set<CrosshairHandler>();
+  const clicks = new Set<CrosshairHandler>();
   const paneApi = {
     setPreserveEmptyPane: vi.fn(),
     setStretchFactor: vi.fn(),
@@ -90,6 +102,15 @@ function makeChart() {
     },
     subscribeCrosshairMove: (handler: CrosshairHandler) => handlers.add(handler),
     unsubscribeCrosshairMove: (handler: CrosshairHandler) => handlers.delete(handler),
+    subscribeClick: (handler: CrosshairHandler) => clicks.add(handler),
+    unsubscribeClick: (handler: CrosshairHandler) => clicks.delete(handler),
+    setCrosshairPosition: vi.fn(),
+    clearCrosshairPosition: vi.fn(),
+    /** A press on a bar at a price. */
+    click: (logical: number, price: number, paneIndex = 0) =>
+      clicks.forEach((handler) =>
+        handler({ logical, point: { x: 0, y: 1000 - price }, paneIndex }),
+      ),
     hover: (logical?: number) =>
       handlers.forEach((handler) => handler(logical === undefined ? {} : { logical })),
   };

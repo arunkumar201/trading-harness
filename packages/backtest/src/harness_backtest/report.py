@@ -119,6 +119,7 @@ def build_report(
         "sessions": len(index),
         "decisions": len(result.decisions),
         "orders_filled": len(result.fills),
+        "fills_blocked": dict(result.blocked),
         "orders_refused": dict(refused),
         "orders_cancelled": dict(cancelled),
         "charges_inr": float(result.account.charges_paid),

@@ -1,6 +1,12 @@
 import { useInstruments } from "@/api/queries";
 import { TIMEFRAMES, type Side, type Timeframe } from "@/api/types";
-import { CloseNote, LiveChange, LiveChangePct, LivePrice } from "@/components/live-price";
+import {
+  CloseNote,
+  LiveChange,
+  LiveChangePct,
+  LivePrice,
+  PriceMarks,
+} from "@/components/live-price";
 import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
@@ -8,6 +14,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { labelOf } from "@/lib/instrument";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
+import type { Drawing } from "./drawings/drawing";
+import { DrawingsMenu } from "./drawings/drawings-menu";
 import { ViewControls } from "./view-controls";
 import { TIMEFRAME_LABEL, TIMEFRAME_NAME } from "./time";
 
@@ -16,9 +24,10 @@ interface ChartHeaderProps {
   timeframe: Timeframe;
   synthetic: boolean;
   onReset: () => void;
+  canShow: (drawing: Drawing) => boolean;
 }
 
-export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHeaderProps) {
+export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: ChartHeaderProps) {
   const name = useInstruments().data?.instruments.find((item) => item.symbol === symbol)?.name;
 
   return (
@@ -39,12 +48,14 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHead
             <LiveChangePct symbol={symbol} />
           </span>
           <CloseNote symbol={symbol} />
+          <PriceMarks symbol={symbol} className="self-center" />
           {synthetic && <SampleBadge label="Sample" className="self-center" />}
         </div>
         {/* The basis sends the tools to their own line instead of squeezing them beside the price. */}
         <div className="flex flex-1 basis-80 flex-wrap items-center gap-x-2 gap-y-1">
           <TimeframeToggle timeframe={timeframe} />
           <ViewControls onReset={onReset} />
+          <DrawingsMenu symbol={symbol} canShow={canShow} />
           <div className="ml-auto flex gap-1">
             <TradeButton symbol={symbol} side="BUY" />
             <TradeButton symbol={symbol} side="SELL" />
