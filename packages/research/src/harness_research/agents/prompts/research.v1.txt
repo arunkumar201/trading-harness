@@ -1,0 +1,8 @@
+$brief
+$rules
+Shape: {"claims": [{"text": "one short sentence", "sources": ["source id"],
+"side": "for|against|neutral", "confidence": "high|medium|low"}], "unknown": ["short"]}
+At most $max_claims claims. Every claim lists the ids of the sources that show it.
+side: whether it speaks for the stock, against it, or neither. Look for both.
+confidence: a word, never a number. Lower it where the sources are few, old or indirect.
+unknown: at most 3 things that matter here and that the sources don't show.

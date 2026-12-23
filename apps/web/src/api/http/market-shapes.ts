@@ -113,6 +113,8 @@ export const quoteBatch = object<QuoteBatch>({
       prev_close: number,
       volume: number,
       time: quoteTime,
+      // A word this version doesn't know is a warning, never a clean price.
+      quality: withDefault(oneOf(["ok", "stale", "suspect", "simulated"], "suspect"), "ok"),
     }),
   ),
   meta: dataMeta,
@@ -131,5 +133,5 @@ export const eventsData = object<EventsData>({
       occurred_at: nullable(text),
     }),
   ),
-  meta: object({ source: text, as_of: nullable(text), health, detail: nullable(text) }),
+  meta: object({ source: text, as_of: nullable(text), health, detail: withDefault(text, "") }),
 });

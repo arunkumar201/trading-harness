@@ -1,6 +1,12 @@
 import { useInstruments } from "@/api/queries";
 import { TIMEFRAMES, type Side, type Timeframe } from "@/api/types";
-import { CloseNote, LiveChange, LiveChangePct, LivePrice } from "@/components/live-price";
+import {
+  CloseNote,
+  LiveChange,
+  LiveChangePct,
+  LivePrice,
+  PriceMarks,
+} from "@/components/live-price";
 import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
@@ -39,6 +45,7 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHead
             <LiveChangePct symbol={symbol} />
           </span>
           <CloseNote symbol={symbol} />
+          <PriceMarks symbol={symbol} className="self-center" />
           {synthetic && <SampleBadge label="Sample" className="self-center" />}
         </div>
         {/* The basis sends the tools to their own line instead of squeezing them beside the price. */}

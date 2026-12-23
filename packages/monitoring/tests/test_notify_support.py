@@ -20,6 +20,7 @@ from harness_monitoring.ops.metrics import Metrics
 TOKEN = "123456:SECRET-telegram-token"  # noqa: S105 - made up
 PASSWORD = "SECRET-mail-password"  # noqa: S105 - made up  # pragma: allowlist secret
 VAPID_KEY = "SECRET-vapid-key"
+SIGNING_KEY = "whsec_SECRETSECRETSECRETSECRETSECRETSECRETSECR"  # pragma: allowlist secret
 
 
 class NetworkUsed(BaseException):

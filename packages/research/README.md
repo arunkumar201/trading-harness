@@ -1,7 +1,9 @@
 # harness-research
 
-Research on one NSE stock: three researchers (price, market, news) work side by side, a reviewer
-challenges their claims, and every claim in the report links to a stored source.
+Research on one NSE stock: five researchers (price, market, company, news, risk) work side by side,
+a reviewer argues against their claims, and every claim in the report links to a stored source. A
+report shows what speaks for the stock and against it, and ends with points to weigh. It never says
+to buy or sell.
 
 ## Join it to the app
 
@@ -26,17 +28,46 @@ The engine's PostgreSQL database must be UTF-8.
 `get_stock_news`. None touches the paper account. Starting and cancelling are `act` tools: chat
 allows them only when the person's own message asks.
 
+## The agents
+
+Each has one file in `agents/`: its tools, what it gathers, how many claims it may make and how
+long it may take. Its words are in `agents/prompts/`, one text file for each version. To change a
+prompt, copy it to the next version and point its agent there: a stored report lists the versions
+it used, and a test fails when an old file changes. Researchers answer in one shape (`Work` in
+`agents/base.py`), and the reviewer in its own (`Verdicts` in `agents/reviewer.py`).
+
+- **risk** makes the case against the stock from its falls. If no claim against the stock is left,
+  the app adds the falls it worked out itself, and says so.
+- **company** knows the name, the sector and how the stock did beside up to 4 peers. The app has no
+  source for results, debt or shareholding, and each report says that.
+- **reviewer** sees the claims and their sources. It doesn't see who made a claim, how sure they
+  were or what they said is unknown.
+
 ## What keeps it honest and safe
 
 - Researchers gather their data in code, from four read-only tools. The model picks no tool and
   sends nothing, so web text it reads can't make it act.
-- Headlines that read like instructions never reach the model.
+- Headlines that read like instructions never reach the model. A claim or a reviewer's note that
+  reads like one is left out of the report, which the chat model reads. The check is by English
+  patterns only, so `evals/` shows that a text which gets through changes nothing. A plain report
+  that a body may override its own rule is kept.
+- Each stored source keeps `available_at` (when this app first had it, also after a restart), a
+  SHA-256 of its text and a `quote` of at most 200 characters in its own words. If the stored text
+  no longer fits its hash, reading the report warns about it. That catches a slip, not someone who
+  can write to the database and changes the hash too.
 - A claim with no real source is removed. So is one with a figure or date its source doesn't
   hold, with the same unit and direction. Words such as "doubled" are the reviewer's job.
-- A claim that rests only on headlines is always marked opinion.
+- A claim that rests only on headlines is always an opinion with low confidence.
+- Confidence is a word: high, medium or low. Each step can only lower it.
+- A claim that gives advice, a price target, odds or a size is left out, by English patterns.
+  Fields a model adds, such as a target price, are never read.
+- A researcher that fails, or takes over a minute, costs its own part of the report. The report
+  names what is missing.
 - The reviewer can lower or drop a claim, never add one. If it fails, every claim is an opinion.
 - Each run has limits on tokens, cost, steps and time (`Limits`). The default prices per token
   are assumed ceilings: set the real ones for your model.
+- A cancelled run starts no new call after 2 seconds, and a call under way is cut off in that
+  time. The worker looks for a cancel every half second (`heartbeat_seconds`).
 - The checkpoint is saved after every step, so a run picked up after a crash repeats nothing
   that finished.
 
@@ -44,6 +75,20 @@ allows them only when the person's own message asks.
 
 No model key: reports list facts and headlines, marked as not analysed. No WorldMonitor: the news
 is made-up sample news and the report says so.
+
+## From an event to stocks
+
+`harness_research.mapping.map_events(events, instruments)` says which of the stocks each event
+bears on, which way, how strongly, under which rule and on what evidence. An event is anything
+with `id`, `title` and `country`. It uses no model, and it is not yet shown in the app.
+
+- A factor (crude oil, rupee, US rates, monsoon, steel, gold) links to stocks through
+  `data/exposures.yaml`. A row with no `https` source is refused. `strength` is a judgement.
+- Direction is read only from words next to the factor. A question, a denial or two opposite
+  moves give 0, and a fall is read as the mirror of a rise.
+- A title that only names a company links to it with direction 0.
+- The 40 examples in `tests/test_mapping.py` were written with the rules, so they show what the
+  rules cover, not how often they are right on new headlines.
 
 ## India first
 
@@ -54,6 +99,10 @@ NSE companies, for price files that carry only symbols.
 ## Test
 
 ```bash
-uv run --all-packages pytest packages/research/tests
+uv run --all-packages pytest packages/research/tests packages/research/evals
 TEST_DATABASE_URL=postgresql+asyncpg://... uv run --all-packages pytest packages/research/tests
 ```
+
+`evals/ten_stocks.json` holds ten sample stocks, each with recorded answers and one planted false
+claim. The recorded reviewer knows which one it is, so this tests what the app does with a verdict.
+It doesn't show how well a real model reviews.

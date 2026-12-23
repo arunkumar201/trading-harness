@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { QuoteStreamHandlers } from "@/api/client";
 import { fakeApi, makeQuote, SAMPLE_META } from "@/test/render";
@@ -6,8 +6,156 @@ import { fakeApi, makeQuote, SAMPLE_META } from "@/test/render";
 import { LiveFeed } from "./feed";
 import { QuoteStore } from "./quote-store";
 
-beforeEach(() => vi.useFakeTimers());
+const NOW = Date.parse("2026-12-22T10:00:00+05:30");
+const REAL_META = { ...SAMPLE_META, synthetic: false };
+
+beforeEach(() => vi.useFakeTimers({ now: NOW }));
 afterEach(() => vi.useRealTimers());
+
+/** A feed on a backend that says only what the test makes it say. */
+function open(symbols = ["TCS"]) {
+  const subscriptions: QuoteStreamHandlers[] = [];
+  const api = fakeApi({
+    streamQuotes: (_, handlers) => {
+      subscriptions.push(handlers);
+      return () => {};
+    },
+  });
+  const feed = new LiveFeed(api, new QuoteStore((run) => run()));
+  feed.watch(symbols);
+  vi.advanceTimersByTime(50);
+  const send = (last: number, extra = {}, meta = SAMPLE_META) =>
+    subscriptions
+      .at(-1)
+      ?.onQuotes({ quotes: [makeQuote("TCS", last, { time: Date.now(), ...extra })], meta });
+  const say = (...args: Parameters<QuoteStreamHandlers["onState"]>) =>
+    subscriptions.at(-1)?.onState(...args);
+  return { feed, send, say, status: () => feed.status.getState() };
+}
+
+describe("a feed that stops", () => {
+  it("is called stopped within 5 seconds, though the connection stays open", () => {
+    const { feed, send, say, status } = open();
+    say("live");
+    send(100);
+    vi.advanceTimersByTime(3000);
+    send(101);
+    vi.advanceTimersByTime(3000);
+    expect(status().state).toBe("live");
+    expect(feed.staleFor("TCS")).toBeNull();
+    vi.advanceTimersByTime(2000);
+    expect(status()).toMatchObject({
+      state: "stopped",
+      detail: expect.stringMatching(/may be old/),
+    });
+    expect(feed.staleFor("TCS")).toBeGreaterThanOrEqual(4000);
+    send(102);
+    expect(status()).toMatchObject({ state: "live", detail: null });
+    expect(feed.staleFor("TCS")).toBeNull();
+  });
+
+  it("doesn't take the same price sent again for a sign of life", () => {
+    const { send, say, status } = open();
+    say("live");
+    for (let second = 0; second < 6; second++) {
+      send(100, { time: NOW });
+      vi.advanceTimersByTime(1000);
+    }
+    expect(status().state).toBe("stopped");
+  });
+
+  it("stays stopped when the list of symbols changes", () => {
+    const { feed, send, say, status } = open();
+    say("live");
+    send(100, { time: NOW });
+    vi.advanceTimersByTime(6000);
+    feed.watch(["ITC"]);
+    vi.advanceTimersByTime(50);
+    say("connecting");
+    say("live");
+    send(100, { time: NOW });
+    expect(status().state).toBe("stopped");
+  });
+
+  it("leaves no clock running after close", () => {
+    const { feed } = open();
+    feed.close();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("the age of a price", () => {
+  it("shows after a minute on a feed that goes on with other stocks", () => {
+    const { feed, send, say } = open(["ITC", "TCS"]);
+    say("live");
+    send(100);
+    for (let second = 0; second < 61; second++) {
+      send(200 + second, { symbol: "ITC" });
+      if (second === 58) expect(feed.staleFor("TCS")).toBeNull();
+      vi.advanceTimersByTime(1000);
+    }
+    expect(feed.staleFor("TCS")).toBeGreaterThanOrEqual(60_000);
+  });
+
+  it("counts from the exchange's time for a real price, and from its arrival for a made-up one", () => {
+    const old = { time: NOW - 600_000 };
+    const real = open();
+    real.say("live");
+    real.send(100, old, REAL_META);
+    vi.advanceTimersByTime(1000);
+    expect(real.feed.staleFor("TCS")).toBeGreaterThanOrEqual(600_000);
+    const sample = open();
+    sample.say("live");
+    sample.send(100, old);
+    vi.advanceTimersByTime(1000);
+    expect(sample.feed.staleFor("TCS")).toBeNull();
+  });
+
+  it("shows at once when the source calls the price stale, and never for a day's close", () => {
+    const { feed, send, say } = open();
+    say("live");
+    send(100, { quality: "stale" });
+    expect(feed.staleFor("TCS")).toBe(0);
+    send(101, { is_close: true });
+    vi.advanceTimersByTime(120_000);
+    expect(feed.staleFor("TCS")).toBeNull();
+  });
+});
+
+describe("recoveries", () => {
+  it("counts a lost connection once, when prices are back", () => {
+    const { send, say, status } = open();
+    say("connecting");
+    say("live");
+    send(100);
+    expect(status().recoveries).toBe(0);
+    say("offline", "Lost");
+    say("connecting");
+    say("offline", "Lost");
+    expect(status().recoveries).toBe(0);
+    say("live");
+    send(101);
+    send(102);
+    expect(status().recoveries).toBe(1);
+  });
+
+  it("counts a long silence, but not a new list of symbols", () => {
+    const { feed, send, say, status } = open();
+    say("live");
+    send(100);
+    feed.watch(["ITC"]);
+    vi.advanceTimersByTime(50);
+    say("connecting");
+    say("live");
+    send(101);
+    vi.advanceTimersByTime(5000);
+    send(102);
+    expect(status().recoveries).toBe(0);
+    vi.advanceTimersByTime(60_000);
+    send(103);
+    expect(status().recoveries).toBe(1);
+  });
+});
 
 it("forgets the price of a symbol that nobody watches any more", () => {
   let handlers: QuoteStreamHandlers | undefined;
