@@ -17,8 +17,10 @@ from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
+from starlette.requests import HTTPConnection
 from starlette.responses import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+from starlette.websockets import WebSocket
 
 from harness_api.context import Caller, set_caller
 from harness_api.db import is_database_down
@@ -142,6 +144,19 @@ class RequestMiddleware:
             return self._too_large()
         return None
 
+    async def _socket(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """The same check before the handshake is answered. A refusal reaches the browser as 403."""
+        headers = Headers(scope=scope)
+        trace_id = uuid.uuid4().hex
+        structlog.contextvars.clear_contextvars()
+        structlog.contextvars.bind_contextvars(trace_id=trace_id)
+        checked = route_path(scope).startswith("/api/")
+        if not checked or await self._refusal(scope, headers, trace_id) is not None:
+            log.info("socket_refused", path=scope["path"])
+            await send({"type": "websocket.close", "code": 1008})
+            return
+        await self.app(scope, receive, send)
+
     def _too_large(self) -> Response:
         return error_response(
             413, "payload_too_large", f"The request body is over {self._max_body} bytes."
@@ -163,8 +178,8 @@ class RequestMiddleware:
                 return bytes(body)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "websocket":  # there are none, and one must not skip the login
-            await send({"type": "websocket.close", "code": 1008})
+        if scope["type"] == "websocket":
+            await self._socket(scope, receive, send)
             return
         if scope["type"] != "http":
             await self.app(scope, receive, send)
@@ -231,8 +246,11 @@ class RequestMiddleware:
 
 
 def install_error_handlers(app: FastAPI) -> None:
-    async def on_api_error(_: Request, exc: Exception) -> Response:
+    async def on_api_error(connection: HTTPConnection, exc: Exception) -> Response | None:
         assert isinstance(exc, ApiError)  # noqa: S101 - narrows the type for mypy
+        if isinstance(connection, WebSocket):  # such as a role that is too low
+            await connection.close(1008)
+            return None
         return api_error_response(exc)
 
     async def on_database_error(_: Request, exc: Exception) -> Response:
@@ -263,7 +281,7 @@ def install_error_handlers(app: FastAPI) -> None:
         response.headers.update(exc.headers or {})
         return response
 
-    app.add_exception_handler(ApiError, on_api_error)
+    app.add_exception_handler(ApiError, on_api_error)  # type: ignore[arg-type]  # takes both
     app.add_exception_handler(ToolError, on_tool_error)
     app.add_exception_handler(SQLAlchemyError, on_database_error)
     app.add_exception_handler(RequestValidationError, on_validation)

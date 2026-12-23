@@ -31,13 +31,15 @@ from harness.paper import (
     TradingState,
     utc_now,
 )
+from harness.risk import RiskLimits
 from harness.tools import Health, Tool, ToolResult
 from sqlalchemy import insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
-from harness_api.context import caller
+from harness_api.auth.roles import check_fresh_login, check_role
+from harness_api.context import Role, caller
 from harness_api.db import (
     DomainEventRow,
     OutboxRow,
@@ -168,20 +170,37 @@ class PaperService:
         return await self.apply(lambda account: account.cancel_order(order_id), "order.cancel")
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
-        """Any caller but the chat can stop. Allowing more needs a person who just logged in."""
+        """Any trader but the chat can stop. Allowing more needs a person who just logged in, and
+        starting again needs an admin."""
         who = caller()
+        if state == "ACTIVE":
+            check_role(who, Role.ADMIN)
         if state != "HALTED":
-            if not who.is_person:
-                raise ApiError(403, "forbidden", "Only a person who is logged in can do this.")
-            if not who.fresh:
-                raise ApiError(
-                    403, "fresh_login_required", "Log in again first. This needs a recent login."
-                )
+            check_fresh_login(who)
         return await self.apply(
             lambda account: account.set_trading_state(state, actor=who.as_actor, reason=reason),
             f"trading.{state.lower()}",
             reason,
         )
+
+    async def set_limits(self, limits: RiskLimits, reason: str) -> AccountSnapshot:
+        """Only an admin who just logged in. ``limits.version`` is the version that was edited."""
+        who = caller()
+        check_role(who, Role.ADMIN)
+        check_fresh_login(who)
+
+        def change(account: PaperAccount) -> AccountSnapshot:
+            now = account.snapshot().limits.version
+            if limits.version != now:
+                raise ApiError(
+                    409,
+                    "conflict",
+                    f"The limits changed meanwhile and are at version {now}. Load them again.",
+                )
+            account.set_limits(limits, operator=who.actor, reason=reason)
+            return account.snapshot()
+
+        return await self.apply(change, "limits.change", reason)
 
     async def confirm(self, draft_id: str) -> OrderView:
         """Place a draft's order exactly once. A second confirm returns that same order."""
@@ -266,6 +285,7 @@ class PaperService:
                         if not changed or await self._save(session, version, before, after):
                             if changed:
                                 _only_a_person_loosens(before, after)
+                                _only_an_admin_changes_limits(before, after)
                                 await self._record(session, version + 1, before, after, events)
                                 await self._write_audit(session, action, reason, before, after)
                             if last is not None:
@@ -401,6 +421,7 @@ class PaperService:
         after: State,
     ) -> None:
         old, new = _orders(before), _orders(after)
+        with_limits = _limits_changed(before, after)
         touched = [order_id for order_id, order in new.items() if old.get(order_id) != order]
         if reason is None:
             reason = next((r for i in touched if (r := new[i].get("reason"))), None)
@@ -410,8 +431,8 @@ class PaperService:
             target=self.account_id,
             before=None
             if before is None
-            else _summary(before, [old[i] for i in touched if i in old]),
-            after=_summary(after, [new[i] for i in touched]),
+            else _summary(before, [old[i] for i in touched if i in old], with_limits),
+            after=_summary(after, [new[i] for i in touched], with_limits),
             reason=reason,
             limits_version=after["limits"]["version"],
         )
@@ -462,7 +483,16 @@ def _trading(state: State) -> tuple[TradingState, str | None]:
     return ("HALTED", stop["reason"]) if stop["engaged"] else ("ACTIVE", None)
 
 
-def _summary(state: State, orders: list[dict[str, Any]]) -> dict[str, Any]:
+def _limits_changed(before: State | None, after: State) -> bool:
+    if before is None:
+        return False
+    # Saved before limits had a version: the first one.
+    return bool(before["limits"].get("version", 1) != after["limits"]["version"])
+
+
+def _summary(
+    state: State, orders: list[dict[str, Any]], with_limits: bool = False
+) -> dict[str, Any]:
     trading, reason = _trading(state)
     return {
         "trading_state": trading,
@@ -470,6 +500,7 @@ def _summary(state: State, orders: list[dict[str, Any]]) -> dict[str, Any]:
         "cash": state["cash"],
         "positions": {symbol: p["quantity"] for symbol, p in state["positions"].items()},
         "orders": orders,
+        **({"limits": state["limits"]} if with_limits else {}),
     }
 
 
@@ -479,6 +510,13 @@ def _only_a_person_loosens(before: State | None, after: State) -> None:
         return
     if _FREEDOM[_trading(after)[0]] > _FREEDOM[_trading(before)[0]]:
         raise ApiError(403, "forbidden", "Only a person who is logged in can start trading again.")
+
+
+def _only_an_admin_changes_limits(before: State | None, after: State) -> None:
+    """The same for the limits, whatever code ran."""
+    if _limits_changed(before, after):
+        check_role(caller(), Role.ADMIN)
+        check_fresh_login(caller())
 
 
 @dataclass(frozen=True, slots=True)

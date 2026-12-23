@@ -252,7 +252,7 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
     """
     assert await run(owner, forgotten) is None
     for role in ("harness_core", "harness_worker"):
-        for table in ("login_sessions", "login_attempts"):
+        for table in ("users", "login_sessions", "login_attempts"):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
             assert await run(owner, may_read) is False
 
@@ -291,5 +291,12 @@ async def test_todays_app_works_with_the_rights_of_its_role(
         assert (await client.post("/api/v1/paper/kill-switch", json=stop)).is_success
         assert (await client.post("/api/v1/research/backtests", json={})).is_success
         assert (await client.ask("/help"))[-1][0] == "done"
+        person = {"name": "asha", "role": "admin", "password": password}
+        assert (await client.post("/api/v1/users", json=person)).status_code == 201
+        assert (await client.patch("/api/v1/users/asha", json={"password": password})).is_success
+        assert (await client.delete("/api/v1/users/asha")).status_code == 409  # the last admin
+        named = {"name": "asha", "password": password}
+        assert (await client.post("/api/v1/session", json=named)).is_success
+        assert (await client.get("/api/v1/session")).json()["name"] == "asha"
         assert (await client.delete("/api/v1/session")).status_code == 204
     assert await run(owner, "SELECT count(*) FROM audit_log")
