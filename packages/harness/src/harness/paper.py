@@ -30,6 +30,7 @@ A saved account always starts ``HALTED`` and goes back to its earlier state only
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -43,7 +44,7 @@ from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
 from harness.events import DomainEvent, EventType, stable_id
-from harness.execution import market_price
+from harness.execution.rules import BlockReason, band_block, band_limits, market_price
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.limit_use import RiskView, limit_uses
 from harness.market import MarketDataProvider, ShareAction
@@ -231,6 +232,8 @@ class PaperAccount:
         self._events_made = 0
         self._events: list[DomainEvent] = []
         self._sectors: tuple[date, dict[str, str]] | None = None
+        self.blocked: Counter[BlockReason] = Counter()
+        """Closes at which a circuit limit alone kept a waiting order from filling. Not saved."""
 
     # --- orders ---------------------------------------------------------------------------------
 
@@ -634,15 +637,21 @@ class PaperAccount:
                 return None
             order.triggered = True
             self._emit("OrderTriggered", {"order": order.to_state()})
-        if previous is not None:
-            # Closed at the circuit limit: only sellers are left at the bottom, buyers at the top.
-            room = previous * self._limits.band(order.symbol)
-            if last >= previous + room if buying else last <= previous - room:
-                return None
+        price = last
         if order.price is None:
-            return self._market_price(order.symbol, last, order.side)
-        crossed = last <= order.price if buying else last >= order.price
-        return last if crossed else None
+            price = self._market_price(order.symbol, last, order.side)
+        elif last > order.price if buying else last < order.price:
+            return None
+        reason = None if previous is None else self._band_block(order, last, previous)
+        if reason is not None:
+            self.blocked[reason] += 1
+            return None
+        return price
+
+    def _band_block(self, order: Order, last: Decimal, previous: Decimal) -> BlockReason | None:
+        """Closed at the circuit limit: only sellers are left at the bottom, buyers at the top."""
+        band, tick = self._limits.band(order.symbol), self._limits.tick(order.symbol)
+        return band_block(order.side, last, *band_limits(previous, band, tick))
 
     def _charges(self, side: Side, value: Decimal) -> Decimal:
         buy, sell = (float(value), 0.0) if side == "BUY" else (0.0, float(value))

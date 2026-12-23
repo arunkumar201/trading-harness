@@ -195,6 +195,8 @@ class RunResult:
     splits: list[Split]
     members: dict[date, IndexMembers] = field(default_factory=dict)  # empty without a universe
     unpriced: list[str] = field(default_factory=list)  # members the source has no prices for
+    blocked: dict[str, int] = field(default_factory=dict)
+    """Fills that a circuit limit held back, by reason. An order counts again on each such day."""
 
 
 def run_backtest(
@@ -311,6 +313,7 @@ def run_backtest(
             {str(m) for known in members.values() for m in known.members}
             - {f"{i.exchange}:{i.symbol}" for i in listed}
         ),
+        blocked={reason.value: count for reason, count in account.blocked.items()},
     )
 
 
