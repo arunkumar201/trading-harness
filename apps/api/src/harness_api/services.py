@@ -184,7 +184,7 @@ async def build_services(
     async def save_run(report: BacktestReport) -> str:
         return str((await backtests.save(report))["id"])
 
-    registry = ToolRegistry()
+    registry = ToolRegistry(timeout_s=settings.chat_tool_timeout_seconds)
     # To add a service, write its connector and register it here. Nothing else changes.
     registry.register(MarketConnector(provider))
     registry.register(PooledResearchConnector(provider, pool, limits.backtest, save_run))
@@ -193,7 +193,7 @@ async def build_services(
     analysis, live = await build_analysis(provider, settings.live_sample_ticks_per_second)
     registry.register(AnalysisConnector(analysis))
 
-    runner = ToolRunner(registry, settings.chat_tool_timeout_seconds)
+    runner = ToolRunner(registry)
     model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
     research = build_research(
         engine,

@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from contextlib import suppress
+from dataclasses import replace
 from typing import Any
 
 import structlog
@@ -172,10 +173,7 @@ class PooledResearchConnector(ResearchConnector):
         self._save = save
 
     def tools(self) -> list[Tool]:
-        return [
-            Tool(t.name, t.description, t.input_model, self._handler(t.name), t.effect)
-            for t in super().tools()
-        ]
+        return [replace(tool, handler=self._handler(tool.name)) for tool in super().tools()]
 
     def _handler(self, name: str) -> Callable[[Any], Awaitable[ToolResult]]:
         async def handle(arguments: ToolInput) -> ToolResult:
