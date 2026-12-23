@@ -147,7 +147,8 @@ def invented(answer: str, results: list[dict[str, Any]], today: date) -> list[st
     for value in _walk(results):
         if isinstance(value, str):
             dates |= {(y or 0, m, d) for _, y, m, d in _dates(value)}
-            for _, number, _, sign, _ in _figures(value):
+            for _, number, _, sign, unit in _figures(value):
+                number *= _SCALE.get(unit[:2], 1.0)
                 numbers.append(-number if sign == "-" else number)
         elif isinstance(value, int | float) and not isinstance(value, bool):
             numbers.append(float(value))
