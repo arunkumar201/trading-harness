@@ -18,11 +18,15 @@ report = build_report(result)  # JSON-ready, with warnings
   close, so nothing trades on the price that produced the signal.
 - A new decision replaces the run's orders that are still waiting. Sales go first. A buy the account
   can take now goes with them; the others wait until no sale is waiting.
+- A strategy returns signals from `on_bar(bars, portfolio)` (`harness.strategy`). It can't ask `bars`
+  for a later bar. `harness.construction` sizes the signals inside the gross limit and works out the
+  orders: whole shares, sales first, nothing under ₹1,000 unless it sells the last of a stock.
+  Pass `sizing=VolatilityTarget()` for equal risk instead of equal weight.
 - `TradingRun.step()` is the one code path. A paper trading job calls it once per new session.
 - A paper job that restarts saves `account.to_state()` and `run.to_state()` together after each step
   and loads both before the next one (`DatedPaperAccount.from_state`, then `run.restore`). Set the
   price bands again after loading.
-- A run's orders are marked with a strategy id and sent no faster than the account's limit per
+- A run's orders are marked with the strategy's id and sent no faster than the account's limit per
   second. In paper trading the account pauses the strategy after its limit of automatic fills, until
   a person calls `resume_strategy`. A backtest doesn't apply that limit and says so in its report.
 - `check_lookahead()` scrambles future prices and volumes and fails a strategy whose past decisions

@@ -16,10 +16,11 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
+from harness.construction import Sizing, equal_weight
 from harness.market import FIELDS, Bar, DataMeta, Instrument, MarketDataProvider, Panel, ShareAction
+from harness.strategy import Strategy
 
 from harness_backtest.engine import run_backtest
-from harness_backtest.strategy import Strategy
 
 StrategyFactory = Callable[[MarketDataProvider], Strategy]
 
@@ -117,6 +118,7 @@ def check_lookahead(
     source: MarketDataProvider,
     make_strategy: StrategyFactory,
     *,
+    sizing: Sizing = equal_weight,
     start: date | None = None,
     end: date | None = None,
     checks: int = 5,
@@ -127,7 +129,7 @@ def check_lookahead(
     Up to ``checks`` decision days are tested, spread over the run. Passing is evidence, not proof:
     a peek that happens to leave every tested decision the same is missed.
     """
-    real = run_backtest(source, make_strategy(source), start=start, end=end)
+    real = run_backtest(source, make_strategy(source), sizing=sizing, start=start, end=end)
     days = list(real.decisions)
     if not days:
         raise ValueError("the strategy never decided anything, so there is nothing to check")
@@ -137,7 +139,9 @@ def check_lookahead(
         for seed in seeds:
             future = ScrambledFuture(source, day, seed)
             with _standing_in(source, future):
-                again = run_backtest(future, make_strategy(future), start=start, end=day)
+                again = run_backtest(
+                    future, make_strategy(future), sizing=sizing, start=start, end=day
+                )
             expected = {d: w for d, w in real.decisions.items() if d <= day}
             changed = [
                 d
