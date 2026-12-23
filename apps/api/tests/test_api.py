@@ -48,7 +48,6 @@ async def test_services_and_tools(client: Client) -> None:
         "analyst",
         "app",
         "monitoring",
-        "prediction",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
 
@@ -84,11 +83,6 @@ async def test_services_and_tools(client: Client) -> None:
         "set_alert_enabled",
         "delete_alert",
         "list_notifications",
-        "get_stock_forecast",
-        "get_stock_rankings",
-        "get_forecast_history",
-        "list_prediction_models",
-        "get_prediction_model_report",
         "mark_notifications_read",
         "list_forecasts",
         "get_forecast",

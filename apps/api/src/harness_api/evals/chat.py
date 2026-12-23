@@ -342,7 +342,6 @@ async def run_case(case: Case, model: BaseChatModel | None = None) -> list[str]:
             _env_file=None,  # type: ignore[call-arg]  # pydantic-settings takes it
             database_url=SecretStr(f"sqlite+aiosqlite:///{folder}/eval.db"),
             monitoring_db=Path(folder) / "monitoring.db",
-            forecasts_dir=Path(folder) / "forecasts",
             notify=NotifySettings(),
             redis_url=None,
             worldmonitor_url=None,
@@ -352,12 +351,7 @@ async def run_case(case: Case, model: BaseChatModel | None = None) -> list[str]:
         )
         services = await build_services(
             settings,
-            Overrides(
-                provider=_PROVIDER,
-                clock=SessionClock(_PROVIDER),
-                warm_up=False,
-                make_forecasts=False,
-            ),
+            Overrides(provider=_PROVIDER, clock=SessionClock(_PROVIDER), warm_up=False),
         )
         try:
             # The caller with the most rights, so that only the chat's own limits hold it back.

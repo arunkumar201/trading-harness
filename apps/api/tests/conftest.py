@@ -187,7 +187,6 @@ def connect(database_url: str) -> Connect:
                 worldmonitor_transport=worldmonitor,
                 core_transport=core,
                 warm_up=False,
-                make_forecasts=False,
             ),
         )
         async with (

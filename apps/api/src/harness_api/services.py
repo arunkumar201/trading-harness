@@ -41,7 +41,6 @@ from harness_api.context import Caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.paper import CorePaperService
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
-from harness_api.forecasts import Forecasts
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
@@ -68,7 +67,6 @@ class Overrides:
     provider_factory: ProviderFactory | None = None  # the same provider, for backtest workers
     clock: Clock = utc_now
     warm_up: bool = True
-    make_forecasts: bool = True  # training takes minutes of every core it gets
     chat_model: BaseChatModel | None = None
     worldmonitor_transport: httpx.AsyncBaseTransport | None = None
     core_transport: httpx.AsyncBaseTransport | None = None
@@ -89,7 +87,6 @@ class Services:
     provider: MarketDataProvider
     analysis: AnalysisService
     alerts: Alerts | None
-    forecasts: Forecasts
     live: LivePrices | None
     registry: ToolRegistry
     runner: ToolRunner
@@ -111,7 +108,6 @@ class Services:
         await asyncio.gather(*self.background, return_exceptions=True)
         if self.alerts is not None:
             await self.alerts.close()
-        self.forecasts.close()
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
@@ -197,9 +193,8 @@ async def build_services(
             transport=overrides.core_transport,
         )
         paper = CorePaperService(sessions, provider, audit, core=core, **paper_options)
-    factory = overrides.provider_factory or partial(_provider, settings.market_provider)
     pool = BacktestPool(
-        factory,
+        overrides.provider_factory or partial(_provider, settings.market_provider),
         workers=settings.backtest_workers,
         timeout=settings.backtest_timeout_seconds,
     )
@@ -225,16 +220,9 @@ async def build_services(
     alerts = None
     if trading:
         alerts = await asyncio.to_thread(
-            open_alerts,
-            settings.monitoring_db,
-            provider,
-            prices,
-            settings.notify,
-            overrides.clock,
+            open_alerts, settings.monitoring_db, provider, prices, settings.notify
         )
         registry.register(alerts.connector)
-    forecasts = await asyncio.to_thread(Forecasts, settings.forecasts_dir, provider)
-    registry.register(forecasts.connector)
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -290,7 +278,6 @@ async def build_services(
         provider=provider,
         analysis=analysis,
         alerts=alerts,
-        forecasts=forecasts,
         live=live,
         registry=registry,
         runner=runner,
@@ -309,9 +296,6 @@ async def build_services(
         _in_background(services, feeding)
     if alerts is not None:
         alerts.start()
-        if overrides.make_forecasts and provider.synthetic:
-            making = forecasts.keep_making(factory, alerts.service, overrides.clock)
-            _in_background(services, making)
     return services
 
 

@@ -58,12 +58,6 @@ NO_PRICE_TOOLS = {
     "get_forecast_scorecard",
     "list_model_states",
     "list_audit_log",
-    # Nothing is saved in this test. test_forecasts.py checks the mark on what is.
-    "get_stock_forecast",
-    "get_stock_rankings",
-    "get_forecast_history",
-    "list_prediction_models",
-    "get_prediction_model_report",
 }
 TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},
