@@ -109,7 +109,10 @@ class Logins:
             )
             await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.client == client))
             await self._audit.add(
-                session, "session.login", after={"session": id_hash[:8], "client": client}
+                session,
+                "session.login",
+                target=id_hash[:8],
+                after={"session": id_hash[:8], "client": client},
             )
         for old in gone:
             self._known.pop(old, None)
@@ -205,7 +208,12 @@ class Logins:
                 .returning(LoginSessionRow.id_hash)
             )
             if ended is not None:
-                await self._audit.add(session, "session.logout", after={"session": id_hash[:8]})
+                await self._audit.add(
+                    session,
+                    "session.logout",
+                    target=id_hash[:8],
+                    after={"session": id_hash[:8]},
+                )
 
 
 def _host(value: str) -> str:

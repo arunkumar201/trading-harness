@@ -49,7 +49,12 @@ class Drafts:
                     expires_at=saved["expires_at"],
                 )
             )
-            await self._audit.add(session, "draft.create", after={"id": draft_id, "ticket": ticket})
+            await self._audit.add(
+                session,
+                "draft.create",
+                target=draft_id,
+                after={"id": draft_id, "ticket": ticket},
+            )
         return {**saved, "expires_at": saved["expires_at"].isoformat()}
 
     async def _get(self, draft_id: str) -> OrderDraftRow:
@@ -112,7 +117,9 @@ class Drafts:
                 .returning(OrderDraftRow.id)
             )
             if done is not None:
-                await self._audit.add(session, "draft.dismiss", after={"id": draft_id})
+                await self._audit.add(
+                    session, "draft.dismiss", target=draft_id, after={"id": draft_id}
+                )
                 return
         if (await self._get(draft_id)).status == "CONFIRMED":
             raise ApiError(409, "conflict", "This draft was already confirmed.")
