@@ -2,7 +2,7 @@
 # Builds the Vite app, then serves the files with nginx. Build from the repo root.
 # No secret belongs here: everything in the bundle is readable in the browser.
 
-FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS build
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS build
 RUN npm install --global pnpm@10.28.0
 WORKDIR /src/apps/web
 COPY apps/web/package.json apps/web/pnpm-*.yaml ./
