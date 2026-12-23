@@ -8,8 +8,7 @@ import { ToolRow } from "./tool-row";
 
 interface MessageProps {
   message: MessageView;
-  /** Left out for someone who may not ask. */
-  onRetry: ((answerId: string) => void) | undefined;
+  onRetry: (answerId: string) => void;
 }
 
 /** Drawn again only when its message object changes, which stops once an answer is finished. */
@@ -56,11 +55,9 @@ function Failure({ message, onRetry }: MessageProps) {
           An order may have gone through before this failed. Check your orders before you try again.
         </p>
       )}
-      {onRetry && (
-        <Button size="xs" variant="outline" onClick={() => onRetry(message.id)}>
-          {traded ? "Try again anyway" : "Try again"}
-        </Button>
-      )}
+      <Button size="xs" variant="outline" onClick={() => onRetry(message.id)}>
+        {traded ? "Try again anyway" : "Try again"}
+      </Button>
     </div>
   );
 }

@@ -1,7 +1,6 @@
 import { ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
 import { useId } from "react";
 
-import { useCan } from "@/api/queries";
 import type { WorldEvent } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
@@ -18,7 +17,6 @@ const SEVERITY_CLASS: Record<WorldEvent["severity"], string> = {
 
 export function EventRow({ event }: { event: WorldEvent }) {
   const id = useId();
-  const canAsk = useCan("trader");
   const askInChat = useIntents((state) => state.askInChat);
   const url = safeUrl(event.url);
   const title = <bdi className="font-medium break-words">{event.title}</bdi>;
@@ -62,20 +60,18 @@ export function EventRow({ event }: { event: WorldEvent }) {
           </li>
         </ul>
       </div>
-      {canAsk && (
-        <Button
-          variant="ghost"
-          size="xs"
-          aria-label="Ask in chat"
-          aria-describedby={id}
-          title="Ask in chat"
-          onClick={() => askInChat(chatQuestion(event.title))}
-          className="text-muted-foreground"
-        >
-          <MessageSquareIcon />
-          <span className="hidden @md:inline">Ask in chat</span>
-        </Button>
-      )}
+      <Button
+        variant="ghost"
+        size="xs"
+        aria-label="Ask in chat"
+        aria-describedby={id}
+        title="Ask in chat"
+        onClick={() => askInChat(chatQuestion(event.title))}
+        className="text-muted-foreground"
+      >
+        <MessageSquareIcon />
+        <span className="hidden @md:inline">Ask in chat</span>
+      </Button>
     </li>
   );
 }

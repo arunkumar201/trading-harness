@@ -32,12 +32,8 @@ export type Health = Api["Health"];
 /** `synthetic`: no real market produced this data. The UI must say so wherever it shows. */
 export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synthetic" | "issues">;
 
-/** What a person may do. Each role may also do what the ones before it may. */
-export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Api["Role"][];
-export type Role = (typeof ROLES)[number];
-
-/** Whether this backend asks for a password, and who has signed in here. The owner has no name. */
-export type Session = From<"SessionView", "required" | "authenticated" | "role" | "name">;
+/** Whether this backend asks for a password, and whether this browser has given it. */
+export type Session = From<"SessionView", "required" | "authenticated">;
 
 // Market -----------------------------------------------------------------------------------------
 

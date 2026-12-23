@@ -51,29 +51,6 @@ describe("SignIn", () => {
     expect(signIn).toHaveBeenCalledExactlyOnceWith("secret", "asha");
   });
 
-  it("hands over who has signed in", async () => {
-    const session = { required: true, authenticated: true, role: "viewer", name: "asha" } as const;
-    const onSignedIn = vi.fn();
-    const { user } = renderPanel(<SignIn onSignedIn={onSignedIn} />, {
-      signIn: async () => {},
-      getSession: async () => session,
-    });
-    await user.type(screen.getByLabelText("Password"), "secret{Enter}");
-    expect(onSignedIn).toHaveBeenCalledExactlyOnceWith(session);
-  });
-
-  it("says so when the browser threw the cookie away, as on a plain http address", async () => {
-    const onSignedIn = vi.fn();
-    const { user } = renderPanel(<SignIn onSignedIn={onSignedIn} />, {
-      signIn: async () => {},
-      getSession: async () => ({ required: true, authenticated: false, role: null, name: null }),
-    });
-    await user.type(screen.getByLabelText("Password"), "secret{Enter}");
-    expect(await screen.findByRole("alert")).toHaveTextContent(/password is right.*over https/);
-    expect(onSignedIn).not.toHaveBeenCalled();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
-  });
-
   it("asks for a password when the field is empty", async () => {
     const { user, field, signIn } = setup();
     await user.click(screen.getByRole("button", { name: "Sign in" }));

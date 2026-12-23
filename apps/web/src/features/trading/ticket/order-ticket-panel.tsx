@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 
-import { useAccount, useCan } from "@/api/queries";
+import { useAccount } from "@/api/queries";
 import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
-import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { SymbolName } from "@/components/symbol-name";
@@ -47,8 +47,6 @@ export function OrderTicketPanel() {
   const session = useTicketSession();
   const account = useAccount();
   const placement = usePlacement();
-  const canTrade = useCan("trader");
-  const canAllow = useCan("admin");
   useWatchSymbols([session.symbol]);
 
   return (
@@ -73,19 +71,13 @@ export function OrderTicketPanel() {
         <div role="status" className="border-b px-3 py-2">
           <p className="font-medium text-destructive">Trading is stopped</p>
           <p className="text-muted-foreground">
-            {account.data.kill_switch.reason ?? "New paper orders are blocked."}{" "}
-            {canAllow
-              ? 'Use "Allow trading again" in the top bar to go on.'
-              : "An admin can allow trading again."}
+            {account.data.kill_switch.reason ?? "New paper orders are blocked."} Use "Allow trading
+            again" in the top bar to go on.
           </p>
         </div>
       )}
       {placement.outcome && <ResultNote outcome={placement.outcome} onClose={placement.clear} />}
-      {!canTrade ? (
-        <EmptyState title="You can look, but not trade">
-          Your login only reads. An admin can change that.
-        </EmptyState>
-      ) : account.data ? (
+      {account.data ? (
         <TicketForm
           key={session.id}
           symbol={session.symbol}

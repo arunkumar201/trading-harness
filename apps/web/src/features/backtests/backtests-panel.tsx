@@ -1,7 +1,7 @@
 import { useIsMutating } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
-import { keys, useBacktest, useBacktests, useCan, useRunBacktest } from "@/api/queries";
+import { keys, useBacktest, useBacktests, useRunBacktest } from "@/api/queries";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { useIntents } from "@/workspace/preferences";
 
@@ -18,7 +18,6 @@ const select = (backtestId: string) => {
 };
 
 export function BacktestsPanel() {
-  const canRun = useCan("trader");
   const wanted = useIntents((state) => state.backtestId);
   const { data: runs } = useBacktests();
   const newest = runs?.[0]?.id ?? null;
@@ -53,18 +52,11 @@ export function BacktestsPanel() {
         className="relative h-full overflow-y-auto @3xl:grid @3xl:grid-cols-[15rem_12rem_minmax(0,1fr)] @3xl:divide-x @3xl:overflow-hidden"
       >
         <section aria-label="Set up" className="border-b @3xl:overflow-y-auto @3xl:border-b-0">
-          {canRun ? (
-            <BacktestForm
-              running={isPending}
-              error={error}
-              onRun={(spec) => mutate(spec, { onSuccess: (run) => select(run.id) })}
-            />
-          ) : (
-            <p className="p-3 text-muted-foreground">
-              Your login only reads: you can open earlier runs, but not start one. An admin can
-              change that.
-            </p>
-          )}
+          <BacktestForm
+            running={isPending}
+            error={error}
+            onRun={(spec) => mutate(spec, { onSuccess: (run) => select(run.id) })}
+          />
         </section>
         <section
           aria-label="Runs"
@@ -100,13 +92,12 @@ export function BacktestsPanel() {
 }
 
 function Result({ id }: { id: string | null }) {
-  const canRun = useCan("trader");
   const { data, error, refetch } = useBacktest(id);
   if (!id) {
     return (
       <EmptyState title="No backtest to show">
-        {canRun && "Pick a strategy and press Run backtest. "}A backtest buys and sells on past
-        prices, with real costs, and compares the result with a benchmark.
+        Pick a strategy and press Run backtest. It buys and sells on past prices, with real costs,
+        and compares the result with a benchmark.
       </EmptyState>
     );
   }

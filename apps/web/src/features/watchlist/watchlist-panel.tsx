@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 
-import { useCan, useInstruments } from "@/api/queries";
+import { useInstruments } from "@/api/queries";
 import { EmptyState } from "@/components/panel-states";
 import { useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
@@ -20,8 +20,7 @@ export function WatchlistPanel() {
     () => new Map(data?.instruments.map(({ symbol, name }) => [symbol, name])),
     [data],
   );
-  const canTrade = useCan("trader");
-  const rows = useRowControls(watchlist, canTrade);
+  const rows = useRowControls(watchlist);
   useWatchSymbols(watchlist);
 
   const pick = useCallback(
@@ -53,7 +52,6 @@ export function WatchlistPanel() {
               name={names.get(symbol) ?? ""}
               selected={symbol === selected}
               tabbable={symbol === tabbable}
-              canTrade={canTrade}
               onSelect={setSymbol}
               onFocus={rows.onFocus}
               onKeyDown={rows.onKeyDown}

@@ -3,7 +3,7 @@ import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
-import { useCan, useInstruments, useSession } from "@/api/queries";
+import { useInstruments, useSession } from "@/api/queries";
 import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
@@ -16,7 +16,6 @@ import {
 } from "@/components/ui/command";
 import { resetChat } from "@/features/chat";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
-import { SIDE_WORD } from "@/lib/order-words";
 
 import { closePalette, usePalette } from "./palette-store";
 import { useIntents, usePreferences, type DockTab, type LeftTab } from "./preferences";
@@ -72,14 +71,9 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const setTheme = usePreferences((state) => state.setTheme);
   const { openPanel, openTicket } = useIntents();
   const canSignOut = useSession().data?.required;
-  const canTrade = useCan("trader");
   const actions: [string, () => void][] = [
-    ...(["BUY", "SELL"] as const)
-      .filter(() => canTrade)
-      .map((side): [string, () => void] => [
-        `${SIDE_WORD[side]} ${labelOf(symbol)}`,
-        () => openTicket({ symbol, side }),
-      ]),
+    [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
+    [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
     ...PANELS.map(([id, title]): [string, () => void] => [`Open ${title}`, () => openPanel(id)]),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,

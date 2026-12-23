@@ -1,6 +1,6 @@
 import { useId } from "react";
 
-import { useAccount, useCan } from "@/api/queries";
+import { useAccount } from "@/api/queries";
 import type { AccountSnapshot, Position } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -24,13 +24,12 @@ export function PositionsPanel() {
 
 function PositionsTable({ positions }: { positions: Position[] }) {
   const noteId = useId();
-  const canTrade = useCan("trader");
   useWatchSymbols(positions.map((position) => position.symbol));
 
   if (!positions.length) {
     return (
       <EmptyState title="You hold no shares yet">
-        {canTrade && "Buy with the order ticket. "}All money here is paper money.
+        Buy with the order ticket. All money here is paper money.
       </EmptyState>
     );
   }
@@ -59,21 +58,14 @@ function PositionsTable({ positions }: { positions: Position[] }) {
               <th scope="col" className="num">
                 P&L
               </th>
-              {canTrade && (
-                <th scope="col">
-                  <span className="sr-only">Sell</span>
-                </th>
-              )}
+              <th scope="col">
+                <span className="sr-only">Sell</span>
+              </th>
             </tr>
           </thead>
           <tbody>
             {positions.map((position) => (
-              <PositionRow
-                key={position.symbol}
-                position={position}
-                noteId={noteId}
-                canTrade={canTrade}
-              />
+              <PositionRow key={position.symbol} position={position} noteId={noteId} />
             ))}
           </tbody>
         </table>

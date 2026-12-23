@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
-import { useCan, useServices } from "@/api/queries";
+import { useServices } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -23,7 +23,6 @@ export function ChatPanel() {
   const messages = useChatStore((state) => state.messages);
   const announcement = useChatStore((state) => state.announcement);
   const chat = useServices().data?.chat;
-  const canAsk = useCan("trader");
   const [openError, setOpenError] = useState<string | null>(null);
   const { viewport, onScroll, away, jump } = useStickToBottom();
 
@@ -87,7 +86,7 @@ export function ChatPanel() {
         </Button>
         <HistoryMenu onOpen={open} />
       </div>
-      {canAsk && chat?.mode === "commands" && (
+      {chat?.mode === "commands" && (
         <p className="border-b px-3 py-1.5 text-xs text-muted-foreground">
           Free questions need a Gemini key on the backend. Commands work now: type / to see them.
         </p>
@@ -110,11 +109,13 @@ export function ChatPanel() {
           tabIndex={0}
           className="flex h-full flex-col gap-3 overflow-y-auto p-3 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
-          {messages.length
-            ? messages.map((message) => (
-                <Message key={message.id} message={message} onRetry={canAsk ? retry : undefined} />
-              ))
-            : canAsk && <Starters mode={chat?.mode} onPick={start} />}
+          {messages.length ? (
+            messages.map((message) => (
+              <Message key={message.id} message={message} onRetry={retry} />
+            ))
+          ) : (
+            <Starters mode={chat?.mode} onPick={start} />
+          )}
         </div>
         {away && (
           <Button
@@ -131,13 +132,7 @@ export function ChatPanel() {
       <p role="status" className="sr-only">
         {announcement}
       </p>
-      {canAsk ? (
-        <Composer onSend={send} />
-      ) : (
-        <p className="border-t px-3 py-2 text-muted-foreground">
-          Your login only reads: you can open earlier chats, but not ask. An admin can change that.
-        </p>
-      )}
+      <Composer onSend={send} />
     </div>
   );
 }

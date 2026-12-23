@@ -17,12 +17,11 @@ export type RowAction = "buy" | "sell" | "up" | "down" | "remove";
 interface Props {
   symbol: string;
   tabbable: boolean;
-  canTrade: boolean;
   onAction: (symbol: string, action: RowAction) => void;
 }
 
 /** The same actions as the row's keys, for mouse and touch, and the place that teaches the keys. */
-export function RowMenu({ symbol, tabbable, canTrade, onAction }: Props) {
+export function RowMenu({ symbol, tabbable, onAction }: Props) {
   const acted = useRef(false);
   const act = (action: RowAction) => {
     acted.current = true;
@@ -50,13 +49,9 @@ export function RowMenu({ symbol, tabbable, canTrade, onAction }: Props) {
           acted.current = false;
         }}
       >
-        {canTrade && (
-          <>
-            <Item label="Buy" keys="B" onSelect={() => act("buy")} />
-            <Item label="Sell" keys="S" onSelect={() => act("sell")} />
-            <DropdownMenuSeparator />
-          </>
-        )}
+        <Item label="Buy" keys="B" onSelect={() => act("buy")} />
+        <Item label="Sell" keys="S" onSelect={() => act("sell")} />
+        <DropdownMenuSeparator />
         <Item label="Move up" keys="Alt ↑" onSelect={() => act("up")} />
         <Item label="Move down" keys="Alt ↓" onSelect={() => act("down")} />
         <DropdownMenuSeparator />

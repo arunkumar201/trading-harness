@@ -11,14 +11,7 @@ import { useCallback } from "react";
 
 import type { HarnessApi } from "./client";
 import { useApi } from "./context";
-import {
-  ROLES,
-  type AccountSnapshot,
-  type BacktestSpec,
-  type OrderTicket,
-  type Role,
-  type Timeframe,
-} from "./types";
+import type { AccountSnapshot, BacktestSpec, OrderTicket, Timeframe } from "./types";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -67,15 +60,6 @@ export const useSession = () => {
     staleTime: Infinity,
     retry: false,
   });
-};
-
-/**
- * Whether to offer what needs this role. The backend decides: this only spares a person a button that
- * would be refused. With no role known, as with an older backend, everything is offered.
- */
-export const useCan = (needed: Role): boolean => {
-  const role = useSession().data?.role;
-  return !role || ROLES.indexOf(role) >= ROLES.indexOf(needed);
 };
 
 export const useServices = () => {

@@ -1,4 +1,4 @@
-import { useCan, useInstruments } from "@/api/queries";
+import { useInstruments } from "@/api/queries";
 import { TIMEFRAMES, type Side, type Timeframe } from "@/api/types";
 import {
   CloseNote,
@@ -25,7 +25,6 @@ interface ChartHeaderProps {
 }
 
 export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHeaderProps) {
-  const canTrade = useCan("trader");
   const name = useInstruments().data?.instruments.find((item) => item.symbol === symbol)?.name;
 
   return (
@@ -53,12 +52,10 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset }: ChartHead
         <div className="flex flex-1 basis-80 flex-wrap items-center gap-x-2 gap-y-1">
           <TimeframeToggle timeframe={timeframe} />
           <ViewControls onReset={onReset} />
-          {canTrade && (
-            <div className="ml-auto flex gap-1">
-              <TradeButton symbol={symbol} side="BUY" />
-              <TradeButton symbol={symbol} side="SELL" />
-            </div>
-          )}
+          <div className="ml-auto flex gap-1">
+            <TradeButton symbol={symbol} side="BUY" />
+            <TradeButton symbol={symbol} side="SELL" />
+          </div>
         </div>
       </div>
     </header>

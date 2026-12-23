@@ -5,7 +5,6 @@ import { useServices } from "@/api/queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { SignedInAs } from "@/features/session/signed-in-as";
 import { useFeedStatus } from "@/live/hooks";
 import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { cn } from "@/lib/utils";
@@ -33,7 +32,6 @@ export function StatusMenu() {
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-80 p-0">
-          <SignedInAs className="border-b px-3 py-2 break-words lg:hidden" />
           <div className="border-b px-3 py-2">
             <h2 className="font-medium">Connected services</h2>
             <p className="text-xs text-muted-foreground">
