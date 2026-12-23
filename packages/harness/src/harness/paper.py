@@ -12,6 +12,9 @@ How it behaves:
   fill on the side that would have had nobody to trade with.
 * Shares bought in a session can't be sold until the next session (T+1). Shares and cash promised
   to waiting orders can't be used twice.
+* With :class:`~harness.exchange.ExchangeRules`, tick, lot, price band and charges are those of the
+  day, an order on a day without a session is refused, and an order ends with the session it was
+  placed for. A split or bonus then counts from the morning of its ``ex_date``.
 * Every order passes the checks in :mod:`harness.risk`, and a waiting buy passes the size, cash
   and exposure ones again before it fills. No order fills in a stock that is switched off.
 * Every fill is a balanced entry in :mod:`harness.ledger`. :meth:`PaperAccount.reconcile` works the
@@ -46,8 +49,10 @@ from typing import Any, Literal
 from oq_backtest.costs import compute_costs, resolve_config
 from pydantic import BaseModel
 
-from harness.calendar import CLOSE_PRICE_FROM, IST, SessionCalendar
+from harness.calendar import CLOSE_PRICE_FROM, CLOSE_PRICE_WINDOW, IST, SessionCalendar
+from harness.domain import ChargeableTrade, Price, Quantity
 from harness.events import DomainEvent, EventType, stable_id
+from harness.exchange import ExchangeRules, with_rule
 from harness.execution import (
     ExecutionEvent,
     OrderExpired,
@@ -173,6 +178,13 @@ class _Position:
         return self.last_price * self.quantity
 
 
+@dataclass(frozen=True, slots=True)
+class _Ex:
+    symbol: str
+    ex_date: date
+    ratio: Fraction
+
+
 @dataclass(slots=True)
 class _Book:
     cash: Decimal
@@ -184,6 +196,8 @@ class _Book:
     positions: dict[str, _Position] = field(default_factory=dict)
     orders: dict[str, Order] = field(default_factory=dict)
     auto_fills: dict[str, int] = field(default_factory=dict)
+    went_ex: list[_Ex] = field(default_factory=list)
+    """Splits already made whose ``ex_date`` is after ``session``: its closes are older."""
 
 
 class PaperAccount:
@@ -193,8 +207,9 @@ class PaperAccount:
     between threads without a lock.
 
     ``account_id`` seeds every order and event id, so it must be unique among accounts whose events
-    are stored together. ``clock`` returns the current time with a zone. ``session`` is the one the
-    account starts in, by default the provider's newest.
+    are stored together. ``rules`` gives what the exchange has set for each day, and is not saved.
+    ``clock`` returns the current time with a zone. ``session`` is the one the account starts in, by
+    default the provider's newest.
     """
 
     def __init__(
@@ -209,6 +224,7 @@ class PaperAccount:
         clock: Clock = utc_now,
         calendar: SessionCalendar | None = None,
         session: date | None = None,
+        rules: ExchangeRules | None = None,
     ) -> None:
         if not math.isfinite(starting_cash) or money(starting_cash) <= 0:
             raise ValueError("starting_cash must be above 0")
@@ -234,6 +250,11 @@ class PaperAccount:
             day_start_equity=self.starting_cash,
             peak_equity=self.starting_cash,
         )
+        self._rules = rules
+        self._day = self._book.session
+        """The day whose rules count: the one an order is placed for, or the one it fills on."""
+        self._shut: str | None = None
+        """Why an order can't be placed today."""
         self._by_client_id: dict[str, str] = {}
         self._orders_made = 0
         self._events_made = 0
@@ -272,8 +293,10 @@ class PaperAccount:
         self.refresh()
         if ticket.client_order_id in self._by_client_id:
             return self._view(self._book.orders[self._by_client_id[ticket.client_order_id]])
-        last = self._quote(_symbol(ticket))
         now = self._now()
+        self._go_ex(_symbol(ticket))
+        self._use_day_of(now)
+        last = self._quote(_symbol(ticket))
         self._mark()
         order = self._build(ticket, last, strategy_id, now)
         context = self._context(order, last, now)
@@ -297,15 +320,21 @@ class PaperAccount:
 
     def preview(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderPreview:
         """Run every check on an order and estimate its cost, without changing anything."""
-        account = self
-        if self._provider.last_session() > self._book.session:
+        account, symbol = self, _symbol(ticket)
+        if self._provider.last_session() > self._book.session or self._due(symbol):
             account = type(self).from_state(
-                self.to_state(), self._provider, clock=self._clock, calendar=self._calendar
+                self.to_state(),
+                self._provider,
+                clock=self._clock,
+                calendar=self._calendar,
+                rules=self._rules,
             )
             account._traded, account._traded_on = self._traded, self._traded_on
             account.refresh()
-        last = account._quote(_symbol(ticket))
+            account._go_ex(symbol)
         now = account._now()
+        account._use_day_of(now)
+        last = account._quote(symbol)
         order = account._build(ticket, last, strategy_id, now)
         context = account._context(order, last, now)
         denial = decide(context)
@@ -373,6 +402,7 @@ class PaperAccount:
         trading.
         """
         self.refresh()
+        self._day = self._book.session
         self._mark()
         order = self._book.orders.get(report.order_id)
         if isinstance(report, OrderFilled):
@@ -385,7 +415,7 @@ class PaperAccount:
                 self._halt(f"Fill {report.fill_id} came out of order.", SYSTEM)
                 return
             quantity, price = int(report.quantity), money(report.price)
-            charges = self._charges(order.side, price * quantity)
+            charges = self._cost(order, quantity, price)
             last = self._traded.get(order.symbol, price)
             self._book_fill(order, quantity, price, charges, last)
             self._stop_on_loss()
@@ -571,6 +601,10 @@ class PaperAccount:
 
         Each step settles shares, marks prices, tries waiting orders and checks the losses.
         """
+        self._catch_up()
+        self._go_ex()
+
+    def _catch_up(self) -> None:
         book = self._book
         newest = max(self._provider.last_session(), self._traded_on or book.session)
         if newest <= book.session:
@@ -602,12 +636,15 @@ class PaperAccount:
         book = self._book
         before = book.session
         book.day_start_equity = self._equity()
-        book.session = day
+        book.session = self._day = day
+        self._shut = None
         for position in book.positions.values():
             position.bought_this_session = 0
         for action in actions:
-            if before < action.ex_date <= day:
+            if before < action.ex_date <= day and not self._went_ex(action):
                 self._split(action)
+        book.went_ex = [ex for ex in book.went_ex if ex.ex_date > day]
+        prices = {symbol: self._in_new_shares(symbol, price) for symbol, price in prices.items()}
         for symbol, position in book.positions.items():
             position.last_price = prices.get(symbol, position.last_price)
         self._ledger.fold(day)
@@ -624,19 +661,80 @@ class PaperAccount:
         )
         # Before the orders are tried: a crash that breaks a limit must stop them filling.
         self._stop_on_loss()
-        known_from = datetime.combine(day, CLOSE_PRICE_FROM, tzinfo=IST)
-        for order in self._working():
+        known_from = self._known_from(day)
+        for order in self._working() if self._fills_from == "closes" else ():
             price = prices.get(order.symbol)
-            if price is not None and order.working and self._fills_from == "closes":
+            if price is not None and order.working:
                 previous, order.last_price = order.last_price, price
                 if order.placed_at < known_from:
                     self._try_fill(order, price, previous)
+            if self._rules is not None and order.working and order.placed_at < known_from:
+                order.move(OrderState.EXPIRED)
+                order.reason = f"It didn't fill in the session of {day}, so it has ended."
+                self._emit("OrderExpired", {"order": order.to_state()})
         self._stop_on_loss()
+
+    def _known_from(self, day: date) -> datetime:
+        """From when on ``day`` its price is partly known, so that a new order is for the next."""
+        usual = datetime.combine(day, CLOSE_PRICE_FROM, tzinfo=IST)
+        if self._rules is None:
+            return usual
+        try:
+            session = self._rules.calendar.session(day)
+        except ToolError:  # no holiday list for that year
+            return usual
+        if session is None:
+            return usual
+        return session.close - (CLOSE_PRICE_WINDOW if self._fills_from == "closes" else timedelta())
+
+    def _use_day_of(self, now: datetime) -> None:
+        """Set the day an order placed now is for, and whether it can be placed at all."""
+        if self._rules is None:
+            return
+        self._day = now.astimezone(IST).date()
+        self._shut = self._rules.shut(self._day)
+        if self._shut is None and now >= self._known_from(self._day):
+            try:
+                self._day = self._rules.calendar.add_sessions(self._day, 1)
+            except ToolError as error:
+                self._shut = str(error)
+
+    # --- splits and bonuses -----------------------------------------------------------------------
+
+    def _due(self, *also: str) -> list[ShareAction]:
+        """What went ex after the newest session, up to today, and isn't in the books yet.
+
+        For the stocks held or waited for, and those in ``also``.
+        """
+        session, today = self._book.session, self._now().astimezone(IST).date()
+        symbols = sorted({o.symbol for o in self._working()} | set(self._book.positions) | {*also})
+        if self._rules is None or today <= session or not symbols:
+            return []
+        found = self._provider.share_actions(symbols, session + timedelta(days=1), today)
+        return [action for action in found if not self._went_ex(action)]
+
+    def _go_ex(self, *also: str) -> None:
+        """Make them now, before the day's first price, so that no old share meets a new price."""
+        for action in self._due(*also):
+            self._book.went_ex.append(_Ex(action.symbol, action.ex_date, _ratio(action)))
+            self._split(action)
+
+    def _went_ex(self, action: ShareAction) -> bool:
+        return any(
+            (ex.symbol, ex.ex_date) == (action.symbol, action.ex_date) for ex in self._book.went_ex
+        )
+
+    def _in_new_shares(self, symbol: str, price: Decimal) -> Decimal:
+        """A close from before a split that is already in the books, for one share after it."""
+        for ex in self._book.went_ex:
+            if ex.symbol == symbol:
+                price = money(price * ex.ratio.denominator / ex.ratio.numerator)
+        return price
 
     def _split(self, action: ShareAction) -> None:
         """Turn the shares held into the new number, and drop orders priced before the change."""
         book, symbol = self._book, action.symbol
-        ratio = Fraction(action.ratio).limit_denominator(1000)  # 1.3333333 means 4 for 3
+        ratio = _ratio(action)
         # Every waiting order, however recent: it was priced and sized against the old shares.
         self._cancel_all(
             [o for o in self._working() if o.symbol == symbol],
@@ -684,7 +782,7 @@ class PaperAccount:
         closes = self._provider.raw_closes([symbol], start=session, end=session)
         for price in closes.to_numpy(dtype=float)[:, 0]:
             if _is_price(float(price)):
-                return money(float(price))
+                return self._in_new_shares(symbol, money(float(price)))
         return None
 
     def unpriced(self) -> list[str]:
@@ -712,8 +810,26 @@ class PaperAccount:
             self._sectors = (self._book.session, found)
         return self._sectors[1]
 
+    def _limits_on_day(self, symbol: str) -> RiskLimits:
+        """The account's limits, with what the exchange has set for ``symbol`` on that day."""
+        rule = None if self._rules is None else self._rules.rule(symbol, self._day)
+        return self._limits if rule is None else with_rule(self._limits, symbol, rule)
+
+    def _exchange_denial(self, symbol: str) -> Denial | None:
+        if self._rules is None:
+            return None
+        if self._shut is not None:
+            return Denial(ReasonCode.NO_SESSION, self._shut)
+        if self._rules.rule(symbol, self._day) is None:
+            return Denial(
+                ReasonCode.NOT_TRADABLE, f"{symbol} isn't on the exchange's list for {self._day}."
+            )
+        return None
+
     def _market_price(self, symbol: str, last: Decimal, side: Side) -> Decimal:
-        return market_price(last, side, self._slippage_bps, self._limits.tick(symbol))
+        return market_price(
+            last, side, self._slippage_bps, self._limits_on_day(symbol).tick(symbol)
+        )
 
     def _expected_price(self, order: Order) -> Decimal:
         """The price used for limits and cash. For buys it is the most the order should pay."""
@@ -743,12 +859,42 @@ class PaperAccount:
 
     def _band_block(self, order: Order, last: Decimal, previous: Decimal) -> BlockReason | None:
         """Closed at the circuit limit: only sellers are left at the bottom, buyers at the top."""
-        band, tick = self._limits.band(order.symbol), self._limits.tick(order.symbol)
+        limits = self._limits_on_day(order.symbol)
+        band, tick = limits.band(order.symbol), limits.tick(order.symbol)
         return band_block(order.side, last, *band_limits(previous, band, tick))
 
     def _charges(self, side: Side, value: Decimal) -> Decimal:
         buy, sell = (float(value), 0.0) if side == "BUY" else (0.0, float(value))
         return money(compute_costs(buy, sell, self._costs).total)
+
+    def _cost(self, order: Order, quantity: int, price: Decimal) -> Decimal:
+        """The charges on a fill of ``order``: the exchange's rates of the day, when there are."""
+        if self._rules is None:
+            return self._charges(order.side, price * quantity)
+        price = money(price)
+        if price <= 0:  # no price yet, and the checks refuse the order for that
+            return ZERO
+        charges = self._rules.charges.charges(
+            ChargeableTrade(
+                day=self._day,
+                instrument_id=self._rules.instrument(order.symbol),
+                side=order.side,
+                quantity=Quantity(quantity),
+                price=Price(price),
+            )
+        )
+        total = charges.total
+        if order.side == "SELL" and self._sold_on_day(order.symbol):
+            total -= charges.dp  # once for each stock and day
+        return Decimal(total)
+
+    def _sold_on_day(self, symbol: str) -> bool:
+        return any(
+            entry.session == self._day
+            and entry.fill is not None
+            and (entry.fill.side, entry.fill.symbol) == ("SELL", symbol)
+            for entry in self._ledger.entries
+        )
 
     def _try_fill(self, order: Order, last: Decimal, previous: Decimal | None) -> None:
         price = self._fill_price(order, last, previous)
@@ -851,7 +997,8 @@ class PaperAccount:
     ) -> RiskContext:
         """The facts for ``order``, leaving the order itself out of what is already committed."""
         book, symbol = self._book, order.symbol
-        value = (price or self._expected_price(order)) * order.remaining
+        price = price or self._expected_price(order)
+        value = price * order.remaining
         exposure: dict[str, Decimal] = {}
         sectors: dict[str, str] = {}
         reserved = ZERO
@@ -859,23 +1006,25 @@ class PaperAccount:
             exposure[name], sectors[name] = p.value, p.sector
         for other in self._working():
             if other.side == "BUY" and other is not order:
-                worth = self._expected_price(other) * other.remaining
-                reserved += worth + self._charges("BUY", worth)
+                at_most = self._expected_price(other)
+                worth = at_most * other.remaining
+                reserved += worth + self._cost(other, other.remaining, at_most)
                 exposure[other.symbol] = exposure.get(other.symbol, ZERO) + worth
                 sectors.setdefault(other.symbol, other.sector)
         held = book.positions.get(symbol)
         second = now - timedelta(seconds=1)
         return RiskContext(
-            limits=self._limits,
+            limits=self._limits_on_day(symbol),
             trading_state=self._state,
             trading_state_reason=self._state_reason,
+            exchange_denial=self._exchange_denial(symbol),
             symbol=symbol,
             side=order.side,
             quantity=order.remaining,
             price=order.price,
             trigger_price=order.trigger_price,
             value=value,
-            charges=self._charges(order.side, value),
+            charges=self._cost(order, order.remaining, price),
             last=last,
             session=book.session,
             listed=symbol in self._sector_of(),
@@ -1121,10 +1270,16 @@ class PaperAccount:
         Events not yet drained are not included. Store them beside this, in one transaction.
         """
         book = self._book
-        # Only when it isn't the default, so an account that never used it is saved as before.
-        source = {} if self._fills_from == "closes" else {"fills_from": self._fills_from}
+        # Only when they aren't the default, so an account that never used them is saved as before.
+        extra: dict[str, Any] = {}
+        if self._fills_from != "closes":
+            extra["fills_from"] = self._fills_from
+        if book.went_ex:
+            extra["went_ex"] = [
+                [ex.symbol, ex.ex_date.isoformat(), str(ex.ratio)] for ex in book.went_ex
+            ]
         return {
-            **source,
+            **extra,
             "version": STATE_VERSION,
             "account_id": self.account_id,
             "synthetic": self._synthetic,
@@ -1165,6 +1320,7 @@ class PaperAccount:
         account_id: str | None = None,
         clock: Clock = utc_now,
         calendar: SessionCalendar | None = None,
+        rules: ExchangeRules | None = None,
     ) -> PaperAccount:
         """Rebuild an account saved with :meth:`to_state`, in this or the earlier version.
 
@@ -1186,6 +1342,7 @@ class PaperAccount:
             account_id=state["account_id"],
             clock=clock,
             calendar=calendar,
+            rules=rules,
             # So that loading reads no prices, and the kill switch works when they are down.
             session=date.fromisoformat(state["session"]),
         )
@@ -1212,6 +1369,10 @@ class PaperAccount:
             realised=Decimal(state["realised"]),
             charges=Decimal(state["charges"]),
             auto_fills=dict(state["auto_fills"]),
+            went_ex=[
+                _Ex(symbol, date.fromisoformat(day), Fraction(ratio))
+                for symbol, day, ratio in state.get("went_ex", ())
+            ],
         )
         for symbol, p in state["positions"].items():
             book.positions[symbol] = _Position(
@@ -1230,6 +1391,7 @@ class PaperAccount:
         self._limits = RiskLimits.model_validate(state["limits"])
         self.starting_cash = Decimal(state["starting_cash"])
         self._book = book
+        self._day, self._shut = book.session, None
         self._by_client_id = {
             o.client_order_id: o.id for o in book.orders.values() if o.client_order_id is not None
         }
@@ -1320,6 +1482,10 @@ def _symbol(ticket: OrderTicket) -> str:
 
 def _exact(price: float | None) -> Decimal | None:
     return None if price is None else exact(price)
+
+
+def _ratio(action: ShareAction) -> Fraction:
+    return Fraction(action.ratio).limit_denominator(1000)  # 1.3333333 means 4 for 3
 
 
 def _decimal(value: Fraction) -> Decimal:

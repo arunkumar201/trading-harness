@@ -55,6 +55,7 @@ class ReasonCode(StrEnum):
     CANCELED_BY_USER = "CANCELED_BY_USER"
     CORPORATE_ACTION = "CORPORATE_ACTION"
     NOT_SENT = "NOT_SENT"
+    NO_SESSION = "NO_SESSION"
 
 
 def _whole_paise(tick: float) -> float:
@@ -204,6 +205,8 @@ class RiskContext:
     strategy_id: str | None = None
     strategy_fills: int = 0
     names: frozenset[str] = field(default_factory=frozenset)
+    exchange_denial: Denial | None = None
+    """Set when the exchange takes no order: it is shut that day, or doesn't list the stock."""
 
 
 Check = Callable[[RiskContext], Denial | None]
@@ -246,6 +249,10 @@ def _state(c: RiskContext) -> Denial | None:
             f"Only sells are allowed now: {c.trading_state_reason}",
         )
     return Denial(ReasonCode.TRADING_HALTED, f"Paper trading is stopped: {c.trading_state_reason}")
+
+
+def _exchange(c: RiskContext) -> Denial | None:
+    return c.exchange_denial
 
 
 def _tradable(c: RiskContext) -> Denial | None:
@@ -441,6 +448,7 @@ def buy_denial(c: RiskContext) -> Denial | None:
 
 CHECKS: tuple[Check, ...] = (
     _state,
+    _exchange,
     _instrument,
     _price_steps,
     _size,
@@ -453,7 +461,7 @@ CHECKS: tuple[Check, ...] = (
 )
 
 
-FILL_CHECKS: tuple[Check, ...] = (_tradable, _buy_size, strategy_denial, buy_denial)
+FILL_CHECKS: tuple[Check, ...] = (_exchange, _tradable, _buy_size, strategy_denial, buy_denial)
 """Run again when a waiting order is about to fill: limits and prices may have moved."""
 
 

@@ -101,9 +101,9 @@ class OrderTicket(ToolInput):
     quantity: int = Field(ge=1, le=10_000_000, description="Number of shares.")
     order_type: OrderType = Field(
         default="MARKET",
-        description="Orders fill at a later session's close, never at one already known. MARKET "
-        "takes that close. LIMIT waits for price. SL waits for trigger_price, then acts as "
-        "LIMIT. SL-M waits for trigger_price, then acts as MARKET.",
+        description="Orders fill at a later session's close, never at one already known. In the "
+        "app they last for one session. MARKET takes that close. LIMIT waits for price. SL waits "
+        "for trigger_price, then acts as LIMIT. SL-M waits for trigger_price, then acts as MARKET.",
     )
     price: float | None = Field(
         default=None,

@@ -140,11 +140,21 @@ A score describes past prices. It is not a forecast, not advice, and never place
 
 ## When paper orders fill
 
-- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the close
-  of each later session, until it fills or is cancelled. Placed from 15:00 IST on, that day's close
-  doesn't count. Screens should say "waits for the next session's close".
-- A split or bonus changes the shares held, pays cash for any part of a share, and cancels the stock's
-  waiting orders (`reason_code` `CORPORATE_ACTION`).
+- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the next
+  close. If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour
+  of a session (from 15:00 IST on a normal day) or later, it is for the next session. Screens should
+  say "waits for the next session's close".
+- On a day without a session an order is `REJECTED` with `reason_code` `NO_SESSION`. The reason names
+  the holiday and the next session. Weekends count too, and so does a year with no holiday list,
+  unless the prices are sample prices.
+- With `MARKET_PROVIDER=bhavcopy` and `INSTRUMENTS_FILE`, tick, lot and price band are those of the day
+  the order is for (`TICK_SIZE`, `LOT_SIZE`, `CIRCUIT_BAND`), and a stock that isn't in the file is
+  refused (`NOT_TRADABLE`). A narrower band in the account's limits still counts. Without the file,
+  the account's limits count alone.
+- Each fill pays the NSE delivery charges of its day, each item rounded to the paisa. The DP charge
+  is taken once for each stock and day.
+- A split or bonus changes the shares held from the morning of its ex-date, pays cash for any part of
+  a share, and cancels the orders placed before it (`reason_code` `CORPORATE_ACTION`).
 
 ## Login
 

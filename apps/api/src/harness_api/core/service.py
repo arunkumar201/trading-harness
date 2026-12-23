@@ -52,6 +52,7 @@ from harness_api.core.commands import (
 )
 from harness_api.core.execution import Execution
 from harness_api.core.halt import Halt
+from harness_api.core.india import indian_rules
 from harness_api.core.lease import Lease, LeaseLost
 from harness_api.core.recovery import Recovery, refuse
 from harness_api.core.relay import OutboxRelay
@@ -410,6 +411,7 @@ async def serve(
             Audit(settings.code_version),
             clock=clock,
             on_commit=relay.wake if relay is not None else lambda: None,
+            rules=indian_rules(provider, settings.instruments_file),
         )
         holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
         core = Core(

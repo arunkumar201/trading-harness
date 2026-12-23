@@ -45,6 +45,9 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
     market_provider: Literal["synthetic", "bhavcopy"] = "synthetic"
+    # Each stock's tick, lot and price band by date, as InstrumentMaster.to_csv writes them.
+    # Used with real prices only. Without it, the account's own limits count.
+    instruments_file: Path | None = None
     market_cache_seconds: float = Field(default=60.0, ge=0)
     # Made-up live prices for the real-time analysis, across all stocks. 0 turns them off.
     # Only used with the synthetic market provider.
@@ -121,6 +124,13 @@ class Settings(BaseSettings):
         if value is not None and not (value / "index.html").is_file():
             raise ValueError("WEB_DIST_DIR has no index.html. Build the web app first.")
         return None if value is None else value.resolve()
+
+    @field_validator("instruments_file")
+    @classmethod
+    def _is_there(cls, value: Path | None) -> Path | None:
+        if value is not None and not value.is_file():
+            raise ValueError("INSTRUMENTS_FILE is not a file")
+        return value
 
     @field_validator("worldmonitor_url")
     @classmethod

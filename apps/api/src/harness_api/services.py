@@ -35,6 +35,7 @@ from harness_api.chat.agent import Agent
 from harness_api.chat.gate import names_of
 from harness_api.chat.service import ChatService
 from harness_api.context import Caller, set_caller
+from harness_api.core.india import indian_rules
 from harness_api.core.relay import OutboxRelay
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import dumps
@@ -168,6 +169,7 @@ async def build_services(
         clock=overrides.clock,
         draft_minutes=settings.draft_minutes,
         on_commit=relay.wake if relay is not None else lambda: None,
+        rules=indian_rules(provider, settings.instruments_file),
     )
     pool = BacktestPool(
         overrides.provider_factory or partial(_provider, settings.market_provider),

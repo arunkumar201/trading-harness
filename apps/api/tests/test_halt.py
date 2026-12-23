@@ -222,8 +222,8 @@ class Core:
 
     def start(self) -> None:
         with self.log.open("ab") as out:
-            self.process = subprocess.Popen(
-                [sys.executable, "-m", "harness_api.core"],
+            self.process = subprocess.Popen(  # noqa: S603 - our own file
+                [sys.executable, str(Path(__file__).with_name("sample_core.py"))],
                 env=os.environ | self._env,
                 cwd=self.folder,
                 stdout=out,

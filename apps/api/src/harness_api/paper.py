@@ -19,6 +19,7 @@ from typing import Any, Literal, cast
 
 import structlog
 from harness.connectors import PaperConnector
+from harness.exchange import ExchangeRules
 from harness.market import MarketDataProvider
 from harness.paper import (
     AccountSnapshot,
@@ -95,7 +96,9 @@ class PaperService:
         clock: Clock = utc_now,
         draft_minutes: float = 5,
         on_commit: Callable[[], None] = lambda: None,
+        rules: ExchangeRules | None = None,
     ) -> None:
+        """``rules`` is what the exchange has set for each day: ``core.india`` in the app."""
         self._sessions = sessions
         self.provider = provider
         # Demo and real prices never share an account.
@@ -104,6 +107,7 @@ class PaperService:
         self.books = _PENDING
         self._audit = audit
         self._clock = clock
+        self.rules = rules
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
@@ -318,11 +322,17 @@ class PaperService:
         self, before: State | None, change: Callable[[PaperAccount], R]
     ) -> tuple[R, State, list[DomainEvent]]:
         if before is None:
-            account = PaperAccount(self.provider, account_id=self.account_id, clock=self._clock)
+            account = PaperAccount(
+                self.provider, account_id=self.account_id, clock=self._clock, rules=self.rules
+            )
         else:
             try:
                 account = PaperAccount.from_state(
-                    before, self.provider, account_id=self.account_id, clock=self._clock
+                    before,
+                    self.provider,
+                    account_id=self.account_id,
+                    clock=self._clock,
+                    rules=self.rules,
                 )
             except (ValueError, KeyError, TypeError, ArithmeticError) as error:
                 raise _Unreadable(str(error)) from error

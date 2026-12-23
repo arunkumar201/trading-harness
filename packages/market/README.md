@@ -89,6 +89,8 @@ master.to_csv("master.csv")
 listing.rejected  # rows that could not be read; those stocks stay as they were
 ```
 
+The app reads `master.csv` for paper orders when `INSTRUMENTS_FILE` names it. Its NSE rows count.
+
 No real file has been read yet, and BSE's header has not been seen at all. No sector comes from
 these files, and no circuit band from BSE's.
 
