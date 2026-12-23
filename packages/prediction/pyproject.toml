@@ -48,5 +48,5 @@ strict = true
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["harness.*", "lightgbm.*", "mlflow.*", "sklearn.*"]
+module = ["harness.*", "vibe_factors.*", "lightgbm.*", "mlflow.*", "sklearn.*"]
 ignore_missing_imports = true
