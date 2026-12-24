@@ -404,6 +404,7 @@ READS: dict[str, dict[str, Any]] = {
     "list_alerts": {},
     "list_notifications": {},
     "get_stock_forecast": {"symbol": "ZELQORA"},
+    "get_forecast_rankings": {},
 }
 WRITES: dict[str, dict[str, Any]] = {
     "run_backtest": {},

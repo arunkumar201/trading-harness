@@ -225,6 +225,7 @@ const slugOf = (name: string): string =>
     .replace(/[^a-z0-9]+/g, "-")
     .slice(0, 32)
     .replace(/^-|-$/g, "");
+
 /** What operators did to the organisations. What happens inside one is in its own log. */
 function Activity({ activity }: { activity: ReturnType<typeof usePlatformActivity> }) {
   const entries = activity.data?.pages.flatMap((page) => page.entries);
