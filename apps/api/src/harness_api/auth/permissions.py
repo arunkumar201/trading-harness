@@ -32,6 +32,7 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /market/instruments",
             "GET /market/overview",
             "GET /market/regime",
+            "GET /market/screener",
             "GET /market/bars/{symbol}",
             "GET /market/quotes",
             "GET /market/stream",

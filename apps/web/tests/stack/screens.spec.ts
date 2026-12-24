@@ -16,6 +16,17 @@ test("sign-in: refuses a wrong password and opens with the right one", async ({ 
   await expect(banner(page)).toContainText("Sample market");
 });
 
+test("sign-in: opens the address that was asked for", async ({ page }) => {
+  await page.goto("/?symbol=NIMBRASK&interval=1w&dock=news&news=announcements");
+  await signIn(page);
+  const heading = page.getByRole("region", { name: "Chart" }).getByRole("heading");
+  await expect(heading).toContainText("NIMBRASK");
+  await expect(page.getByRole("region", { name: "Announcements by NIMBRASK" })).toBeVisible();
+  await page.reload();
+  await expect(heading).toContainText("NIMBRASK");
+  await expect(page).toHaveURL(/symbol=NIMBRASK.*dock=news/);
+});
+
 test("watchlist: opens a stock on the chart and keeps the choice after a reload", async ({
   page,
 }) => {
@@ -162,7 +173,7 @@ test("research: starts a run, shows its report and keeps it in the list", async 
 test("news: says that world events are not connected", async ({ page }) => {
   await open(page);
   const news = await showTab(page, "News");
-  await expect(news).toContainText("WorldMonitor isn't connected");
+  await expect(news).toContainText("World news is not connected.");
   await checkAccessibility(page);
 });
 
@@ -184,9 +195,9 @@ test("news: shows a company's announcements as plain text", async ({ page }) => 
   await open(page);
   const news = await showTab(page, "News");
   await news.getByRole("radio", { name: "Announcements" }).click();
-  await expect(news.getByRole("region", { name: "Announcements by ZELQORA" })).toContainText(
-    "Board to consider an interim dividend",
-  );
+  await expect(
+    news.getByRole("region", { name: "Announcements by ZELQORA and your watchlist" }),
+  ).toContainText("Board to consider an interim dividend");
   await expect(news).toContainText("Sample data");
   await checkAccessibility(page);
 });

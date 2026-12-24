@@ -1,5 +1,6 @@
 import { ApiError } from "../../client";
 import type { ToolResult } from "../../types";
+import { SampleAnalysis } from "./analysis";
 import type { SampleMonitoring } from "./monitoring";
 import type { SampleResearch } from "./research";
 
@@ -7,7 +8,10 @@ type Run = (args: never) => ToolResult;
 
 /** The tools that panels run by name. The chat has its own way to the others. */
 export function sampleTools(monitoring: SampleMonitoring, research: SampleResearch) {
+  const analysis = new SampleAnalysis(research.market);
   const tools: Record<string, Run> = {
+    get_live_analysis: (args) => analysis.one(args),
+    get_analysis_events: (args) => analysis.events(args),
     start_research: (args) => research.start(args),
     list_research_runs: (args) => research.list(args),
     get_research_report: (args) => research.report(args),

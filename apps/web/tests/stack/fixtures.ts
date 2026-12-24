@@ -29,16 +29,19 @@ const freePort = () =>
 /** A backend of its own for each test: its own port, database and so paper account. */
 export const test = base.extend<{
   stack: Stack;
+  liveTicks: number;
   /** More environment variables for the backend. */
   settings: Record<string, string>;
 }>({
+  /** Simulated live prices, in ticks a second over all stocks. Without them this is a closed market. */
+  liveTicks: [0, { option: true }],
   settings: [{}, { option: true }],
   // The question to make the first admin has tests of its own, in auth.spec.ts.
   page: async ({ page }, provide) => {
     await page.addInitScript(() => localStorage.setItem("harness.setup-skipped", "yes"));
     await provide(page);
   },
-  stack: async ({ settings }, provide, testInfo) => {
+  stack: async ({ liveTicks, settings }, provide, testInfo) => {
     if (!existsSync(PYTHON)) throw new Error("No Python environment. Run scripts/setup.sh first.");
     const folder = testInfo.outputPath();
     await mkdir(folder, { recursive: true });
@@ -49,14 +52,16 @@ export const test = base.extend<{
       [resolve("tests/stack/server.py"), String(port), resolve(folder, "harness.db")],
       {
         cwd: folder,
+        // A process group of its own, so that its backtest workers can be stopped with it.
+        detached: true,
         env: {
           PATH: process.env.PATH,
           HARNESS_PASSWORD: PASSWORD,
           WEB_DIST_DIR: resolve("node_modules/.e2e-stack"),
           // So that the next session's close is served as soon as a test asks for it.
           MARKET_CACHE_SECONDS: "0",
-          // No screen reads the live analysis yet, and each test would pay to start it.
-          LIVE_SAMPLE_TICKS_PER_SECOND: "0",
+          // Each test would pay to start it, so only those that need live prices ask for it.
+          LIVE_SAMPLE_TICKS_PER_SECOND: String(liveTicks),
           BACKTEST_WORKERS: "1",
           ...settings,
         },
@@ -67,7 +72,11 @@ export const test = base.extend<{
     server.stderr.on("data", (chunk) => (log += chunk));
     const exited = new Promise<void>((done) => server.once("exit", () => done()));
     const stop = async () => {
-      server.kill("SIGKILL");
+      try {
+        if (server.pid) process.kill(-server.pid, "SIGKILL");
+      } catch {
+        // The test stopped it already.
+      }
       await exited;
     };
     const url = `http://127.0.0.1:${port}`;

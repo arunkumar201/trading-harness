@@ -146,23 +146,21 @@ export type MarketRegime = From<
   { meta: DataMeta }
 >;
 
-export interface ScreenerRow {
-  symbol: string;
-  name: string;
-  sector: string;
-  last: number;
-  change_pct: number;
-  volume: number;
-  rsi_14: number | null;
-  sma_50: number | null;
-  high_52w: number;
-  low_52w: number;
-}
+export type ScreenerRow = From<
+  "ScreenerRow",
+  | "symbol"
+  | "name"
+  | "sector"
+  | "last"
+  | "change_pct"
+  | "volume"
+  | "rsi_14"
+  | "sma_50"
+  | "high_52w"
+  | "low_52w"
+>;
 
-export interface ScreenerData {
-  rows: ScreenerRow[];
-  meta: DataMeta;
-}
+export type ScreenerData = From<"ScreenerData", never, { rows: ScreenerRow[]; meta: DataMeta }>;
 
 // News and events --------------------------------------------------------------------------------
 
@@ -725,6 +723,9 @@ export interface OrderView extends From<
   /** The exact state behind `status`, from a backend that sends it. */
   state?: Api["OrderState"] | null;
 }
+
+/** Newest first. `next_cursor` asks for the page after this one, and is null on the last. */
+export type OrderPage = From<"OrderList", "next_cursor", { orders: OrderView[] }>;
 
 /** An order that the chat prepared. It is placed only when a person confirms it, and only once. */
 export interface OrderDraft {

@@ -11,14 +11,32 @@ import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 
 /** Turning two-step sign-in on: scan, prove it with a code, then save the recovery codes. */
-export function TwoStepSetupFlow({ onDone }: { onDone: () => void | Promise<void> }) {
+export function TwoStepSetupFlow({
+  onTurnedOn,
+  onDone,
+}: {
+  /** It is on, and the recovery codes show. Keep this mounted: they can't be asked for again. */
+  onTurnedOn?: () => void;
+  /** The person says that the recovery codes are saved. */
+  onDone: () => void | Promise<void>;
+}) {
   const api = useApi();
   const action = useAdminAction();
   const start = useRef<HTMLButtonElement>(null);
   const [setup, setSetup] = useState<TwoStepSetup | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
   if (codes) return <RecoveryCodes codes={codes} onDone={onDone} />;
-  if (setup) return <Scan setup={setup} onCodes={setCodes} />;
+  if (setup) {
+    return (
+      <Scan
+        setup={setup}
+        onCodes={(made) => {
+          onTurnedOn?.();
+          setCodes(made);
+        }}
+      />
+    );
+  }
   return (
     <div className="grid max-w-md gap-3">
       <Button

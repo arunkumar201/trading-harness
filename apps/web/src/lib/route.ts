@@ -18,7 +18,14 @@ const subscribe = (listener: () => void): (() => void) => {
 
 export const usePath = (): string => useSyncExternalStore(subscribe, () => location.pathname);
 
+/** The workspace's own address holds its view: the stock, the tabs and the filters. */
+let workspace = "/";
+export const backToWorkspace = (): void => navigate(workspace);
+
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}): void {
+  if (location.pathname === "/") workspace = `/${location.search}`;
+  // The next person to sign in starts with a view of their own.
+  if (isOnTheWayIn(to.split("?")[0] ?? "")) workspace = "/";
   if (replace) history.replaceState(history.state, "", to);
   else history.pushState(null, "", to);
   window.dispatchEvent(new Event(CHANGED));
@@ -43,13 +50,15 @@ export function nextPlace(search: string = location.search): string {
 
 export type SignInReason = "ended" | "signed-out";
 
-/** The sign-in, with the way back to the current page. */
-export function signInAddress(reason?: SignInReason): string {
-  const here = location.pathname + location.search;
-  const query = new URLSearchParams();
-  if (reason) query.set("reason", reason);
-  if (reason !== "signed-out" && here !== "/" && !isOnTheWayIn(location.pathname)) {
-    query.set("next", here);
-  }
-  return `/sign-in${query.size ? `?${query}` : ""}`;
+/** A screen on the way in, with the way back to the current page. */
+function onTheWay(to: string, query = new URLSearchParams()): string {
+  const here = isOnTheWayIn(location.pathname) ? nextPlace() : location.pathname + location.search;
+  if (query.get("reason") !== "signed-out" && here !== "/") query.set("next", here);
+  return query.size ? `${to}?${query}` : to;
 }
+
+export const signInAddress = (reason?: SignInReason): string =>
+  onTheWay("/sign-in", new URLSearchParams(reason && { reason }));
+
+/** The question to make the first admin. */
+export const setupAddress = (): string => onTheWay("/setup");

@@ -29,7 +29,12 @@ export const Message = memo(function Message({ message, onRetry }: MessageProps)
       {tools.length > 0 && (
         <ul aria-label="Tools used" className="border">
           {tools.map((tool) => (
-            <ToolRow key={tool.call_id} tool={tool} />
+            <ToolRow
+              key={tool.call_id}
+              tool={tool}
+              // A command answers with the summary of its tool. Saying it twice only pushes the answer down.
+              isSaidBelow={!!tool.result && content.includes(tool.result.summary)}
+            />
           ))}
         </ul>
       )}

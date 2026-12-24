@@ -17,6 +17,7 @@ from harness.paper import AccountSnapshot, OrderView, TradingState, utc_now
 from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
+from harness.screener import ScreenerData, screener
 from harness.tools import ToolError, ToolResult
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
@@ -255,6 +256,21 @@ async def regime(app: App, as_of: Annotated[date | None, Query(ge=FIRST_DAY)] = 
     return json_response(
         await app.market_cache.get(
             f"regime:{as_of}", lambda: dumps(market_regime(app.provider, as_of))
+        )
+    )
+
+
+@api.get("/market/screener", response_model=ScreenerData, tags=["market"], dependencies=[VIEWER])
+async def market_screener(
+    app: App,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 500,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+) -> Response:
+    """Figures of every stock from daily prices, in the order of the instrument list."""
+    return json_response(
+        await app.market_cache.get(
+            f"screener:{limit}:{offset}",
+            lambda: dumps(screener(app.provider, limit=limit, offset=offset)),
         )
     )
 

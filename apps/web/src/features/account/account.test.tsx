@@ -1,4 +1,5 @@
-import { screen, waitFor } from "@testing-library/react";
+import { focusManager } from "@tanstack/react-query";
+import { act, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
@@ -59,8 +60,9 @@ it("turns two-step sign-in on, and keeps the secrets nowhere", async () => {
       account = { ...ASHA, two_step: true, recovery_codes_left: 2 };
       return ["AAAA-BBBB-CCCC-DDDD", "EEEE-FFFF-GGGG-HHHH"];
     });
+  const getOwnAccount = vi.fn(async () => account);
   const { user } = show("/account", {
-    getOwnAccount: async () => account,
+    getOwnAccount,
     beginTwoStep: async () => ({ secret: "ABCDEFGH", uri: "otpauth://totp/x?secret=ABCDEFGH" }),
     confirmTwoStep,
   });
@@ -72,6 +74,13 @@ it("turns two-step sign-in on, and keeps the secrets nowhere", async () => {
   await user.type(screen.getByLabelText("Code from the app"), "123456");
   expect(await screen.findByText("AAAA-BBBB-CCCC-DDDD")).toBeVisible();
   expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toMatch(/AAAA|ABCD/);
+  // Back from a password manager. The account is asked for again, and the codes must stay.
+  const asked = getOwnAccount.mock.calls.length;
+  act(() => focusManager.setFocused(false));
+  act(() => focusManager.setFocused(true));
+  await waitFor(() => expect(getOwnAccount.mock.calls.length).toBeGreaterThan(asked));
+  act(() => focusManager.setFocused(undefined));
+  expect(screen.getByText("AAAA-BBBB-CCCC-DDDD")).toBeVisible();
   await user.click(button("I saved them"));
   expect(await screen.findByText(/2 of 10 recovery codes are left\. Make new ones/)).toBeVisible();
   expect(screen.queryByText("AAAA-BBBB-CCCC-DDDD")).toBeNull();

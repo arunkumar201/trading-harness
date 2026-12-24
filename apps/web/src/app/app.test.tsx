@@ -8,6 +8,7 @@ import { useChatStore } from "@/features/chat/store";
 import { fakeApi, makeAccount, SAMPLE_META } from "@/test/render";
 import { nextPlace } from "@/lib/route";
 import { closePalette } from "@/workspace/palette-store";
+import { usePreferences } from "@/workspace/preferences";
 
 import { App } from "./app";
 
@@ -264,4 +265,40 @@ it("asks to make the first admin once, and signs them in", async () => {
 it("says what to do on a computer that can't set it up", async () => {
   open({ getSession: async () => ({ required: false, authenticated: false, setup: "closed" }) });
   expect(await screen.findByRole("heading", { name: /isn’t set up yet/ })).toBeVisible();
+});
+
+it("opens the address that was asked for after the sign-in, and never puts the password in it", async () => {
+  usePreferences.setState(usePreferences.getInitialState(), true);
+  const asked = "/?symbol=TCS&dock=news&news=announcements&screen_text=tata";
+  window.history.replaceState(null, "", asked);
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "trader", name: "ravi" });
+  const instrument = {
+    symbol: "TCS",
+    name: "Tata Consultancy",
+    sector: "IT",
+    exchange: "NSE",
+    isin: null,
+  };
+  const user = open({
+    getSession,
+    signIn: async () => {},
+    listInstruments: async () => ({ instruments: [instrument], meta: SAMPLE_META }),
+  });
+  const field = await password();
+  expect(window.location.pathname).toBe("/sign-in");
+  expect(nextPlace()).toBe(asked);
+  await user.type(field, "secret{Enter}");
+  expect(await workspace()).toBeVisible();
+  await waitFor(() => expect(usePreferences.getState().symbol).toBe("TCS"));
+  await waitFor(() => expect(window.location.search).toContain("interval=1d"));
+  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toMatchObject({
+    symbol: "TCS",
+    dock: "news",
+    news: "announcements",
+    screen_text: "tata",
+  });
+  expect(window.location.href).not.toContain("secret");
 });

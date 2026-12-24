@@ -11,6 +11,7 @@ export const COMMANDS: readonly Command[] = [
   { usage: "/price SYMBOL", help: "Recent prices of a stock" },
   { usage: "/backtest momentum", help: "Test a strategy on past prices" },
   { usage: "/replay momentum", help: "Test it order by order, as paper trading would" },
+  { usage: "/forecast SYMBOL", help: "Newest forecast, with how often such ones were right" },
   { usage: "/analyze SYMBOL", help: "Live technical reading of a stock" },
   { usage: "/scan", help: "Watched stocks ranked by that reading" },
   { usage: "/portfolio", help: "Paper cash, holdings and profit" },
@@ -18,6 +19,7 @@ export const COMMANDS: readonly Command[] = [
   { usage: "/sell SYMBOL 10", help: "Draft a paper sell order" },
   { usage: "/cancel ORDER_ID", help: "Cancel an open paper order" },
   { usage: "/news", help: "Latest news and events" },
+  { usage: "/impacts SYMBOL", help: "Headlines that a rule links to a stock, and why" },
   { usage: "/services", help: "What is connected" },
 ];
 
@@ -43,9 +45,18 @@ export function fillCommand(
 
 /** First questions for an empty chat. None of them changes anything but the list of backtests. */
 export function starters(mode: "gemini" | "commands" | undefined, symbol: string): string[] {
-  if (mode !== "gemini") return [`/price ${symbol}`, "/market", "/portfolio", "/backtest momentum"];
+  if (mode !== "gemini") {
+    return [
+      `/price ${symbol}`,
+      `/forecast ${symbol}`,
+      "/market",
+      "/portfolio",
+      "/backtest momentum",
+    ];
+  }
   return [
     `What is the price of ${symbol}, and how has it moved today?`,
+    `What speaks for and against ${symbol} now?`,
     "Which sectors lead the market today?",
     "How is my paper portfolio doing?",
     "Backtest momentum and compare it with the benchmark",

@@ -1,6 +1,5 @@
 import { useEffect } from "react";
 
-import { useInstruments } from "@/api/queries";
 import { AlertWatcher } from "@/features/alerts";
 
 import { CommandPalette } from "./command-palette";
@@ -8,17 +7,15 @@ import { DesktopLayout } from "./desktop-layout";
 import { LayoutsDialog } from "./layouts/layouts-dialog";
 import { NarrowLayout } from "./narrow-layout";
 import { TopBar } from "./top-bar";
-import { followOtherTabs, usePreferences } from "./preferences";
+import { followOtherTabs } from "./preferences";
 import { useMediaQuery } from "./use-media-query";
+import { useUrlSync } from "./use-url-sync";
 
 export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const wide = useMediaQuery("(min-width: 1024px)");
-  const { data } = useInstruments();
-  const fitToMarket = usePreferences((state) => state.fitToMarket);
-  useEffect(() => {
-    if (data) fitToMarket(data.instruments.map(({ symbol }) => symbol));
-  }, [data, fitToMarket]);
+  const isReady = useUrlSync(wide);
   useEffect(followOtherTabs, []);
+  if (!isReady) return null;
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <TopBar />

@@ -1,22 +1,39 @@
+import { useQueryState } from "nuqs";
+import { useEffect } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-/** "all", "mine" for the watchlist, or a sector as "sector:Banks". */
-export type StockScope = "all" | "mine" | `sector:${string}`;
-
-export const sectorOf = (scope: StockScope): string | undefined =>
-  scope.startsWith("sector:") ? scope.slice("sector:".length) : undefined;
-
-export const isScope = (value: string): value is StockScope =>
-  value === "all" || value === "mine" || value.startsWith("sector:");
+import { isStockFilter, STOCKS_PARAM, type StockFilter } from "./url-params";
 
 /** Which stocks this person reads news about, kept in this browser. */
 export const useNewsSettings = create<{
-  stocks: StockScope;
-  setStocks: (stocks: StockScope) => void;
+  stocks: StockFilter;
+  setStocks: (stocks: StockFilter) => void;
 }>()(
   persist((set) => ({ stocks: "all", setStocks: (stocks) => set({ stocks }) }), {
     name: "harness.news",
-    version: 1,
+    version: 2,
+    // Version 1 said "mine" for the watchlist.
+    migrate: (old) => {
+      const stocks = (old as { stocks?: unknown } | null)?.stocks;
+      if (stocks === "mine") return { stocks: "watchlist" };
+      return { stocks: isStockFilter(stocks) ? stocks : "all" };
+    },
   }),
 );
+
+/** The address wins. Without one there, the last choice goes into it, so that it always says what shows. */
+export function useStockFilter(): [StockFilter, (stocks: StockFilter) => void] {
+  const [asked, setAsked] = useQueryState("news_stocks", STOCKS_PARAM);
+  const { stocks: kept, setStocks: keep } = useNewsSettings();
+  useEffect(() => {
+    if (asked === null && kept !== "all") void setAsked(kept);
+  }, [asked, kept, setAsked]);
+  return [
+    asked ?? kept,
+    (next) => {
+      keep(next);
+      void setAsked(next === "all" ? null : next);
+    },
+  ];
+}

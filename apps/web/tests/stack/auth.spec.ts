@@ -8,9 +8,10 @@ const OTHER = "seven loud blue kites";
 
 /** The code an authenticator app shows. A code works once, so ask for the next one when needed. */
 function codeFor(secret: string, stepsAhead = 0): string {
+  // The base32 alphabet.
   const bits = [...secret]
     .map((letter) =>
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(letter).toString(2).padStart(5, "0"), // the base32 alphabet, pragma: allowlist secret
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(letter).toString(2).padStart(5, "0"), // pragma: allowlist secret
     )
     .join("");
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));
@@ -63,7 +64,7 @@ test("first run: makes the first admin, and from then on everyone signs in", asy
   await expect(page).toHaveURL(/\/sign-in\?next=%2Faccount%2Froles$/);
   await expect(page.getByLabel("Name")).toBeFocused();
   await makeAdmin(page);
-  await expect(page).toHaveURL(`${stack.url}/`);
+  await expect(page).toHaveURL(`${stack.url}/account/roles`);
   await page.getByRole("button", { name: /Signed in as asha/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page.getByRole("status").filter({ hasText: "You are signed out." })).toBeVisible();
@@ -119,7 +120,7 @@ test("never goes to another site after a sign-in", async ({ page, stack }) => {
   await page.goto("/sign-in?next=%2F%5Cevil.example");
   await signIn(page);
   await expect(banner(page)).toContainText("Owner, admin");
-  await expect(page).toHaveURL(`${stack.url}/`);
+  await expect(page).toHaveURL(new RegExp(`^${stack.url}/(\\?symbol=.*)?$`));
 });
 
 test("a new person changes the temporary password, and sees what a viewer can't do", async ({

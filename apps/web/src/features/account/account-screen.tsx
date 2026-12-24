@@ -15,7 +15,7 @@ import { EmptyState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 import { UsersSection } from "@/features/admin";
 import { SignedInAs } from "@/features/session/signed-in-as";
-import { navigate } from "@/lib/route";
+import { backToWorkspace, navigate } from "@/lib/route";
 import { cn } from "@/lib/utils";
 
 import { RolesPage } from "./roles-page";
@@ -75,7 +75,7 @@ export function AccountScreen({ path }: { path: string }) {
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-2 sm:px-3">
-        <Button variant="ghost" size="sm" onClick={() => navigate("/")}>
+        <Button variant="ghost" size="sm" onClick={backToWorkspace}>
           <ArrowLeftIcon aria-hidden /> Workspace
         </Button>
         <span aria-hidden className="h-4 border-l" />

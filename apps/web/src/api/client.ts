@@ -24,6 +24,7 @@ import type {
   MarketOverview,
   MarketRegime,
   NewUser,
+  OrderPage,
   OrderTicket,
   OrderView,
   PaperPerformance,
@@ -38,6 +39,7 @@ import type {
   StockForecasts,
   Timeframe,
   ToolResult,
+  TradingState,
   TwoStepSetup,
   User,
   UserChange,
@@ -120,6 +122,11 @@ export interface HarnessApi {
   getRisk(options?: CallOptions): Promise<RiskData>;
   /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
   getAudit(before: number | null, options?: CallOptions): Promise<AuditPage>;
+  /**
+   * Every order there ever was, newest first. The account carries only the newest ones. `cursor` is the
+   * `next_cursor` of the page above, or null.
+   */
+  getOrders(cursor: string | null, options?: CallOptions): Promise<OrderPage>;
   /** A refused order resolves with status REJECTED and a reason. It does not reject. */
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
   /**
@@ -132,6 +139,8 @@ export interface HarnessApi {
   dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
+  /** "REDUCING" takes only sells and cancels the waiting buys. Allowing more needs a recent sign-in. */
+  setTradingState(state: TradingState, reason: string): Promise<AccountSnapshot>;
 
   /** The saved layouts of the person who is signed in, by name. */
   listLayouts(options?: CallOptions): Promise<Layout[]>;

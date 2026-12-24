@@ -90,7 +90,7 @@ export const marketRegime = object<MarketRegime>({
   meta: dataMeta,
 });
 
-export const screenerData = object<ScreenerData>({
+export const screenerPage = object<ScreenerData & { total: number }>({
   rows: list(
     object({
       symbol: stockKey,
@@ -105,6 +105,7 @@ export const screenerData = object<ScreenerData>({
       low_52w: number,
     }),
   ),
+  total: number,
   meta: dataMeta,
 });
 

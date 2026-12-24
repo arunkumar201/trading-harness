@@ -15,11 +15,9 @@ import { safeUrl } from "@/lib/safe-url";
 
 import { STATUS_WORDS } from "./status-words";
 
-const SIDES = [
-  ["for", "Claims for the stock"],
-  ["against", "Claims against the stock"],
-  ["neutral", "Other claims"],
-] as const satisfies readonly (readonly [ResearchSide, string])[];
+/** What the backend and the sample write in place of a model's name. */
+const NO_MODEL = /^facts only\b/;
+const isAboutNoModel = (warning: string) => warning.startsWith("No AI model is connected");
 
 /** One run: how far it is, and its report once it is done. */
 export function ReportView({ id }: { id: string }) {
@@ -90,6 +88,13 @@ function StopButton({ id }: { id: string }) {
 function Report({ report }: { report: ResearchReport }) {
   const id = useId();
   const sourceId = (index: number) => `${id}-source-${index}`;
+  const hasModel = !NO_MODEL.test(report.model);
+  // The note says it already, in the same words.
+  const noModelWarning = hasModel ? undefined : report.warnings.find(isAboutNoModel);
+  const limits = report.warnings.filter((warning) => warning !== noModelWarning);
+  const claimsOn = (side: ResearchSide) => report.claims.filter((claim) => claim.side === side);
+  const other = claimsOn("neutral");
+  const shared = { sources: report.sources, sourceId };
   return (
     <article className="flex flex-col gap-3 px-3 py-2">
       <header>
@@ -103,35 +108,39 @@ function Report({ report }: { report: ResearchReport }) {
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          {formatDateTime(report.created_at)} IST. Model: {report.model}
+          {formatDateTime(report.created_at)} IST. {!hasModel && "No AI model"}
+          {hasModel && (
+            <>
+              Written by the AI model <bdi>{report.model}</bdi>
+            </>
+          )}
         </p>
       </header>
-      {report.warnings.length > 0 && (
+      {!hasModel && (
+        <p role="note" className="border-l-2 border-foreground/40 pl-2">
+          <strong className="font-medium">No AI model wrote this.</strong>{" "}
+          {noModelWarning ?? "It lists what was found, without analysing it."}
+        </p>
+      )}
+      {limits.length > 0 && (
         <Section title="Limits of this report">
-          <TextList label="Limits" items={report.warnings} />
+          <TextList label="Limits" items={limits} />
         </Section>
       )}
-      <Section title="Claims">
-        {/* Side by side where there is room, so the case for never stands alone. */}
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-3">
-          {SIDES.map(([side, title]) => {
-            const claims = report.claims.filter((claim) => claim.side === side);
-            if (!claims.length) return null;
-            return (
-              <div key={side}>
-                <h5 className="mb-1 text-xs font-medium">{title}</h5>
-                <ol aria-label={title} className="flex flex-col gap-2">
-                  {claims.map((claim, i) => (
-                    // Two claims can say the same, and the list is never reordered.
-                    // oxlint-disable-next-line react/no-array-index-key
-                    <Claim key={i} claim={claim} sources={report.sources} sourceId={sourceId} />
-                  ))}
-                </ol>
-              </div>
-            );
-          })}
-        </div>
-      </Section>
+      {/* Side by side where there is room, and both always there, so neither stands alone. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(16rem,100%),1fr))] gap-3">
+        <Section title="For the stock">
+          <Claims label="Claims for the stock" claims={claimsOn("for")} {...shared} />
+        </Section>
+        <Section title="Against the stock">
+          <Claims label="Claims against the stock" claims={claimsOn("against")} {...shared} />
+        </Section>
+      </div>
+      {other.length > 0 && (
+        <Section title="Neither for nor against">
+          <Claims label="Other claims" claims={other} {...shared} />
+        </Section>
+      )}
       {report.points_to_weigh.length > 0 && (
         <Section title="Points to weigh">
           <TextList label="Points to weigh" items={report.points_to_weigh} />
@@ -161,7 +170,7 @@ function Report({ report }: { report: ResearchReport }) {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section>
-      <h4 className="mb-1 text-xs font-medium text-muted-foreground">{title}</h4>
+      <h4 className="mb-1 border-b pb-0.5 text-xs font-medium text-muted-foreground">{title}</h4>
       {children}
     </section>
   );
@@ -177,6 +186,24 @@ function TextList({ label, items }: { label: string; items: readonly string[] })
         </li>
       ))}
     </ul>
+  );
+}
+
+/** With none, it says so: an empty column could pass for one that did not load. */
+function Claims({
+  label,
+  claims,
+  ...shared
+}: Omit<ClaimProps, "claim"> & { label: string; claims: readonly ResearchClaim[] }) {
+  if (!claims.length) return <p className="text-muted-foreground">Nothing was found.</p>;
+  return (
+    <ol aria-label={label} className="flex flex-col gap-2">
+      {claims.map((claim, i) => (
+        // Two claims can say the same, and the list is never reordered.
+        // oxlint-disable-next-line react/no-array-index-key
+        <Claim key={i} claim={claim} {...shared} />
+      ))}
+    </ol>
   );
 }
 

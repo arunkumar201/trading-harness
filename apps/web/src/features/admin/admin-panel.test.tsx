@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { LimitSet, User } from "@/api/types";
+import { createSampleApi } from "@/api/sample";
 import { renderPanel, signedInAs } from "@/test/render";
 
 import { AdminPanel } from ".";
@@ -344,4 +345,12 @@ it("asks for the code too when the person who signs in again has two-step sign-i
   expect(signInWithCode).toHaveBeenCalledExactlyOnceWith("123456");
   await user.click(button("Turn off"));
   expect(changeUser).toHaveBeenCalledTimes(2);
+});
+
+it("shows the roles and the fixed limits in the sample, which has no users", async () => {
+  renderPanel(<AdminPanel />, createSampleApi({ storage: null, latencyMs: 0, tickMs: 60_000 }));
+  expect(await screen.findByRole("heading", { name: "What each role may do" })).toBeVisible();
+  expect(await screen.findByRole("row", { name: /^Value of one order ₹/ })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
 });

@@ -114,6 +114,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "instruments": (await ask("GET", "/api/v1/market/instruments"))["meta"],
         "overview": (await ask("GET", "/api/v1/market/overview"))["meta"],
         "regime": (await ask("GET", "/api/v1/market/regime"))["meta"],
+        "screener": (await ask("GET", "/api/v1/market/screener"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
             "meta"

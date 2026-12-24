@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+import { ApiError } from "./client";
 import { useApi } from "./context";
 import { researchAnswer, researchRuns, researchState } from "./http/analyst-shapes";
 import { runTool } from "./tool-queries";
@@ -33,15 +34,27 @@ export const useResearchRuns = () => {
   });
 };
 
-export const useResearchReport = (id: string) => {
+export const useResearchReport = (id: string | null) => {
   const api = useApi();
   return useQuery({
-    queryKey: keys.report(id),
+    enabled: id !== null,
+    queryKey: keys.report(id ?? ""),
     queryFn: ({ signal }) =>
       runTool(api, "get_research_report", { run_id: id }, researchAnswer, { signal }),
     refetchInterval: ({ state }) =>
       state.data && isActive(state.data.data.status) ? 2 * SECOND : false,
   });
+};
+
+/**
+ * Why a run that a link asked for can't be had, or null. The tool answers for a run that is gone with
+ * the same error as anything else it refuses, so the list of runs has to agree.
+ */
+export const useResearchRefusal = (id: string | null): Error | null => {
+  const { data, error } = useResearchReport(id);
+  const { data: list } = useResearchRuns();
+  if (data || !list || list.data.runs.some(({ run_id }) => run_id === id)) return null;
+  return error instanceof ApiError && error.status >= 400 && error.status < 500 ? error : null;
 };
 
 /** Costs model tokens. The backend limits how many may wait and how many run in a day. */

@@ -2,7 +2,7 @@ import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
-import type { DataMeta, EventsData, MarketOverview } from "@/api/types";
+import type { DataMeta, EventsData, MarketOverview, ServicesData } from "@/api/types";
 import { renderPanel, SAMPLE_META } from "@/test/render";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -36,9 +36,24 @@ const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
     bars: [BAR],
     meta: { ...REAL, adjusted: false, issues: ["2 x missing session"] },
   }),
+  getServices: async () => services,
   getEvents: async () => news({ health: "down", detail: "It stopped answering at 10:00." }),
   ...extra,
 });
+const services: ServicesData = {
+  services: [
+    { name: "market", title: "Market data", health: "ok", detail: "40 stocks.", tools: [] },
+    {
+      name: "news",
+      title: "WorldMonitor",
+      health: "not_configured",
+      detail: "Set WORLDMONITOR_URL.",
+      tools: [],
+    },
+  ],
+  chat: { mode: "commands", model: null },
+  live_trading: false,
+};
 const part = (title: RegExp | string) => {
   const item = screen.getByRole("heading", { name: title }).closest("li");
   if (!item) throw new Error("Not in a list");
@@ -110,4 +125,15 @@ it("says when a stock has no prices", async () => {
     }),
   );
   expect(await screen.findByText("It has no prices.")).toBeVisible();
+});
+
+const row = (name: string) => screen.getByRole("row", { name: new RegExp(`^${name}`) });
+
+it("lists every service in its own words, with the chat and real orders", async () => {
+  renderPanel(<DataStatusPanel />, backend());
+  await screen.findByRole("table", { name: "Services and how each one is" });
+  expect(row("Market data")).toHaveTextContent(/Working.*40 stocks\./);
+  expect(row("WorldMonitor")).toHaveTextContent(/Not connected.*Set WORLDMONITOR_URL\./);
+  expect(row("Chat")).toHaveTextContent("Commands only");
+  expect(row("Real orders")).toHaveTextContent(/Off.*Paper money only/);
 });

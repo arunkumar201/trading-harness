@@ -76,8 +76,16 @@ export function TradingState({ account }: { account: AccountSnapshot | undefined
             title={reason ?? undefined}
             className={cn("rounded-sm px-1.5 py-0.5 text-xs font-semibold", TONE[state])}
           >
+            {/* A small window needs the room for the two buttons beside it. */}
+            {state === "REDUCING" && (
+              <span aria-hidden className="xl:hidden">
+                Only sells
+              </span>
+            )}
             <span className="sr-only">Trading: </span>
-            {STATE_WORD[state]}
+            <span className={cn(state === "REDUCING" && "max-xl:sr-only")}>
+              {STATE_WORD[state]}
+            </span>
             {reason && <span className="sr-only">. {reason}</span>}
           </span>
         )}
@@ -94,9 +102,9 @@ export function TradingState({ account }: { account: AccountSnapshot | undefined
           aria-disabled={isPending || refusal !== null || undefined}
           onClick={() => !refusal && stop()}
         >
-          <OctagonXIcon aria-hidden />
-          <span className="hidden sm:inline">{isPending ? "Stopping" : "Stop trading"}</span>
-          <span className="sm:hidden">Stop</span>
+          <OctagonXIcon aria-hidden className={cn(state === "REDUCING" && "max-xl:hidden")} />
+          <span className="hidden xl:inline">{isPending ? "Stopping" : "Stop trading"}</span>
+          <span className="xl:hidden">Stop</span>
         </Button>
       )}
       {!halted && refusal && (

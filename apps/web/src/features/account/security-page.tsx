@@ -13,7 +13,7 @@ import { RecoveryCodes, TwoStepSetupFlow } from "@/features/auth/two-step-setup"
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 import { formatDate } from "@/lib/format";
-import { navigate } from "@/lib/route";
+import { navigate, setupAddress } from "@/lib/route";
 
 import { Section } from "./section";
 
@@ -67,7 +67,7 @@ function NoAccount({ kind }: { kind: "owner" | "local" }) {
       }
     >
       {canMakeOne ? (
-        <Button className="w-fit" onClick={() => navigate("/setup")}>
+        <Button className="w-fit" onClick={() => navigate(setupAddress())}>
           Make the first admin account
         </Button>
       ) : (
@@ -138,14 +138,23 @@ function ChangePassword({ account }: { account: OwnAccount }) {
 function TwoStep({ account }: { account: OwnAccount }) {
   const queries = useQueryClient();
   const refresh = () => queries.invalidateQueries({ queryKey: keys.me });
-  if (!account.two_step) {
+  // The account is asked for again when the window gets the focus back, as after saving the codes
+  // in a password manager. They must still be there then.
+  const [saving, setSaving] = useState(false);
+  if (!account.two_step || saving) {
     return (
       <Section
         title="Two-step sign-in"
         about="Ask for a code from your phone on top of the password, so that a stolen password alone opens nothing."
-        aside={<Badge variant="outline">Off</Badge>}
+        aside={<Badge variant={saving ? "default" : "outline"}>{saving ? "On" : "Off"}</Badge>}
       >
-        <TwoStepSetupFlow onDone={() => void refresh()} />
+        <TwoStepSetupFlow
+          onTurnedOn={() => setSaving(true)}
+          onDone={async () => {
+            await refresh();
+            setSaving(false);
+          }}
+        />
       </Section>
     );
   }

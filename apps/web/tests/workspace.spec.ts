@@ -236,3 +236,64 @@ test("saves a layout and draws a level without a mouse, and keeps both after a r
   await page.getByRole("button", { name: "Draw" }).press("Enter");
   await expect(page.getByRole("list", { name: /Drawings on/ })).toContainText("Level at");
 });
+
+/** The view that the next test sets up. */
+const shows = async (target: Page) => {
+  await expect(target.getByRole("searchbox", { name: /^Filter by symbol/ })).toHaveValue("bank");
+  await expect(target.getByRole("radio", { name: "Announcements" })).toBeChecked();
+  await expect(target.getByRole("radio").filter({ hasText: "1W" }).first()).toBeChecked();
+};
+
+test("opens the view of a link in another browser, and after a reload", async ({
+  page,
+  browser,
+}) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Screener" }).click();
+  await page.getByRole("searchbox", { name: "Filter by symbol or company" }).fill("bank");
+  await page.getByRole("tab", { name: "News" }).click();
+  await page.getByRole("radio", { name: "Announcements" }).click();
+  await page.getByRole("radio").filter({ hasText: "1W" }).first().click();
+  await expect(page).toHaveURL(/dock=news/);
+  await expect(page).toHaveURL(/interval=1w/);
+  await expect(page).toHaveURL(/screen_text=bank/);
+  await page.reload();
+  await shows(page);
+  const other = await (await browser.newContext()).newPage();
+  await other.goto(page.url());
+  await shows(other);
+  await other.context().close();
+});
+
+test("goes back and forward through stocks and tabs", async ({ page }) => {
+  await open(page);
+  const chart = page.getByRole("region", { name: "Chart" }).getByRole("heading");
+  await page.getByRole("button", { name: /^TCS.*Tata Consultancy/ }).click();
+  await expect(chart).toContainText("TCS");
+  await expect(page).toHaveURL(/symbol=TCS/);
+  await page.getByRole("tab", { name: "Orders" }).click();
+  await expect(page).toHaveURL(/dock=orders/);
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "Positions" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(chart).toContainText("TCS");
+  await page.goBack();
+  await expect(chart).toContainText("RELIANCE");
+  await page.goForward();
+  await expect(chart).toContainText("TCS");
+});
+
+test("opens as usual for an address with values it doesn't know", async ({ page }) => {
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  await page.goto("/?symbol=%3Cscript%3E&interval=2y&dock=admin&left=__proto__&screen_sort=x");
+  await expect(page.getByRole("region", { name: "Chart" }).getByRole("heading")).toContainText(
+    "RELIANCE",
+  );
+  // Sample data has no logins, so no panel is kept from anyone.
+  await expect(page.getByRole("tab", { name: "Admin" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Positions" })).toBeVisible();
+  expect(failures).toEqual([]);
+});

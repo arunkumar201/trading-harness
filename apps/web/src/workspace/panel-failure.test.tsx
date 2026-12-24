@@ -89,7 +89,7 @@ it.each([
   ["getRegime", ["watchlist"]],
   ["getEvents", ["data"]],
   ["listBacktests", ["backtests"]],
-  ["runTool", ["alerts", "research"]],
+  ["runTool", ["alerts", "predictions", "research"]],
   ["getForecasts", ["predictions"]],
 ] satisfies [keyof HarnessApi, PanelId[]][])(
   "shows a failed %s only in the panels that need it",

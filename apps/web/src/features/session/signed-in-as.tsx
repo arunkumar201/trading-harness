@@ -19,7 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { navigate } from "@/lib/route";
+import { navigate, setupAddress } from "@/lib/route";
 import { cn } from "@/lib/utils";
 
 import { useSignOut } from "./use-sign-out";
@@ -70,7 +70,7 @@ export function SignedInAs({ className }: { className?: string }) {
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {session.setup === "open" && (
-          <DropdownMenuItem onSelect={() => navigate("/setup")}>
+          <DropdownMenuItem onSelect={() => navigate(setupAddress())}>
             <UserRoundPlusIcon aria-hidden /> Make the first admin
           </DropdownMenuItem>
         )}

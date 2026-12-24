@@ -5,6 +5,7 @@ import {
   QueryClientProvider,
   useQueryClient,
 } from "@tanstack/react-query";
+import { NuqsAdapter } from "nuqs/adapters/react";
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
@@ -20,7 +21,14 @@ import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features
 import { SignIn } from "@/features/auth/sign-in";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
-import { isOnTheWayIn, navigate, nextPlace, signInAddress, usePath } from "@/lib/route";
+import {
+  isOnTheWayIn,
+  navigate,
+  nextPlace,
+  setupAddress,
+  signInAddress,
+  usePath,
+} from "@/lib/route";
 import { LiveFeed } from "@/live/feed";
 import { FeedContext } from "@/live/hooks";
 import { useDark } from "@/workspace/theme";
@@ -110,7 +118,7 @@ function Screen() {
         navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
       }
     } else if (gate === "setup") {
-      if (path !== "/setup") navigate("/setup", { replace: true });
+      if (path !== "/setup") navigate(setupAddress(), { replace: true });
     } else if (gate === null && isOnTheWayIn(path)) {
       navigate(nextPlace(), { replace: true });
     }
@@ -163,6 +171,8 @@ function Screen() {
       />
     );
   }
+  // The workspace reads its view from the address, so it must not open before the way back is in there.
+  if (isOnTheWayIn(path)) return <LoadingState label="Opening the workspace" />;
   return (
     <>
       {isAccountPath(path) ? <AccountScreen path={path} /> : <Workspace onSignedOut={signedOut} />}
@@ -183,7 +193,9 @@ export function App({ api }: { api: HarnessApi }) {
       <QueryClientProvider client={queries}>
         <FeedContext value={feed}>
           <TooltipProvider delayDuration={400}>
-            <Screen />
+            <NuqsAdapter>
+              <Screen />
+            </NuqsAdapter>
           </TooltipProvider>
           <Toaster theme={dark ? "dark" : "light"} />
         </FeedContext>

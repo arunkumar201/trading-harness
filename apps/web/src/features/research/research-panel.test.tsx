@@ -301,3 +301,32 @@ it("says when the backend has no research, or sends what this app can't read", a
   renderPanel(<ResearchPanel />, withReport({ claims: "none" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("field data.claims");
 });
+
+it("shows the newest run, and says so, when the one of a link isn't there", async () => {
+  useIntents.setState({ researchId: "gone" });
+  const api = backend({
+    list_research_runs: () => answer({ runs: [run("a", "done")] }),
+    get_research_report: ({ run_id }) => {
+      if (run_id === "a") return answer(report());
+      throw new ApiError("tool_error", "There is no research run with the id gone.", 400);
+    },
+  });
+  renderPanel(<ResearchPanel />, api);
+  expect(await screen.findByText(/TCS will double/)).toBeVisible();
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "There is no research run with the id gone. Below is the newest one.",
+  );
+});
+
+it("says when no AI model wrote the report, and which one did", async () => {
+  const facts = renderPanel(<ResearchPanel />, withReport({ model: "facts only (no AI model)" }));
+  expect(await screen.findByRole("note")).toHaveTextContent("No AI model wrote this.");
+  // Both columns stay, so that a case for or against can't be missed.
+  expect(screen.getByRole("heading", { name: "For the stock" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Against the stock" })).toBeVisible();
+  expect(screen.getAllByText("Nothing was found.")).toHaveLength(2);
+  facts.unmount();
+  renderPanel(<ResearchPanel />, withReport());
+  expect(await screen.findByText(/Written by the AI model/)).toHaveTextContent("test-model");
+  expect(screen.queryByRole("note")).toBeNull();
+});

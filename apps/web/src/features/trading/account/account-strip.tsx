@@ -1,44 +1,50 @@
-import type { ReactNode } from "react";
-
 import { useAccount } from "@/api/queries";
 import type { AccountSnapshot } from "@/api/types";
-import { SampleBadge } from "@/components/sample-badge";
-import { Button } from "@/components/ui/button";
-import { formatInr, formatInrWhole, formatPercent, formatSignedInr, toneClass } from "@/lib/format";
-import { toNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { useWatchSymbols } from "@/live/hooks";
 
+import { NoAccount, PaperBadges } from "./account-figures";
+import { useFigures, type FigureId } from "./figures";
 import { TradingState } from "./trading-state";
-import { useLiveHoldings } from "./use-live-holdings";
 
+/** Which windows have room for each figure beside the rest of the top bar. */
+const SHOWN: readonly [FigureId, string][] = [
+  ["equity", "max-[379px]:hidden sm:max-[1100px]:hidden"],
+  ["day", "hidden min-[1200px]:block"],
+  ["open", "hidden min-[1680px]:block"],
+  ["total", "hidden min-[1440px]:block"],
+  ["cash", "hidden min-[1840px]:block"],
+  ["exposure", "hidden min-[1840px]:block"],
+  ["loss", "hidden min-[1300px]:block"],
+];
+
+/** The same while the state and the way back stand beside them. */
+const SHOWN_LIMITED: readonly [FigureId, string][] = [
+  ["equity", "max-xl:hidden"],
+  ["day", "hidden min-[1440px]:block"],
+  ["total", "hidden min-[1680px]:block"],
+  ["loss", "hidden min-[1440px]:block"],
+];
+
+/** The account as a part of the top bar, with the trading state. `AccountFigures` is a row of its own. */
 export function AccountStrip() {
   const { data: account, isError, refetch } = useAccount();
   // One place for all cases, so a stop that is on its way isn't lost when the account loads.
   return (
     <section
       aria-label="Paper account"
-      className="flex h-12 items-center gap-2 whitespace-nowrap sm:gap-4"
+      className="flex h-12 items-center gap-2 whitespace-nowrap xl:gap-4"
     >
       {account ? (
         <>
-          <SampleBadge label="Paper money" className="hidden lg:inline-flex" />
+          <PaperBadges synthetic={false} className="hidden lg:flex" />
           <LiveFigures account={account} />
         </>
+      ) : isError ? (
+        <NoAccount onRetry={() => void refetch()} />
       ) : (
-        <div role="status" className="flex items-center gap-2">
-          {isError ? (
-            <>
-              <span className="hidden text-destructive sm:inline">Paper account did not load</span>
-              <span className="text-destructive sm:hidden">No account</span>
-              <Button size="xs" variant="outline" onClick={() => void refetch()}>
-                Try again
-              </Button>
-            </>
-          ) : (
-            <span className="text-muted-foreground">Loading paper account</span>
-          )}
-        </div>
+        <p role="status" className="text-muted-foreground">
+          Loading paper account
+        </p>
       )}
       <TradingState account={account} />
     </section>
@@ -46,52 +52,21 @@ export function AccountStrip() {
 }
 
 function LiveFigures({ account }: { account: AccountSnapshot }) {
-  const { positions, cash } = account;
-  const start = toNumber(account.starting_cash);
-  useWatchSymbols(positions.map((position) => position.symbol));
-  // Cash held for waiting orders is still in `cash`, so nothing is missing or counted twice.
-  const equity = toNumber(cash) + useLiveHoldings(positions);
-  const pnl = equity - start;
+  const figures = useFigures(account);
   return (
-    <dl
-      className={cn(
-        "flex items-center gap-4",
-        // Two buttons and the state need the room on a phone.
-        account.trading_state === "REDUCING" && "max-sm:hidden",
-      )}
-    >
-      <Figure name="Equity" title={formatInr(equity)}>
-        {formatInrWhole(equity)}
-      </Figure>
-      <Figure name="P&L since start" className="hidden md:block">
-        <span className={toneClass(pnl)}>
-          {formatSignedInr(pnl)} {formatPercent(start ? (pnl / start) * 100 : null)}
-        </span>
-      </Figure>
-      <Figure name="Cash" title={formatInr(cash)} className="hidden xl:block">
-        {formatInrWhole(cash)}
-      </Figure>
+    <dl className="flex items-center gap-4">
+      {(account.trading_state === "ACTIVE" ? SHOWN : SHOWN_LIMITED).map(([id, className]) => {
+        const { name, value, note, missing } = figures[id];
+        return (
+          <div key={id} title={note} className={cn("leading-tight", className)}>
+            <dt className="text-2xs text-muted-foreground">{name}</dt>
+            <dd className="font-medium">
+              {value}
+              {missing && <span className="sr-only"> {note}</span>}
+            </dd>
+          </div>
+        );
+      })}
     </dl>
-  );
-}
-
-function Figure({
-  name,
-  title,
-  className,
-  children,
-}: {
-  name: string;
-  title?: string;
-  className?: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className={cn("leading-tight", className)}>
-      <dt className="text-2xs text-muted-foreground">{name}</dt>
-      <dd className="font-medium" title={title}>
-        {children}
-      </dd>
-    </div>
   );
 }
