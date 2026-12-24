@@ -26,22 +26,25 @@ export function CompanyReturn({ organisation, onSignedIn, onCode }: Props) {
   const api = useApi();
   // The answer works once, so it must not be sent twice when React runs the effect again.
   const sent = useRef(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [answer] = useState(() => {
+    const query = new URLSearchParams(location.search);
+    const [code, state, iss] = ["code", "state", "iss"].map((name) => query.get(name));
+    return code && state ? { code, state, ...(iss && { iss }) } : null;
+  });
+  // Not the words that came along: anyone can write an address.
+  const [problem, setProblem] = useState(answer ? null : STOPPED);
 
   useEffect(() => {
     if (sent.current) return;
     sent.current = true;
-    const answer = new URLSearchParams(location.search);
     // Out of the address, so that it stays in no history.
     history.replaceState(history.state, "", location.pathname);
-    const [code, state, iss] = ["code", "state", "iss"].map((name) => answer.get(name));
-    // Not the words that came along: anyone can write an address.
-    if (!code || !state) return setProblem(STOPPED);
+    if (!answer) return;
     api
-      .finishCompanySignIn({ organisation, code, state, ...(iss && { iss }) })
+      .finishCompanySignIn({ organisation, ...answer })
       .then((next) => (next === "code" ? onCode() : onSignedIn()))
       .catch((error: unknown) => setProblem(errorMessage(error)));
-  }, [api, organisation, onSignedIn, onCode]);
+  }, [answer, api, organisation, onSignedIn, onCode]);
 
   if (problem === null) return <LoadingState label="Signing you in" />;
   return (

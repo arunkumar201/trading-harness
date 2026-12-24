@@ -6,6 +6,7 @@
  * before the organisations goes to the first person of the first organisation who signs in here.
  */
 
+import { useSyncExternalStore } from "react";
 import { createJSONStorage, type StateStorage } from "zustand/middleware";
 
 import type { Session } from "@/api/types";
@@ -99,11 +100,17 @@ function takeOver(): void {
   }
 }
 
-export const isTheirs = (next: string): boolean => next === person;
+const watchers = new Set<() => void>();
+const watch = (watcher: () => void): (() => void) => {
+  watchers.add(watcher);
+  return () => watchers.delete(watcher);
+};
+/** Whose belongings the stores hold now. */
+export const useHolder = (): string => useSyncExternalStore(watch, () => person);
 
 /** From here on the stores hold what `next` kept. Call it before any screen of theirs shows. */
 export function handOver(next: string): void {
-  if (isTheirs(next)) return;
+  if (next === person) return;
   person = next;
   if (next.startsWith(`${FIRST_ORGANISATION}/`)) takeOver();
   // Emptied first and without saving, or a person with nothing kept would get the last one's.
@@ -114,4 +121,5 @@ export function handOver(next: string): void {
     switching = false;
   }
   for (const { load } of stores) load();
+  for (const watcher of watchers) watcher();
 }
