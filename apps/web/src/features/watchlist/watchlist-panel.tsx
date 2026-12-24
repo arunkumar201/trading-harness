@@ -4,15 +4,16 @@ import { useAccountIsSample, useInstruments } from "@/api/queries";
 import { EmptyState } from "@/components/panel-states";
 import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { useWatchSymbols } from "@/live/hooks";
-import { usePreferences } from "@/workspace/preferences";
+import { usePreferences, watchedIn } from "@/workspace/preferences";
 import { useWatchlistUnsaved } from "@/workspace/use-watchlist-sync";
 
 import { AddSymbol } from "./add-symbol";
+import { ListPicker } from "./list-picker";
 import { useRowControls } from "./use-row-controls";
 import { WatchlistRow } from "./watchlist-row";
 
 export function WatchlistPanel() {
-  const watchlist = usePreferences((state) => state.watchlist);
+  const watchlist = usePreferences(watchedIn);
   const selected = usePreferences((state) => state.symbol);
   const setSymbol = usePreferences((state) => state.setSymbol);
   const addToWatchlist = usePreferences((state) => state.addToWatchlist);
@@ -28,7 +29,7 @@ export function WatchlistPanel() {
 
   const pick = useCallback(
     (symbol: string) => {
-      if (usePreferences.getState().watchlist.includes(symbol)) setSymbol(symbol);
+      if (watchedIn(usePreferences.getState()).includes(symbol)) setSymbol(symbol);
       else addToWatchlist(symbol);
     },
     [addToWatchlist, setSymbol],
@@ -40,7 +41,10 @@ export function WatchlistPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <AddSymbol watchlist={watchlist} inputRef={rows.addRef} onPick={pick} />
+      <div className="relative flex shrink-0 border-b">
+        <ListPicker />
+        <AddSymbol watchlist={watchlist} inputRef={rows.addRef} onPick={pick} />
+      </div>
       {!saidAbove && <SamplePricesBadge className="mx-3 my-0.5 self-start" />}
       {watchlist.length ? (
         <ul

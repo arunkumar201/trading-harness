@@ -3,7 +3,7 @@ import { parseAsBoolean, parseAsNumberLiteral, parseAsStringLiteral, useQuerySta
 
 export const VIEWS = ["stock", "rankings"] as const;
 /** The horizons that the backend's models have, in sessions. */
-export const HORIZONS = [5, 20] as const;
+export const HORIZONS = [1, 5, 10, 20] as const;
 
 /** A place to go back to. The other two are settings, which replace the entry in the history. */
 const VIEW_PARAM = parseAsStringLiteral(VIEWS)

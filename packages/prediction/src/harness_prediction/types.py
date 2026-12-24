@@ -68,7 +68,9 @@ class ForecastSpec(Record):
 
 
 DEFAULT_SPECS: tuple[ForecastSpec, ...] = (
+    ForecastSpec(horizon=1, target=0.02, loss=0.02),
     ForecastSpec(horizon=5, target=0.03, loss=0.03),
+    ForecastSpec(horizon=10, target=0.05, loss=0.05),
     ForecastSpec(horizon=20, target=0.08, loss=0.06),
 )
 
