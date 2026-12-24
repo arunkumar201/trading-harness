@@ -15,6 +15,7 @@ import { sampleEvents } from "./events";
 import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
 import { SampleLayouts } from "./layouts";
+import { sampleMacroDetail, sampleMacroList } from "./macro";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -216,9 +217,21 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     resetTwoStep: noAdmin,
     getLimits: noAdmin,
     setLimits: noAdmin,
+    getMacroSeries: read(() => sampleMacroList(now())),
+    getMacroDetail: (id, days, { signal } = {}) =>
+      respond(() => {
+        const found = sampleMacroDetail(id, days, now());
+        if (!found) throw new ApiError("not_found", "There is no such macro series.", 404);
+        return found;
+      }, signal),
+    getDailySources: read(() => []),
+    listBackfills: read(() => []),
+    startBackfill: noAdmin,
+    cancelBackfill: noAdmin,
     // Its headlines are among the samples. Add an integration here once the sample has data for it.
     getIntegrations: read(() => [
       { id: "worldmonitor", title: "WorldMonitor", on: true, state: "live" },
+      { id: "openbb", title: "OpenBB macro data", on: true, state: "live" },
     ]),
     listIntegrations: noAdmin,
     changeIntegration: noAdmin,

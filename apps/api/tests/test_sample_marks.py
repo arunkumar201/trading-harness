@@ -53,15 +53,23 @@ NO_PRICES = {
     "GET /api/v1/preferences/watchlist",  # names of stocks, without a price
     "POST /api/v1/preferences/watchlist",
     "POST /api/v1/research/backtests/{run_id}/cancel",  # a run that ends has no report
+    "GET /api/v1/data/backfills",  # days that are loaded, and no price of them
+    "POST /api/v1/data/backfills",
+    "POST /api/v1/data/backfills/{id}/cancel",
+    "GET /api/v1/integrations/summary",
+    "GET /api/v1/integrations",
+    "PATCH /api/v1/integrations/{id}",
+    "POST /api/v1/integrations/{id}/test",
+    "GET /api/v1/macro/series",  # real ones or none: the server has no sample of them
+    "GET /api/v1/macro/series/{id}",
 }
 # Chat passes on tool results. Its own words are covered in test_chat.py.
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
 # These need a live feed, which this app runs without. test_quotes.py checks that they are marked.
 LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
+# Those of an integration are there only while it is on, and it is off here.
 NO_PRICE_TOOLS = {
-    "get_world_events",
-    "get_world_market_data",
     "get_service_status",
     "start_research",
     "get_research_report",  # says so itself once there is a report: test_research_chat.py

@@ -11,12 +11,7 @@ from typing import Any
 import httpx
 import structlog
 from harness.connectors import MarketConnector
-from harness.market import (
-    BhavcopyProvider,
-    MarketDataProvider,
-    SyntheticProvider,
-    market_overview,
-)
+from harness.market import MarketDataProvider, market_overview
 from harness.paper import Clock, utc_now
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
@@ -54,6 +49,7 @@ from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.paper import PaperService, StoredPaperConnector
 from harness_api.preferences import LayoutStore, WatchlistStore
+from harness_api.prices import price_provider
 from harness_api.quotes import LivePrices
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
@@ -137,10 +133,6 @@ class Services:
         await self.engine.dispose()
 
 
-def _provider(kind: str) -> MarketDataProvider:
-    return BhavcopyProvider() if kind == "bhavcopy" else SyntheticProvider()
-
-
 def _gemini(settings: Settings) -> BaseChatModel | None:
     if settings.gemini_api_key is None:
         return None
@@ -171,7 +163,8 @@ async def build_services(
     limits = RateLimits(
         cache, chat=settings.chat_per_minute, backtests=settings.backtests_per_minute
     )
-    provider = overrides.provider or _provider(settings.market_provider)
+    prices_from = partial(price_provider, settings.market_provider, settings.market_data_dir)
+    provider = overrides.provider or prices_from()
     market_cache = ComputedCache(settings.market_cache_seconds)
 
     integrations = Switches("api" if trading else "worker", sessions, settings)
@@ -197,7 +190,7 @@ async def build_services(
             transport=overrides.core_transport,
         )
         paper = CorePaperService(sessions, provider, audit, core=core, **paper_options)
-    factory = overrides.provider_factory or partial(_provider, settings.market_provider)
+    factory = overrides.provider_factory or prices_from
     pool = BacktestPool(
         factory,
         workers=settings.backtest_workers,

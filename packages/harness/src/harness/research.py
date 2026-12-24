@@ -4,7 +4,8 @@ The quick backtest is for trying ideas. It holds parts of shares and knows no or
 or ledger, so run a strategy through ``harness_backtest`` before you trust it. That package's README
 lists what makes the two differ.
 
-Built on ``oq_backtest``: its Indian charges, slippage and metrics. Two things are stricter here:
+Built on ``oq_backtest``: its slippage and metrics. The charges come from ``harness.charges``, as
+in the paper account, so a trade costs the same in both. Two things are stricter here:
 
 * A signal from session ``t``'s close trades at the close of ``t + 1``. Upstream trades at the same
   close it used for the signal.
@@ -19,6 +20,7 @@ import importlib
 import math
 import pkgutil
 import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
 from functools import lru_cache
@@ -27,16 +29,16 @@ from typing import Any, Literal, Self, cast
 import numpy as np
 import pandas as pd
 from oq_backtest import metrics
-from oq_backtest.costs import compute_costs, resolve_config
 from oq_backtest.slippage import resolve_slippage
 from pydantic import BaseModel, Field, model_validator
 from vibe_factors.analysis import compute_ic_series
 from vibe_factors.zoo import qlib158
 
+from harness.charges import BROKERAGE, earliest_day, rates_on
 from harness.market import DataMeta, MarketDataProvider, Panel
 from harness.tools import ToolError, ToolInput
 
-COST_ITEMS = ("brokerage", "stt", "exchange", "sebi", "gst", "stamp_duty", "slippage")
+COST_ITEMS = ("brokerage", "stt", "exchange", "sebi", "gst", "stamp_duty", "dp", "slippage")
 FOLD_TRAIN, FOLD_TEST = 126, 63
 MIN_SESSIONS = 20
 SHORT_WINDOW = 252
@@ -193,20 +195,51 @@ def _equal_split(chosen: np.ndarray) -> np.ndarray:
     return cast("np.ndarray", np.divide(chosen, held, out=np.zeros(chosen.shape), where=held > 0))
 
 
+Costs = Callable[[date, np.ndarray, np.ndarray], Mapping[str, float]]
+"""The charges, by item, for rupees bought and sold of each stock on a day."""
+
+
+def dated_costs(broker: str) -> Costs:
+    """NSE's delivery charges of each day, plus the brokerage of ``broker``. ``zero`` has none."""
+    if broker == "zero":
+        return lambda day, buys, sells: {}
+    brokerage_rate = float(BROKERAGE[broker])
+
+    def costs(day: date, buys: np.ndarray, sells: np.ndarray) -> Mapping[str, float]:
+        rates = rates_on(max(day, earliest_day()))
+        bought, sold = float(buys.sum()), float(sells.sum())
+        value = bought + sold
+        brokerage = value * brokerage_rate
+        exchange, sebi = value * float(rates.exchange), value * float(rates.sebi)
+        return {
+            "brokerage": brokerage,
+            "stt": bought * float(rates.stt_buy) + sold * float(rates.stt_sell),
+            "exchange": exchange,
+            "sebi": sebi,
+            "gst": (brokerage + exchange + sebi) * float(rates.gst),
+            "stamp_duty": bought * float(rates.stamp_buy),
+            "dp": int(np.count_nonzero(sells)) * float(rates.dp_per_sell),
+        }
+
+    return costs
+
+
 def simulate(
     close: np.ndarray,
     trade_rows: np.ndarray,
     targets: np.ndarray,
     *,
     capital: float,
-    costs: str,
+    days: Sequence[date],
+    costs: Costs,
     slippage_bps: float,
 ) -> Simulation:
     """Trade to ``targets[k]`` at the close of row ``trade_rows[k]``, then hold the shares.
 
+    ``days`` are the days of the rows, for the charges of each.
+
     ``close`` must have no gaps in stocks that are held. Rows before the first trade stay in cash.
     """
-    config = resolve_config(costs)
     slip = resolve_slippage(slippage_bps)
     rows, names = close.shape
     prices = np.where(np.isfinite(close), close, 1.0)  # unlisted stocks always have weight 0
@@ -224,7 +257,7 @@ def simulate(
         change = targets[k] - held
         change[np.abs(change) < 1e-12] = 0.0
         buys, sells = np.clip(change, 0, None) * net_value, np.clip(-change, 0, None) * net_value
-        charges = compute_costs(buys, sells, config).as_dict()
+        charges = dict.fromkeys(COST_ITEMS, 0.0) | dict(costs(days[row], buys, sells))
         charges["slippage"] = slip.slippage_cost(unused_date, symbols, buys, sells)
         for item in COST_ITEMS:
             totals[item] += charges[item]
@@ -282,7 +315,8 @@ def run_backtest(
     window = filled.iloc[first_trade:]
     run_args: dict[str, Any] = {
         "capital": spec.initial_capital,
-        "costs": spec.costs,
+        "days": cast("pd.DatetimeIndex", window.index).date,
+        "costs": dated_costs(spec.costs),
         "slippage_bps": spec.slippage_bps,
     }
     prices = window.to_numpy(dtype=float)
@@ -522,6 +556,7 @@ __all__ = [
     "BacktestSpec",
     "FactorICReport",
     "StrategySpec",
+    "dated_costs",
     "factor_ic",
     "factor_ids",
     "fold_reports",

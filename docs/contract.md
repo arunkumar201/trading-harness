@@ -27,7 +27,7 @@ class MarketDataProvider(Protocol):
     def last_session(self) -> date
 class ShareAction(BaseModel): symbol, ex_date, ratio   # one share held before is `ratio` shares
 class SyntheticProvider    # seeded, repeatable, labelled synthetic
-class BhavcopyProvider     # reads the oq_data Parquet store; empty store -> ToolError that says so
+class BhavcopyProvider     # reads the old oq_data store. The app reads harness_market.StoredHistory (harness_api/prices.py)
 class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
@@ -76,9 +76,14 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
-| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
-| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
+| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source that is collected or was |
+| `GET /api/v1/data/backfills` | `{"backfills":[Backfill]}`: past days being loaded, the newest 20 requests first |
+| `POST /api/v1/data/backfills` body `{"source":"sample\|nse\|bse","start":"2026-01-01","end":"2026-12-18"}` | `Backfill`, for an admin. Complete days are left alone, so asking again is safe, and one day as both dates retries it. 409 `integration_off` while the source is off, 422 for days without a holiday list or file |
+| `POST /api/v1/data/backfills/{id}/cancel` | `Backfill`, for an admin. A running one stops within seconds and keeps the days it has |
+| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&country=IN&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
+| `GET /api/v1/macro/series` | `{"series":[MacroSeries],"meta":{"source","notice","terms_url"}}`: the macro series that an admin chose. Show the notice and the link with them. 409 `integration_off` while OpenBB is off |
+| `GET /api/v1/macro/series/{id}?days=365` | `{"series":MacroSeries,"points":[{"date","value"}],"corrected":0,"links":[{"symbol"\|"sector","when_up":"up\|down\|unclear","strength","reason","source_url"}],"meta"}`. `links` are hand-written rules about a rise of the series, not forecasts. `days` is 30 to 3650 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
 | `GET /api/v1/forecasts/rankings?horizon=5&allow_experimental=false` | `ForecastRankings` of the newest session. Without `allow_experimental` only an `active` model is ranked |
@@ -142,9 +147,17 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // DailySourceStatus: the daily prices that the worker collects. Dates are sessions. One is expected from 08:00 IST
 // the next day, and "late" means that the expected one is not complete. "rows" and the rejected rows are those of
 // the last complete session. "problem" is set when a year has no holiday list, and then the gaps are not known.
-{"source":"sample|nse|bse","synthetic":false,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
+{"source":"sample|nse|bse","synthetic":false,"collecting":true,"on_screen":true,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
  "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
  "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
+// "collecting": the worker asks for each new day. "on_screen": these are the prices that the app shows.
+// MacroSeries. "day" and "value" are null before the first collection. "old": there should be a newer value by now.
+// "known_at" is when this app got the newest value, not when it was published, so never backtest with these.
+{"id":"DGS10","title","group":"rates|commodities|currency|inflation|india","unit":"%","every":"day|month","owner","day":"date"|null,
+ "value":4.1|null,"previous":4.0|null,"recent":[4.0,4.1],"known_at":"ISO"|null,"old":false}
+// Backfill. "sessions" is null until the worker has looked, and "not_ok" counts the days without a good file.
+{"id","source":"sample|nse|bse","start":"date","end":"date","status":"queued|running|done|failed|cancelled","stopping":false,
+ "sessions":240|null,"done":60,"not_ok":1,"error":str|null,"created_at","updated_at"}
 
 // Layout: a saved screen, without stocks or orders. "panels" may name one that this version lacks: skip it and say so.
 // Null in "chart" keeps what is on the screen. A share is a percent of its group.

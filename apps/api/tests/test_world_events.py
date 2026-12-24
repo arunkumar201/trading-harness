@@ -169,6 +169,9 @@ async def test_filters(store: EventStore) -> None:
     assert len(await titles(store, severity="low")) == 2
     assert await titles(store, severity="low", sector="IT") == ["TCS wins a contract"]
     assert await titles(store, symbols=["TCS"], sector="Energy") == []
+    await store.save([story("A mine reopens", countryCode="AU")])
+    assert await titles(store, country="AU") == ["A mine reopens"]
+    assert len(await titles(store, country="IN")) == 3
 
 
 async def test_newest_first_and_a_wrong_date_does_not_stay_on_top(
@@ -340,7 +343,15 @@ async def listed(client: Client, **filters: str) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize(
     "query",
-    ["symbols=", "symbols=a b", "symbols=TCS,", "category=space", "severity=extreme", "sector="],
+    [
+        "symbols=",
+        "symbols=a b",
+        "symbols=TCS,",
+        "category=space",
+        "severity=extreme",
+        "country=in",
+        "sector=",
+    ],
 )
 async def test_a_filter_that_makes_no_sense_is_refused(client: Client, query: str) -> None:
     assert (await client.get(f"{URL}?{query}")).status_code == 422

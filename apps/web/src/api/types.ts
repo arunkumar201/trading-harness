@@ -193,6 +193,8 @@ export interface EventFilter {
   sector?: string | undefined;
   category?: WorldEvent["category"] | undefined;
   severity?: WorldEvent["severity"] | undefined;
+  /** Two letters, such as "IN". */
+  country?: string | undefined;
 }
 
 export type EventsData = From<
@@ -855,6 +857,79 @@ export interface AuditFilter {
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
+
+// Macro series -----------------------------------------------------------------------------------
+
+export type MacroSeries = From<
+  "MacroSeries",
+  | "id"
+  | "title"
+  | "group"
+  | "unit"
+  | "every"
+  | "owner"
+  | "day"
+  | "value"
+  | "previous"
+  | "recent"
+  | "old"
+>;
+
+export type MacroMeta = From<"MacroMeta", "source" | "notice" | "terms_url"> & {
+  /** Only the sample in the browser makes these up. */
+  synthetic: boolean;
+};
+
+export type MacroList = { series: MacroSeries[]; meta: MacroMeta };
+
+/** A hand-written rule about a rise of the series. */
+export type MacroLink = From<
+  "MacroLink",
+  "symbol" | "sector" | "when_up" | "strength" | "reason" | "source_url"
+>;
+
+export type MacroDetail = From<"MacroDetail", "corrected"> & {
+  series: MacroSeries;
+  points: From<"MacroPoint", "date" | "value">[];
+  links: MacroLink[];
+  meta: MacroMeta;
+};
+
+// Collected daily prices -------------------------------------------------------------------------
+
+export type DailySource = From<
+  "DailySourceStatus",
+  | "source"
+  | "synthetic"
+  | "collecting"
+  | "on_screen"
+  | "last_complete_session"
+  | "late"
+  | "gap_count"
+  | "rows"
+  | "rejected_rows"
+  | "updated_at"
+  | "problem",
+  {
+    gaps: From<"PriceGap", "day" | "status" | "detail">[];
+    rejected: From<"RejectedPrice", "line" | "symbol" | "reason">[];
+  }
+>;
+
+/** Past days that the backend loads. `sessions` is null until it has looked how many there are. */
+export type Backfill = From<
+  "Backfill",
+  | "id"
+  | "source"
+  | "start"
+  | "end"
+  | "status"
+  | "stopping"
+  | "sessions"
+  | "done"
+  | "not_ok"
+  | "error"
+>;
 
 // Integrations -----------------------------------------------------------------------------------
 
