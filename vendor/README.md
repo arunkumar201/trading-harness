@@ -42,3 +42,11 @@ the others has a GitHub issue.
   hold, and doesn't lower holdings when you sell.
 - `oq_data.bhavcopy` switches to the newer NSE file format in July 2020. Check that date against real files.
 - `oq_backtest.costs.TaxConfig` holds capital gains rates from before the July 2024 budget.
+
+## Zelvara chat UI
+
+`apps/web/src/features/chat` (`markdown-view.tsx`, `message-queue.tsx`, `tool-steps.tsx`, the
+composer and bubble styles) is adapted from `apps/web/src/components/chat-core` and
+`components/assistant-ui` of [zelvara-agentic-platform](https://github.com/arunkumar201/zelvara-agentic-platform),
+commit `6c069573e750d2d006ecae700ade3d6821d1da57`, Apache-2.0. Its license is in
+`apps/web/src/vendor/zelvara/`. It was rewritten for our stream and our tool cards.

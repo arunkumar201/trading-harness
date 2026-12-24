@@ -9,7 +9,7 @@ import { Markdown } from "./markdown-view";
 import { ProposalCard } from "./proposal-card";
 import type { MessageView } from "./store";
 import { resultDraft, resultProposal } from "./tool-info";
-import { ToolRow } from "./tool-row";
+import { ToolSteps } from "./tool-steps";
 
 interface MessageProps {
   message: MessageView;
@@ -23,7 +23,7 @@ export const Message = memo(function Message({ message, isLast, onRetry }: Messa
     return (
       <div
         data-question
-        className="ml-6 max-w-[85%] self-end rounded-lg bg-secondary px-3 py-2 break-words whitespace-pre-wrap text-secondary-foreground"
+        className="ml-6 max-w-[85%] self-end rounded-2xl rounded-br-sm border border-border/60 bg-muted px-4 py-2.5 break-words whitespace-pre-wrap"
       >
         <span className="sr-only">You: </span>
         {message.content}
@@ -36,19 +36,8 @@ export const Message = memo(function Message({ message, isLast, onRetry }: Messa
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
       <span className="sr-only">Answer:</span>
-      {tools.length > 0 && (
-        <ul aria-label="Steps" className="flex flex-col">
-          {tools.map((tool) => (
-            <ToolRow
-              key={tool.call_id}
-              tool={tool}
-              // A command answers with the summary of its tool. Saying it twice only pushes the answer down.
-              isSaidBelow={!!tool.result && content.includes(tool.result.summary)}
-            />
-          ))}
-        </ul>
-      )}
-      {content && <Markdown text={content} />}
+      {tools.length > 0 && <ToolSteps tools={tools} content={content} />}
+      {content && <Markdown text={content} streaming={state === "streaming"} />}
       {tools.map((tool) => {
         const proposal = resultProposal(tool);
         return (
@@ -58,7 +47,13 @@ export const Message = memo(function Message({ message, isLast, onRetry }: Messa
       <ResultCards tools={tools} />
       <AnswerActions tools={tools} />
       {state === "streaming" && !content && !toolRuns && (
-        <p className="animate-pulse text-muted-foreground">Working on it…</p>
+        <p className="flex items-center gap-2 text-muted-foreground">
+          <span
+            aria-hidden
+            className="size-2 shrink-0 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
+          />
+          Working on it…
+        </p>
       )}
       {state === "stopped" && (
         <p className="text-xs text-muted-foreground">You stopped this answer.</p>

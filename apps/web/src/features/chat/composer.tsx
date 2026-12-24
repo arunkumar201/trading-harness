@@ -7,7 +7,8 @@ import { Button } from "@/components/ui/button";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { fillCommand, matchCommands, type Command } from "./commands";
-import { stopAnswer } from "./run";
+import { MessageQueue } from "./message-queue";
+import { queueMessage, stopAnswer } from "./run";
 import { optionId, SlashMenu } from "./slash-menu";
 import { useChatStore } from "./store";
 
@@ -60,7 +61,7 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
   };
 
   const send = () => {
-    if (!onSend(text)) return;
+    if (!(running ? queueMessage(text) : onSend(text))) return;
     change("");
     // The Send button goes away, and the keyboard must not be left nowhere.
     focus();
@@ -98,47 +99,65 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
   if (refusal) return <p className="p-3 text-muted-foreground">{refusal}</p>;
 
   return (
-    <form
-      className="relative flex items-end gap-2 p-2"
-      onSubmit={(event) => {
-        event.preventDefault();
-        send();
-      }}
-    >
-      {open && <SlashMenu id={menuId} commands={matches} active={index} onPick={pick} />}
-      <textarea
-        ref={box}
-        rows={1}
-        value={text}
-        placeholder="Ask, or type / for commands"
-        aria-label="Message"
-        aria-autocomplete="list"
-        aria-controls={open ? menuId : undefined}
-        aria-activedescendant={open ? optionId(menuId, index) : undefined}
-        onChange={(event) => change(event.target.value)}
-        onKeyDown={onKeyDown}
-        className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none rounded-md border border-input bg-background px-2.5 py-1.5 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
-      />
-      {running ? (
-        // Without the keys React turns Stop into Send during the click, and the click sends the draft.
-        <Button
-          key="stop"
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => {
-            stopAnswer();
-            focus();
-          }}
-        >
-          <SquareIcon aria-hidden className="size-3 fill-current" />
-          Stop
-        </Button>
-      ) : (
-        <Button key="send" type="submit" size="icon-sm" aria-label="Send" disabled={!text.trim()}>
-          <ArrowUpIcon aria-hidden />
-        </Button>
-      )}
-    </form>
+    <>
+      <MessageQueue />
+      <form
+        className="relative p-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          send();
+        }}
+      >
+        {open && <SlashMenu id={menuId} commands={matches} active={index} onPick={pick} />}
+        <div className="flex flex-col gap-1 rounded-2xl border border-input bg-background p-1.5 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+          <textarea
+            ref={box}
+            rows={1}
+            value={text}
+            placeholder={running ? "Write the next question" : "Ask, or type / for commands"}
+            aria-label="Message"
+            aria-autocomplete="list"
+            aria-controls={open ? menuId : undefined}
+            aria-activedescendant={open ? optionId(menuId, index) : undefined}
+            onChange={(event) => change(event.target.value)}
+            onKeyDown={onKeyDown}
+            className="field-sizing-content max-h-48 min-h-8 w-full resize-none bg-transparent px-2 py-1.5 outline-none"
+          />
+          <div className="flex items-center justify-between gap-2">
+            <span className="px-2 text-2xs text-muted-foreground">
+              {running ? "Enter sends it after this answer" : "Shift+Enter for a new line"}
+            </span>
+            {running ? (
+              // Without the keys React turns Stop into Send during the click, and the click sends the draft.
+              <Button
+                key="stop"
+                type="button"
+                size="sm"
+                variant="outline"
+                className="rounded-full"
+                onClick={() => {
+                  stopAnswer();
+                  focus();
+                }}
+              >
+                <SquareIcon aria-hidden className="size-3 fill-current" />
+                Stop
+              </Button>
+            ) : (
+              <Button
+                key="send"
+                type="submit"
+                size="icon-sm"
+                className="rounded-full"
+                aria-label="Send"
+                disabled={!text.trim()}
+              >
+                <ArrowUpIcon aria-hidden />
+              </Button>
+            )}
+          </div>
+        </div>
+      </form>
+    </>
   );
 }
