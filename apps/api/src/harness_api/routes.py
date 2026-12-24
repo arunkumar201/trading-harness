@@ -219,6 +219,29 @@ async def save_watchlist(app: App, request: Request, body: schemas.WatchlistRequ
     return json_response(await app.watchlists.save(user, body.symbols, body.version))
 
 
+@api.get(
+    "/preferences/workspace",
+    response_model=schemas.WorkspaceView,
+    tags=["preferences"],
+    dependencies=[VIEWER],
+)
+async def workspace(app: App, request: Request) -> Response:
+    return json_response(await app.workspaces.get(caller_of(request).user))
+
+
+@api.post(
+    "/preferences/workspace",
+    response_model=schemas.WorkspaceView,
+    responses=CONFLICT,
+    tags=["preferences"],
+    dependencies=[VIEWER],
+)
+async def save_workspace(app: App, request: Request, body: schemas.WorkspaceRequest) -> Response:
+    """Replaces the caller's own."""
+    user = caller_of(request).user
+    return json_response(await app.workspaces.save(user, body.workspace, body.version))
+
+
 @api.get("/services", response_model=schemas.ServicesView, tags=["services"], dependencies=[VIEWER])
 async def services(app: App, who: Who) -> Response:
     # These are settings of the server, which a later customer can't reach.

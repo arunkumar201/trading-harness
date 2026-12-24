@@ -53,36 +53,38 @@ export function AddSymbol({ watchlist, inputRef, onPick }: Props) {
   };
 
   return (
-    <div className="relative shrink-0 border-b">
-      <SearchIcon
-        aria-hidden
-        className="pointer-events-none absolute top-2 left-3 size-3.5 text-muted-foreground"
-      />
-      <input
-        ref={inputRef}
-        type="text"
-        role="combobox"
-        aria-label="Add a symbol to the watchlist"
-        aria-autocomplete="list"
-        aria-expanded={showing && matches.length > 0}
-        aria-controls={listId}
-        aria-activedescendant={current ? `${listId}-${cursor}` : undefined}
-        autoComplete="off"
-        spellCheck={false}
-        placeholder="Add symbol or company"
-        value={text}
-        onChange={(event) => {
-          setText(event.target.value);
-          setCursor(0);
-          setOpen(true);
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onKeyDown={onKeyDown}
-        className="h-8 w-full bg-transparent pr-3 pl-8 outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
-      />
+    <div className="min-w-0 flex-1">
+      <div className="relative">
+        <SearchIcon
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          ref={inputRef}
+          type="text"
+          role="combobox"
+          aria-label="Add a symbol to the watchlist"
+          aria-autocomplete="list"
+          aria-expanded={showing && matches.length > 0}
+          aria-controls={listId}
+          aria-activedescendant={current ? `${listId}-${cursor}` : undefined}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="Add symbol or company"
+          value={text}
+          onChange={(event) => {
+            setText(event.target.value);
+            setCursor(0);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={onKeyDown}
+          className="h-8 w-full bg-transparent pr-3 pl-8 outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+        />
+      </div>
       {showing && (
-        <div className="absolute inset-x-0 top-full z-20 border-b bg-popover text-popover-foreground shadow-md">
+        <div className="absolute inset-x-0 top-8 z-20 border-b bg-popover text-popover-foreground shadow-md">
           <div id={listId} role="listbox" aria-label="Matching symbols">
             {matches.map((instrument, index) => (
               <Option

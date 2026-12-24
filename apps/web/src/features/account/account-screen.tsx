@@ -6,8 +6,10 @@ import {
   DownloadIcon,
   GaugeIcon,
   KeyRoundIcon,
+  LandmarkIcon,
   type LucideIcon,
   MonitorSmartphoneIcon,
+  PlugIcon,
   TableIcon,
   UsersIcon,
 } from "lucide-react";
@@ -19,7 +21,9 @@ import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
 import { UsersSection } from "@/features/admin";
 import { AlertTargetsPage } from "@/features/alert-targets";
+import { AssistantsPage } from "@/features/assistants";
 import { PlanPage } from "@/features/billing";
+import { BrokersPage } from "@/features/brokers";
 import { InvitationsSection } from "@/features/invitations";
 import { OrganisationsPage } from "@/features/platform";
 import { SignedInAs } from "@/features/session/signed-in-as";
@@ -55,6 +59,20 @@ const YOURS: Place[] = [
     lead: "Every browser that is signed in as you now. End any that you don’t know.",
     icon: MonitorSmartphoneIcon,
     page: SessionsPage,
+  },
+  {
+    path: "/account/brokers",
+    title: "Brokers",
+    lead: "Connect your broker to see what you hold there. The app only reads: it places no orders.",
+    icon: LandmarkIcon,
+    page: BrokersPage,
+  },
+  {
+    path: "/account/assistants",
+    title: "Assistants",
+    lead: "Let an AI assistant that you already use look things up here.",
+    icon: PlugIcon,
+    page: AssistantsPage,
   },
   {
     path: "/account/data",

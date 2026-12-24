@@ -2,13 +2,16 @@ import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } fr
 import { toast } from "sonner";
 
 import { labelOf } from "@/lib/instrument";
-import { useIntents, usePreferences } from "@/workspace/preferences";
+import { changeWatched, useIntents, usePreferences, watchedIn } from "@/workspace/preferences";
 
 import type { RowAction } from "./row-menu";
 
-function restore(symbol: string, index: number): void {
-  usePreferences.setState(({ watchlist }) =>
-    watchlist.includes(symbol) ? {} : { watchlist: watchlist.toSpliced(index, 0, symbol) },
+function restore(symbol: string, index: number, list: string): void {
+  usePreferences.setState(
+    changeWatched(
+      (symbols) => (symbols.includes(symbol) ? symbols : symbols.toSpliced(index, 0, symbol)),
+      list,
+    ),
   );
 }
 
@@ -38,7 +41,9 @@ export function useRowControls(watchlist: readonly string[]) {
   }, [watchlist, focusRow]);
 
   const onAction = useCallback((symbol: string, action: RowAction) => {
-    const { watchlist: list, moveInWatchlist, removeFromWatchlist } = usePreferences.getState();
+    const state = usePreferences.getState();
+    const { moveInWatchlist, removeFromWatchlist, openList } = state;
+    const list = watchedIn(state);
     const index = list.indexOf(symbol);
     if (action === "buy" || action === "sell") {
       useIntents.getState().openTicket({ symbol, side: action === "buy" ? "BUY" : "SELL" });
@@ -48,7 +53,7 @@ export function useRowControls(watchlist: readonly string[]) {
       removeFromWatchlist(symbol);
       toast(`${labelOf(symbol)} removed from the watchlist`, {
         // Sonner puts focus back where it was before the toast.
-        action: { label: "Undo", onClick: () => restore(symbol, index) },
+        action: { label: "Undo", onClick: () => restore(symbol, index, openList) },
       });
     } else {
       const by = action === "up" ? -1 : 1;
@@ -61,7 +66,7 @@ export function useRowControls(watchlist: readonly string[]) {
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent, symbol: string) => {
-      const { watchlist: list } = usePreferences.getState();
+      const list = watchedIn(usePreferences.getState());
       const index = list.indexOf(symbol);
       const run = (work: () => void) => {
         event.preventDefault();
