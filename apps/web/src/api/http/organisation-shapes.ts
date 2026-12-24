@@ -5,6 +5,7 @@ import {
   type Invitation,
   type NewLink,
   type Offer,
+  type PlatformPage,
   ROLES,
 } from "../types";
 import { flag, list, nullable, number, object, oneOf, text } from "./decode";
@@ -65,4 +66,11 @@ export const customer = object<Customer>({
 export const customerList = object({
   organisations: list(customer),
   why_no_more: nullable(text),
+});
+
+export const platformPage = object<PlatformPage>({
+  entries: list(
+    object({ seq: number, at: text, actor: text, action: text, organisation: nullable(text) }),
+  ),
+  next: nullable(number),
 });

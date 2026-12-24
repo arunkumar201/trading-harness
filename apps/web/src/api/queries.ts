@@ -59,6 +59,7 @@ export const keys = {
   permissions: ["permissions"],
   invitations: ["invitations"],
   organisations: ["organisations"],
+  platformActivity: ["organisations", "activity"],
   companyLogin: ["company-login"],
   signInWays: ["sign-in-ways"],
   billing: ["billing"],
@@ -167,6 +168,17 @@ export const useOrganisations = () => {
   return useQuery({
     queryKey: keys.organisations,
     queryFn: ({ signal }) => api.listOrganisations({ signal }),
+  });
+};
+
+/** What was done to the organisations as such, for an operator. */
+export const usePlatformActivity = () => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: keys.platformActivity,
+    queryFn: ({ pageParam, signal }) => api.listPlatformActivity(pageParam, { signal }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (page) => page.next,
   });
 };
 

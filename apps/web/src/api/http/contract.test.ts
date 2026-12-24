@@ -8,17 +8,19 @@ import type {
   BacktestJob,
   BacktestRun,
   Conversation,
+  DailySource,
   EventLink,
-  ImpactsData,
   ForecastHistory,
   ForecastModel,
   ForecastRankings,
   ForecastView,
+  ImpactsData,
   Layout,
   MarketOverview,
   MarketRegime,
-  PaperPerformance,
   OrderPage,
+  PaperPerformance,
+  PlatformPage,
   RiskData,
   StockForecasts,
 } from "../types";
@@ -426,6 +428,45 @@ describe("answers from the backend", () => {
       "/api/v1/audit",
       "/api/v1/audit?before=9",
       "/api/v1/audit?person=ra%26vi&since=2026-12-21",
+    ]);
+  });
+
+  it("keeps the collected prices and what was done to the organisations", async () => {
+    const source: DailySource = {
+      source: "bse",
+      synthetic: false,
+      collecting: true,
+      on_screen: false,
+      last_complete_session: null,
+      expected_session: "2026-12-23",
+      late: true,
+      gap_count: 1,
+      gaps: [{ day: "2026-12-23", status: "failed", detail: "No answer." }],
+      rows: 0,
+      rejected_rows: 3,
+      rejected: [{ line: 4, symbol: "TCS", reason: "No price." }],
+      updated_at: null,
+      problem: null,
+    };
+    expect(await apiFor({ sources: [source] }).api.getDailySources()).toEqual([source]);
+    const page: PlatformPage = {
+      entries: [
+        {
+          seq: 7,
+          at: "2026-12-24T05:00:00Z",
+          actor: "session:asha:1a2b",
+          action: "organisation.add",
+          organisation: "beta",
+        },
+      ],
+      next: 7,
+    };
+    const { api, calls } = apiFor(page);
+    expect(await api.listPlatformActivity(null)).toEqual(page);
+    await api.listPlatformActivity(7);
+    expect(calls.map(({ path }) => path)).toEqual([
+      "/api/v1/platform/activity",
+      "/api/v1/platform/activity?before=7",
     ]);
   });
 

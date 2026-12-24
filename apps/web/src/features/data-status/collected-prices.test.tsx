@@ -13,6 +13,7 @@ const nse: DailySource = {
   collecting: true,
   on_screen: true,
   last_complete_session: "2026-12-22",
+  expected_session: "2026-12-22",
   late: false,
   gap_count: 2,
   gaps: [

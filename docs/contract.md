@@ -418,7 +418,7 @@ with the routes below. Alerts are tools, run with
 | `delete_alert` | `{"alert_id"}` | `{}` |
 | `list_notifications` | `{"unread_only"?,"before_seq"?,"limit"?}` | `{"notifications":[Notification],"unread":int}`, newest first |
 | `mark_notifications_read` | `{"notification_ids":[str]}` | `{"changed":int}` |
-| `list_forecasts`, `get_forecast`, `get_forecast_scorecard`, `list_audit_log` | see `GET /api/v1/tools` | the forecast record and who changed an alert |
+| `list_audit_log` | see `GET /api/v1/tools` | who changed an alert |
 
 ```jsonc
 // AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":"above|below","level"}

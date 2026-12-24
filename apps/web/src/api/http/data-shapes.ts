@@ -11,6 +11,7 @@ export const dailySources = object({
       collecting: flag,
       on_screen: flag,
       last_complete_session: nullable(text),
+      expected_session: nullable(text),
       late: flag,
       gap_count: number,
       gaps: list(

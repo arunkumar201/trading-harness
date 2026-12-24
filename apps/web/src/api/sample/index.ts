@@ -258,6 +258,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     addOrganisation: noAdmin,
     changeOrganisation: noAdmin,
     inviteAdmin: noAdmin,
+    listPlatformActivity: noAdmin,
     getCustomerPlan: noAdmin,
     setCustomerPlan: noAdmin,
     listAlertTargets: noAdmin,

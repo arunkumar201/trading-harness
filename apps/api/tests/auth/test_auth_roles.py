@@ -403,10 +403,6 @@ READS: dict[str, dict[str, Any]] = {
     "get_service_status": {},
     "list_alerts": {},
     "list_notifications": {},
-    "list_forecasts": {},
-    "get_forecast": {"forecast_id": "nosuch"},
-    "get_forecast_scorecard": {},
-    "list_model_states": {},
     "get_stock_forecast": {"symbol": "ZELQORA"},
 }
 WRITES: dict[str, dict[str, Any]] = {

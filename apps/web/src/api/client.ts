@@ -71,6 +71,7 @@ import type {
   PlatformJob,
   PlatformJobs,
   PlatformOverview,
+  PlatformPage,
   QuoteBatch,
   ResearchEvent,
   ResearchOptions,
@@ -358,6 +359,8 @@ export interface HarnessApi {
     change: { name?: string; suspended?: boolean; closed?: boolean },
   ): Promise<Customer>;
   inviteAdmin(slug: string): Promise<NewLink>;
+  /** `before` is the `next` of the page before this one, and null for the newest. */
+  listPlatformActivity(before: number | null, options?: CallOptions): Promise<PlatformPage>;
   /** The plan of one customer, and numbers of what it uses. */
   getCustomerPlan(slug: string, options?: CallOptions): Promise<Billing>;
   setCustomerPlan(slug: string, change: CustomerPlan): Promise<Billing>;

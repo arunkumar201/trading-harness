@@ -62,6 +62,7 @@ import {
   invitationList,
   newLink,
   offer,
+  platformPage,
 } from "./organisation-shapes";
 import {
   platformBackups,
@@ -509,6 +510,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(`/api/v1/platform/organisations/${id(slug)}/invitation`, newLink, {
         method: "POST",
       }),
+    listPlatformActivity: (before, { signal } = {}) =>
+      http.json(
+        `/api/v1/platform/activity${before === null ? "" : `?before=${before}`}`,
+        platformPage,
+        { signal },
+      ),
     getCustomerPlan: (slug, { signal } = {}) =>
       http.json(`/api/v1/platform/organisations/${id(slug)}/plan`, billing, { signal }),
     setCustomerPlan: (slug, change) =>

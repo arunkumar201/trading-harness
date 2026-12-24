@@ -52,9 +52,9 @@ apps/api
             └─ harness (core)
 ```
 
-The API uses `analysis`, `monitoring`, `research`, `market` and the core, and runs the alerts itself.
-`backtest` and `prediction` have their own tests but the API doesn't use them yet. The backtests in the app come
-from the core. Copied open source code is in [`vendor/`](../vendor/README.md).
+The API uses every package. `backtest` runs the full tests of the Backtests panel, `prediction` makes and
+ranks the forecasts, and `monitoring` checks the alerts. The quick estimate in the chat comes from the core.
+Copied open source code is in [`vendor/`](../vendor/README.md).
 
 ## Where it is going
 

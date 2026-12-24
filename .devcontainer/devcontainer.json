@@ -14,11 +14,21 @@
     "UV_LINK_MODE": "copy",
     "npm_config_store_dir": "/home/vscode/.pnpm-store"
   },
-  "onCreateCommand": "sudo chown vscode .venv apps/web/node_modules && pipx install uv==0.11.32",
-  "postCreateCommand": "scripts/setup.sh",
-  "forwardPorts": [3100, 8000],
+  "onCreateCommand": "sudo chown vscode .venv apps/web/node_modules && pipx install uv==0.11.32 && scripts/codespaces.sh --prepare",
+  // A codespace runs the app in Docker, on each start. Elsewhere scripts/codespaces.sh does nothing.
+  "postCreateCommand": "[ \"$CODESPACES\" = true ] || scripts/setup.sh",
+  "postStartCommand": "scripts/codespaces.sh",
+  // Forwarded ports are private unless somebody changes that. Never forward the API or a database.
+  "forwardPorts": [3100],
+  "portsAttributes": { "3100": { "label": "Open the app", "onAutoForward": "openBrowser" } },
+  "otherPortsAttributes": { "onAutoForward": "ignore" },
   "customizations": {
+    "codespaces": { "openFiles": ["data/open-the-app.md"] },
     "vscode": {
+      // Shown as a page, so that a phone can press the link and copy the password.
+      "settings": {
+        "workbench.editorAssociations": { "**/data/open-the-app.md": "vscode.markdown.preview.editor" }
+      },
       "extensions": [
         "ms-python.python",
         "ms-python.debugpy",
