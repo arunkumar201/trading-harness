@@ -22,7 +22,7 @@ from api_support import (
     ScriptedModel,
     Step,
 )
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import IST, sample_calendar
 from harness.market import DataMeta
 from harness.tools.testing import assert_tool_contract
 from harness_api.chat.chances import missing_words
@@ -32,7 +32,7 @@ from harness_prediction import DataKind, Forecast, ForecastSpec, ModelStatus, No
 from harness_prediction.types import FeatureWeight
 from sqlalchemy import insert, text, update
 
-CALENDAR = SessionCalendar(assume_weekdays=True)
+CALENDAR = sample_calendar()  # these tests use sample prices
 SPEC = ForecastSpec(horizon=5, target=0.03, loss=0.03)
 CLOSES = PROVIDER.panel([i.symbol for i in PROVIDER.instruments()])
 SYMBOLS = [i.symbol for i in PROVIDER.instruments()]

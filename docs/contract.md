@@ -30,7 +30,7 @@ class SyntheticProvider    # seeded, repeatable, labelled synthetic
 class BhavcopyProvider     # reads the old oq_data store. The app reads harness_market.StoredHistory (harness_api/prices.py)
 class UnknownSymbol(ToolError)
 
-# harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
+# harness/calendar.py    SessionCalendar: NSE's trading days with special sessions; raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/regime.py      market_regime(provider, as_of=None) -> MarketRegime
 # harness/screener.py    screener(provider, limit=..., offset=0) -> ScreenerData

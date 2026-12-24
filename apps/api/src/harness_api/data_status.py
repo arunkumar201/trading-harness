@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from functools import cache
 from typing import Any
 
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import IST, sample_calendar
 from harness_market import MarketCalendar
 from harness_market.providers.exchange_files import DailyFile
 from harness_market.session import CalendarGap
@@ -37,7 +37,7 @@ def _calendar(source: str) -> MarketCalendar:
     return MarketCalendar(exchange=source.upper())
 
 
-_SAMPLE_DAYS = SessionCalendar(assume_weekdays=True)  # the one that sample prices are made with
+_SAMPLE_DAYS = sample_calendar()  # the one that sample prices are made with
 
 
 def trading_days(source: str, start: date, end: date) -> list[date]:
