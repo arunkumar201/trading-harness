@@ -40,6 +40,7 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /brokers/{broker}/callback": {"state": "x", "code": "x"},
     "PATCH /goals/{goal_id}": {"paused": True},
     "POST /goals/{goal_id}/runs": {},
+    "PUT /assistant/skills/{skill_id}": {"name": "mine-now", "description": "x", "body": "x"},
 }
 
 
@@ -85,6 +86,9 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     today = client.services.goals._clock().date().isoformat()
     goal = {"text": f"{MARK} my watchlist", "at": "18:00", "weekday": None, "ends_on": today}
     goals = (await post("/goals", goal))["goals"]
+    skill = {"name": f"{MARK}-skill", "description": MARK, "body": MARK}
+    skills = (await post("/assistant/skills", skill))["skills"]
+    facts = (await post("/assistant/memory", {"fact": f"{MARK} likes banks"}))["facts"]
     sessions = (await client.get(f"{V1}/account/sessions")).json()["sessions"]
     addresses = {
         "conversation_id": chat["conversation"]["id"],
@@ -96,6 +100,8 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "name": PERSON,
         "channel": "telegram",
         "goal_id": goals[0]["id"],
+        "skill_id": skills[0]["id"],
+        "fact_id": facts[0]["id"],
         "broker": "practice",
         "key_id": key["id"],
     }
@@ -130,6 +136,8 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
                 "goals",
                 "brokers",
                 "mcp-keys",
+                "assistant/skills",
+                "assistant/memory",
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 
