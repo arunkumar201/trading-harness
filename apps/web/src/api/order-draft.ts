@@ -15,7 +15,7 @@ const instant: Decode<string> = (value, path) => {
   return text(value, path);
 };
 
-const orderDraft = object<OrderDraft>({
+export const orderDraft = object<OrderDraft>({
   id: text,
   ticket: object({
     symbol: text,
