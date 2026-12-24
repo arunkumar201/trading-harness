@@ -31,7 +31,7 @@ api = APIRouter(
 class OnlyWhileOn:
     integration: str
 
-    def __call__(self, request: Request) -> None:
+    async def __call__(self, request: Request) -> None:
         if not request.app.state.services.integrations.is_on(self.integration):
             title = catalogue()[self.integration].title
             raise ApiError(

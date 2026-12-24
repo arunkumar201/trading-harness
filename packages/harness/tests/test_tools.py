@@ -23,6 +23,7 @@ from harness.tools import (
     ToolRegistry,
     ToolResult,
     ToolTimeout,
+    ToolUnavailable,
 )
 from harness.tools.testing import assert_tool_contract
 from pydantic import ConfigDict
@@ -207,3 +208,31 @@ async def test_the_built_in_tools_keep_the_contract(demo: SyntheticProvider) -> 
     assert set(calls) == {tool.name for tool in registry.tools()}
     for name, arguments in calls.items():
         await assert_tool_contract(registry.get(name), arguments)
+
+
+async def test_a_connector_is_asked_for_its_tools_once() -> None:
+    """Some build a model for each tool when asked, and every list of tools needs the names."""
+
+    class Counting:
+        name, title = "counting", "Counting"
+        asked = 0
+
+        def tools(self) -> list[Tool]:
+            self.asked += 1
+            return [Tool("say_it", "Says it.", Word, _good)]
+
+        async def status(self) -> tuple[Health, str]:
+            return Health.OK, "Fine."
+
+    connector = Counting()
+    registry = ToolRegistry([connector])
+    assert [status.tools for status in await registry.statuses()] == [["say_it"]]
+    assert registry.owners() == {"say_it": "counting"}
+    assert [tool.name for tool in registry.tools()] == ["say_it"]
+    registry.switch_off("counting")
+    assert registry.tools() == [] and registry.knows("say_it")
+    with pytest.raises(ToolUnavailable):
+        registry.get("say_it")
+    assert connector.asked == 1
+    registry.put(connector)
+    assert registry.get("say_it").name == "say_it"

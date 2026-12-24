@@ -47,8 +47,7 @@ class ReadPaperService(PaperService):
         async with asyncio.timeout(20), self._lock:
             async with self._sessions() as session:
                 _, state = await self._load(session)
-            outcome, _, _ = await asyncio.to_thread(self._work, state, change)
-            return outcome
+            return await asyncio.to_thread(lambda: change(self._rebuild(state)))
 
     async def orders(
         self, limit: int, before: str | None = None

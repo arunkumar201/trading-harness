@@ -3,8 +3,13 @@
     uv run --all-packages python tests/load/overhead.py                 one copy of the API
     uv run --all-packages python tests/load/overhead.py --copies 2      two on one database
 
-It starts its own PostgreSQL, Redis and API, signs people in, and asks four addresses from many
-connections at once. Needs what ``run.py`` needs, and stops everything again.
+    uv run --all-packages python tests/load/overhead.py --orders 1000   an account with that many
+
+It starts its own PostgreSQL, Redis and API, signs people in, and asks a few addresses from many
+connections at once. ``cpu_ms`` is the processor time of the API for each answer, which other work
+on the machine disturbs least. Needs what ``run.py`` needs, and stops everything again.
+
+``--orders`` also fills the paper account, its events and the audit log of a busy server.
 """
 
 from __future__ import annotations
@@ -12,6 +17,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import contextlib
+import itertools
 import json
 import secrets
 import signal
@@ -19,12 +25,21 @@ import statistics
 import sys
 import tempfile
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
 
 import httpx
+from harness.market import SyntheticProvider
+from harness.paper import OrderTicket, PaperAccount
+from harness_api.audit import Audit
+from harness_api.context import Caller, set_caller
+from harness_api.db import create_engine, create_sessions, migrate
+from harness_api.paper import PaperService
 from servers import Servers, free_port, start_stores
+from sqlalchemy import text
 
 ADDRESSES = {
     "no login": "/healthz",
@@ -32,6 +47,71 @@ ADDRESSES = {
     "login and one read": "/api/v1/preferences/workspace",
     "session": "/api/v1/session",
 }
+OF_THE_ACCOUNT = {
+    "account": "/api/v1/paper/account",
+    "limits in use": "/api/v1/paper/risk",
+    "performance": "/api/v1/paper/performance",
+    "orders": "/api/v1/paper/orders",
+    "audit log": "/api/v1/audit",
+}
+OTHERS_AUDIT_ROWS = 300_000
+"""Newer than those of the account, so a page has to get past them."""
+
+
+async def fill_up(url: str, orders: int) -> None:
+    """A paper account with this many orders, and the rows that a busy server has beside it."""
+    engine = create_engine(url.replace("postgresql://", "postgresql+asyncpg://"))
+    try:
+        await migrate(engine)
+        provider = SyntheticProvider()
+        now = datetime.now(UTC)
+        ticks = itertools.count()
+        service = PaperService(
+            create_sessions(engine),
+            provider,
+            Audit("load"),
+            # A minute for each order, or the limit on orders a second refuses them.
+            clock=lambda: now - timedelta(days=30) + timedelta(minutes=next(ticks) / 10),
+        )
+        set_caller(Caller())
+        await service.recover()
+        symbols = [listed.symbol for listed in provider.instruments()][:40]
+
+        def trade(account: PaperAccount) -> None:
+            for n in range(orders):
+                side: Any = "BUY" if n % 3 else "SELL"
+                symbol = symbols[n // 3 % len(symbols)]
+                order = account.place_order(
+                    OrderTicket(symbol=symbol, side=side, quantity=1, client_order_id=f"load-{n}")
+                )
+                if order.status == "OPEN":
+                    account.cancel_order(order.id)
+
+        await service.apply(trade, "load.fill")
+        async with engine.begin() as connection:
+            await connection.execute(
+                text(
+                    "INSERT INTO domain_events (id, account_id, account_version, type, payload, "
+                    "at, organisation_id) SELECT 'load-' || n, :account, 1, 'OrderAccepted', "
+                    "'{}', now(), 'default' FROM generate_series(1, 100000) n"
+                ),
+                {"account": service.account_id},
+            )
+            await connection.execute(
+                text(
+                    "INSERT INTO audit_log (seq, at, actor, action, code_version, previous_hash, "
+                    "hash, organisation_id) SELECT seq + n, now(), 'system', 'order.place', "
+                    "'load', '', '', 'other' FROM audit_head, generate_series(1, :rows) n"
+                ),
+                {"rows": OTHERS_AUDIT_ROWS},
+            )
+            await connection.execute(
+                text("UPDATE audit_head SET seq = seq + :rows"), {"rows": OTHERS_AUDIT_ROWS}
+            )
+        async with engine.execution_options(isolation_level="AUTOCOMMIT").connect() as connection:
+            await connection.execute(text("ANALYZE"))
+    finally:
+        await engine.dispose()
 
 
 async def ask(port: int, path: str, cookie: str, until: float, took: list[float]) -> None:
@@ -69,6 +149,7 @@ async def load(
     )
     cut = statistics.quantiles(took, n=100)
     return {
+        "answers": len(took),
         "per_second": round(len(took) / (time.perf_counter() - began)),
         "p50_ms": round(cut[49] * 1000, 2),
         "p95_ms": round(cut[94] * 1000, 2),
@@ -90,6 +171,7 @@ def main() -> None:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     parser.add_argument("--copies", type=int, default=1, help="of the API")
+    parser.add_argument("--orders", type=int, default=0, help="in the paper account")
     parser.add_argument("--people", type=int, default=20)
     parser.add_argument("--connections", type=int, default=32)
     parser.add_argument("--seconds", type=float, default=6, help="for each address")
@@ -104,6 +186,8 @@ def main() -> None:
                 "RESEARCH_IN_API": "false",
             }
             ports = [free_port() for _ in range(args.copies)]
+            if args.orders:
+                asyncio.run(fill_up(env["DATABASE_URL"], args.orders))
             for port in ports:
                 command = [sys.executable, "-m", "harness_api", "--port", str(port)]
                 servers.start(f"api-{port}", [*command, "--no-access-log"], **env)
@@ -115,10 +199,14 @@ def main() -> None:
                     ),
                 )
             cookies = [sign_in(ports[0], password) for _ in range(args.people)]
-            for what, path in ADDRESSES.items():
+            addresses = ADDRESSES | (OF_THE_ACCOUNT if args.orders else {})
+            for what, path in addresses.items():
                 asyncio.run(load(ports, path, cookies, args.connections, 1))  # to warm up
+                before = servers.cpu_seconds("api-")
                 found = asyncio.run(load(ports, path, cookies, args.connections, args.seconds))
-                print(json.dumps({"what": what, "path": path, **found}), flush=True)
+                spent = (servers.cpu_seconds("api-") - before) * 1000 / found.pop("answers")
+                shown = {"what": what, "path": path, **found, "cpu_ms": round(spent, 2)}
+                print(json.dumps(shown), flush=True)
                 servers.check()
         finally:
             servers.stop()

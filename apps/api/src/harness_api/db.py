@@ -33,9 +33,10 @@ from sqlalchemy import (
     Text,
     TypeDecorator,
     UniqueConstraint,
+    case,
     event,
     false,
-    func,
+    literal_column,
     make_url,
     or_,
     text,
@@ -209,7 +210,17 @@ class DomainEventRow(Tenant, Base):
     """What happened to an account, in order. Rows are only ever added."""
 
     __tablename__ = "domain_events"
-    __table_args__ = (Index("ix_domain_events_account_seq", "account_id", "seq"),)
+    __table_args__ = (
+        Index("ix_domain_events_account_seq", "account_id", "seq"),
+        # The equity curve: one event a day, among all those of the orders.
+        Index(
+            "ix_domain_events_sessions",
+            "account_id",
+            "seq",
+            postgresql_where=text("type = 'SessionStarted'"),
+            sqlite_where=text("type = 'SessionStarted'"),
+        ),
+    )
 
     seq: Mapped[int] = mapped_column(Sequence64, primary_key=True, autoincrement=True)
     id: Mapped[str] = mapped_column(String(64), unique=True)
@@ -235,11 +246,14 @@ class OutboxRow(Tenant, Base):
     published_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
+AUDIT_INDEX = "ix_audit_log_organisation_seq"
+_FIRST: ColumnElement[str] = literal_column(f"'{FIRST_ORGANISATION}'", String)
+
+
 class AuditRow(Tenant, Base):
     """See ``harness_api.audit``. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "audit_log"
-
     seq: Mapped[int] = mapped_column(Sequence64, primary_key=True, autoincrement=False)
     at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
     actor: Mapped[str] = mapped_column(String(64))
@@ -258,7 +272,11 @@ class AuditRow(Tenant, Base):
 
     @classmethod
     def of(cls, organisation: str) -> ColumnElement[bool]:
-        return func.coalesce(cls.organisation_id, FIRST_ORGANISATION) == organisation
+        # In the words of the index that keeps a small customer's page away from the rows of all
+        # others (migration 0150). Under row security PostgreSQL uses none for a COALESCE.
+        return (
+            case((cls.organisation_id.is_(None), _FIRST), else_=cls.organisation_id) == organisation
+        )
 
 
 class AuditHeadRow(Base):
@@ -1059,12 +1077,13 @@ class BarRow(Base):
 def in_the_models(name: str | None, kind: str, _: Any = None) -> bool:
     """For Alembic's comparison: what only PostgreSQL has is made by hand in the migrations.
 
-    That is each month of ``bars``, and the keys that hold a row to its own organisation.
+    That is each month of ``bars``, the keys that hold a row to its own organisation, and an index
+    whose words PostgreSQL gives back differently.
     """
     given = name or ""
     if kind == "table":
         return not given.startswith("bars_")
-    return not given.startswith(("uq_organisation_", "fk_organisation_"))
+    return not given.startswith(("uq_organisation_", "fk_organisation_", AUDIT_INDEX))
 
 
 def is_database_down(error: BaseException) -> bool:

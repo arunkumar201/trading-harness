@@ -18,7 +18,7 @@ from api_support import PROVIDER, Client, make_provider, until
 from harness.calendar import IST
 from harness.testing import SessionClock
 from harness_api.app import create_app
-from harness_api.audit import Audit, verify
+from harness_api.audit import Audit, read_page, verify
 from harness_api.auth.two_step import code_at
 from harness_api.context import FIRST_ORGANISATION
 from harness_api.db import create_engine, create_sessions, downgrade, migrate
@@ -33,7 +33,7 @@ from harness_api.worker.runner import JobRunner
 from harness_api.worker.scheduler import Scheduler
 from harness_api.world_events import EventStore, Wanted
 from harness_api.worldmonitor.normalise import Event
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -606,3 +606,65 @@ async def test_a_step_can_not_name_a_research_run_of_another_organisation(
     )
     with pytest.raises(IntegrityError):
         await run(owner, stray)
+
+
+async def test_a_page_of_the_activity_log_skips_the_rows_of_others(
+    owner: AsyncEngine, as_role: dict[str, AsyncEngine]
+) -> None:
+    rows = (
+        "INSERT INTO audit_log (seq, at, actor, action, code_version, previous_hash, hash, "
+        "organisation_id) SELECT n, now(), 'system', 'order.place', '', '', '', {whose} "
+        "FROM generate_series({since}, {until}) n"
+    )
+    await run(owner, "ALTER TABLE audit_log NO FORCE ROW LEVEL SECURITY")
+    await run(owner, rows.format(whose="NULL", since=1, until=5))
+    await run(owner, rows.format(whose="'default'", since=6, until=10))
+    await run(owner, rows.format(whose="'other'", since=11, until=20000))
+    await run(owner, "ALTER TABLE audit_log FORCE ROW LEVEL SECURITY; ANALYZE audit_log")
+    plans: list[str] = []
+
+    def explain(connection: Any, _: Any, sql: str, values: Any, *__: Any) -> None:
+        if sql.startswith("SELECT audit_log"):
+            found = connection.exec_driver_sql(f"EXPLAIN {sql}", tuple(values))
+            plans.append("\n".join(found.scalars()))
+
+    api = as_role["harness_api"]
+    event.listen(api.sync_engine, "before_cursor_execute", explain)
+    found, following = await read_page(create_sessions(api), before=None, limit=100)
+    assert [row.seq for row in found] == list(range(10, 0, -1)) and following is None
+    assert "ix_audit_log_organisation_seq" in plans[0]
+
+
+async def test_a_closed_connection_is_replaced_before_it_is_used(owner: AsyncEngine) -> None:
+    pid = "SELECT pg_backend_pid()"
+    other = create_engine(owner.url.render_as_string(hide_password=False))
+    try:
+        first = await run(other, pid)
+        assert await run(other, pid) == first
+        await run(owner, f"SELECT pg_terminate_backend({first})")
+        await asyncio.sleep(0.1)
+        assert await run(other, pid) != first
+    finally:
+        await other.dispose()
+
+
+async def test_a_connection_that_waited_is_tested_first(
+    owner: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Also when the driver did not hear that the other end is gone."""
+    asked: list[bool] = []
+    ping = owner.dialect.do_ping
+
+    def do_ping(connection: Any) -> bool:
+        asked.append(True)
+        if len(asked) > 1:
+            raise owner.dialect.loaded_dbapi.InterfaceError("gone")
+        return ping(connection)
+
+    monkeypatch.setattr(owner.dialect, "do_ping", do_ping)
+    pid = "SELECT pg_backend_pid()"
+    first = await run(owner, pid)
+    assert await run(owner, pid) == first and asked == []
+    monkeypatch.setattr("harness_api.db._IDLE_SECONDS", 0)
+    assert await run(owner, pid) == first and asked == [True]
+    assert await run(owner, pid) != first

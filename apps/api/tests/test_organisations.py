@@ -20,7 +20,7 @@ from harness_api.audit import verify
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as, caller
 from harness_api.db import Base, OrganisationRow
 from harness_api.paper import Books
-from harness_api.tenancy import ELSEWHERE, OPENS, SHARED, Tenant
+from harness_api.tenancy import ELSEWHERE, OPENS, SHARED, Tenant, _criteria, _tenants
 from harness_api.worker.queue import JobQueue, NewJob
 from harness_api.worker.runner import JobRunner, Run
 from harness_monitoring.types import Quote
@@ -88,6 +88,22 @@ async def test_ready_means_the_books_of_every_organisation(connect: Connect) -> 
         assert answer.json()["checks"]["accounts"] == "differences"
         # Anybody may ask, so it doesn't say whose.
         assert BETA not in answer.text and "Beta" not in answer.text
+
+
+def test_a_kept_filter_is_only_for_its_organisation_and_purpose() -> None:
+    tables = tuple(_tenants(Tenant))
+
+    def values(organisation: str, purpose: Any = "") -> set[str]:
+        found = _criteria(organisation, purpose, tables)
+        assert found is _criteria(organisation, purpose, tables)
+        return {
+            value for option in found for value in option.where_criteria.compile().params.values()
+        }
+
+    assert values("alpha") == {"alpha"} and values("beta") == {"beta"}
+    everything = len(_criteria("alpha", "", tables))
+    assert everything == len(tables)
+    assert len(_criteria("alpha", "jobs", tables)) == everything - len(OPENS["jobs"])
 
 
 def test_every_table_is_shared_or_a_customers() -> None:

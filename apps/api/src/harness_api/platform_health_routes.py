@@ -21,7 +21,7 @@ api = APIRouter(
 )
 
 
-def _health(app: App) -> PlatformHealth:
+async def _health(app: App) -> PlatformHealth:
     return PlatformHealth(app.sessions, app.cache, app.audit)
 
 

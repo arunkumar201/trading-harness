@@ -131,6 +131,8 @@ class ToolRegistry:
         self._timeout_s = timeout_s
         self._connectors: dict[str, Connector] = {}
         self._tools: dict[str, Tool] = {}
+        self._names: dict[str, list[str]] = {}
+        """Of each connector's tools. Some connectors build their tools again when asked."""
         self._off: set[str] = set()  # connectors
         for connector in connectors:
             self.register(connector)
@@ -143,7 +145,7 @@ class ToolRegistry:
     def put(self, connector: Connector) -> None:
         """Register it and switch it on. It takes the place of one with the same name."""
         old = self._connectors.pop(connector.name, None)
-        mine = {tool.name for tool in old.tools()} if old else set()
+        mine = set(self._names[old.name]) if old else set()
         before = self._tools
         self._tools = {name: tool for name, tool in before.items() if name not in mine}
         try:
@@ -167,16 +169,21 @@ class ToolRegistry:
         if clash:
             raise ValueError(f"tool names already in use: {sorted(clash)}")
         self._connectors[connector.name] = connector
+        self._names[connector.name] = names
         self._tools.update({tool.name: tool for tool in tools})
 
     def tools(self) -> list[Tool]:
         """The ones that work now, for whoever offers them to an agent. Ask again each time."""
-        hidden = {tool.name for name in self._off for tool in self._connectors[name].tools()}
+        hidden = {tool for name in self._off for tool in self._names[name]}
         return [
             tool
             for tool in self._tools.values()
             if tool.effect is not Effect.ADMIN and tool.name not in hidden
         ]
+
+    def owners(self) -> dict[str, str]:
+        """The name of the connector behind each tool."""
+        return {tool: connector for connector, tools in self._names.items() for tool in tools}
 
     def knows(self, name: str) -> bool:
         """Also of a tool that is switched off."""
@@ -191,9 +198,8 @@ class ToolRegistry:
             log.warning("tool_forbidden", extra={"tool": name})
             raise ToolForbidden(f"{name} is not for agents. Only a person can do this.")
         for off in self._off:
-            connector = self._connectors[off]
-            if any(name == one.name for one in connector.tools()):
-                raise ToolUnavailable(switched_off(connector.title))
+            if name in self._names[off]:
+                raise ToolUnavailable(switched_off(self._connectors[off].title))
         return tool
 
     async def run(self, name: str, arguments: dict[str, Any]) -> ToolResult:
@@ -216,7 +222,7 @@ class ToolRegistry:
                     title=connector.title,
                     health=health,
                     detail=detail,
-                    tools=[tool.name for tool in connector.tools()],
+                    tools=list(self._names[connector.name]),
                 )
             )
         return out

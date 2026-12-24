@@ -74,6 +74,15 @@ class Servers:
                 raise Failed(f"{name} was not ready after {seconds:g} seconds.{self._end(name)}")
             time.sleep(0.05)
 
+    def cpu_seconds(self, prefix: str) -> float:
+        """The processor time of the programs whose name starts with this, on Linux."""
+        spent = 0
+        for name, process in self._running.items():
+            if name.startswith(prefix):
+                fields = Path(f"/proc/{process.pid}/stat").read_text().rpartition(")")[2].split()
+                spent += int(fields[11]) + int(fields[12])  # utime and stime
+        return spent / os.sysconf("SC_CLK_TCK")
+
     def check(self) -> None:
         for name, process in self._running.items():
             if process.poll() is not None:

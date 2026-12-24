@@ -84,6 +84,15 @@ def caller_of(connection: HTTPConnection) -> Caller:
     return who
 
 
+# FastAPI runs a dependency that isn't ``async`` in a thread. These only look at the caller, so the
+# way to the thread and back cost far more than they do.
+
+
+async def asking(connection: HTTPConnection) -> Caller:
+    """``caller_of``, for ``Depends``."""
+    return caller_of(connection)
+
+
 def check_role(who: Caller, needed: Role) -> None:
     if who.step is not None:
         raise ApiError(403, "step_required", _STEPS[who.step])
@@ -100,7 +109,7 @@ def check_fresh_login(who: Caller) -> None:
         )
 
 
-def require_person(connection: HTTPConnection) -> None:
+async def require_person(connection: HTTPConnection) -> None:
     """Someone at the screen, about their own login. Also before the last step of a sign-in."""
     if not caller_of(connection).is_person:
         raise ApiError(403, "forbidden", "Only a person who is logged in can do this.")
@@ -110,7 +119,7 @@ def require_person(connection: HTTPConnection) -> None:
 class RoleCheck:
     needed: Role
 
-    def __call__(self, connection: HTTPConnection) -> None:
+    async def __call__(self, connection: HTTPConnection) -> None:
         check_role(caller_of(connection), self.needed)
 
 
@@ -119,13 +128,13 @@ def require_role(needed: Role) -> RoleCheck:
     return RoleCheck(needed)
 
 
-def require_operator(connection: HTTPConnection) -> None:
+async def require_operator(connection: HTTPConnection) -> None:
     """Someone at the screen who runs the platform. A customer's admin never is one."""
     who = caller_of(connection)
     if not (who.operator and who.is_person):
         raise ApiError(403, "forbidden", "Only an operator of this server can do this.")
 
 
-def require_fresh_login(connection: HTTPConnection) -> None:
+async def require_fresh_login(connection: HTTPConnection) -> None:
     """A person who signed in a few minutes ago (``FRESH_LOGIN_MINUTES``), at the screen now."""
     check_fresh_login(caller_of(connection))

@@ -28,6 +28,7 @@ from harness_api import schemas
 from harness_api.audit import Kind, actor_of, orders_of, read_page, user_change_of, user_of
 from harness_api.auth import Access
 from harness_api.auth.roles import (
+    asking,
     caller_of,
     check_role,
     require_fresh_login,
@@ -49,14 +50,14 @@ from harness_api.world_events import Wanted
 from harness_api.worldmonitor.normalise import Category, Severity
 
 
-def _services(request: Request) -> Services:
+async def _services(request: Request) -> Services:
     services: Services = request.app.state.services
     return services
 
 
 App = Annotated[Services, Depends(_services)]
 Id = Annotated[str, Path(max_length=64)]
-Who = Annotated[Caller, Depends(caller_of)]
+Who = Annotated[Caller, Depends(asking)]
 
 
 def _errors(*statuses: int) -> dict[int | str, dict[str, Any]]:
@@ -79,7 +80,7 @@ OPERATOR = [VIEWER, Depends(require_operator)]
 
 # HTTPBearer only documents the token in the schema.
 api_dependencies = [
-    Depends(caller_of),
+    Depends(asking),
     Depends(HTTPBearer(auto_error=False, description="HARNESS_API_TOKEN")),
 ]
 api = APIRouter(
@@ -275,7 +276,7 @@ def _schema_of(model: type[ToolInput]) -> bytes:
 
 @api.get("/tools", response_model=schemas.ToolList, tags=["services"], dependencies=[VIEWER])
 async def tools(app: App) -> Response:
-    owner = {name: s.name for s in await app.registry.statuses() for name in s.tools}
+    owner = app.registry.owners()
     return json_response(
         {
             "tools": [
@@ -292,7 +293,7 @@ async def tools(app: App) -> Response:
     )
 
 
-def may_run_tool(app: App, name: Id, who: Who) -> None:
+async def may_run_tool(app: App, name: Id, who: Who) -> None:
     """The role depends on the tool, so the name in the path decides it."""
     try:
         tool = app.registry.get(name)

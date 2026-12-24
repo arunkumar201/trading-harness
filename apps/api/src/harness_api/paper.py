@@ -147,6 +147,8 @@ class PaperService:
         self._saved: tuple[int, State] | None = None
         self._finished = FinishedOrders()
         """Used under ``_lock`` only."""
+        self._reading = asyncio.Lock()
+        self._next_read: dict[str, asyncio.Future[Any]] = {}
         # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
         self.fence: Step | None = None
         # Set by ``core``: the order tables, written in the same transaction as the account.
@@ -223,14 +225,40 @@ class PaperService:
 
     # --- using the account ----------------------------------------------------------------------
 
+    async def _together[R](self, what: str, read: Callable[[], Awaitable[R]]) -> R:
+        """Run ``read`` once for everybody who asks for ``what`` while another read is going on.
+
+        Everyone gets a read that began after they asked, so it has every order that was saved by
+        then, just as with a read of their own. Nothing is kept for whoever asks later.
+        """
+        self._must_be_ours()  # for each caller, and not only for the one whose read it is
+        shared = self._next_read.get(what)
+        if shared is None:
+
+            async def run() -> R:
+                async with self._reading:
+                    del self._next_read[what]  # from here on it may miss what is saved next
+                    return await read()
+
+            shared = self._next_read[what] = asyncio.ensure_future(run())
+        found: R = await asyncio.shield(shared)
+        return found
+
     async def snapshot(self) -> AccountSnapshot:
-        return await self.apply(lambda account: account.snapshot(), "account.refresh")
+        return await self._together(
+            "snapshot", lambda: self.apply(lambda account: account.snapshot(), "account.refresh")
+        )
 
     async def risk(self) -> RiskView:
-        return await self.apply(lambda account: account.risk(), "account.refresh")
+        return await self._together(
+            "risk", lambda: self.apply(lambda account: account.risk(), "account.refresh")
+        )
 
     async def performance(self) -> PaperPerformance:
         """The equity curve and what follows from it, from the sessions in the saved events."""
+        return await self._together("performance", self._performance)
+
+    async def _performance(self) -> PaperPerformance:
 
         def look(account: PaperAccount) -> tuple[AccountSnapshot, list[State]]:
             return account.snapshot(), _sessions_started(account.pending_events)
@@ -454,6 +482,11 @@ class PaperService:
     def _work[R](
         self, before: State | None, change: Callable[[PaperAccount], R]
     ) -> tuple[R, State, list[DomainEvent]]:
+        account = self._rebuild(before)
+        outcome = change(account)
+        return outcome, account.to_state(), account.drain_events()
+
+    def _rebuild(self, before: State | None) -> PaperAccount:
         if before is None:
             account = PaperAccount(
                 self.provider,
@@ -476,8 +509,7 @@ class PaperService:
                 raise _Unreadable(str(error)) from error
         if self.prepare is not None:
             self.prepare(account)
-        outcome = change(account)
-        return outcome, account.to_state(), account.drain_events()
+        return account
 
     # --- storage --------------------------------------------------------------------------------
 
