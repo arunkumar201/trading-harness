@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from fastapi import APIRouter
     from harness_market import MarketFeed
 
-    from harness_api.auth.permissions import Permission
+    from harness_api.permission import Permission
     from harness_api.services import Services
     from harness_api.settings import Settings
     from harness_api.worker.runner import JobFunction

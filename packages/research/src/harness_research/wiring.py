@@ -3,20 +3,21 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import nullcontext
 from dataclasses import dataclass
 
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from harness_research.budget import Purse
 from harness_research.checkpoint import RunTool
-from harness_research.connector import AnalystConnector
+from harness_research.connector import AnalystConnector, StartConnector
 from harness_research.model import LangChainModel
 from harness_research.news import SampleNews, SwitchedNews, ToolNews
 from harness_research.service import ResearchService, Traced
 from harness_research.store import SqlRunStore
-from harness_research.types import Limits
+from harness_research.types import Depth, Limits, RunRecord, RunRules
 
 log = logging.getLogger("harness_research")
 
@@ -25,6 +26,7 @@ log = logging.getLogger("harness_research")
 class Research:
     service: ResearchService
     connector: AnalystConnector
+    start: StartConnector
     store: SqlRunStore
 
 
@@ -39,6 +41,10 @@ def build_research(
     trace_id: Callable[[], str] = str,
     traced: Traced = nullcontext,
     requester: Callable[[], str] = str,
+    rules: Callable[[Depth], RunRules] | None = None,
+    closed: Callable[[Depth], str | None] = lambda depth: None,
+    before: Callable[[Depth], Awaitable[None]] | None = None,
+    purse: Callable[[RunRecord], Purse] | None = None,
 ) -> Research:
     """``run_tool`` is the app's tool runner. ``live_news`` says whether WorldMonitor is on now:
     without it the researchers read made-up sample news, and reports say so.
@@ -48,6 +54,9 @@ def build_research(
 
     ``trace_id`` gives the id of the request that queues a run, and the run is done inside
     ``traced`` with that id. ``requester`` names who is asking now: they reach only their own runs.
+    ``rules``, ``closed``, ``before`` and ``purse`` are as in :class:`ResearchService`.
+
+    Starting research is a tool of its own, ``StartConnector``, that the app registers.
     """
     limits = limits or Limits()
     model = None
@@ -71,5 +80,11 @@ def build_research(
         trace_id=trace_id,
         traced=traced,
         requester=requester,
+        rules=rules,
+        closed=closed,
+        before=before,
+        purse=purse,
     )
-    return Research(service, AnalystConnector(service, run_tool), store)
+    return Research(
+        service, AnalystConnector(service, run_tool, starts=False), StartConnector(service), store
+    )

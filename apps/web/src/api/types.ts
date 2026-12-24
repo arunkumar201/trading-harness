@@ -287,6 +287,8 @@ export interface ResearchRun {
   run_id: string;
   symbol: string;
   question: string;
+  /** Standard in runs from before there was a committee. */
+  depth: ResearchDepth;
   status: ResearchStatus;
   created_at: string;
 }
@@ -338,7 +340,88 @@ export interface ResearchReport {
   /** What a person has to weigh, in whole sentences. Empty in old reports. */
   points_to_weigh: string[];
   synthetic: boolean;
+  /** Only in a committee's report. */
+  debate: ResearchDebate | null;
 }
+
+export const RESEARCH_DEPTHS = ["standard", "committee"] as const;
+export type ResearchDepth = (typeof RESEARCH_DEPTHS)[number];
+
+/** One sentence of the committee. `claims` are places in `ResearchReport.claims`, from 1. */
+export interface CitedText {
+  text: string;
+  claims: number[];
+}
+
+export interface DebatePoint extends CitedText {
+  id: string;
+  side: "for" | "against";
+  /** The id of the point of the other side that this one replies to. */
+  answers: string | null;
+}
+
+export const BALANCES = ["leans_for", "leans_against", "mixed", "too_little"] as const;
+export type Balance = (typeof BALANCES)[number];
+
+export interface ResearchDebate {
+  points: DebatePoint[];
+  risks: CitedText[];
+  unsettled: CitedText[];
+  /** What would change this view. */
+  invalidation: CitedText[];
+  /** Which way the evidence leans. Never advice. Null when the risk review did not finish. */
+  balance: Balance | null;
+}
+
+/** What may be started now, and the most that it can cost. */
+export type DepthOption = From<
+  "DepthOption",
+  "depth" | "open" | "reason" | "max_cost_usd" | "rounds" | "runs_per_day"
+>;
+export type ResearchOptions = From<"ResearchOptions", "model", { depths: DepthOption[] }>;
+
+export const STEP_STATES = ["working", "done", "failed"] as const;
+
+export interface ResearchStep {
+  id: number;
+  step: string;
+  state: (typeof STEP_STATES)[number];
+  detail: string;
+  at: string;
+}
+
+/** What the stream of a run sends. `steps` names all of them, in order. */
+export type ResearchEvent =
+  { type: "run"; status: ResearchStatus; steps: string[] } | { type: "step"; step: ResearchStep };
+
+export type AiFeatureUse = From<
+  "FeatureUse",
+  | "feature"
+  | "integration"
+  | "title"
+  | "state"
+  | "month_usd"
+  | "monthly_cap_usd"
+  | "daily_cap_usd_per_person"
+>;
+export type AiUsageRow = From<
+  "UsageRow",
+  | "day"
+  | "owner"
+  | "name"
+  | "feature"
+  | "calls"
+  | "failed"
+  | "input_tokens"
+  | "output_tokens"
+  | "cost_usd"
+>;
+/** What the AI models cost, in US dollars. */
+export type AiUsage = From<
+  "AiUsage",
+  "model" | "input_usd_per_million" | "output_usd_per_million" | "days",
+  { features: AiFeatureUse[]; rows: AiUsageRow[] }
+>;
 
 /** `report` is there only once the run is done. */
 export interface ResearchAnswer {
@@ -930,6 +1013,44 @@ export type Backfill = From<
   | "not_ok"
   | "error"
 >;
+
+// Factor lab -------------------------------------------------------------------------------------
+
+export type Factor = From<"Factor", "id" | "name" | "themes" | "formula">;
+export type FactorList = From<
+  "FactorList",
+  "sectors" | "horizons" | "max_stocks",
+  { factors: Factor[] }
+>;
+export type FactorSpec = Required<From<"FactorSpec", "factor" | "horizon" | "sector" | "years">>;
+export type FactorState = Api["FactorRun"]["state"];
+export type FactorDay = From<"FactorDay", "date" | "ic" | "average">;
+
+export interface FactorTest {
+  report: From<
+    "FactorICReport",
+    | "ic_mean"
+    | "ic_ir"
+    | "ic_positive_ratio"
+    | "observations"
+    | "t_stat"
+    | "observations_non_overlapping"
+    | "t_stat_non_overlapping"
+    | "stocks"
+    | "warnings"
+  > & { synthetic: boolean };
+  /** The share of stocks and days with a value: 0.98 is 98%. */
+  coverage: number;
+  days: FactorDay[];
+}
+
+export type FactorRun = From<
+  "FactorRun",
+  "id" | "factor" | "horizon" | "sector" | "years" | "stocks" | "error" | "created_at",
+  { state: FactorState; result: FactorTest | null }
+>;
+/** `tried`: how many different factors this person has tested. */
+export type FactorRuns = From<"FactorRuns", "tried", { runs: FactorRun[] }>;
 
 // Integrations -----------------------------------------------------------------------------------
 

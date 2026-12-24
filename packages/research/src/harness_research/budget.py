@@ -2,11 +2,32 @@
 
 from __future__ import annotations
 
+from typing import Protocol
+
 from harness_research.types import Limits, Usage
 
 
 class LimitReached(Exception):
     """The next step would pass a limit, so it was not taken."""
+
+
+class Purse(Protocol):
+    """The app's own count of what is spent on models, across runs and people."""
+
+    async def reserve(self, input_tokens: int, output_tokens: int) -> str:
+        """Set the likely cost aside. Raises :class:`LimitReached` when a cap would be passed."""
+        ...
+
+    async def settle(
+        self,
+        ticket: str,
+        input_tokens: int | None,
+        output_tokens: int | None,
+        *,
+        failed: bool = False,
+    ) -> None:
+        """Put the real count in its place. An unknown count keeps the estimate."""
+        ...
 
 
 class Budget:
@@ -47,6 +68,11 @@ class Budget:
             0 if input_tokens is None else input_tokens - estimate[0],
             0 if output_tokens is None else output_tokens - estimate[1],
         )
+
+    def refund(self, estimate: tuple[int, int]) -> None:
+        """The call was never made."""
+        self._add(-estimate[0], -estimate[1])
+        self.usage.model_calls -= 1
 
     def _step(self) -> None:
         if self.usage.model_calls + self.usage.tool_calls >= self.limits.max_steps:

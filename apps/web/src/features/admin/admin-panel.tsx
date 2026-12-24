@@ -5,6 +5,7 @@ import { useUsers } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { AiUsageSection } from "@/features/ai-usage";
 import { IntegrationsSection } from "@/features/integrations";
 import { ADMIN_VIEW_PARAM, ADMIN_VIEWS, type AdminView } from "@/features/integrations/url-params";
 
@@ -15,9 +16,10 @@ import { UsersSection } from "./users-section";
 const TITLES: Record<AdminView, string> = {
   people: "Users and limits",
   integrations: "Integrations",
+  ai: "AI usage",
 };
 
-/** Who may sign in, the risk limits and the integrations. The workspace shows it to admins only. */
+/** Who may sign in, the risk limits, the integrations and what the AI costs. The workspace shows it to admins only. */
 export function AdminPanel() {
   const refusal = useRefusal("admin", "Managing users and limits");
   if (refusal) return <EmptyState title="For admins only">{refusal}</EmptyState>;
@@ -50,7 +52,13 @@ function Views() {
         ))}
       </ToggleGroup>
       <div className="min-h-0 flex-1">
-        {view === "integrations" ? <IntegrationsSection /> : <UsersAndLimits />}
+        {view === "integrations" ? (
+          <IntegrationsSection />
+        ) : view === "ai" ? (
+          <AiUsageSection />
+        ) : (
+          <UsersAndLimits />
+        )}
       </div>
     </div>
   );

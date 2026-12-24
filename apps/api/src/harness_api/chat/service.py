@@ -46,6 +46,7 @@ class ChatService:
         runner: ToolRunner,
         agent: Agent | None,
         *,
+        agent_on: Callable[[], bool] = lambda: True,
         total_timeout: float,
         history_messages: int,
         names: Facts = _nothing,
@@ -53,6 +54,7 @@ class ChatService:
         self._store = store
         self._runner = runner
         self._agent = agent
+        self._agent_on = agent_on
         self._timeout = total_timeout
         self._history = history_messages
         self._names = names
@@ -152,7 +154,7 @@ class ChatService:
 
     async def _answer(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         # Commands also work next to the agent: they are quicker and need no model call.
-        if self._agent is None or is_command(turn.message):
+        if self._agent is None or not self._agent_on() or is_command(turn.message):
             await run_command(turn, [text for _, text in history])
         else:
             await self._agent.run(turn, [(role, text[:_HISTORY_CHARS]) for role, text in history])

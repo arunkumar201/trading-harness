@@ -7,20 +7,9 @@ than its routes do, and when a route that writes is on no line.
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass
 
 from harness_api.context import Role
-
-
-@dataclass(frozen=True, slots=True)
-class Permission:
-    key: str
-    area: str
-    label: str
-    needs: Role
-    routes: tuple[str, ...]
-    recent_login: bool = False
-
+from harness_api.permission import Permission
 
 _V, _T, _A = Role.VIEWER, Role.TRADER, Role.ADMIN
 PERMISSIONS: tuple[Permission, ...] = (
@@ -46,6 +35,8 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /forecasts/stocks/{symbol}",
             "GET /forecasts/stocks/{symbol}/history",
             "GET /analysis/stream",
+            "GET /research/options",
+            "GET /research/runs/{run_id}/events",
         ),
     ),
     Permission(
@@ -140,6 +131,7 @@ PERMISSIONS: tuple[Permission, ...] = (
         ),
         recent_login=True,
     ),
+    Permission("ai.usage", "Administration", "See what the AI costs", _A, ("GET /admin/ai-usage",)),
     Permission(
         "prices.load",
         "Administration",
@@ -167,7 +159,7 @@ PERMISSIONS: tuple[Permission, ...] = (
 
 def all_permissions() -> Iterator[Permission]:
     """These, and what the integrations add."""
-    from harness_api.integrations.catalogue import catalogue  # its files import Permission
+    from harness_api.integrations.catalogue import catalogue
 
     yield from PERMISSIONS
     for spec in catalogue().values():

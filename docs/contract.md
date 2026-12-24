@@ -90,6 +90,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/research/backtests` body `BacktestSpec`, and `"strategy_version":int\|null,"force":bool` | 202 `BacktestRun`, `queued`; 200 when the same run is done already; 400 when it can't work, 429 when too many wait |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary],"jobs":[BacktestJob]}` / `BacktestRun`. Only your own |
 | `POST /api/v1/research/backtests/{id}/cancel` | `BacktestRun`; 409 if it is done or has failed |
+| `GET /api/v1/research/options` | `{"model":str\|null,"depths":[{"depth":"standard"\|"committee","open":bool,"reason":str\|null,"max_cost_usd","rounds","runs_per_day"}]}`: what research may be started now, and the most it can cost |
+| `GET /api/v1/research/runs/{run_id}/events?after=0` | Server-sent events. `run` at the start and at each change: `{"run_id","symbol","question","depth","status","error","created_at","updated_at","steps":[names in order]}`. `step`: `{"id","step","state":"working"\|"done"\|"failed","detail","at"}`, every one behind the id `after`. The stream closes once the run has ended. Only your own runs; another's is 404 |
+| `GET /api/v1/factors` | `{"factors":[{"id","name","themes","formula"}],"sectors":[str],"horizons":[int],"max_stocks":int}`. Like the four below, 409 `integration_off` while `vibe_factors` is off |
+| `POST /api/v1/factor-runs` body `{"factor":"roc20","horizon":5,"sector":str\|null,"years":3}` | 202 `FactorRun`, `queued`, for a trader. 400 when it can't work, 429 at the person's limit |
+| `GET /api/v1/factor-runs` / `/{run_id}` | `{"runs":[FactorRun],"tried":int}`, newest first and without results / `FactorRun` with its `result`. `tried` is how many different factors this person has tested. Only your own |
+| `POST /api/v1/factor-runs/{run_id}/cancel` | `FactorRun`; 409 when it has ended |
+| `GET /api/v1/admin/ai-usage?days=30` | For an admin: `{"model","input_usd_per_million","output_usd_per_million","days","features":[{"feature","integration","title","state","month_usd","monthly_cap_usd","daily_cap_usd_per_person"}],"rows":[{"day","owner","name","feature","calls","failed","input_tokens","output_tokens","cost_usd"}]}`. Days are in UTC, and `days` is at most 90 |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
 | `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
@@ -450,7 +457,7 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users` and `/integrations`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users`, `/integrations` and `/admin/ai-usage`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
 - **admin** also changes limits, sets trading back to `ACTIVE`, and manages users and integrations.
@@ -595,9 +602,16 @@ An order that was on its way when `core` stopped is never sent again. It ends `R
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
 The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
 
+## Factor lab
+
+`FactorRun`: `{"id","factor","horizon","sector","years","stocks":int,"state":"queued"|"running"|"done"|"failed"|"canceled","error":str|null,
+"created_at","updated_at","result":null|{"report":FactorICReport,"coverage":0..1,"days":[{"date","ic","average":float|null}]}}`. A
+worker does the test, so it survives a restart of the API. Judge a factor by `t_stat_non_overlapping`: `t_stat` counts overlapping
+returns as if each were new. `average` is over 60 sessions.
+
 ## Research agents (`packages/research`)
 
-Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
+Tools: `start_research {symbol, question, depth?}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. A run belongs to the person who started it. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
@@ -613,6 +627,20 @@ this app first had the source. `title` and `quote` are untrusted web text. `quot
 `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
 it shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed`
 or `cancelled`.
+
+`depth` is `standard` (the default) or `committee`, which the chat starts only when the person's message says
+"committee". A committee run adds a debate and a risk review after the reviewer, and its report has
+`"debate":{"points":[{"id","side","round","text","claims":[places in claims, from 1],"sources","answers":id|null}],
+"risks","unsettled","invalidation":[{"text","claims","sources"}],"balance":"leans_for"|"leans_against"|"mixed"|
+"too_little"|null,"sources",...}`, or `null` when the debate broke off, which `warnings` then says. `balance` weighs the evidence and
+is never advice.
+
+Three switches rule the AI: `ai_chat`, `ai_research` and `research_committee` (which needs `ai_research` too). Off means: the chat
+takes commands only, `start_research` is refused, a run under way ends as `cancelled` with the reason, and finished reports stay
+readable. `ai_chat` is on by itself where `GEMINI_API_KEY` is set, and `ai_research` is on until an admin turns it off, since without a
+key it costs nothing. Every model call is written to `ai_usage` at its likely cost before it is made and corrected after. A call that
+could pass the person's cap for the day or everybody's for the month is not made. Prices come from `GEMINI_INPUT_USD` and
+`GEMINI_OUTPUT_USD`.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.

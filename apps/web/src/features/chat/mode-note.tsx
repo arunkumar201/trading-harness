@@ -1,5 +1,6 @@
 import { useServices } from "@/api/queries";
 import { useIsAdmin } from "@/api/roles";
+import { OpenIntegration } from "@/features/integrations/integration-gate";
 import { cn } from "@/lib/utils";
 
 /** Which model answers, in a word or two. Nothing until the backend has said. */
@@ -28,7 +29,10 @@ export function ModeNote({ className }: { className?: string }) {
       ) : (
         <>
           No AI model is connected. Answers follow fixed rules over this app&apos;s own data.{" "}
-          {isAdmin ? "The Data tab says how to connect one." : "An admin can connect one."}
+          {isAdmin
+            ? "The Data tab says how to connect one. "
+            : "An admin can connect one and turn on AI chat."}
+          <OpenIntegration id="ai_chat">Set up AI chat</OpenIntegration>
         </>
       )}
     </p>

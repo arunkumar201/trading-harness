@@ -307,6 +307,27 @@ class LayoutRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class AiUsageRow(Base):
+    """One call of an AI model. ``reserved`` holds its likely cost until the real one is known."""
+
+    __tablename__ = "ai_usage"
+    __table_args__ = (
+        Index("ix_ai_usage_feature_created", "feature", "created_at"),
+        Index("ix_ai_usage_created", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = _owner()
+    feature: Mapped[str] = mapped_column(String(16))
+    model: Mapped[str] = mapped_column(String(80))
+    state: Mapped[str] = mapped_column(String(16))  # reserved, done or failed
+    input_tokens: Mapped[int] = mapped_column(BigInteger)
+    output_tokens: Mapped[int] = mapped_column(BigInteger)
+    cost_micros: Mapped[int] = mapped_column(BigInteger)  # millionths of a US dollar
+    trace_id: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class IntegrationRow(Base):
     """What an admin chose for one integration. Without a row, ``.env`` decides."""
 

@@ -1,4 +1,11 @@
 import type {
+  FactorList,
+  FactorRun,
+  FactorRuns,
+  FactorSpec,
+  AiUsage,
+  ResearchEvent,
+  ResearchOptions,
   AccountSnapshot,
   AnnouncementFeed,
   AnnouncementsData,
@@ -123,6 +130,10 @@ export interface HarnessApi {
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
   /** Resolves at once. A run without a report yet is in `listBacktestJobs` until it is done. */
+  /** What research may be started now. */
+  getResearchOptions(options?: CallOptions): Promise<ResearchOptions>;
+  /** Every step of a run so far, then each new one. Ends when the run does. */
+  streamResearch(id: string, options?: CallOptions): AsyncIterable<ResearchEvent>;
   startBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestStarted>;
   /** Runs that wait or run now, and those of the last day that failed or were cancelled. */
   listBacktestJobs(options?: CallOptions): Promise<BacktestJob[]>;
@@ -131,6 +142,14 @@ export interface HarnessApi {
   /** Finished runs, newest first. */
   listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
+
+  // The factor lab. Each rejects with code "integration_off" while it is off.
+  getFactors(options?: CallOptions): Promise<FactorList>;
+  /** Your own, newest first and without their results. */
+  listFactorRuns(options?: CallOptions): Promise<FactorRuns>;
+  getFactorRun(id: string, options?: CallOptions): Promise<FactorRun>;
+  startFactorRun(spec: FactorSpec): Promise<FactorRun>;
+  cancelFactorRun(id: string): Promise<FactorRun>;
 
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
   /** The account at each close, with its return, its risk and a benchmark. */
@@ -228,6 +247,8 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
+  /** What the AI models cost over the last `days`. */
+  getAiUsage(days: number, options?: CallOptions): Promise<AiUsage>;
   listIntegrations(options?: CallOptions): Promise<Integration[]>;
   /** Rejects with status 409 when someone else changed it since `change.revision`. */
   changeIntegration(id: string, change: IntegrationChange): Promise<Integration>;

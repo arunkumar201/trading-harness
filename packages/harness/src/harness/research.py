@@ -432,6 +432,9 @@ def _warnings(
 # --- factors ----------------------------------------------------------------------------------
 
 
+_AVERAGE_OVER = 60  # sessions
+
+
 class FactorICReport(BaseModel):
     """How well a factor ranked stocks by their next return.
 
@@ -454,6 +457,23 @@ class FactorICReport(BaseModel):
     stocks: int
     warnings: list[str]
     meta: DataMeta
+
+
+class FactorDay(BaseModel):
+    """How the factor ranked the stocks on one day, and on average over the sessions up to it."""
+
+    date: date
+    ic: float
+    average: float | None
+
+
+class FactorTest(BaseModel):
+    """A factor test with its days, for the screen that draws them."""
+
+    report: FactorICReport
+    coverage: float
+    """The share of stocks and days that have a value, from 0 to 1."""
+    days: list[FactorDay]
 
 
 @lru_cache(maxsize=1)
@@ -491,6 +511,21 @@ def factor_ic(
     The factor is read at the close of ``t``. The return runs from the close of ``t + 1`` to the
     close of ``t + 1 + horizon``, so it could have been traded.
     """
+    return factor_test(
+        provider, factor, horizon=horizon, symbols=symbols, start=start, end=end
+    ).report
+
+
+def factor_test(
+    provider: MarketDataProvider,
+    factor: str,
+    *,
+    horizon: int = 5,
+    symbols: list[str] | None = None,
+    start: date | None = None,
+    end: date | None = None,
+) -> FactorTest:
+    """:func:`factor_ic` with its days and how much data it had."""
     if horizon < 1:
         raise ToolError("The horizon must be at least 1 session.")
     module = load_factor(factor)
@@ -513,7 +548,7 @@ def factor_ic(
         )
     mean, std = float(ic.mean()), float(ic.std())
     warnings = _factor_warnings(provider, len(apart))
-    return FactorICReport(
+    report = FactorICReport(
         factor=str(details["id"]),
         themes=list(details.get("theme", [])),
         formula=str(details.get("formula_latex", "")).replace("\\\\", "\\"),
@@ -529,6 +564,15 @@ def factor_ic(
         stocks=panel["close"].shape[1],
         warnings=warnings,
         meta=provider.meta(),
+    )
+    average = ic.rolling(_AVERAGE_OVER, min_periods=_AVERAGE_OVER // 3).mean()
+    return FactorTest(
+        report=report,
+        coverage=round(float(values.notna().to_numpy().mean()), 4),
+        days=[
+            FactorDay(date=day.date(), ic=round(float(one), 4), average=_finite(float(mean_to), 4))
+            for day, one, mean_to in zip(ic.index, ic, average, strict=True)
+        ],
     )
 
 
@@ -554,11 +598,14 @@ __all__ = [
     "BacktestMetrics",
     "BacktestReport",
     "BacktestSpec",
+    "FactorDay",
     "FactorICReport",
+    "FactorTest",
     "StrategySpec",
     "dated_costs",
     "factor_ic",
     "factor_ids",
+    "factor_test",
     "fold_reports",
     "load_factor",
     "run_backtest",

@@ -18,9 +18,13 @@ from harness_analysis import AnalysisConnector, AnalysisService
 from harness_market import AnnouncementsConnector, AnnouncementStore
 from harness_research import Research, build_research
 from langchain_core.language_models import BaseChatModel
+from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from harness_api.ai.ledger import Ledger, Prices, RunPurse
+from harness_api.ai.research import ResearchPolicy
+from harness_api.ai.tracing import keep_in_house
 from harness_api.alerts import Alerts, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Logins
@@ -110,12 +114,19 @@ class Services:
     layouts: LayoutStore
     watchlists: WatchlistStore
     chat: ChatService
-    chat_model_name: str | None
+    model: BaseChatModel | None
+    ledger: Ledger
     research: Research
     background: set[asyncio.Task[None]] = field(default_factory=set)
 
     def overview_json(self) -> bytes:
         return dumps(market_overview(self.provider))
+
+    @property
+    def chat_model_name(self) -> str | None:
+        """None while the chat takes commands only."""
+        on = self.model is not None and self.integrations.is_on("ai_chat")
+        return self.settings.gemini_model if on else None
 
     async def close(self) -> None:
         for task in self.background:
@@ -152,6 +163,10 @@ async def build_services(
 ) -> Services:
     """``trading`` is False in the worker: only the API checks the books, relays events and
     runs the alerts."""
+    if overrides.chat_model is not None and settings.gemini_api_key is None:
+        # The stand-in needs no key, but the switches ask for one.
+        settings = settings.model_copy(update={"gemini_api_key": SecretStr("stand-in")})
+    keep_in_house()
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
@@ -241,6 +256,13 @@ async def build_services(
 
     runner = ToolRunner(registry)
     model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
+    ledger = Ledger(
+        sessions,
+        integrations,
+        Prices(settings.gemini_input_usd, settings.gemini_output_usd),
+        settings.gemini_model,
+    )
+    policy = ResearchPolicy(integrations, ledger, lambda: caller().owner)
     research = build_research(
         engine,
         runner.run,
@@ -250,8 +272,14 @@ async def build_services(
         trace_id=trace_id,
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,
+        rules=policy.rules,
+        closed=policy.closed,
+        before=policy.before if model is not None else None,
+        purse=partial(RunPurse, ledger),
     )
     registry.register(research.connector)
+    registry.register(research.start)
+    registry.switch_off(research.start.name)
     agent = (
         Agent(
             model,
@@ -259,6 +287,7 @@ async def build_services(
             max_steps=settings.chat_max_steps,
             max_tokens=settings.chat_max_tokens,
             result_chars=settings.chat_tool_result_chars,
+            ledger=ledger,
         )
         if model is not None
         else None
@@ -275,6 +304,7 @@ async def build_services(
         conversations,
         runner,
         agent,
+        agent_on=lambda: integrations.is_on("ai_chat"),
         total_timeout=settings.chat_total_timeout_seconds,
         history_messages=settings.chat_history_messages,
         names=names,
@@ -311,7 +341,8 @@ async def build_services(
         layouts=LayoutStore(sessions),
         watchlists=WatchlistStore(sessions),
         chat=chat,
-        chat_model_name=settings.gemini_model if model is not None else None,
+        model=model,
+        ledger=ledger,
         research=research,
     )
     integrations.parts = Connectors(services)

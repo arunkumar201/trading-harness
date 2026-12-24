@@ -76,6 +76,9 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getServices: read(() => structuredClone(SAMPLE_SERVICES)),
     runTool: (name, args, { signal } = {}) => respond(({ runTool }) => runTool(name, args), signal),
 
+    getResearchOptions: read(({ research }) => research.options()),
+    streamResearch: (id, { signal } = {}) => world().research.follow(id, signal),
+
     listInstruments: read(({ market }) => ({
       instruments: market.instruments.map(({ symbol, name, sector, exchange, isin }) => ({
         symbol,
@@ -232,7 +235,15 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getIntegrations: read(() => [
       { id: "worldmonitor", title: "WorldMonitor", on: true, state: "live" },
       { id: "openbb", title: "OpenBB macro data", on: true, state: "live" },
+      { id: "ai_research", title: "AI research", on: true, state: "degraded" },
     ]),
+    getAiUsage: noAdmin,
+    // The factor lab is off here: it needs the backend's worker.
+    getFactors: noAdmin,
+    listFactorRuns: noAdmin,
+    getFactorRun: noAdmin,
+    startFactorRun: noAdmin,
+    cancelFactorRun: noAdmin,
     listIntegrations: noAdmin,
     changeIntegration: noAdmin,
     testIntegration: noAdmin,
@@ -263,14 +274,16 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
   market.onMove(() => account.onPrices());
   const monitoring = new SampleMonitoring(market, storage, now);
   market.onMove(() => monitoring.onPrices());
+  const research = new SampleResearch(market, storage, now);
   return {
     market,
+    research,
     account,
     audit,
     drafts: new OrderDrafts(account, storage, now),
     views: new MarketViews(market, now),
     forecasts: sampleForecasts(market, seed),
-    runTool: sampleTools(monitoring, new SampleResearch(market, storage, now)),
+    runTool: sampleTools(monitoring, research),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
     layouts: new SampleLayouts(storage),

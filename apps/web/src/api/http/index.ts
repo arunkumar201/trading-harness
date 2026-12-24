@@ -11,10 +11,12 @@ import {
   user,
   userList,
 } from "./admin-shapes";
+import { aiUsage, researchOptions } from "./analyst-shapes";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
+import { factorList, factorRun, factorRuns } from "./factor-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { backfill, backfillList, dailySources } from "./data-shapes";
 import {
@@ -51,6 +53,7 @@ import {
   backtestRuns,
   backtestStarted,
 } from "./research-shapes";
+import { streamResearch } from "./research-stream";
 import { fetchScreener } from "./screener";
 import { getSession, signIn, signOut } from "./session";
 import { Transport } from "./transport";
@@ -101,6 +104,22 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         body: { arguments: { ...args } } satisfies RequestBody<"ToolRunRequest">,
         signal,
       }),
+
+    getResearchOptions: ({ signal } = {}) =>
+      http.json("/api/v1/research/options", researchOptions, { signal }),
+    streamResearch: (run, { signal } = {}) => streamResearch(http, run, signal),
+
+    getFactors: ({ signal } = {}) => http.json("/api/v1/factors", factorList, { signal }),
+    listFactorRuns: ({ signal } = {}) => http.json("/api/v1/factor-runs", factorRuns, { signal }),
+    getFactorRun: (run, { signal } = {}) =>
+      http.json(`/api/v1/factor-runs/${id(run)}`, factorRun, { signal }),
+    startFactorRun: (spec) =>
+      http.json("/api/v1/factor-runs", factorRun, {
+        method: "POST",
+        body: spec satisfies RequestBody<"FactorSpec">,
+      }),
+    cancelFactorRun: (run) =>
+      http.json(`/api/v1/factor-runs/${id(run)}/cancel`, factorRun, { method: "POST" }),
 
     listInstruments: ({ signal } = {}) =>
       http.json("/api/v1/market/instruments", instrumentList, { signal }),
@@ -311,6 +330,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getIntegrations: async ({ signal } = {}) =>
       (await http.json("/api/v1/integrations/summary", integrationSummaries, { signal }))
         .integrations,
+    getAiUsage: (days, { signal } = {}) =>
+      http.json(`/api/v1/admin/ai-usage?days=${days}`, aiUsage, { signal }),
     listIntegrations: async ({ signal } = {}) =>
       (await http.json("/api/v1/integrations", integrationList, { signal })).integrations,
     changeIntegration: (name, change) =>

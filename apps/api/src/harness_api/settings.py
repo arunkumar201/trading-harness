@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -124,6 +125,9 @@ class Settings(BaseSettings):
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
+    # US dollars for a million tokens of that model. Assumed ceilings: set its real prices.
+    gemini_input_usd: Decimal = Field(default=Decimal(2), ge=0)
+    gemini_output_usd: Decimal = Field(default=Decimal(12), ge=0)
     chat_max_steps: int = Field(default=6, ge=1, le=20)
     # Counted over every model call of one answer. This is what bounds its cost.
     chat_max_tokens: int = Field(default=200_000, ge=1)

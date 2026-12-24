@@ -18,6 +18,10 @@ _HINTS = {
     ),
     "announcements": "`oq sync-announcements` loads real ones. Check NSE's terms of use first.",
     "analyst": "GEMINI_API_KEY in .env connects an AI model.",
+    "ai_research": (
+        "GEMINI_API_KEY in .env connects an AI model. "
+        "Admin > Integrations turns research on and off."
+    ),
     "monitoring": (
         "HARNESS_NOTIFY_* in .env sends alerts by Telegram, e-mail or webhook too. "
         "They always show in the app."
