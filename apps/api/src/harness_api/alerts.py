@@ -213,10 +213,12 @@ def open_alerts(
     channels = tuple(SwitchedChannel(name) for name in NAMES)
     service = MonitoringService(
         path,
-        HarnessCalendar(SessionCalendar()),
+        HarnessCalendar(SessionCalendar(assume_weekdays=provider.synthetic)),
         ProviderHistory(provider),
         clock=FeedClock(prices.clock) if prices is not None else None,
         channels=channels,
+        # Which models are in use is decided for the whole app. A customer can't stop one.
+        model_channels=(),
     )
     return Alerts(path, service, prices, channels, from_settings)
 
@@ -268,6 +270,11 @@ class AlertsByOrganisation:
 
     async def active(self) -> int:
         return await (await self.ours()).active()
+
+    def services(self) -> list[tuple[str, MonitoringService]]:
+        """Of each organisation whose alerts run here."""
+        every = {FIRST_ORGANISATION: self.first, **self._others}
+        return [(organisation, alerts.service) for organisation, alerts in every.items()]
 
     async def aim(self) -> None:
         """After the caller's organisation changed where its alerts go."""

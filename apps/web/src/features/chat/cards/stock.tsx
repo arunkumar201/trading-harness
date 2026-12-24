@@ -1,8 +1,8 @@
 import type { LiveAnalysis, Signal, Trend } from "@/api/http/analysis-shapes";
-import type { StockForecasts } from "@/api/types";
+import type { ForecastRankings, RankedForecast, StockForecasts } from "@/api/types";
 import { NotAdvice } from "@/components/not-advice";
 import { SymbolName } from "@/components/symbol-name";
-import { formatChance, formatReturn, shortRecord } from "@/lib/forecast-words";
+import { formatChance, formatReturn, sessionsText, shortRecord } from "@/lib/forecast-words";
 import { formatDate, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { toKey } from "@/lib/instrument";
 import { usePreferences } from "@/workspace/preferences";
@@ -136,6 +136,40 @@ export function ScanView({ rows }: { rows: ReturnType<typeof scanRows>["rows"] }
   );
 }
 
+const RANKED: readonly Column<RankedForecast & { side: string }>[] = [
+  { head: "Stock", cell: ({ forecast }) => <OpenStock symbol={forecast.symbol} /> },
+  { head: "Expected to", cell: ({ side }) => side },
+  {
+    head: "Gain chance",
+    cell: ({ forecast }) => formatChance(forecast.probability),
+    isNumber: true,
+  },
+  {
+    head: "After costs",
+    cell: ({ forecast }) => <Change value={forecast.net_expected_return * 100} />,
+    isNumber: true,
+  },
+];
+
+/** Only stocks that passed the limits of the model, under its record. */
+export function RankingsView({ data: { bullish, bearish, model } }: { data: ForecastRankings }) {
+  return (
+    <>
+      <Table
+        label="Stocks by forecast"
+        rows={[
+          ...bullish.map((one) => ({ ...one, side: "Rise" })),
+          ...bearish.map((one) => ({ ...one, side: "Fall" })),
+        ]}
+        rowKey={({ forecast }) => forecast.id}
+        columns={RANKED}
+      />
+      <Note>{model ? shortRecord(model.track_record) : "Its track record is missing."}</Note>
+      <NotAdvice className="border-t px-3 py-2" />
+    </>
+  );
+}
+
 /** A chance never stands without how often such forecasts were right. */
 export function ForecastView({ data }: { data: StockForecasts }) {
   const { forecasts, models } = data;
@@ -148,7 +182,7 @@ export function ForecastView({ data }: { data: StockForecasts }) {
             <li key={forecast.id} className="px-3 py-2.5">
               <p>
                 <span className="text-lg font-semibold">{formatChance(forecast.probability)}</span>{" "}
-                chance of a gain over {forecast.horizon} sessions, before costs
+                chance of a gain over {sessionsText(forecast.horizon)}, before costs
               </p>
               <p className="text-xs text-muted-foreground">
                 {model ? shortRecord(model.track_record) : "Its track record is missing."} Expected

@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 
+import pytest
 from api_support import LAST_SESSION, make_provider
 from harness.calendar import IST
 from harness_api.audit import Audit
+from harness_api.backtests import Worker
 from harness_api.db import create_engine, create_sessions
 from harness_api.forecasts import ForecastRecord, Models, Stage
 from harness_api.worker.jobs.forecast import NightlyForecasts, provider_prices
 from harness_api.worker.jobs.sample_model import SampleModels
 from harness_api.worker.queue import JobStatus
-from harness_api.worker.runner import JobRunner
+from harness_api.worker.runner import JobRunner, NotYet
 from harness_api.worker.scheduler import Scheduler
-from harness_prediction import DEFAULT_SPECS, TrainSettings
+from harness_prediction import DEFAULT_SPECS, ForecastSpec, TrainSettings
 from harness_prediction.models import LightGbmSettings
 from job_support import MakeQueue, ended
 from sqlalchemy import text
@@ -67,7 +71,8 @@ async def test_the_worker_trains_a_sample_model_once_and_forecasts_with_it(
 
         found = await models.list()
         kinds = [(m.stage, m.is_sample, m.approved) for m in found]
-        assert kinds == [(Stage.SHADOW, True, False)] * 2
+        assert kinds == [(Stage.SHADOW, True, False)] * len(DEFAULT_SPECS)
+        assert {m.horizon for m in found} == {1, 5, 10, 20}
         record = ForecastRecord(sessions, provider_prices(provider).calendar)
         for model in found:
             assert await record.has(model.id, LAST_SESSION)
@@ -78,6 +83,35 @@ async def test_the_worker_trains_a_sample_model_once_and_forecasts_with_it(
         assert await Scheduler(queue, [samples.plan]).look() == 0
     finally:
         await engine.dispose()
+
+
+async def test_training_leaves_slots_for_other_jobs(monkeypatch: pytest.MonkeyPatch) -> None:
+    class NoModels:
+        async def list(self, stages: object) -> list[object]:
+            return []
+
+    going, most = 0, 0
+
+    async def slow(*_: object) -> str:
+        nonlocal going, most
+        going += 1
+        most = max(most, going)
+        await asyncio.sleep(0.05)
+        going -= 1
+        raise RuntimeError("far enough")
+
+    monkeypatch.setattr(Worker, "run", slow)
+    samples = SampleModels(NoModels(), None, make_provider, Path(), wanted=True)  # type: ignore[arg-type]
+    run = samples.functions()["sample_model"]
+
+    def one(spec: ForecastSpec) -> Awaitable[None]:
+        return run(SimpleNamespace(payload={"spec": spec.key}))  # type: ignore[arg-type]
+
+    ends = await asyncio.gather(*map(one, DEFAULT_SPECS), return_exceptions=True)
+    assert most == 2
+    assert [type(end) for end in ends] == [RuntimeError, RuntimeError, NotYet, NotYet]
+    with pytest.raises(RuntimeError):  # a failed training gives its place back
+        await one(DEFAULT_SPECS[0])
 
 
 async def test_real_prices_get_no_sample_model(tmp_path: Path) -> None:

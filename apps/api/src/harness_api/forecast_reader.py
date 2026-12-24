@@ -42,12 +42,25 @@ class _Scored:
     returns: dict[str, float]
 
 
+def is_watched(row: ForecastRow) -> bool:
+    """Whether the app follows this forecast. Not a late one, nor one that a limit kept out.
+
+    With real prices only a model in use counts. Sample prices only have models on trial.
+    """
+    stages = {"active", "shadow"} if row.is_sample else {"active"}
+    return row.decision == "accepted" and not row.late and row.stage in stages
+
+
 class ForecastReader:
     def __init__(self, sessions: Sessions, provider: MarketDataProvider) -> None:
         self._sessions = sessions
         self._provider = provider
         self._scored: dict[str, _Scored] = {}
         self._scoring = asyncio.Lock()
+
+    @property
+    def synthetic(self) -> bool:
+        return self._provider.synthetic
 
     async def stock(self, symbol: str, horizon: int | None = None) -> StockForecasts:
         """For each horizon the newest answer of the most trusted model."""
@@ -212,8 +225,9 @@ class ForecastReader:
         now = datetime.now(UTC)
         if any(status == "running" and lease and lease > now for status, lease in jobs):
             return (
-                "Two sample models are being trained on the sample prices. That takes about three "
-                "minutes after the first start, and then the forecasts show here."
+                "The sample models are being trained on the sample prices, two at a time. That "
+                "takes some minutes after the first start, and each forecast shows here once its "
+                "model is ready."
             )
         if any(status == "failed" for status, _ in jobs):
             return "Training the sample models failed. Ask whoever runs this app to look into it."
@@ -294,6 +308,10 @@ class ForecastReader:
                 "expected_return": said["expected_return"],
                 "round_trip_cost": said["round_trip_cost"],
                 "net_expected_return": said["expected_return"] - said["round_trip_cost"],
+                "reasons": _reasons(said),
+                "breaks_at": said["reference_close"]
+                * (1 - spec["loss"] if said["expected_return"] >= 0 else 1 + spec["loss"]),
+                "watched": is_watched(row),
                 "left_out": row.reason,
                 "result": result,
                 "actual_return": actual,
@@ -369,3 +387,17 @@ def _rank(payloads: Sequence[str], most: int) -> Any:
         allow_experimental=True,
     )
     return package.rank(forecasts, forecasts[0].spec, open_limits)
+
+
+def _reasons(said: dict[str, Any]) -> list[dict[str, str]] | None:
+    weighed = said.get("top_features")
+    if weighed is None:
+        return None
+    words = prediction().feature_words
+    return [
+        {
+            "measure": words(one["name"]),
+            "effect": "raised" if one["weight"] > 0 else "lowered",
+        }
+        for one in weighed
+    ]

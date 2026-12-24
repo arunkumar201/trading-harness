@@ -41,6 +41,7 @@ VIEWER_TOOLS = frozenset(
         "get_forecast_scorecard",
         "list_model_states",
         "get_stock_forecast",
+        "get_forecast_rankings",
     }
 )
 

@@ -58,6 +58,9 @@ const VIEW: ForecastView = {
   expected_return: 0.02,
   round_trip_cost: 0.0035,
   net_expected_return: 0.0165,
+  reasons: null,
+  breaks_at: 106,
+  watched: true,
   left_out: null,
   result: "waiting",
   actual_return: null,
@@ -205,6 +208,59 @@ const reading = (technicals: Partial<Technicals> = {}, extra: Partial<LiveAnalys
 });
 
 describe("the forecast", () => {
+  it("shows what weighed in the chance, and calls it the model's way and not the market's", async () => {
+    show(
+      withModel(makeModel(), {
+        reasons: [
+          { measure: "The price change over 20 sessions", effect: "raised" },
+          { measure: "The distance from the 60-session average", effect: "lowered" },
+        ],
+      }),
+    );
+    const forecast = await forecastOf("TCS");
+    const reasons = await within(forecast).findAllByRole("listitem");
+    expect(reasons.map((one) => one.textContent)).toEqual([
+      "↑ Raised itThe price change over 20 sessions",
+      "↓ Lowered itThe distance from the 60-session average",
+    ]);
+    expect(forecast).toHaveTextContent("Not why the price will move");
+  });
+
+  it("says when a model gives every stock the same chance", async () => {
+    show(withModel(makeModel(), { reasons: [] }));
+    expect(await screen.findByText(/could not tell stocks apart/)).toBeVisible();
+  });
+
+  it("names the price that proves it wrong, and says whether the app looks out for it", async () => {
+    show(withModel(makeModel()));
+    const forecast = await forecastOf("TCS");
+    await within(forecast).findByText("What would prove it wrong");
+    expect(forecast).toHaveTextContent("A price of ₹106.00 or lower, 3% below the close");
+    expect(forecast).toHaveTextContent("writes to you under Alerts");
+  });
+
+  it("says so when nobody watches a forecast, and turns round for an expected fall", async () => {
+    show(withModel(makeModel(), { watched: false, net_expected_return: -0.02, breaks_at: 120 }));
+    const forecast = await forecastOf("TCS");
+    await within(forecast).findByText("What would prove it wrong");
+    expect(forecast).toHaveTextContent("A price of ₹120.00 or higher, 3% above the close");
+    expect(forecast).toHaveTextContent("Nobody watches this one for you");
+  });
+
+  it("offers a forecast for 1, 5, 10 and 20 sessions", async () => {
+    const getForecasts = vi.fn(testApi().getForecasts);
+    const { user } = show({ getForecasts }, "?ai_experimental=true");
+    const ahead = await screen.findByRole("radiogroup", { name: "How far ahead" });
+    expect(
+      within(ahead)
+        .getAllByRole("radio")
+        .map((one) => one.textContent),
+    ).toEqual(["1", "5", "10", "20"]);
+    await user.click(within(ahead).getByRole("radio", { name: "1 session" }));
+    expect(await screen.findByText(/Chance of a gain in 1 session:/)).toBeVisible();
+    await waitFor(() => expect(params()).toMatchObject({ ai_horizon: "1" }));
+  });
+
   it("shows the chance with its track record right under it, the model and the time", async () => {
     show(withModel(makeModel()));
     const forecast = within(await forecastOf("TCS"));

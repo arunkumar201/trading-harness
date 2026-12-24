@@ -2882,6 +2882,23 @@ export interface components {
             synthetic: boolean;
         };
         /**
+         * ForecastReason
+         * @description One input that weighed in the chance of a gain. It explains the model, not the market.
+         */
+        ForecastReason: {
+            /**
+             * Measure
+             * @description What the input measures, in plain words.
+             */
+            measure: string;
+            /**
+             * Effect
+             * @description What it did to the chance.
+             * @enum {string}
+             */
+            effect: "raised" | "lowered";
+        };
+        /**
          * ForecastView
          * @description Chances and returns are fractions: 0.05 is 5%.
          */
@@ -2945,6 +2962,21 @@ export interface components {
             round_trip_cost: number;
             /** Net Expected Return */
             net_expected_return: number;
+            /**
+             * Reasons
+             * @description The inputs that weighed most, strongest first. Empty when the model gives every stock the same chance. Null on a forecast that didn't keep them.
+             */
+            reasons: components["schemas"]["ForecastReason"][] | null;
+            /**
+             * Breaks At
+             * @description The price that would prove it wrong: as far the other way as `loss`, from the close that it starts from.
+             */
+            breaks_at: number;
+            /**
+             * Watched
+             * @description Whether the app checks live prices against `breaks_at` and sends a message.
+             */
+            watched: boolean;
             /**
              * Left Out
              * @description The limit that kept it out of the ranking.

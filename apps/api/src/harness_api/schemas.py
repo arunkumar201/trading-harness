@@ -476,6 +476,13 @@ class ForecastModel(BaseModel):
     track_record: TrackRecord
 
 
+class ForecastReason(BaseModel):
+    """One input that weighed in the chance of a gain. It explains the model, not the market."""
+
+    measure: str = Field(description="What the input measures, in plain words.")
+    effect: Literal["raised", "lowered"] = Field(description="What it did to the chance.")
+
+
 class ForecastView(BaseModel):
     """Chances and returns are fractions: 0.05 is 5%."""
 
@@ -496,6 +503,17 @@ class ForecastView(BaseModel):
     expected_return: float
     round_trip_cost: float
     net_expected_return: float
+    reasons: list[ForecastReason] | None = Field(
+        description="The inputs that weighed most, strongest first. Empty when the model gives "
+        "every stock the same chance. Null on a forecast that didn't keep them."
+    )
+    breaks_at: float = Field(
+        description="The price that would prove it wrong: as far the other way as `loss`, from the "
+        "close that it starts from."
+    )
+    watched: bool = Field(
+        description="Whether the app checks live prices against `breaks_at` and sends a message."
+    )
     left_out: str | None = Field(description="The limit that kept it out of the ranking.")
     result: Literal["waiting", "right", "wrong", "none"]
     actual_return: float | None
