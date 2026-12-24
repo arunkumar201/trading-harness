@@ -136,7 +136,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
         return { symbol, timeframe, bars, meta: sampleMeta(market.session) };
       }, signal),
 
-    streamQuotes: (symbols, { onQuotes, onState }) => {
+    streamQuotes: (symbols, { onQuotes, onAlive, onState }) => {
       const { market } = world();
       market.sync();
       const wanted = [...new Set(symbols)].filter((symbol) => market.has(symbol));
@@ -147,7 +147,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       };
       onState("live");
       send(wanted);
-      return market.stream((changed) => send(wanted.filter((symbol) => changed.has(symbol))));
+      return market.stream((changed) => {
+        onAlive?.();
+        send(wanted.filter((symbol) => changed.has(symbol)));
+      });
     },
 
     getEvents: (limit, { signal, ...filter } = {}) =>

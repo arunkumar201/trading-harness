@@ -56,3 +56,10 @@ it("says why nothing was saved, and keeps what was typed", async () => {
   expect(await screen.findByRole("alert")).toHaveTextContent("A viewer may not change this.");
   expect(box).toHaveValue("Be brief. More.");
 });
+
+it("says what the assistant still answers without a model", async () => {
+  open({ getAssistantSettings: async () => ({ ...saved, model: null }) });
+  expect(await screen.findByText(/^Model: none connected/)).toHaveTextContent(
+    /simple questions and commands such as \/price/,
+  );
+});

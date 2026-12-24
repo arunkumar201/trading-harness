@@ -18,9 +18,10 @@ interface SampleStock {
   sourceTitle: string;
 }
 
+/** Invented companies: nothing here may read as a claim about a real one. */
 const DEFAULT_STOCK: SampleStock = {
-  symbol: "RELIANCE",
-  name: "Reliance Industries Ltd.",
+  symbol: "ZELQORA",
+  name: "Zelqora Energy",
   sector: "Energy & Telecom",
   last: 2847.4,
   changePct: 1.38,
@@ -41,14 +42,14 @@ const DEFAULT_STOCK: SampleStock = {
     [106, 116, 102, 121],
   ],
   claim: "Retail and digital segment EBITDA margin expanded 90 bps YoY in Q3 filing.",
-  sourceTitle: "NSE Corporate Filing · Q3 Results",
+  sourceTitle: "Invented filing · Q3 results",
 };
 
 const SAMPLE_STOCKS: readonly SampleStock[] = [
   DEFAULT_STOCK,
   {
-    symbol: "TCS",
-    name: "Tata Consultancy Services",
+    symbol: "NIMBARRA",
+    name: "Nimbarra Software",
     sector: "IT Services",
     last: 4118.85,
     changePct: -0.64,
@@ -69,11 +70,11 @@ const SAMPLE_STOCKS: readonly SampleStock[] = [
       [68, 73, 64, 77],
     ],
     claim: "North America BFSI deal ramp-up offset seasonal furlough drag in constant currency.",
-    sourceTitle: "BSE Exchange Disclosure · Analyst Transcript",
+    sourceTitle: "Invented call · Transcript",
   },
   {
-    symbol: "HDFCBANK",
-    name: "HDFC Bank Ltd.",
+    symbol: "KAVERIN",
+    name: "Kaverin Finance",
     sector: "Private Banking",
     last: 1742.15,
     changePct: 0.92,
@@ -94,11 +95,11 @@ const SAMPLE_STOCKS: readonly SampleStock[] = [
       [95, 102, 92, 107],
     ],
     claim: "Deposit growth outpaced loan book expansion, easing credit-deposit ratio by 140 bps.",
-    sourceTitle: "RBI & Exchange Quarterly Update",
+    sourceTitle: "Invented filing · Quarterly update",
   },
   {
-    symbol: "INFY",
-    name: "Infosys Ltd.",
+    symbol: "OSTRIVANE",
+    name: "Ostrivane Systems",
     sector: "IT Services",
     last: 1864.5,
     changePct: 1.14,
@@ -119,7 +120,7 @@ const SAMPLE_STOCKS: readonly SampleStock[] = [
       [88, 104, 86, 109],
     ],
     claim: "FY guidance revised upward by 50 bps on discretionary European manufacturing wins.",
-    sourceTitle: "NSE Press Release · Guidance Note",
+    sourceTitle: "Invented press release · Guidance",
   },
 ];
 
@@ -137,7 +138,7 @@ function formatInr(amount: number): string {
 /** Interactive simulated workspace preview for the landing hero. Clearly marked as sample data. */
 export function SampleWorkspacePreview() {
   const headingId = useId();
-  const [selectedSymbol, setSelectedSymbol] = useState<string>("RELIANCE");
+  const [selectedSymbol, setSelectedSymbol] = useState<string>(DEFAULT_STOCK.symbol);
   const [side, setSide] = useState<"BUY" | "SELL">("BUY");
   const [quantity, setQuantity] = useState<number>(25);
 
@@ -167,7 +168,7 @@ export function SampleWorkspacePreview() {
 
       <div
         role="tablist"
-        aria-label="Sample NSE instruments"
+        aria-label="Invented companies"
         className="flex flex-wrap gap-1.5 border-b border-border px-4 py-2.5"
       >
         {SAMPLE_STOCKS.map((item) => {
@@ -205,7 +206,7 @@ export function SampleWorkspacePreview() {
                 <span className="text-base font-semibold tracking-tight">{stock.symbol}</span>
                 <span className="text-xs text-muted-foreground">{stock.sector}</span>
               </div>
-              <p className="text-xs text-muted-foreground">{stock.name}</p>
+              <p className="text-xs text-muted-foreground">{stock.name} · Invented company</p>
             </div>
             <div className="text-right">
               <div className="num text-lg font-semibold">{formatInr(stock.last)}</div>
@@ -228,7 +229,7 @@ export function SampleWorkspacePreview() {
             <div className="mb-1 flex items-center justify-between gap-2 text-xs">
               <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                 <SparklesIcon aria-hidden className="size-3.5 text-primary" />
-                Research claim (source-linked)
+                Sample research claim
               </span>
               <span className="text-muted-foreground">{stock.sourceTitle}</span>
             </div>

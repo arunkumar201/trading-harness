@@ -78,16 +78,31 @@ describe("LandingPage", () => {
     });
 
     expect(screen.getByText("Sample preview")).toBeVisible();
-    expect(screen.getByText(/Risk check passed: BUY 25 RELIANCE/)).toBeVisible();
+    expect(screen.getByText(/Risk check passed: BUY 25 ZELQORA/)).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "75" }));
     expect(screen.getByText(/Blocked by risk engine/)).toBeVisible();
 
-    await user.click(screen.getByRole("tab", { name: /HDFCBANK/ }));
-    expect(screen.getByText(/Risk check passed: BUY 75 HDFCBANK/)).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /KAVERIN/ }));
+    expect(screen.getByText(/Risk check passed: BUY 75 KAVERIN/)).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "SELL" }));
-    expect(screen.getByText(/Risk check passed: SELL 75 HDFCBANK/)).toBeVisible();
+    expect(screen.getByText(/Risk check passed: SELL 75 KAVERIN/)).toBeVisible();
+  });
+
+  it("names no real company beside an invented claim, and calls no data live", async () => {
+    const { container, user } = renderPanel(<LandingPage />, {
+      getSession: async () => ({ required: true, authenticated: false }),
+    });
+    for (const tab of screen.getAllByRole("tab")) {
+      await user.click(tab);
+      expect(container).not.toHaveTextContent(
+        /RELIANCE|Reliance|TCS|Tata|HDFC|INFY|Infosys|Live market bars/,
+      );
+      expect(container).toHaveTextContent("Invented company");
+    }
+    const market = screen.getByText(/India Cash Equities/).parentElement?.parentElement;
+    expect(market).not.toHaveTextContent("Active");
   });
 
   it("links to risk, terms, and privacy notices in the footer", async () => {
