@@ -4,9 +4,11 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states"
 import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { NO_FILTERS } from "@/features/screener/screen";
+import { useScreen } from "@/features/screener/url-params";
 import { formatDate, formatPrice, formatQuantity } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { usePreferences } from "@/workspace/preferences";
+import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ChangePct } from "./change";
 import { MARKET_VIEWS, useMarketView } from "./url-params";
@@ -123,23 +125,35 @@ function MoverList({ title, movers }: { title: string; movers: readonly Mover[] 
   );
 }
 
+/** A press on a sector lists its stocks in the screener. */
 function Sectors({ sectors }: { sectors: MarketOverview["sectors"] }) {
+  const { change } = useScreen();
+  const openPanel = useIntents((state) => state.openPanel);
   if (!sectors.length) {
-    return <EmptyState title="No sectors">The backend gave no sector for any stock.</EmptyState>;
+    return <EmptyState title="No sectors">No stock has a sector in the price data.</EmptyState>;
   }
   const ranked = sectors.toSorted((a, b) => b.change_pct - a.change_pct);
   const largest = Math.max(...ranked.map(({ change_pct }) => Math.abs(change_pct)));
   return (
     <ul aria-label="Sectors" className="py-1">
       {ranked.map(({ sector, change_pct, members }) => (
-        <li
-          key={sector}
-          title={`Average of ${formatQuantity(members)} ${members === 1 ? "stock" : "stocks"}`}
-          className="grid h-(--row) grid-cols-[minmax(0,1fr)_4rem_4.75rem] items-center gap-x-2 px-3 text-xs"
-        >
-          <span className="truncate">{sector}</span>
-          <Bar share={largest ? change_pct / largest : 0} />
-          <ChangePct value={change_pct} className="justify-self-end" />
+        <li key={sector}>
+          <button
+            type="button"
+            title={`Average of ${formatQuantity(members)} ${members === 1 ? "stock" : "stocks"}. Press to list them in the screener.`}
+            onClick={() => {
+              change({ ...NO_FILTERS, sector });
+              openPanel("screener");
+            }}
+            className="grid h-(--row) w-full grid-cols-[minmax(0,1fr)_4rem_4.75rem] items-center gap-x-2 px-3 text-left text-xs outline-none hover:bg-accent focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+          >
+            <span className="truncate">
+              <span className="sr-only">Show the stocks of </span>
+              {sector}
+            </span>
+            <Bar share={largest ? change_pct / largest : 0} />
+            <ChangePct value={change_pct} className="justify-self-end" />
+          </button>
         </li>
       ))}
     </ul>

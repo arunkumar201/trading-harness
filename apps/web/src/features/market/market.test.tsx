@@ -119,5 +119,19 @@ it("opens a mover on the chart, and ranks the sectors", async () => {
   expect(usePreferences.getState().symbol).toBe("INFY");
   await user.click(screen.getByRole("radio", { name: "Sectors" }));
   const sectors = within(screen.getByRole("list", { name: "Sectors" })).getAllByRole("listitem");
-  expect(sectors.map((row) => row.textContent)).toEqual(["Banks+1.20%", "IT-0.40%"]);
+  expect(sectors.map((row) => row.textContent)).toEqual([
+    "Show the stocks of Banks+1.20%",
+    "Show the stocks of IT-0.40%",
+  ]);
+});
+
+it("lists the stocks of a sector in the screener", async () => {
+  usePreferences.setState({ leftTab: "watchlist" });
+  const { user } = renderPanel(<MoversPanel />, { getOverview: async () => overview });
+  await user.click(await screen.findByRole("radio", { name: "Sectors" }));
+  await user.click(screen.getByRole("button", { name: /Show the stocks of IT/ }));
+  expect(usePreferences.getState().leftTab).toBe("screener");
+  await vi.waitFor(() =>
+    expect(new URLSearchParams(window.location.search).get("screen_sector")).toBe("IT"),
+  );
 });
