@@ -225,6 +225,7 @@ describe("users and limits", () => {
         two_step: false,
         last_login_at: null,
         sessions: 0,
+        email: null,
       },
     ]);
     await api.addUser({ name: "asha", role: "viewer", password: "a long password" });
@@ -237,7 +238,7 @@ describe("users and limits", () => {
       [
         "POST",
         "/api/v1/users",
-        { name: "asha", role: "viewer", password: "a long password", temporary: true },
+        { name: "asha", role: "viewer", password: "a long password", temporary: true, email: null },
       ],
       ["PATCH", "/api/v1/users/asha", { role: "trader" }],
       ["DELETE", "/api/v1/users/asha", undefined],
@@ -328,6 +329,9 @@ describe("session", () => {
       setup: null,
       seconds_left: null,
       idle_seconds_left: null,
+      organisation: null,
+      operator: false,
+      company: false,
     });
     expect(paths()).toEqual(["/api/v1/session"]);
   });
