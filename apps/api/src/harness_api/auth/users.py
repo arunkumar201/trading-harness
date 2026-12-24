@@ -24,6 +24,7 @@ from harness_api.db import (
     LoginStepRow,
     Sessions,
     UserRow,
+    WatchlistRow,
 )
 from harness_api.http import ApiError
 
@@ -204,6 +205,7 @@ class Users:
             await self.end_sessions(session, user.id)
             await two_step.turn_off(session, user.id)
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
+            await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
             await session.execute(delete(UserRow).where(UserRow.id == user.id))
             await self._keep_an_admin(session, _LAST_ADMIN)
         self._on_change()

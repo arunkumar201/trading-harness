@@ -1,12 +1,13 @@
 import type { useResearchReport, useResearchRuns } from "@/api/research-queries";
 import { isActive, useStartResearch } from "@/api/research-queries";
 import { errorMessage } from "@/api/client";
+import { useServices } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { ResearchClaim, ResearchReport, ResearchRun } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { safeUrl } from "@/lib/safe-url";
 import { useIntents } from "@/workspace/preferences";
@@ -87,6 +88,7 @@ export function ResearchSection({ symbol, runs, newest, report, sample }: Props)
 function Start({ symbol, again }: { symbol: string; again: boolean }) {
   const { mutate, isPending, error } = useStartResearch();
   const refusal = useRefusal("trader", "Starting research");
+  const costs = useServices().data?.chat.mode === "gemini";
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <Button
@@ -98,7 +100,7 @@ function Start({ symbol, again }: { symbol: string; again: boolean }) {
         {isPending ? "Starting…" : again ? "Research again" : "Start research"}
       </Button>
       <p className="text-xs text-muted-foreground">
-        {refusal ?? "Costs money when an AI model is connected."}
+        {refusal ?? (costs ? "Each run uses the AI model, which costs money." : null)}
       </p>
       {error && !isPending && (
         <p role="alert" className="w-full text-destructive">
@@ -159,7 +161,7 @@ function Claim({ claim, report }: { claim: ResearchClaim; report: ResearchReport
   return (
     <li className="border-l-2 pl-2">
       <p className="break-words">
-        <bdi>{claim.text}</bdi>
+        <bdi>{withPlainDates(claim.text)}</bdi>
       </p>
       <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
         {isOpinion && <span className="font-semibold text-foreground">Opinion.</span>}

@@ -29,7 +29,7 @@ const HEIGHT: Record<SectionId, { minSize: number; defaultSize?: string }> = {
   movers: { minSize: 90 },
   chart: { minSize: 200, defaultSize: "62" },
   dock: { minSize: 110 },
-  trade: { minSize: 140, defaultSize: "50" },
+  trade: { minSize: 310, defaultSize: "58" },
   ai: { minSize: 140 },
 };
 

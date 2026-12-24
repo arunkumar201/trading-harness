@@ -83,6 +83,7 @@ async function withForecast(page: Page) {
           as_of: "2026-12-18",
           model,
           held_back: false,
+          nearest: [],
           bearish_tested: true,
           bullish: [{ rank: 1, score: 1, forecast }],
           bearish: [],
@@ -206,7 +207,9 @@ test("AI view: its buttons fill in forms and send no order", async ({ page }) =>
   const ticket = page.getByRole("region", { name: "Trade" });
   await expect(ticket.getByRole("radio", { name: "Sell" })).toBeChecked();
   await steps.getByRole("button", { name: "Ask about this" }).click();
-  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("/analyze ZELQORA");
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+    "What speaks for and against ZELQORA?",
+  );
   await showTab(page, "AI view");
   await steps.getByRole("button", { name: "Set an alert" }).click();
   await expect(page.getByRole("tabpanel", { name: "Alerts" })).toContainText("When ZELQORA");

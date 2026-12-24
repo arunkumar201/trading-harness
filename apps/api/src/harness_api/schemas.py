@@ -463,6 +463,9 @@ class ForecastRankings(BaseModel):
     )
     bullish: list[RankedForecast]
     bearish: list[RankedForecast]
+    nearest: list[ForecastView] = Field(
+        description="Stocks that a limit removed, highest return after costs first. Not a ranking."
+    )
     considered: int
     left_out: dict[str, int] = Field(description="How many stocks each limit removed.")
     without_forecast: int
@@ -478,6 +481,14 @@ class AuditOrder(BaseModel):
     quantity: int
 
 
+class AuditUserChange(BaseModel):
+    """What was done to a user. A role is null on the side where there is none, or no change."""
+
+    role_before: str | None
+    role_after: str | None
+    done: list[Literal["turned_off", "turned_on", "new_password", "temporary_password"]]
+
+
 class AuditEntry(BaseModel):
     seq: int
     at: datetime
@@ -488,6 +499,12 @@ class AuditEntry(BaseModel):
     trace_id: str | None
     orders: list[AuditOrder] = Field(
         description="What it is about. Empty for a draft, unless an admin asks: it is its owner's."
+    )
+    user: str | None = Field(
+        description="Whose account or sign-in it is about. Null for the owner and for the rest."
+    )
+    user_change: AuditUserChange | None = Field(
+        description="Only for an admin, and only when a user was added, changed or removed."
     )
 
 
@@ -695,6 +712,26 @@ class Layout(_Body):
 
 class LayoutList(BaseModel):
     layouts: list[Layout]
+
+
+WatchedSymbol = Annotated[str, Field(pattern=r"^([A-Z]{2,8}:)?[A-Z0-9&._-]{1,32}$")]
+
+
+class WatchlistView(BaseModel):
+    """The caller's own. ``symbols`` is null, and ``version`` 0, until one was saved."""
+
+    symbols: list[str] | None
+    version: int
+
+
+class WatchlistRequest(_Body):
+    symbols: list[WatchedSymbol] = Field(max_length=500)
+    version: int = Field(ge=0, description="The version that was changed. 0 when none was saved.")
+
+    @field_validator("symbols")
+    @classmethod
+    def _once_each(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
 
 
 class KillSwitchRequest(_Body):

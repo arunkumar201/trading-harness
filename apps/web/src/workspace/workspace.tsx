@@ -16,17 +16,20 @@ import { TopBar } from "./top-bar";
 import { followOtherTabs } from "./preferences";
 import { useMediaQuery } from "./use-media-query";
 import { useUrlSync } from "./use-url-sync";
+import { useWatchlistSync } from "./use-watchlist-sync";
 
 export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const wide = useMediaQuery("(min-width: 1024px)");
   const isReady = useUrlSync(wide);
   useEffect(followOtherTabs, []);
+  useWatchlistSync();
   useDensity();
   useShortcuts();
   const assistant = useAssistantView();
   if (!isReady) return null;
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
+    // Clipped and not hidden: a hidden overflow still scrolls when something inside gets focus.
+    <div className="flex h-dvh flex-col overflow-clip">
       <TopBar />
       {/* What the money does stands over every view, the assistant included. */}
       <AccountFigures className="shrink-0" />

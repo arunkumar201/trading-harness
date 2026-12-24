@@ -37,7 +37,7 @@ export function ResearchPanel() {
   if (runs.error instanceof ApiError && runs.error.status === 404) {
     return (
       <EmptyState
-        title="The backend doesn't have research yet."
+        title="Research isn't available here yet."
         action={
           <Button size="sm" variant="outline" onClick={() => void runs.refetch()}>
             Check again

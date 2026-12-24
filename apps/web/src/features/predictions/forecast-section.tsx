@@ -77,7 +77,8 @@ export function ForecastSection({ symbol, horizon, query, sample }: Props) {
             </p>
           ))}
           {!data.forecasts.length && !data.without.length && <NoForecast horizon={horizon} />}
-          {(allowExperimental || hidden.length > 0) && <ExperimentalSwitch />}
+          {(shown.some((forecast) => modelOf(data, forecast)?.stage !== "active") ||
+            hidden.length > 0) && <ExperimentalSwitch />}
         </>
       )}
     </Section>
@@ -115,10 +116,9 @@ function Forecast({ forecast, model }: { forecast: ForecastView; model: Forecast
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
         <StageBadge stage={model.stage} />
         <span className="wrap-anywhere">
-          Model {model.id}
-          {model.stage === "active" && ", in use"}. Prices up to {formatDate(forecast.as_of)}. Made{" "}
-          {formatDateTime(forecast.made_at)} IST. Costs of {formatShare(round_trip_cost)} are taken
-          off.
+          {model.stage === "active" && "Model in use. "}Prices up to {formatDate(forecast.as_of)}.
+          Made {formatDateTime(forecast.made_at)} IST. Costs of {formatShare(round_trip_cost)} are
+          taken off. Model {model.id}.
         </span>
       </p>
       {forecast.late && <p className="text-xs">Made after the next open, so it is not live.</p>}
@@ -143,9 +143,10 @@ function NoForecast({ horizon }: { horizon: number }) {
     <div>
       <p>No model has saved a forecast this far ahead yet.</p>
       <p className="text-xs text-muted-foreground">
-        {service && service.health !== "ok" && `${service.detail} `}
-        The worker makes forecasts each evening once an admin has put a model in use. The technical
-        reading below works without one.
+        {service && service.health !== "ok"
+          ? `${service.detail} `
+          : "New forecasts are made each evening. "}
+        The technical reading below works without one.
       </p>
     </div>
   );

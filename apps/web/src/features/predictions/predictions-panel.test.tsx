@@ -115,6 +115,7 @@ const withModel = (model: ForecastModel, view: Partial<ForecastView> = {}): Part
       as_of: "2026-12-21",
       model,
       held_back: model.stage !== "active" && !allowExperimental,
+      nearest: [],
       bearish_tested: false,
       bullish: [{ rank: 1, score: 1, forecast }],
       bearish: [],
@@ -139,6 +140,7 @@ const NO_FORECAST: Partial<HarnessApi> = {
     as_of: null,
     model: null,
     held_back: false,
+    nearest: [],
     bearish_tested: false,
     bullish: [],
     bearish: [],
@@ -398,7 +400,7 @@ describe("the technical reading", () => {
   it("says so plainly when the backend has no such tool", async () => {
     show({ runTool: () => Promise.reject(new ApiError("not_found", "No tool.", 404)) });
     expect(
-      await screen.findByText("This backend doesn't have the technical reading."),
+      await screen.findByText("This server doesn't have the technical reading yet."),
     ).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -508,7 +510,7 @@ describe("for and against", () => {
     const { user } = show();
     const part = await section("For and against");
     expect(await within(part).findByText("Nobody has researched TCS yet.")).toBeVisible();
-    expect(part).toHaveTextContent("Costs money when an AI model is connected.");
+    expect(part).not.toHaveTextContent(/costs money/i);
     await user.click(within(part).getByRole("button", { name: "Start research" }));
     expect(await within(part).findByText(/Research on TCS is (waiting|running)/)).toBeVisible();
     expect(within(part).queryByRole("button", { name: /research/i })).toBeNull();
@@ -592,7 +594,7 @@ describe("the next steps", () => {
     await user.click(bar.getByRole("button", { name: /^Sell ticket/ }));
     expect(useIntents.getState().ticket).toMatchObject({ symbol: "TCS", side: "SELL" });
     await user.click(bar.getByRole("button", { name: "Ask about this" }));
-    expect(useIntents.getState().chatDraft?.text).toBe("/analyze TCS");
+    expect(useIntents.getState().chatDraft?.text).toBe("What speaks for and against TCS?");
     await user.click(bar.getByRole("button", { name: "Set an alert" }));
     expect(useIntents.getState().panel).toEqual({ id: "alerts" });
     for (const [, call] of calls) expect(call).not.toHaveBeenCalled();
@@ -600,7 +602,7 @@ describe("the next steps", () => {
 
   it("is off for a viewer, who can still read everything", async () => {
     show({ ...signedInAs("viewer"), ...NO_FORECAST });
-    expect(await screen.findByText(/Trading and asking in the chat needs a trader/)).toBeVisible();
+    expect(await screen.findByText(/Doing any of these needs a trader/)).toBeVisible();
     expect(screen.getByRole("button", { name: /^Buy ticket/ })).toBeDisabled();
     expect(await screen.findByRole("button", { name: "Start research" })).toBeDisabled();
     expect(await screen.findByRole("list", { name: "Checklist" })).toBeVisible();

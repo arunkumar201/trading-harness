@@ -130,7 +130,10 @@ it("sets a suggested alert only on a press, and only once", async () => {
   expect(card.getByText("Price at or above ₹4,000.00")).toBeVisible();
   expect(runTool).not.toHaveBeenCalledWith("create_alert", expect.anything());
   await user.click(card.getByRole("button", { name: "Set alert" }));
-  expect(runTool).toHaveBeenCalledWith("create_alert", ALERT.alert);
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    ...ALERT.alert,
+    name: "TCS, Price at or above ₹4,000.00",
+  });
   expect(await card.findByText(/The alert is set/)).toBeVisible();
   expect(card.queryByRole("button")).toBeNull();
 });

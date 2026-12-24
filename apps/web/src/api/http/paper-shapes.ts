@@ -135,6 +135,17 @@ export const auditPage = object<AuditPage>({
           quantity: number,
         }),
       ),
+      user: withDefault(nullable(text), null),
+      user_change: withDefault(
+        nullable(
+          object({
+            role_before: nullable(text),
+            role_after: nullable(text),
+            done: list(oneOf(["turned_off", "turned_on", "new_password", "temporary_password"])),
+          }),
+        ),
+        null,
+      ),
     }),
   ),
   next: nullable(number),

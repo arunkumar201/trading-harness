@@ -2,14 +2,13 @@ import { useQueryState } from "nuqs";
 import { lazy, Suspense, type ReactNode } from "react";
 
 import { LoadingState } from "@/components/panel-states";
-import { SampleBadge } from "@/components/sample-badge";
-import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RiskPanel } from "@/features/risk";
 
 import { OnlySells } from "../account/only-sells";
 import { PORTFOLIO_PARAM, PORTFOLIO_VIEWS, type PortfolioView } from "../url-params";
 import { Holdings } from "./holdings";
+import { HoldingsExport } from "./holdings-export";
 
 // Its chart library is the largest part of the bundle.
 const PerformancePanel = lazy(async () => ({
@@ -46,13 +45,7 @@ export function PositionsPanel() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {/* A wide window has these in the bar at the top, and the other views have their own. */}
-        {open === "holdings" && (
-          <span className="flex flex-wrap justify-end gap-1 lg:hidden">
-            <SamplePricesBadge />
-            <SampleBadge label="Paper money" />
-          </span>
-        )}
+        {open === "holdings" && <HoldingsExport />}
       </div>
       <div className="min-h-0 flex-1">
         <Suspense fallback={<LoadingState label={`Loading ${VIEWS[open].label.toLowerCase()}`} />}>

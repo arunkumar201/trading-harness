@@ -58,7 +58,11 @@ export function FilterBar({ filters, sectors, onChange }: Props) {
           onChange={(sector) => onChange({ ...filters, sector })}
         />
       </div>
-      <div role="group" aria-label="Quick filters" className="flex flex-wrap gap-1 px-2 py-1.5">
+      <div
+        role="group"
+        aria-label="Quick filters"
+        className="flex [scrollbar-width:none] gap-1 overflow-x-auto px-2 py-1.5 @2xl:flex-wrap"
+      >
         {PRESETS.map(({ id, label }) => (
           <Toggle
             key={id}
@@ -66,7 +70,7 @@ export function FilterBar({ filters, sectors, onChange }: Props) {
             pressed={filters.presets.includes(id)}
             onPressedChange={() => onPreset(id)}
             title={id === "near_high" ? "Within 5% of the 52 week high" : undefined}
-            className="h-6 min-w-0 border-border px-2 text-xs shadow-none hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
+            className="h-6 min-w-0 shrink-0 border-border px-2 text-xs shadow-none hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-primary-foreground"
           >
             {label}
           </Toggle>

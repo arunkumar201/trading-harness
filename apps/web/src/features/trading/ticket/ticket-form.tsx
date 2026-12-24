@@ -34,9 +34,9 @@ import type { Placement } from "./use-placement";
 import { ValueLines } from "./value-lines";
 
 const SIDES = [
-  { value: "BUY", label: "Buy" },
-  { value: "SELL", label: "Sell" },
-] as const satisfies readonly { value: Side; label: string }[];
+  { value: "BUY", label: "Buy", tone: "up" },
+  { value: "SELL", label: "Sell", tone: "down" },
+] as const satisfies readonly { value: Side; label: string; tone: "up" | "down" }[];
 const ONLY_SELL = SIDES.map((side) => ({ ...side, disabled: side.value === "BUY" }));
 const TYPES = ORDER_TYPES.map((value) => ({ value, label: value }));
 const PICKS = [25, 50, 100] as const;
@@ -178,7 +178,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
         className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <fieldset disabled={blocked}>
-          <div className="flex flex-col gap-3 p-3">
+          <div className="flex flex-col gap-2.5 px-3 py-2.5">
             <SegmentedControl
               legend="Side"
               value={draft.side}
@@ -193,7 +193,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
                 className="text-xs"
                 onChange={(type) => change(withType(draft, type, readLast(), exchange, least))}
               />
-              <p className="text-xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
+              <p className="text-2xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
             </div>
             <NumberField
               label="Quantity"
@@ -249,7 +249,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
           </div>
         </fieldset>
       </div>
-      <div className="flex flex-col gap-3 border-t p-3">
+      <div className="flex flex-col gap-2 border-t px-3 py-2">
         <ValueLines order={toOrder(symbol, draft)} account={account} />
         {buyIsOff && !blocked && (
           <p id={offId} className="text-xs text-destructive">
@@ -258,6 +258,8 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
         )}
         <Button
           type="submit"
+          size="sm"
+          className="max-lg:h-10"
           disabled={blocked || buyIsOff || placement.isPending}
           aria-describedby={buyIsOff ? offId : undefined}
         >

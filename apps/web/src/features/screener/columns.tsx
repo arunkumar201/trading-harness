@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { LiveChangePct, LivePrice } from "@/components/live-price";
+import { LivePrice } from "@/components/live-price";
 import { formatCompact, formatPercent, formatPrice, formatQuantity, toneClass } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useQuoteValue } from "@/live/hooks";
@@ -48,13 +48,12 @@ export const COLUMNS: readonly Column[] = [
   {
     key: "change_pct",
     label: "Chg %",
-    title: "Change today in percent",
+    title: "Change at the last close in percent",
     width: "w-16",
     from: "",
-    cell: ({ symbol, change_pct }) => (
-      <LiveOr symbol={symbol} live={<LiveChangePct symbol={symbol} />}>
-        <span className={toneClass(change_pct)}>{formatPercent(change_pct)}</span>
-      </LiveOr>
+    // Not the live one: the filters and the order go by this, and the two must agree.
+    cell: ({ change_pct }) => (
+      <span className={toneClass(change_pct)}>{formatPercent(change_pct)}</span>
     ),
   },
   {

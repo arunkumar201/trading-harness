@@ -54,7 +54,7 @@ def prediction() -> ModuleType:
     except (ImportError, OSError) as error:
         log.error("prediction_package_missing", error=str(error))
         raise ApiError(
-            503, "unavailable", "Forecasts can't be read here: a library is missing. See the log."
+            503, "unavailable", "Forecasts can't be read right now. Ask whoever runs this app."
         ) from error
     return harness_prediction
 

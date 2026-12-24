@@ -1,13 +1,14 @@
-import { DownloadIcon, Trash2Icon } from "lucide-react";
+import { DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { cleanName, LayoutError, LONGEST_NAME, readLayout, sameName } from "@/api/layout";
 import { useDeleteLayout, useLayouts, useSaveLayout } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import type { Layout } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
@@ -17,6 +18,8 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { downloadText } from "@/lib/download";
+import { cn } from "@/lib/utils";
 
 import { currentLayout } from "./layout";
 import { returnFocus } from "../focus-return";
@@ -29,6 +32,7 @@ const LARGEST_FILE = 100_000;
 export function LayoutsDialog() {
   const open = useLayoutsDialog((state) => state.open);
   const sample = useApi().kind === "sample";
+  const refusal = useRefusal("trader", "Saving a layout");
   return (
     <Dialog open={open} onOpenChange={(next) => useLayoutsDialog.setState({ open: next })}>
       <DialogContent onCloseAutoFocus={returnFocus}>
@@ -42,9 +46,15 @@ export function LayoutsDialog() {
               : "Your layouts are on every computer where you sign in."}
           </DialogDescription>
         </DialogHeader>
-        <SaveForm />
-        <SavedLayouts />
-        <AddFile />
+        {refusal ? (
+          <p className="text-muted-foreground">
+            {refusal} How you arrange the screen is kept in this browser all the same.
+          </p>
+        ) : (
+          <SaveForm />
+        )}
+        <SavedLayouts mayDelete={refusal === null} />
+        {!refusal && <AddFile />}
       </DialogContent>
     </Dialog>
   );
@@ -98,7 +108,7 @@ function SaveForm() {
   );
 }
 
-function SavedLayouts() {
+function SavedLayouts({ mayDelete }: { mayDelete: boolean }) {
   const { data: saved, error, refetch } = useLayouts();
   const remove = useDeleteLayout();
   const list = useRef<HTMLDivElement>(null);
@@ -138,18 +148,20 @@ function SavedLayouts() {
               >
                 <DownloadIcon aria-hidden />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Delete ${layout.name}`}
-                onClick={() => {
-                  // The row goes once the backend has answered, and takes this button with it.
-                  list.current?.focus();
-                  remove.mutate(layout.name);
-                }}
-              >
-                <Trash2Icon aria-hidden />
-              </Button>
+              {mayDelete && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Delete ${layout.name}`}
+                  onClick={() => {
+                    // The row goes once the backend has answered, and takes this button with it.
+                    list.current?.focus();
+                    remove.mutate(layout.name);
+                  }}
+                >
+                  <Trash2Icon aria-hidden />
+                </Button>
+              )}
             </li>
           ))}
         </ul>
@@ -182,12 +194,13 @@ function AddFile() {
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>Add a layout from a file</Label>
-      <Input
+      {/* The browser's own box for a file looks like nothing else here. The label presses it. */}
+      <input
         id={id}
         type="file"
         accept="application/json,.json"
         disabled={!saved}
+        className="peer sr-only"
         onChange={(event) => {
           const file = event.target.files?.[0];
           // Emptied, so choosing the same file again counts as a change.
@@ -195,6 +208,16 @@ function AddFile() {
           if (file) void add(file);
         }}
       />
+      <Label
+        htmlFor={id}
+        className={cn(
+          buttonVariants({ variant: "outline", size: "sm" }),
+          "cursor-pointer self-start peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50",
+        )}
+      >
+        <UploadIcon aria-hidden />
+        Add a layout from a file
+      </Label>
       <p role="status" className="min-h-4 text-xs text-muted-foreground">
         {message}
       </p>
@@ -214,12 +237,6 @@ async function readFile(file: File): Promise<Layout> {
 }
 
 function download(layout: Layout): void {
-  const text = `${JSON.stringify(layout, null, 2)}\n`;
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `layout-${layout.name.replace(/[^\p{L}\p{N}]+/gu, "-")}.json`;
-  link.click();
-  // Some browsers start the download after the click returns.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  const name = `layout-${layout.name.replace(/[^\p{L}\p{N}]+/gu, "-")}.json`;
+  downloadText(name, `${JSON.stringify(layout, null, 2)}\n`, "application/json");
 }

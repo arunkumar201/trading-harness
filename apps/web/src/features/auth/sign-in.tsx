@@ -108,14 +108,14 @@ function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
           <ul className="mt-2 grid list-disc gap-1 pl-4">
             <li>An admin of your workspace can give you a temporary password, or an account.</li>
             <li>
-              Whoever runs the server can sign in without a name, with the owner password from its
-              settings.
+              Whoever runs the server can leave the name empty and use the owner password from its
+              settings, if it has one.
             </li>
           </ul>
         </details>
       }
     >
-      {why && (
+      {why && !locked && (
         <Notice icon={<ClockAlertIcon aria-hidden className="size-4" />} role="status">
           {why}
         </Notice>
@@ -143,13 +143,9 @@ function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
             spellCheck={false}
             maxLength={32}
             readOnly={busy}
-            aria-describedby={`${id}-hint`}
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
-          <p id={`${id}-hint`} className="text-xs text-muted-foreground">
-            Leave it empty to use the owner password.
-          </p>
         </div>
         <PasswordField
           label="Password"

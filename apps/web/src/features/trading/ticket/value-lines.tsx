@@ -27,8 +27,8 @@ export function ValueLines({
   const after = value === null ? null : free + (order.side === "BUY" ? -value : value);
 
   return (
-    <div className="flex flex-col gap-1">
-      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5">
+    <div className="flex flex-col gap-0.5">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 text-xs">
         <dt className="text-muted-foreground">
           {order.order_type === "MARKET" ? "Order value, about" : "Order value"}
         </dt>
@@ -39,7 +39,7 @@ export function ValueLines({
         </dd>
       </dl>
       {!(brief && held === 0) && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-2xs text-muted-foreground">
           {!brief && "Charges are added when the order fills. "}
           {held > 0 && `${formatInr(held)} is held for waiting orders.`}
         </p>

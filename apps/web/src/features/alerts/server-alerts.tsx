@@ -1,5 +1,6 @@
 import { useApi } from "@/api/context";
 import { errorMessage } from "@/api/client";
+import { useRefusal } from "@/api/roles";
 import { useCreateAlert } from "@/api/tool-queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { useWatchSymbols } from "@/live/hooks";
@@ -34,8 +35,8 @@ export function ServerAlerts() {
               <>
                 <h3 className="px-2.5 pt-3 pb-1 font-medium">Still in this browser</h3>
                 <p className="px-2.5 pb-1 text-xs text-muted-foreground">
-                  Set before the backend could keep alerts. These are checked only while this page
-                  is open.
+                  Set before the server could keep alerts. These are checked only while this page is
+                  open.
                 </p>
                 <AlertList alerts={inBrowser} />
               </>
@@ -50,11 +51,11 @@ export function ServerAlerts() {
             <SampleBadge />
             <p>
               These alerts watch simulated prices, and only while this page is open. Alerts on
-              volume and indicators need the backend.
+              volume and indicators need the server.
             </p>
           </div>
         ) : (
-          <p>The backend keeps and checks these alerts, also while this page is closed.</p>
+          <p>These alerts are checked on the server, also while this page is closed.</p>
         )}
         <NotifyToggle />
       </div>
@@ -66,6 +67,7 @@ function NewAlertForm({ symbol }: { symbol: string }) {
   const isSample = useApi().kind === "sample";
   const { mutate, isPending, error, reset } = useCreateAlert();
   const { seed } = useAlertSeed(symbol);
+  const refusal = useRefusal("trader", "Setting an alert");
   return (
     <AlertForm
       symbol={symbol}
@@ -73,6 +75,7 @@ function NewAlertForm({ symbol }: { symbol: string }) {
       startLevel={startLevel}
       seed={seed}
       adding={isPending}
+      refusal={refusal}
       failure={error && errorMessage(error)}
       onAdd={(condition, input, quote) => {
         reset();

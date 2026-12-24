@@ -16,7 +16,7 @@ import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
-import { layout, layoutList } from "./layout-shapes";
+import { layout, layoutList, savedWatchlist } from "./layout-shapes";
 import {
   announcementFeed,
   announcementsData,
@@ -174,10 +174,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getPerformance: ({ signal } = {}) =>
       http.json("/api/v1/paper/performance", paperPerformance, { signal }),
     getRisk: ({ signal } = {}) => http.json("/api/v1/paper/risk", riskData, { signal }),
-    getAudit: (before, { signal } = {}) =>
-      http.json(`/api/v1/audit${before === null ? "" : `?before=${before}`}`, auditPage, {
-        signal,
-      }),
+    getAudit: (before, { signal, person, since, until } = {}) => {
+      const asked = { before: before === null ? "" : String(before), person, since, until };
+      const query = new URLSearchParams();
+      for (const [name, value] of Object.entries(asked)) if (value) query.set(name, value);
+      return http.json(`/api/v1/audit${query.size ? `?${query}` : ""}`, auditPage, { signal });
+    },
     getOrders: (cursor, { signal } = {}) =>
       http.json(
         `/api/v1/paper/orders?limit=${ORDERS}${cursor === null ? "" : `&cursor=${id(cursor)}`}`,
@@ -211,6 +213,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/preferences/layouts", layout, { method: "POST", body }),
     deleteLayout: (name) =>
       http.send(`/api/v1/preferences/layouts?name=${id(name)}`, { method: "DELETE" }),
+    getWatchlist: ({ signal } = {}) =>
+      http.json("/api/v1/preferences/watchlist", savedWatchlist, { signal }),
+    saveWatchlist: (symbols, version) =>
+      http.json("/api/v1/preferences/watchlist", savedWatchlist, {
+        method: "POST",
+        body: { symbols: [...symbols], version } satisfies RequestBody<"WatchlistRequest">,
+      }),
 
     streamChat: (request, call) => streamChat(http, request, call),
     listConversations: async ({ signal, search } = {}) =>

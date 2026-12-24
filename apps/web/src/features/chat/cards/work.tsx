@@ -28,6 +28,7 @@ import {
   formatQuantity,
   formatSignedInr,
   toneClass,
+  withPlainDates,
 } from "@/lib/format";
 import { labelOf, toKey } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
@@ -130,7 +131,9 @@ export function AccountView({ data }: { data: AccountSnapshot }) {
 export function MeasuresView({ data }: { data: ReturnType<typeof measures> }) {
   const { total_return, max_drawdown, benchmark } = data;
   // Before the second session every figure is missing for the same reason.
-  if (total_return.value === null) return <Note>{total_return.reason ?? "Nothing yet."}</Note>;
+  if (total_return.value === null) {
+    return <Note>Too early to measure a return. {total_return.reason}</Note>;
+  }
   return (
     <Stats
       items={[
@@ -225,10 +228,6 @@ const SIDES: readonly (readonly [ResearchSide, string])[] = [
   ["neutral", "Other facts"],
 ];
 const SHOWN = 4;
-
-/** "since 2026-11-18" as "since 18 Nov 2026" */
-const withPlainDates = (text: string): string =>
-  text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (day) => formatDate(day));
 
 /** Every word of a claim is outside text. React shows it as it is, never as markup. */
 function Report({ report }: { report: ResearchReport }) {

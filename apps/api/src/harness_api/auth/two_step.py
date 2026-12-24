@@ -11,6 +11,7 @@ import secrets
 import time
 from urllib.parse import quote
 
+import structlog
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from pydantic import SecretStr
@@ -22,6 +23,7 @@ from harness_api.http import ApiError
 
 ISSUER = "Trading harness"
 RECOVERY_CODES = 10
+log = structlog.get_logger("harness_api.auth")
 _STEP = 30
 _DIGITS = 6
 
@@ -81,11 +83,12 @@ class Seal:
             raw = base64.b64decode(value)
             return self._cipher.decrypt(raw[:12], raw[12:], user_id.encode()).decode()
         except (InvalidTag, binascii.Error) as error:
+            log.error("two_step_key_wrong", setting="TWO_STEP_SECRET")
             raise ApiError(
                 503,
                 "unavailable",
-                "Two-step sign-in can't be checked, because TWO_STEP_SECRET on the server isn't "
-                "the one it was set up with. Ask whoever runs the server.",
+                "Two-step sign-in can't be checked, because a key on the server was changed. "
+                "Ask whoever runs this app.",
             ) from error
 
 
@@ -96,6 +99,11 @@ def _recovery_hash(user_id: str, code: str) -> str:
 
 def _tidy(code: str) -> str:
     return "".join(c for c in code.upper() if c.isalnum())
+
+
+def is_app_code(code: str) -> bool:
+    """By its form. A recovery code is longer and has letters."""
+    return len(_tidy(code)) <= _DIGITS
 
 
 async def new_recovery_codes(session: AsyncSession, user_id: str) -> list[str]:
