@@ -484,6 +484,19 @@ async def build_services(
             more_rules=rules,
         )
 
+    async def goal_agent(off: frozenset[str]) -> Agent:
+        """With the goal owner's instructions and facts. The rules of a goal come last and win."""
+        assert model is not None  # noqa: S101 - only offered with a model, below
+        user = caller().user
+        own = await assistant_settings.tailored(user)
+        words = (own[2] if own else "") + await assistant_memory.rules(user)
+        return Agent(
+            model,
+            lambda: [tool for tool in goal_tools.tools() if tool.name not in off],
+            **agent_options,
+            more_rules=words + RULES,
+        )
+
     chat = ChatService(
         conversations,
         runner,
@@ -538,16 +551,7 @@ async def build_services(
             audit,
             billing,
             goal_tools,
-            (
-                lambda off: Agent(
-                    model,
-                    lambda: [tool for tool in goal_tools.tools() if tool.name not in off],
-                    **agent_options,
-                    more_rules=RULES,
-                )
-            )
-            if model is not None
-            else None,
+            goal_agent if model is not None else None,
             tools_off=tools_off,
             seconds=settings.chat_total_timeout_seconds,
             needs_two_step=logins.needs_two_step,

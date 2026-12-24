@@ -791,8 +791,9 @@ alone, also inside an organisation.
 
 ## Assistant settings
 
-What a person wants of the assistant. Theirs alone, also inside an organisation. Scheduled goal runs leave the
-instructions and limits aside, and do not use a tool that is switched off.
+What a person wants of the assistant. Theirs alone, also inside an organisation. Scheduled goal runs follow
+the instructions and the saved facts too, before the rules of a goal, which win. They leave the limits aside, and do not
+use a tool that is switched off.
 
 | Method and path | Body | Answer |
 |---|---|---|
@@ -818,7 +819,7 @@ instructions and limits aside, and do not use a tool that is switched off.
   `skills.json`, and removing a person removes their skills.
 - The chat tool `propose_memory` only suggests a fact: its result data is `{"proposal":{"kind":"memory","fact"}}`, the
   web app shows a card, and only the person's press saves it. It needs the person's own message to ask, or to say
-  something about themselves ("remember", "I prefer"). Saved facts go to the model in chats, not in scheduled runs, and
+  something about themselves ("remember", "I prefer"). Saved facts go to the model in chats and in scheduled goal runs, and
   never count as asking for an order, an alert or a change. The log has `assistant.memory` with `save` or `delete`,
   never the fact. A data export has `memory.json`, and removing a person removes their facts.
 - The model itself can't be chosen: the server has one, and AI cost is counted at its prices.

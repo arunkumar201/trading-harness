@@ -87,7 +87,7 @@ class GoalRuns:
         audit: Audit,
         billing: Billing,
         tools: GoalTools,
-        make_agent: Callable[[frozenset[str]], Agent] | None,
+        make_agent: Callable[[frozenset[str]], Awaitable[Agent]] | None,
         *,
         tools_off: Callable[[], Awaitable[frozenset[str]]],
         seconds: float,
@@ -224,7 +224,8 @@ class GoalRuns:
                     await _summary(turn, watched)
                 else:
                     history = [("user", goal.text), ("assistant", earlier)] if earlier else []
-                    await self._make_agent(turn.off).run(turn, history)
+                    agent = await self._make_agent(turn.off)
+                    await agent.run(turn, history)
         except TimeoutError:
             return turn, f"This took longer than {self._seconds:g} seconds, so it was stopped."
         except Exception as error:

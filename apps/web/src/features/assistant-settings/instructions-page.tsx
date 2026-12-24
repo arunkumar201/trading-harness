@@ -52,8 +52,8 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
       <div className="grid gap-1">
         <h2 className="text-lg font-semibold">Instructions</h2>
         <p className="text-muted-foreground">
-          The assistant reads these before every answer in your chats, not in scheduled runs. They
-          shape how it answers. They never loosen its safety rules.
+          The assistant reads these before every answer in your chats and scheduled runs. They shape
+          how it answers. They never loosen its safety rules.
         </p>
       </div>
       <div className="grid gap-2">
