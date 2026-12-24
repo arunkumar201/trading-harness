@@ -20,3 +20,16 @@ it("lists what is remembered and deletes one", async () => {
   await waitFor(() => expect(screen.queryByText("I am patient.")).not.toBeInTheDocument());
   expect(remove).toHaveBeenCalledWith("one");
 });
+
+it("shows how full the memory is", async () => {
+  renderPanel(<MemoryPage />, {
+    ...signedInAs("trader"),
+    getAssistantMemory: async () => ({
+      facts: [{ id: "one", fact: "I am patient." }],
+      most: 50,
+    }),
+  });
+  const used = await screen.findByRole("progressbar", { name: "Memory used" });
+  expect(used).toHaveAttribute("aria-valuenow", "1");
+  expect(used).toHaveAttribute("aria-valuemax", "50");
+});
