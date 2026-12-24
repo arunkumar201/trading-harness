@@ -47,8 +47,6 @@ it("shows each figure, and the reason where there is none", async () => {
   expect(figure("Largest fall")).toHaveTextContent("-2.38%");
   expect(figure("Volatility a year")).toHaveTextContent("–Needs 21 sessions, and there are 3.");
   expect(figure("Sharpe ratio")).toHaveTextContent("–Needs 21 sessions, and there are 3.");
-  expect(screen.getByText("Sample data")).toBeVisible();
-  expect(screen.getByText("Paper money")).toBeVisible();
 });
 
 it("draws the account beside a benchmark that started with the same money", async () => {

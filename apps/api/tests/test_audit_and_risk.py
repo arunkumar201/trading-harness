@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from api_support import Client, Connect, database_down
+from datetime import datetime, timedelta
+
+from api_support import Client, Connect, client_for, database_down
+from harness.calendar import IST
 from harness_api.audit import verify
 
 ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 2}
@@ -49,6 +52,8 @@ async def test_the_audit_log_is_read_in_pages(client: Client) -> None:
         "limits_version": 1,
         "trace_id": "",
         "orders": [],
+        "user": None,
+        "user_change": None,
     }
     (order,) = first["entries"][1]["orders"]
     assert order.pop("id")
@@ -74,3 +79,60 @@ async def test_both_need_a_login_and_a_database(connect: Connect) -> None:
         with database_down(client.services):
             for path in (AUDIT, "/api/v1/paper/risk"):
                 assert (await client.get(path)).status_code == 503
+
+
+PASSWORD = "correct horse battery"
+OWN = {"Origin": "http://localhost"}
+
+
+async def _sign_in(client: Client, name: str | None = None) -> Client:
+    computer = client_for(client)
+    computer.headers.update(OWN)
+    body = {"password": PASSWORD} | ({"name": name} if name else {})
+    assert (await computer.post("/api/v1/session", json=body)).status_code == 204
+    return computer
+
+
+async def _found(client: Client, **search: str) -> list[tuple[str, str | None]]:
+    reply = await client.get(AUDIT, params=search)
+    assert reply.status_code == 200, reply.text
+    return [(entry["action"], entry["user"]) for entry in reply.json()["entries"]]
+
+
+async def test_a_change_of_a_user_says_who_and_what(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await _sign_in(client)
+        for name, role in (("asha", "admin"), ("ravi", "viewer")):
+            person = {"name": name, "role": role, "password": PASSWORD, "temporary": False}
+            assert (await owner.post("/api/v1/users", json=person)).status_code == 201
+        change = {"role": "trader", "disabled": False}
+        assert (await owner.patch("/api/v1/users/ravi", json=change)).status_code == 200
+        ravi = await _sign_in(client, "ravi")
+
+        changed = {"role_before": "viewer", "role_after": "trader", "done": []}
+        for reader, seen in ((owner, changed), (ravi, None)):
+            entries = (await reader.get(AUDIT)).json()["entries"]
+            (entry,) = [entry for entry in entries if entry["action"] == "user.change"]
+            assert (entry["user"], entry["user_change"]) == ("ravi", seen)
+
+        about_ravi = [("session.login", "ravi"), ("user.change", "ravi"), ("user.add", "ravi")]
+        assert await _found(owner, person="Rav") == about_ravi
+        assert await _found(owner, person="owner") == [
+            *(("user.change", "ravi"), ("user.add", "ravi"), ("user.add", "asha")),
+            ("session.login", None),
+        ]
+        # Signs that a database reads as "anything", and a quote that would reach the next field.
+        for nobody in ("%", "_", 'ravi","client', "\\"):
+            assert await _found(owner, person=nobody) == []
+
+
+async def test_the_audit_log_is_searched_by_days_in_india(client: Client) -> None:
+    await client.post(ORDERS, json=ORDER)
+    (entry,) = (await client.get(AUDIT)).json()["entries"]
+    today = datetime.fromisoformat(entry["at"]).astimezone(IST).date()
+    day = timedelta(days=1)
+    assert len(await _found(client, since=str(today), until=str(today))) == 1
+    assert await _found(client, since=str(today + day)) == []
+    assert await _found(client, until=str(today - day)) == []
+    for wrong in ("0001-01-01", "9999-12-31", "today"):
+        assert (await client.get(AUDIT, params={"since": wrong})).status_code == 422

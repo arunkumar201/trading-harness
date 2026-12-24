@@ -2,6 +2,7 @@ import type {
   AccountSnapshot,
   AnnouncementFeed,
   AnnouncementsData,
+  AuditFilter,
   AuditPage,
   BacktestJob,
   BacktestRun,
@@ -128,7 +129,7 @@ export interface HarnessApi {
   /** Every risk limit and how much of it is used now. */
   getRisk(options?: CallOptions): Promise<RiskData>;
   /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
-  getAudit(before: number | null, options?: CallOptions): Promise<AuditPage>;
+  getAudit(before: number | null, options?: CallOptions & AuditFilter): Promise<AuditPage>;
   /**
    * Every order there ever was, newest first. The account carries only the newest ones. `cursor` is the
    * `next_cursor` of the page above, or null.

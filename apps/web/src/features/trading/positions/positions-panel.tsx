@@ -2,8 +2,6 @@ import { useQueryState } from "nuqs";
 import { lazy, Suspense, type ReactNode } from "react";
 
 import { LoadingState } from "@/components/panel-states";
-import { SampleBadge } from "@/components/sample-badge";
-import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RiskPanel } from "@/features/risk";
 
@@ -47,14 +45,7 @@ export function PositionsPanel() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        {/* A wide window has these in the bar at the top, and the other views have their own. */}
-        {open === "holdings" && (
-          <span className="flex flex-wrap items-center justify-end gap-1">
-            <SamplePricesBadge className="lg:hidden" />
-            <SampleBadge label="Paper money" className="lg:hidden" />
-            <HoldingsExport />
-          </span>
-        )}
+        {open === "holdings" && <HoldingsExport />}
       </div>
       <div className="min-h-0 flex-1">
         <Suspense fallback={<LoadingState label={`Loading ${VIEWS[open].label.toLowerCase()}`} />}>

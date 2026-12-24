@@ -834,11 +834,24 @@ export type PaperPerformance = From<
 /** `id` is null while the order is only a draft. */
 export type AuditOrder = From<"AuditOrder", "id" | "symbol" | "side" | "quantity">;
 
+/** A role is null on the side that has none, and on both when it stayed the same. */
+export type AuditUserChange = From<"AuditUserChange", "role_before" | "role_after" | "done">;
+
 export type AuditEntry = From<
   "AuditEntry",
   "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id",
   { orders: AuditOrder[] }
->;
+> &
+  /** Whose account or sign-in it is about, and for an admin what was done to that user. */
+  Partial<From<"AuditEntry", "user", { user_change: AuditUserChange | null }>>;
+
+/** `since` and `until` are days in India, as 2026-12-22, both included. */
+export interface AuditFilter {
+  /** The start of a name. "owner" is whoever signs in without one. */
+  person?: string;
+  since?: string;
+  until?: string;
+}
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
