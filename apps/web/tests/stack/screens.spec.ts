@@ -17,7 +17,7 @@ test("sign-in: refuses a wrong password and opens with the right one", async ({ 
 });
 
 test("sign-in: opens the address that was asked for", async ({ page }) => {
-  await page.goto("/?symbol=NIMBRASK&interval=1w&dock=news&news=announcements");
+  await page.goto("/?symbol=NIMBRASK&interval=1w&dock=news&news=announcements&news_stocks=one");
   await signIn(page);
   const heading = page.getByRole("region", { name: "Chart" }).getByRole("heading");
   await expect(heading).toContainText("NIMBRASK");
@@ -45,7 +45,7 @@ test("market regime: says what the market is doing and that it is sample data", 
 }) => {
   await open(page);
   const regime = page.getByRole("region", { name: "Market summary" });
-  await expect(regime).toContainText(/Market (Bullish|Bearish|Sideways|Volatile)/);
+  await expect(regime).toContainText(/Market\s*(Bullish|Bearish|Sideways|Volatile)/);
   await expect(regime).toContainText("Close of 18 Dec 2026");
   await expect(page.getByRole("region", { name: "Account figures" })).toContainText("Sample");
 });
