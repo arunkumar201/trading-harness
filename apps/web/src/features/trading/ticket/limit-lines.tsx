@@ -46,7 +46,7 @@ export function LimitLines({ order, account }: { order: OrderTicket; account: Ac
           This order goes over a limit, so expect it to be refused.
         </p>
       )}
-      <table className="w-full text-xs [&_td]:py-0.5 [&_td]:pl-2 [&_td]:text-right [&_th]:py-0.5 [&_th]:font-normal">
+      <table className="w-full text-xs [&_td]:pl-2 [&_td]:text-right [&_th]:font-normal">
         <caption className="pb-0.5 text-left font-medium">Effect on the limits</caption>
         <thead className="text-muted-foreground">
           <tr>

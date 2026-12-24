@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { type ComponentType, useEffect, useRef } from "react";
 
-import { useSession } from "@/api/queries";
+import { useOwnAccount, useSession } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
@@ -72,6 +72,7 @@ export const isAccountPath = (path: string): boolean =>
 export function AccountScreen({ path }: { path: string }) {
   const place = PLACES.find((one) => one.path === path);
   const Page = place?.page;
+  useOwnAccount();
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-2 sm:px-3">

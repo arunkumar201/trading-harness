@@ -5,7 +5,7 @@ import { ApiError, type HarnessApi } from "@/api/client";
 import type { AuditEntry, AuditPage } from "@/api/types";
 import { renderPanel } from "@/test/render";
 
-import { actorWords } from "./action-words";
+import { actorWords, userWords } from "./action-words";
 import { AuditPanel } from "./index";
 
 const entry = (seq: number, extra: Partial<AuditEntry> = {}): AuditEntry => ({
@@ -138,4 +138,29 @@ it("shows one kind of activity, and the log's own words when asked, and keeps bo
   );
   await user.selectOptions(kind, "Stops and limits");
   expect(screen.getByText(/^Nothing of this kind/)).toBeVisible();
+});
+
+it("says which user a change was made to, and what changed", () => {
+  const change = { role_before: "viewer", role_after: "trader", done: ["new_password" as const] };
+  const by = { actor: "session:asha:1a2b3c4d", action: "user.change", user: "ravi" };
+  expect(userWords(entry(1, { ...by, user_change: change }))).toBe(
+    "ravi: role from viewer to trader, new password",
+  );
+  // Someone who is no admin gets the name alone.
+  expect(userWords(entry(1, { ...by, user_change: null }))).toBe("ravi");
+  // Who did it says it already.
+  expect(userWords(entry(1, { ...by, user: "asha" }))).toBeNull();
+});
+
+it("searches the whole log by person and by day", async () => {
+  const getAudit = vi.fn<HarnessApi["getAudit"]>(async (_before, { person } = {}) =>
+    person ? { entries: [], next: null } : page(3, 1),
+  );
+  const { user } = renderPanel(<AuditPanel />, { getAudit });
+  await user.type(await screen.findByRole("textbox", { name: "Person" }), "ravi");
+  expect(await screen.findByText("No activity fits this search")).toBeVisible();
+  expect(getAudit.mock.lastCall?.[1]).toMatchObject({ person: "ravi", since: "", until: "" });
+  await waitFor(() => expect(window.location.search).toContain("activity_person=ravi"));
+  await user.click(screen.getByRole("button", { name: "Clear search" }));
+  await waitFor(() => expect(bodyRows()).toHaveLength(3));
 });

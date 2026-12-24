@@ -3,7 +3,7 @@ import { useMemo } from "react";
 
 import type { PaperPerformance } from "@/api/types";
 import { LinesChart } from "@/components/lines-chart";
-import { formatCompact, formatInrWhole } from "@/lib/format";
+import { formatInrWhole } from "@/lib/format";
 import { toNumber } from "@/lib/money";
 
 const LINES = [
@@ -15,8 +15,6 @@ const LINES = [
   },
   { key: "equity", title: "Paper account", color: "--primary", style: LineStyle.Solid },
 ] as const;
-
-const rupeeAxis = (value: number) => `₹${formatCompact(value)}`;
 
 /** The benchmark is drawn as if it had started with the same money on the same day. */
 export function EquityChart({ points }: { points: PaperPerformance["points"] }) {
@@ -34,7 +32,8 @@ export function EquityChart({ points }: { points: PaperPerformance["points"] }) 
       label="Value of the paper account over time"
       lines={LINES}
       points={drawn}
-      onAxis={rupeeAxis}
+      // Whole rupees: in lakh, most steps of a young account read the same.
+      onAxis={formatInrWhole}
       inLegend={formatInrWhole}
       className="h-44"
     />

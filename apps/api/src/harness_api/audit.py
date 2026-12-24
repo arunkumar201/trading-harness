@@ -13,15 +13,16 @@ from __future__ import annotations
 import hashlib
 import hmac
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from typing import Any
 
 import orjson
+from harness.calendar import IST
 from pydantic import BaseModel
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import ColumnElement, and_, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from harness_api.context import caller
+from harness_api.context import OWNER, caller
 from harness_api.db import AuditHeadRow, AuditRow, Sessions
 
 GENESIS = "0" * 64
@@ -148,13 +149,105 @@ def orders_of(row: AuditRow) -> list[dict[str, Any]]:
     return [{name: order[name] for name in ("id", "symbol", "side", "quantity")} for order in found]
 
 
+# In these the target is the name of a user. In the other ``account.`` actions it is a paper account.
+_ABOUT_ONESELF = (
+    "account.password",
+    "account.two_step_on",
+    "account.two_step_off",
+    "account.recovery_codes",
+)
+
+
+def _is_about_target(action: str) -> bool:
+    return action.startswith("user.") or action in _ABOUT_ONESELF
+
+
+def user_of(row: AuditRow) -> str | None:
+    """Whose account or sign-in it is about."""
+    if _is_about_target(row.action):
+        return row.target
+    if row.after and (row.action.startswith("session.") or row.action == "account.refused"):
+        name = orjson.loads(row.after).get("user")
+        return str(name) if name else None
+    return None
+
+
+def user_change_of(row: AuditRow) -> dict[str, Any] | None:
+    """What was done to that user, when one was added, changed or removed."""
+    if row.action not in ("user.add", "user.change", "user.remove"):
+        return None
+    before = orjson.loads(row.before) if row.before else {}
+    after = orjson.loads(row.after) if row.after else {}
+    done = []
+    if before and after and before.get("disabled") != after.get("disabled"):
+        done.append("turned_off" if after.get("disabled") else "turned_on")
+    if after.get("password_changed"):
+        done.append("new_password")
+    if after.get("temporary_password"):
+        done.append("temporary_password")
+    changed = before.get("role") != after.get("role")
+    return {
+        "role_before": before.get("role") if changed else None,
+        "role_after": after.get("role") if changed else None,
+        "done": done,
+    }
+
+
+def _involves(person: str) -> ColumnElement[bool]:
+    """Rows that someone whose name starts with this did, or that are about them.
+
+    ``owner`` also finds whoever signs in with the password from the settings, who has no name.
+    """
+    name = person.strip().lower()
+
+    def like(text: str) -> str:
+        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    # As JSON writes it, so that a quote in what was typed can't reach into the next field.
+    in_json = like(orjson.dumps(name).decode()[1:-1])
+    found = [
+        AuditRow.actor.like(f"session:{like(name)}%:%", escape="\\"),
+        and_(
+            or_(AuditRow.action.startswith("user."), AuditRow.action.in_(_ABOUT_ONESELF)),
+            AuditRow.target.like(f"{like(name)}%", escape="\\"),
+        ),
+        and_(
+            or_(AuditRow.action.startswith("session."), AuditRow.action == "account.refused"),
+            AuditRow.after.like(f'%"user":"{in_json}%', escape="\\"),
+        ),
+    ]
+    if name == OWNER:
+        nameless = and_(AuditRow.actor.like("session:%"), AuditRow.actor.not_like("session:%:%"))
+        signs_in = and_(
+            AuditRow.action.in_(("session.login", "session.logout")),
+            AuditRow.after.not_like('%"user":%'),
+        )
+        found += [nameless, signs_in]
+    return or_(*found)
+
+
 async def read_page(
-    sessions: Sessions, *, before: int | None, limit: int
+    sessions: Sessions,
+    *,
+    before: int | None,
+    limit: int,
+    person: str = "",
+    since: date | None = None,
+    until: date | None = None,
 ) -> tuple[list[AuditRow], int | None]:
-    """Up to ``limit`` rows older than ``before``, newest first, and where the next page starts."""
+    """Up to ``limit`` rows older than ``before``, newest first, and where the next page starts.
+
+    ``since`` and ``until`` are days in India, both included.
+    """
     query = select(AuditRow).order_by(AuditRow.seq.desc()).limit(limit + 1)
     if before is not None:
         query = query.where(AuditRow.seq < before)
+    if person.strip():
+        query = query.where(_involves(person))
+    if since is not None:
+        query = query.where(AuditRow.at >= datetime.combine(since, time.min, IST))
+    if until is not None:
+        query = query.where(AuditRow.at <= datetime.combine(until, time.max, IST))
     async with sessions() as session:
         rows = list((await session.scalars(query)).all())
     return rows[:limit], rows[limit - 1].seq if len(rows) > limit else None

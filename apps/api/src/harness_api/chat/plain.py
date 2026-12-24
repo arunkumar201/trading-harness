@@ -16,6 +16,18 @@ _RUPEES = re.compile(r"(-?)₹(\d[\d,]*(?:\.\d+)?)")
 _ID = re.compile(r"\s+as [0-9a-f]{32}\b|\s*\b(?:Run id )?[0-9a-f]{32}\b\.?")
 
 
+_AVERAGE = re.compile(r"\bMA(\d+)\b")
+
+# What a check says when it failed. The service only names the check that passes.
+_FAILED = {
+    "Trend is up": "The trend is not up.",
+    "Not stretched above MA5": "The price is stretched far above the 5-session average.",
+    "MACD is not turning down": "MACD is turning down.",
+    "RSI is not overbought": "RSI is overbought.",
+    "Volume shows no selling pressure": "Volume shows selling pressure.",
+    "Price is above VWAP": "The price is below VWAP, the average price of the day.",
+}
+
 _SCORE = re.compile(r"Score (\d+)/100: (strong buy|buy|wait|sell|strong sell)\b")
 
 # The service calls these buy and sell. They read past prices, so they must not sound like advice.
@@ -63,6 +75,16 @@ def percent(value: float | None, *, signed: bool = True) -> str:
     if value is None:
         return "unknown"
     return f"{value:+.2f}%" if signed and round(value, 2) else f"{abs(value):.2f}%"
+
+
+def spell(text: str) -> str:
+    """MA5 is the 5-session average."""
+    return _AVERAGE.sub(r"the \1-session average", text)
+
+
+def check(name: str, passed: bool) -> str:
+    """One line of the checklist as a sentence."""
+    return spell(f"{name}.") if passed else _FAILED.get(name, f"{name}: no.")
 
 
 def tidy(text: str) -> str:

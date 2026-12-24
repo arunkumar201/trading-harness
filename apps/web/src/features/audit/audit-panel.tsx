@@ -1,4 +1,4 @@
-import { useQueryState } from "nuqs";
+import { useQueryState, useQueryStates } from "nuqs";
 import { useId, useMemo, type ReactNode } from "react";
 
 import { useApi } from "@/api/context";
@@ -10,12 +10,14 @@ import { SampleBadge } from "@/components/sample-badge";
 import { SpacerRow } from "@/components/spacer-row";
 import { Button } from "@/components/ui/button";
 import { useRowWindow } from "@/components/use-row-window";
+import { useDebounced } from "@/features/screener/use-debounced";
 import { formatDateTime, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
+import { cn } from "@/lib/utils";
 
-import { actionWords, actorWords, type Group, GROUPS, isInGroup } from "./action-words";
+import { actionWords, actorWords, type Group, GROUPS, isInGroup, userWords } from "./action-words";
 import { AUDIT_COLUMNS } from "./audit-csv";
-import { DETAILS_PARAM, GROUP_PARAM } from "./url-params";
+import { dayOf, DETAILS_PARAM, GROUP_PARAM, LONGEST_PERSON, SEARCH_PARAMS } from "./url-params";
 
 const ROW_HEIGHT = 48;
 
@@ -23,30 +25,43 @@ const ROW_HEIGHT = 48;
 export function AuditPanel() {
   const [group, setGroup] = useQueryState("activity", GROUP_PARAM);
   const [details, setDetails] = useQueryState("activity_details", DETAILS_PARAM);
-  const audit = useAudit();
+  const [search, setSearch] = useQueryStates(SEARCH_PARAMS);
+  const person = useDebounced(search.activity_person.trim(), 300);
+  const since = dayOf(search.activity_from);
+  const until = dayOf(search.activity_to);
+  const filter = useMemo(() => ({ person, since, until }), [person, since, until]);
+  const isSearch = Boolean(person || since || until);
+  const audit = useAudit(filter);
   const api = useApi();
   const sample = api.kind === "sample";
   const entries = useMemo(() => audit.data?.pages.flatMap((page) => page.entries), [audit.data]);
-  if (!entries) {
+  if (!entries && !isSearch) {
     if (audit.error) {
       return <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />;
     }
     return <LoadingState label="Loading the activity" />;
   }
-  if (!entries.length) {
+  if (!entries?.length && !isSearch && !audit.isPlaceholderData) {
     return (
       <EmptyState title="No activity yet">
         Orders, stops and sign-ins show here with who did them and when.
       </EmptyState>
     );
   }
-  const shown = entries.filter(({ action }) => isInGroup(action, group));
+  const shown = entries?.filter(({ action }) => isInGroup(action, group)) ?? [];
   const loadAll = async () => {
     const { rows, isWhole } = await readPages(async (before: number | null) => {
-      const page = await api.getAudit(before);
+      const page = await api.getAudit(before, filter);
       return { rows: page.entries, next: page.next };
     });
     return { rows: rows.filter(({ action }) => isInGroup(action, group)), isWhole };
+  };
+  const countWords = () => {
+    if (!entries?.length) return "Nothing to show";
+    // A search skips entries, so there the first and last number would say little.
+    if (isSearch) return `${shown.length}${audit.hasNextPage ? " or more" : ""} found`;
+    const range = `entries ${entries.at(-1)?.seq} to ${entries[0]?.seq}`;
+    return group === "all" ? `E${range.slice(1)}` : `${shown.length} shown from ${range}`;
   };
   return (
     <div className="@container flex h-full min-h-0 flex-col">
@@ -55,6 +70,17 @@ export function AuditPanel() {
         onGroup={(next) => void setGroup(next)}
         details={details}
         onDetails={(next) => void setDetails(next)}
+        search={
+          <Search
+            person={search.activity_person}
+            since={search.activity_from}
+            until={search.activity_to}
+            onPerson={(value) => void setSearch({ activity_person: value })}
+            onSince={(value) => void setSearch({ activity_from: value })}
+            onUntil={(value) => void setSearch({ activity_to: value })}
+            onClear={() => void setSearch(null)}
+          />
+        }
       >
         <ExportButton
           what="activity entries"
@@ -67,16 +93,23 @@ export function AuditPanel() {
         <AuditTable entries={shown} details={details} />
       ) : (
         <div className="min-h-0 flex-1">
-          <EmptyState title="Nothing of this kind in the entries loaded so far">
-            {audit.hasNextPage ? "Older entries may have some." : "The log has no older entries."}
-          </EmptyState>
+          {!entries && audit.error ? (
+            <ErrorState error={audit.error} onRetry={() => void audit.refetch()} />
+          ) : !entries ? (
+            <LoadingState label="Searching the activity" />
+          ) : entries.length ? (
+            <EmptyState title="Nothing of this kind in the entries loaded so far">
+              {audit.hasNextPage ? "Older entries may have some." : "The log has no older entries."}
+            </EmptyState>
+          ) : (
+            <EmptyState title="No activity fits this search">
+              Type the start of a user&apos;s name, or choose other days.
+            </EmptyState>
+          )}
         </div>
       )}
       <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-2 border-t px-2.5 py-1 text-xs text-muted-foreground">
-        <span>
-          {group !== "all" && `${shown.length} shown from `}
-          {group === "all" ? "Entries" : "entries"} {entries.at(-1)?.seq} to {entries[0]?.seq}
-        </span>
+        <span role={isSearch ? "status" : undefined}>{countWords()}</span>
         {sample && <SampleBadge />}
         {audit.isError && (
           <span role="alert" className="text-destructive">
@@ -106,24 +139,26 @@ function Toolbar({
   onGroup,
   details,
   onDetails,
+  search,
   children,
 }: {
   group: Group;
   onGroup: (group: Group) => void;
   details: boolean;
   onDetails: (details: boolean) => void;
+  search: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
   return (
-    <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b px-2.5 py-1 text-xs">
+    <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-2.5 py-1 text-xs">
       <label htmlFor={id} className="sr-only">
         Kind of activity
       </label>
       <select
         id={id}
         value={group}
-        className="h-7 rounded-md border border-input bg-card px-2 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className={FIELD}
         onChange={(event) => {
           const { value } = event.target;
           if (Object.hasOwn(GROUPS, value)) onGroup(value as Group);
@@ -135,6 +170,7 @@ function Toolbar({
           </option>
         ))}
       </select>
+      {search}
       <label className="flex items-center gap-1.5">
         <input
           type="checkbox"
@@ -146,6 +182,80 @@ function Toolbar({
       </label>
       <span className="ml-auto">{children}</span>
     </div>
+  );
+}
+
+const FIELD =
+  "h-7 rounded-md border border-input bg-card px-2 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
+
+/** By person and by day. The backend looks through the whole log, not only what is loaded here. */
+function Search({
+  person,
+  since,
+  until,
+  onPerson,
+  onSince,
+  onUntil,
+  onClear,
+}: {
+  person: string;
+  since: string;
+  until: string;
+  onPerson: (value: string) => void;
+  onSince: (value: string) => void;
+  onUntil: (value: string) => void;
+  onClear: () => void;
+}) {
+  return (
+    <search className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <input
+        type="text"
+        aria-label="Person"
+        placeholder="Person, or owner"
+        title="The start of a user's name. It finds what they did and what was done to their account."
+        autoComplete="off"
+        spellCheck={false}
+        maxLength={LONGEST_PERSON}
+        value={person}
+        onChange={(event) => onPerson(event.target.value)}
+        className={cn(FIELD, "w-30")}
+      />
+      <DayField label="From" value={since} max={until} onChange={onSince} />
+      <DayField label="To" value={until} min={since} onChange={onUntil} />
+      {(person || since || until) && (
+        <Button size="xs" variant="ghost" aria-label="Clear search" onClick={onClear}>
+          Clear
+        </Button>
+      )}
+    </search>
+  );
+}
+
+function DayField({
+  label,
+  value,
+  min,
+  max,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  min?: string;
+  max?: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex items-center gap-1.5 text-muted-foreground">
+      {label}
+      <input
+        type="date"
+        value={value}
+        min={min || "2000-01-01"}
+        max={max || "2099-12-31"}
+        onChange={(event) => onChange(event.target.value)}
+        className={cn(FIELD, "w-30 text-foreground")}
+      />
+    </label>
   );
 }
 
@@ -206,6 +316,7 @@ function AuditTable({ entries, details }: { entries: AuditEntry[]; details: bool
                   </td>
                   <td className="py-1 whitespace-normal!">
                     <span className="font-medium">{actionWords(entry.action)}</span>
+                    <About entry={entry} />
                     <Orders orders={entry.orders} />
                     {entry.reason && (
                       <span className="block text-xs wrap-anywhere text-muted-foreground">
@@ -241,6 +352,12 @@ function AuditTable({ entries, details }: { entries: AuditEntry[]; details: bool
       </table>
     </div>
   );
+}
+
+/** Which user a change was made to, when it isn't the one who made it. */
+function About({ entry }: { entry: AuditEntry }) {
+  const words = userWords(entry);
+  return words && <span className="block text-xs wrap-anywhere">{words}</span>;
 }
 
 const MOST_ORDERS = 3;

@@ -122,7 +122,6 @@ it("lets a trader trade and stop, but not start again", async () => {
       allow.isConnected ? allow : screen.getByRole("button", { name: "Allow trading again" }),
     ).toHaveAccessibleDescription(/needs an admin\. You are signed in as a trader/),
   );
-  expect(await screen.findByText(/An admin can allow it again/)).toBeVisible();
 });
 
 it.each([

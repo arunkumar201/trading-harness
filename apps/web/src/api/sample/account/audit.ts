@@ -1,4 +1,6 @@
-import type { AuditEntry, AuditOrder, AuditPage } from "../../types";
+import { csvTime } from "@/lib/csv";
+
+import type { AuditEntry, AuditFilter, AuditOrder, AuditPage } from "../../types";
 import { isRecord, JsonStore } from "../storage";
 
 const KEPT = 1000;
@@ -46,8 +48,21 @@ export class SampleAudit {
     this.store.save(this.entries);
   }
 
-  page(before: number | null): AuditPage {
-    const older = this.entries.filter(({ seq }) => before === null || seq < before);
+  page(
+    before: number | null,
+    { person = "", since = "", until = "" }: AuditFilter = {},
+  ): AuditPage {
+    const name = person.trim().toLowerCase();
+    const older = this.entries.filter(({ seq, at, actor }) => {
+      const day = csvTime(at).slice(0, 10);
+      return (
+        (before === null || seq < before) &&
+        // The sample has one person and no names, so a name finds only what the log calls them.
+        actor.startsWith(name) &&
+        (!since || day >= since) &&
+        (!until || day <= until)
+      );
+    });
     const entries = older.slice(0, PAGE);
     return { entries, next: older.length > PAGE ? (entries.at(-1)?.seq ?? null) : null };
   }

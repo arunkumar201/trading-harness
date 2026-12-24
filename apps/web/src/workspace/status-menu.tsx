@@ -5,7 +5,6 @@ import { useAccountIsSample, useServices } from "@/api/queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { SignedInAs } from "@/features/session/signed-in-as";
 import { useFeedStatus } from "@/live/hooks";
 import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { cn } from "@/lib/utils";
@@ -39,8 +38,6 @@ export function StatusMenu() {
             <p className="text-xs text-muted-foreground">
               {detail ?? "Paper trading only. Live trading is off."}
             </p>
-            {/* The top bar has no room for it on a phone. */}
-            <SignedInAs className="sm:hidden" />
           </div>
           {isError && <p className="px-3 py-2 text-destructive">The list did not load.</p>}
           <ul>

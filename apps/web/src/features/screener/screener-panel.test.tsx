@@ -50,7 +50,8 @@ it("lists stocks from the biggest gain down, and says how old and how real they 
   expect(order()).toEqual(["BBB", "AAA", "CCC"]);
   expect(screen.getByText("3 of 3 match")).toBeVisible();
   expect(screen.getByText("Sample data")).toBeVisible();
-  expect(screen.getByText(/prices from 22 Dec 2026, loaded \d\d:\d\d:\d\d/)).toBeVisible();
+  const age = screen.getByText(/Filters use the close of 22 Dec 2026/);
+  expect(age).toHaveAttribute("title", expect.stringMatching(/Loaded \d\d:\d\d:\d\d/));
 });
 
 it("sorts from the headers and tells assistive technology", async () => {
@@ -117,7 +118,8 @@ it("shows live prices without moving the rows", async () => {
   tick(makeQuote("CCC", 150));
   const row = screen.getByRole("button", { name: "CCC" }).closest("tr");
   expect(row).toHaveTextContent("150.00");
-  expect(row).toHaveTextContent("+50.00%");
+  // The change is the one that the order goes by.
+  expect(row).not.toHaveTextContent("+50.00%");
   expect(order()).toEqual(["BBB", "AAA", "CCC"]);
 });
 

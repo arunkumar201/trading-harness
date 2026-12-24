@@ -98,6 +98,11 @@ def _tidy(code: str) -> str:
     return "".join(c for c in code.upper() if c.isalnum())
 
 
+def is_app_code(code: str) -> bool:
+    """By its form. A recovery code is longer and has letters."""
+    return len(_tidy(code)) <= _DIGITS
+
+
 async def new_recovery_codes(session: AsyncSession, user_id: str) -> list[str]:
     """Ten codes in place of the old ones. This is the only time that they can be read."""
     await session.execute(delete(RecoveryCodeRow).where(RecoveryCodeRow.user_id == user_id))
