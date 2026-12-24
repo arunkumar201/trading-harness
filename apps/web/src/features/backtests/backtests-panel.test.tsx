@@ -481,6 +481,20 @@ it("puts the versions and the limits on the run card", async () => {
   }
 });
 
+it.each([
+  ["Not done", undefined],
+  ["Passed: no use of later prices found", []],
+  ["Failed: it used later prices", [{ day: "2026-03-02", symbols: ["TCS"] }]],
+])("says in the run card what the look-ahead check found: %s", async (words, lookahead) => {
+  const run = makePaperRun("a");
+  Object.assign(run.report.figures ?? {}, { lookahead });
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  expect(await screen.findByRole("row", { name: `Look-ahead check ${words}` })).toBeVisible();
+});
+
 it("puts reasons together that differ only in their numbers, most often first", () => {
   expect(
     groupReasons({ "INFY has no price.": 1, "TCS has no price.": 3, "Lost ₹5 of ₹9.": 2 }),
@@ -671,6 +685,9 @@ it("shows a run that is still going after a reload, then its result", async () =
     "value",
     "200",
   );
+  jobs = [makeJob({ progress: { done: 614, total: 614 } })];
+  const checking = /^All sessions done. Checking that the strategy used no later prices/;
+  expect(await screen.findByText(checking, {}, { timeout: 3000 })).toBeVisible();
   jobs = [];
   runs.unshift(summary("j1"));
   const done = { timeout: 3000 };

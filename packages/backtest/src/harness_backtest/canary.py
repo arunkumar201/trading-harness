@@ -20,10 +20,19 @@ from typing import cast
 import numpy as np
 import pandas as pd
 from harness.construction import Sizing, equal_weight
-from harness.market import FIELDS, Bar, DataMeta, Instrument, MarketDataProvider, Panel, ShareAction
+from harness.market import (
+    FIELDS,
+    Bar,
+    DataMeta,
+    Instrument,
+    MarketDataProvider,
+    Panel,
+    ShareAction,
+    listings,
+)
 from harness.strategy import BarView, PortfolioView, Signal, Strategy
 
-from harness_backtest.engine import run_backtest
+from harness_backtest.engine import RunResult, run_backtest
 
 StrategyFactory = Callable[[MarketDataProvider], Strategy]
 
@@ -43,7 +52,7 @@ class ScrambledFuture:
         self.after = after
         self.name = source.name
         self.synthetic = source.synthetic
-        symbols = [i.symbol for i in source.instruments()]
+        symbols = [i.symbol for i in listings(source)]
         panel = source.panel(symbols)
         raw = source.raw_closes(symbols)
         if seed is None:
@@ -56,17 +65,27 @@ class ScrambledFuture:
         # One factor per day and stock for the four prices, so a day's high stays above its low.
         price_noise, volume_noise = np.exp(rng.normal(0.0, 0.5, (2, *close.shape)))
         past = close.index <= pd.Timestamp(after)
-        price_noise[past] = volume_noise[past] = 1.0
+
+        def noisy(frame: pd.DataFrame, noise: np.ndarray, digits: int) -> pd.DataFrame:
+            # The past stays to the last digit. Adjusted prices are no whole paise, and rounding
+            # them can swap two stocks that rank close together.
+            later = (frame * noise).round(digits)
+            later.loc[past] = frame.loc[past]
+            return later
+
         self._panel = {
-            name: (frame * volume_noise).round()
+            name: noisy(frame, volume_noise, 0)
             if name == "volume"
-            else (frame * price_noise).round(2)
+            else noisy(frame, price_noise, 2)
             for name, frame in panel.items()
         }
-        self._raw = (raw * price_noise).round(2)
+        self._raw = noisy(raw, price_noise, 2)
 
     def instruments(self) -> list[Instrument]:
         return self._source.instruments()
+
+    def bse_listings(self) -> list[Instrument]:
+        return [i for i in listings(self._source) if i.exchange != "NSE"]
 
     def last_session(self) -> date:
         return self._last_session
@@ -80,9 +99,8 @@ class ScrambledFuture:
     def raw_closes(
         self, symbols: list[str], start: date | None = None, end: date | None = None
     ) -> pd.DataFrame:
-        lo = None if start is None else pd.Timestamp(start)
-        hi = None if end is None else pd.Timestamp(end)
-        return self._raw.loc[lo:hi, symbols]
+        (raw,) = _cut([self._raw], symbols, start, end)
+        return raw
 
     def share_actions(self, symbols: list[str], start: date, end: date) -> list[ShareAction]:
         # A later split is news from the future too.
@@ -91,9 +109,8 @@ class ScrambledFuture:
     def panel(
         self, symbols: list[str], start: date | None = None, end: date | None = None
     ) -> Panel:
-        lo = None if start is None else pd.Timestamp(start)
-        hi = None if end is None else pd.Timestamp(end)
-        return {name: frame.loc[lo:hi, symbols] for name, frame in self._panel.items()}
+        frames = _cut(list(self._panel.values()), symbols, start, end)
+        return dict(zip(self._panel, frames, strict=True))
 
     def bars(
         self, symbol: str, start: date | None = None, end: date | None = None
@@ -109,6 +126,26 @@ class ScrambledFuture:
             )
         ]
         return bars, self.meta()
+
+
+def _cut(
+    frames: list[pd.DataFrame], symbols: list[str], start: date | None, end: date | None
+) -> list[pd.DataFrame]:
+    """``loc[start:end, symbols]`` of frames that share their index and columns, looked up once: a
+    replay asks for prices several times a session."""
+    index, columns = frames[0].index, frames[0].columns
+    lo = 0 if start is None else int(index.searchsorted(pd.Timestamp(start), side="left"))
+    hi = len(index) if end is None else int(index.searchsorted(pd.Timestamp(end), side="right"))
+    places = columns.get_indexer(pd.Index(symbols, dtype=columns.dtype))
+    if (places < 0).any():
+        unknown = [s for s, place in zip(symbols, places, strict=True) if place < 0]
+        raise KeyError(f"no prices for {unknown}")
+    return [
+        pd.DataFrame(
+            frame.to_numpy()[lo:hi][:, places], index=index[lo:hi], columns=columns[places]
+        )
+        for frame in frames
+    ]
 
 
 @contextmanager
@@ -151,6 +188,8 @@ class _UntilItBreaks:
             if self._strategy is None:
                 self._strategy = self._make()
             return self._strategy.on_bar(bars, portfolio)
+        except MemoryError:  # says nothing about the strategy
+            raise
         except Exception as error:
             self.error = f"{type(error).__name__}: {error}"
             return None
@@ -177,14 +216,20 @@ def check_lookahead(
     end: date | None = None,
     checks: int = 5,
     seeds: tuple[int, ...] = (1, 2),
+    real: RunResult | None = None,
+    replay: Callable[..., RunResult] = run_backtest,
 ) -> list[Lookahead]:
     """Decisions that changed when the future did. An empty list means none were found.
 
     A strategy that works on the real prices but raises once the future changed is reported too,
     with its error. Up to ``checks`` decision days are tested, spread over the run. Passing is
     evidence, not proof: a peek that happens to leave every tested decision the same is missed.
+
+    ``replay`` is :func:`run_backtest` with settings of its own, such as the charges. ``real`` is a
+    run that was already done with the same settings, which saves doing it again.
     """
-    real = run_backtest(source, make_strategy(source), sizing=sizing, start=start, end=end)
+    if real is None:
+        real = replay(source, make_strategy(source), sizing=sizing, start=start, end=end)
     days = list(real.decisions)
     if not days:
         raise ValueError("the strategy never decided anything, so there is nothing to check")
@@ -195,9 +240,7 @@ def check_lookahead(
             future = ScrambledFuture(source, day, seed)
             strategy = _UntilItBreaks(partial(make_strategy, future))
             with _standing_in(source, future):
-                again = run_backtest(
-                    future, strategy, sizing=sizing, start=start, end=day
-                ).decisions
+                again = replay(future, strategy, sizing=sizing, start=start, end=day).decisions
             expected = {d: w for d, w in real.decisions.items() if d <= day}
             changed = [
                 (d, symbols)

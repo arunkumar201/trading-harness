@@ -38,6 +38,17 @@ def _as_written(signals: Sequence[Signal], bars: BarView) -> dict[str, float]:
     return {s.symbol: s.strength for s in signals}
 
 
+def test_two_stocks_that_rank_within_a_paisa_are_no_reason_to_blame_a_strategy() -> None:
+    # As after a split: adjusted prices are no whole paise.
+    days = range(12)
+    prices = frame({"A": [100 + n / 10_000 for n in days], "B": [100 + n / 5_000 for n in days]})
+    spec = BacktestSpec(lookback=2, top_n=1, rebalance_days=1)
+
+    found = check_lookahead(FrameProvider(prices), lambda _: RankedStrategy(spec), checks=3)
+
+    assert found == []
+
+
 class ScalesByTheWholeSeries:
     """Buys what is furthest below its highest close, counting the highs still to come."""
 

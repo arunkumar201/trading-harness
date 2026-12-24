@@ -69,6 +69,10 @@ package's own figures in `figures` and the run card. `plan_run` checks a spec fi
 fingerprint by which the app knows that it has done a run before. The strategy comes from `STRATEGIES`
 by name and version. The days that only feed the first ranking are left out of the result.
 
+After the run it does `check_lookahead` on three decision days, each with one kind of noise and with
+the future cut off. That takes about three times as long as the run. When `check_until` passes first,
+the report warns that nobody checked, as `build_report` does without a check.
+
 `costs` names the broker, as in the quick version: `full_service` adds 0.5% brokerage and `zero` turns
 all charges off.
 

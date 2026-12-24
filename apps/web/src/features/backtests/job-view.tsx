@@ -46,7 +46,9 @@ export function JobView({ job }: { job: BacktestJob }) {
       <p>
         {job.state === "queued"
           ? "It starts when a worker is free. You can leave this page."
-          : `${done} of ${total} sessions done. You can leave this page.`}
+          : done === total
+            ? "All sessions done. Checking that the strategy used no later prices. You can leave this page."
+            : `${done} of ${total} sessions done. You can leave this page.`}
       </p>
       {error !== null && (
         <p role="alert" className="text-destructive">

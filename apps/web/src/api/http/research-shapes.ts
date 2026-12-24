@@ -65,7 +65,8 @@ const counts: Decode<Record<string, number>> = (value, path) =>
     ]),
   );
 
-const figures = object<BacktestFigures>({
+const figures = object<Required<BacktestFigures>>({
+  lookahead: nullable(list(object({ day: text, symbols: list(text) }))),
   orders_filled: number,
   orders_refused: counts,
   orders_cancelled: counts,

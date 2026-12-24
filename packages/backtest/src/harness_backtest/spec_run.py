@@ -6,10 +6,13 @@ The result has the same shape as the quick backtest's, so one screen shows both.
 from __future__ import annotations
 
 import json
+import time
 from collections import defaultdict
+from contextlib import suppress
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
+from functools import partial
 from typing import Any, cast
 
 import numpy as np
@@ -28,6 +31,7 @@ from harness.research import (
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.tools import ToolError
 
+from harness_backtest.canary import Lookahead, check_lookahead
 from harness_backtest.charges import Charges, Side, broker_charges
 from harness_backtest.engine import OnSession, RunResult, run_backtest
 from harness_backtest.metrics import before_costs
@@ -96,24 +100,62 @@ def run_spec(
     version: int | None = None,
     strategies: StrategyRegistry = STRATEGIES,
     on_session: OnSession | None = None,
+    check_until: float | None = None,
 ) -> BacktestReport:
+    """Run ``spec``, then check that its strategy uses no later prices.
+
+    The check takes about three times as long as the run. ``on_session`` hears that all sessions are
+    done again and again while it lasts. It gives up when ``time.monotonic()`` passes
+    ``check_until``, or when memory runs out, and the report then warns that nobody checked.
+    """
     plan = plan_run(source, spec, version, strategies)
-    result = run_backtest(
+    replay = partial(
+        run_backtest,
+        starting_cash=Decimal(str(spec.initial_capital)),
+        slippage_bps=spec.slippage_bps,
+        costs=spec.costs,
+    )
+    result = replay(
         source,
         plan.strategy.make(plan.spec),
         start=plan.start,
         end=plan.end,
-        starting_cash=Decimal(str(spec.initial_capital)),
-        slippage_bps=spec.slippage_bps,
-        costs=spec.costs,
         on_session=on_session,
     )
-    return _report(source, plan, result)
+
+    def still_checking(_done: int, _total: int) -> None:
+        if check_until is not None and time.monotonic() > check_until:
+            raise _OutOfTime
+        if on_session is not None:
+            on_session(plan.sessions, plan.sessions)
+
+    lookahead = None
+    # Fewer days and one kind of noise, where the check of our own strategies in the tests has
+    # more: the person is waiting.
+    with suppress(_OutOfTime, MemoryError):
+        if result.decisions:  # else there is nothing to check
+            lookahead = check_lookahead(
+                source,
+                lambda _: plan.strategy.make(plan.spec),
+                start=plan.start,
+                end=plan.end,
+                checks=3,
+                seeds=(1,),
+                real=result,
+                replay=partial(replay, on_session=still_checking),
+            )
+    return _report(source, plan, result, lookahead)
 
 
-def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> BacktestReport:
+class _OutOfTime(Exception):
+    """The look-ahead check has used up its time."""
+
+
+def _report(
+    source: MarketDataProvider, plan: Plan, result: RunResult, lookahead: list[Lookahead] | None
+) -> BacktestReport:
     spec = plan.spec
-    figures = build_report(result)
+    figures = build_report(result, lookahead=lookahead)
     warnings: list[str] = figures.pop("warnings")
     del figures["equity"]  # in the report itself, beside the other two curves
     if spec.start is not None and (plan.start - spec.start).days > 7:

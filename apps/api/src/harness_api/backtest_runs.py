@@ -234,7 +234,8 @@ def backtest_tools(runs: BacktestRuns, provider: MarketDataProvider) -> Iterable
         done, total = run["progress"]["done"], run["progress"]["total"]
         summary = {
             "queued": "The backtest is waiting for a worker.",
-            "running": f"The backtest is running: {done} of {total} sessions done.",
+            "running": f"The backtest is running: {done} of {total} sessions done."
+            + (" It is checking that the strategy used no later prices." if done == total else ""),
             "failed": f"The backtest failed. {run['error']}",
             "canceled": "The backtest was cancelled.",
         }[run["state"]]

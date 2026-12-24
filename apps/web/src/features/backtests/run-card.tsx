@@ -1,15 +1,21 @@
-import type { BacktestRun } from "@/api/types";
+import type { BacktestFigures, BacktestRun } from "@/api/types";
 import { formatDateTime } from "@/lib/format";
 
 import { setupOf } from "./setup";
 
+const lookaheadWords = (found: BacktestFigures["lookahead"]): string => {
+  if (!found) return "Not done";
+  return found.length ? "Failed: it used later prices" : "Passed: no use of later prices found";
+};
+
 /** Everything needed to run the same test again. */
 export function RunCard({ run }: { run: BacktestRun }) {
-  const card = run.report.run_card;
+  const { run_card: card, figures } = run.report;
   const rows = [
     ...setupOf(run.report).map(({ name, value }) => [name, value]),
     ["Run at", `${formatDateTime(run.created_at)} IST`],
     ["Run id", run.id],
+    ...(figures ? [["Look-ahead check", lookaheadWords(figures.lookahead)]] : []),
     ...(card ? [["Result hash", card.result_hash]] : []),
   ];
   return (

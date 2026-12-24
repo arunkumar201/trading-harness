@@ -705,6 +705,8 @@ export interface BacktestFigures {
   orders_refused: Record<string, number>;
   /** Accepted first, but never filled. */
   orders_cancelled: Record<string, number>;
+  /** Days on which later prices changed a decision. None is a pass, and null is not checked. */
+  lookahead?: { day: string; symbols: string[] }[] | null;
   /** The day a risk limit stopped trading. */
   stopped_on: string | null;
 }
