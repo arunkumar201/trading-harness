@@ -44,7 +44,8 @@ export const TOPICS: readonly Topic[] = [
       "Follow it in the Orders tab. A waiting order can be cancelled there, or changed: “Change” cancels it and puts it back in the ticket.",
     ],
     good: [
-      "An order waits for the next close of a session. It never fills the moment you send it.",
+      "An order never fills the moment you send it. With sample prices it fills at a later price, in some seconds. With real prices it waits for the next close of a session.",
+      "While the market is shut, sample prices go on in a practice session. Orders that fill there say so.",
       "From 15:00 IST on a normal day, an order is for the next session.",
       "An order that breaks a limit is refused, and the reason stands beside it.",
       "Everyone in the workspace shares the one paper account.",

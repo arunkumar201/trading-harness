@@ -14,6 +14,7 @@ const ACTIONS: Record<string, string> = {
   "order.place": "Sent a paper order",
   "order.cancel": "Cancelled a paper order",
   "order.report": "Recorded what became of a paper order",
+  "order.fill": "Filled a paper order at a sample price",
   "order.settle": "Settled a paper order whose result was not known",
   "draft.create": "Drafted a paper order in the chat",
   "draft.confirm": "Confirmed a drafted paper order",

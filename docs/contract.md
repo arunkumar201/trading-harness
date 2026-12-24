@@ -459,10 +459,17 @@ with the routes below. Alerts are tools, run with
 
 ## When paper orders fill
 
-- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the next
-  close. If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour
-  of a session (from 15:00 IST on a normal day) or later, it is for the next session. Screens should
-  say "waits for the next session's close".
+- With sample prices and `PRACTICE_FILLS` (on by default), a waiting order fills at the first sample price that is newer
+  than it and that it takes, within seconds for a market order. While the market is shut, that is a practice session on
+  the last trading day. Every fill passes the risk limits and the kill switch again. When no sample price comes, the
+  order is tried at the next close, as below. Real prices never fill an order this way.
+- `fills_in` and `fills_on` of an `OrderView` say where the order is tried next, or where it filled: `CLOSE`, `DAY` (a
+  trade while the market is open) or `PRACTICE`, and the day. `fills_in` of `AccountSnapshot` is where an order placed now
+  is tried first. Shares can't be sold in the session they were bought in, so such a sale waits for the next one.
+- In a practice session an order can be placed on a day without a session. It is then for the next one.
+- Otherwise an order is tried at the next close. It never fills when it is placed: it comes back `OPEN` (or `REJECTED`).
+  If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour of a session (from 15:00
+  IST on a normal day) or later, it is for the next session. Screens should then say "waits for the next session's close".
 - On a day without a session an order is `REJECTED` with `reason_code` `NO_SESSION`. The reason names
   the holiday and the next session. Weekends count too, and so does a year with no holiday list,
   unless the prices are sample prices.

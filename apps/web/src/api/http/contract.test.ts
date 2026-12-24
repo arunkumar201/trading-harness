@@ -143,6 +143,9 @@ const account: AccountSnapshot = {
       placed_at: "2026-12-21T05:00:00Z",
       filled_at: "2026-12-21T10:00:00Z",
       state: "FILLED",
+      fills_in: "PRACTICE",
+      fills_on: "2026-12-21",
+      synthetic: true,
     },
   ],
   limits: {
@@ -155,6 +158,7 @@ const account: AccountSnapshot = {
   trading_state: "HALTED",
   trading_state_reason: "Stop",
   kill_switch: { engaged: true, reason: "Stop" },
+  fills_in: "PRACTICE",
   synthetic: true,
   as_of: "2026-12-21",
 };

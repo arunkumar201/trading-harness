@@ -135,6 +135,9 @@ class Settings(BaseSettings):
     # Made-up live prices for the real-time analysis, across all stocks. 0 turns them off.
     # Only used with the synthetic market provider. With Redis the market process makes them.
     live_sample_ticks_per_second: float = Field(default=40.0, ge=0, le=5000)
+    # Paper orders fill at those prices within seconds, also while the market is shut. Without it,
+    # or with real prices, they wait for the next close.
+    practice_fills: bool = True
 
     # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
     monitoring_db: Path = Path("data/monitoring.db")

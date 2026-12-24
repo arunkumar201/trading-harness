@@ -73,7 +73,14 @@ import {
 } from "@/lib/format";
 import { exchangeOf, labelOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
-import { canCancel, orderName, outcomeText, SIDE_WORD, statusWord } from "@/lib/order-words";
+import {
+  canCancel,
+  orderName,
+  outcomeText,
+  sessionText,
+  SIDE_WORD,
+  statusWord,
+} from "@/lib/order-words";
 import { navigate, usePath } from "@/lib/route";
 import { cn } from "@/lib/utils";
 import { useWatchSymbols } from "@/live/hooks";
@@ -445,6 +452,7 @@ function OrderDetail({
         <StatRow label="Charges" value={formatInr(order.charges)} />
         <StatRow label="Placed (IST)" value={formatDateTime(order.placed_at)} />
         <StatRow label="Filled (IST)" value={formatDateTime(order.filled_at)} />
+        <StatRow label="Session" value={sessionText(order) ?? "–"} />
       </dl>
 
       {order.reason && (

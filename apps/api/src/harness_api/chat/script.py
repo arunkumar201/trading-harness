@@ -133,7 +133,7 @@ def draft_words(result: ToolResult) -> str:
         f"I drafted a paper order to {ticket['side'].lower()} {ticket['quantity']} "
         f"{ticket['symbol']}{price}, about {rupees(draft['estimated_value'])} plus "
         f"{rupees(draft['estimated_charges'])} in charges. It is not placed unless you "
-        "confirm it on the card. A confirmed order waits for the next session's close."
+        "confirm it on the card. A confirmed order waits for the next price that can fill it."
     )
 
 

@@ -16,14 +16,15 @@ from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any, Literal, cast
+from typing import Any, Literal, Protocol, cast
 
 import structlog
 from harness.connectors import PaperAccountInput, PaperConnector
 from harness.exchange import ExchangeRules
+from harness.intraday import OpenSession, Trade
 from harness.limit_use import RiskView
 from harness.market import MarketDataProvider
-from harness.orders import Order
+from harness.orders import WORKING, Order, OrderState
 from harness.paper import (
     AccountSnapshot,
     Clock,
@@ -82,6 +83,14 @@ class Books:
     differences: tuple[str, ...] = ()
 
 
+class Trades(Protocol):
+    """The newest trades that may fill orders: ``intraday.SampleTrades`` in the app."""
+
+    def session(self) -> OpenSession | None: ...
+
+    def of(self, symbols: Iterable[str], /) -> dict[str, Trade]: ...
+
+
 _PENDING = Books("pending", "The account is still being checked after a start.")
 _MATCH = Books("ok", "The books agree.")
 _UNREADABLE = Books("unreadable", "The saved paper account can't be read, so trading is stopped.")
@@ -127,8 +136,11 @@ class PaperService:
         rules: ExchangeRules | None = None,
         organisation: str = FIRST_ORGANISATION,
         check_on_use: bool = False,
+        trades: Trades | None = None,
     ) -> None:
         """``rules`` is what the exchange has set for each day: ``core.india`` in the app.
+
+        ``trades`` fill orders during the day. Without them, orders fill at closes only.
 
         ``check_on_use``: nobody calls ``recover``, so the first use of the account does.
         """
@@ -143,6 +155,7 @@ class PaperService:
         self._audit = audit
         self._clock = clock
         self.rules = rules
+        self.trades = trades
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
@@ -259,6 +272,31 @@ class PaperService:
             return await self.apply(lambda account: account.place_order(ticket), "order.place")
         except OrderIdReused as error:
             raise ApiError(409, "conflict", str(error)) from error
+
+    async def match(self) -> None:
+        """Let the newest trades fill waiting orders. Only the process that writes the account may
+        call this. It costs nothing while no order waits or no trades come in."""
+        if self.trades is None or self.books.status in ("pending", "unreadable"):
+            return
+        if self.trades.session() is None:
+            return
+        saved = self._saved
+        if saved is None:
+            async with self._sessions() as session:
+                _, state = await self._load(session)
+        else:
+            state = saved[1]
+        waiting = {
+            o["symbol"]
+            for o in (state or {}).get("orders", ())
+            if OrderState(o["state"]) in WORKING
+        }
+        if state is None or not waiting:
+            return
+        # Read before the account is: an order placed from here on is newer than all of them.
+        found = self.trades.of(waiting | state["positions"].keys())
+        if waiting & found.keys():
+            await self.apply(lambda account: account.match(found), "order.fill")
 
     async def orders(
         self, limit: int, before: str | None = None
@@ -485,6 +523,8 @@ class PaperService:
                 raise _Unreadable(str(error)) from error
         if self.prepare is not None:
             self.prepare(account)
+        if self.trades is not None:
+            account.offer(self.trades.session())
         outcome = change(account)
         return outcome, account.to_state(), account.drain_events()
 
@@ -702,6 +742,9 @@ class PaperAccounts:
         if organisation not in self._accounts:
             self._accounts[organisation] = self._make(organisation)
         return self._accounts[organisation]
+
+    def opened(self) -> Iterable[PaperService]:
+        return tuple(self._accounts.values())
 
     async def close(self) -> None:
         for account in self._accounts.values():

@@ -155,6 +155,11 @@ class OrderTicket(ToolInput):
         return self
 
 
+FillsIn = Literal["CLOSE", "DAY", "PRACTICE"]
+"""``CLOSE``: at the close of a session. ``DAY``: at a trade while the market is open.
+``PRACTICE``: at a made-up trade while the market is shut."""
+
+
 class OrderView(BaseModel):
     id: str
     symbol: str
@@ -178,9 +183,16 @@ class OrderView(BaseModel):
     placed_at: datetime
     filled_at: datetime | None = Field(
         default=None,
-        description="The session close it last filled at. Null when it hasn't filled, and on an "
-        "order that filled before this was kept.",
+        description="When it last filled: the session close, or the moment of a fill during the "
+        "day. Null when it hasn't filled, and on an order that filled before this was kept.",
     )
+    fills_in: FillsIn | None = Field(
+        default=None,
+        description="Where it is tried next, or where it filled: at a session's CLOSE, at a trade "
+        "during the DAY, or in a PRACTICE session of sample prices while the market is shut. "
+        "Null on a refused order and on one from before this was kept.",
+    )
+    fills_on: date | None = Field(default=None, description="The day of that session.")
     synthetic: bool | None = None
     """True when its prices are made up. None when that isn't known, as on orders saved before
     this field existed."""
@@ -216,7 +228,10 @@ class Order:
     last_fill: int | None = None
     """Number of the ledger entry that last filled it."""
     filled_at: datetime | None = None
-    """The session close it last filled at."""
+    """The session close it last filled at, or the moment of a fill during the day."""
+    fills_in: FillsIn | None = None
+    fills_on: date | None = None
+    """The session it is tried in next, or the one it last filled in."""
     reason: str | None = None
     reason_code: str | None = None
     events: tuple[DomainEvent, ...] = field(default=(), compare=False, repr=False)
@@ -310,6 +325,9 @@ class Order:
         if self.state is OrderState.UNKNOWN and event.payload.get("reconciled") is not True:
             raise IllegalTransition(f"order {self.id} is UNKNOWN until it is reconciled")
         order = replace(self, events=(*self.events, event))
+        if facts.get("fills_in") is not None:
+            order.fills_in = facts["fills_in"]
+            order.fills_on = date.fromisoformat(facts["fills_on"])
         filled = self.state in (OrderState.PARTIALLY_FILLED, OrderState.FILLED)
         if event.type == "OrderCancelRejected" and filled and self._cancel_unanswered():
             return order  # a fill overtook the cancel, so there is nothing to undo
@@ -322,6 +340,8 @@ class Order:
             session = entry.get("session")
             day = None if session is None else date.fromisoformat(session)
             order.fill(done["quantity"], price, charges, entry.get("sequence"), day)
+            if facts.get("fills_in") in ("DAY", "PRACTICE"):  # filled at a trade, not at the close
+                order.filled_at = datetime.fromisoformat(entry["at"])
         elif event.type == "OrderTriggered":
             if not self.working:
                 raise IllegalTransition(f"order {self.id} is {self.state} and can't trigger")
@@ -416,15 +436,19 @@ class Order:
             strategy_id=self.strategy_id,
             placed_at=self.placed_at,
             filled_at=self.filled_at,
+            fills_in=self.fills_in,
+            fills_on=self.fills_on,
             synthetic=synthetic,
         )
 
     def to_state(self) -> dict[str, Any]:
         """Plain JSON. ``status`` is there for readers; only ``state`` is loaded back."""
         # Left out while unknown, so an order saved before this was kept stays as it was.
-        filled = {} if self.filled_at is None else {"filled_at": self.filled_at.isoformat()}
+        extra = {} if self.filled_at is None else {"filled_at": self.filled_at.isoformat()}
+        if self.fills_in is not None and self.fills_on is not None:
+            extra |= {"fills_in": self.fills_in, "fills_on": self.fills_on.isoformat()}
         return {
-            **filled,
+            **extra,
             "id": self.id,
             "symbol": self.symbol,
             "side": self.side,
@@ -451,7 +475,7 @@ class Order:
 
     @classmethod
     def from_state(cls, saved: dict[str, Any]) -> Order:
-        filled_at = saved.get("filled_at")
+        filled_at, fills_on = saved.get("filled_at"), saved.get("fills_on")
         return cls(
             **{
                 **{k: v for k, v in saved.items() if k != "status"},
@@ -462,6 +486,7 @@ class Order:
                 "charges": Decimal(saved["charges"]),
                 "placed_at": datetime.fromisoformat(saved["placed_at"]),
                 "filled_at": None if filled_at is None else datetime.fromisoformat(filled_at),
+                "fills_on": None if fills_on is None else date.fromisoformat(fills_on),
                 "state": OrderState(saved["state"]),
             }
         )

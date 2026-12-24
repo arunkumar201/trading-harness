@@ -2531,6 +2531,12 @@ export interface components {
              * Format: date
              */
             as_of: string;
+            /**
+             * Fills In
+             * @default CLOSE
+             * @enum {string}
+             */
+            fills_in: "CLOSE" | "DAY" | "PRACTICE";
         };
         /** AccountView */
         AccountView: {
@@ -5962,9 +5968,19 @@ export interface components {
             placed_at: string;
             /**
              * Filled At
-             * @description The session close it last filled at. Null when it hasn't filled, and on an order that filled before this was kept.
+             * @description When it last filled: the session close, or the moment of a fill during the day. Null when it hasn't filled, and on an order that filled before this was kept.
              */
             filled_at?: string | null;
+            /**
+             * Fills In
+             * @description Where it is tried next, or where it filled: at a session's CLOSE, at a trade during the DAY, or in a PRACTICE session of sample prices while the market is shut. Null on a refused order and on one from before this was kept.
+             */
+            fills_in?: ("CLOSE" | "DAY" | "PRACTICE") | null;
+            /**
+             * Fills On
+             * @description The day of that session.
+             */
+            fills_on?: string | null;
             /** Synthetic */
             synthetic?: boolean | null;
         };
