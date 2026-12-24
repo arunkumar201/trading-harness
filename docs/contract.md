@@ -539,6 +539,7 @@ E-mail and company sign-in, both off unless the server's settings turn them on:
 - An address belongs to one user of an organisation. Only an admin sets it, or an invitation that had it, because whoever reads its
   mail can choose a new password. A change ends the links that were sent before, and the old address is told.
 - With `SMTP_HOST`, links go by e-mail and are shown to nobody. When one can't be sent, `mail_failed` is true and the secret is shown.
+  A new link to an address ends the earlier one.
   An organisation may make 100 links an hour. Addresses are in no log and not in the activity log.
 - A link for a forgotten password works for one hour, and three are sent an hour. None goes to an account that is off, or to an operator.
   Asking counts apart from the sign-in tries, with the same limits.

@@ -333,7 +333,9 @@ async def build_services(
     )
     analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(AnalysisConnector(analysis))
-    alert_targets = AlertTargets(sessions, audit, settings.alert_targets_secret, settings.notify)
+    alert_targets = AlertTargets(
+        sessions, audit, settings.alert_targets_secret, settings.alert_mail
+    )
     alerts = None
     if trading:
 

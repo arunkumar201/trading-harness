@@ -141,7 +141,7 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "data.export",
         "Administration",
-        "Download the data of this installation",
+        "Download the data that the workspace shares",
         _A,
         ("POST /admin/export",),
         recent_login=True,

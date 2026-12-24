@@ -30,6 +30,8 @@ pytestmark = pytest.mark.integration
 
 SECRET = "test-only-" + "x" * 32
 BETA = "b" * 32
+# Just after the last close of the sample prices. By today's date they would be too old to trade on.
+NOW = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
 
 
 def person(organisation: str) -> Caller:
@@ -83,7 +85,9 @@ async def running(url: str, folder: Path) -> AsyncIterator[Setup]:
         )
 
     def open_account(organisation: str) -> Core:
-        paper = PaperService(sessions, PROVIDER, Audit("test"), organisation=organisation)
+        paper = PaperService(
+            sessions, PROVIDER, Audit("test"), clock=lambda: NOW, organisation=organisation
+        )
         lease = Lease(sessions, paper.account_id, "test")
         return Core(paper, lease, folder, listens=organisation == FIRST_ORGANISATION)
 

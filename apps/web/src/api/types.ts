@@ -104,7 +104,7 @@ export interface DownloadedFile {
 export type NewLink = From<"NewLink", "id" | "secret" | "expires_at"> &
   Partial<From<"NewLink", "sent_to" | "mail_failed">>;
 export type Invitation = From<"InvitationView", "id" | "role" | "user" | "expires_at"> &
-  Partial<From<"InvitationView", "email">>;
+  Partial<From<"InvitationView", "email" | "created_at">>;
 /** What a sign-in address offers besides a name and a password. */
 export type SignInWays = Required<Api["SignInWays"]>;
 /** The company's own sign-in, as an admin sees it. Its secret never comes back. */
