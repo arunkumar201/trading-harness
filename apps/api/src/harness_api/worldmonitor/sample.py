@@ -12,7 +12,7 @@ DETAIL = (
     "Made-up sample prices, and no world news. "
     "For real ones run scripts/worldmonitor.sh and restart."
 )
-NO_NEWS = "World news needs a WorldMonitor server. An admin can connect one."
+NO_NEWS = "World news needs a WorldMonitor server. Whoever runs this server can connect one."
 
 # With names that can't be taken for a real market.
 QUOTES = [
