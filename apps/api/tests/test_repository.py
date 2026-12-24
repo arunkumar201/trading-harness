@@ -67,7 +67,7 @@ async def test_repository_writes_each_step_of_an_order(replayed: Any, engine: As
     # A repeated key gives the first order, also when the account has forgotten it.
     async with engine.begin() as connection:
         await connection.execute(
-            text("UPDATE paper_accounts SET state = jsonb_set(state, '{orders}', '[]')")
+            text("""UPDATE paper_accounts SET state = state || '{"orders": [], "order_ids": []}'""")
         )
     core.end()
     await core.start()

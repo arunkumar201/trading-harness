@@ -24,6 +24,7 @@ from harness.orders import WORKING, Order, OrderState
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from harness_api.core.document import whole
 from harness_api.db import (
     AccountRow,
     DomainEventRow,
@@ -83,7 +84,7 @@ class Repository:
         return None if saved is None else Order.from_state(saved["order"])
 
     async def level(self, session: AsyncSession) -> Mapping[str, Any] | None:
-        """Bring the rows up to the saved account, and return it. None if there is none yet."""
+        """Bring the rows up to the saved account, and return it whole. None if there is none."""
         account = (
             await session.execute(
                 select(PaperAccountRow.version, PaperAccountRow.state).where(
@@ -93,7 +94,7 @@ class Repository:
         ).one_or_none()
         if account is None:
             return None
-        state: Mapping[str, Any] = account.state
+        state = await whole(session, self.account_id, account.state)
         known = await session.scalar(
             select(AccountRow.version).where(AccountRow.id == self.account_id)
         )

@@ -2,8 +2,9 @@
 
 Every change runs the same way: load the newest saved state, apply the change, and save it only
 if nobody else saved in between. A lock keeps this process in order, and the version number keeps
-several processes in order. The account, its events, their outbox rows and the audit row are one
-transaction: if the save fails, the change never happened.
+several processes in order. The account, its orders, its events, their outbox rows and the audit row
+are one transaction: if the save fails, the change never happened. ``core.document`` says how the
+finished orders are kept out of the saved document.
 
 After a start nothing may trade until ``recover`` has compared the books. If they differ, the
 account is HALTED and says why.
@@ -45,6 +46,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from harness_api.audit import Audit
 from harness_api.auth.roles import check_fresh_login, check_role
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as, caller
+from harness_api.core import document
 from harness_api.core.points import reach
 from harness_api.core.repository import Repository
 from harness_api.db import (
@@ -145,6 +147,8 @@ class PaperService:
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
+        self._in_rows: dict[str, State] = {}
+        """Finished orders that this process has read from their rows, or saved there."""
         self._finished = FinishedOrders()
         """Used under ``_lock`` only."""
         # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
@@ -435,6 +439,7 @@ class PaperService:
                             reach("after_commit")
                             if changed:
                                 self._saved = (version + 1, after)
+                                self._in_rows = document.finished_in(after)
                                 self._on_commit()
                             return outcome
                         await session.rollback()
@@ -498,19 +503,26 @@ class PaperService:
                 )
             )
         ).one()
-        self._saved = (row.version, row.state)
+        try:
+            state = await document.whole(session, self.account_id, row.state, self._in_rows)
+        except document.LostOrders:
+            # ``PaperAccount`` refuses the split document, so nothing trades on what is left.
+            log.exception("paper_orders_lost", account=self.account_id)
+            return row.version, row.state
+        self._in_rows = {} if state is row.state else document.finished_in(state)
+        self._saved = (row.version, state)
         return self._saved
 
     async def _save(
         self, session: AsyncSession, version: int, before: State | None, after: State
     ) -> bool:
         """Save on top of ``version``. False when another process was first."""
-        now = datetime.now(UTC)
+        now, saved = datetime.now(UTC), document.split(after)
         if before is None:
             try:
                 await session.execute(
                     insert(PaperAccountRow).values(
-                        id=self.account_id, version=1, state=after, updated_at=now
+                        id=self.account_id, version=1, state=saved, updated_at=now
                     )
                 )
             except IntegrityError:
@@ -519,7 +531,7 @@ class PaperService:
         changed = await session.execute(
             update(PaperAccountRow)
             .where(PaperAccountRow.id == self.account_id, PaperAccountRow.version == version)
-            .values(version=version + 1, state=after, updated_at=now)
+            .values(version=version + 1, state=saved, updated_at=now)
             .returning(PaperAccountRow.version)
         )
         return changed.first() is not None
@@ -577,30 +589,52 @@ class PaperService:
         before: State | None,
         after: State,
     ) -> None:
-        old, new = _orders(before), _orders(after)
         with_limits = _limits_changed(before, after)
-        touched = [order_id for order_id, order in new.items() if old.get(order_id) != order]
+        touched = _touched(before, after)
         if reason is None:
-            reason = next((r for i in touched if (r := new[i].get("reason"))), None)
+            reason = next((r for _, order in touched if (r := order.get("reason"))), None)
         await self._audit.add(
             session,
             action,
             target=self.account_id,
             before=None
             if before is None
-            else _summary(before, [old[i] for i in touched if i in old], with_limits),
-            after=_summary(after, [new[i] for i in touched], with_limits),
+            else _summary(before, [old for old, _ in touched if old is not None], with_limits),
+            after=_summary(after, [new for _, new in touched], with_limits),
             reason=reason,
             limits_version=after["limits"]["version"],
         )
 
     async def _copy_orders(self, session: AsyncSession, before: State | None, after: State) -> None:
-        old = _orders(before)
-        added = []
-        for order in after["orders"]:
-            previous = old.get(order["id"])
-            if previous is None:
-                added.append(
+        """Write each order that changed. A finished one is only here from now on."""
+        touched = _touched(before, after)
+        added = [new for old, new in touched if old is None]
+        changed = [new for old, new in touched if old is not None]
+        written = {new["id"] for _, new in touched}
+        unsure = [
+            order
+            for order in document.finished_in(after).values()
+            if order["id"] not in self._in_rows and order["id"] not in written
+        ]
+        if unsure:  # they are still in the document, and leave it with this save
+            rows = await document.copies(session, self.account_id, [o["id"] for o in unsure])
+            changed += [order for order in unsure if rows.get(order["id"]) != order]
+        for order in changed:
+            found = await session.execute(
+                update(PaperOrderRow)
+                .where(
+                    PaperOrderRow.account_id == self.account_id,
+                    PaperOrderRow.id == order["id"],
+                )
+                .values(status=order["status"], detail=order)
+                .returning(PaperOrderRow.id)
+            )
+            if found.first() is None:
+                added.append(order)
+        if added:
+            await session.execute(
+                insert(PaperOrderRow),
+                [
                     {
                         "account_id": self.account_id,
                         "id": order["id"],
@@ -611,18 +645,9 @@ class PaperService:
                         "placed_at": order["placed_at"],
                         "detail": order,
                     }
-                )
-            elif previous != order:
-                await session.execute(
-                    update(PaperOrderRow)
-                    .where(
-                        PaperOrderRow.account_id == self.account_id,
-                        PaperOrderRow.id == order["id"],
-                    )
-                    .values(status=order["status"], detail=order)
-                )
-        if added:
-            await session.execute(insert(PaperOrderRow), added)
+                    for order in added
+                ],
+            )
 
 
 def _differences(account: PaperAccount) -> tuple[str, ...]:
@@ -633,8 +658,15 @@ def _sessions_started(events: Iterable[DomainEvent]) -> list[State]:
     return [event.payload for event in events if event.type == "SessionStarted"]
 
 
-def _orders(state: State | None) -> dict[str, dict[str, Any]]:
-    return {order["id"]: order for order in (state or {}).get("orders", [])}
+def _touched(before: State | None, after: State) -> list[tuple[State | None, State]]:
+    """Each order that is new or changed, with what it was before."""
+    old = {order["id"]: order for order in (before or {}).get("orders", [])}
+    return [
+        (previous, order)
+        for order in after["orders"]
+        # Most are finished and the very same dict, which needs no comparing.
+        if (previous := old.get(order["id"])) is not order and previous != order
+    ]
 
 
 def _trading(state: State) -> tuple[TradingState, str | None]:

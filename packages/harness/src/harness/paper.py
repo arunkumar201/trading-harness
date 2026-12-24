@@ -90,7 +90,7 @@ from harness.tools import ToolError
 
 KEEP_ORDERS = 1000
 SHOW_ORDERS = 100
-STATE_VERSION = 2
+STATE_VERSION = 2  # 3 is the API's document without finished orders: harness_api.core.document
 SYSTEM = Actor(ActorKind.SYSTEM, "system")
 
 Clock = Callable[[], datetime]
