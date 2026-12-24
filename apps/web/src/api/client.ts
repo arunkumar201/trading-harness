@@ -6,56 +6,66 @@ import type {
   AuditFilter,
   AuditPage,
   BacktestJob,
-  Billing,
-  DailySource,
-  PlatformPage,
-  Role,
-  Offer,
-  NewLink,
-  CompanyAnswer,
-  CompanyLogin,
-  CompanyLoginChange,
-  SignInWays,
-  Invitation,
-  Customer,
-  CustomerPlan,
+  BacktestRules,
   BacktestRun,
   BacktestRunSummary,
-  BacktestRules,
   BacktestSpec,
   BacktestStarted,
   BarSeries,
+  Broker,
+  BrokerLogin,
+  BrokerPortfolio,
+  Billing,
   ChatEvent,
+  CompanyAnswer,
+  CompanyLogin,
+  CompanyLoginChange,
   Conversation,
-  DownloadedFile,
   ConversationSummary,
+  Customer,
+  CustomerPlan,
+  DailySource,
+  DownloadedFile,
   EventFilter,
   EventsData,
+  FeedState,
   ForecastHistory,
   ForecastRankings,
-  FeedState,
+  GoalList,
+  GoalReport,
+  GoalRun,
   GuideData,
   ImpactsData,
   InstrumentList,
+  Invitation,
   Layout,
   LimitSet,
   MarketOverview,
   MarketRegime,
+  NewGoal,
+  McpKeys,
+  NewMcpKey,
+  NewLink,
   NewUser,
+  Offer,
   OrderPage,
   OrderTicket,
   OrderView,
-  PaperPerformance,
-  QuoteBatch,
-  RiskData,
-  ScreenerData,
-  ServicesData,
   OwnAccount,
   OwnSession,
+  PaperPerformance,
   Permission,
   Plan,
+  PlatformPage,
+  QuoteBatch,
+  RiskData,
+  Role,
   SavedWatchlist,
+  SavedWorkspace,
+  ScreenerData,
+  ServicesData,
   Session,
+  SignInWays,
   StatusData,
   StockForecasts,
   Timeframe,
@@ -64,6 +74,7 @@ import type {
   TwoStepSetup,
   User,
   UserChange,
+  WorkspaceState,
 } from "./types";
 
 /** Each call can be stopped. A stopped call rejects with an AbortError. */
@@ -185,6 +196,10 @@ export interface HarnessApi {
   getWatchlist(options?: CallOptions): Promise<SavedWatchlist>;
   /** Rejects with status 409 when another computer saved one after `version`. */
   saveWatchlist(symbols: readonly string[], version: number): Promise<SavedWatchlist>;
+  /** How this person arranged the app, with their other watchlists and saved screens. */
+  getWorkspace(options?: CallOptions): Promise<WorkspaceState>;
+  /** Rejects with status 409 when another computer saved one after `version`. */
+  saveWorkspace(workspace: SavedWorkspace, version: number): Promise<WorkspaceState>;
 
   streamChat(request: ChatQuestion, options?: CallOptions): AsyncIterable<ChatEvent>;
   /** Newest first. `search` looks in the names and in what was written. */
@@ -193,6 +208,20 @@ export interface HarnessApi {
   /** For good. Orders, alerts and runs that came from it stay. */
   deleteConversation(id: string): Promise<void>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
+
+  /** What the assistant looks at by itself for this person. Every run of one only reads. */
+  listGoals(options?: CallOptions): Promise<GoalList>;
+  /** Rejects with status 409 when as many run as one person may have. */
+  createGoal(goal: NewGoal): Promise<GoalList>;
+  /** Pauses it, or takes it up again. */
+  pauseGoal(id: string, paused: boolean): Promise<GoalList>;
+  /** For good, with its reports. */
+  deleteGoal(id: string): Promise<GoalList>;
+  /** One more run now. Resolves to the runs, with the new one waiting. */
+  runGoal(id: string): Promise<GoalRun[]>;
+  /** Newest first. */
+  listGoalRuns(id: string, options?: CallOptions): Promise<GoalRun[]>;
+  getGoalReport(id: string, run: string, options?: CallOptions): Promise<GoalReport>;
 
   getSession(options?: CallOptions): Promise<Session>;
   /**
@@ -287,6 +316,22 @@ export interface HarnessApi {
   removeAlertTarget(channel: AlertTarget["channel"]): Promise<AlertTarget[]>;
   /** Rejects with the reason when the message did not arrive. */
   testAlertTarget(channel: AlertTarget["channel"]): Promise<void>;
+
+  // The person's own brokers, to read only. Nothing here places an order.
+  listBrokers(options?: CallOptions): Promise<Broker[]>;
+  /** Begins a login. Rejects with code "fresh_login_required" when the sign-in is too old. */
+  connectBroker(broker: string): Promise<BrokerLogin>;
+  /** What the login sent back. Status 409 means it ran out or was used. */
+  finishBrokerLogin(broker: string, login: { state: string; code: string }): Promise<Broker[]>;
+  disconnectBroker(broker: string): Promise<Broker[]>;
+  /** Status 409 means today's login has ended. */
+  getBrokerPortfolio(broker: string, options?: CallOptions): Promise<BrokerPortfolio>;
+
+  // Keys for the person's own assistant, which can only read with one.
+  listMcpKeys(options?: CallOptions): Promise<McpKeys>;
+  /** Rejects with code "fresh_login_required" when the sign-in is too old. */
+  createMcpKey(name: string): Promise<NewMcpKey>;
+  removeMcpKey(id: string): Promise<McpKeys>;
 
   getBilling(options?: CallOptions): Promise<Billing>;
   /** The answer still has the old plan while the billing provider has to confirm the change. */

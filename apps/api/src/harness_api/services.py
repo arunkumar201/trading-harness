@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import structlog
+from harness.brokers import all_brokers
 from harness.connectors import MarketConnector
 from harness.market import (
     BhavcopyProvider,
@@ -29,6 +30,7 @@ from harness_monitoring.notify.settings import NotifySettings
 from harness_research import Isolation, Limits, Research, build_research
 from harness_research.india import NSE_LARGE_CAPS
 from langchain_core.language_models import BaseChatModel
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -44,6 +46,7 @@ from harness_api.backtests import BacktestPool, PooledResearchConnector, Provide
 from harness_api.billing import Billing, Meter, SampleBilling
 from harness_api.billing.ai import AiMeter
 from harness_api.billing.alerts import MeteredAlerts
+from harness_api.broker_connections import BrokerConnections, BrokerTools
 from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
@@ -55,7 +58,7 @@ from harness_api.chat.status_tool import ServiceStatusConnector
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.india import indian_rules
-from harness_api.core.paper import CorePaperService
+from harness_api.core.paper import CorePaperService, ReadPaperService
 from harness_api.core.relay import OutboxRelay
 from harness_api.data_export import DataExport
 from harness_api.db import (
@@ -67,15 +70,20 @@ from harness_api.db import (
     migrate,
 )
 from harness_api.forecast_reader import ForecastReader
+from harness_api.forecast_watch import ForecastWatch
+from harness_api.goal_runs import RULES, GoalRuns, GoalTools
+from harness_api.goals import Goals
 from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.mail import Mail
+from harness_api.mcp_keys import McpKeys
+from harness_api.mcp_server import mcp_sessions
 from harness_api.organisations import NotKeptApart, Organisations
 from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
-from harness_api.preferences import LayoutStore, WatchlistStore
+from harness_api.preferences import LayoutStore, WatchlistStore, WorkspaceStore
 from harness_api.quotes import LivePrices
 from harness_api.readiness import OtherAccounts
 from harness_api.runner import ToolRunner
@@ -136,6 +144,11 @@ class Services:
     forecasts: ForecastReader
     registry: ToolRegistry
     runner: ToolRunner
+    brokers: BrokerConnections
+    goals: Goals
+    goal_runs: GoalRuns
+    mcp_keys: McpKeys
+    mcp: StreamableHTTPSessionManager
     announcements: AnnouncementStore
     worldmonitor: WorldMonitorConnector
     world_events: EventStore
@@ -145,6 +158,7 @@ class Services:
     conversations: ConversationStore
     layouts: LayoutStore
     watchlists: WatchlistStore
+    workspaces: WorkspaceStore
     guide: Guide
     exports: DataExport
     chat: ChatService
@@ -228,7 +242,7 @@ async def build_services(
     settings: Settings, overrides: Overrides, *, trading: bool = True
 ) -> Services:
     """``trading`` is False in the worker: only the API checks the books, relays events and
-    runs the alerts."""
+    runs the alerts. The worker reads the paper account and never writes it."""
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
@@ -287,12 +301,14 @@ async def build_services(
 
     def open_account(organisation: str, *, check_on_use: bool = True) -> PaperService:
         options = {**paper_options, "organisation": organisation, "check_on_use": check_on_use}
+        if not trading:
+            return ReadPaperService(sessions, provider, audit, **options)
         if core is not None:
             return CorePaperService(sessions, provider, audit, core=core, **options)
         return PaperService(sessions, provider, audit, **options)
 
-    # The first one is checked at the start, before anything is served.
-    papers = PaperAccounts(open_account(FIRST_ORGANISATION, check_on_use=False), open_account)
+    # Where there is trading, the first one is checked at the start, before anything is served.
+    papers = PaperAccounts(open_account(FIRST_ORGANISATION, check_on_use=not trading), open_account)
     factory = overrides.provider_factory or partial(_provider, settings.market_provider)
     pool = BacktestPool(
         factory,
@@ -333,7 +349,9 @@ async def build_services(
     )
     analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(AnalysisConnector(analysis))
-    alert_targets = AlertTargets(sessions, audit, settings.alert_targets_secret, settings.notify)
+    alert_targets = AlertTargets(
+        sessions, audit, settings.alert_targets_secret, settings.alert_mail
+    )
     alerts = None
     if trading:
 
@@ -354,6 +372,14 @@ async def build_services(
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
     registry.register(ProposalConnector(provider))
+    brokers = BrokerConnections(
+        sessions,
+        audit,
+        all_brokers(provider, overrides.clock),
+        settings.broker_tokens_secret,
+        clock=overrides.clock,
+    )
+    registry.register(BrokerTools(brokers))
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -382,17 +408,13 @@ async def build_services(
         use=partial(billing.use, Meter.RESEARCH_RUNS),
     )
     registry.register(research.connector)  # before the agent reads the tool list
-    agent = (
-        Agent(
-            model,
-            registry.tools(),
-            max_steps=settings.chat_max_steps,
-            max_tokens=settings.chat_max_tokens,
-            result_chars=settings.chat_tool_result_chars,
-        )
-        if model is not None
-        else None
-    )
+    agent_options: dict[str, Any] = {
+        "max_steps": settings.chat_max_steps,
+        "max_tokens": settings.chat_max_tokens,
+        "result_chars": settings.chat_tool_result_chars,
+    }
+    agent = Agent(model, registry.tools(), **agent_options) if model is not None else None
+    goal_tools = GoalTools(registry)
     conversations = ConversationStore(sessions)
 
     async def names() -> Mapping[str, str]:
@@ -442,6 +464,23 @@ async def build_services(
         forecasts=forecasts,
         registry=registry,
         runner=runner,
+        brokers=brokers,
+        goals=Goals(sessions, audit, clock=overrides.clock),
+        goal_runs=GoalRuns(
+            sessions,
+            audit,
+            billing,
+            goal_tools,
+            (lambda: Agent(model, goal_tools.tools(), **agent_options, more_rules=RULES))
+            if model is not None
+            else None,
+            seconds=settings.chat_total_timeout_seconds,
+            needs_two_step=logins.needs_two_step,
+            owner_allowed=logins.owner_still_signs_in,
+            clock=overrides.clock,
+        ),
+        mcp_keys=McpKeys(sessions, audit, logins, clock=overrides.clock),
+        mcp=mcp_sessions(runner, limits, result_chars=settings.chat_tool_result_chars),
         announcements=announcements,
         worldmonitor=worldmonitor,
         world_events=EventStore(sessions, provider),
@@ -451,6 +490,7 @@ async def build_services(
         conversations=conversations,
         layouts=LayoutStore(sessions),
         watchlists=WatchlistStore(sessions),
+        workspaces=WorkspaceStore(sessions),
         guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),
         exports=DataExport(sessions, audit, runner),
         chat=chat,
@@ -464,6 +504,8 @@ async def build_services(
         _in_background(services, feeding)
     if alerts is not None:
         await alerts.start()
+        watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)
+        _in_background(services, watch.run())
     return services
 
 

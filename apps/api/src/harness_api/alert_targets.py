@@ -2,7 +2,7 @@
 Telegram chat.
 
 An admin sets them. What was given is kept encrypted and never shown again, only which address, host
-or chat it is. E-mail leaves through the mail server of the settings (``HARNESS_NOTIFY_EMAIL_*``),
+or chat it is. E-mail leaves through the mail server of the settings (``Settings.alert_mail``),
 and an address counts only once the code that was mailed to it came back, so nobody can have alerts
 sent to a stranger. Nobody can name a mail server: that would let a customer reach into our network.
 
@@ -36,7 +36,6 @@ from harness_monitoring.notify.email import EmailChannel
 from harness_monitoring.notify.settings import (
     SIGNING_KEY_PREFIX,
     EmailSettings,
-    NotifySettings,
     TelegramSettings,
     WebhookSettings,
 )
@@ -61,9 +60,17 @@ _CHAT_ID = re.compile(r"-?\d{1,20}|@[A-Za-z0-9_]{4,64}")
 class Vault:
     """Encrypts the settings of a target, bound to its organisation and channel."""
 
-    def __init__(self, key: SecretStr | None) -> None:
+    def __init__(
+        self,
+        key: SecretStr | None,
+        purpose: str = "alert-targets",
+        setting: str = "ALERT_TARGETS_SECRET",
+    ) -> None:
+        self._setting = setting
         self._cipher = (
-            AESGCM(hashlib.sha256(b"alert-targets:" + key.get_secret_value().encode()).digest())
+            AESGCM(
+                hashlib.sha256(f"{purpose}:".encode() + key.get_secret_value().encode()).digest()
+            )
             if key is not None
             else None
         )
@@ -72,14 +79,19 @@ class Vault:
     def ready(self) -> bool:
         return self._cipher is not None
 
-    def close(self, values: dict[str, str], channel: str) -> str:
+    def require(self) -> None:
+        """Say so before anything is started that could not be kept."""
         if self._cipher is None:
             raise ApiError(
                 409,
                 "conflict",
                 "This server has no key to keep secrets with. Whoever runs it has to set "
-                "ALERT_TARGETS_SECRET first.",
+                f"{self._setting} first.",
             )
+
+    def close(self, values: dict[str, str], channel: str) -> str:
+        self.require()
+        assert self._cipher is not None  # noqa: S101 - narrows the type for mypy
         nonce = os.urandom(12)
         sealed = self._cipher.encrypt(nonce, json.dumps(values).encode(), _bound_to(channel))
         return "v1:" + base64.b64encode(nonce + sealed).decode()
@@ -94,7 +106,7 @@ class Vault:
                 self._cipher.decrypt(raw[:12], raw[12:], _bound_to(channel))
             )
         except (InvalidTag, binascii.Error, ValueError):
-            log.error("alert_target_key_wrong", setting="ALERT_TARGETS_SECRET", channel=channel)
+            log.error("sealed_value_key_wrong", setting=self._setting, channel=channel)
             return None
         return values
 
@@ -141,14 +153,14 @@ class AlertTargets:
         sessions: Sessions,
         audit: Audit,
         key: SecretStr | None,
-        platform: NotifySettings,
+        mail_server: EmailSettings,
         *,
         make: Callable[[str, Any], Channel] | None = None,
     ) -> None:
         self._sessions = sessions
         self._audit = audit
         self._vault = Vault(key)
-        self._mail = platform.email
+        self._mail = mail_server
         self._make = make or _channel
 
     # --- what an admin sees -------------------------------------------------------------------
@@ -307,7 +319,7 @@ class AlertTargets:
             raise ApiError(
                 409,
                 "conflict",
-                "This server can't send mail. Whoever runs it has to set HARNESS_NOTIFY_EMAIL_*.",
+                "This server can't send mail. Whoever runs it can set one up.",
             )
 
     # --- for the alerts -----------------------------------------------------------------------

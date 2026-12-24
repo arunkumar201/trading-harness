@@ -11,6 +11,10 @@ export const formatShare = (fraction: number): string =>
 /** A chance the way a person should read it: 0.573 is 57%. The models are not more exact than that. */
 export const formatChance = (fraction: number): string => `${Math.round(fraction * 100)}%`;
 
+/** "1 session", "5 sessions" */
+export const sessionsText = (count: number): string =>
+  `${count} ${count === 1 ? "session" : "sessions"}`;
+
 /** The track record in one line, to stand right under a chance. */
 export function shortRecord(record: TrackRecord): string {
   const { finished, right_share, gain_share, needed, enough } = record;

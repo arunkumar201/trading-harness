@@ -10,7 +10,7 @@ from harness_api.db import is_up
 from harness_api.runtime import Process, run
 from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
-from harness_api.worker.jobs import all_jobs, backtest_jobs
+from harness_api.worker.jobs import all_jobs, backtest_jobs, goal_jobs
 from harness_api.worker.queue import JobQueue
 from harness_api.worker.runner import JobRunner
 from harness_api.worker.scheduler import Scheduler
@@ -33,6 +33,7 @@ async def work(process: Process) -> None:
                 process.stop
             )
         ),
+        asyncio.create_task(JobRunner(queue, goal_jobs(services)).work(process.stop)),
         asyncio.create_task(Scheduler(queue, plans).work(process.stop)),
     ]
     stopping = asyncio.create_task(process.stop.wait())

@@ -18,16 +18,17 @@ export const TOPICS: readonly Topic[] = [
   {
     id: "find-a-stock",
     title: "Find a stock",
-    lead: "Open any NSE or BSE share, and keep the ones you follow in your watchlist.",
+    lead: "Open any NSE or BSE share, and keep the ones you follow in your watchlists.",
     steps: [
       "Press Ctrl K, or ⌘ K on a Mac. On a phone, press the magnifying glass.",
       "Type a symbol or a part of the company’s name, and choose it from the list.",
       "The chart, the order ticket and the AI view all move to that stock.",
       "To follow it, use “Add symbol or company” at the top of the watchlist.",
+      "The name beside that box opens another list. “New watchlist” makes one, such as Banks.",
     ],
     good: [
       "Your watchlist is kept with your account, so it is the same on every computer.",
-      "The Screener tab filters every stock by price, volume, RSI and more.",
+      "The Screener tab filters every stock by price, volume, RSI and more. “Saved screens” keeps filters under a name.",
     ],
     open: { title: "Open the watchlist", to: "/?panel=watchlist" },
   },
@@ -40,7 +41,7 @@ export const TOPICS: readonly Topic[] = [
       "Choose Buy or Sell, the order type and the quantity.",
       "Press “Review order”. It shows the value, the costs and what the order does to your limits.",
       "Press the button with the order’s name to send it, or Esc to go back.",
-      "Follow it in the Orders tab. A waiting order can be cancelled there.",
+      "Follow it in the Orders tab. A waiting order can be cancelled there, or changed: “Change” cancels it and puts it back in the ticket.",
     ],
     good: [
       "An order waits for the next close of a session. It never fills the moment you send it.",
@@ -50,6 +51,22 @@ export const TOPICS: readonly Topic[] = [
     ],
     open: { title: "Open the order ticket", to: "/?panel=trade" },
     role: "trader",
+  },
+  {
+    id: "arrange",
+    title: "Arrange the workspace",
+    lead: "Move, hide and resize the sections, and keep a layout for each way you work.",
+    steps: [
+      "Drag a section by the dots in its corner to another place. The menu beside the dots does the same.",
+      "Drag the line between two sections to resize them.",
+      "Press Customize at the top for ready-made layouts, the tabs under the chart, the density and the theme.",
+      "Press Layouts to save the screen as it is now under a name, and to open one that you saved.",
+    ],
+    good: [
+      "How you arranged it is kept with your account, and shows the next time you open the app elsewhere.",
+      "The screener and Holdings have a button to choose their columns.",
+      "A phone shows one section at a time, so there is nothing to arrange.",
+    ],
   },
   {
     id: "forecasts",
@@ -85,6 +102,24 @@ export const TOPICS: readonly Topic[] = [
       "Without an AI model it answers common questions by fixed rules. The status page says which it is.",
     ],
     open: { title: "Open the chat", to: "/?panel=chat" },
+    role: "trader",
+  },
+  {
+    id: "goals",
+    title: "Set a goal",
+    lead: "Let the assistant look at something each day or week and write you a report.",
+    steps: [
+      "Press Goals at the top, or Ctrl K and then “Open Goals”.",
+      "Write what to look at in your own words, and choose the time and the last day.",
+      "Press “Save goal”. “Run now” makes a first report at once.",
+      "Read each report on the same page.",
+    ],
+    good: [
+      "A goal only reads. It can’t draft or place an order, stop trading or change a limit.",
+      "Mention alerts or your watchlist to get suggestions. Each waits on a card until you press it.",
+      "Your goals and reports are private to you, for an admin too.",
+    ],
+    open: { title: "Open Goals", to: "/?view=goals" },
     role: "trader",
   },
   {
