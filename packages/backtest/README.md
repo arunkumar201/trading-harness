@@ -130,7 +130,7 @@ from datetime import timedelta
 
 from harness.calendar import SessionCalendar
 
-calendar = SessionCalendar()  # SessionCalendar(assume_weekdays=True) for SyntheticProvider
+calendar = SessionCalendar()  # sample_calendar() for SyntheticProvider
 
 
 def is_month_end(day):  # day = bars.session
