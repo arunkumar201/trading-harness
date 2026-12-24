@@ -26,7 +26,7 @@ from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column, with
 
 from harness_api.context import FIRST_ORGANISATION, caller
 
-Purpose = Literal["sign_in", "jobs", "research"]
+Purpose = Literal["sign_in", "jobs", "research", "outbox"]
 """Why a piece of work may see more than one organisation."""
 
 OPENS: dict[Purpose, frozenset[str]] = {
@@ -35,6 +35,8 @@ OPENS: dict[Purpose, frozenset[str]] = {
     # A worker takes the next job, whoever asked for it, and then works as that organisation.
     "jobs": frozenset({"jobs"}),
     "research": frozenset({"research_runs"}),
+    # One relay keeps the events of all accounts in order.
+    "outbox": frozenset({"outbox"}),
 }
 
 SHARED = frozenset(

@@ -45,7 +45,7 @@ from harness_api.chat.gate import names_of
 from harness_api.chat.proposals import ProposalConnector
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
-from harness_api.context import Caller, acting_as, caller, set_caller
+from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.india import indian_rules
 from harness_api.core.paper import CorePaperService
@@ -55,7 +55,7 @@ from harness_api.forecast_reader import ForecastReader
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
-from harness_api.paper import PaperService, StoredPaperConnector
+from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
 from harness_api.preferences import LayoutStore, WatchlistStore
 from harness_api.quotes import LivePrices
 from harness_api.runner import ToolRunner
@@ -111,7 +111,7 @@ class Services:
     announcements: AnnouncementStore
     worldmonitor: WorldMonitorConnector
     world_events: EventStore
-    paper: PaperService
+    papers: PaperAccounts
     backtests: BacktestRuns
     conversations: ConversationStore
     layouts: LayoutStore
@@ -120,6 +120,11 @@ class Services:
     chat_model_name: str | None
     research: Research
     background: set[asyncio.Task[None]] = field(default_factory=set)
+
+    @property
+    def paper(self) -> PaperService:
+        """The paper account of the caller's organisation."""
+        return self.papers.ours()
 
     def overview_json(self) -> bytes:
         return dumps(market_overview(self.provider))
@@ -134,7 +139,7 @@ class Services:
         if self.relay is not None:
             await self.relay.close()
         await self.worldmonitor.close()
-        await self.paper.close()
+        await self.papers.close()
         await self.cache.close()
         await self.engine.dispose()
 
@@ -225,14 +230,22 @@ async def build_services(
         "on_commit": relay.wake if relay is not None else lambda: None,
         "rules": indian_rules(provider, settings.instruments_file),
     }
-    paper = PaperService(sessions, provider, audit, **paper_options)
+    core = None
     if settings.core_url is not None and settings.core_secret is not None:
         core = CoreClient(
             settings.core_url,
             settings.core_secret.get_secret_value(),
             transport=overrides.core_transport,
         )
-        paper = CorePaperService(sessions, provider, audit, core=core, **paper_options)
+
+    def open_account(organisation: str, *, check_on_use: bool = True) -> PaperService:
+        options = {**paper_options, "organisation": organisation, "check_on_use": check_on_use}
+        if core is not None:
+            return CorePaperService(sessions, provider, audit, core=core, **options)
+        return PaperService(sessions, provider, audit, **options)
+
+    # The first one is checked at the start, before anything is served.
+    papers = PaperAccounts(open_account(FIRST_ORGANISATION, check_on_use=False), open_account)
     factory = overrides.provider_factory or partial(_provider, settings.market_provider)
     pool = BacktestPool(
         factory,
@@ -262,7 +275,7 @@ async def build_services(
             use=partial(billing.use, Meter.BACKTESTS),
         )
     )
-    registry.register(StoredPaperConnector(paper))
+    registry.register(StoredPaperConnector(papers.ours, provider))
     registry.register(worldmonitor)
     announcements = AnnouncementStore(clock=overrides.clock)
     registry.register(AnnouncementsConnector(announcements))
@@ -352,7 +365,7 @@ async def build_services(
         announcements=announcements,
         worldmonitor=worldmonitor,
         world_events=EventStore(sessions, provider),
-        paper=paper,
+        papers=papers,
         backtests=backtests,
         conversations=conversations,
         layouts=LayoutStore(sessions),

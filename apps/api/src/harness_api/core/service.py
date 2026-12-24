@@ -1,4 +1,4 @@
-"""The core process: take the lease, then run commands on the account until stopped.
+"""The core process: take an account's lease, then run commands on it until stopped.
 
 Orders, fills, the ledger, positions and outgoing events are saved in one transaction with the
 account. The relay then publishes the events.
@@ -15,7 +15,7 @@ import secrets
 import signal
 import socket
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -41,7 +41,7 @@ from starlette.responses import Response
 
 from harness_api.audit import Audit
 from harness_api.bus import RedisBus
-from harness_api.context import Caller, caller, set_caller
+from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller, set_caller
 from harness_api.core.commands import (
     CancelOrder,
     CommandLoop,
@@ -54,7 +54,7 @@ from harness_api.core.commands import (
     not_writer,
 )
 from harness_api.core.execution import Execution
-from harness_api.core.halt import Halt
+from harness_api.core.halt import BY_COMMAND, Halt
 from harness_api.core.india import indian_rules
 from harness_api.core.lease import Lease, LeaseLost
 from harness_api.core.recovery import Recovery, refuse
@@ -62,6 +62,7 @@ from harness_api.core.relay import OutboxRelay
 from harness_api.core.repository import Repository
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
+from harness_api.organisations import Organisations
 from harness_api.paper import PaperService
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
@@ -94,8 +95,14 @@ class Core:
         *,
         refresh_every: float = 5.0,
         price_wait: timedelta = timedelta(seconds=30),
+        listens: bool = True,
     ) -> None:
+        """``listens``: takes the calls of ``scripts/halt.sh``. Only the first account's does."""
         self.paper = paper
+        self.organisation_id = paper.organisation_id
+        self.stop_others: Callable[[str, str], Awaitable[None]] | None = None
+        """Set by ``Fleet``: stops the accounts of the other organisations."""
+        self._listens = listens
         self.refresh_every = refresh_every
         self.lease = lease
         self.recovery = Recovery(paper, execution, price_wait=price_wait)
@@ -105,7 +112,7 @@ class Core:
         self.limits_version: int | None = None
         """Set once the account is checked and its limits are loaded. Orders wait for that."""
         self.commands = CommandLoop(self._step, self.ready, self._refusal)
-        self.halt = Halt(run_dir, self._stop_trading, self._is_halted)
+        self.halt = Halt(run_dir, self._stop_everyone, self._is_halted)
         paper.fence = lease.fence
 
     def ready(self) -> bool:
@@ -117,6 +124,12 @@ class Core:
         if self.lease.token is None or not self.lease.holds():
             return "waiting"
         return "recovering" if self.limits_version is None else "ready"
+
+    def _itself(self, trace_id: str = "", session: str = "") -> Caller:
+        """Core's own work, on the account of this one organisation."""
+        return Caller(
+            "system", trace_id=trace_id, session=session, organisation_id=self.organisation_id
+        )
 
     def _refusal(self) -> ApiError:
         if self._database_down:
@@ -133,6 +146,7 @@ class Core:
 
     async def run(self, stop: asyncio.Event) -> None:
         """Until ``stop``. Raises ``LeaseLost``."""
+        set_caller(self._itself())  # and with it every task that starts below
         await self._take(stop)
         if self.lease.token is None:  # stopped while waiting
             return
@@ -156,7 +170,7 @@ class Core:
                 expiring = asyncio.create_task(self._expire())
             watching = asyncio.create_task(self._watch_halt_file())
             stopping = asyncio.create_task(stop.wait())
-            async with self.halt.listen():
+            async with self.halt.listen() if self._listens else contextlib.nullcontext():
                 await asyncio.wait(
                     {working, renewing, watching, stopping}, return_when=asyncio.FIRST_COMPLETED
                 )
@@ -223,14 +237,14 @@ class Core:
         if execution is None:
             assert isinstance(request, Request)  # noqa: S101 - nothing else is sent without one
             return await self._handle(request)
-        set_caller(Caller())  # reports are core's own work, whoever sent the last command
+        set_caller(self._itself())  # reports are core's own work, whoever sent the last command
         if isinstance(request, MarketTrade):
             return await execution.on_trade(request.quote, request.quantity)
         if isinstance(request, _Expire):
             return await execution.expire()
         await execution.sync()  # an order is checked against every fill there is
         result = await self._handle(request)
-        set_caller(Caller(trace_id=caller().trace_id))
+        set_caller(self._itself(caller().trace_id))
         try:
             await execution.sync()
         except (ApiError, SQLAlchemyError, OSError) as error:
@@ -251,16 +265,25 @@ class Core:
     async def _is_halted(self) -> bool:
         return (await self.paper.look())[0] == "HALTED"
 
-    async def _stop_trading(self, by: str, reason: str) -> None:
+    async def _stop_everyone(self, by: str, reason: str) -> None:
+        """Each account looks at the halt file itself. A call reaches only this one, so it passes it
+        on, its own account first."""
+        await self.stop_trading(by, reason)
+        if by == BY_COMMAND and self.stop_others is not None:
+            await self.stop_others(by, reason)
+
+    async def stop_trading(self, by: str, reason: str) -> None:
         """Goes ahead of the waiting commands, so that none of them can start trading again."""
         self.commands.refuse_waiting(
             ApiError(409, "conflict", "Trading was stopped first. Nothing was changed.")
         )
-        set_caller(Caller("system", session=by))
-        await self.paper.set_trading_state("HALTED", reason)
+        with acting_as(self._itself(session=by)):
+            await self.paper.set_trading_state("HALTED", reason)
         log.warning("trading_halted", by=by, reason=reason)
 
     async def _handle(self, request: Request) -> Any:
+        if request.sender.organisation_id != self.organisation_id:  # ``create_app`` picks by it
+            raise not_writer()
         await self.halt.check()
         command, who = request.command, request.sender.caller()
         set_caller(who)
@@ -292,7 +315,8 @@ class Core:
 
     async def _refresh(self) -> None:
         """Book the fills that new prices bring, also when nobody is looking at the account."""
-        request = Request(command=Refresh(), sender=Sender(kind="system"))
+        sender = Sender(kind="system", organisation_id=self.organisation_id)
+        request = Request(command=Refresh(), sender=sender)
         while True:
             await asyncio.sleep(self.refresh_every)
             try:
@@ -301,8 +325,14 @@ class Core:
                 log.warning("refresh_failed", error=type(error).__name__)
 
 
-def create_app(core: Core, secret: str) -> FastAPI:
-    """The internal port: ``POST /commands``, and health checks without the secret."""
+def create_app(
+    core: Core, secret: str, find: Callable[[str], Core | None] | None = None
+) -> FastAPI:
+    """The internal port: ``POST /commands``, and health checks without the secret.
+
+    ``find`` gives the ``Core`` of an organisation. The health checks are about the first one.
+    """
+    ours = find or (lambda organisation: core if organisation == core.organisation_id else None)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
     expected = f"Bearer {secret}".encode()
 
@@ -339,7 +369,10 @@ def create_app(core: Core, secret: str) -> FastAPI:
             request = _keyed(
                 Request.model_validate_json(bytes(body)), http.headers.get("idempotency-key")
             )
-            return json_response(await core.commands.submit(request))
+            writer = ours(request.sender.organisation_id)
+            if writer is None:  # new, suspended, or not checked yet
+                raise not_writer()
+            return json_response(await writer.commands.submit(request))
         except ValidationError:
             return error_response(422, "invalid_request", "The command isn't valid.")
         except ApiError as error:
@@ -407,6 +440,8 @@ async def serve(
     The app uses the first two only. A replayed day gives its own clock and ``execution``, and
     ``extend`` adds the route that its trades come in by.
     """
+    from harness_api.core.fleet import Fleet  # it runs the ``Core`` above
+
     configure_logging(settings.log_level, settings.secret_values(), "core")
     configure_tracing("core", settings.otel_exporter_otlp_endpoint)
     url = settings.database_url.get_secret_value()
@@ -421,23 +456,34 @@ async def serve(
         relay = None
         if settings.redis_url is not None:
             relay = OutboxRelay(sessions, RedisBus.from_url(settings.redis_url.get_secret_value()))
-        paper = PaperService(
-            sessions,
-            provider,
+        audit, rules = (
             Audit(settings.code_version),
-            clock=clock,
-            on_commit=relay.wake if relay is not None else lambda: None,
-            rules=indian_rules(provider, settings.instruments_file),
+            indian_rules(provider, settings.instruments_file),
         )
         holder = f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
-        core = Core(
-            paper,
-            Lease(sessions, paper.account_id, holder, settings.core_lease_seconds),
-            settings.core_run_dir,
-            None if execution is None else execution(paper),
-            price_wait=price_wait,
-        )
-        app = create_app(core, settings.core_secret.get_secret_value())
+
+        def open_account(organisation: str) -> Core:
+            paper = PaperService(
+                sessions,
+                provider,
+                audit,
+                clock=clock,
+                on_commit=relay.wake if relay is not None else lambda: None,
+                rules=rules,
+                organisation=organisation,
+            )
+            return Core(
+                paper,
+                Lease(sessions, paper.account_id, holder, settings.core_lease_seconds),
+                settings.core_run_dir,
+                None if execution is None else execution(paper),
+                price_wait=price_wait,
+                listens=organisation == FIRST_ORGANISATION,
+            )
+
+        core = open_account(FIRST_ORGANISATION)
+        fleet = Fleet(core, open_account, Organisations(sessions).active)
+        app = create_app(core, settings.core_secret.get_secret_value(), fleet.find)
         extend(app, core)
         server = _Server(
             uvicorn.Config(
@@ -453,7 +499,7 @@ async def serve(
         for number in (signal.SIGINT, signal.SIGTERM):
             loop.add_signal_handler(number, stop.set)
         serving = asyncio.create_task(server.serve())
-        running = asyncio.create_task(core.run(stop))
+        running = asyncio.create_task(fleet.run(stop))
         sending = None if relay is None else asyncio.create_task(relay.run(engine))
         await asyncio.wait({serving, running}, return_when=asyncio.FIRST_COMPLETED)
         stop.set()

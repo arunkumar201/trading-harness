@@ -201,6 +201,12 @@ class _Book:
     """Splits already made whose ``ex_date`` is after ``session``: its closes are older."""
 
 
+def _order_id(account_id: str, number: int) -> str:
+    """Unique over all accounts. The accounts of the first organisation keep their short ids."""
+    made = stable_id(account_id, "order", number)
+    return f"paper-{made.replace('-', '') if account_id.startswith('org-') else made[-12:]}"
+
+
 class PaperAccount:
     """One simulated account that takes its prices from ``provider``.
 
@@ -315,7 +321,7 @@ class PaperAccount:
         context = self._context(order, last, now)
         denial = decide(context)
         self._orders_made += 1
-        order.id = f"paper-{stable_id(self.account_id, 'order', self._orders_made)[-12:]}"
+        order.id = _order_id(self.account_id, self._orders_made)
         if denial is not None:
             if denial.code in (ReasonCode.DAILY_LOSS, ReasonCode.DRAWDOWN):
                 self._halt(denial.reason, _rule(denial))

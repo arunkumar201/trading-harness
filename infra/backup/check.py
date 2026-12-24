@@ -6,7 +6,8 @@ from typing import Any, cast
 
 from harness.paper import PaperAccount
 from harness_api.audit import verify
-from harness_api.db import PaperAccountRow, create_engine, create_sessions
+from harness_api.context import Caller, acting_as
+from harness_api.db import OrganisationRow, PaperAccountRow, create_engine, create_sessions
 from sqlalchemy import select, text
 
 
@@ -17,7 +18,11 @@ async def main() -> int:
     print(f"audit {'ok' if audit.ok else 'BROKEN'}: {audit.rows} rows. {audit.detail}")
     ok = audit.ok
     async with sessions() as session:
-        for row in await session.scalars(select(PaperAccountRow).order_by(PaperAccountRow.id)):
+        accounts = []
+        for organisation in (await session.scalars(select(OrganisationRow.id))).all():
+            with acting_as(Caller(organisation_id=organisation)):
+                accounts += (await session.scalars(select(PaperAccountRow))).all()
+        for row in sorted(accounts, key=lambda account: account.id):
             try:
                 # Reading the books needs no prices, only which kind of prices they were.
                 provider = cast("Any", SimpleNamespace(synthetic=row.state["synthetic"]))

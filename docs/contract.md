@@ -485,7 +485,7 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - There are three kinds of owner: a user, by an id that a new user of the same name doesn't get; the app's owner, who is
   the nameless login or this machine without a login; and the token, one owner for all scripts.
 - What was made before owners were recorded is the app's owner's. Without `HARNESS_PASSWORD` nobody sees it once there are users.
-- Trading is shared: everyone sees the one paper account, its orders and the audit log.
+- Trading is shared within an organisation: everyone there sees its one paper account, its orders and the audit log.
 
 - `HARNESS_PASSWORD` (12 characters or more) turns login on. Scripts use `Authorization: Bearer <HARNESS_API_TOKEN>`.
 - With neither set and no users, only this machine can use the API.
@@ -547,8 +547,13 @@ A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/o
 
 ## Core process (internal, port 8001)
 
-`python -m harness_api.core`, one per account, on PostgreSQL only. It holds a row in
-`account_leases` and fences every write with its token. A second one waits.
+`python -m harness_api.core`, one process for the paper accounts of all organisations, on PostgreSQL only. It holds a row in
+`account_leases` for each account and fences every write with its token. A second one waits.
+
+Each account has its own queue, limits and recovery. An order goes to the account of the sender's organisation, which the API
+takes from the session. A new organisation's account opens within a few seconds, and until then, or while the organisation is
+suspended, its commands get 503 `not_writer`. A stop in the app stops one account; `scripts/halt.sh` and the halt file stop all.
+`/readyz` is about the first account.
 
 With `CORE_URL` set, the API sends every change of the account there and saves none itself. Reads come from the
 database and go on while `core` is stopped; writes then get 503 `core_unavailable`. Without `CORE_URL` the API writes the

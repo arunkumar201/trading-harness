@@ -232,3 +232,67 @@ async def test_a_job_works_as_the_organisation_that_asked(connect: Connect) -> N
         async with asyncio.timeout(10):
             await JobRunner(JobQueue(sessions), {"look": look}, poll_seconds=0.01).work(stop)
         assert seen == {"backtest:x": BETA, "daily:x": FIRST_ORGANISATION}
+
+
+ORDERS = "/api/v1/paper/orders"
+ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 2}
+
+
+async def account(client: Client) -> dict[str, Any]:
+    return (await client.get("/api/v1/paper/account")).json()
+
+
+async def test_each_organisation_trades_on_its_own_account(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        mine, theirs = [
+            (await client.post(ORDERS, json=ORDER)).json()["id"] for client in (first, other)
+        ]
+        assert mine != theirs
+        for client, order in ((first, mine), (other, theirs)):
+            assert [o["id"] for o in (await client.get(ORDERS)).json()["orders"]] == [order]
+            assert [o["id"] for o in (await account(client))["orders"]] == [order]
+        assert (await other.delete(f"{ORDERS}/{mine}")).status_code == 404
+        assert (await other.get(f"{ORDERS}?cursor={mine}")).status_code == 422
+        seen = await other.post("/api/v1/tools/get_paper_account", json={"arguments": {}})
+        assert mine not in seen.text and theirs in seen.text
+        # It fills where it was placed, and nowhere else.
+        await first.next_session()
+        assert [p["quantity"] for p in (await account(first))["positions"]] == [2]
+        await other.delete(f"{ORDERS}/{theirs}")
+        for client in (first, other):
+            assert (await client.get("/api/v1/paper/performance")).status_code == 200
+
+
+async def test_a_stop_and_the_limits_hold_for_one_organisation(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        stop = {"state": "HALTED", "reason": "A look at the books"}
+        assert (await other.post("/api/v1/paper/trading-state", json=stop)).status_code == 200
+        assert (await account(first))["trading_state"] == "ACTIVE"
+        assert (await other.post(ORDERS, json=ORDER)).json()["status"] == "REJECTED"
+        assert (await first.post(ORDERS, json=ORDER)).json()["status"] != "REJECTED"
+        limits = (await account(other))["limits"] | {"max_order_value": "1000.00"}
+        change = {"limits": limits, "reason": "Smaller orders"}
+        assert (await other.post("/api/v1/paper/limits", json=change)).status_code == 200
+        assert (await account(first))["limits"]["max_order_value"] != "1000.00"
+
+
+async def test_a_draft_of_another_organisation_can_not_be_confirmed(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        ticket = await first.post("/api/v1/tools/draft_paper_order", json={"arguments": ORDER})
+        draft = ticket.json()["data"]["draft"]
+        press = {"draft_hash": draft["draft_hash"]}
+        path = f"/api/v1/paper/drafts/{draft['id']}"
+        assert (await other.post(f"{path}/confirm", json=press)).status_code == 404
+        assert (await other.delete(path)).status_code == 404
+        assert (await account(other))["orders"] == []
+        assert (await first.post(f"{path}/confirm", json=press)).status_code == 200
+
+
+async def test_an_account_refuses_to_work_for_another_organisation(connect: Connect) -> None:
+    """If the wrong one were ever picked, it must not open a second account under the same id."""
+    async with two(connect) as (first, _):
+        paper = first.services.paper
+        with acting_as(Caller(organisation_id=BETA)):
+            assert first.services.paper is not paper
+            with pytest.raises(RuntimeError, match="another organisation"):
+                await paper.snapshot()

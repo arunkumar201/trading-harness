@@ -24,3 +24,9 @@ class Organisations:
                 select(OrganisationRow).where(which)
             )
         return found
+
+    async def active(self) -> list[str]:
+        """The ids of those that are not suspended."""
+        query = select(OrganisationRow.id).where(OrganisationRow.suspended_at.is_(None))
+        async with self._sessions() as session:
+            return list(await session.scalars(query))

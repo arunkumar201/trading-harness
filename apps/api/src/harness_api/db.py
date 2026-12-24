@@ -132,7 +132,7 @@ class BacktestRow(Tenant, Base):
     report: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
 
 
-class PaperAccountRow(Base):
+class PaperAccountRow(Tenant, Base):
     """The whole account as one JSON document.
 
     ``version`` goes up by one on every write, and a write only lands on the version it was
@@ -158,7 +158,7 @@ class AccountLeaseRow(Base):
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class PaperOrderRow(Base):
+class PaperOrderRow(Tenant, Base):
     """A queryable copy of each order, written in the same transaction as the account."""
 
     __tablename__ = "paper_orders"
@@ -194,7 +194,7 @@ class OrderDraftRow(Tenant, Base):
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
 
 
-class DomainEventRow(Base):
+class DomainEventRow(Tenant, Base):
     """What happened to an account, in order. Rows are only ever added."""
 
     __tablename__ = "domain_events"
@@ -210,7 +210,7 @@ class DomainEventRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class OutboxRow(Base):
+class OutboxRow(Tenant, Base):
     """Events waiting for the relay. Written with the change, published after it commits."""
 
     __tablename__ = "outbox"
@@ -394,7 +394,7 @@ class LoginAttemptRow(Base):
 # the transaction that saves it.
 
 
-class AccountRow(Base):
+class AccountRow(Tenant, Base):
     __tablename__ = "accounts"
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -404,7 +404,7 @@ class AccountRow(Base):
     """The ``paper_accounts.version`` that the rows below match."""
 
 
-class OrderRow(Base):
+class OrderRow(Tenant, Base):
     """The newest state of an order. How it got there is in ``order_events``."""
 
     __tablename__ = "orders"
@@ -429,7 +429,7 @@ class OrderRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class OrderEventRow(Base):
+class OrderEventRow(Tenant, Base):
     """Every step of an order, numbered. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "order_events"
@@ -443,7 +443,7 @@ class OrderEventRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class FillRow(Base):
+class FillRow(Tenant, Base):
     """One execution. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "fills"
@@ -457,7 +457,7 @@ class FillRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LedgerEntryRow(Base):
+class LedgerEntryRow(Tenant, Base):
     """See ``harness.ledger.Entry``. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "ledger_entries"
@@ -478,7 +478,7 @@ class LedgerEntryRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LedgerLineRow(Base):
+class LedgerLineRow(Tenant, Base):
     """One posting: a debit is positive. The lines of an entry sum to zero.
 
     The database refuses UPDATE and DELETE here.
@@ -491,7 +491,7 @@ class LedgerLineRow(Base):
     amount: Mapped[Decimal] = mapped_column(Amount)
 
 
-class PositionRow(Base):
+class PositionRow(Tenant, Base):
     """What an account holds now, at cost. It can be rebuilt from the ledger."""
 
     __tablename__ = "positions"
@@ -503,7 +503,7 @@ class PositionRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class RiskLimitsRow(Base):
+class RiskLimitsRow(Tenant, Base):
     """Each version of an account's limits, as ``harness.risk.RiskLimits``. A change adds a row."""
 
     __tablename__ = "risk_limits"
