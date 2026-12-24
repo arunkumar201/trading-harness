@@ -86,6 +86,7 @@ it("adds a user, with a password that is kept nowhere", async () => {
     name: "meera",
     role: "trader",
     password: PASSWORD,
+    email: null,
   });
   expect(await screen.findByText("meera was added as trader.")).toBeVisible();
   await waitFor(() => expect(listUsers).toHaveBeenCalledTimes(2));
