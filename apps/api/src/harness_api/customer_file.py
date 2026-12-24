@@ -39,10 +39,11 @@ from harness_research import metadata as research_metadata
 from sqlalchemy import Date, Numeric, Table, delete, insert, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from harness_api.alerts import file_of
+from harness_api.alert_storage import file_of
 from harness_api.audit import Audit
 from harness_api.context import FIRST_ORGANISATION, PLATFORM, Caller, acting_as
 from harness_api.db import (
+    AlertMoveRow,
     Base,
     OrganisationRow,
     RecoveryCodeRow,
@@ -65,12 +66,27 @@ _LEFT_OUT = frozenset(
         "jobs",
         "outbox",
         "alert_targets",
+        "alert_numbers",  # the rows that come back are counted again
+        "alert_leases",
+        "alert_moves",
     }
 )
 # A number over the rows of all customers. The order is kept and the numbers are new.
-_NUMBERED = frozenset({"messages", "domain_events"})
+_NUMBERED = frozenset(
+    {"messages", "domain_events", "alert_rules", "alert_firings", "alert_deliveries"}
+)
 # Nobody may change a row of these. Deleting a customer is the one exception, by the tables' owner.
-_APPEND_ONLY = ("order_events", "fills", "ledger_entries", "ledger_lines")
+_APPEND_ONLY = (
+    "order_events",
+    "fills",
+    "ledger_entries",
+    "ledger_lines",
+    "alert_forecasts",
+    "alert_outcomes",
+    "alert_thesis_events",
+    "alert_model_states",
+    "alert_audit",
+)
 
 
 class Refused(Exception):
@@ -164,8 +180,9 @@ class CustomerFile:
                 people = select(UserRow.id).where(UserRow.organisation_id == row.id)
                 query = select(codes).where(codes.c.user_id.in_(people))
                 counts["recovery_codes"] = await _dump(session, file, codes, query)
+                moved = await session.get(AlertMoveRow, row.id)
         alerts = file_of(self._alerts, row.id)
-        if alerts.exists():
+        if moved is None and alerts.exists():  # else they are in the tables
             await asyncio.to_thread(_copy_alerts, alerts, file)
         about = {
             "format": FORMAT,

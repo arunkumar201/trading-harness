@@ -16,6 +16,7 @@ from typing import Any, Literal
 
 from harness.calendar import IST
 from harness.tools import ToolError
+from harness_monitoring.clock import from_us
 from harness_research.store import runs as research
 from sqlalchemy import Select, func, select
 from starlette.responses import StreamingResponse
@@ -27,6 +28,10 @@ from harness_api.auth.account import public_id
 from harness_api.context import OWNER, Caller
 from harness_api.db import (
     AccountRow,
+    AlertDeliveryRow,
+    AlertInboxRow,
+    AlertMessageRow,
+    AlertRuleRow,
     AuditRow,
     BacktestRow,
     Base,
@@ -77,6 +82,10 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("paper/risk_limits.json", RiskLimitsRow),
     ("paper/order_history.json", PaperOrderRow),
     ("paper/account_events.json", DomainEventRow),
+    ("alerts/rules.json", AlertRuleRow),
+    ("alerts/messages.json", AlertMessageRow),
+    ("alerts/inbox.json", AlertInboxRow),
+    ("alerts/deliveries.json", AlertDeliveryRow),
     ("plan/plan.json", SubscriptionRow),
     ("plan/usage.json", UsageRow),
     ("plan/own_limits.json", CustomerLimitRow),
@@ -120,6 +129,8 @@ paper/              the paper account. account_now.json has all of it: cash, hol
 plan/               the plan of the workspace and what was used of it each month
 research/           forecast models, forecasts, news with the stocks it bears on, and price days
 alerts.json         price and indicator alerts, at most the newest 200
+alerts/             every alert, also deleted ones, and every message: when it was read and where it
+                    was sent. Empty where the app runs without PostgreSQL
 private.json        how many private items each person has, not what is in them
 
 Times are in UTC. Amounts are text, so that no digit is lost. Each file is JSON.
@@ -301,7 +312,7 @@ class DataExport:
         await archive.rows("private.json", self._private())
 
     async def _alerts(self) -> AsyncIterator[dict[str, Any]]:
-        """They are kept in a file of their own, behind their tool."""
+        """As the app shows them. With SQLite they are not in the main database."""
         try:
             found = await self._runner.run("list_alerts", {"limit": 200})
         except ToolError:
@@ -352,7 +363,13 @@ def _columns(row: Base, *names: str) -> dict[str, Any]:
 
 def _all_columns(row: Base, without: Sequence[str] = ()) -> dict[str, Any]:
     names = (column.key for column in row.__table__.columns if column.key not in without)
-    return _columns(row, *names)
+    # The alerts count time in microseconds since 1970.
+    return {
+        name.removesuffix("_us") + "_at" if name.endswith("_us") else name: (
+            from_us(value) if name.endswith("_us") and value is not None else value
+        )
+        for name, value in _columns(row, *names).items()
+    }
 
 
 def _profile(user: UserRow) -> dict[str, Any]:

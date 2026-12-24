@@ -6,14 +6,13 @@ so that a slow channel never holds up the code that raised it.
 
 from __future__ import annotations
 
-import sqlite3
 import unicodedata
 import uuid
 from collections.abc import Iterable
 from typing import get_args
 
 from ..clock import IST, Clock, from_us, to_us
-from ..db import Database
+from ..db import Row, Storage
 from .base import Notification, Severity
 
 TITLE_LIMIT = 200
@@ -25,7 +24,7 @@ _DIRECTION_OVERRIDES = frozenset(map(chr, [*range(0x202A, 0x202F), *range(0x2066
 
 
 class Outbox:
-    def __init__(self, db: Database, clock: Clock) -> None:
+    def __init__(self, db: Storage, clock: Clock) -> None:
         self._db = db
         self._clock = clock
 
@@ -62,7 +61,7 @@ class Outbox:
             added = self._db.execute(
                 "INSERT INTO notifications(notification_id,dedupe_key,kind,title,body,severity,"
                 "instrument_id,ref_id,is_sample,created_us) VALUES (?,?,?,?,?,?,?,?,?,?)"
-                " ON CONFLICT(dedupe_key) DO NOTHING",
+                " ON CONFLICT DO NOTHING",
                 (
                     notification_id,
                     dedupe_key,
@@ -86,7 +85,7 @@ class Outbox:
         return notification_id
 
 
-def notification_from_row(row: sqlite3.Row) -> Notification:
+def notification_from_row(row: Row) -> Notification:
     return Notification(
         notification_id=row["notification_id"],
         kind=row["kind"],

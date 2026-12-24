@@ -16,7 +16,7 @@ from typing import Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from ..db import Database
+from ..db import Storage
 from .ledger import ForecastLedger, StoredForecast
 from .models import Decision, Measurement, Outcome, Touch
 from .outcomes import outcome_from_row
@@ -323,7 +323,7 @@ def build_scorecard(
 
 class ScorecardService:
     def __init__(
-        self, db: Database, ledger: ForecastLedger, *, min_sample: int = DEFAULT_MIN_SAMPLE
+        self, db: Storage, ledger: ForecastLedger, *, min_sample: int = DEFAULT_MIN_SAMPLE
     ) -> None:
         self._db = db
         self._ledger = ledger
@@ -343,8 +343,8 @@ class ScorecardService:
             " FROM forecasts f LEFT JOIN forecast_outcomes o ON o.forecast_id=f.forecast_id"
             " AND o.revision=(SELECT MAX(l.revision) FROM forecast_outcomes l"
             " WHERE l.forecast_id=f.forecast_id)"
-            " WHERE f.is_sample=?1 AND (?2 IS NULL OR f.instrument_id=?2)"
-            " AND (?3 IS NULL OR f.model_version=?3) ORDER BY f.seq",
+            " WHERE f.is_sample=?1 AND (f.instrument_id=?2 OR ?2 IS NULL)"
+            " AND (f.model_version=?3 OR ?3 IS NULL) ORDER BY f.seq",
             (int(filters.is_sample), filters.instrument_id, filters.model_version),
         )
         return [

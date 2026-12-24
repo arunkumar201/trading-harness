@@ -32,8 +32,9 @@ from langchain_core.language_models import BaseChatModel
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from harness_api.alert_storage import open_home
 from harness_api.alert_targets import AlertTargets
-from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
+from harness_api.alerts import Alerts, AlertsByOrganisation, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Device, Logins, Notice
 from harness_api.auth.account import OwnAccount
@@ -340,14 +341,15 @@ async def build_services(
     )
     alerts = None
     if trading:
+        home = open_home(settings.database_url.get_secret_value(), settings.monitoring_db)
 
         def alerts_of(organisation: str) -> Alerts:
-            file = file_of(settings.monitoring_db, organisation)
             first = organisation == FIRST_ORGANISATION
             notify = settings.notify if first else NotifySettings()
-            return open_alerts(file, provider, prices, notify)
+            return open_alerts(home, organisation, provider, prices, notify)
 
         alerts = AlertsByOrganisation(
+            home,
             await asyncio.to_thread(alerts_of, FIRST_ORGANISATION),
             alerts_of,
             organisations.active,

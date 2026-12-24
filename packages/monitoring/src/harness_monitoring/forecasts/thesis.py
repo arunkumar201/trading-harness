@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import json
 import logging
-import sqlite3
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
@@ -20,7 +19,7 @@ from typing import Any, Literal
 from ..calendar import TradingCalendar
 from ..chain import canonical_json
 from ..clock import Clock, from_us, to_us
-from ..db import Database
+from ..db import Row, Storage
 from ..ops.audit import AuditLog
 from ..ops.metrics import Metrics
 from ..types import MarketEvent, Quote
@@ -150,7 +149,7 @@ class ThesisMonitor:
 
     def __init__(
         self,
-        db: Database,
+        db: Storage,
         ledger: ForecastLedger,
         calendar: TradingCalendar,
         clock: Clock,
@@ -159,7 +158,9 @@ class ThesisMonitor:
         *,
         on_change: Callable[[ThesisChange], None] | None = None,
         share_ratio: ShareRatio | None = None,
+        standby: bool = False,
     ) -> None:
+        """On ``standby`` it watches nothing until ``refresh``."""
         self._db = db
         self._ledger = ledger
         self._calendar = calendar
@@ -169,7 +170,8 @@ class ThesisMonitor:
         self._on_change = on_change
         self._share_ratio = share_ratio
         self._index = _Index()
-        self.refresh()
+        if not standby:
+            self.refresh()
 
     def refresh(self) -> None:
         """Load the open forecasts again. Call it after a new forecast and once a session."""
@@ -317,7 +319,7 @@ class ThesisMonitor:
             self._on_change(change)
         return change
 
-    def _rows(self, forecast_id: str) -> list[sqlite3.Row]:
+    def _rows(self, forecast_id: str) -> Sequence[Row]:
         return self._db.all(
             "SELECT * FROM thesis_events WHERE forecast_id=? ORDER BY seq", (forecast_id,)
         )
@@ -449,7 +451,7 @@ def _is_contrary(forecast: ForecastRecord, event: MarketEvent) -> bool:
     )
 
 
-def _change_from_row(row: sqlite3.Row, stored: StoredForecast) -> ThesisChange:
+def _change_from_row(row: Row, stored: StoredForecast) -> ThesisChange:
     return ThesisChange(
         forecast_id=row["forecast_id"],
         instrument_id=stored.forecast.instrument_id,

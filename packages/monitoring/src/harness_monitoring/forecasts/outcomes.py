@@ -26,7 +26,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -35,7 +34,7 @@ from itertools import pairwise
 from ..calendar import TradingCalendar
 from ..chain import canonical_json
 from ..clock import Clock, from_us, to_us
-from ..db import Database
+from ..db import Row, Storage
 from ..ops.metrics import Metrics
 from ..types import MAX_ONE_DAY_GAP, DailyBar, DailyHistory, PriceHistory
 from .ledger import ForecastLedger, StoredForecast
@@ -69,7 +68,7 @@ class EvaluationSummary:
 class OutcomeEvaluator:
     def __init__(
         self,
-        db: Database,
+        db: Storage,
         ledger: ForecastLedger,
         calendar: TradingCalendar,
         history: PriceHistory,
@@ -154,7 +153,7 @@ class OutcomeEvaluator:
             "SELECT f.* FROM forecasts f LEFT JOIN forecast_outcomes o"
             " ON o.forecast_id=f.forecast_id AND o.revision=(SELECT MAX(l.revision)"
             " FROM forecast_outcomes l WHERE l.forecast_id=f.forecast_id)"
-            " WHERE f.target_day<=?1 AND (o.status IS NULL OR (?2 AND o.status='unresolved'))"
+            " WHERE f.target_day<=?1 AND (o.status IS NULL OR (?2=1 AND o.status='unresolved'))"
             " ORDER BY f.seq",
             (self._calendar.local_date(now).isoformat(), int(retry_unresolved)),
         )
@@ -228,7 +227,7 @@ class OutcomeEvaluator:
         return outcome
 
 
-def outcome_from_row(row: sqlite3.Row) -> Outcome:
+def outcome_from_row(row: Row) -> Outcome:
     """Build an outcome from a row that names its payload ``outcome_payload``."""
     return Outcome.model_validate(
         {

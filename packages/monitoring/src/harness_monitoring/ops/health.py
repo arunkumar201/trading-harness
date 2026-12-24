@@ -17,7 +17,7 @@ from typing import Literal, Protocol
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, computed_field
 
 from ..clock import Clock, from_us, to_us
-from ..db import Database
+from ..db import Storage
 from .audit import AuditLog
 
 logger = logging.getLogger(__name__)
@@ -148,12 +148,12 @@ def _effect(report: CheckReport) -> HealthStatus:
 class DatabaseCheck:
     """Reads, then makes a real write that changes nothing, so a full disk shows up too.
 
-    Give it its own ``Database``, so that a stuck check never holds the lock the alerts need.
+    Give it its own ``Storage``, so that a stuck check never holds the lock the alerts need.
     """
 
     name = "database"
 
-    def __init__(self, db: Database) -> None:
+    def __init__(self, db: Storage) -> None:
         self._db = db
 
     async def check(self) -> CheckResult:
@@ -161,10 +161,8 @@ class DatabaseCheck:
 
     def _check(self) -> CheckResult:
         started = time.perf_counter()
-        row = self._db.one("SELECT MAX(version) AS v FROM schema_version")
         try:
-            with self._db.transaction():
-                self._db.execute("UPDATE schema_version SET version=version")
+            version = self._db.probe()
         except sqlite3.OperationalError as exc:
             if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY:
                 raise
@@ -172,7 +170,7 @@ class DatabaseCheck:
         return CheckResult(
             status="ok",
             data={
-                "schema_version": row["v"] if row else None,
+                "schema_version": version,
                 "round_trip_ms": round((time.perf_counter() - started) * 1000, 3),
             },
         )
@@ -185,7 +183,7 @@ class DeliveryBacklogCheck:
 
     def __init__(
         self,
-        db: Database,
+        db: Storage,
         clock: Clock,
         *,
         degraded_after: timedelta = timedelta(minutes=1),

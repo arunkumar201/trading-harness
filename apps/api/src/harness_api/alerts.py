@@ -1,12 +1,11 @@
 """Runs the alerts of ``packages/monitoring`` inside the API, on the prices of the live analysis.
 
-They run in the API and not in ``worker``, because there is one API and any number of workers, and
-the in-app inbox belongs in the process that serves the browser. A lock beside the database file
-makes sure of it: with a second process on the same file, one checks and sends, and the other
-answers its tools and waits.
+They run in the API and not in ``worker``, because the API has the live prices. For each
+organisation one process checks and sends. Any other answers its tools and waits to take over, see
+``alert_storage``.
 
-Each organisation has a file and a service of its own (``AlertsByOrganisation``), so a rule, a
-firing or a message can't reach another one. Where its messages go is its own too
+Each organisation has a service of its own (``AlertsByOrganisation``) that finds only its own rows,
+so a rule, a firing or a message can't reach another one. Where its messages go is its own too
 (``alert_targets``).
 """
 
@@ -14,12 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import fcntl
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
-from typing import Any, TextIO
+from typing import Any
 
 import structlog
 from harness.calendar import SessionCalendar
@@ -28,6 +25,7 @@ from harness.tools import Health, Tool, ToolResult
 from harness_market import Flag
 from harness_market import Quote as LiveQuote
 from harness_monitoring.clock import SystemClock
+from harness_monitoring.db import STORAGE_ERRORS
 from harness_monitoring.harness_bridge import HarnessCalendar, MonitoringConnector, ProviderHistory
 from harness_monitoring.notify.base import Channel, ChannelError, Notification
 from harness_monitoring.notify.email import EmailChannel
@@ -38,6 +36,7 @@ from harness_monitoring.service import MonitoringService
 from harness_monitoring.types import Quote
 from sqlalchemy.exc import SQLAlchemyError
 
+from harness_api.alert_storage import Background, Home, Turn
 from harness_api.alert_targets import NAMES, AlertTargets, SwitchedChannel
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller
 from harness_api.live import Feed
@@ -91,14 +90,15 @@ class FeedClock:
 class Alerts:
     def __init__(
         self,
-        path: Path,
         service: MonitoringService,
+        turn: Turn,
+        checking: Background,
         prices: Feed | None,
         channels: Iterable[SwitchedChannel] = (),
         settings: Iterable[Channel] = (),
     ) -> None:
-        """``settings`` are the channels of the server's settings. One that the organisation set up
-        itself takes its place."""
+        """``service`` runs on the event loop of ``checking``. ``settings`` are the channels of the
+        server's settings. One that the organisation set up itself takes its place."""
         self.service = service
         self._channels = tuple(channels)
         self._settings = {channel.name: channel for channel in settings}
@@ -113,7 +113,8 @@ class Alerts:
             tool.name: tool for tool in self.connector.tools() if tool.name not in _NO_FORECASTS
         }
         self._prices = prices
-        self._lock_path = path.with_name(path.name + ".lock")
+        self._turn = turn
+        self._checking = checking
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
@@ -143,44 +144,66 @@ class Alerts:
         self.service.close()
 
     async def _run(self) -> None:
-        with self._lock_path.open("w") as lock:  # closing it gives the lock back
-            if not await self._only_one(lock):
-                return
-            feed = asyncio.create_task(self._feed(self._prices)) if self._prices else None
-            try:
-                await self.service.run(self._stop)
-            except Exception:
-                log.exception("alerts_failed")
-            finally:
-                if feed is not None:
-                    feed.cancel()
-                    await asyncio.gather(feed, return_exceptions=True)
-
-    async def _only_one(self, lock: TextIO) -> bool:
-        """Wait until no other process runs these alerts. False when asked to stop first."""
         told = False
         while not self._stop.is_set():
             try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                if not told:
-                    log.warning("alerts_run_elsewhere", lock=str(self._lock_path))
+                if await self._turn.take():
+                    told = False
+                    try:
+                        await self._check()
+                    finally:
+                        await self._turn.give_back()
+                elif not told:
+                    log.warning("alerts_run_elsewhere")
                     told = True
-                with contextlib.suppress(TimeoutError):
-                    await asyncio.wait_for(self._stop.wait(), _RETRY_SECONDS)
-            else:
-                return True
-        return False
+            except Exception:  # the database may be away; the next round tries again
+                log.exception("alerts_failed")
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self._stop.wait(), _RETRY_SECONDS)
+
+    async def _check(self) -> None:
+        """Check and send until asked to stop, or until it is another process's turn."""
+        stop = asyncio.Event()  # of the other event loop
+
+        async def work() -> None:
+            try:
+                self.service.take_over()
+                await self.service.run(stop)
+            finally:
+                self.service.stand_by()
+
+        working = asyncio.wrap_future(self._checking.submit(work()))
+        feed = asyncio.create_task(self._feed(self._prices)) if self._prices else None
+        kept = asyncio.create_task(self._turn.keep())
+        asked = asyncio.create_task(self._stop.wait())
+        first: set[asyncio.Future[Any]] = {working, kept, asked}
+        try:
+            await asyncio.wait(first, return_when=asyncio.FIRST_COMPLETED)
+            if kept.done():
+                log.warning("alerts_turn_lost")
+            self._checking.loop.call_soon_threadsafe(stop.set)
+            await working
+        finally:
+            helpers = [task for task in (feed, kept, asked) if task is not None]
+            for task in (working, *helpers):
+                task.cancel()
+            await asyncio.gather(*helpers, return_exceptions=True)
 
     async def _feed(self, prices: Feed) -> None:
         try:
             listening = prices.hub.subscribe(bars=False)
             while True:
                 _, _, quotes, _ = await listening.take()
-                for quote in quotes:
-                    self.service.on_quote(to_quote(quote))
+                await asyncio.wrap_future(self._checking.submit(self._judge(quotes)))
         except Exception:  # the health of the alerts then says that no price comes
             log.exception("alert_feed_failed")
+
+    async def _judge(self, quotes: Sequence[LiveQuote]) -> None:
+        for quote in quotes:
+            try:
+                self.service.on_quote(to_quote(quote))
+            except STORAGE_ERRORS as error:  # the next quote tries again
+                log.warning("alert_quote_not_checked", error=type(error).__name__)
 
 
 def to_quote(quote: LiveQuote) -> Quote:
@@ -210,30 +233,32 @@ def outside_channels(settings: NotifySettings) -> tuple[Channel, ...]:
 
 
 def open_alerts(
-    path: Path,
+    home: Home,
+    organisation: str,
     provider: MarketDataProvider,
     prices: Feed | None,
     notify: NotifySettings,
 ) -> Alerts:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    storage, turn = home.open(organisation)
     from_settings = outside_channels(notify)
     channels = tuple(SwitchedChannel(name) for name in NAMES)
     service = MonitoringService(
-        path,
+        storage,
         HarnessCalendar(SessionCalendar(assume_weekdays=provider.synthetic)),
         ProviderHistory(provider),
         clock=FeedClock(prices.clock) if prices is not None else None,
         channels=channels,
         # Which models are in use is decided for the whole app. A customer can't stop one.
         model_channels=(),
+        standby=True,
     )
-    return Alerts(path, service, prices, channels, from_settings)
+    return Alerts(service, turn, home.checking, prices, channels, from_settings)
 
 
 class AlertsByOrganisation:
-    """The alerts of each organisation, in a file and a service of its own.
+    """The alerts of each organisation, in a service of its own.
 
-    The first one's stay in the file that was there. It also sends to the e-mail, Telegram and
+    The first one also sends to the e-mail, Telegram and
     webhook of the settings, which are the platform's. The others send where they say themselves.
     """
 
@@ -241,6 +266,7 @@ class AlertsByOrganisation:
 
     def __init__(
         self,
+        home: Home,
         first: Alerts,
         make: Callable[[str], Alerts],
         organisations: Callable[[], Awaitable[Iterable[str]]],
@@ -249,6 +275,7 @@ class AlertsByOrganisation:
         look_every: float = _LOOK_SECONDS,
     ) -> None:
         """``organisations`` gives the ids of those that are not suspended."""
+        self._home = home
         self.first = first
         self.title = first.connector.title
         self._make = make
@@ -320,7 +347,7 @@ class AlertsByOrganisation:
                 wanted = set(await self._organisations()) - {FIRST_ORGANISATION}
                 for organisation in wanted - self._others.keys():
                     with acting_as(Caller(organisation_id=organisation)):
-                        await self.ours()
+                        await self._try_open()
                 # Another process may have changed them. One that couldn't be read is tried again.
                 for organisation, alerts in (
                     (FIRST_ORGANISATION, self.first),
@@ -336,15 +363,16 @@ class AlertsByOrganisation:
                 log.exception("alerts_of_organisations_failed")
             await asyncio.sleep(self._look_every)
 
+    async def _try_open(self) -> None:
+        """One whose alerts don't open, as with a damaged file, holds up no other organisation."""
+        try:
+            await self.ours()
+        except Exception:  # the next round tries again
+            log.exception("alerts_not_opened", organisation=current_organisation())
+
     async def close(self) -> None:
         if self._task is not None:
             self._task.cancel()
             await asyncio.gather(self._task, return_exceptions=True)
         await asyncio.gather(*(alerts.close() for alerts in (self.first, *self._others.values())))
-
-
-def file_of(path: Path, organisation: str) -> Path:
-    """Beside the first one's: ``monitoring.db`` and ``monitoring-<id>.db``."""
-    if organisation == FIRST_ORGANISATION:
-        return path
-    return path.with_name(f"{path.stem}-{organisation}{path.suffix}")
+        await asyncio.to_thread(self._home.close)

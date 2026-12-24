@@ -19,7 +19,7 @@ from harness_api.app import create_app
 from harness_api.audit import Audit, verify
 from harness_api.auth.two_step import code_at
 from harness_api.context import FIRST_ORGANISATION
-from harness_api.db import create_engine, create_sessions, downgrade, migrate
+from harness_api.db import Base, create_engine, create_sessions, downgrade, migrate
 from harness_api.organisations import Organisations
 from harness_api.services import Overrides
 from harness_api.settings import Settings
@@ -34,6 +34,7 @@ pytestmark = pytest.mark.integration
 
 ROLES = ("harness_core", "harness_api", "harness_worker")
 APPEND_ONLY = ("order_events", "ledger_lines", "audit_log", "forecasts")
+ALERTS = tuple(table for table in Base.metadata.tables if table.startswith("alert_"))
 NOW = "'2026-12-23 04:00+00'"
 SAMPLE = f"""
     INSERT INTO accounts VALUES ('a', 'Paper', {NOW});
@@ -65,6 +66,34 @@ RECORDS = f"""
     INSERT INTO research_runs (id, symbol, question, status, state, attempts, cancel_requested,
         created_at, updated_at, organisation_id)
         VALUES ('r-ORG', 'S', '', 'done', '{{}}', 0, false, {NOW}, {NOW}, 'ORG');
+    INSERT INTO alert_rules (organisation_id, rule_id, revision, status, spec, created_us,
+        updated_us) VALUES ('ORG', 'rule', 1, 'active', '{{"instrument_id": "NSE\\:S"}}', 1, 1);
+    INSERT INTO alert_states (organisation_id, rule_id, is_sample, revision, armed, episode)
+        VALUES ('ORG', 'rule', 0, 1, 0, 1);
+    INSERT INTO alert_firings (organisation_id, firing_id, dedupe_key, rule_id, fired_us,
+        market_us, is_sample, title, body, detail)
+        VALUES ('ORG', 'firing', 'key', 'rule', 1, 1, 0, 'Of ORG', '', '');
+    INSERT INTO alert_bars (organisation_id, instrument_id, interval, is_sample, start_us, close)
+        VALUES ('ORG', 'S', '1m', 0, 1, '10');
+    INSERT INTO alert_messages (organisation_id, notification_id, dedupe_key, kind, title, body,
+        severity, is_sample, created_us)
+        VALUES ('ORG', 'message', 'key', 'alert', 'Of ORG', '', 'info', 0, 1);
+    INSERT INTO alert_deliveries (organisation_id, notification_id, channel, status,
+        next_attempt_us, updated_us) VALUES ('ORG', 'message', 'in_app', 'sent', 1, 1);
+    INSERT INTO alert_inbox (organisation_id, notification_id, delivered_us, read_us)
+        VALUES ('ORG', 'message', 1, 2);
+    INSERT INTO alert_forecasts (organisation_id, forecast_id, instrument_id, model_version,
+        decision, made_us, recorded_us, base_day, target_day, late, is_sample, payload, prev_hash,
+        hash) VALUES ('ORG', 'f', 'S', 'm', 'accepted', 1, 1, '2026-12-23', '2026-12-24', 0, 0,
+        '', '', '');
+    INSERT INTO alert_outcomes (organisation_id, forecast_id, revision, status, evaluated_us,
+        payload) VALUES ('ORG', 'f', 1, 'scored', 1, '');
+    INSERT INTO alert_thesis_events (organisation_id, dedupe_key, forecast_id, status, at_us,
+        recorded_us, reason, detail) VALUES ('ORG', 'key', 'f', 'broken', 1, 1, '', '');
+    INSERT INTO alert_model_states (organisation_id, model_version, horizon_sessions, is_sample,
+        state, at_us, actor, reason, measures) VALUES ('ORG', 'm', 5, 0, 'watch', 1, '', '', '');
+    INSERT INTO alert_audit (organisation_id, at_us, actor, action, object_id, detail, prev_hash,
+        hash) VALUES ('ORG', 1, 'asha', 'alert.created', 'rule', '', '', '');
 """
 
 Run = Callable[..., Awaitable[Any]]
@@ -332,7 +361,7 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
             "watchlists",
             "workspaces",
             "guides",
-            "alert_targets",
+            *ALERTS,
         ):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
             assert await run(owner, may_read) is False
@@ -468,7 +497,12 @@ async def test_every_customers_table_is_locked(owner: AsyncEngine) -> None:
 
 
 @pytest.mark.parametrize(
-    "table", ["users", "conversations", "messages", "watchlists", "research_runs", "jobs"]
+    "table",
+    [
+        *("users", "conversations", "messages", "watchlists", "research_runs", "jobs"),
+        *("alert_rules", "alert_states", "alert_firings", "alert_bars"),
+        *("alert_messages", "alert_deliveries", "alert_inbox"),
+    ],
 )
 async def test_a_forgotten_filter_finds_nothing(
     owner: AsyncEngine, as_role: dict[str, AsyncEngine], table: str

@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import sqlite3
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime
@@ -18,7 +18,7 @@ from typing import Any
 
 from ..chain import GENESIS, canonical_json, chain_hash
 from ..clock import Clock, from_us, to_us
-from ..db import Database
+from ..db import Row, Storage
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +32,7 @@ class AuditEntry:
 
 
 class AuditLog:
-    def __init__(self, db: Database, clock: Clock) -> None:
+    def __init__(self, db: Storage, clock: Clock) -> None:
         self._db = db
         self._clock = clock
 
@@ -57,8 +57,8 @@ class AuditLog:
     ) -> list[AuditEntry]:
         """Newest first."""
         rows = self._db.all(
-            "SELECT * FROM audit_log WHERE (?1 IS NULL OR object_id=?1)"
-            " AND (?2 IS NULL OR seq<?2) ORDER BY seq DESC LIMIT ?3",
+            "SELECT * FROM audit_log WHERE (object_id=?1 OR ?1 IS NULL)"
+            " AND (seq<?2 OR ?2 IS NULL) ORDER BY seq DESC LIMIT ?3",
             (object_id, before_seq, limit),
         )
         return [
@@ -75,20 +75,23 @@ class AuditLog:
 
     def first_broken_seq(self) -> int | None:
         """Check the whole chain. None means that it is intact."""
-        return _first_broken(self._db.all)
+        # First: a row that is added in the meantime is then no surprise.
+        newest = self._db.last_number("audit_log")
+        return _first_broken(self._db.all(_EVERY), newest)
 
 
-def _first_broken(read: Callable[[str], Sequence[sqlite3.Row]]) -> int | None:
-    # SQLite remembers the last number it gave out, so rows missing at the end show too. Read it
-    # first: a row that is added in the meantime is then no surprise.
-    newest = read("SELECT seq FROM sqlite_sequence WHERE name='audit_log'")
+_EVERY = "SELECT * FROM audit_log ORDER BY seq"
+
+
+def _first_broken(rows: Sequence[Row], newest: int) -> int | None:
+    """``newest`` is the last number that was given out, so rows missing at the end show too."""
     prev, last = GENESIS, 0
-    for r in read("SELECT * FROM audit_log ORDER BY seq"):
+    for r in rows:
         row = _row(r["at_us"], r["actor"], r["action"], r["object_id"], r["detail"])
         if r["prev_hash"] != prev or r["hash"] != chain_hash(prev, row):
             return min(int(r["seq"]), last + 1)  # after a gap, the first missing row
         prev, last = r["hash"], int(r["seq"])
-    return last + 1 if newest and newest[0]["seq"] > last else None
+    return last + 1 if newest > last else None
 
 
 def _row(at_us: int, actor: str, action: str, object_id: str, detail: str) -> dict[str, Any]:
@@ -113,7 +116,11 @@ def main(arguments: Sequence[str] | None = None) -> int:
     # Read only: a check must not create or migrate anything.
     with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
-        broken = _first_broken(lambda sql: connection.execute(sql).fetchall())
+        newest = connection.execute("SELECT seq FROM sqlite_sequence WHERE name='audit_log'")
+        number = newest.fetchone()
+        broken = _first_broken(
+            connection.execute(_EVERY).fetchall(), 0 if number is None else number["seq"]
+        )
     print("ok" if broken is None else f"BROKEN: row {broken} is the first that doesn't fit.")
     return 0 if broken is None else 1
 

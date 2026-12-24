@@ -25,6 +25,8 @@ from sqlalchemy import (
     DateTime,
     Dialect,
     ForeignKey,
+    ForeignKeyConstraint,
+    Identity,
     Index,
     Integer,
     Numeric,
@@ -491,6 +493,291 @@ class AlertTargetRow(Tenant, Base):
     sealed: Mapped[str] = mapped_column(Text)  # all of it, with its secrets, encrypted
     code_hash: Mapped[str | None] = mapped_column(String(64))  # set until the address is confirmed
     changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+# The alerts and forecast tracking of ``packages/monitoring``, on PostgreSQL. With SQLite that
+# package keeps them in a file of its own, and these tables stay empty. It has its own SQL, which
+# finds these tables under its own names in the schema ``alerts`` (migration 0095), and it counts
+# time in microseconds since 1970 UTC, in the columns that end in ``_us``.
+
+
+def _alert_key(length: int) -> Mapped[str]:
+    return mapped_column(String(length), primary_key=True)
+
+
+def _alert_seq() -> Mapped[int]:
+    """Counted for each organisation by a trigger, without gaps."""
+    return mapped_column(BigInteger, primary_key=True, autoincrement=False)
+
+
+def _order_of_arrival() -> Mapped[int]:
+    return mapped_column(BigInteger, Identity())
+
+
+def _of_the_same(column: str, parent: str) -> ForeignKeyConstraint:
+    """A row can only point at a row of its own organisation."""
+    return ForeignKeyConstraint(
+        ["organisation_id", column], [f"{parent}.organisation_id", f"{parent}.{column}"]
+    )
+
+
+class AlertRuleRow(Tenant, Base):
+    __tablename__ = "alert_rules"
+    __table_args__ = (Index("ix_alert_rules_status", "organisation_id", "status"),)
+
+    organisation_id: Mapped[str] = _organisation_key()
+    rule_id: Mapped[str] = _alert_key(64)
+    revision: Mapped[int]
+    status: Mapped[str] = mapped_column(String(16))  # active, paused, done or archived
+    spec: Mapped[str] = mapped_column(Text)
+    created_us: Mapped[int] = mapped_column(BigInteger)
+    updated_us: Mapped[int] = mapped_column(BigInteger)
+    seq: Mapped[int] = _order_of_arrival()
+
+
+class AlertStateRow(Tenant, Base):
+    """Whether a rule is armed, and how often it fired."""
+
+    __tablename__ = "alert_states"
+    __table_args__ = (_of_the_same("rule_id", "alert_rules"),)
+
+    organisation_id: Mapped[str] = _organisation_key()
+    rule_id: Mapped[str] = _alert_key(64)
+    is_sample: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    revision: Mapped[int]
+    armed: Mapped[int]
+    episode: Mapped[int]
+    last_fired_us: Mapped[int | None] = mapped_column(BigInteger)
+    changed_us: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class AlertFiringRow(Tenant, Base):
+    __tablename__ = "alert_firings"
+    __table_args__ = (
+        _of_the_same("rule_id", "alert_rules"),
+        UniqueConstraint("organisation_id", "dedupe_key", name="uq_alert_firings_dedupe_key"),
+        Index("ix_alert_firings_rule", "organisation_id", "rule_id", "seq"),
+    )
+
+    organisation_id: Mapped[str] = _organisation_key()
+    firing_id: Mapped[str] = _alert_key(64)
+    dedupe_key: Mapped[str] = mapped_column(Text)
+    rule_id: Mapped[str] = mapped_column(String(64))
+    instrument_id: Mapped[str | None] = mapped_column(Text)
+    fired_us: Mapped[int] = mapped_column(BigInteger)
+    market_us: Mapped[int] = mapped_column(BigInteger)
+    is_sample: Mapped[int]
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    detail: Mapped[str] = mapped_column(Text)
+    seq: Mapped[int] = _order_of_arrival()
+
+
+class AlertBarRow(Tenant, Base):
+    """The closed bars that the indicators of this organisation's alerts start from."""
+
+    __tablename__ = "alert_bars"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    instrument_id: Mapped[str] = _alert_key(64)
+    interval: Mapped[str] = _alert_key(8)
+    is_sample: Mapped[int] = mapped_column(primary_key=True, autoincrement=False)
+    start_us: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
+    close: Mapped[str] = mapped_column(String(40))
+    volume: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class AlertMessageRow(Tenant, Base):
+    """A message, saved in the transaction of what caused it and sent afterwards."""
+
+    __tablename__ = "alert_messages"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "dedupe_key", name="uq_alert_messages_dedupe_key"),
+    )
+
+    organisation_id: Mapped[str] = _organisation_key()
+    notification_id: Mapped[str] = _alert_key(64)
+    dedupe_key: Mapped[str] = mapped_column(Text)
+    kind: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    severity: Mapped[str] = mapped_column(String(16))
+    instrument_id: Mapped[str | None] = mapped_column(Text)
+    ref_id: Mapped[str | None] = mapped_column(Text)
+    is_sample: Mapped[int]
+    created_us: Mapped[int] = mapped_column(BigInteger)
+
+
+class AlertDeliveryRow(Tenant, Base):
+    """One message on its way to one channel."""
+
+    __tablename__ = "alert_deliveries"
+    __table_args__ = (
+        _of_the_same("notification_id", "alert_messages"),
+        Index("ix_alert_deliveries_due", "organisation_id", "status", "next_attempt_us"),
+    )
+
+    organisation_id: Mapped[str] = _organisation_key()
+    notification_id: Mapped[str] = _alert_key(64)
+    channel: Mapped[str] = _alert_key(32)
+    status: Mapped[str] = mapped_column(String(16))  # pending, sending, sent, skipped or dead
+    attempts: Mapped[int] = mapped_column(server_default="0")
+    next_attempt_us: Mapped[int] = mapped_column(BigInteger)
+    lease_until_us: Mapped[int | None] = mapped_column(BigInteger)
+    last_error: Mapped[str | None] = mapped_column(Text)
+    updated_us: Mapped[int] = mapped_column(BigInteger)
+    seq: Mapped[int] = _order_of_arrival()
+
+
+class AlertInboxRow(Tenant, Base):
+    """A message in the app, and when it was read."""
+
+    __tablename__ = "alert_inbox"
+    __table_args__ = (
+        _of_the_same("notification_id", "alert_messages"),
+        UniqueConstraint("organisation_id", "notification_id", name="uq_alert_inbox_message"),
+    )
+
+    organisation_id: Mapped[str] = _organisation_key()
+    seq: Mapped[int] = _alert_seq()
+    notification_id: Mapped[str] = mapped_column(String(64))
+    delivered_us: Mapped[int] = mapped_column(BigInteger)
+    read_us: Mapped[int | None] = mapped_column(BigInteger)
+
+
+class AlertForecastRow(Tenant, Base):
+    """This organisation's copy of a forecast that its alerts watch. Rows are only ever added."""
+
+    __tablename__ = "alert_forecasts"
+    __table_args__ = (
+        UniqueConstraint("organisation_id", "forecast_id", name="uq_alert_forecasts_forecast"),
+        Index("ix_alert_forecasts_target", "organisation_id", "target_day"),
+    )
+
+    organisation_id: Mapped[str] = _organisation_key()
+    seq: Mapped[int] = _alert_seq()
+    forecast_id: Mapped[str] = mapped_column(Text)
+    instrument_id: Mapped[str] = mapped_column(Text)
+    model_version: Mapped[str] = mapped_column(Text)
+    decision: Mapped[str] = mapped_column(String(16))
+    made_us: Mapped[int] = mapped_column(BigInteger)
+    recorded_us: Mapped[int] = mapped_column(BigInteger)
+    base_day: Mapped[str] = mapped_column(String(10))
+    target_day: Mapped[str] = mapped_column(String(10))
+    late: Mapped[int]
+    is_sample: Mapped[int]
+    payload: Mapped[str] = mapped_column(Text)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+
+
+class AlertOutcomeRow(Tenant, Base):
+    """What became of such a forecast. Rows are only ever added."""
+
+    __tablename__ = "alert_outcomes"
+    __table_args__ = (
+        _of_the_same("forecast_id", "alert_forecasts"),
+        UniqueConstraint(
+            "organisation_id", "forecast_id", "revision", name="uq_alert_outcomes_revision"
+        ),
+    )
+
+    organisation_id: Mapped[str] = _organisation_key()
+    seq: Mapped[int] = _alert_seq()
+    forecast_id: Mapped[str] = mapped_column(Text)
+    revision: Mapped[int]
+    status: Mapped[str] = mapped_column(String(16))
+    evaluated_us: Mapped[int] = mapped_column(BigInteger)
+    payload: Mapped[str] = mapped_column(Text)
+
+
+class AlertThesisRow(Tenant, Base):
+    """The price moved against the reason behind a forecast. Rows are only ever added."""
+
+    __tablename__ = "alert_thesis_events"
+    __table_args__ = (
+        _of_the_same("forecast_id", "alert_forecasts"),
+        UniqueConstraint("organisation_id", "dedupe_key", name="uq_alert_thesis_dedupe_key"),
+        Index("ix_alert_thesis_forecast", "organisation_id", "forecast_id", "seq"),
+    )
+
+    organisation_id: Mapped[str] = _organisation_key()
+    seq: Mapped[int] = _alert_seq()
+    dedupe_key: Mapped[str] = mapped_column(Text)
+    forecast_id: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16))
+    at_us: Mapped[int] = mapped_column(BigInteger)
+    recorded_us: Mapped[int] = mapped_column(BigInteger)
+    reason: Mapped[str] = mapped_column(Text)
+    detail: Mapped[str] = mapped_column(Text)
+
+
+class AlertModelStateRow(Tenant, Base):
+    __tablename__ = "alert_model_states"
+    __table_args__ = (
+        Index(
+            "ix_alert_model_states_model",
+            *("organisation_id", "model_version", "horizon_sessions", "is_sample", "seq"),
+        ),
+    )
+
+    organisation_id: Mapped[str] = _organisation_key()
+    seq: Mapped[int] = _alert_seq()
+    model_version: Mapped[str] = mapped_column(Text)
+    horizon_sessions: Mapped[int]
+    is_sample: Mapped[int]
+    state: Mapped[str] = mapped_column(String(16))
+    at_us: Mapped[int] = mapped_column(BigInteger)
+    actor: Mapped[str] = mapped_column(Text)
+    reason: Mapped[str] = mapped_column(Text)
+    measures: Mapped[str] = mapped_column(Text)
+
+
+class AlertAuditRow(Tenant, Base):
+    """Who changed an alert, each organisation in a chain of hashes of its own."""
+
+    __tablename__ = "alert_audit"
+    __table_args__ = (Index("ix_alert_audit_object", "organisation_id", "object_id", "seq"),)
+
+    organisation_id: Mapped[str] = _organisation_key()
+    seq: Mapped[int] = _alert_seq()
+    at_us: Mapped[int] = mapped_column(BigInteger)
+    actor: Mapped[str] = mapped_column(Text)
+    action: Mapped[str] = mapped_column(Text)
+    object_id: Mapped[str] = mapped_column(Text)
+    detail: Mapped[str] = mapped_column(Text)
+    prev_hash: Mapped[str] = mapped_column(String(64))
+    hash: Mapped[str] = mapped_column(String(64))
+
+
+class AlertNumberRow(Tenant, Base):
+    """The highest ``seq`` given out, so that rows missing at the end of a table show."""
+
+    __tablename__ = "alert_numbers"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    kind: Mapped[str] = _alert_key(32)
+    last: Mapped[int] = mapped_column(BigInteger)
+
+
+class AlertLeaseRow(Tenant, Base):
+    """Which process checks and sends this organisation's alerts. See ``alert_storage``."""
+
+    __tablename__ = "alert_leases"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    holder: Mapped[str] = mapped_column(String(200))
+    token: Mapped[int] = mapped_column(BigInteger)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AlertMoveRow(Tenant, Base):
+    """The file with this organisation's alerts was copied into these tables."""
+
+    __tablename__ = "alert_moves"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    moved_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
 class LoginSessionRow(Tenant, Base):

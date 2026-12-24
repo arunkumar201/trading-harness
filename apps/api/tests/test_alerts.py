@@ -2,17 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
+from collections.abc import Iterable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from api_support import Client, Connect, ScriptedModel, Step, client_for, until
+from api_support import PROVIDER, Client, Connect, ScriptedModel, Step, client_for, until
+from harness.calendar import SessionCalendar
 from harness_api import alerts
+from harness_api.alert_storage import FileHome
+from harness_api.context import FIRST_ORGANISATION
 from harness_api.settings import Settings
 from harness_api.worker import __main__ as worker
+from harness_monitoring.alerts.rules import AlertSpec
+from harness_monitoring.harness_bridge import HarnessCalendar, ProviderHistory
 from harness_monitoring.notify.base import Notification
 from harness_monitoring.notify.settings import SettingsError
 from harness_monitoring.notify.webhook import WebhookChannel
+from harness_monitoring.service import MonitoringService
 from pydantic import ValidationError
 
 SYMBOL = "ZELQORA"
@@ -165,6 +174,92 @@ async def test_two_apps_on_one_file_send_an_alert_once(
             assert running is not None
             running._stop.set()
             await until(lambda: quotes(waiting))  # and it takes over
+
+
+async def test_a_process_that_lost_its_turn_reports_no_old_failure(tmp_path: Path) -> None:
+    """The next one checks now. What this one couldn't save is no longer its own to repair."""
+
+    class Turn:
+        taken = False
+        lost = asyncio.Event()
+
+        async def take(self) -> bool:
+            first, self.taken = not self.taken, True
+            return first
+
+        async def keep(self) -> None:
+            await self.lost.wait()
+
+        async def give_back(self) -> None:
+            pass
+
+    home, turn = FileHome(tmp_path / "monitoring.db"), Turn()
+    service = make_service(home)
+    service.alerts.create(AlertSpec.model_validate(ALERT), "asha")
+    here = alerts.Alerts(service, turn, home.checking, None)
+    here.start()
+
+    async def checks() -> bool:
+        return service.engine.watched_instruments() != ()
+
+    async def waits() -> bool:
+        return service.engine.watched_instruments() == () and service.engine.storage_ok
+
+    try:
+        await until(checks)
+        service.engine.storage_ok = False  # it was refused, because its turn is over
+        turn.lost.set()
+        await until(waits)
+    finally:
+        await here.close()
+        home.close()
+
+
+async def test_alerts_that_do_not_open_hold_up_no_other_organisation(tmp_path: Path) -> None:
+    home = FileHome(tmp_path / "monitoring.db")
+
+    def make(organisation: str) -> alerts.Alerts:
+        if organisation.startswith("bad"):
+            raise RuntimeError("the file is damaged")
+        _, turn = home.open(organisation)
+        return alerts.Alerts(make_service(home, organisation), turn, home.checking, None)
+
+    names = [*(f"bad{number}" for number in range(9)), "good"]
+
+    async def active() -> Iterable[str]:
+        return names
+
+    async def nothing() -> Any:
+        return {}
+
+    every = alerts.AlertsByOrganisation(
+        home,
+        make(FIRST_ORGANISATION),
+        make,
+        active,
+        SimpleNamespace(version=nothing, channels=nothing),  # type: ignore[arg-type]
+        look_every=0.01,
+    )
+    await every.start()
+
+    async def opened() -> bool:
+        return "good" in dict(every.services())
+
+    async def closed() -> bool:
+        return not await opened()
+
+    try:
+        await until(opened)
+        names.remove("good")  # suspended
+        await until(closed)
+    finally:
+        await every.close()
+
+
+def make_service(home: FileHome, organisation: str = FIRST_ORGANISATION) -> MonitoringService:
+    calendar = HarnessCalendar(SessionCalendar(assume_weekdays=True))
+    storage, _ = home.open(organisation)
+    return MonitoringService(storage, calendar, ProviderHistory(PROVIDER), standby=True)
 
 
 async def test_the_worker_runs_no_alerts(database_url: str, tmp_path: Path) -> None:
