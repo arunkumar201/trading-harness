@@ -75,6 +75,32 @@ export function MarketView({ data }: { data: MarketOverview }) {
   );
 }
 
+interface SectorStock {
+  symbol: string;
+  name: string;
+  close: number | null;
+  change_pct: number | null;
+}
+const SECTOR_STOCKS: readonly Column<SectorStock>[] = [
+  { head: "Stock", cell: ({ symbol }) => <SymbolName symbol={symbol} className="font-medium" /> },
+  { head: "Name", cell: ({ name }) => name },
+  { head: "Last close", cell: ({ close }) => formatPrice(close), isNumber: true },
+  { head: "Change", cell: ({ change_pct }) => <Change value={change_pct} />, isNumber: true },
+];
+
+/** The strongest move first. A stock without a known one comes last. */
+export function SectorView({ rows }: { rows: readonly SectorStock[] }) {
+  const sorted = rows.toSorted((a, b) => (b.change_pct ?? -Infinity) - (a.change_pct ?? -Infinity));
+  return (
+    <Table
+      label="Stocks of the sector"
+      rows={sorted}
+      rowKey={({ symbol }) => symbol}
+      columns={SECTOR_STOCKS}
+    />
+  );
+}
+
 const share = (value: number | null) => formatPercent(value, { signed: false });
 
 export function RegimeView({ data }: { data: MarketRegime }) {

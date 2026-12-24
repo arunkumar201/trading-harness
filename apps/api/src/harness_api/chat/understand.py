@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from harness.sectors import asked_sector
+
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.glossary import meaning
 from harness_api.chat.proposals import ASKED_FOR
@@ -24,6 +26,7 @@ Topic = Literal[
     "stock_news",
     "market",
     "scan",
+    "sector",
     "news",
     "portfolio",
     "backtest",
@@ -171,7 +174,9 @@ def read_request(
     """``earlier`` is the chat before, oldest first, for "what about its news?"."""
     text = " ".join(message.lower().replace("\u2019", "'").split())
     stocks = find_stocks(message, names)
-    if not stocks and _SAME_STOCK.search(text) and not _NO_SINGLE_STOCK.search(text):
+    sector = asked_sector(text)
+    # In "show me it stocks", it is the sector.
+    if not (stocks or sector) and _SAME_STOCK.search(text) and not _NO_SINGLE_STOCK.search(text):
         stocks = next((s for t in reversed(earlier) if (s := find_stocks(t, names))), [])[:1]
 
     if not gate.orders and not stocks:
@@ -265,10 +270,14 @@ def _about_everything(message: str, text: str, names: Mapping[str, str]) -> Requ
         return Request("research_runs", [("list_research_runs", {"limit": 10})])
     if _PORTFOLIO.search(text):
         return Request("portfolio", [("get_paper_account", {}), ("get_paper_performance", {})])
-    if missing := [t for t in _TICKER.findall(message) if t not in names and t not in _NOT_STOCKS]:
+    sector = asked_sector(text)
+    missing = [t for t in _TICKER.findall(message) if t not in names and t not in _NOT_STOCKS]
+    if missing and not sector:  # FMCG is a sector, not a stock
         return Request("unknown_stock", stocks=missing[:1])
     if _NEWS.search(text):
         return Request("news", [("get_event_impacts", {"limit": 10})])
+    if sector:
+        return Request("sector", [("list_instruments", {"sector": sector, "limit": 50})])
     if _SCAN.search(text) and not _SECTORS.search(text):
         order = "lowest" if _WEAK.search(text) else "highest"
         return Request("scan", [("scan_live_analysis", {"order": order, "limit": 10})])

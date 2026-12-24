@@ -103,6 +103,39 @@ def test_reads_the_condition_of_an_alert(message: str, condition: str, level: st
     ]
 
 
+@pytest.mark.parametrize(
+    ("message", "sector"),
+    [
+        ("show me bank stocks", "banks"),
+        ("Show me IT stocks", "it"),
+        ("FMCG stocks?", "fmcg"),
+        ("which stocks are in the pharma sector", "pharma"),
+        ("list the shares in pharma", "pharma"),
+        ("banks", "banks"),
+    ],
+)
+def test_reads_the_sector_whose_stocks_are_asked_for(message: str, sector: str) -> None:
+    request = read_request(message, NAMES, TurnGate(message, NAMES), ["How is INFY?"])
+    assert (request.topic, request.calls) == (
+        "sector",
+        [("list_instruments", {"sector": sector, "limit": 50})],
+    )
+
+
+@pytest.mark.parametrize("message", ["What do you think of it?", "the bank called", "it"])
+def test_a_word_that_may_be_a_sector_is_not_always_one(message: str) -> None:
+    assert read(message)[0] != "sector"
+
+
+async def test_lists_the_stocks_of_a_sector(client: Client) -> None:
+    events = await client.ask("show me bank stocks")
+    (listed,) = ended(events)
+    rows = listed["result"]["data"]["instruments"]
+    assert {row["sector"] for row in rows} == {"Banks"}
+    assert all(row["close"] > 0 and row["change_pct"] is not None for row in rows)
+    assert f"{len(rows)} stocks here are marked as Banks." in said(events)
+
+
 def test_words_for_a_person() -> None:
     assert rupees("1000000") == "₹10,00,000.00"
     assert rupees(-1234.5) == "-₹1,234.50"
