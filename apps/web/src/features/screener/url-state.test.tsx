@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { ScreenerRow } from "@/api/types";
 import { renderPanel, SAMPLE_META } from "@/test/render";
+
+import { usePreferences } from "@/workspace/preferences";
 
 import { ScreenerPanel } from "./index";
 
@@ -35,10 +37,12 @@ async function openAt(search: string) {
   return result;
 }
 const params = () => Object.fromEntries(new URLSearchParams(window.location.search));
+const heads = () => screen.getAllByRole("columnheader").map((head) => head.textContent);
 const order = () =>
   [...document.querySelectorAll<HTMLElement>("[data-symbol]")].map((el) => el.dataset.symbol);
 
 beforeEach(() => {
+  usePreferences.setState(usePreferences.getInitialState(), true);
   // jsdom has no layout, and the virtual list draws only what fits.
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(300);
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(400);
@@ -97,4 +101,30 @@ it("takes the last of two quick filters that shut each other out", async () => {
   await openAt("?screen_presets=gainers,losers,losers,losers");
   await waitFor(() => expect(order()).toEqual(["CCC"]));
   expect(screen.getByRole("button", { name: "Gainers" })).toHaveAttribute("aria-pressed", "false");
+});
+
+it("saves the filters under a name and opens them again", async () => {
+  const { user } = await openAt("?screen_sector=IT&screen_sort=-change_pct");
+  await user.click(screen.getByRole("button", { name: "Saved screens" }));
+  await user.type(screen.getByLabelText("Save the filters shown now as"), "Slow IT{Enter}");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: "Losers" }));
+  await user.click(screen.getByRole("button", { name: "Saved screens" }));
+  await user.click(screen.getByRole("button", { name: "Slow IT" }));
+  await waitFor(() =>
+    expect(params()).toEqual({ screen_sector: "IT", screen_sort: "-change_pct" }),
+  );
+  // The button says which one is open.
+  expect(screen.getByRole("button", { name: "Slow IT" })).toBeVisible();
+});
+
+it("shows the columns that someone chose, and as many as fit again", async () => {
+  const { user } = await openAt("");
+  act(() => usePreferences.getState().setColumns("screener", ["last", "sector"]));
+  expect(heads()).toEqual(["Symbol", "Last", "Sector", "Watchlist"]);
+  await user.click(screen.getByRole("button", { name: "Choose columns" }));
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "Last" }));
+  expect(heads()).toEqual(["Symbol", "Sector", "Watchlist"]);
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "As many as fit" }));
+  expect(heads()).toContain("Volume");
 });

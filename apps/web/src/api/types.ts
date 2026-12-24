@@ -950,6 +950,29 @@ export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 /** `symbols` is null, and `version` 0, until this person saved a list. */
 export type SavedWatchlist = From<"WatchlistView", "symbols" | "version">;
 
+/** One beside the first watchlist. */
+export type NamedWatchlist = From<"NamedWatchlist", "name" | "symbols">;
+
+/** Filters and an order of the screener. The screener reads `presets` and `sort`, and skips others. */
+export type SavedScreen = From<
+  "SavedScreen",
+  "name" | "exchange" | "text" | "sector" | "presets" | "sort" | "descending"
+>;
+
+/** What a person set up. No other person sees it. */
+export type SavedWorkspace = From<
+  "Workspace",
+  "columns",
+  {
+    arrangement: From<"WorkspaceArrangement", "sections" | "sizes"> | null;
+    watchlists: NamedWatchlist[];
+    screens: SavedScreen[];
+  }
+>;
+
+/** `workspace` is null, and `version` 0, until this person saved one. */
+export type WorkspaceState = From<"WorkspaceView", "version", { workspace: SavedWorkspace | null }>;
+
 // Layouts ----------------------------------------------------------------------------------------
 
 /**

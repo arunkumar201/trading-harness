@@ -14,6 +14,8 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { useIntents, usePreferences } from "@/workspace/preferences";
+import { SectionMenu } from "@/workspace/section-menu";
+import { useMediaQuery } from "@/workspace/use-media-query";
 
 import type { Drawing } from "./drawings/drawing";
 import { DrawingsMenu } from "./drawings/drawings-menu";
@@ -31,6 +33,7 @@ interface ChartHeaderProps {
 }
 
 export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: ChartHeaderProps) {
+  const wide = useMediaQuery("(min-width: 1024px)");
   const name = useInstruments().data?.instruments.find((item) => item.symbol === symbol)?.name;
 
   // The bar at the top already says it when everything is a sample.
@@ -65,6 +68,7 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: 
         <div className="ml-auto flex gap-1 @3xl:order-last">
           <TradeButton symbol={symbol} side="BUY" />
           <TradeButton symbol={symbol} side="SELL" />
+          {wide && <SectionMenu id="chart" />}
         </div>
         {/* A line of their own where they would squeeze the price. */}
         <div className="flex w-full items-center gap-x-1 @md:gap-x-2 @3xl:w-auto @3xl:flex-1">

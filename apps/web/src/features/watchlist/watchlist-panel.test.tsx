@@ -191,3 +191,24 @@ it("says what to do when the list is empty and when lookups fail", async () => {
   await user.type(screen.getByRole("combobox"), "tcs");
   expect(await screen.findByText(/The symbol list didn't load/)).toBeVisible();
 });
+
+it("keeps several watchlists by name", async () => {
+  const { user } = renderPanel(<WatchlistPanel />, backend);
+  await user.click(screen.getByRole("button", { name: "Watchlist: Main. Choose another" }));
+  await user.click(screen.getByRole("menuitem", { name: "New watchlist" }));
+  await user.type(screen.getByLabelText("Name"), "main{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("There is a watchlist named main already.");
+  await user.clear(screen.getByLabelText("Name"));
+  await user.type(screen.getByLabelText("Name"), "Metals{Enter}");
+  expect(await screen.findByText("Your watchlist is empty")).toBeVisible();
+  await user.type(screen.getByRole("combobox"), "tata steel{Enter}");
+  expect(row("TATASTEEL")).toBeVisible();
+
+  await user.click(screen.getByRole("button", { name: "Watchlist: Metals. Choose another" }));
+  await user.click(screen.getByRole("menuitemradio", { name: /^Main/ }));
+  expect(row("RELIANCE")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^TATASTEEL/ })).toBeNull();
+  expect(usePreferences.getState().watchlists).toEqual([
+    { name: "Metals", symbols: ["TATASTEEL"] },
+  ]);
+});

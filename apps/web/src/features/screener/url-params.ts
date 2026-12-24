@@ -8,6 +8,7 @@ import {
 import { useCallback, useMemo } from "react";
 
 import { EXCHANGES } from "@/lib/instrument";
+import { parseAsSortBy } from "@/lib/sort-param";
 
 import { NO_FILTERS, PRESETS, SORT_KEYS, togglePreset, type Filters, type Sort } from "./screen";
 
@@ -22,17 +23,6 @@ const textUpTo = (longest: number) =>
     serialize: String,
   });
 
-/** "volume" has the largest first and "-volume" the smallest, and the same for every column. */
-const parseAsSort = createParser<Sort>({
-  parse: (value) => {
-    const descending = !value.startsWith("-");
-    const key = SORT_KEYS.find((item) => item === (descending ? value : value.slice(1)));
-    return key ? { key, descending } : null;
-  },
-  serialize: ({ key, descending }) => (descending ? key : `-${key}`),
-  eq: (a, b) => a.key === b.key && a.descending === b.descending,
-});
-
 const PARAMS = {
   screen_exchange: parseAsStringLiteral([...EXCHANGES, ALL]).withDefault(
     NO_FILTERS.exchange ?? ALL,
@@ -40,7 +30,7 @@ const PARAMS = {
   screen_text: textUpTo(LONGEST_TEXT).withDefault(NO_FILTERS.text),
   screen_sector: textUpTo(LONGEST_SECTOR),
   screen_presets: parseAsArrayOf(parseAsStringLiteral(PRESETS.map(({ id }) => id))).withDefault([]),
-  screen_sort: parseAsSort.withDefault(DEFAULT_SORT),
+  screen_sort: parseAsSortBy(SORT_KEYS).withDefault(DEFAULT_SORT),
 };
 
 const toFilters = (url: inferParserType<typeof PARAMS>): Filters => ({

@@ -1,6 +1,7 @@
 import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
+import { useApi } from "@/api/context";
 import { useIsAdmin } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,6 +43,7 @@ const COLUMN_NAME: Record<Column, string> = { left: "Left", centre: "Centre", ri
 export function CustomizeDialog() {
   const open = useDialogs((state) => state.open === "customize");
   const wide = useMediaQuery("(min-width: 1024px)");
+  const sample = useApi().kind === "sample";
   return (
     <Dialog open={open} onOpenChange={(next) => !next && closeDialog()}>
       <DialogContent
@@ -51,8 +53,11 @@ export function CustomizeDialog() {
         <DialogHeader>
           <DialogTitle>Customize</DialogTitle>
           <DialogDescription>
-            Changes show at once and stay in this browser. Save them as a layout to have them
-            wherever you sign in.
+            Changes show at once{" "}
+            {sample
+              ? "and stay in this browser"
+              : "and follow you to every computer where you sign in"}
+            . Save a layout for each way you like to work.
           </DialogDescription>
         </DialogHeader>
         {wide ? (
@@ -76,6 +81,7 @@ export function CustomizeDialog() {
               usePreferences.setState({
                 sections: DEFAULT_ARRANGEMENT,
                 dockPinned: [...PINNED_TABS],
+                isArranged: true,
               })
             }
           >
@@ -144,8 +150,9 @@ function Sections() {
       ))}
       {hidden.length > 0 && <Rows name="Hidden" ids={hidden} />}
       <p className="text-xs text-muted-foreground">
-        The account strip and the notice that trading is stopped always show. Drag the line between
-        two sections to resize them, or press an arrow key on it.
+        The account strip and the notice that trading is stopped always show. In the workspace, drag
+        a section by the dots in its corner to move it, and the line between two sections to resize
+        them. An arrow key on that line does it too.
       </p>
     </Group>
   );
