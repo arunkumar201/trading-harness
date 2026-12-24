@@ -14,7 +14,7 @@ from harness.connectors import MarketConnector
 from harness.market import MarketDataProvider, market_overview
 from harness.paper import Clock, utc_now
 from harness.tools import ToolError, ToolRegistry
-from harness_analysis import AnalysisConnector, AnalysisService
+from harness_analysis import AnalysisConnector, AnalysisService, QuoteConnector, ScanBoard
 from harness_market import AnnouncementsConnector, AnnouncementStore
 from harness_research import Research, build_research
 from langchain_core.language_models import BaseChatModel
@@ -100,6 +100,7 @@ class Services:
     provider: MarketDataProvider
     provider_factory: ProviderFactory  # the same prices, for work in another process
     analysis: AnalysisService
+    scan: ScanBoard
     alerts: Alerts | None
     live: LivePrices | None
     forecasts: ForecastReader
@@ -134,6 +135,7 @@ class Services:
         await asyncio.gather(*self.background, return_exceptions=True)
         if self.alerts is not None:
             await self.alerts.close()
+        await self.scan.close()
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
@@ -242,7 +244,11 @@ async def build_services(
         settings.redis_url.get_secret_value() if settings.redis_url else None,
     )
     analysis, live, feeding = await build_analysis(provider, prices)
+    registry.register(QuoteConnector(analysis))
+    # Off until its switch says otherwise. ``get_quote`` above stays.
     registry.register(AnalysisConnector(analysis))
+    registry.switch_off(AnalysisConnector.name)
+    analysis.switch(False)
     alerts = None
     if trading:
         alerts = await asyncio.to_thread(
@@ -327,6 +333,7 @@ async def build_services(
         provider=provider,
         provider_factory=factory,
         analysis=analysis,
+        scan=ScanBoard(analysis),
         alerts=alerts,
         live=live,
         forecasts=forecasts,

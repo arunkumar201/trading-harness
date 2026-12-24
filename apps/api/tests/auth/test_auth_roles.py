@@ -163,6 +163,8 @@ def test_what_needs_a_recent_login() -> None:
         "DELETE /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}/sessions",
         "DELETE /api/v1/users/{name}/two-step",
+        "POST /api/v1/platform/jobs/{key}/retry",
+        "POST /api/v1/platform/jobs/{key}/cancel",
         "POST /api/v1/account/two-step",
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",

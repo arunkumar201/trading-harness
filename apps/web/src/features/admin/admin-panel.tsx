@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/panel-states";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AiUsageSection } from "@/features/ai-usage";
 import { IntegrationsSection } from "@/features/integrations";
+import { PlatformHealth } from "@/features/platform-health";
 import { ADMIN_VIEW_PARAM, ADMIN_VIEWS, type AdminView } from "@/features/integrations/url-params";
 import { ModelsPanel } from "@/features/models";
 
@@ -19,6 +20,7 @@ const TITLES: Record<AdminView, string> = {
   integrations: "Integrations",
   ai: "AI usage",
   models: "Models",
+  health: "Platform health",
 };
 
 /** Who may sign in, the risk limits, the integrations and what the AI costs. The workspace shows it to admins only. */
@@ -58,6 +60,7 @@ function Views() {
         {view === "integrations" && <IntegrationsSection />}
         {view === "models" && <ModelsPanel />}
         {view === "ai" && <AiUsageSection />}
+        {view === "health" && <PlatformHealth />}
       </div>
     </div>
   );

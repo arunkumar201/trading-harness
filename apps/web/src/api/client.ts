@@ -1,3 +1,4 @@
+import type { Scan, ScanQuery } from "./http/analysis-shapes";
 import type {
   FactorList,
   FactorRun,
@@ -29,6 +30,12 @@ import type {
   ExperimentsView,
   FeedState,
   ForecastHistory,
+  JobFilter,
+  PlatformBackups,
+  PlatformEvents,
+  PlatformJob,
+  PlatformJobs,
+  PlatformOverview,
   ForecastRankings,
   ImpactsData,
   InstrumentList,
@@ -100,6 +107,8 @@ export interface HarnessApi {
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
   getBars(symbol: string, timeframe: Timeframe, options?: CallOptions): Promise<BarSeries>;
   getScreener(options?: CallOptions): Promise<ScreenerData>;
+  /** One page of the technical readings. Status 409 while Live analysis is switched off. */
+  scanReadings(query: ScanQuery, options?: CallOptions): Promise<Scan>;
   /** Sends a first price for every symbol, then changes, until the returned function is called. */
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 
@@ -273,6 +282,14 @@ export interface HarnessApi {
   moveModel(id: string, request: StageRequest): Promise<ModelDetail>;
   listExperiments(options?: CallOptions): Promise<ExperimentsView>;
   getExperiment(id: string, options?: CallOptions): Promise<ExperimentDetail>;
+  getPlatformHealth(options?: CallOptions): Promise<PlatformOverview>;
+  /** Those that changed last come first. */
+  listJobs(filter: JobFilter, options?: CallOptions): Promise<PlatformJobs>;
+  /** Runs a failed or cancelled job again. Rejects with status 409 for any other. */
+  retryJob(key: string): Promise<PlatformJob>;
+  cancelJob(key: string): Promise<PlatformJob>;
+  getPlatformEvents(onlyWaiting: boolean, options?: CallOptions): Promise<PlatformEvents>;
+  getBackups(options?: CallOptions): Promise<PlatformBackups>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;

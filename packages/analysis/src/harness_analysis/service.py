@@ -45,6 +45,7 @@ class _Listener:
         self.wanted = wanted
         self.changed: set[str] = set()
         self.wake = asyncio.Event()
+        self.closed = False
 
 
 Profile = Callable[[str, date], "list[float] | None"]
@@ -133,6 +134,17 @@ class AnalysisService:
             names.append(name)
         return names
 
+    # --- on and off -------------------------------------------------------------------------
+
+    def switch(self, on: bool) -> None:
+        """Off, it looks for no changes and its listeners end. Prices are still followed, for
+        whoever asks only for a price."""
+        self.engine.watch(on)
+        if not on:
+            for listener in self._listeners:
+                listener.closed = True
+                listener.wake.set()
+
     # --- live -------------------------------------------------------------------------------
 
     def ingest(self, quote: LiveQuote) -> bool:
@@ -158,15 +170,18 @@ class AnalysisService:
         finally:
             self.feed_running = False
 
-    async def _views(self, names: list[str]) -> list[Analysis]:
+    async def views(self, names: list[str], *, patterns: bool = True) -> list[Analysis]:
         views = []
         for start in range(0, len(names), VIEWS_PER_TURN):
-            views += [self.engine.view(n) for n in names[start : start + VIEWS_PER_TURN]]
+            views += [
+                self.engine.view(n, patterns=patterns)
+                for n in names[start : start + VIEWS_PER_TURN]
+            ]
             await asyncio.sleep(0)
         return views
 
     async def updates(self, wanted: Collection[str] | None = None) -> AsyncGenerator[Update, None]:
-        """A snapshot first, then what changed."""
+        """A snapshot first, then what changed, until ``switch(False)``."""
         listener = _Listener(wanted)
         self._listeners.add(listener)
         try:
@@ -174,18 +189,20 @@ class AnalysisService:
             recent = self.engine.events(limit=50)
             seen = recent[-1].seq if recent else 0
             yield Update(
-                analyses=await self._views(names),
+                analyses=await self.views(names),
                 events=[e for e in recent if wanted is None or e.instrument in wanted],
             )
             while True:
                 await listener.wake.wait()
+                if listener.closed:
+                    return
                 await asyncio.sleep(self._interval)  # gather a burst into one message
                 listener.wake.clear()
                 changed, listener.changed = listener.changed, set()
                 new = self.engine.events(after=seen, limit=500)
                 seen = new[-1].seq if new else seen
                 yield Update(
-                    analyses=await self._views(sorted(changed)),
+                    analyses=await self.views(sorted(changed)),
                     events=[e for e in new if wanted is None or e.instrument in wanted],
                 )
         finally:

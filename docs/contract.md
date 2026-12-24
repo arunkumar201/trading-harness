@@ -109,7 +109,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
-| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
+| `GET /api/v1/analysis/scan?signal&trend&pattern&sector&text&sort&descending&offset&limit` | `Scan`: `{"rows":[ScanRow],"total","read","stocks","loading","sectors","session","price_time","live","synthetic","source","score_version","score_tested"}`. Filtered, sorted (`score`, `change_pct`, `rsi`, `volume_ratio`, `symbol`) and paged (`limit` up to 200) on the server. `total` counts what fits. Its shape is in `harness_analysis/scan.py`. 409 `integration_off` while Live analysis is off |
+| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404. 409 `integration_off` while Live analysis is off, and an open stream then ends |
 | `GET /api/v1/preferences/layouts` | `{"layouts":[Layout]}`, by name: the caller's own |
 | `POST /api/v1/preferences/layouts` body `Layout` | `Layout`. Replaces the one of the same name, whatever its capitals; 409 with 30 already |
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
@@ -142,7 +143,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // price. A price that grows old is sent again with `quality:"stale"`. A comment line comes at least every 15 seconds.
 // Intraday bars are {"time":"ISO, UTC","open","high","low","close","volume"}, counted from 09:15 IST, the last one still
 // open. They cover the newest day the feed saw and `days` is ignored. They start with the feed, or with the API where
-// prices come over Redis, and there a high or low that lasted under 0.05 seconds can be missing. `meta.issues` says when
+// prices come over Redis, and there a high or low that lasted under 0.005 seconds can be missing. `meta.issues` says when
 // the first bar is after the open and when trades may be missing.
 // LinkedEvent  the headline as in Event ("title" and "source" are untrusted text) and its links:
 {"id","title","source","url":null,"country":null,"occurred_at":null,"links":[{"basis":"rule","rule_ids":["crude-ioc"],
@@ -363,7 +364,7 @@ sends a `: still working` comment line every 15 seconds.
 
 ## Real-time analysis (`packages/analysis`)
 
-Tools: `get_quote`, `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
+Tools: `get_quote`, always there, and while the integration `live_analysis` is on `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
 The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
 The summary of `get_live_analysis` names the newest candlestick pattern, if there is one.
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
@@ -457,10 +458,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users`, `/integrations` and `/admin/ai-usage`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users`, `/integrations`, `/admin/...` and `/platform/...`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
-- **admin** also changes limits, sets trading back to `ACTIVE`, and manages users and integrations.
+- **admin** also changes limits, sets trading back to `ACTIVE`, manages users and integrations, and sees the platform's health.
 
 A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
 
@@ -504,6 +505,21 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - Changing limits, users or integrations, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
 
+## Platform health
+
+For admins only. A retry and a cancel need a recent sign-in and are in the audit log as `job.retry` and `job.cancel`, in the same
+transaction. The payload of a job or an event is never sent. Shapes: `harness_api/platform_health.py`.
+`Level = "ok"|"warning"|"down"|"not_configured"`.
+
+| Endpoint | Result |
+|---|---|
+| `GET /api/v1/platform/health` | `{"at","parts":[{"name","level","detail"}],"processes":[{"process","level","instances","heard_at"}]}`. A process is `ok` when it was heard from in the last minute |
+| `GET /api/v1/platform/jobs?status&kind&offset&limit` | `{"jobs":[JobView],"total","counts","kinds"}`, the last changed first |
+| `POST /api/v1/platform/jobs/{key}/retry` | `JobView`. A failed or cancelled job starts from the beginning. 409 for any other |
+| `POST /api/v1/platform/jobs/{key}/cancel` | `JobView`. 409 when it has ended |
+| `GET /api/v1/platform/events?waiting&limit` | `{"relay","detail","waiting","lag_seconds","events":[EventView]}` |
+| `GET /api/v1/platform/backups` | `{"level","detail","archiving","last_archived_at","last_failed_at","failed_count","runs":[BackupRun]}`. `scripts/backup.sh` writes a run when it has finished |
+
 ## Integrations
 
 An integration is an open source project or an outside service that an admin turns on and off while the app runs. Each is one file in
@@ -531,8 +547,9 @@ An integration is an open source project or an outside service that an admin tur
 - Keys and addresses stay in `.env`. `env` says only whether each is set.
 - Every process takes a change over within 15 seconds, or at once with PostgreSQL. It is `live` only when each process it needs has the
   newest revision and says that it works.
-- Until an admin first uses the switch, what `.env` sets up is on (WorldMonitor with `WORLDMONITOR_URL`), and so is LightGBM,
-  because the forecasts are older than its switch. Everything else is off.
+- Until an admin first uses the switch, what `.env` sets up is on: WorldMonitor with `WORLDMONITOR_URL`, AI chat with
+  `GEMINI_API_KEY`, and the NSE and BSE prices named in `DAILY_PRICES`. LightGBM, AI research and live analysis are on too, because
+  what they do is older than their switches. Everything else is off.
 - While it is off, its tools are in neither `/tools` nor the chat, its jobs don't run, and its own routes answer 409 `integration_off`.
   `/intelligence/events` is older than this and stays 200 with what is stored.
 

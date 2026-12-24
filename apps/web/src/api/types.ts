@@ -1163,3 +1163,50 @@ export type ConversationSummary = From<
 >;
 
 export type Conversation = From<"ConversationView", "id" | "title", { messages: ChatMessage[] }>;
+
+// Platform health --------------------------------------------------------------------------------
+
+export type HealthLevel = Api["Part"]["level"];
+export type PlatformOverview = From<
+  "Overview",
+  "at",
+  {
+    parts: From<"Part", "name" | "level" | "detail">[];
+    processes: From<"ProcessView", "process" | "level" | "instances" | "heard_at">[];
+  }
+>;
+export type JobStatus = Api["JobStatus"];
+export type PlatformJob = From<
+  "JobView",
+  | "key"
+  | "kind"
+  | "status"
+  | "attempts"
+  | "max_attempts"
+  | "cancel_requested"
+  | "error"
+  | "run_after"
+  | "created_at"
+  | "updated_at"
+>;
+export type PlatformJobs = From<
+  "JobPage",
+  "total" | "kinds",
+  { jobs: PlatformJob[]; counts: Record<JobStatus, number> }
+>;
+export interface JobFilter {
+  status: JobStatus | null;
+  kind: string | null;
+  offset: number;
+  limit: number;
+}
+export type PlatformEvents = From<
+  "EventPage",
+  "relay" | "detail" | "waiting" | "lag_seconds",
+  { events: From<"EventView", "seq" | "event_id" | "type" | "created_at" | "published_at">[] }
+>;
+export type PlatformBackups = From<
+  "BackupView",
+  "level" | "detail" | "archiving" | "last_archived_at" | "last_failed_at" | "failed_count",
+  { runs: From<"BackupRun", "stamp" | "finished_at" | "size_bytes">[] }
+>;

@@ -45,6 +45,16 @@ NO_PRICES = {
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
     "GET /api/v1/permissions",
+    "GET /api/v1/platform/health",
+    "GET /api/v1/platform/jobs",
+    "POST /api/v1/platform/jobs/{key}/retry",
+    "POST /api/v1/platform/jobs/{key}/cancel",
+    "GET /api/v1/platform/events",
+    "GET /api/v1/platform/backups",
+    "GET /api/v1/integrations",
+    "GET /api/v1/integrations/summary",
+    "PATCH /api/v1/integrations/{id}",
+    "POST /api/v1/integrations/{id}/test",
     "DELETE /api/v1/users/{name}/sessions",
     "DELETE /api/v1/users/{name}/two-step",
     "GET /api/v1/preferences/layouts",  # panels and chart settings, never a stock
@@ -56,10 +66,6 @@ NO_PRICES = {
     "GET /api/v1/data/backfills",  # days that are loaded, and no price of them
     "POST /api/v1/data/backfills",
     "POST /api/v1/data/backfills/{id}/cancel",
-    "GET /api/v1/integrations/summary",
-    "GET /api/v1/integrations",
-    "PATCH /api/v1/integrations/{id}",
-    "POST /api/v1/integrations/{id}/test",
     "GET /api/v1/macro/series",  # real ones or none: the server has no sample of them
     "GET /api/v1/macro/series/{id}",
 }
@@ -132,6 +138,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "screener": (await ask("GET", "/api/v1/market/screener"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
         "all announcements": (await ask("GET", "/api/v1/market/announcements"))["meta"],
+        "scan": await ask("GET", "/api/v1/analysis/scan"),
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
             "meta"
         ],

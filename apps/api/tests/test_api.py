@@ -47,6 +47,7 @@ async def test_services_and_tools(client: Client) -> None:
         "worldmonitor",
         "announcements",
         "analysis",
+        "quotes",
         "analyst",
         "ai_research",
         "app",
@@ -489,6 +490,12 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
         "GET /api/v1/permissions",
+        "GET /api/v1/platform/health",
+        "GET /api/v1/platform/jobs",
+        "POST /api/v1/platform/jobs/{key}/retry",
+        "POST /api/v1/platform/jobs/{key}/cancel",
+        "GET /api/v1/platform/events",
+        "GET /api/v1/platform/backups",
         "GET /api/v1/integrations",
         "GET /api/v1/integrations/summary",
         "PATCH /api/v1/integrations/{id}",
@@ -545,7 +552,6 @@ def test_openapi_covers_the_contract() -> None:
         "PATCH /api/v1/chat/conversations/{conversation_id}",
         "DELETE /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/chat/conversations/{conversation_id}",
-        "GET /api/v1/analysis/stream",
     }
 
 

@@ -23,7 +23,6 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from harness_api import schemas
-from harness_api.analysis_stream import events as analysis_events
 from harness_api.audit import actor_of, orders_of, read_page, user_change_of, user_of
 from harness_api.auth import Access
 from harness_api.auth.roles import (
@@ -818,23 +817,3 @@ async def delete_conversation(app: App, conversation_id: Id) -> Response:
     if not await app.conversations.delete(conversation_id):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
     return Response(status_code=204)
-
-
-@api.get(
-    "/analysis/stream",
-    tags=["analysis"],
-    response_class=StreamingResponse,
-    responses={200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"}},
-    dependencies=[VIEWER],
-)
-async def analysis_stream(
-    app: App, request: Request, symbols: Annotated[str | None, Query(max_length=2000)] = None
-) -> Response:
-    """Live analysis as it changes. ``symbols`` is a comma list; leave it out for all."""
-    names = None
-    if symbols:
-        try:
-            names = [await app.analysis.ensure(s) for s in symbols.split(",")[:100] if s.strip()]
-        except UnknownSymbol as error:
-            raise ApiError(404, "not_found", str(error)) from None
-    return event_stream(app, request, Role.VIEWER, analysis_events(app.analysis.updates(names)))

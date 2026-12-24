@@ -48,6 +48,8 @@ def settings(args: argparse.Namespace) -> dict[str, Any]:
         "watch": min(args.watch, args.stocks),
         "orders_per_second": args.orders,
         "plant": dict(args.plant),
+        # Only when asked for, so that results without it can still be compared.
+        **({"old_orders": args.old_orders} if args.old_orders else {}),
     }
 
 
@@ -145,6 +147,7 @@ def main() -> int:
     add("--clients", type=int, default=50, help="open price streams")
     add("--watch", type=int, default=50, help="stocks in each stream")
     add("--orders", type=float, default=2, help="a second. The scale doesn't change it")
+    add("--old-orders", type=int, default=0, help="finished ones in the account at the start")
     add("--repeat", type=int, default=1, help="runs, each compared with the first")
     add("--plant", type=_plant, action="append", default=[], metavar="STEP=MS")
     add("--out", type=Path, help="where to write the result as JSON")

@@ -537,7 +537,10 @@ class JobRow(Base):
     """
 
     __tablename__ = "jobs"
-    __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+    __table_args__ = (
+        Index("ix_jobs_status_run_after", "status", "run_after"),
+        Index("ix_jobs_updated_at", "updated_at"),
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     kind: Mapped[str] = mapped_column(String(64))
@@ -552,6 +555,16 @@ class JobRow(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class BackupRunRow(Base):
+    """A base backup that was finished. ``scripts/backup.sh`` writes it."""
+
+    __tablename__ = "backup_runs"
+
+    stamp: Mapped[str] = mapped_column(String(32), primary_key=True)  # the name of its folder
+    finished_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    size_bytes: Mapped[int] = mapped_column(BigInteger)
 
 
 class DailyPriceDayRow(Base):

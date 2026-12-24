@@ -62,6 +62,7 @@ from harness_api.db import create_engine, create_sessions, is_database_down, mig
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
 from harness_api.paper import PaperService
 from harness_api.prices import price_provider
+from harness_api.runtime import settle
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
 
@@ -149,6 +150,7 @@ class Core:
             )
             books = self.paper.books.status
             log.info("core_ready", limits_version=self.limits_version, books=books)
+            settle()
             working = asyncio.create_task(self.commands.run())
             refreshing = asyncio.create_task(self._refresh())
             if self.execution is not None:

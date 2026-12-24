@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,7 +16,7 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import Scope
 
-from harness_api import account_routes, routes
+from harness_api import account_routes, platform_routes, routes
 from harness_api.ai import routes as ai_routes
 from harness_api.auth import IDLE_HEADER, Access
 from harness_api.context import Caller
@@ -24,6 +25,7 @@ from harness_api.http import RequestMiddleware, install_error_handlers
 from harness_api.integrations import routes as integration_routes
 from harness_api.metrics import MetricsMiddleware, RequestMetrics
 from harness_api.proxy import TrustedProxy
+from harness_api.runtime import settle
 from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
@@ -64,9 +66,11 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
             market=services.provider.name,
             chat="gemini" if services.chat_model_name else "commands",
         )
+        settle()
         try:
             yield
         finally:
+            gc.unfreeze()
             await services.close()
 
     app = FastAPI(
@@ -111,6 +115,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     app.include_router(routes.api)
     app.include_router(data_routes.api)
     app.include_router(ai_routes.api)
+    app.include_router(platform_routes.api)
     app.include_router(integration_routes.api)
     app.include_router(integration_routes.added_routes())
     if settings.web_dist_dir is not None:

@@ -45,6 +45,8 @@ const ACTIONS: Record<string, { words: string; group: Exclude<Group, "all"> }> =
   "integration.on": { words: "Turned an integration on", group: "system" },
   "integration.off": { words: "Turned an integration off", group: "system" },
   "integration.settings": { words: "Changed the settings of an integration", group: "system" },
+  "job.retry": { words: "Ran a job again", group: "system" },
+  "job.cancel": { words: "Cancelled a job", group: "system" },
   "account.refresh": { words: "Updated the paper account at new prices", group: "system" },
   "account.recover": { words: "Checked the books after a start", group: "system" },
   "model.added": { words: "Added a forecast model", group: "system" },

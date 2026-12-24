@@ -7,7 +7,7 @@ const parseAsId = createParser({
 });
 
 /** `admin_view`: what the Admin panel shows. */
-export const ADMIN_VIEWS = ["people", "integrations", "models", "ai"] as const;
+export const ADMIN_VIEWS = ["people", "integrations", "models", "ai", "health"] as const;
 export type AdminView = (typeof ADMIN_VIEWS)[number];
 export const ADMIN_VIEW_PARAM = parseAsStringLiteral(ADMIN_VIEWS)
   .withDefault("people")

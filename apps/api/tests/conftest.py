@@ -142,6 +142,45 @@ class RedisServer:
         _docker("rm", "--force", "--volumes", self._container)
 
 
+class LocalRedis(RedisServer):
+    """The same from the ``redis-server`` program of this machine, whatever its version."""
+
+    def __init__(self, folder: Path) -> None:
+        with socket.socket() as free:
+            free.bind(("127.0.0.1", 0))
+            self._port = str(free.getsockname()[1])
+        self.url = f"redis://127.0.0.1:{self._port}/0"
+        self._folder = folder
+        self._process: subprocess.Popen[bytes] | None = None
+        self.start()
+
+    def command(self, *arguments: str) -> str:
+        return subprocess.run(  # noqa: S603 - fixed commands
+            ["redis-cli", "-p", self._port, *arguments],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=30,
+        ).stdout.strip()
+
+    def stop(self) -> None:
+        assert self._process is not None
+        self._process.terminate()
+        self._process.wait(30)
+
+    def start(self) -> None:
+        self._process = subprocess.Popen(  # noqa: S603 - fixed command
+            [
+                *("redis-server", "--port", self._port, "--bind", "127.0.0.1"),
+                *("--appendonly", "yes", "--maxmemory-policy", "noeviction"),
+                *("--dir", str(self._folder)),
+            ],
+            stdout=subprocess.DEVNULL,
+        )
+
+    def remove(self) -> None:
+        self.stop()
+
+
 class PostgresServer:
     """A PostgreSQL of its own, for a test that stops it. It keeps its data and its address."""
 
@@ -184,8 +223,12 @@ def own_postgres() -> Iterator[PostgresServer]:
 
 
 @pytest.fixture(scope="session")
-def _redis() -> Iterator[RedisServer]:
-    server = RedisServer()
+def _redis(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RedisServer]:
+    no_docker = _docker("info").returncode != 0 and not os.environ.get("CI")
+    if no_docker and shutil.which("redis-server") and shutil.which("redis-cli"):
+        server: RedisServer = LocalRedis(tmp_path_factory.mktemp("redis"))
+    else:
+        server = RedisServer()
     try:
         server.wait()
         yield server
@@ -195,7 +238,7 @@ def _redis() -> Iterator[RedisServer]:
 
 @pytest.fixture
 def redis_server(_redis: RedisServer) -> RedisServer:
-    """A running, empty Redis of the version in compose.yaml."""
+    """A running, empty Redis: that of compose.yaml, or without Docker the one of this machine."""
     _redis.command("flushall")
     return _redis
 

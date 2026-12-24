@@ -11,6 +11,7 @@ import {
   user,
   userList,
 } from "./admin-shapes";
+import { scan } from "./analysis-shapes";
 import { aiUsage, researchOptions } from "./analyst-shapes";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
@@ -52,6 +53,13 @@ import {
   paperPerformance,
   riskData,
 } from "./paper-shapes";
+import {
+  platformBackups,
+  platformEvents,
+  platformJob,
+  platformJobs,
+  platformOverview,
+} from "./platform-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
   backtestJobs,
@@ -135,6 +143,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),
     getBars: (symbol, timeframe, call) => fetchBars(http, symbol, timeframe, call),
     getScreener: (call) => fetchScreener(http, call),
+    scanReadings: (query, { signal } = {}) => {
+      const params = new URLSearchParams();
+      for (const [name, value] of Object.entries(query)) {
+        if (value !== null && value !== "") params.set(name, `${value}`);
+      }
+      return http.json(`/api/v1/analysis/scan?${params}`, scan, { signal });
+    },
     streamQuotes: (symbols, handlers) => {
       if (!symbols.length) return () => {};
       const subscription = new QuoteSubscription(http, daily, symbols, handlers);
@@ -373,6 +388,23 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/admin/experiments", experimentsView, { signal }),
     getExperiment: (name, { signal } = {}) =>
       http.json(`/api/v1/admin/experiments/${id(name)}`, experimentDetail, { signal }),
+
+    getPlatformHealth: ({ signal } = {}) =>
+      http.json("/api/v1/platform/health", platformOverview, { signal }),
+    listJobs: ({ status, kind, offset, limit }, { signal } = {}) => {
+      const query = new URLSearchParams({ offset: `${offset}`, limit: `${limit}` });
+      if (status) query.set("status", status);
+      if (kind) query.set("kind", kind);
+      return http.json(`/api/v1/platform/jobs?${query}`, platformJobs, { signal });
+    },
+    retryJob: (key) =>
+      http.json(`/api/v1/platform/jobs/${id(key)}/retry`, platformJob, { method: "POST" }),
+    cancelJob: (key) =>
+      http.json(`/api/v1/platform/jobs/${id(key)}/cancel`, platformJob, { method: "POST" }),
+    getPlatformEvents: (onlyWaiting, { signal } = {}) =>
+      http.json(`/api/v1/platform/events?waiting=${onlyWaiting}`, platformEvents, { signal }),
+    getBackups: ({ signal } = {}) =>
+      http.json("/api/v1/platform/backups", platformBackups, { signal }),
 
     getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
     setLimits: (limits, reason) =>
