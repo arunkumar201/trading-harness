@@ -243,6 +243,10 @@ def gathered(
     return claims, sources, removed
 
 
+def _headline_only(claim: ReportClaim) -> bool:
+    return all(i.startswith("news-") for i in claim.sources)
+
+
 def _case_against(symbol: str, findings: dict[str, Findings]) -> list[ReportClaim]:
     """The falls worked out from prices, for a report that has no other claim against the stock."""
     risk = findings.get("risk")
@@ -260,6 +264,7 @@ def _points(
 ) -> list[str]:
     """What a person has to weigh. It repeats the surest claim on each side and picks neither."""
     order = ("high", "medium", "low")
+    claims = [c for c in claims if not _headline_only(c)]
     points = []
     for side, gap in (
         ("for", f"Nothing found here speaks for {symbol}."),
@@ -312,9 +317,16 @@ def build_report(
     # A headline is what a publisher said. No reviewer can turn it into a fact.
     headline = "Rests on headlines only, which are not checked facts."
     claims = [
-        # A reviewer's own note says more, so it stays.
-        c.model_copy(update={"opinion": True, "note": c.note or headline, "confidence": "low"})
-        if all(i.startswith("news-") for i in c.sources)
+        # A reviewer's own note says more, so it stays. It takes no side: it is not a finding.
+        c.model_copy(
+            update={
+                "opinion": True,
+                "note": c.note or headline,
+                "confidence": "low",
+                "side": "neutral",
+            }
+        )
+        if _headline_only(c)
         else c
         for c in claims
     ]

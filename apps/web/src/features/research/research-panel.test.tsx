@@ -330,3 +330,19 @@ it("says when no AI model wrote the report, and which one did", async () => {
   expect(await screen.findByText(/Written by the AI model/)).toHaveTextContent("test-model");
   expect(screen.queryByRole("note")).toBeNull();
 });
+
+it("lists headlines apart, as not checked, and never as findings", async () => {
+  renderPanel(
+    <ResearchPanel />,
+    withReport({
+      claims: [
+        { text: "A headline", sources: ["news-1"], agent: "news", opinion: true, side: "neutral" },
+      ],
+    }),
+  );
+
+  const headlines = await screen.findByRole("list", { name: "Related headlines" });
+  expect(headlines).toHaveTextContent("A headline");
+  expect(screen.getByRole("heading", { name: "Related headlines, not checked" })).toBeVisible();
+  expect(screen.queryByRole("list", { name: "Other claims" })).not.toBeInTheDocument();
+});

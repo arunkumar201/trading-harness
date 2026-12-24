@@ -1,6 +1,7 @@
 import { errorMessage } from "@/api/client";
 import {
   isActive,
+  isHeadline,
   useCancelResearch,
   useResearchReport,
   useResearchRefusal,
@@ -233,6 +234,7 @@ const SIDES: readonly (readonly [ResearchSide, string])[] = [
   ["neutral", "Other facts"],
 ];
 const SHOWN = 4;
+const HEADLINES = "Related headlines, not checked";
 
 /** Every word of a claim is outside text. React shows it as it is, never as markup. */
 function Report({ report }: { report: ResearchReport }) {
@@ -240,8 +242,10 @@ function Report({ report }: { report: ResearchReport }) {
   return (
     <>
       <div className="flex flex-col gap-3 px-3 py-2.5">
-        {SIDES.map(([side, title]) => {
-          const claims = report.claims.filter((claim) => claim.side === side);
+        {[...SIDES, ["headlines", HEADLINES] as const].map(([side, title]) => {
+          const claims = report.claims.filter((claim) =>
+            side === "headlines" ? isHeadline(claim) : claim.side === side && !isHeadline(claim),
+          );
           if (!claims.length) return null;
           return (
             <section key={side} aria-label={title}>

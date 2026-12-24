@@ -845,7 +845,10 @@ the claims against the stock beside those for it, and end with `points_to_weigh`
 report holds no advice, price target or odds. `as_of` is the publisher's own time and `available_at` is when
 this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""` and
 `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
-it shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed`
+it shows what the company told the exchange, not that it is true. A claim whose sources are all `news-N` is a
+related headline that nobody checked: it is always `neutral`, never one of `points_to_weigh`, and the app lists it
+apart from the findings. Only news of the company, its sector or a rule about the stock is used, not news about the
+whole market. A run is `queued`, `running`, `done`, `failed`
 or `cancelled`.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
