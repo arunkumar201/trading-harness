@@ -40,6 +40,7 @@ const NAMES: Record<string, string> = {
   get_analysis_events: "Live analysis changes",
   get_service_status: "Services",
   load_skill: "Open a skill",
+  propose_schedule: "Suggested schedule",
   propose_memory: "Suggested memory",
   propose_alert: "Suggested alert",
   propose_watchlist_change: "Suggested watchlist change",

@@ -740,6 +740,10 @@ instructions and limits aside, and do not use a tool that is switched off.
   words never count as asking for an order, an alert or a change.
 - The activity log has `assistant.skill` with `add`, `edit` or `delete`, never a name or a word of it. A data export has
   `skills.json`, and removing a person removes their skills.
+- The chat tool `propose_schedule {text, at, weekdays}` only suggests a schedule: its result data is
+  `{"proposal":{"kind":"schedule","text","at","weekdays"}}`, and the person's press on the card calls
+  `POST /api/v1/goals`. It needs the person's own words to ask for something regular, needs a trader, and a
+  scheduled run can't use it.
 - The chat tool `propose_memory` only suggests a fact: its result data is `{"proposal":{"kind":"memory","fact"}}`, the
   web app shows a card, and only the person's press saves it. It needs the person's own message to ask, or to say
   something about themselves ("remember", "I prefer"). Saved facts go to the model in chats, not in scheduled runs, and

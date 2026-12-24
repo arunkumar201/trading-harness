@@ -32,6 +32,7 @@ Topic = Literal[
     "backtest",
     "research",
     "research_plan",
+    "schedule",
     "research_runs",
     "order",
     "order_unclear",
@@ -227,6 +228,9 @@ def _change(text: str, stocks: list[str], gate: TurnGate) -> Request | None:
         return Request("order")
     if re.search(r"\bcancel\b.*\borders?\b|\bcancel (?:it|that|all)\b", text):
         return Request("cancel", [("get_paper_account", {})])
+    # "Alert me each day when X is above 100" is an alert: it has a price or a move.
+    if ASKED_FOR["propose_schedule"].search(text) and _condition(text) is None:
+        return Request("schedule", [("propose_schedule", _schedule(text))])
     if ASKED_FOR["propose_alert"].search(text):
         if not stocks and not re.search(r"\d", text):
             return Request("alerts", [("list_alerts", {"limit": 50})])
@@ -243,6 +247,27 @@ def _change(text: str, stocks: list[str], gate: TurnGate) -> Request | None:
     if _ORDER.search(text) and re.search(r"\d", text) and not _ASKS.search(text):
         return Request("order_unclear", stocks=stocks)
     return None
+
+
+_CLOCK = re.compile(r"\b(?:(\d{1,2})(?::([0-5]\d))?\s*(am|pm)|([01]?\d|2[0-3]):([0-5]\d))\b")
+_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _schedule(text: str) -> dict[str, Any]:
+    """The time and the days that the words name. The card shows them before anything is saved."""
+    at = "08:30" if "morning" in text else "18:00"
+    if found := _CLOCK.search(text):
+        if found[3]:
+            hour = int(found[1]) % 12 + (12 if found[3] == "pm" else 0)
+            minute = found[2] or "00"
+        else:
+            hour, minute = int(found[4]), found[5]
+        if hour < 24:
+            at = f"{hour:02}:{minute}"
+    days = [n for n, name in enumerate(_DAYS) if name in text]
+    if "weekday" in text:
+        days = [0, 1, 2, 3, 4]
+    return {"text": text[:1000], "at": at, "weekdays": days}
 
 
 def _condition(text: str) -> dict[str, Any] | None:

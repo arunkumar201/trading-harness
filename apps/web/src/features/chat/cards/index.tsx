@@ -2,7 +2,7 @@ import { lazy, Suspense, useMemo, type ReactNode } from "react";
 
 import { liveAnalysis } from "@/api/http/analysis-shapes";
 import { researchPlan, researchRuns } from "@/api/http/analyst-shapes";
-import type { Decode } from "@/api/http/decode";
+import { type Decode, list, number, object, text } from "@/api/http/decode";
 import { forecastRankings, stockForecasts } from "@/api/http/forecast-shapes";
 import {
   announcementsData,
@@ -49,6 +49,8 @@ import {
   ResearchPlanView,
   ResearchRunsView,
   ResearchView,
+  type ScheduleProposal,
+  ScheduleView,
 } from "./work";
 
 const CardChart = lazy(() => import("./chart"));
@@ -164,6 +166,15 @@ function draw(tool: ToolCallView): Drawn | null {
       const data = read(tool, measures);
       return data && { title: "How the account did", body: <MeasuresView data={data} /> };
     }
+    case "propose_schedule": {
+      const proposal = read(tool, scheduleProposal, "proposal");
+      return (
+        proposal && {
+          title: "Suggested schedule",
+          body: <ScheduleView id={tool.call_id} proposal={proposal} />,
+        }
+      );
+    }
     case "plan_research": {
       const plan = read(tool, researchPlan, "plan");
       return (
@@ -222,6 +233,7 @@ function draw(tool: ToolCallView): Drawn | null {
   }
 }
 
+const scheduleProposal = object<ScheduleProposal>({ text, at: text, weekdays: list(number) });
 const META = { source: "", as_of: null, synthetic: false, stocks_synthetic: false, detail: "" };
 /** The tool sends the events alone. The route behind the news panel sends more around the same ones. */
 const impactsEvents: Decode<ReturnType<typeof impactsData>["events"]> = (events, path) =>

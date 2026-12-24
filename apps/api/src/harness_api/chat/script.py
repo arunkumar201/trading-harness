@@ -562,6 +562,9 @@ _TOPICS: dict[str, Callable[[Request, Results], str]] = {
         "on the card and press Start."
     ),
     "research_runs": _research_runs,
+    "schedule": lambda request, results: (
+        "Nothing is saved yet. The card shows the schedule, and only your press there saves it."
+    ),
     "alert": _proposal,
     "watchlist": _proposal,
     "alerts": _alerts,

@@ -402,6 +402,7 @@ WRITES: dict[str, dict[str, Any]] = {
     "propose_watchlist_change": {},
     "load_skill": {"name": "none"},
     "propose_memory": {"fact": "I am patient."},
+    "propose_schedule": {"text": "Check my watchlist"},
 }
 
 

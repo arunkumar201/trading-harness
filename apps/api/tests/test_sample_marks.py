@@ -109,6 +109,7 @@ NO_PRICES = {
     "DELETE /api/v1/mcp-keys/{key_id}",
     "GET /api/v1/goals",
     "POST /api/v1/goals",
+    "PUT /api/v1/goals/{goal_id}",
     "PATCH /api/v1/goals/{goal_id}",
     "DELETE /api/v1/goals/{goal_id}",
     "POST /api/v1/goals/{goal_id}/runs",
@@ -132,6 +133,7 @@ LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
 NO_PRICE_TOOLS = {
     "load_skill",
+    "propose_schedule",
     "propose_memory",
     "get_world_events",
     "get_world_market_data",

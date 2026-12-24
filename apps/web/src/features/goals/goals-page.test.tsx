@@ -3,6 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { Goal, GoalReport, GoalRun } from "@/api/types";
+import { ScheduleView } from "@/features/chat/cards/work";
 import { renderPanel, signedInAs } from "@/test/render";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -200,4 +201,19 @@ it("edits a goal in place, starting from what it says now", async () => {
     "g1",
     { at: "08:30", weekdays: [0, 1, 2, 3, 4] },
   ]);
+});
+
+it("saves a schedule from the chat only when the person presses", async () => {
+  const createGoal = vi.fn<HarnessApi["createGoal"]>(async () => ({ goals: [], most_active: 5 }));
+  const { user } = renderPanel(
+    <ScheduleView id="call-1" proposal={{ text: "Check it", at: "18:00", weekdays: [4] }} />,
+    { ...signedInAs("trader"), createGoal },
+  );
+  expect(await screen.findByText("Every Friday at 18:00 IST")).toBeVisible();
+  expect(createGoal).not.toHaveBeenCalled();
+
+  await user.click(await button("Save schedule"));
+
+  expect(createGoal.mock.calls[0]?.[0]).toMatchObject({ text: "Check it", weekdays: [4] });
+  expect(await screen.findByText("Saved. Find it under Schedules.")).toBeVisible();
 });

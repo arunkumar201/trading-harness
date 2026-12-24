@@ -9,6 +9,7 @@ import {
   useResearchRefusal,
   useStartResearch,
 } from "@/api/research-queries";
+import { useCreateGoal } from "@/api/goal-queries";
 import { useRefusal } from "@/api/roles";
 import type {
   AccountSnapshot,
@@ -24,6 +25,7 @@ import type {
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { scheduleText } from "@/features/goals/words";
 import { ResearchProgress } from "@/features/research";
 import { triggerText } from "@/lib/alert-trigger";
 import {
@@ -36,11 +38,13 @@ import {
   toneClass,
   withPlainDates,
 } from "@/lib/format";
+import { indiaDay } from "@/lib/india-day";
 import { labelOf, toKey } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { isWaiting, orderName, statusWord } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 
+import { answerProposal, useProposals } from "../proposal";
 import { Change, type Column, Note, Stats, Table } from "./parts";
 import type { measures } from "./shapes";
 
@@ -297,6 +301,61 @@ export function ResearchPlanView({ plan }: { plan: ResearchPlan }) {
         >
           {isPending ? "Starting…" : "Start research"}
         </Button>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {errorMessage(error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const USUAL_DAYS = 30;
+export interface ScheduleProposal {
+  text: string;
+  at: string;
+  weekdays: number[];
+}
+
+/** A schedule that the chat suggests. Only the person's press saves it. */
+export function ScheduleView({ id, proposal }: { id: string; proposal: ScheduleProposal }) {
+  const { text, at, weekdays } = proposal;
+  const answer = useProposals(({ answers }) => answers[id]);
+  const refusal = useRefusal("trader", "Saving a schedule");
+  const { mutate, isPending, error } = useCreateGoal();
+  return (
+    <div className="flex flex-col items-start gap-2 px-3 py-2.5">
+      <p className="font-medium">{scheduleText({ at, weekdays })}</p>
+      <p className="break-words">
+        <bdi>{text}</bdi>
+      </p>
+      <p className="text-xs text-muted-foreground">
+        Runs for {USUAL_DAYS} days. It only reads: it can’t draft or place an order.
+      </p>
+      <p role="status" className="text-muted-foreground">
+        {answer === "done" && "Saved. Find it under Schedules."}
+        {answer === "dismissed" && "You dismissed this. Nothing was saved."}
+        {!answer && (refusal ?? "Nothing is saved until you confirm.")}
+      </p>
+      {!answer && !refusal && (
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            disabled={isPending}
+            onClick={() =>
+              mutate(
+                { text, at, weekdays, ends_on: indiaDay(Date.now(), USUAL_DAYS) },
+                { onSuccess: () => answerProposal(id, "done") },
+              )
+            }
+          >
+            Save schedule
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => answerProposal(id, "dismissed")}>
+            Dismiss
+          </Button>
+        </div>
       )}
       {error && (
         <p role="alert" className="text-destructive">
