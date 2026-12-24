@@ -1,4 +1,7 @@
 import type {
+  AiUsage,
+  ResearchEvent,
+  ResearchOptions,
   AccountSnapshot,
   AnnouncementFeed,
   AnnouncementsData,
@@ -117,6 +120,10 @@ export interface HarnessApi {
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
   /** Resolves at once. A run without a report yet is in `listBacktestJobs` until it is done. */
+  /** What research may be started now. */
+  getResearchOptions(options?: CallOptions): Promise<ResearchOptions>;
+  /** Every step of a run so far, then each new one. Ends when the run does. */
+  streamResearch(id: string, options?: CallOptions): AsyncIterable<ResearchEvent>;
   startBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestStarted>;
   /** Runs that wait or run now, and those of the last day that failed or were cancelled. */
   listBacktestJobs(options?: CallOptions): Promise<BacktestJob[]>;
@@ -206,6 +213,8 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
+  /** What the AI models cost over the last `days`. */
+  getAiUsage(days: number, options?: CallOptions): Promise<AiUsage>;
   listIntegrations(options?: CallOptions): Promise<Integration[]>;
   /** Rejects with status 409 when someone else changed it since `change.revision`. */
   changeIntegration(id: string, change: IntegrationChange): Promise<Integration>;

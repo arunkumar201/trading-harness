@@ -11,6 +11,7 @@ import {
   user,
   userList,
 } from "./admin-shapes";
+import { aiUsage, researchOptions } from "./analyst-shapes";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
@@ -49,6 +50,7 @@ import {
   backtestRuns,
   backtestStarted,
 } from "./research-shapes";
+import { streamResearch } from "./research-stream";
 import { fetchScreener } from "./screener";
 import { getSession, signIn, signOut } from "./session";
 import { Transport } from "./transport";
@@ -99,6 +101,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         body: { arguments: { ...args } } satisfies RequestBody<"ToolRunRequest">,
         signal,
       }),
+
+    getResearchOptions: ({ signal } = {}) =>
+      http.json("/api/v1/research/options", researchOptions, { signal }),
+    streamResearch: (run, { signal } = {}) => streamResearch(http, run, signal),
 
     listInstruments: ({ signal } = {}) =>
       http.json("/api/v1/market/instruments", instrumentList, { signal }),
@@ -284,6 +290,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getIntegrations: async ({ signal } = {}) =>
       (await http.json("/api/v1/integrations/summary", integrationSummaries, { signal }))
         .integrations,
+    getAiUsage: (days, { signal } = {}) =>
+      http.json(`/api/v1/admin/ai-usage?days=${days}`, aiUsage, { signal }),
     listIntegrations: async ({ signal } = {}) =>
       (await http.json("/api/v1/integrations", integrationList, { signal })).integrations,
     changeIntegration: (name, change) =>

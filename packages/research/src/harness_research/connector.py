@@ -212,6 +212,8 @@ class AnalystConnector:
             summary = f"Research on {symbol} failed. {record.error}"
         else:
             summary = f"Research on {symbol} is {record.status.value}."
+            if record.error:  # it was stopped by the app and not by the person
+                summary += f" {record.error}"
         return ToolResult(
             summary=summary,
             data=data,

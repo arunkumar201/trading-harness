@@ -93,7 +93,7 @@ function Start({ symbol, again }: { symbol: string; again: boolean }) {
         size="xs"
         variant="outline"
         disabled={isPending || refusal !== null}
-        onClick={() => mutate({ symbol, question: "" })}
+        onClick={() => mutate({ symbol, question: "", depth: "standard" })}
       >
         {isPending ? "Starting…" : again ? "Research again" : "Start research"}
       </Button>
