@@ -35,16 +35,35 @@ export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synth
 /** Whether this backend asks for a password, and whether this browser has given it. */
 export type Session = From<"SessionView", "required" | "authenticated"> &
   /** Backends from before the roles send neither. */
-  Partial<From<"SessionView", "role" | "name">>;
+  Partial<From<"SessionView", "role" | "name">> &
+  /** Backends from before two-step sign-in send none of these. */
+  Partial<From<"SessionView", "next" | "setup" | "seconds_left" | "idle_seconds_left">>;
 
 /** Each role may also do what the ones before it may. */
 export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Role[];
 export type Role = Api["Role"];
 
-export type User = From<"UserView", "name" | "role" | "created_at">;
+export type User = From<"UserView", "name" | "role" | "created_at"> &
+  Partial<
+    From<
+      "UserView",
+      "disabled" | "must_change_password" | "two_step" | "last_login_at" | "sessions"
+    >
+  >;
 /** The password is sent and never comes back. Never keep one in state, a cache or storage. */
-export type NewUser = From<"NewUserRequest", "name" | "role" | "password">;
-export type UserChange = Partial<{ role: Role; password: string }>;
+export type NewUser = From<"NewUserRequest", "name" | "role" | "password"> & {
+  /** Left out, it is: they choose their own at the first sign-in. */
+  temporary?: boolean;
+};
+export type UserChange = Partial<{ role: Role; password: string; disabled: boolean }>;
+
+/** Your own login. */
+export type OwnAccount = Required<Api["AccountView"]>;
+/** One of the places where you are signed in. */
+export type OwnSession = Required<Api["OwnSession"]>;
+/** For the authenticator app. Never keep it in a cache or storage. */
+export type TwoStepSetup = Required<Api["TwoStepSetup"]>;
+export type Permission = Required<Api["PermissionView"]>;
 
 // Market -----------------------------------------------------------------------------------------
 

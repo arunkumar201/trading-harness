@@ -107,7 +107,7 @@ async def test_a_viewer_reads_alerts_and_changes_none(connect: Connect) -> None:
         client.headers["Origin"] = "http://localhost"
         assert (await client.post("/api/v1/session", json={"password": PASSWORD})).is_success
         for role in ("admin", "viewer"):  # the first user has to be an admin
-            person = {"name": f"a-{role}", "role": role, "password": PASSWORD}
+            person = {"name": f"a-{role}", "role": role, "password": PASSWORD, "temporary": False}
             assert (await client.post("/api/v1/users", json=person)).status_code == 201
         viewer = client_for(client)
         viewer.headers["Origin"] = "http://localhost"

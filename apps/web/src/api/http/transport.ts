@@ -1,3 +1,5 @@
+import { isIdle } from "@/lib/activity";
+
 import { ApiError } from "../client";
 import type { Decode } from "./decode";
 import {
@@ -38,6 +40,16 @@ export class Transport {
     const { status, body } = await this.text(path, options);
     const data = parseJson(body, status);
     return decoded(() => decode(data, ""), status);
+  }
+
+  /** For a call that answers with nothing (null here) or with JSON. */
+  async jsonOrNothing<T>(
+    path: string,
+    decode: Decode<T>,
+    options: RequestOptions,
+  ): Promise<T | null> {
+    const { status, body } = await this.text(path, options);
+    return body ? decoded(() => decode(parseJson(body, status), ""), status) : null;
   }
 
   /** For calls whose answer has nothing to read. */
@@ -132,6 +144,8 @@ function init(
     credentials: "include",
     headers: {
       Accept: accept,
+      // Screens refresh by themselves. That must not keep an empty desk signed in.
+      ...(isIdle() ? { "X-User-Idle": "1" } : {}),
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),

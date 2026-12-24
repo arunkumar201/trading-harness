@@ -55,8 +55,22 @@ The top bar shows who is signed in and their role. A viewer reads; a trader also
 and uses the chat, backtests and research; an admin also allows trading again and has the Admin panel, with users
 and risk limits. The sample has no roles, so nothing is off there and there is no Admin panel.
 
-Changing users or limits needs a sign-in from the last few minutes. When it is older the panel asks for
-the password again and keeps what was typed. Passwords stay in their fields: never put one in React
+The way in is `features/auth`, and `features/account` is the person's own login, the users and what each role
+can do. `app/app.tsx` picks the screen from `GET /session`, and the address follows it:
+
+| Address                                                             | Screen                                                                                         |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `/sign-in?next=/account`                                            | Password, then the code of someone with two-step sign-in. `next` is only followed on this site |
+| `/setup`                                                            | The first admin, while there is no user. "Not now" is kept in this browser                     |
+| `/account`, `/account/sessions`, `/account/users`, `/account/roles` | The account pages                                                                              |
+| `/`                                                                 | The workspace                                                                                  |
+
+A temporary password, or two-step sign-in that the backend asks for, shows its own screen and nothing else until
+it is done. Calls made while nobody has touched the page for a minute carry `X-User-Idle`, so that a screen that
+refreshes by itself doesn't stay signed in. `features/session/session-guard.tsx` warns a minute before that end.
+
+Changing users, limits or two-step sign-in needs a sign-in from the last few minutes. When it is older the panel asks for
+the password again and keeps what was typed. Passwords and codes stay in their fields: never put one in React
 state, a query or mutation, storage or a log.
 
 ## When prices stop

@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from harness_api.alerts import Alerts, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Logins
+from harness_api.auth.account import OwnAccount
 from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.bus import RedisBus
@@ -85,6 +86,7 @@ class Services:
     sessions: Sessions
     audit: Audit
     logins: Logins
+    account: OwnAccount
     limits: RateLimits
     relay: OutboxRelay | None
     pool: BacktestPool
@@ -285,12 +287,14 @@ async def build_services(
         history_messages=settings.chat_history_messages,
         names=names,
     )
+    logins = Logins(sessions, audit, settings)
     services = Services(
         settings=settings,
         engine=engine,
         sessions=sessions,
         audit=audit,
-        logins=Logins(sessions, audit, settings),
+        logins=logins,
+        account=OwnAccount(sessions, audit, logins),
         limits=limits,
         relay=relay,
         pool=pool,

@@ -37,6 +37,10 @@ export interface SampleApiOptions {
   latencyMs?: number;
 }
 
+const noAccount = () =>
+  Promise.reject(
+    new ApiError("unsupported", "The sample runs in this browser and has no accounts."),
+  );
 const noAdmin = () =>
   Promise.reject(new ApiError("unsupported", "The sample has no users and its limits are fixed."));
 
@@ -178,11 +182,24 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       name: null,
     }),
     signIn: () => respond(() => undefined),
+    signInWithCode: () => respond(() => undefined),
     signOut: () => respond(() => undefined),
+    getOwnAccount: noAccount,
+    changePassword: noAccount,
+    listOwnSessions: noAccount,
+    endSession: noAccount,
+    endOtherSessions: noAccount,
+    beginTwoStep: noAccount,
+    confirmTwoStep: noAccount,
+    endTwoStep: noAccount,
+    newRecoveryCodes: noAccount,
+    listPermissions: noAccount,
     listUsers: noAdmin,
     addUser: noAdmin,
     changeUser: noAdmin,
     removeUser: noAdmin,
+    signOutUser: noAdmin,
+    resetTwoStep: noAdmin,
     getLimits: noAdmin,
     setLimits: noAdmin,
   };

@@ -271,3 +271,77 @@ it("loads the new limits when someone else changed them first", async () => {
   expect(await screen.findByText(/Loaded version 4/)).toBeVisible();
   expect(loss).toHaveValue("10000.00");
 });
+
+it("turns an account off and on, signs people out and resets their phone", async () => {
+  const meera: User = {
+    ...RAVI,
+    name: "meera",
+    disabled: true,
+    two_step: true,
+    sessions: 2,
+    must_change_password: true,
+  };
+  const changeUser = vi.fn(async () => meera);
+  const signOutUser = vi.fn(async () => {});
+  const resetTwoStep = vi.fn(async () => {});
+  const { user } = setup({
+    listUsers: async () => [ASHA, RAVI, meera],
+    changeUser,
+    signOutUser,
+    resetTwoStep,
+  });
+  const pick = async (name: string, item: RegExp, press: string) => {
+    await user.click(await screen.findByRole("button", { name: `More for ${name}` }));
+    await user.click(screen.getByRole("menuitem", { name: item }));
+    await user.click(button(press));
+  };
+  await pick("ravi", /Turn account off/, "Turn off");
+  expect(changeUser).toHaveBeenLastCalledWith("ravi", { disabled: true });
+  expect(await screen.findByText("ravi was turned off and signed out.")).toBeVisible();
+  expect(screen.getByRole("row", { name: /meera Turned off/ })).toBeVisible();
+  await pick("meera", /Turn account on/, "Turn on");
+  expect(changeUser).toHaveBeenLastCalledWith("meera", { disabled: false });
+  await pick("meera", /Sign out everywhere/, "Sign out");
+  expect(signOutUser).toHaveBeenCalledExactlyOnceWith("meera");
+  await pick("meera", /Reset two-step/, "Reset");
+  expect(resetTwoStep).toHaveBeenCalledExactlyOnceWith("meera");
+
+  // What can't be done says why.
+  await user.click(button("More for asha"));
+  expect(
+    screen.getByRole("menuitem", { name: /Turn account off \(this is you\)/ }),
+  ).toHaveAttribute("aria-disabled", "true");
+});
+
+it("makes a temporary password that can be read and passed on", async () => {
+  const addUser = vi.fn<HarnessApi["addUser"]>().mockResolvedValue(RAVI);
+  const { user } = setup({ addUser });
+  await user.click(await screen.findByRole("button", { name: "Add user" }));
+  await user.type(screen.getByLabelText("Name"), "meera");
+  await user.click(button("Generate"));
+  const field = screen.getByLabelText<HTMLInputElement>("Password");
+  expect(field).toHaveAttribute("type", "text");
+  expect(field.value).toMatch(/^[a-z2-9]{4}(-[a-z2-9]{4}){3}$/);
+  const { value } = field;
+  await user.click(button("Add user"));
+  expect(addUser.mock.calls[0]?.[0].password).toBe(value);
+});
+
+it("asks for the code too when the person who signs in again has two-step sign-in", async () => {
+  const changeUser = vi
+    .fn<HarnessApi["changeUser"]>()
+    .mockRejectedValueOnce(tooOld())
+    .mockResolvedValue(RAVI);
+  const signInWithCode = vi.fn(async () => {});
+  const { user } = setup({ changeUser, signIn: async () => "code" as const, signInWithCode });
+  await user.click(await screen.findByRole("button", { name: "More for ravi" }));
+  await user.click(screen.getByRole("menuitem", { name: /Turn account off/ }));
+  await user.click(button("Turn off"));
+  await user.type(await screen.findByLabelText("Your password"), "my own password{Enter}");
+  const code = await screen.findByLabelText("Code");
+  expect(code).toHaveFocus();
+  await user.type(code, "123456{Enter}");
+  expect(signInWithCode).toHaveBeenCalledExactlyOnceWith("123456");
+  await user.click(button("Turn off"));
+  expect(changeUser).toHaveBeenCalledTimes(2);
+});

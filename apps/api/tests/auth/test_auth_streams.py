@@ -73,7 +73,7 @@ async def test_the_chat_stops_with_the_role(connect: Connect) -> None:
     async with connect(model, harness_password=PASSWORD) as client:
         await sign_in(client)
         for name, role in (("boss", "admin"), ("asha", "trader")):
-            person = {"name": name, "role": role, "password": PASSWORD}
+            person = {"name": name, "role": role, "password": PASSWORD, "temporary": False}
             reply = await client.post("/api/v1/users", json=person, headers=OWN)
             assert reply.status_code == 201
         asha = client_for(client)

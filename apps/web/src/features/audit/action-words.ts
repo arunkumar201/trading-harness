@@ -16,6 +16,17 @@ const WORDS: Record<string, string> = {
   "session.login": "Signed in",
   "session.logout": "Signed out",
   "session.refused": "Sign-in refused",
+  "session.code_refused": "Sign-in code refused",
+  "session.recovery_code": "Recovery code used",
+  "session.locked": "Sign-in locked after too many tries",
+  "user.sign_out": "User signed out everywhere",
+  "user.two_step_reset": "User’s two-step sign-in reset",
+  "account.password": "Own password changed", // pragma: allowlist secret
+  "account.refused": "Own password or code refused",
+  "account.sign_out": "Own sessions ended",
+  "account.two_step_on": "Two-step sign-in turned on",
+  "account.two_step_off": "Two-step sign-in turned off",
+  "account.recovery_codes": "New recovery codes made",
 };
 
 /** An action that this version has no words for shows as the log has it. */

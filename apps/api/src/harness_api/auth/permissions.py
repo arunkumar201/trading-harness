@@ -1,0 +1,128 @@
+"""What each role may do, in words, for the screen that shows it.
+
+The routes are what decides (``roles.RoleCheck``). A test fails when a line here says something else
+than its routes do, and when a route that writes is on no line.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from harness_api.context import Role
+
+
+@dataclass(frozen=True, slots=True)
+class Permission:
+    key: str
+    area: str
+    label: str
+    needs: Role
+    routes: tuple[str, ...]
+    recent_login: bool = False
+
+
+_V, _T, _A = Role.VIEWER, Role.TRADER, Role.ADMIN
+PERMISSIONS: tuple[Permission, ...] = (
+    Permission(
+        "market.read",
+        "Markets and research",
+        "See prices, charts, news and forecasts",
+        _V,
+        (
+            "GET /market/instruments",
+            "GET /market/overview",
+            "GET /market/regime",
+            "GET /market/bars/{symbol}",
+            "GET /market/quotes",
+            "GET /market/stream",
+            "GET /market/announcements/{symbol}",
+            "GET /intelligence/events",
+            "GET /intelligence/impacts",
+            "GET /forecasts/rankings",
+            "GET /forecasts/stocks/{symbol}",
+            "GET /forecasts/stocks/{symbol}/history",
+            "GET /analysis/stream",
+        ),
+    ),
+    Permission(
+        "backtest.run",
+        "Markets and research",
+        "Run and stop backtests and research, and manage alerts",
+        _T,
+        (
+            "POST /research/backtests",
+            "POST /research/backtests/{run_id}/cancel",
+        ),
+    ),
+    Permission(
+        "chat.use",
+        "Markets and research",
+        "Ask the assistant",
+        _T,
+        ("POST /chat",),
+    ),
+    Permission(
+        "account.read",
+        "Paper trading",
+        "See the paper account, its orders, performance and risk",
+        _V,
+        (
+            "GET /paper/account",
+            "GET /paper/risk",
+            "GET /paper/performance",
+            "GET /paper/orders",
+        ),
+    ),
+    Permission(
+        "order.place",
+        "Paper trading",
+        "Place and cancel paper orders",
+        _T,
+        (
+            "POST /paper/orders",
+            "DELETE /paper/orders/{order_id}",
+            "POST /paper/drafts/{draft_id}/confirm",
+            "DELETE /paper/drafts/{draft_id}",
+        ),
+    ),
+    Permission(
+        "trading.stop",
+        "Paper trading",
+        "Stop all trading",
+        _T,
+        ("POST /paper/kill-switch", "POST /paper/trading-state"),
+    ),
+    # The two routes above take both. ``paper.set_trading_state`` asks for an admin on the way back.
+    Permission("trading.start", "Paper trading", "Allow trading again", _A, (), recent_login=True),
+    Permission(
+        "limits.change",
+        "Paper trading",
+        "Change the risk limits",
+        _A,
+        ("POST /paper/limits",),
+        recent_login=True,
+    ),
+    Permission(
+        "layout.save",
+        "Workspace",
+        "Save and delete layouts",
+        _T,
+        ("POST /preferences/layouts", "DELETE /preferences/layouts"),
+    ),
+    Permission("audit.read", "Administration", "Read the audit log", _V, ("GET /audit",)),
+    Permission("users.read", "Administration", "See who has an account", _A, ("GET /users",)),
+    Permission(
+        "users.manage",
+        "Administration",
+        "Add, change, turn off and remove users",
+        _A,
+        (
+            "POST /users",
+            "PATCH /users/{name}",
+            "DELETE /users/{name}",
+            "DELETE /users/{name}/sessions",
+            "DELETE /users/{name}/two-step",
+        ),
+        recent_login=True,
+    ),
+)

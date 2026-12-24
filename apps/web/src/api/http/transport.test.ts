@@ -216,15 +216,33 @@ describe("users and limits", () => {
       if (method === "DELETE") return new Response(null, { status: 204 });
       return json(path.endsWith("asha") ? { ...asha, role: "trader" } : asha);
     });
-    expect(await api.listUsers()).toEqual([asha]);
+    expect(await api.listUsers()).toEqual([
+      // What a backend from before these fields leaves out.
+      {
+        ...asha,
+        disabled: false,
+        must_change_password: false,
+        two_step: false,
+        last_login_at: null,
+        sessions: 0,
+      },
+    ]);
     await api.addUser({ name: "asha", role: "viewer", password: "a long password" });
     expect(await api.changeUser("asha", { role: "trader" })).toMatchObject({ role: "trader" });
     await api.removeUser("asha");
+    await api.signOutUser("asha");
+    await api.resetTwoStep("asha");
     expect(calls.map(({ method, path, body }) => [method, path, body])).toEqual([
       ["GET", "/api/v1/users", undefined],
-      ["POST", "/api/v1/users", { name: "asha", role: "viewer", password: "a long password" }],
+      [
+        "POST",
+        "/api/v1/users",
+        { name: "asha", role: "viewer", password: "a long password", temporary: true },
+      ],
       ["PATCH", "/api/v1/users/asha", { role: "trader" }],
       ["DELETE", "/api/v1/users/asha", undefined],
+      ["DELETE", "/api/v1/users/asha/sessions", undefined],
+      ["DELETE", "/api/v1/users/asha/two-step", undefined],
     ]);
   });
 
@@ -270,10 +288,47 @@ describe("session", () => {
     expect(calls[0]?.body).toEqual({ name: "asha", password: "secret" });
   });
 
+  it("says when a code has to follow, and keeps a wrong code apart from a session that ended", async () => {
+    const wrong = { error: { code: "wrong_code", message: "That code isn't right." } };
+    const late = { error: { code: "unauthorized", message: "Enter your password again." } };
+    const replies = [json({ next: "code" }, 202), json(wrong, 401), json(late, 401)];
+    const { api, calls } = apiWith(() => replies.shift() ?? new Response(null, { status: 204 }));
+    expect(await api.signIn("secret", "asha")).toBe("code");
+    expect(await failure(api.signInWithCode("000000"))).toMatchObject({ code: "wrong_code" });
+    expect(await failure(api.signInWithCode("123456"))).toMatchObject({ code: "unauthorized" });
+    await api.signInWithCode("654321");
+    expect(calls[1]).toMatchObject({ path: "/api/v1/session/code", body: { code: "000000" } });
+  });
+
+  it("tells the backend when nobody is at the screen", async () => {
+    vi.useFakeTimers();
+    const sent: (string | null)[] = [];
+    const api = createHttpApi({
+      fetch: async (_, init) => {
+        sent.push(new Headers(init?.headers).get("X-User-Idle"));
+        return json({ required: false, authenticated: false });
+      },
+    });
+    window.dispatchEvent(new Event("pointermove"));
+    await api.getSession();
+    vi.advanceTimersByTime(61_000);
+    await api.getSession();
+    window.dispatchEvent(new Event("keydown"));
+    await api.getSession();
+    vi.useRealTimers();
+    expect(sent).toEqual([null, "1", null]);
+  });
+
   it("reads whether a sign-in is needed, and who is signed in", async () => {
     const session = { required: true, authenticated: true, role: "trader", name: "asha" };
     const { api, paths } = apiWith(() => json(session));
-    expect(await api.getSession()).toEqual(session);
+    expect(await api.getSession()).toEqual({
+      ...session,
+      next: null,
+      setup: null,
+      seconds_left: null,
+      idle_seconds_left: null,
+    });
     expect(paths()).toEqual(["/api/v1/session"]);
   });
 

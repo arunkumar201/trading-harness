@@ -16,6 +16,7 @@ ACCOUNT = "/api/v1/paper/account"
 ORDERS = "/api/v1/paper/orders"
 ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
 OWN = {"Origin": "http://localhost"}
+NOTHING_MORE = {"next": None, "setup": None, "seconds_left": None, "idle_seconds_left": None}
 
 
 async def log_in(client: Client, password: str = PASSWORD) -> httpx.Response:
@@ -43,6 +44,7 @@ async def test_login_and_logout(connect: Connect) -> None:
             "authenticated": False,
             "role": None,
             "name": None,
+            **NOTHING_MORE,
         }
         assert (await client.get(ACCOUNT)).status_code == 401
         wrong = await log_in(client, "wrong password")
@@ -55,11 +57,15 @@ async def test_login_and_logout(connect: Connect) -> None:
         assert cookie.startswith("harness_session=")
         assert "httponly" in cookie and "samesite=strict" in cookie and "path=/" in cookie
         assert "secure" not in cookie  # localhost has no TLS
-        assert (await client.get(SESSION)).json() == {
+        now = (await client.get(SESSION)).json()
+        assert now["seconds_left"] > now["idle_seconds_left"]
+        assert now | {"seconds_left": None, "idle_seconds_left": None} == {
             "required": True,
             "authenticated": True,
             "role": "admin",
             "name": None,
+            **NOTHING_MORE,
+            "setup": "open",  # there is no user yet, and the owner may make the first
         }
         assert (await client.get(ACCOUNT)).status_code == 200
 
@@ -162,6 +168,8 @@ async def test_login_needs_a_password_to_be_set(connect: Connect) -> None:
             "authenticated": True,
             "role": "admin",
             "name": None,
+            **NOTHING_MORE,
+            "setup": "open",
         }
         reply = await log_in(client)
         assert reply.status_code == 409 and "HARNESS_PASSWORD" in reply.json()["error"]["message"]
@@ -251,6 +259,8 @@ async def test_an_open_api_only_answers_this_machine(
         "authenticated": allowed,
         "role": "admin" if allowed else None,
         "name": None,
+        **NOTHING_MORE,
+        "setup": "open" if allowed else "closed",
     }
     assert (await other.get("/healthz")).status_code == 200
 

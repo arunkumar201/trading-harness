@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { labelOf } from "@/lib/instrument";
 
-import { ActionResult } from "./action-result";
+import { ActionResult } from "@/features/session/action-result";
 import {
   changedFields,
   LIMIT_FIELDS,
@@ -19,7 +19,7 @@ import {
   type LimitTexts,
   withChanges,
 } from "./limit-fields";
-import { useAdminAction } from "./use-admin-action";
+import { useAdminAction } from "@/features/session/use-admin-action";
 
 export function LimitsSection() {
   const { data, error, refetch } = useLimits();

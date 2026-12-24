@@ -1,0 +1,288 @@
+import { ArrowLeftIcon, ClockAlertIcon, LoaderCircle, LockKeyholeIcon } from "lucide-react";
+import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
+
+import { ApiError, errorMessage } from "@/api/client";
+import { useApi } from "@/api/context";
+import { CodeField } from "@/components/code-field";
+import { PasswordField } from "@/components/password-field";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import type { SignInReason } from "@/lib/route";
+
+import { AuthFrame } from "./auth-frame";
+
+interface Props {
+  onSignedIn: () => void | Promise<void>;
+  /** The password was right before the page was loaded again, so only the code is missing. */
+  startAtCode?: boolean;
+  /** Why the sign-in shows, when the person was in a moment ago. */
+  reason?: SignInReason | null;
+}
+
+const REASONS: Record<SignInReason, string> = {
+  ended:
+    "Your session ended, because it ran out or was ended from somewhere else. Sign in to go back to where you were.",
+  "signed-out": "You are signed out.",
+};
+
+/** Too many tries, or an account that is turned off: trying again now can't help. */
+const isLocked = (error: unknown): boolean =>
+  error instanceof ApiError &&
+  (error.code === "too_many_requests" ||
+    error.code === "rate_limited" ||
+    error.code === "account_off");
+
+export function SignIn({ onSignedIn, startAtCode = false, reason = null }: Props) {
+  const [atCode, setAtCode] = useState(startAtCode);
+  const [why, setWhy] = useState<string | null>(reason && REASONS[reason]);
+  if (atCode) {
+    return (
+      <CodeStep
+        onSignedIn={onSignedIn}
+        onBack={(message) => {
+          setWhy(message);
+          setAtCode(false);
+        }}
+      />
+    );
+  }
+  return <PasswordStep why={why} onSignedIn={onSignedIn} onCode={() => setAtCode(true)} />;
+}
+
+interface PasswordStepProps {
+  why: string | null;
+  onSignedIn: () => void | Promise<void>;
+  onCode: () => void;
+}
+
+function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
+  const api = useApi();
+  const id = useId();
+  const nameField = useRef<HTMLInputElement>(null);
+  // The password stays in the field and out of React state, so it is gone once the field is cleared.
+  const field = useRef<HTMLInputElement>(null);
+  const [name, setName] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => nameField.current?.focus(), []);
+
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const input = field.current;
+    if (busy || !input) return;
+    const password = input.value;
+    input.value = "";
+    if (!password) {
+      setError("Enter your password.");
+      input.focus();
+      return;
+    }
+    setError(null);
+    setLocked(null);
+    setBusy(true);
+    let answer;
+    try {
+      answer = await (name.trim() ? api.signIn(password, name.trim()) : api.signIn(password));
+    } catch (reason) {
+      (isLocked(reason) ? setLocked : setError)(errorMessage(reason));
+      setBusy(false);
+      input.focus();
+      return;
+    }
+    if (answer === "code") return onCode();
+    await onSignedIn();
+    setBusy(false);
+  };
+
+  return (
+    <AuthFrame
+      title="Sign in to the workspace"
+      footer={
+        <details className="group">
+          <summary className="w-fit rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
+            Can’t sign in?
+          </summary>
+          <ul className="mt-2 grid list-disc gap-1 pl-4">
+            <li>An admin of your workspace can give you a temporary password, or an account.</li>
+            <li>
+              Whoever runs the server can sign in without a name, with the owner password from its
+              settings.
+            </li>
+          </ul>
+        </details>
+      }
+    >
+      {why && (
+        <Notice icon={<ClockAlertIcon aria-hidden className="size-4" />} role="status">
+          {why}
+        </Notice>
+      )}
+      {locked && (
+        <Notice icon={<LockKeyholeIcon aria-hidden className="size-4" />} role="alert" bad>
+          {locked}
+        </Notice>
+      )}
+      <form
+        noValidate
+        onSubmit={(event) => void submit(event)}
+        aria-label="Sign in to the workspace"
+        aria-busy={busy}
+        className="grid gap-4"
+      >
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${id}-name`}>Name</Label>
+          <Input
+            ref={nameField}
+            id={`${id}-name`}
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            maxLength={32}
+            readOnly={busy}
+            aria-describedby={`${id}-hint`}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+          <p id={`${id}-hint`} className="text-xs text-muted-foreground">
+            Leave it empty to use the owner password.
+          </p>
+        </div>
+        <PasswordField
+          label="Password"
+          ref={field}
+          autoComplete="current-password"
+          readOnly={busy}
+          error={error}
+        />
+        <Button type="submit" disabled={busy} className="mt-1">
+          {busy && <LoaderCircle className="animate-spin" aria-hidden />}
+          {busy ? "Signing in" : "Sign in"}
+        </Button>
+      </form>
+    </AuthFrame>
+  );
+}
+
+interface CodeStepProps {
+  onSignedIn: () => void | Promise<void>;
+  onBack: (why: string | null) => void;
+}
+
+function CodeStep({ onSignedIn, onBack }: CodeStepProps) {
+  const api = useApi();
+  const field = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const [recovery, setRecovery] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [locked, setLocked] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const input = field.current;
+    if (busy || !input) return;
+    const code = input.value.trim();
+    if (code.replace(/\W/g, "").length < (recovery ? 16 : 6)) {
+      setError(recovery ? "Enter all 16 characters." : "Enter all 6 digits.");
+      input.focus();
+      return;
+    }
+    input.value = "";
+    setError(null);
+    setLocked(null);
+    setBusy(true);
+    try {
+      await api.signInWithCode(code);
+    } catch (reason) {
+      setBusy(false);
+      // The time for the second step is over.
+      if (reason instanceof ApiError && reason.code === "unauthorized")
+        return onBack(reason.message);
+      (isLocked(reason) ? setLocked : setError)(errorMessage(reason));
+      input.focus();
+      return;
+    }
+    await onSignedIn();
+    setBusy(false);
+  };
+
+  return (
+    <AuthFrame
+      title="Two-step sign-in"
+      lead={
+        recovery
+          ? "Enter one of the recovery codes that you saved. It works once."
+          : "Open your authenticator app and enter the code for Trading harness."
+      }
+      footer={
+        <button
+          type="button"
+          onClick={() => {
+            setError(null);
+            setRecovery(!recovery);
+          }}
+          className="rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          {recovery ? "Use the code from the app" : "Lost your phone? Use a recovery code"}
+        </button>
+      }
+    >
+      {locked && (
+        <Notice icon={<LockKeyholeIcon aria-hidden className="size-4" />} role="alert" bad>
+          {locked}
+        </Notice>
+      )}
+      <form
+        ref={form}
+        noValidate
+        onSubmit={(event) => void submit(event)}
+        aria-label="Two-step sign-in"
+        aria-busy={busy}
+        className="grid gap-4"
+      >
+        <CodeField
+          key={recovery ? "recovery" : "app"}
+          ref={field}
+          recovery={recovery}
+          readOnly={busy}
+          error={error}
+          onComplete={() => form.current?.requestSubmit()}
+        />
+        <Button type="submit" disabled={busy}>
+          {busy && <LoaderCircle className="animate-spin" aria-hidden />}
+          {busy ? "Checking" : "Continue"}
+        </Button>
+        <Button type="button" variant="ghost" disabled={busy} onClick={() => onBack(null)}>
+          <ArrowLeftIcon aria-hidden /> Use another account
+        </Button>
+      </form>
+    </AuthFrame>
+  );
+}
+
+interface NoticeProps {
+  icon: ReactNode;
+  role: "status" | "alert";
+  bad?: boolean;
+  children: ReactNode;
+}
+
+function Notice({ icon, role, bad = false, children }: NoticeProps) {
+  return (
+    <div
+      role={role}
+      className={
+        bad
+          ? "flex gap-2 rounded-md border border-destructive/50 bg-card p-3 text-destructive"
+          : "flex gap-2 rounded-md border bg-card p-3"
+      }
+    >
+      <span className="mt-0.5 shrink-0">{icon}</span>
+      <p>{children}</p>
+    </div>
+  );
+}

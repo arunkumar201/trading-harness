@@ -365,28 +365,64 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 
 | Method and path | Body | Returns |
 |---|---|---|
-| `GET /api/v1/session` | | `{"required":bool,"authenticated":bool,"role":Role\|null,"name":str\|null}`, always open |
-| `POST /api/v1/session` | `{"name":str\|null,"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 401 when wrong; 429 after too many tries; 409 `login_off` with no password set |
-| `DELETE /api/v1/session` | | 204, cookie cleared |
+| `GET /api/v1/session` | | `SessionView`, always open |
+| `POST /api/v1/session` | `{"name":str\|null,"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 202 `{"next":"code"}` and a cookie `harness_login_step` when a code is needed; 401 `wrong_password`; 403 `account_off`; 429 after too many tries, with `Retry-After`; 409 `login_off` with no password set |
+| `POST /api/v1/session/code` | `{"code":str}` | 204 and `harness_session`; 401 `wrong_code`, or 401 `unauthorized` when the five minutes after the password are over. The code is six digits from the authenticator app, or a recovery code |
+| `DELETE /api/v1/session` | | 204, cookies cleared |
+| `GET /api/v1/account` | | `AccountView`: your own login |
+| `POST /api/v1/account/password` | `{"current","new"}` | 204 and a new `harness_session`. Every other session of yours ends; 401 `wrong_password` |
+| `GET /api/v1/account/sessions` | | `{"sessions":[OwnSession]}`: where you are signed in |
+| `DELETE /api/v1/account/sessions` | | `{"ended":int}`: all but the one that asks |
+| `DELETE /api/v1/account/sessions/{session_id}` | | 204; 404 when it isn't yours or has ended |
+| `POST /api/v1/account/two-step` | | `{"secret","uri"}` for the authenticator app. It counts after the next call |
+| `POST /api/v1/account/two-step/confirm` | `{"code"}` | `{"recovery_codes":[str]}`, ten, shown this once. Your other sessions end |
+| `DELETE /api/v1/account/two-step` | | 204, off |
+| `POST /api/v1/account/recovery-codes` | | `{"recovery_codes":[str]}` in place of the old ones |
+| `GET /api/v1/permissions` | | `{"permissions":[{"key","area","label","roles":[Role],"recent_login":bool}]}`: what each role may do |
 | `GET /api/v1/users` | | `{"users":[User]}` |
-| `POST /api/v1/users` | `{"name","role":Role,"password"}` | 201 `User`; 409 when the name is taken |
-| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?}` | `User`. A new password signs them out |
+| `POST /api/v1/users` | `{"name","role":Role,"password","temporary"?:true}` | 201 `User`; 409 when the name is taken |
+| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?,"temporary"?:true,"disabled"?}` | `User`. A new password or `disabled: true` signs them out |
 | `DELETE /api/v1/users/{name}` | | 204, and they are signed out |
+| `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
+| `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
 
-`Role = "viewer"|"trader"|"admin"`, `User = {"name","role","created_at"}`. Each role may also do what the ones before
-it may, and a role that is too low gets 403 `forbidden`:
+`SessionView = {"required","authenticated","role":Role|null,"name":str|null,"next","setup","seconds_left","idle_seconds_left"}`:
+
+- `next` is what this person does first: `"code"` (not authenticated yet), `"change_password"` or `"set_up_two_step"`. While it is
+  one of the last two, `role` is null and every call but `/session` and `/account` gets 403 `step_required`.
+- `setup` is `"open"` when there is no user yet and the caller may make the first admin with `POST /users`, and `"closed"` when nobody
+  can get in from there until someone sets up a login on the server.
+- `seconds_left` is the time until the session ends, and `idle_seconds_left` until it ends if nobody uses it before then.
+
+`Role = "viewer"|"trader"|"admin"`,
+`User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
+the ones before it may, and a role that is too low gets 403 `forbidden`:
 
 - **viewer** reads: every GET but `/users`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
 - **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
 
+A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
+
 Who is who:
 
-- With a name it is a user. The first one is made with `python -m harness_api.auth create-admin`, which asks for the
-  password. There is always at least one admin: a change that would leave none is a 409.
-- Without a name it is the owner, an admin, with the password in `HARNESS_PASSWORD`.
+- With a name it is a user. The first one is made on the setup screen, or with `python -m harness_api.auth create-admin`, which asks for
+  the password. There is always at least one admin who can sign in: a change that would leave none is a 409.
+- Without a name it is the owner, an admin, with the password in `HARNESS_PASSWORD`. That password can't be changed in the app and has
+  no second step, so keep it for emergencies once there are users.
 - A caller on this machine is an admin while there is no password, no token and no user.
+
+Passwords and codes:
+
+- A password has 12 characters or more, and the most common patterns are refused. One that somebody else chose is temporary: it only
+  opens the change to one of your own, and runs out after 7 days.
+- Tries count for 15 minutes, right ones aside: 5 from one address (`LOGIN_ATTEMPTS_PER_CLIENT`), 10 for one name from everywhere
+  (`LOGIN_ATTEMPTS_PER_NAME`, whether or not the name exists) and 100 in all (`LOGIN_ATTEMPTS_TOTAL`). Wrong codes count too.
+- `TWO_STEP_REQUIRED` (`nobody`, `admins` or `everyone`) says who must use an authenticator app. A code works once.
+- A session ends `SESSION_IDLE_MINUTES` (60) after the last use and `SESSION_HOURS` (12) after the sign-in. A call with the header
+  `X-User-Idle` is not use: the web app sends it while nobody touches the screen.
+- With no admin who can get in, `python -m harness_api.auth reset` on the server gives someone a temporary password.
 
 Chats, backtests, order drafts and research runs belong to whoever made them:
 
