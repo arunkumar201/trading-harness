@@ -152,7 +152,7 @@ class Agent:
         outcomes = await runtime.context.turn.run_all(calls[:_MAX_CALLS_PER_STEP])
         replies: list[AnyMessage] = [
             ToolMessage(
-                content=self._for_model(outcome)
+                content=for_model(outcome, self._result_chars)
                 if isinstance(outcome, ToolResult)
                 else orjson.dumps({"error": str(outcome)}).decode(),
                 tool_call_id=call.call_id,
@@ -173,21 +173,23 @@ class Agent:
         ]
         return {"messages": replies}
 
-    def _for_model(self, result: ToolResult) -> str:
-        """Facts that must survive go first; only the bulky detail is cut."""
-        data = _mark(result.data, frozenset(result.untrusted_text))
-        detail = orjson.dumps(data).decode()
-        body: dict[str, Any] = {
-            "summary": result.summary,
-            "source": result.source,
-            "as_of": result.as_of,
-            "synthetic": result.synthetic,
-        }
-        if len(detail) <= self._result_chars:
-            body["data"] = data
-        else:
-            body["data_cut_short"] = detail[: self._result_chars]
-        return orjson.dumps(body).decode()
+
+def for_model(result: ToolResult, result_chars: int) -> str:
+    """What an AI model reads of a result: facts that must survive first, only the detail is cut,
+    and text from outside marked as such."""
+    data = _mark(result.data, frozenset(result.untrusted_text))
+    detail = orjson.dumps(data).decode()
+    body: dict[str, Any] = {
+        "summary": result.summary,
+        "source": result.source,
+        "as_of": result.as_of,
+        "synthetic": result.synthetic,
+    }
+    if len(detail) <= result_chars:
+        body["data"] = data
+    else:
+        body["data_cut_short"] = detail[:result_chars]
+    return orjson.dumps(body).decode()
 
 
 def _mark(value: Any, outside: frozenset[str]) -> Any:

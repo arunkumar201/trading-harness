@@ -18,6 +18,7 @@ from harness_api.auth import two_step
 from harness_api.auth.passwords import hash_password, matches, weakness
 from harness_api.context import Role, caller
 from harness_api.db import (
+    BrokerConnectionRow,
     CompanyIdentityRow,
     GuideRow,
     InvitationRow,
@@ -25,6 +26,7 @@ from harness_api.db import (
     LoginAttemptRow,
     LoginSessionRow,
     LoginStepRow,
+    McpKeyRow,
     Sessions,
     UserRow,
     WatchlistRow,
@@ -286,6 +288,11 @@ class Users:
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
+            # Their brokers and the keys of their assistants end with the login.
+            await session.execute(
+                delete(BrokerConnectionRow).where(BrokerConnectionRow.owner_id == user.id)
+            )
+            await session.execute(delete(McpKeyRow).where(McpKeyRow.owner_id == user.id))
             await session.execute(
                 delete(CompanyIdentityRow).where(CompanyIdentityRow.user_id == user.id)
             )

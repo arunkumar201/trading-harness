@@ -644,6 +644,24 @@ screen says "Price not set". No call takes a card.
   retries too, and deleting a chat gives nothing back. A backtest that was done before, a request for research that is already
   waiting and work that doesn't start are not counted.
 
+## Your brokers and your own assistant
+
+A person connects their own broker to see what they hold. It reads only: no address here places, changes or cancels
+an order. The only brokers are practice ones inside the app (`practice` for India, `practice-global`,
+`practice-currency`), so no real account is reached. A connection is its owner's alone, also inside an organisation.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/brokers` | | `Brokers = {"brokers":[{"id","title","sample":bool,"markets":[str],"currencies":[str],"notice","state":"not_connected\|waiting\|connected\|login_needed","account_label":str\|null,"connected_at","expires_at"}]}` |
+| `POST /api/v1/brokers/{broker}/connect` | | `{"state","login_url":str\|null}`. Trader, a person, signed in a few minutes ago. With no `login_url` the app shows the login itself and the code is `practice` |
+| `POST /api/v1/brokers/{broker}/callback` | `{"state","code"}` | `Brokers`; 409 when `state` ran out (10 minutes) or was used |
+| `DELETE /api/v1/brokers/{broker}` | | `Brokers`; 404 when it isn't connected |
+| `GET /api/v1/brokers/{broker}/portfolio` | | `{"holdings":[{"symbol","market","asset_type":"equity\|etf\|currency_future","currency","quantity","multiplier","average_price","last_price","value","profit"}],"cash":[{"currency","amount"}],"as_of"}`. Amounts are text and stay in their own currency. 409 when a login is needed: each day's ends at 06:00 India time |
+| `GET /api/v1/mcp-keys` | | `Keys = {"path":"/api/v1/mcp","keys":[{"id","name","created_at","expires_at","last_used_at"}]}` |
+| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days |
+| `DELETE /api/v1/mcp-keys/{id}` | | `Keys` |
+| `POST /api/v1/mcp` | MCP (JSON-RPC, streamable HTTP, stateless) | Opens with `Authorization: Bearer <key>` and nothing else. Offers the tools that only read, `get_broker_holdings` among them, as its maker. At most 60 tool calls a minute |
+
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is

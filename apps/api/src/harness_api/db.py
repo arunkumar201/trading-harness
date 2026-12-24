@@ -482,6 +482,37 @@ class AlertTargetRow(Tenant, Base):
     changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class BrokerConnectionRow(Tenant, Base):
+    """A person's link to their broker. See ``harness_api.broker_connections``."""
+
+    __tablename__ = "broker_connections"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    owner_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    broker: Mapped[str] = mapped_column(String(32), primary_key=True)
+    state_hash: Mapped[str | None] = mapped_column(String(64))  # of a login that is under way
+    state_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    account_label: Mapped[str | None] = mapped_column(String(64))
+    sealed: Mapped[str | None] = mapped_column(Text)  # the broker's token, encrypted
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    connected_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class McpKeyRow(Tenant, Base):
+    """A key with which a person's own AI assistant reads this app. See ``harness_api.mcp_keys``."""
+
+    __tablename__ = "mcp_keys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    owner_id: Mapped[str] = mapped_column(String(32))
+    user_id: Mapped[str | None] = mapped_column(String(32))  # none for the owner's password
+    name: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
 class LoginSessionRow(Tenant, Base):
     __tablename__ = "login_sessions"
 

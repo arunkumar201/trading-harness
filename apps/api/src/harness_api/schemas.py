@@ -1219,3 +1219,56 @@ class CustomerPlanRequest(_Body):
 
 class PlanRequest(_Body):
     plan: PlanKey
+
+
+class BrokerView(BaseModel):
+    id: str
+    title: str
+    sample: bool = Field(description="A practice broker inside this app, with made-up figures.")
+    markets: list[str]
+    currencies: list[str]
+    notice: str = Field(description="What to read before connecting.")
+    state: Literal["not_connected", "waiting", "connected", "login_needed"] = Field(
+        description="`login_needed`: connected, but the broker's login for today has ended."
+    )
+    account_label: str | None
+    connected_at: datetime | None
+    expires_at: datetime | None = Field(description="When today's login ends.")
+
+
+class BrokerList(BaseModel):
+    brokers: list[BrokerView]
+
+
+class BrokerLogin(BaseModel):
+    state: str = Field(description="Send it back with what the login returns. Works once.")
+    login_url: str | None = Field(
+        description="The broker's own login page, or null when the app shows the login itself."
+    )
+
+
+class BrokerCallbackRequest(_Body):
+    state: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=1, max_length=1024)
+
+
+class McpKeyView(BaseModel):
+    id: str
+    name: str
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None
+
+
+class McpKeyList(BaseModel):
+    path: str = Field(description="Where an assistant connects, on the address of this app.")
+    keys: list[McpKeyView]
+
+
+class NewMcpKey(McpKeyView):
+    path: str
+    key: str = Field(description="Shown this once.")
+
+
+class McpKeyRequest(_Body):
+    name: str = Field(min_length=1, max_length=60, description="Which assistant it is for.")

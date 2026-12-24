@@ -30,6 +30,7 @@ from harness_api.db import (
     AuditRow,
     BacktestRow,
     Base,
+    BrokerConnectionRow,
     ConversationRow,
     CustomerLimitRow,
     DailyPriceDayRow,
@@ -40,6 +41,7 @@ from harness_api.db import (
     LedgerEntryRow,
     LedgerLineRow,
     LoginSessionRow,
+    McpKeyRow,
     MessageRow,
     ModelRow,
     OrderDraftRow,
@@ -97,6 +99,8 @@ chats.json          your conversations with the assistant, every message
 backtests.json      your finished backtests, with their full reports
 research.json       your research runs and their reports
 order_drafts.json   orders that the chat prepared for you
+brokers.json        the brokers you connected, without their login tokens
+assistant_keys.json the keys you made for your own assistant, without the keys themselves
 activity.json       what the activity log says about you: sign-ins, orders and changes
 
 Times are in UTC. Each file is JSON, which opens in a text editor and can be read by other programs.
@@ -234,6 +238,20 @@ class DataExport:
             self._read(
                 select(OrderDraftRow).where(OrderDraftRow.owner_id == who.owner),
                 lambda row: _all_columns(row, without=("owner_id",)),
+            ),
+        )
+        await archive.rows(
+            "brokers.json",
+            self._read(
+                select(BrokerConnectionRow).where(BrokerConnectionRow.owner_id == who.owner),
+                lambda row: _columns(row, "broker", "account_label", "connected_at", "expires_at"),
+            ),
+        )
+        await archive.rows(
+            "assistant_keys.json",
+            self._read(
+                select(McpKeyRow).where(McpKeyRow.owner_id == who.owner),
+                lambda row: _columns(row, "id", "name", "created_at", "expires_at", "last_used_at"),
             ),
         )
         about = select(AuditRow).where(concerns(who.user)).order_by(AuditRow.seq)

@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import structlog
+from harness.brokers import practice_brokers
 from harness.connectors import MarketConnector
 from harness.market import (
     BhavcopyProvider,
@@ -29,6 +30,7 @@ from harness_monitoring.notify.settings import NotifySettings
 from harness_research import Isolation, Limits, Research, build_research
 from harness_research.india import NSE_LARGE_CAPS
 from langchain_core.language_models import BaseChatModel
+from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
@@ -44,6 +46,7 @@ from harness_api.backtests import BacktestPool, PooledResearchConnector, Provide
 from harness_api.billing import Billing, Meter, SampleBilling
 from harness_api.billing.ai import AiMeter
 from harness_api.billing.alerts import MeteredAlerts
+from harness_api.broker_connections import BrokerConnections, BrokerTools
 from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
@@ -72,6 +75,8 @@ from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.mail import Mail
+from harness_api.mcp_keys import McpKeys
+from harness_api.mcp_server import mcp_sessions
 from harness_api.organisations import NotKeptApart, Organisations
 from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
@@ -136,6 +141,9 @@ class Services:
     forecasts: ForecastReader
     registry: ToolRegistry
     runner: ToolRunner
+    brokers: BrokerConnections
+    mcp_keys: McpKeys
+    mcp: StreamableHTTPSessionManager
     announcements: AnnouncementStore
     worldmonitor: WorldMonitorConnector
     world_events: EventStore
@@ -354,6 +362,14 @@ async def build_services(
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
     registry.register(ProposalConnector(provider))
+    brokers = BrokerConnections(
+        sessions,
+        audit,
+        practice_brokers(provider, overrides.clock),
+        settings.broker_tokens_secret,
+        clock=overrides.clock,
+    )
+    registry.register(BrokerTools(brokers))
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -442,6 +458,9 @@ async def build_services(
         forecasts=forecasts,
         registry=registry,
         runner=runner,
+        brokers=brokers,
+        mcp_keys=McpKeys(sessions, audit, logins, clock=overrides.clock),
+        mcp=mcp_sessions(runner, limits, result_chars=settings.chat_tool_result_chars),
         announcements=announcements,
         worldmonitor=worldmonitor,
         world_events=EventStore(sessions, provider),

@@ -31,6 +31,7 @@ dependencies = [
     "opentelemetry-exporter-otlp-proto-http>=1.46.2",
     "httpcore>=1.0",
     "pyjwt>=2.10",
+    "mcp>=2.4.1",
 ]
 
 [tool.uv.sources]
