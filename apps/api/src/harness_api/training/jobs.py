@@ -12,7 +12,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable, Coroutine, Mapping
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass
+from contextlib import AbstractContextManager, nullcontext
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,7 @@ from harness_prediction.registry import RegistryError
 from harness_prediction.universe import most_traded
 
 from harness_api.backtests import ProviderFactory, Worker, loaded
+from harness_api.context import acting_as, caller
 from harness_api.forecasts import SERVING, Models, RegistryRefusal, Stage
 from harness_api.training.settings import MLFLOW, QLIB, LightGbmIntegration, read_moves
 from harness_api.worker.jobs.backtest import limit_memory
@@ -49,6 +51,8 @@ TRAIN = "train_model"
 STAGE = "model_stage"
 SYNC = "mlflow_sync"
 SPECS = {spec.key: spec for spec in DEFAULT_SPECS}
+WHO_ASKED = ("kind", "user", "session", "trace_id")
+"""Of the caller, for the audit log."""
 _THREADS = 2
 _LOOK_AGAIN = timedelta(seconds=15)
 _SCHEDULE = "the schedule"
@@ -63,6 +67,14 @@ class Asked:
     years: int
     memory_mb: int
     real_moves: tuple[str, ...]
+
+
+def _as_who_asked(run: Run) -> AbstractContextManager[None]:
+    """For the audit log. A training of the schedule has nobody who asked."""
+    who = run.payload.get("caller")
+    if who is None:
+        return nullcontext()
+    return acting_as(replace(caller(), **{field: who[field] for field in WHO_ASKED}))
 
 
 def first_day(calendar: SessionCalendar, last: date, years: int) -> date:
@@ -182,7 +194,8 @@ class ModelJobs:
         files = FileModelRegistry(self._folder / "models")
         card = await in_thread(files.card, model_id)
         digest = await in_thread(files.digest, model_id)
-        new = await self._models.add(card, digest, run.payload["by"])
+        with _as_who_asked(run):
+            new = await self._models.add(card, digest, run.payload["by"])
         failed = sum(not check.passed for check in card.checks)
         log.info("model_trained", model=model_id, new=new, failed_checks=failed)
         await run.save({"model": model_id, "new": new, "failed_checks": failed})
@@ -214,9 +227,10 @@ class ModelJobs:
                 )
                 if digest != model.artifact_hash:
                     raise Failed(f"The files of {model_id} are not the ones that were registered.")
-            await self._models.move(
-                model_id, stage, person=run.payload["by"], reason=run.payload["reason"]
-            )
+            with _as_who_asked(run):
+                await self._models.move(
+                    model_id, stage, person=run.payload["by"], reason=run.payload["reason"]
+                )
         except (RegistryError, RegistryRefusal) as error:
             raise Failed(str(error)) from None
         if stage in SERVING:
@@ -226,4 +240,4 @@ class ModelJobs:
             await self._queue.add(NewJob(f"forecast:{day}:{model_id}", "forecast", what))
 
 
-__all__ = ["SPECS", "STAGE", "SYNC", "TRAIN", "Asked", "ModelJobs", "training_data"]
+__all__ = ["SPECS", "STAGE", "SYNC", "TRAIN", "WHO_ASKED", "Asked", "ModelJobs", "training_data"]

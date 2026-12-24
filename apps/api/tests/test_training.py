@@ -121,6 +121,11 @@ async def test_train_read_and_move_a_model(connect: Connect, tmp_path: Path) -> 
         )
         assert await queue.get(f"forecast:2026-12-18:{model['id']}") is not None
 
+        # The worker made the changes, but the log says who asked for them.
+        entries = (await client.get("/api/v1/audit")).json()["entries"]
+        actors = {e["action"]: e["actor"] for e in entries if e["action"].startswith("model.")}
+        assert actors == {"model.stage": "local", "model.added": "local"}
+
 
 async def test_the_worker_refuses_what_the_screen_would_too(
     connect: Connect, tmp_path: Path
