@@ -8,8 +8,9 @@ from __future__ import annotations
 
 _HINTS = {
     "market": (
-        "MARKET_PROVIDER=bhavcopy in .env shows real daily prices. Load them first with "
-        "`oq sync --start 2024-01-01 --end 2024-12-31`. OPENQUANT_DATA_DIR is their folder."
+        "MARKET_PROVIDER=bhavcopy in .env and a restart show the NSE prices that the worker "
+        "collects. Turn on NSE daily prices in Admin > Integrations and load past days in the "
+        "Data panel first."
     ),
     "worldmonitor": (
         "WORLDMONITOR_URL and WORLDMONITOR_API_KEY in .env connect it. "

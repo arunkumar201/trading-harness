@@ -37,6 +37,8 @@ const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
     meta: { ...REAL, adjusted: false, issues: ["2 x missing session"] },
   }),
   getServices: async () => services,
+  getDailySources: async () => [],
+  listBackfills: async () => [],
   getEvents: async () => news({ health: "down", detail: "It stopped answering at 10:00." }),
   ...extra,
 });

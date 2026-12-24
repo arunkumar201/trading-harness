@@ -38,6 +38,8 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /market/quotes",
             "GET /market/stream",
             "GET /market/announcements/{symbol}",
+            "GET /data/status",
+            "GET /data/backfills",
             "GET /intelligence/events",
             "GET /intelligence/impacts",
             "GET /forecasts/rankings",
@@ -130,6 +132,13 @@ PERMISSIONS: tuple[Permission, ...] = (
             "DELETE /users/{name}/two-step",
         ),
         recent_login=True,
+    ),
+    Permission(
+        "prices.load",
+        "Administration",
+        "Load the prices of past days, and stop that",
+        _A,
+        ("POST /data/backfills", "POST /data/backfills/{id}/cancel"),
     ),
     Permission(
         "integrations.read",

@@ -766,6 +766,8 @@ class DailySourceStatus(BaseModel):
 
     source: Literal["sample", "nse", "bse"]
     synthetic: bool
+    collecting: bool = Field(description="The worker asks for each new day")
+    on_screen: bool = Field(description="The app's prices are these")
     last_complete_session: date | None
     expected_session: date | None
     late: bool

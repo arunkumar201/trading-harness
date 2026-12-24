@@ -38,6 +38,8 @@ const ACTIONS: Record<string, { words: string; group: Exclude<Group, "all"> }> =
   "account.two_step_on": { words: "Turned two-step sign-in on", group: "people" },
   "account.two_step_off": { words: "Turned two-step sign-in off", group: "people" },
   "account.recovery_codes": { words: "Made new recovery codes", group: "people" },
+  "prices.load": { words: "Asked for the prices of past days", group: "system" },
+  "prices.load_cancel": { words: "Stopped loading past days", group: "system" },
   "integration.on": { words: "Turned an integration on", group: "system" },
   "integration.off": { words: "Turned an integration off", group: "system" },
   "integration.settings": { words: "Changed the settings of an integration", group: "system" },

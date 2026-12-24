@@ -3,6 +3,7 @@ import type {
   AnnouncementFeed,
   AnnouncementsData,
   AuditPage,
+  Backfill,
   BacktestJob,
   BacktestRun,
   BacktestRunSummary,
@@ -13,6 +14,7 @@ import type {
   ChatEvent,
   Conversation,
   ConversationSummary,
+  DailySource,
   EventFilter,
   EventsData,
   ForecastHistory,
@@ -192,6 +194,13 @@ export interface HarnessApi {
   newRecoveryCodes(): Promise<string[]>;
   /** What each role may do. */
   listPermissions(options?: CallOptions): Promise<Permission[]>;
+
+  /** The daily prices that the backend collects, and how complete they are. */
+  getDailySources(options?: CallOptions): Promise<DailySource[]>;
+  listBackfills(options?: CallOptions): Promise<Backfill[]>;
+  /** For an admin. Days that are complete are left alone, so asking again is safe. */
+  startBackfill(days: Pick<Backfill, "source" | "start" | "end">): Promise<Backfill>;
+  cancelBackfill(id: string): Promise<Backfill>;
 
   /** Which integrations are on, for every role. */
   getIntegrations(options?: CallOptions): Promise<IntegrationSummary[]>;

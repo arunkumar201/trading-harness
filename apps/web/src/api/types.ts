@@ -838,6 +838,42 @@ export type AuditEntry = From<
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
+// Collected daily prices -------------------------------------------------------------------------
+
+export type DailySource = From<
+  "DailySourceStatus",
+  | "source"
+  | "synthetic"
+  | "collecting"
+  | "on_screen"
+  | "last_complete_session"
+  | "late"
+  | "gap_count"
+  | "rows"
+  | "rejected_rows"
+  | "updated_at"
+  | "problem",
+  {
+    gaps: From<"PriceGap", "day" | "status" | "detail">[];
+    rejected: From<"RejectedPrice", "line" | "symbol" | "reason">[];
+  }
+>;
+
+/** Past days that the backend loads. `sessions` is null until it has looked how many there are. */
+export type Backfill = From<
+  "Backfill",
+  | "id"
+  | "source"
+  | "start"
+  | "end"
+  | "status"
+  | "stopping"
+  | "sessions"
+  | "done"
+  | "not_ok"
+  | "error"
+>;
+
 // Integrations -----------------------------------------------------------------------------------
 
 export type IntegrationState = Api["IntegrationSummary"]["state"];

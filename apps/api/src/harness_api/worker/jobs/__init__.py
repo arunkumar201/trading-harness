@@ -8,6 +8,7 @@ from datetime import datetime
 from functools import wraps
 
 from harness_api.backtest_runs import KIND
+from harness_api.data_status import SAMPLE
 from harness_api.forecasts import Models
 from harness_api.integrations.catalogue import catalogue
 from harness_api.integrations.switches import Switches
@@ -54,8 +55,9 @@ def all_jobs(
     )
     functions: dict[str, JobFunction] = {**forecasts.functions(), **samples.functions()}
     plans: list[Plan] = [forecasts.plan, samples.plan]
-    for name in settings.daily_prices:
-        prices = DailyPrices(daily_source(name, settings.market_data_dir), queue, services.sessions)
+    if SAMPLE in settings.daily_prices:  # the exchanges' are integrations
+        source = daily_source(SAMPLE, settings.market_data_dir)
+        prices = DailyPrices(source, queue, services.sessions)
         functions.update(prices.functions())
         plans.append(prices.plan)
     for spec in catalogue().values():

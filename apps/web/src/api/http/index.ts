@@ -16,6 +16,7 @@ import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
+import { backfill, backfillList, dailySources } from "./data-shapes";
 import {
   integration,
   integrationList,
@@ -280,6 +281,18 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+
+    getDailySources: async ({ signal } = {}) =>
+      (await http.json("/api/v1/data/status", dailySources, { signal })).sources,
+    listBackfills: async ({ signal } = {}) =>
+      (await http.json("/api/v1/data/backfills", backfillList, { signal })).backfills,
+    startBackfill: (days) =>
+      http.json("/api/v1/data/backfills", backfill, {
+        method: "POST",
+        body: days satisfies RequestBody<"BackfillRequest">,
+      }),
+    cancelBackfill: (name) =>
+      http.json(`/api/v1/data/backfills/${id(name)}/cancel`, backfill, { method: "POST" }),
 
     getIntegrations: async ({ signal } = {}) =>
       (await http.json("/api/v1/integrations/summary", integrationSummaries, { signal }))

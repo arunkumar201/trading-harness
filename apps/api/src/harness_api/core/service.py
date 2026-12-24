@@ -27,9 +27,7 @@ from fastapi import FastAPI
 from fastapi import Request as HttpRequest
 from harness.domain import Quantity, Quote
 from harness.market import (
-    BhavcopyProvider,
     MarketDataProvider,
-    SyntheticProvider,
     UnknownSymbol,
 )
 from harness.paper import Clock, OrderTicket, utc_now
@@ -63,6 +61,7 @@ from harness_api.core.repository import Repository
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
 from harness_api.paper import PaperService
+from harness_api.prices import price_provider
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
 
@@ -384,13 +383,9 @@ class _Server(uvicorn.Server):
         yield
 
 
-def _provider(kind: str) -> MarketDataProvider:
-    return BhavcopyProvider() if kind == "bhavcopy" else SyntheticProvider()
-
-
 async def main() -> int:
     settings = Settings()
-    return await serve(settings, _provider(settings.market_provider))
+    return await serve(settings, price_provider(settings.market_provider, settings.market_data_dir))
 
 
 async def serve(
