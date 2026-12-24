@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 
 import { useRefusal } from "@/api/roles";
 import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { fillCommand, matchCommands, type Command } from "./commands";
@@ -106,7 +107,7 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
       }}
     >
       {open && <SlashMenu id={menuId} commands={matches} active={index} onPick={pick} />}
-      <textarea
+      <Textarea
         ref={box}
         rows={1}
         value={text}
@@ -117,7 +118,7 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
         aria-activedescendant={open ? optionId(menuId, index) : undefined}
         onChange={(event) => change(event.target.value)}
         onKeyDown={onKeyDown}
-        className="field-sizing-content max-h-40 min-h-8 min-w-0 flex-1 resize-none rounded-md border border-input bg-background px-2.5 py-1.5 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+        className="max-h-40 min-h-8 min-w-0 flex-1 resize-none px-2.5 py-1.5"
       />
       {running ? (
         // Without the keys React turns Stop into Send during the click, and the click sends the draft.

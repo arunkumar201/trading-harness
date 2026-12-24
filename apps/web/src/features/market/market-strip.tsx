@@ -4,6 +4,7 @@ import { errorMessage } from "@/api/client";
 import { useAccountIsSample, useOverview, useRegime } from "@/api/queries";
 import type { MarketOverview, MarketRegime } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatPercent, formatQuantity } from "@/lib/format";
 
@@ -15,6 +16,14 @@ const STATE: Record<MarketRegime["state"], string> = {
   sideways: "Sideways",
   volatile: "Volatile",
   unknown: "Not known yet",
+};
+
+const STATE_BADGE: Record<MarketRegime["state"], "up" | "down" | "warning" | "secondary"> = {
+  bullish: "up",
+  bearish: "down",
+  sideways: "secondary",
+  volatile: "warning",
+  unknown: "secondary",
 };
 
 /** The whole market in one row: what it has been doing, its index, its breadth and its sectors. */
@@ -64,13 +73,10 @@ function Regime({ regime, failed }: { regime: MarketRegime; failed: boolean }) {
             : `Only ${formatQuantity(sessions)} sessions of history, too few to tell.`
         }
       >
-        {STATE[state]}
-        {!known && (
-          <span className="font-normal text-muted-foreground">
-            {" "}
-            ({formatQuantity(sessions)} sessions, too few)
-          </span>
-        )}
+        <Badge variant={STATE_BADGE[state]} className="h-5 px-1.5 text-2xs font-semibold">
+          {STATE[state]}
+          {!known && ` (${formatQuantity(sessions)} sessions, too few)`}
+        </Badge>
       </Figure>
       {known && (
         <>

@@ -20,7 +20,8 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
-    "@fontsource-variable/anek-latin": "^5.3.1",
+    "@fontsource-variable/outfit": "^5.3.1",
+    "@fontsource/red-hat-mono": "^5.3.1",
     "@tanstack/react-query": "^5.108.9",
     "@tanstack/react-virtual": "^3.15.4",
     "class-variance-authority": "^0.7.1",

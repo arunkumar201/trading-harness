@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { exchangeOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { tickSize } from "@/lib/tick";
+import { cn } from "@/lib/utils";
 import { selectLast, useFeed, useQuoteValue } from "@/live/hooks";
 
 import {
@@ -181,6 +182,8 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
           <div className="flex flex-col gap-2.5 px-3 py-2.5">
             <SegmentedControl
               legend="Side"
+              // The first choice of an order, so the biggest target.
+              className="[&_label]:h-10 [&_label]:text-sm"
               value={draft.side}
               options={onlySells ? ONLY_SELL : SIDES}
               onChange={(side) => change({ ...draft, side })}
@@ -259,7 +262,11 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
         <Button
           type="submit"
           size="sm"
-          className="max-lg:h-10"
+          // In the side's colour, as the button that places it is, so a sell can't pass for a buy.
+          className={cn(
+            "h-10 font-semibold text-white dark:text-neutral-950",
+            draft.side === "BUY" ? "bg-up hover:bg-up/90" : "bg-down hover:bg-down/90",
+          )}
           disabled={blocked || buyIsOff || placement.isPending}
           aria-describedby={buyIsOff ? offId : undefined}
         >

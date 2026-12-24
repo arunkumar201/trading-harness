@@ -1,3 +1,4 @@
+import { PanelRightOpenIcon } from "lucide-react";
 import { memo } from "react";
 
 import type { Money, Position } from "@/api/types";
@@ -7,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { formatPrice, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
+import { openDrawer } from "@/workspace/drawer-store";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { holdingClass, type HoldingColumn } from "./columns";
@@ -59,17 +61,28 @@ export const PositionRow = memo(function PositionRow({
         </td>
       ))}
       <td className="num">
-        <Button
-          variant="outline"
-          size="xs"
-          className="relative z-1"
-          disabled={sellable_quantity === 0}
-          aria-label={`Sell ${labelOf(symbol)}`}
-          aria-describedby={isPartlyLocked ? noteId : undefined}
-          onClick={() => openTicket({ symbol, side: "SELL", quantity: sellable_quantity })}
-        >
-          Sell
-        </Button>
+        <span className="relative z-1 inline-flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Inspect ${labelOf(symbol)}`}
+            title="Inspect details"
+            onClick={() => openDrawer("symbol", symbol)}
+            className="text-muted-foreground"
+          >
+            <PanelRightOpenIcon />
+          </Button>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={sellable_quantity === 0}
+            aria-label={`Sell ${labelOf(symbol)}`}
+            aria-describedby={isPartlyLocked ? noteId : undefined}
+            onClick={() => openTicket({ symbol, side: "SELL", quantity: sellable_quantity })}
+          >
+            Sell
+          </Button>
+        </span>
       </td>
     </tr>
   );
