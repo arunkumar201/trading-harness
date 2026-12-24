@@ -161,7 +161,7 @@ async def test_a_waiting_command_cannot_undo_a_halt() -> None:
 class Paper:
     """The paper account as ``core`` calls it, without the database."""
 
-    account_id, sessions = "test", None
+    account_id, organisation_id, sessions = "test", "default", None
 
     def __init__(self) -> None:
         self.state = "ACTIVE"

@@ -87,7 +87,8 @@ it("changes the plan after a question that the address keeps", async () => {
   await user.click(within(question).getByRole("button", { name: "Change to Team" }));
   expect(await screen.findByText("You are on the Team plan now.")).toBeVisible();
   expect(changePlan).toHaveBeenCalledExactlyOnceWith("team");
-  expect(location.search).not.toContain("choose");
+  // The address follows a moment later, since nuqs collects its changes.
+  await vi.waitFor(() => expect(location.search).not.toContain("choose"));
 });
 
 it("says why a change was refused", async () => {

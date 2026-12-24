@@ -233,7 +233,11 @@ class Switches:
     async def check(self) -> None:
         """Ask each one that runs here how it is, and tell the other processes."""
         mine = [spec for spec in catalogue().values() if self.process in spec.processes]
-        await asyncio.gather(*(self._check(spec) for spec in mine))
+        # When this is cancelled, a group waits until each has let go of the database. ``gather``
+        # leaves them behind, and SQLite then never ends the ones that are cancelled again.
+        async with asyncio.TaskGroup() as group:
+            for spec in mine:
+                group.create_task(self._check(spec))
         await self._report(mine)
 
     async def _check(self, spec: AnySpec) -> None:
