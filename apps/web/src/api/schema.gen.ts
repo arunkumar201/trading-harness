@@ -124,7 +124,7 @@ export interface paths {
         post?: never;
         /**
          * End Other Sessions
-         * @description All but the one that asks.
+         * @description All but the one that asks, and the keys of this person's assistants.
          */
         delete: operations["end_other_sessions_api_v1_account_sessions_delete"];
         options?: never;

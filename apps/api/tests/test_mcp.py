@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import time
 from datetime import timedelta
 from typing import Any
 
-from api_support import Client, Connect
-from auth.test_auth_roles import PASSWORD, code, people
+from api_support import Client, Connect, client_for
+from auth.test_auth_roles import PASSWORD, code, people, sign_in
+from harness_api.auth import two_step
 from harness_api.db import McpKeyRow
 from sqlalchemy import select
 from test_brokers import age, link
@@ -126,6 +128,52 @@ async def test_a_new_password_removes_the_keys(connect: Connect) -> None:
         new = {"current": PASSWORD, "new": "quite another long password"}
         changed = await three["trader"].post("/api/v1/account/password", json=new)
         assert changed.status_code in (200, 204), changed.text
+        assert code(await rpc(client, key, "tools/list")) == (401, "unauthorized")
+
+
+async def test_signing_out_everywhere_else_removes_the_keys(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        three = await people(client)
+        other = await make_key(three["admin"])
+        for person in (three["trader"], client):  # someone with an account, and the owner without
+            key = await make_key(person)
+            [mine] = [s for s in await sessions(person) if s["current"]]
+            ended = await person.delete("/api/v1/account/sessions")
+            assert ended.json() == {"ended": 0}
+            assert code(await rpc(client, key, "tools/list")) == (401, "unauthorized")
+            assert [s["id"] for s in await sessions(person)] == [mine["id"]]
+        assert (await rpc(client, other, "tools/list")).status_code == 200  # somebody else's
+
+        log = (await three["admin"].get("/api/v1/audit")).json()["entries"]
+        assert "account.sign_out" in {entry["action"] for entry in log}
+
+
+async def sessions(person: Client) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = (await person.get("/api/v1/account/sessions")).json()["sessions"]
+    return found
+
+
+async def test_ending_one_session_keeps_the_keys(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        trader = (await people(client))["trader"]
+        await sign_in(client_for(client), "a-trader")
+        key = await make_key(trader)
+        [other] = [s for s in await sessions(trader) if not s["current"]]
+        assert (await trader.delete(f"/api/v1/account/sessions/{other['id']}")).status_code == 204
+        assert (await rpc(client, key, "tools/list")).status_code == 200
+
+
+async def test_turning_on_two_step_sign_in_removes_the_keys(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        trader = (await people(client))["trader"]
+        key = await make_key(trader)
+        secret = (await trader.post("/api/v1/account/two-step")).json()["secret"]
+        right = {"code": two_step.code_at(secret, int(time.time()) // 30)}
+        wrong = {"code": "000000" if right["code"] != "000000" else "111111"}
+        confirm = "/api/v1/account/two-step/confirm"
+        assert code(await trader.post(confirm, json=wrong)) == (401, "wrong_code")
+        assert (await rpc(client, key, "tools/list")).status_code == 200
+        assert (await trader.post(confirm, json=right)).status_code == 200
         assert code(await rpc(client, key, "tools/list")) == (401, "unauthorized")
 
 

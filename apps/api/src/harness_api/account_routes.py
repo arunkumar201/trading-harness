@@ -231,7 +231,7 @@ async def own_sessions(app: App, request: Request) -> Response:
     dependencies=[PERSON],
 )
 async def end_other_sessions(app: App, request: Request) -> Response:
-    """All but the one that asks."""
+    """All but the one that asks, and the keys of this person's assistants."""
     return json_response({"ended": await app.account.end_others(caller_of(request))})
 
 

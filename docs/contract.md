@@ -639,10 +639,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `GET /api/v1/account` | | `AccountView`: your own login |
 | `POST /api/v1/account/password` | `{"current","new"}` | 204 and a new `harness_session`. Every other session of yours ends; 401 `wrong_password` |
 | `GET /api/v1/account/sessions` | | `{"sessions":[OwnSession]}`: where you are signed in |
-| `DELETE /api/v1/account/sessions` | | `{"ended":int}`: all but the one that asks |
+| `DELETE /api/v1/account/sessions` | | `{"ended":int}` sessions: all but the one that asks. The keys of your assistants are removed too |
 | `DELETE /api/v1/account/sessions/{session_id}` | | 204; 404 when it isn't yours or has ended |
 | `POST /api/v1/account/two-step` | | `{"secret","uri"}` for the authenticator app. It counts after the next call |
-| `POST /api/v1/account/two-step/confirm` | `{"code"}` | `{"recovery_codes":[str]}`, ten, shown this once. Your other sessions end |
+| `POST /api/v1/account/two-step/confirm` | `{"code"}` | `{"recovery_codes":[str]}`, ten, shown this once. Your other sessions end, and the keys of your assistants are removed |
 | `DELETE /api/v1/account/two-step` | | 204, off |
 | `POST /api/v1/account/recovery-codes` | | `{"recovery_codes":[str]}` in place of the old ones |
 | `POST /api/v1/account/export` | `{}` | a ZIP file with the caller's own data. Needs a recent login |
@@ -904,7 +904,7 @@ an order. The only brokers are practice ones inside the app (`practice` for Indi
 | `DELETE /api/v1/brokers/{broker}` | | `Brokers`; 404 when it isn't connected |
 | `GET /api/v1/brokers/{broker}/portfolio` | | `{"holdings":[{"symbol","market","asset_type":"equity\|etf\|currency_future","currency","quantity","multiplier","average_price","last_price","value","profit"}],"cash":[{"currency","amount"}],"as_of"}`. Amounts are text and stay in their own currency. 409 when a login is needed: each day's ends at 06:00 India time |
 | `GET /api/v1/mcp-keys` | | `Keys = {"path":"/api/v1/mcp","keys":[{"id","name","created_at","expires_at","last_used_at"}]}` |
-| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days. A password change, a forced sign-out or turning the account off removes them |
+| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days. A password change, signing out everywhere else, turning two-step sign-in on, a forced sign-out or turning the account off removes them |
 | `DELETE /api/v1/mcp-keys/{id}` | | `Keys` |
 | `POST /api/v1/mcp` | MCP (JSON-RPC, streamable HTTP, stateless) | Opens with `Authorization: Bearer <key>` and nothing else. Offers the tools that only read, `get_broker_holdings` among them, as its maker. At most 60 tool calls a minute |
 

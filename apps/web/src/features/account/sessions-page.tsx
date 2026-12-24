@@ -108,8 +108,8 @@ export function SessionsPage() {
         </CardContent>
       </Card>
       <p className="text-xs text-muted-foreground">
-        Don’t know one of these? End it, then change your password. The browser and the address are
-        what that computer told us.
+        Don’t know one of these? End it, then change your password. Signing out everywhere else also
+        removes your assistants’ keys. The browser and the address are what that computer told us.
       </p>
     </div>
   );
