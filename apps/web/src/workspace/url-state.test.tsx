@@ -333,8 +333,9 @@ it("opens the screen of an integration that is on from the search box, and keeps
   expect(await screen.findByRole("option", { name: "Open Factor lab" })).toBeVisible();
   expect(screen.queryByRole("option", { name: /Open (World|OpenBB|Global rates)/ })).toBeNull();
   await user.keyboard("open factor lab{Enter}");
-  await waitFor(() =>
-    expect(params()).toMatchObject({ dock: "integrations", integration_panel: "vibe_factors" }),
+  await waitFor(() => expect(params()).toMatchObject({ dock: "integration_vibe_factors" }));
+  expect(await screen.findByRole("tab", { name: "Factor lab" })).toHaveAttribute(
+    "aria-selected",
+    "true",
   );
-  expect(await screen.findByRole("radio", { name: "Factor lab" })).toBeChecked();
 });

@@ -2,7 +2,6 @@ import { useQueryState, useQueryStates, type inferParserType } from "nuqs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useInstruments } from "@/api/queries";
-import { PANEL_PARAM as INTEGRATION_PANEL_PARAM } from "@/features/integrations/url-params";
 import { PORTFOLIO_PARAM } from "@/features/trading/url-params";
 
 import { placeOf, tabFor, useIntents, usePreferences } from "./preferences";
@@ -77,7 +76,6 @@ export function useUrlSync(wide: boolean): boolean {
   const { data } = useInstruments();
   const [{ panel, ...view }, setUrl] = useQueryStates(PARAMS);
   const [, setPortfolio] = useQueryState("portfolio", PORTFOLIO_PARAM);
-  const [, setIntegration] = useQueryState("integration_panel", INTEGRATION_PANEL_PARAM);
   const { symbol, interval, left, dock, right, hide, backtest, research } = view;
   const [ready, setReady] = useState(false);
   const isShowing = useRef(false);
@@ -140,15 +138,10 @@ export function useUrlSync(wide: boolean): boolean {
 
   useEffect(
     () =>
-      useIntents.subscribe((now, before) => {
-        if (now.portfolio && now.portfolio !== before.portfolio) {
-          void setPortfolio(now.portfolio.view);
-        }
-        if (now.integration && now.integration !== before.integration) {
-          void setIntegration(now.integration.id);
-        }
+      useIntents.subscribe(({ portfolio: now }, { portfolio: before }) => {
+        if (now && now !== before) void setPortfolio(now.view);
       }),
-    [setPortfolio, setIntegration],
+    [setPortfolio],
   );
 
   return ready;

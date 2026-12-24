@@ -81,13 +81,6 @@ describe("a layout", () => {
     expect(usePreferences.getState().sections).toEqual(sections);
   });
 
-  it("keeps which integration is open", () => {
-    window.history.replaceState(null, "", "/?integration_panel=vibe_factors");
-    const saved = readLayout(JSON.parse(JSON.stringify(currentLayout("Factors"))));
-    applyLayout(saved);
-    expect(useIntents.getState().integration).toEqual({ id: "vibe_factors" });
-  });
-
   it("opens a view of Positions for a panel that became one", () => {
     expect(applyLayout(readLayout(file({ panels: ["risk"] })))).toEqual([]);
     expect(usePreferences.getState().dockTab).toBe("positions");

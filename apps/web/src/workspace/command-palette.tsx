@@ -14,7 +14,6 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
-import { INTEGRATION_PANELS } from "@/features/integrations/panels";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat, useAssistantView } from "@/features/chat";
 import { INTEGRATION_PANELS } from "@/features/integrations/panels";
@@ -215,10 +214,14 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const removeFromWatchlist = usePreferences((state) => state.removeFromWatchlist);
   const { style, indicators, setStyle, setIndicator } = useChartSettings();
   const layouts = useLayouts().data ?? [];
-  const { openPanel, openTicket, startDrawing, openIntegration } = useIntents();
+  const { openPanel, openTicket, startDrawing } = useIntents();
   const integrations = useIntegrations().data;
   const canSignOut = useSession().data?.required;
   const isAllowed = useIsAllowed();
+  const isOn = (panel: AnyPanel | OldPanel) => {
+    const own = INTEGRATION_PANELS.find(({ tab }) => tab === panel);
+    return !own || integrations?.some((item) => item.id === own.id && item.on) === true;
+  };
   const openAssistant = useAssistantView().open;
   const actions: [string, () => void][] = [
     [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
@@ -227,23 +230,15 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       ? [`Remove ${labelOf(symbol)} from the watchlist`, () => removeFromWatchlist(symbol)]
       : [`Add ${labelOf(symbol)} to the watchlist`, () => addToWatchlist(symbol)],
     ["Open the assistant", openAssistant],
-    ...PANELS.filter(([id]) => isAllowed(id)).map(([id, title]): [string, () => void] => [
-      `Open ${title}`,
-      () => {
-        openPanel(id);
-        focusPanel(placeOf(id).panel);
-      },
-    ]),
-    // One that is off is found through Integrations, where its screen says what to do about it.
-    ...INTEGRATION_PANELS.filter(({ id }) =>
-      integrations?.some((item) => item.id === id && item.on),
-    ).map(({ id, title }): [string, () => void] => [
-      `Open ${title}`,
-      () => {
-        openIntegration(id);
-        focusPanel("integrations");
-      },
-    ]),
+    ...PANELS.filter(([id]) => isAllowed(id) && isOn(id)).map(
+      ([id, title]): [string, () => void] => [
+        `Open ${title}`,
+        () => {
+          openPanel(id);
+          focusPanel(placeOf(id).panel);
+        },
+      ],
+    ),
     ...DRAW.map(([kind, title]): [string, () => void] => [title, () => startDrawing(kind)]),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,
