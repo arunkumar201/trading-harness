@@ -110,10 +110,12 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/audit?before=120&limit=100&person=&since=&until=&kind=orders` | `{"entries":[AuditEntry],"next":int\|null}`, newest first. `next` is the `before` of the following page; `limit` is at most 200. `person` is the start of a name and finds what they did and what is about them; `owner` finds the nameless login. `since` and `until` are days in India (`2026-12-22`), both included. `kind` is `orders`, `safety` (stops and limits), `people` (sign-ins and users) or `system` (the app itself) |
 | `GET /api/v1/paper/orders?limit=50&cursor=` | `{"orders":[OrderView],"next_cursor":str\|null}`, newest first. Send `next_cursor` as `cursor` for older ones; null means there are none. `limit` is at most 200 |
 | `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order, and with a different order it gives 409 `conflict`. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
+| `PATCH /api/v1/paper/orders/{id}` body `{"quantity"?:int,"price"?:str,"trigger_price"?:str}` | `OrderView`: the same order, changed in one step. See [Change a waiting order](#change-a-waiting-order) |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
+| `POST /api/v1/paper/reset` body `{"starting_cash":str,"reason":str}` | `AccountSnapshot`: the practice account started again. For an admin with a recent login; see [Reset the practice account](#reset-the-practice-account) |
 | `GET /api/v1/paper/drafts` | `{"drafts":[Draft],"synthetic":bool}`: the caller's own that still wait; see drafts below |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
@@ -506,6 +508,31 @@ with the routes below. Alerts are tools, run with
   is taken once for each stock and day.
 - A split or bonus changes the shares held from the morning of its ex-date, pays cash for any part of
   a share, and cancels the orders placed before it (`reason_code` `CORPORATE_ACTION`).
+
+## Change a waiting order
+
+`PATCH /api/v1/paper/orders/{id}` takes a new `quantity` (shares in all), `price` and `trigger_price`. What is left out
+stays; the stock, side and type never change.
+
+- It is one step. A fill or a cancel at the same moment comes before it or after it, and the answer says which.
+- Every risk limit and the kill switch are checked again, without counting the order twice. A refusal is 409 `conflict`
+  with the reason, and the order waits on unchanged. One for a loss limit also stops trading, as for a new order.
+- A changed order is as new: no price from before the change fills it, and a change in the last half hour of a session or
+  later is for the next one.
+- 404 for an order that isn't there, 409 for one that no longer waits, 422 for a price that its type doesn't take.
+- After a change, the `client_order_id` with the first values gives 409 and places nothing.
+
+## Reset the practice account
+
+`POST /api/v1/paper/reset` starts the account of the caller's organisation again with `starting_cash`, from `10000` to
+`100000000` rupees. It needs an admin who signed in a few minutes ago. The API token and the chat get 403.
+
+- Waiting orders are cancelled (`reason_code` `ACCOUNT_RESET`). Shares, profits, charges and the daily loss start at nothing.
+- Nothing is deleted. New ledger entries of the kind `RESET` take the old balances out, `GET /paper/orders` and the audit
+  log (`trading.reset`) keep what came before, and `reset_at` of `AccountSnapshot` says when it was. `orders` there and
+  `GET /paper/performance` begin at the reset.
+- The risk limits stay, and so does the trading state: a stopped account stays stopped until an admin allows trading.
+- 409 while the books don't match.
 
 ## Login
 
@@ -955,9 +982,11 @@ POST /commands   Authorization: Bearer $CORE_SECRET
 | `command.type` | Fields | Reply |
 |---|---|---|
 | `PlaceOrder` | `ticket` (an `OrderTicket`) | `OrderView` |
+| `ModifyOrder` | `order_id`, `quantity`, `price`, `trigger_price` (null: as it is) | `OrderView` |
 | `CancelOrder` | `order_id` | `OrderView` |
 | `SetTradingState` | `state`, `reason` | `AccountSnapshot`. Allowing more needs a person who just logged in, and `ACTIVE` an admin |
 | `SetLimits` | `limits` (`RiskLimits`), `reason` | `RiskLimits`. Needs an admin who just logged in |
+| `ResetAccount` | `starting_cash`, `reason` | `AccountSnapshot`. Needs an admin who just logged in |
 | `ConfirmDraft` | `draft_id`, `draft_hash` | `OrderView`. A second one returns the same order |
 | `Refresh` | | `AccountSnapshot`. `core` sends it to itself every 5 seconds, to book what new prices fill |
 

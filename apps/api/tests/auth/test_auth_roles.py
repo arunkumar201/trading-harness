@@ -222,6 +222,7 @@ def test_what_needs_a_recent_login() -> None:
     # Starting trading again needs one too, but stopping doesn't, and they share a route.
     assert fresh - added == {
         "POST /api/v1/paper/limits",
+        "POST /api/v1/paper/reset",
         "POST /api/v1/users",
         "PATCH /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}",

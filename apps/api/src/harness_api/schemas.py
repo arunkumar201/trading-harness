@@ -995,6 +995,50 @@ class PlaceOrderRequest(OrderTicket):
         return value
 
 
+class ModifyOrderRequest(_Body):
+    """What to change of a waiting order. What is left out stays as it is."""
+
+    quantity: int | None = Field(
+        default=None, ge=1, le=10_000_000, description="Shares in all, with those already filled."
+    )
+    price: Rupees | None = Field(default=None, gt=0, le=10_000_000, max_digits=24)
+    trigger_price: Rupees | None = Field(default=None, gt=0, le=10_000_000, max_digits=24)
+
+    @field_validator("quantity", "price", "trigger_price", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("must be a number")
+        return value
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.quantity is None and self.price is None and self.trigger_price is None:
+            raise ValueError("give a quantity, a price or a trigger price")
+        return self
+
+
+class ResetAccountRequest(_Body):
+    starting_cash: Rupees = Field(
+        ge=10_000, le=100_000_000, decimal_places=2, description="INR, from ₹10,000 to ₹10 crore."
+    )
+    reason: str = Field(min_length=1, max_length=200)
+
+    @field_validator("starting_cash", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("must be a number")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("give a reason")
+        return value.strip()
+
+
 class OrderList(BaseModel):
     orders: list[OrderView]
     next_cursor: str | None = Field(description="Send it as cursor for older ones. Null at the end")

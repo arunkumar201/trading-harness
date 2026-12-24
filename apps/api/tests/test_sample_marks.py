@@ -257,6 +257,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     (found["backtest list"],) = (await ask("GET", runs))["runs"]
 
     found["order"] = placed = await ask("POST", paper + "/orders", order)
+    found["changed"] = await ask(
+        "PATCH", paper + "/orders/{order_id}", {"quantity": 2}, order_id=placed["id"]
+    )
     found["cancelled"] = await ask("DELETE", paper + "/orders/{order_id}", order_id=placed["id"])
     forecasts = "/api/v1/forecasts"
     found["ranked forecasts"] = await ask("GET", forecasts + "/rankings")
@@ -290,6 +293,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     found["kill switch"] = await ask("POST", paper + "/kill-switch", stop)
     state = {"state": "HALTED", "reason": "test"}
     found["trading state"] = await ask("POST", paper + "/trading-state", state)
+
+    again = {"starting_cash": 500_000, "reason": "test"}
+    found["reset"] = await ask("POST", paper + "/reset", again)
 
     refused = await client.post(paper + "/orders", json=order)
     found["refused order"] = refused.json()

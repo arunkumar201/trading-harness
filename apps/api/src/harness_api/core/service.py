@@ -44,9 +44,11 @@ from harness_api.core.commands import (
     CancelOrder,
     CommandLoop,
     ConfirmDraft,
+    ModifyOrder,
     PlaceOrder,
     Refresh,
     Request,
+    ResetAccount,
     Sender,
     SetTradingState,
     not_writer,
@@ -55,7 +57,7 @@ from harness_api.core.execution import Execution
 from harness_api.core.halt import BY_COMMAND, Halt
 from harness_api.core.india import indian_rules
 from harness_api.core.lease import Lease, LeaseLost
-from harness_api.core.recovery import Recovery, refuse
+from harness_api.core.recovery import Recovery, explain, refuse
 from harness_api.core.relay import OutboxRelay
 from harness_api.core.repository import Repository
 from harness_api.db import create_engine, create_sessions, is_database_down, migrate
@@ -320,6 +322,19 @@ class Core:
             if not await self.paper.has_order(command.order_id):
                 raise ApiError(404, "not_found", "There is no paper order with that id.")
             return await self.paper.cancel(command.order_id)
+        if isinstance(command, ModifyOrder):
+            if not await self.paper.has_order(command.order_id):
+                raise ApiError(404, "not_found", "There is no paper order with that id.")
+            return await self.paper.modify(
+                command.order_id,
+                quantity=command.quantity,
+                price=command.price,
+                trigger_price=command.trigger_price,
+            )
+        if isinstance(command, ResetAccount):
+            if not (report := await self.recovery.check()).ok:
+                raise ApiError(409, "conflict", f"{explain(report)} Nothing was reset.")
+            return await self.paper.reset(command.starting_cash, command.reason)
         if isinstance(command, SetTradingState):
             if command.state != "HALTED" and self.halt.engaged():
                 raise ApiError(

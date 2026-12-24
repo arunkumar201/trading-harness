@@ -200,6 +200,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     confirmDraft: (id, draftHash) => respond(({ drafts }) => drafts.confirm(id, draftHash)),
     getDrafts: read(({ drafts }) => ({ drafts: drafts.waiting(), synthetic: true })),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
+    modifyOrder: (id, change) => respond(({ account }) => account.modify(id, change)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
       respond(({ account }) => account.setKillSwitch(engaged, reason)),
@@ -327,6 +328,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     changePlan: noPlans,
     getLimits: noAdmin,
     setLimits: noAdmin,
+    resetAccount: noAdmin,
     getMacroSeries: read(() => sampleMacroList(now())),
     getMacroDetail: (id, days, { signal } = {}) =>
       respond(() => {
