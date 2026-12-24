@@ -183,6 +183,7 @@ const announcementsMeta = object<AnnouncementsData["meta"]>({
   synthetic: flag,
   rejected: number,
   issues: list(text),
+  loaded: flag,
 });
 
 export const announcementsData = object<AnnouncementsData>({

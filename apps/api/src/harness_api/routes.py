@@ -445,6 +445,7 @@ async def announcement_feed(
                 "synthetic": found.synthetic,
                 "rejected": found.rejected,
                 "issues": found.issues,
+                "loaded": found.loaded,
             },
         }
     )

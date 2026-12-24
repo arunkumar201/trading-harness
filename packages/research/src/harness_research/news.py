@@ -93,6 +93,18 @@ class SampleNews:
         )
 
 
+class NoNews:
+    """In place of ``SampleNews`` beside real prices, where a made-up headline could be believed."""
+
+    async def latest(self) -> NewsFeed:
+        return NewsFeed(
+            items=[],
+            as_of=None,
+            provider="No news service",
+            note="World news is not loaded. Made-up headlines are never shown beside real prices.",
+        )
+
+
 class ToolNews:
     """Headlines from the ``get_world_events`` tool, whichever service provides it."""
 

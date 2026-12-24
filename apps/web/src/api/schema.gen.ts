@@ -2761,6 +2761,11 @@ export interface components {
             rejected: number;
             /** Issues */
             issues: string[];
+            /**
+             * Loaded
+             * @description False when nothing is loaded, so the list is empty.
+             */
+            loaded: boolean;
         };
         /** AssistantFact */
         AssistantFact: {

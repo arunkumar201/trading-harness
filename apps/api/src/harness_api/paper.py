@@ -28,6 +28,7 @@ from harness.orders import WORKING, Order, OrderState
 from harness.paper import (
     AccountSnapshot,
     Clock,
+    DayResult,
     DomainEvent,
     FinishedOrders,
     OrderIdReused,
@@ -239,6 +240,9 @@ class PaperService:
 
     async def snapshot(self) -> AccountSnapshot:
         return await self.apply(lambda account: account.snapshot(), "account.refresh")
+
+    async def day_result(self) -> DayResult:
+        return await self.apply(lambda account: account.day_result(), "account.refresh")
 
     async def risk(self) -> RiskView:
         return await self.apply(lambda account: account.risk(), "account.refresh")

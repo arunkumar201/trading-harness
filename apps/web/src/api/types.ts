@@ -380,7 +380,10 @@ export type AnnouncementsData = From<
   "symbol",
   {
     announcements: Announcement[];
-    meta: From<"AnnouncementsMeta", "source" | "as_of" | "synthetic" | "rejected" | "issues">;
+    meta: From<
+      "AnnouncementsMeta",
+      "source" | "as_of" | "synthetic" | "rejected" | "issues" | "loaded"
+    >;
   }
 >;
 

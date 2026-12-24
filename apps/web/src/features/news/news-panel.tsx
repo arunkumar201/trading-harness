@@ -295,6 +295,13 @@ function NothingHere(props: NothingProps) {
     );
   }
   const whose = whoseNews(stocks, news.ticker);
+  if (view === "announcements" && news.isNothingFiled) {
+    return (
+      <EmptyState title="Announcements are not loaded" action={button("Check again", onRetry)}>
+        Whoever runs this server can load them. None are made up beside real prices.
+      </EmptyState>
+    );
+  }
   if (view === "announcements") {
     return (
       <EmptyState

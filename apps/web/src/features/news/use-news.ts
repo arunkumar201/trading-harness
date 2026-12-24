@@ -45,6 +45,8 @@ export interface News {
   /** What the impacts are and how many headlines were read. */
   impactNotes: string[];
   announcementNotes: string[];
+  /** Nobody has loaded any announcement, so an empty list says nothing about the companies. */
+  isNothingFiled: boolean;
   /** Whether a headline that shows names the stocks it bears on. */
   hasLinks: boolean;
   /** Companies whose announcements were not asked for. */
@@ -192,6 +194,7 @@ export function useNews({ view, stocks, category, severity, country }: Options):
     impactNotes:
       wants("impacts") && impacts.data ? [impacts.data.meta.detail, impacts.data.note] : [],
     announcementNotes: filed?.meta.issues ?? [],
+    isNothingFiled: filed?.meta.loaded === false,
     hasLinks: entries.some((entry) => entry.kind === "headline" && entry.event.impacts.length > 0),
     leftOut: wants("announcements") && asked ? companies.length - asked.length : 0,
     hasOlderAnnouncements: filed?.more ?? false,

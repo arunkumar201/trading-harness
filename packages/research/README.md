@@ -84,7 +84,8 @@ it used, and a test fails when an old file changes. Researchers answer in one sh
 
 No model key: reports list facts and headlines, marked as not analysed. No WorldMonitor: the news
 is made-up sample news and the report says so. The same goes for company announcements until
-`oq sync-announcements` has saved some.
+`oq sync-announcements` has saved some. Beside real prices nothing is made up: there is then no news and
+no announcement, and the report says that they are not loaded.
 
 ## From an event to stocks
 
