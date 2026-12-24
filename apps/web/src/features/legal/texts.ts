@@ -130,7 +130,7 @@ export const LEGAL: readonly Notice[] = [
         title: "Who can see it",
         items: [
           "Your chats, backtests, research and drafts: in the app, only you. An admin can’t open them there.",
-          "The paper account, its orders, the alerts and the activity log: everyone in the workspace.",
+          "The paper account, its orders, the alerts, the activity log and layouts that someone shared: everyone in the workspace.",
           "Accounts and roles: admins.",
           "Whoever runs the server can reach its database, and with it everything that is stored.",
         ],
@@ -154,7 +154,7 @@ export const LEGAL: readonly Notice[] = [
         title: "Get a copy, or delete it",
         items: [
           "Account, Your data gives you a file with what the app holds about you.",
-          "On the same page you can close your account. Your sign-in, chats, backtests, research, drafts, watchlist and layouts are then deleted at once.",
+          "On the same page you can close your account. Your sign-in, chats, backtests, research, drafts, watchlist and layouts are then deleted at once. A layout you shared stays, with your name, until an admin removes it.",
           "If an admin removes your account instead, your sign-in, watchlist and layouts are deleted. Your chats, backtests, research and drafts stay in the database, where nobody can open them in the app.",
           "The activity log keeps its entries with your name. Each entry is tied to the one before it, so that a check finds one that was changed or removed. The app itself removes none. [Legal ground for keeping it, and for how long.]",
           "Copies in backups stay until whoever runs the server deletes those. [How long backups are kept.]",

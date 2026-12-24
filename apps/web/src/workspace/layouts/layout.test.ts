@@ -5,7 +5,7 @@ import { useChartSettings } from "@/features/chart/settings";
 
 import { useIntents, usePreferences } from "../preferences";
 import { DEFAULT_ARRANGEMENT, hideSection, shiftSection } from "../sections";
-import { applyLayout, currentLayout } from "./layout";
+import { applyLayout, currentLayout, freeName } from "./layout";
 
 beforeEach(() => {
   usePreferences.setState(usePreferences.getInitialState(), true);
@@ -86,4 +86,10 @@ describe("a layout", () => {
     expect(usePreferences.getState().dockTab).toBe("positions");
     expect(useIntents.getState().portfolio).toEqual({ view: "limits" });
   });
+});
+
+it("names a copy so that it replaces none of one's own", () => {
+  expect(freeName("Morning", ["Evening"])).toBe("Morning");
+  expect(freeName("Morning", ["MORNING", "Morning 2"])).toBe("Morning 3");
+  expect(freeName("x".repeat(60), ["x".repeat(60)])).toBe(`${"x".repeat(58)} 2`);
 });

@@ -994,6 +994,13 @@ export type Layout = From<
   { chart: From<"LayoutChart", "timeframe" | "style" | "indicators"> }
 >;
 
+/** A copy that someone in the company shared. `made_by` is null for the owner's own login. */
+export type SharedLayout = From<
+  "SharedLayout",
+  "id" | "made_by" | "is_mine" | "is_start" | "shared_at",
+  { layout: Layout }
+>;
+
 // Chat -------------------------------------------------------------------------------------------
 
 export type ChatEvent =

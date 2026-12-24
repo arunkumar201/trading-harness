@@ -76,7 +76,7 @@ from harness_api.mail import Mail
 from harness_api.organisations import NotKeptApart, Organisations
 from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
-from harness_api.preferences import LayoutStore, WatchlistStore, WorkspaceStore
+from harness_api.preferences import LayoutStore, SharedLayoutStore, WatchlistStore, WorkspaceStore
 from harness_api.quotes import LivePrices
 from harness_api.readiness import OtherAccounts
 from harness_api.runner import ToolRunner
@@ -145,6 +145,7 @@ class Services:
     backtests: BacktestRuns
     conversations: ConversationStore
     layouts: LayoutStore
+    shared_layouts: SharedLayoutStore
     watchlists: WatchlistStore
     workspaces: WorkspaceStore
     guide: Guide
@@ -454,6 +455,7 @@ async def build_services(
         backtests=backtests,
         conversations=conversations,
         layouts=LayoutStore(sessions),
+        shared_layouts=SharedLayoutStore(sessions),
         watchlists=WatchlistStore(sessions),
         workspaces=WorkspaceStore(sessions),
         guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),

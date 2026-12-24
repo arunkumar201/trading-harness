@@ -74,6 +74,7 @@ export const keys = {
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   layouts: ["layouts"],
+  sharedLayouts: ["shared-layouts"],
   watchlist: ["watchlist"],
   workspace: ["workspace"],
   conversations: ["conversations"],
@@ -621,6 +622,26 @@ export const useDeleteLayout = () => {
   return useMutation({
     mutationFn: (name: string) => api.deleteLayout(name),
     onSettled: () => refreshLayouts(client),
+  });
+};
+
+/** Not in the sample, which one person uses. `wanted` is false for who has no use for them now. */
+export const useSharedLayouts = (wanted = true) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.sharedLayouts,
+    queryFn: ({ signal }) => api.listSharedLayouts({ signal }),
+    enabled: api.kind === "api" && wanted,
+  });
+};
+
+/** A change of what the company shares: any of the calls that make one. */
+export const useChangeSharedLayouts = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (change: (api: HarnessApi) => Promise<unknown>) => change(api),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.sharedLayouts }),
   });
 };
 

@@ -115,6 +115,20 @@ PERMISSIONS: tuple[Permission, ...] = (
         ("POST /preferences/layouts", "DELETE /preferences/layouts"),
     ),
     Permission(
+        "layout.share",
+        "Workspace",
+        "Share a layout with the company, and stop sharing it. An admin can remove anyone's",
+        _T,
+        ("POST /preferences/layouts/shared", "DELETE /preferences/layouts/shared/{shared_id}"),
+    ),
+    Permission(
+        "layout.start",
+        "Workspace",
+        "Choose the shared layout that new people start with",
+        _A,
+        ("PUT /preferences/layouts/start",),
+    ),
+    Permission(
         "watchlist.save",
         "Workspace",
         "Keep watchlists and a workspace of their own, and close the guide to the first steps",

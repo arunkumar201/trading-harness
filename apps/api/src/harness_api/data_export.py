@@ -50,6 +50,7 @@ from harness_api.db import (
     PositionRow,
     RiskLimitsRow,
     Sessions,
+    SharedLayoutRow,
     SubscriptionRow,
     UsageRow,
     UserRow,
@@ -77,6 +78,7 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("paper/risk_limits.json", RiskLimitsRow),
     ("paper/order_history.json", PaperOrderRow),
     ("paper/account_events.json", DomainEventRow),
+    ("shared_layouts.json", SharedLayoutRow),
     ("plan/plan.json", SubscriptionRow),
     ("plan/usage.json", UsageRow),
     ("plan/own_limits.json", CustomerLimitRow),
@@ -95,6 +97,7 @@ sessions.json       where you are signed in now
 watchlist.json      the stocks you watch
 workspace.json      your other watchlists, saved screens, and how you arranged the workspace
 layouts.json        the screens you saved
+shared_layouts.json the copies of them that you shared with your organisation
 chats.json          your conversations with the assistant, every message
 backtests.json      your finished backtests, with their full reports
 research.json       your research runs and their reports
@@ -120,6 +123,7 @@ paper/              the paper account. account_now.json has all of it: cash, hol
 plan/               the plan of the workspace and what was used of it each month
 research/           forecast models, forecasts, news with the stocks it bears on, and price days
 alerts.json         price and indicator alerts, at most the newest 200
+shared_layouts.json the screen layouts that people shared, with who made each
 private.json        how many private items each person has, not what is in them
 
 Times are in UTC. Amounts are text, so that no digit is lost. Each file is JSON.
@@ -216,6 +220,13 @@ class DataExport:
             self._read(
                 select(LayoutRow).where(LayoutRow.owner == mine),
                 lambda row: _columns(row, "layout", "updated_at"),
+            ),
+        )
+        await archive.rows(
+            "shared_layouts.json",
+            self._read(
+                select(SharedLayoutRow).where(SharedLayoutRow.owner == mine),
+                lambda row: _columns(row, "layout", "shared_at"),
             ),
         )
         await archive.rows("chats.json", self._chats(who.owner))

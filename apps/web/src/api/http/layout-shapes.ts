@@ -5,6 +5,7 @@ import type {
   SavedScreen,
   SavedWatchlist,
   SavedWorkspace,
+  SharedLayout,
   WorkspaceState,
 } from "../types";
 import {
@@ -34,6 +35,27 @@ export const layout: Decode<Layout> = (value, path) => {
 /** A layout that this version can't read is left out, so the others can still be opened. */
 export const layoutList = object<{ layouts: Layout[] }>({
   layouts: (value, path) => readLayouts(list(anything)(value, path)),
+});
+
+export const sharedLayout = object<SharedLayout>({
+  id: text,
+  made_by: nullable(text),
+  is_mine: flag,
+  is_start: flag,
+  shared_at: text,
+  layout,
+});
+
+/** As above: a layout from a newer version doesn't take the others with it. */
+export const sharedLayoutList = object<{ layouts: SharedLayout[] }>({
+  layouts: (value, path) =>
+    list(anything)(value, path).flatMap((item) => {
+      try {
+        return [sharedLayout(item, path)];
+      } catch {
+        return [];
+      }
+    }),
 });
 
 export const savedWatchlist = object<SavedWatchlist>({

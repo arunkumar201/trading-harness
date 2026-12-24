@@ -5,7 +5,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { ApiError, type HarnessApi } from "@/api/client";
 import { readLayout } from "@/api/layout";
 import { createSampleApi } from "@/api/sample";
-import { renderPanel } from "@/test/render";
+import type { Role, SharedLayout } from "@/api/types";
+import { renderPanel, signedInAs } from "@/test/render";
 
 import { closePalette } from "../palette-store";
 import { usePreferences } from "../preferences";
@@ -123,4 +124,93 @@ it("says why the backend didn't save, load or delete, and keeps the name that wa
   await user.click(await screen.findByRole("button", { name: "Delete Evening" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Your login can't do this.");
   expect(screen.getByRole("button", { name: "Open Evening" })).toBeVisible();
+});
+
+/** A company where ravi shared a layout, and the person with this role has one of the same name. */
+function company(role: Role) {
+  const theirs: SharedLayout = {
+    id: "r1",
+    made_by: "ravi",
+    is_mine: false,
+    is_start: false,
+    shared_at: "2026-12-24T06:00:00Z",
+    layout: layout({ panels: ["news"] }),
+  };
+  let shared = [theirs];
+  let own = [layout()];
+  const saveLayout = vi.fn(async (made: ReturnType<typeof layout>) => {
+    own = [...own, made];
+    return made;
+  });
+  const calls = {
+    ...signedInAs(role),
+    kind: "api" as const,
+    listLayouts: async () => own,
+    saveLayout,
+    getWorkspace: async () => ({ workspace: null, version: 0 }),
+    listSharedLayouts: async () => shared,
+    shareLayout: async (name: string) => {
+      const made = { ...theirs, id: "a1", made_by: "asha", is_mine: true };
+      shared = [...shared, { ...made, layout: layout({ name }) }];
+      return made;
+    },
+    stopSharingLayout: async (id: string) => void (shared = shared.filter((x) => x.id !== id)),
+    setStartLayout: async (id: string | null) =>
+      void (shared = shared.map((item) => ({ ...item, is_start: item.id === id }))),
+  };
+  return { ...open(calls), saveLayout, own: () => own };
+}
+
+it("opens and copies a colleague's layout, and leaves one's own as it was", async () => {
+  const { user, own } = company("trader");
+  await user.click(await screen.findByRole("button", { name: "Layouts" }));
+  await user.click(await screen.findByRole("button", { name: "Make a copy of Evening by ravi" }));
+  expect(await screen.findByText(/Saved a copy as Evening 2\./)).toBeVisible();
+  expect(own()).toEqual([layout(), layout({ name: "Evening 2", panels: ["news"] })]);
+  expect(screen.queryByRole("button", { name: "Stop sharing Evening by ravi" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Start new people/ })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Open Evening by ravi" }));
+  expect(await screen.findByRole("tab", { name: "News" })).toHaveAttribute("aria-selected", "true");
+  expect(own()[0]).toEqual(layout());
+}, 30_000);
+
+it("shares one's own layout and stops sharing it", async () => {
+  const { user } = company("trader");
+  await user.click(await screen.findByRole("button", { name: "Layouts" }));
+  await user.click(await screen.findByRole("button", { name: "Share Evening with your company" }));
+  expect(await screen.findByText("Everyone in your company can open Evening.")).toBeVisible();
+  expect(
+    await screen.findByRole("button", { name: "Share Evening again, as it is now" }),
+  ).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Stop sharing Evening by you" }));
+  expect(
+    await screen.findByRole("button", { name: "Share Evening with your company" }),
+  ).toBeVisible();
+}, 30_000);
+
+it("lets an admin choose the start for new people and remove anyone's", async () => {
+  const { user } = company("admin");
+  await user.click(await screen.findByRole("button", { name: "Layouts" }));
+  await user.click(
+    await screen.findByRole("button", { name: "Start new people with Evening by ravi" }),
+  );
+  expect(await screen.findByText("Start for new people")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Stop sharing Evening by ravi" }));
+  expect(await screen.findByText("Nobody has shared a layout yet.")).toBeVisible();
+}, 30_000);
+
+it("lets a viewer open what others shared and nothing more", async () => {
+  const { user } = company("viewer");
+  await user.click(await screen.findByRole("button", { name: "Layouts" }));
+  expect(await screen.findByRole("button", { name: "Open Evening by ravi" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: /copy|Share|Stop sharing|Start new/ })).toBeNull();
+});
+
+it("offers no sharing with the sample market, which one person uses", async () => {
+  const { user, api } = open();
+  await api.saveLayout(layout());
+  await user.click(screen.getByRole("button", { name: "Layouts" }));
+  await within(await dialog()).findByRole("button", { name: "Open Evening" });
+  expect(screen.queryByText("Shared in your company")).toBeNull();
+  expect(screen.queryByRole("button", { name: /Share/ })).toBeNull();
 });

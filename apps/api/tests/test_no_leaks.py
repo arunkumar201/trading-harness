@@ -65,6 +65,7 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "chart": {"timeframe": "15m", "style": "line", "indicators": {"rsi": False}},
     }
     await post("/preferences/layouts", layout)
+    shared = await post("/preferences/layouts/shared", {"name": MARK})
     order = {"symbol": "ZELQORA", "side": "BUY", "quantity": 3, "client_order_id": uuid.uuid4().hex}
     level = {"kind": "price_level", "side": "above", "level": "0.05"}
     alert = await tool("create_alert", name=MARK, instrument_id="NSE:ZELQORA", trigger=level)
@@ -81,6 +82,7 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "invitation_id": link["id"],
         "session_id": sessions[0]["id"],
         "name": PERSON,
+        "shared_id": shared["id"],
         "channel": "telegram",
     }
     tools = {
@@ -110,6 +112,7 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
                 "chat/conversations",
                 "audit",
                 "alert-targets",
+                "preferences/layouts/shared",
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 
