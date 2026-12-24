@@ -75,7 +75,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |
-| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed. More than 500 symbols is 422 |
+| `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed. More than 500 symbols is 422, so the web app opens several for a longer list |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |

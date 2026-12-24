@@ -13,6 +13,8 @@ const QUOTES_EVERY_MS = 5000;
 const DAILY_EVERY_MS = 60_000;
 /** A dead connection can look open for a long time, and old prices must not pass for live ones. */
 const SILENCE_LIMIT_MS = 60_000;
+/** The backend refuses a stream of more, and a full watchlist with an open chart has more. */
+const STREAM_SYMBOLS = 500;
 
 const LOST = "Lost the live price stream. Trying again.";
 const POLLED = "Prices refresh every 5 seconds. There are no live prices yet.";
@@ -24,6 +26,9 @@ export function retryDelay(failures: number, random = Math.random): number {
   return ceiling / 2 + (ceiling / 2) * random();
 }
 
+const query = (symbols: readonly string[]) =>
+  `?symbols=${symbols.map(encodeURIComponent).join(",")}`;
+
 /**
  * Prices for some symbols from the best source this backend has: its stream, then its quotes
  * endpoint, then daily closes. After `stop` no handler is called again.
@@ -34,7 +39,6 @@ export class QuoteSubscription {
   private readonly symbols: readonly string[];
   private readonly handlers: QuoteStreamHandlers;
   private readonly closing = new AbortController();
-  private readonly query: string;
   private failures = 0;
   private told = "";
 
@@ -48,7 +52,6 @@ export class QuoteSubscription {
     this.daily = daily;
     this.symbols = symbols;
     this.handlers = handlers;
-    this.query = `?symbols=${symbols.map(encodeURIComponent).join(",")}`;
   }
 
   async start(): Promise<void> {
@@ -71,7 +74,7 @@ export class QuoteSubscription {
       const streamed = await transport.optional("quote stream", () => this.readStream());
       if (streamed) return 0;
       const batch = await transport.optional("quotes", () =>
-        transport.json(`/api/v1/market/quotes${this.query}`, quoteBatch, { signal }),
+        transport.json(`/api/v1/market/quotes${query(this.symbols)}`, quoteBatch, { signal }),
       );
       if (batch) {
         this.deliver(batch, "delayed", POLLED);
@@ -87,36 +90,70 @@ export class QuoteSubscription {
     }
   }
 
-  /** Resolves true after a long silence, to connect again at once. Any other end rejects. */
+  /**
+   * One stream, or several for a long list, which end together. Resolves true after a long silence, to
+   * connect again at once. Any other end rejects.
+   */
   private async readStream(): Promise<true> {
     const connection = new AbortController();
     const close = () => connection.abort();
     const { signal } = this.closing;
     signal.addEventListener("abort", close, { once: true });
-    let silence = setTimeout(close, SILENCE_LIMIT_MS);
-    const onBytes = () => {
-      clearTimeout(silence);
-      silence = setTimeout(close, SILENCE_LIMIT_MS);
+    const parts: Promise<never>[] = [];
+    // Live only once every part has prices. Else a part that always fails would be tried again each second.
+    const early: QuoteBatch[] = [];
+    let silent = Math.ceil(this.symbols.length / STREAM_SYMBOLS);
+    const onQuotes = (batch: QuoteBatch, first: boolean) => {
+      if (first) silent -= 1;
+      early.push(batch);
+      if (silent) return;
+      for (const ready of early.splice(0)) this.deliver(ready, "live");
     };
     try {
-      const path = `/api/v1/market/stream${this.query}`;
-      const body = await this.transport.stream(path, { signal: connection.signal });
-      for await (const { event, data } of readSse(body, { signal: connection.signal, onBytes })) {
-        if (event !== "quotes") continue;
-        const json = parseJson(data, 200);
-        this.deliver(
-          decoded(() => quoteBatch(json, ""), 200),
-          "live",
-        );
+      for (let at = 0; at < this.symbols.length; at += STREAM_SYMBOLS) {
+        const symbols = this.symbols.slice(at, at + STREAM_SYMBOLS);
+        parts.push(this.readPart(symbols, connection, onQuotes));
       }
-      throw new ApiError("stream_ended", LOST);
+      return await Promise.race(parts);
     } catch (error) {
       if (!connection.signal.aborted || signal.aborted) throw error;
       this.tell("connecting");
       return true;
     } finally {
-      clearTimeout(silence);
+      close();
       signal.removeEventListener("abort", close);
+    }
+  }
+
+  /** Never resolves. Aborts `connection`, and with it the other parts, after a long silence. */
+  private async readPart(
+    symbols: readonly string[],
+    connection: AbortController,
+    onQuotes: (batch: QuoteBatch, first: boolean) => void,
+  ): Promise<never> {
+    const { signal } = connection;
+    const close = () => connection.abort();
+    let silence = setTimeout(close, SILENCE_LIMIT_MS);
+    const onBytes = () => {
+      clearTimeout(silence);
+      silence = setTimeout(close, SILENCE_LIMIT_MS);
+    };
+    let first = true;
+    try {
+      const path = `/api/v1/market/stream${query(symbols)}`;
+      const body = await this.transport.stream(path, { signal });
+      for await (const { event, data } of readSse(body, { signal, onBytes })) {
+        if (event !== "quotes") continue;
+        const json = parseJson(data, 200);
+        onQuotes(
+          decoded(() => quoteBatch(json, ""), 200),
+          first,
+        );
+        first = false;
+      }
+      throw new ApiError("stream_ended", LOST);
+    } finally {
+      clearTimeout(silence);
     }
   }
 
