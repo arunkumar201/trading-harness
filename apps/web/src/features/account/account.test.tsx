@@ -14,6 +14,7 @@ afterEach(() => history.replaceState(null, "", "/"));
 const ASHA: OwnAccount = {
   kind: "user",
   name: "asha",
+  email: null,
   role: "trader",
   created_at: "2026-12-01T00:00:00Z",
   password_set_at: "2026-12-01T00:00:00Z",
