@@ -20,6 +20,7 @@ import math
 import secrets
 import time
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -129,7 +130,13 @@ class Logins:
     The password is part of the key, so changing it ends every session.
     """
 
-    def __init__(self, sessions: Sessions, audit: Audit, settings: Settings) -> None:
+    def __init__(
+        self,
+        sessions: Sessions,
+        audit: Audit,
+        settings: Settings,
+        check_seats: Callable[[AsyncSession], Awaitable[None]] | None = None,
+    ) -> None:
         self._sessions = sessions
         self._audit = audit
         password = settings.harness_password
@@ -147,7 +154,13 @@ class Logins:
         self._in_total = settings.login_attempts_total
         self.organisations = Organisations(sessions)
         self._known: OrderedDict[str, tuple[float, Login]] = OrderedDict()
-        self.users = Users(sessions, audit, on_change=self.forget, name_hash=self._name_hash)
+        self.users = Users(
+            sessions,
+            audit,
+            on_change=self.forget,
+            name_hash=self._name_hash,
+            check_seats=check_seats,
+        )
 
     def _hash(self, session_id: str) -> str:
         return hmac.new(self._key, session_id.encode(), hashlib.sha256).hexdigest()

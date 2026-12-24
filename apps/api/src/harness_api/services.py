@@ -35,6 +35,8 @@ from harness_api.auth import Logins
 from harness_api.auth.account import OwnAccount
 from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
+from harness_api.billing import Billing, Meter, SampleBilling
+from harness_api.billing.alerts import MeteredAlerts
 from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
@@ -92,6 +94,7 @@ class Services:
     audit: Audit
     logins: Logins
     account: OwnAccount
+    billing: Billing
     limits: RateLimits
     relay: OutboxRelay | None
     pool: BacktestPool
@@ -178,6 +181,12 @@ async def build_services(
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
+    billing = Billing(
+        sessions,
+        audit,
+        SampleBilling() if settings.billing_provider == "sample" else None,
+        overrides.clock,
+    )
     cache: Cache = (
         RedisCache.from_url(settings.redis_url.get_secret_value())
         if settings.redis_url
@@ -237,6 +246,7 @@ async def build_services(
         pool,
         before_run=limits.backtest,
         most_waiting=settings.backtests_waiting,
+        use=partial(billing.use, Meter.BACKTESTS),
     )
     registry = ToolRegistry(timeout_s=settings.chat_tool_timeout_seconds)
     # To add a service, write its connector and register it here. Nothing else changes.
@@ -249,6 +259,7 @@ async def build_services(
             limits.backtest,
             reports.save,
             more=backtest_tools(backtests, provider),
+            use=partial(billing.use, Meter.BACKTESTS),
         )
     )
     registry.register(StoredPaperConnector(paper))
@@ -267,7 +278,8 @@ async def build_services(
         alerts = await asyncio.to_thread(
             open_alerts, settings.monitoring_db, provider, prices, settings.notify
         )
-        registry.register(alerts.connector)
+        registry.register(MeteredAlerts(alerts.connector, billing))
+        billing.active_alerts = alerts.active
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
     registry.register(ProposalConnector(provider))
@@ -285,6 +297,7 @@ async def build_services(
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,
         isolation=_ResearchIsolation(),
+        use=partial(billing.use, Meter.RESEARCH_RUNS),
     )
     registry.register(research.connector)  # before the agent reads the tool list
     agent = (
@@ -314,7 +327,7 @@ async def build_services(
         history_messages=settings.chat_history_messages,
         names=names,
     )
-    logins = Logins(sessions, audit, settings)
+    logins = Logins(sessions, audit, settings, billing.check_seats)
     services = Services(
         settings=settings,
         engine=engine,
@@ -322,6 +335,7 @@ async def build_services(
         audit=audit,
         logins=logins,
         account=OwnAccount(sessions, audit, logins),
+        billing=billing,
         limits=limits,
         relay=relay,
         pool=pool,

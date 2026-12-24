@@ -15,7 +15,7 @@ import signal
 from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
-from contextlib import suppress
+from contextlib import AbstractAsyncContextManager, nullcontext, suppress
 from dataclasses import dataclass, replace
 from typing import Any
 
@@ -188,12 +188,15 @@ class PooledResearchConnector(ResearchConnector):
         before_run: Callable[[], Awaitable[None]],
         save: Callable[[dict[str, Any]], Awaitable[str]],
         more: Iterable[Tool] = (),
+        use: Callable[[], AbstractAsyncContextManager[Any]] = nullcontext,
     ) -> None:
+        """``use`` counts a backtest against the plan, or refuses it."""
         super().__init__(provider)
         self._pool = pool
         self._before_run = before_run
         self._save = save
         self._more = tuple(more)
+        self._use = use
 
     def tools(self) -> list[Tool]:
         quick = [replace(tool, handler=self._handler(tool.name)) for tool in _tools(self._provider)]
@@ -202,7 +205,10 @@ class PooledResearchConnector(ResearchConnector):
     def _handler(self, name: str) -> Callable[[Any], Awaitable[ToolResult]]:
         async def handle(arguments: ToolInput) -> ToolResult:
             await self._before_run()
-            result = await self._pool.tool(name, arguments)
+            if name == "get_factor_ic":  # a look at the prices, not a backtest
+                return await self._pool.tool(name, arguments)
+            async with self._use():
+                result = await self._pool.tool(name, arguments)
             if name == "run_backtest":
                 data = {k: v for k, v in result.data.items() if k != "run_id"}
                 run_id = await self._save(data)

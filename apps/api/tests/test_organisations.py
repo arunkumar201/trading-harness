@@ -153,8 +153,14 @@ async def make_records(client: Client) -> dict[str, str]:
     chat = await client.ask("show the market overview")
     run = await client.post("/api/v1/research/backtests", json={"strategy": "momentum"})
     assert run.status_code == 202
-    layout = {"name": "Mine", "layout": {}}
-    assert (await client.post("/api/v1/preferences/layouts", json=layout)).status_code in (204, 422)
+    layout = {
+        "version": 1,
+        "name": "Mine",
+        "panels": ["watchlist"],
+        "sizes": {"columns": {"left": 40, "centre": 60}},
+        "chart": {"timeframe": "15m", "style": "line", "indicators": {"rsi": False}},
+    }
+    assert (await client.post("/api/v1/preferences/layouts", json=layout)).status_code == 204
     watched = {"symbols": ["ZELQORA"], "version": 0}
     assert (await client.post("/api/v1/preferences/watchlist", json=watched)).status_code == 200
     started = await client.post(

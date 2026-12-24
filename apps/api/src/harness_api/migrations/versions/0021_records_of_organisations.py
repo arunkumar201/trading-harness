@@ -4,7 +4,7 @@ Rows from before belong to the first organisation, and so do those that the vers
 still writes. A job without an organisation is the platform's own, such as the daily prices.
 
 Revision ID: 0021
-Revises: 0020
+Revises: 0030
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0021"
-down_revision = "0020"
+down_revision = "0030"
 branch_labels = None
 depends_on = None
 

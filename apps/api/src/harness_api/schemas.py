@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from harness_api.billing.plans import Meter, PlanKey
 from harness_api.context import Role, Step
 from harness_api.errors import ErrorCode
 from harness_api.worldmonitor.normalise import Event
@@ -837,3 +838,49 @@ class DailySourceStatus(BaseModel):
 
 class DataStatus(BaseModel):
     sources: list[DailySourceStatus]
+
+
+class PlanLimits(BaseModel):
+    """The most of each. Null: no limit."""
+
+    seats: int | None
+    alerts: int | None
+    assistant_messages: int | None
+    research_runs: int | None
+    backtests: int | None
+
+
+class PlanView(BaseModel):
+    key: PlanKey
+    name: str
+    about: str
+    limits: PlanLimits
+    price: str | None = Field(description="Null until the owner of the product sets one.")
+    trial_days: int | None
+
+
+class UsageView(BaseModel):
+    meter: Meter
+    used: int | None = Field(description="Null when it can't be counted here.")
+    limit: int | None = Field(description="Null: no limit.")
+    monthly: bool = Field(description="Starts again each month. The others are what is in use now.")
+
+
+class BillingProviderView(BaseModel):
+    name: str
+    sample: bool = Field(description="Nothing is charged.")
+
+
+class BillingView(BaseModel):
+    plan: PlanView
+    status: Literal["active", "trial", "trial_ended"]
+    trial_ends_at: datetime | None
+    month: date = Field(description="Its first day. Months are those of India.")
+    resets_on: date
+    usage: list[UsageView]
+    plans: list[PlanView] = Field(description="Empty when this server sells none.")
+    provider: BillingProviderView | None
+
+
+class PlanRequest(_Body):
+    plan: PlanKey

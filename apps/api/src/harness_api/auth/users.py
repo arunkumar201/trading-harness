@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -43,11 +43,14 @@ class Users:
         *,
         on_change: Callable[[], None] = lambda: None,
         name_hash: Callable[[str], str] = lambda name: name,
+        check_seats: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> None:
+        """``check_seats`` refuses one person too many for the plan, inside the transaction."""
         self._sessions = sessions
         self._audit = audit
         self._on_change = on_change
         self._name_hash = name_hash
+        self._check_seats = check_seats
         self._exist: bool | None = None
         self._looked = float("-inf")
         self._hashing = asyncio.Semaphore(2)  # each one takes 64 MB
@@ -132,6 +135,8 @@ class Users:
                 values = {c.name: getattr(user, c.name) for c in UserRow.__table__.columns}
                 await session.execute(insert(UserRow).values(values))
                 await self._keep_an_admin(session, "The first user must be an admin.")
+                if self._check_seats is not None:
+                    await self._check_seats(session)
         except IntegrityError:
             raise ApiError(409, "conflict", "There is already a user with that name.") from None
         self._exist = True
@@ -183,6 +188,8 @@ class Users:
             if values:
                 await session.execute(update(UserRow).where(UserRow.id == before.id).values(values))
             await self._keep_an_admin(session, _LAST_ADMIN)
+            if self._check_seats is not None and after["disabled"] < shown["disabled"]:
+                await self._check_seats(session)
         return await self._changed(name)
 
     async def sign_out(self, name: str) -> None:

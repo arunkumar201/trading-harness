@@ -35,6 +35,8 @@ TABLES = {
     "order_drafts": None,
     "layouts": None,
     "watchlists": None,
+    "subscriptions": None,
+    "usage_counts": None,
 }
 
 

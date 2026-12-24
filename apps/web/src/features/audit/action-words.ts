@@ -42,6 +42,7 @@ const ACTIONS: Record<string, string> = {
   "account.recovery_codes": "Made new recovery codes",
   "account.refresh": "Updated the paper account at new prices",
   "account.recover": "Checked the books after a start",
+  "plan.change": "Changed the subscription plan",
   "model.added": "Added a forecast model",
   "model.stage": "Changed the stage of a forecast model",
 };

@@ -333,6 +333,33 @@ class WatchlistRow(Tenant, Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+def _organisation_key() -> Mapped[str]:
+    """``Tenant``'s column, for a table with a row for each organisation."""
+    return mapped_column(String(32), primary_key=True, server_default=FIRST_ORGANISATION)
+
+
+class SubscriptionRow(Tenant, Base):
+    """Which plan a customer has. See ``harness_api.billing``."""
+
+    __tablename__ = "subscriptions"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    plan: Mapped[str] = mapped_column(String(32))
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class UsageRow(Tenant, Base):
+    """What a customer used in a month. A count of its own, so that deleting a chat frees nothing."""
+
+    __tablename__ = "usage_counts"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    meter: Mapped[str] = mapped_column(String(32), primary_key=True)
+    month: Mapped[date] = mapped_column(Date, primary_key=True)  # its first day, in India
+    used: Mapped[int] = mapped_column(BigInteger)
+
+
 class LoginSessionRow(Tenant, Base):
     __tablename__ = "login_sessions"
 
