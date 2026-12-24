@@ -18,7 +18,7 @@ from harness_api.http import ApiError
 from harness_api.integrations.catalogue import catalogue
 from harness_api.integrations.parts import ask_service
 from harness_api.integrations.spec import AnySpec, IntegrationSettings, ProcessName, State
-from harness_api.integrations.switches import Switch, overall, per_process, switch_of
+from harness_api.integrations.switches import Switch, on_sample, overall, per_process, switch_of
 
 if TYPE_CHECKING:
     from harness_api.services import Services
@@ -234,9 +234,10 @@ async def test(
     switch = switch_of(spec, row, services.settings)
     settings = _settings(spec, switch, wanted.settings)
     health, detail = await ask_service(services, spec, settings)
-    return IntegrationTestResult(
-        ok=health in (Health.OK, Health.DEGRADED), health=health, detail=detail
+    works = health is Health.OK or (
+        health is Health.DEGRADED and on_sample(spec, services.settings)
     )
+    return IntegrationTestResult(ok=works, health=health, detail=detail)
 
 
 def _changed_meanwhile() -> ApiError:

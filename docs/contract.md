@@ -659,7 +659,7 @@ An integration is an open source project or an outside service that an operator 
 | `GET /api/v1/integrations/summary` | `{"integrations":[{"id","title","on":bool,"state":State}]}`, for every role. `on` is whether its screens and tools work now |
 | `GET /api/v1/integrations` | `{"integrations":[Integration]}`, for an operator |
 | `PATCH /api/v1/integrations/{id}` body `{"revision":int,"enabled"?:bool,"settings"?:{}}` | `Integration`. `settings` has only the fields to change. 409 `conflict` when `revision` isn't the newest, 422 when a setting doesn't fit |
-| `POST /api/v1/integrations/{id}/test` body `{"settings"?:{}}` | `{"ok":bool,"health":Health,"detail"}`: asks the service, with these settings if there are any. Nothing is saved. `ok` is true for `ok` and `degraded`: it can be turned on. With a value missing in `.env` it is `not_configured`, and `detail` names it |
+| `POST /api/v1/integrations/{id}/test` body `{"settings"?:{}}` | `{"ok":bool,"health":Health,"detail"}`: asks the service, with these settings if there are any. Nothing is saved. `ok` is true for `ok`, and for `degraded` while it shows a sample: it can be turned on. With a value missing in `.env` it is `not_configured`, and `detail` names it |
 
 ```jsonc
 // State = "off" | "needs_setup" | "starting" | "live" | "degraded" | "error". The operator picks on or off; the app works out the rest.
