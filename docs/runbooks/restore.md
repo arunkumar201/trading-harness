@@ -7,7 +7,7 @@ settings: PostgreSQL hands over its changes every minute. The second is not meas
 
 | What | How often | Where, under `BACKUP_DIR` |
 |---|---|---|
-| Base backup of the whole database | when `scripts/backup.sh` runs | `<cluster>/base/<UTC time>/base.tar.gz.age` |
+| Base backup of the whole database | daily at `BACKUP_AT` (02:00 IST), and when `scripts/backup.sh` runs | `<cluster>/base/<UTC time>/base.tar.gz.age` |
 | The app's files (the `market-data` volume) | with each base backup | `.../files.tar.gz.age` |
 | Database changes (WAL) | every minute | `<cluster>/wal/` |
 
@@ -22,15 +22,27 @@ backed up.
    `~/.config/trading-harness/backup.key`, or at `BACKUP_KEY_FILE`.
 3. **Copy the key off this computer**, such as into a password manager. Without it no backup can be
    read. Never store it beside the backups.
-4. Run a backup every day. With cron (`crontab -e`), from your clone:
+4. Set a second place, below. One disk or one server can be lost.
 
-   ```
-   0 2 * * * cd /path/to/trading-harness && scripts/backup.sh >>backup.log 2>&1
-   ```
+From then on the `backup` container takes one each day. One that was missed, because the computer was off, is taken
+at the next start. If you had `scripts/backup.sh` in cron, take it out. `docker compose logs backup` shows what it did.
 
-Nothing is deleted by itself. To free space, remove old folders under `<cluster>/base/`, and the
-files in `<cluster>/wal/` older than the oldest base backup that you keep. A full disk stops the
-archive, and PostgreSQL then keeps the changes until its own disk is full too.
+After each good backup it removes those older than `BACKUP_KEEP_DAYS` (30), and the changes that only they needed. The
+newest two always stay, and so does everything of another database. A full disk stops the archive, and PostgreSQL then
+keeps the changes until its own disk is full too.
+
+## A copy in another place
+
+Backups are encrypted before they leave, and the key never does. [rclone](https://rclone.org) copies them every 15
+minutes, to S3, SFTP, another NAS and many more.
+
+1. Run `rclone config` on any computer and make a remote, such as `offsite`. It writes an `rclone.conf`.
+2. Put that file on the server outside the clone, readable by its owner only (`chmod 600`).
+3. In `.env`: `BACKUP_COPY_CONFIG=/full/path/rclone.conf` and `BACKUP_COPY_TO=offsite:my-backups`.
+4. `scripts/start.sh`, then `scripts/backup.sh`. It stops with an error when the copy fails.
+
+A copied file is never written again, so damage here can't reach the copy. Nothing is deleted there unless you set
+`BACKUP_COPY_KEEP_DAYS`. For more safety give that login no right to delete, and set the limit in the storage itself.
 
 ## Restore
 
@@ -43,7 +55,19 @@ It restores into a new volume of that name, and the files into `<name>-files`. I
 database that exists. It then prints the checks: the audit chain, each ledger and its cash, and the
 rows in every table. Compare these with what you expect. Your app keeps running on its old data.
 
-## Switch the app to the restored copy
+Add `--switch` to run the app on the result right after the checks pass. It stops the app, sets the two volumes in `.env`,
+starts the app or the release that ran, checks it and takes a new backup. It prints the two old lines, to go back.
+
+## The server is gone
+
+1. On a new computer with Docker, clone the repo and put back four things that you kept somewhere else: `.env`, the backup
+   key at `~/.config/trading-harness/backup.key`, `rclone.conf`, and `release.env` if you use releases.
+2. In `.env`, empty `POSTGRES_VOLUME` and `MARKET_VOLUME`.
+3. `scripts/restore.sh --into harness_new --from-copy --switch`
+4. With releases, then `infra/deploy/deploy.sh release.env`. Point the domain at the new address.
+5. Check the account in the app, then allow trading.
+
+## Switch the app to the restored copy by hand
 
 1. `scripts/stop.sh`
 2. In `.env`, set `POSTGRES_VOLUME=<name>` and `MARKET_VOLUME=<name>-files`.

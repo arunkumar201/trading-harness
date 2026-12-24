@@ -6,6 +6,7 @@
   "stream_key": "paper-main",
   "sequence": 5,
   "trace_id": "example-trace",
+  "organisation_id": "default",
   "payload": {
     "order_id": "paper-1",
     "fill_id": "fill-2",

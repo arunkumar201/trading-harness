@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from harness.domain import company_of
 from harness.money import ZERO, Rupees, exact
 from harness.risk import RiskLimits, TradingState
 
@@ -57,10 +58,19 @@ def limit_uses(
         sector = sectors[symbol] or "No known sector"
         by_sector[sector] = by_sector.get(sector, ZERO) + value
 
+    # Both listings of a company are one stock here, as in the check before an order.
+    by_company: dict[str, Decimal] = {}
+    for symbol, value in exposure.items():
+        company = company_of(symbol)
+        by_company[company] = by_company.get(company, ZERO) + value
+
     def of_equity(value: Decimal) -> Decimal:
         return value / equity * 100 if equity > 0 else ZERO
 
-    top_stock, in_stock = _largest(exposure)
+    top_company, in_stock = _largest(by_company)
+    # Named by its listing when only one is held.
+    held = [symbol for symbol in exposure if company_of(symbol) == top_company]
+    top_stock = held[0] if len(held) == 1 else top_company
     top_sector, in_sector = _largest(by_sector)
     strategy, fills = _largest({name: Decimal(n) for name, n in auto_fills.items()})
     fall = max(peak_equity - equity, ZERO)

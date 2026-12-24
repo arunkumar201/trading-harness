@@ -15,8 +15,9 @@ from harness_research.checkpoint import RunTool
 from harness_research.connector import AnalystConnector, StartConnector
 from harness_research.model import LangChainModel
 from harness_research.news import SampleNews, SwitchedNews, ToolNews
-from harness_research.service import ResearchService, Traced
+from harness_research.service import Counted, ResearchService, Traced, uncounted
 from harness_research.store import SqlRunStore
+from harness_research.store_interface import Isolation
 from harness_research.types import Depth, Limits, RunRecord, RunRules
 
 log = logging.getLogger("harness_research")
@@ -45,6 +46,8 @@ def build_research(
     closed: Callable[[Depth], str | None] = lambda depth: None,
     before: Callable[[Depth], Awaitable[None]] | None = None,
     purse: Callable[[RunRecord], Purse] | None = None,
+    isolation: Isolation | None = None,
+    use: Counted = uncounted,
 ) -> Research:
     """``run_tool`` is the app's tool runner. ``live_news`` says whether WorldMonitor is on now:
     without it the researchers read made-up sample news, and reports say so.
@@ -55,6 +58,8 @@ def build_research(
     ``trace_id`` gives the id of the request that queues a run, and the run is done inside
     ``traced`` with that id. ``requester`` names who is asking now: they reach only their own runs.
     ``rules``, ``closed``, ``before`` and ``purse`` are as in :class:`ResearchService`.
+    ``isolation`` keeps the customers of the app apart.
+    ``use`` counts each new run, or refuses it.
 
     Starting research is a tool of its own, ``StartConnector``, that the app registers.
     """
@@ -70,7 +75,7 @@ def build_research(
             capped = chat_model.model_copy(update={cap: limits.max_output_tokens})
             model = LangChainModel(capped, model_name)
     news = SwitchedNews(live_news, ToolNews(run_tool), SampleNews())
-    store = SqlRunStore(engine)
+    store = SqlRunStore(engine, isolation=isolation)
     service = ResearchService(
         store,
         run_tool,
@@ -84,6 +89,8 @@ def build_research(
         closed=closed,
         before=before,
         purse=purse,
+        isolation=isolation,
+        use=use,
     )
     return Research(
         service, AnalystConnector(service, run_tool, starts=False), StartConnector(service), store

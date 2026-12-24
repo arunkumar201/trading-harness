@@ -2,8 +2,8 @@
 
 Only adds, so the version before this one keeps working next to it.
 
-0017, the switches of the integrations, also follows 0016. This one was released before it, so both
-stay as they are and 0019 follows the two: a database that has only one of them gets the other.
+0017 is the switches of the integrations, on a branch of its own. With that one merged first, set
+``down_revision`` to "0017" here.
 
 Revision ID: 0018
 Revises: 0016

@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 
-import { useAccount } from "@/api/queries";
+import { useAccount, useAccountIsSample } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { AccountSnapshot } from "@/api/types";
 import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
 import { ErrorState, LoadingState } from "@/components/panel-states";
+import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { useWatchSymbols } from "@/live/hooks";
 import { useIntents, usePreferences } from "@/workspace/preferences";
@@ -54,13 +55,14 @@ function asItIsNow(outcome: Outcome, account: AccountSnapshot | undefined): Outc
 export function OrderTicketPanel() {
   const session = useTicketSession();
   const account = useAccount();
+  const saidAbove = useAccountIsSample();
   const placement = usePlacement();
   const refusal = useRefusal("trader", "Placing orders");
   useWatchSymbols([session.symbol]);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      {/* The account strip over every view marks the money and the prices. */}
+      {/* The account strip over every view marks the money, and the prices when all of it is a sample. */}
       <header className="border-b px-3 py-1.5">
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 className="min-w-0 text-base font-semibold">
@@ -71,6 +73,7 @@ export function OrderTicketPanel() {
           <PriceMarks symbol={session.symbol} className="w-full justify-end" />
           <CloseNote symbol={session.symbol} className="w-full text-right text-2xs" />
         </div>
+        {!saidAbove && <SamplePricesBadge />}
       </header>
       {account.data && account.data.trading_state !== "ACTIVE" && (
         // The bar over every view has the way back. Here it only says why the form is off.

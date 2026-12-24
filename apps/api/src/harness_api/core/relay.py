@@ -21,6 +21,7 @@ from harness_api.bus import Bus
 from harness_api.core.envelopes import to_envelope
 from harness_api.core.points import reach
 from harness_api.db import NEWS, OutboxRow, Sessions, listening
+from harness_api.tenancy import across
 
 log = structlog.get_logger("harness_api.outbox")
 
@@ -46,6 +47,10 @@ class OutboxRelay:
 
     async def run(self, engine: AsyncEngine | None = None) -> None:
         """With ``engine``, PostgreSQL also tells of rows that other processes saved."""
+        with across("outbox"):
+            await self._run(engine)
+
+    async def _run(self, engine: AsyncEngine | None) -> None:
         pause = self._poll
         while True:
             try:
@@ -84,6 +89,10 @@ class OutboxRelay:
 
     async def lag(self) -> float:
         """Seconds since the oldest unsent event was saved. 0 when all are sent."""
+        with across("outbox"):
+            return await self._lag()
+
+    async def _lag(self) -> float:
         async with self._sessions() as session:
             oldest = await session.scalar(
                 select(func.min(OutboxRow.created_at)).where(OutboxRow.published_at.is_(None))
@@ -93,7 +102,11 @@ class OutboxRelay:
         return max(0.0, (datetime.now(UTC) - oldest).total_seconds())
 
     async def publish(self) -> int:
-        """Send the oldest waiting events. Returns how many."""
+        """Send the oldest waiting events of every organisation. Returns how many."""
+        with across("outbox"):
+            return await self._publish()
+
+    async def _publish(self) -> int:
         async with self._sessions.begin() as session:
             if session.get_bind().dialect.name == "postgresql":
                 # One relay at a time keeps the events in order. SKIP LOCKED would let two share
@@ -120,7 +133,7 @@ class OutboxRelay:
             reach("before_publish")
             for row in rows:
                 try:
-                    event = to_envelope(row.payload)
+                    event = to_envelope(row.payload, row.organisation_id)
                 except (LookupError, ValueError):
                     # It would fail for ever and hold up all that follow. It stays in domain_events.
                     log.exception("outbox_event_unreadable", id=row.event_id, type=row.type)

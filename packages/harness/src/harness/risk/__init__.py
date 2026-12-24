@@ -18,6 +18,7 @@ from typing import Any, get_args
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from harness.domain import company_of
 from harness.money import PAISE, Rupees, WholePaise, exact, inr, money
 from harness.orders import Side
 from harness.risk.state import TradingState, allows
@@ -142,7 +143,13 @@ class RiskLimits(BaseModel):
         return {symbol.strip().upper(): rule for symbol, rule in rules.items()}
 
     def rule(self, symbol: str) -> InstrumentRule:
-        return self.instrument_rules.get(symbol) or _NO_RULE
+        """A BSE listing without a rule of its own follows its company's, and one that is switched
+        off is off on both exchanges."""
+        company = self.instrument_rules.get(company_of(symbol))
+        own = self.instrument_rules.get(symbol) or company or _NO_RULE
+        if company is not None and not company.tradable:
+            return own.model_copy(update={"tradable": False})
+        return own
 
     def tick(self, symbol: str) -> Decimal:
         return self.rule(symbol).tick_size or self.tick_size

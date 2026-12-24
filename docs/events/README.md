@@ -17,6 +17,7 @@ Every event has the same outer fields, and its own `payload`.
 | `occurred_at` | When it happened, in UTC |
 | `producer` | `market`, `core`, `api` or `worker` |
 | `stream_key` | What it is about: the account or instrument id. For events about neither, the id of the feed, forecast, alert rule, run or job |
+| `organisation_id` | Whose event it is. `default` is the first organisation, and also what an event without it means. A consumer works for that organisation only |
 | `sequence` | Rises by one with each event of the same `stream_key`. Only one writer numbers a stream |
 | `trace_id` | The same through every step that one request or tick caused. Set it to `trace_id()` from `harness_api.telemetry` |
 

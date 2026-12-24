@@ -65,6 +65,17 @@ export const signedInAs = (role: Role, name = "asha"): Pick<HarnessApi, "getSess
   getSession: async () => ({ required: true, authenticated: true, role, name }),
 });
 
+/** An admin who also runs the server. */
+export const signedInAsOperator = (): Pick<HarnessApi, "getSession"> => ({
+  getSession: async () => ({
+    required: true,
+    authenticated: true,
+    role: "admin",
+    name: "asha",
+    operator: true,
+  }),
+});
+
 /** The same account after a change of trading state. */
 export const makeAccountIn = (state: TradingState, reason: string | null = null): AccountSnapshot =>
   makeAccount({

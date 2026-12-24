@@ -200,6 +200,7 @@ class RunRecord(BaseModel):
     cancel_requested: bool = False
     created_at: datetime
     updated_at: datetime
+    organisation_id: str = "default"
 
 
 class Limits(BaseModel):

@@ -8,7 +8,8 @@ from alembic import context
 from harness_research import metadata as research_metadata
 from sqlalchemy import Connection
 
-from harness_api.db import Base, create_engine
+from harness_api.db import Base, create_engine, in_the_models
+from harness_api.migrations.isolation import lifted
 from harness_api.settings import Settings
 
 
@@ -17,12 +18,15 @@ def run(connection: Connection) -> None:
         connection=connection,
         target_metadata=[Base.metadata, research_metadata],
         compare_type=True,
-        # The monthly partitions of bars are made by add_bars_month, not by a migration.
-        include_name=lambda name, kind, _: kind != "table" or not (name or "").startswith("bars_"),
+        include_name=in_the_models,
         render_as_batch=connection.dialect.name == "sqlite",
     )
     with context.begin_transaction():
-        context.run_migrations()
+        # Nothing to do at most starts, and then no table is locked for it.
+        if context.get_context().get_current_revision() == context.get_revision_argument():
+            return
+        with lifted(connection):
+            context.run_migrations()
 
 
 async def run_from_command_line() -> None:

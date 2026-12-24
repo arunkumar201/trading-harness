@@ -1,9 +1,10 @@
-"""How the platform itself is doing, for the admins who run it: jobs, events, backups, processes."""
+"""How the platform itself is doing, for whoever runs it: jobs, events, backups, processes."""
 
 from __future__ import annotations
 
 import time
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
@@ -15,6 +16,7 @@ from harness_api.audit import Audit
 from harness_api.cache import Cache
 from harness_api.db import BackupRunRow, IntegrationStatusRow, JobRow, OutboxRow, Sessions
 from harness_api.http import ApiError
+from harness_api.tenancy import across
 from harness_api.worker.queue import JobQueue, JobStatus, Record
 
 Level = Literal["ok", "warning", "down", "not_configured"]
@@ -109,9 +111,16 @@ class PlatformHealth:
         self._audit = audit
         self._queue = JobQueue(sessions)
 
+    @asynccontextmanager
+    async def _of_all(self, purpose: Literal["jobs", "outbox"]) -> AsyncIterator[AsyncSession]:
+        """The rows of every customer. None of what they asked for leaves this file."""
+        with across(purpose):
+            async with self._sessions() as session:
+                yield session
+
     async def overview(self) -> Overview:
         started = time.perf_counter()
-        async with self._sessions() as session:
+        async with self._of_all("jobs") as session:
             await session.execute(text("SELECT 1"))
             milliseconds = (time.perf_counter() - started) * 1000
             counts = await _counts(session)
@@ -153,7 +162,7 @@ class PlatformHealth:
             fits.append(JobRow.status == status)
         if kind is not None:
             fits.append(JobRow.kind == kind)
-        async with self._sessions() as session:
+        async with self._of_all("jobs") as session:
             rows = await session.scalars(
                 select(JobRow)
                 .where(*fits)
@@ -191,7 +200,7 @@ class PlatformHealth:
         return write
 
     async def _job(self, key: str) -> JobView:
-        async with self._sessions() as session:
+        async with self._of_all("jobs") as session:
             row = await session.get(JobRow, key)
         if row is None:
             raise ApiError(404, "not_found", "There is no job with that key.")
@@ -215,7 +224,7 @@ class PlatformHealth:
 
     async def events(self, *, only_waiting: bool = False, limit: int = 100) -> EventPage:
         unsent = OutboxRow.published_at.is_(None)
-        async with self._sessions() as session:
+        async with self._of_all("outbox") as session:
             waiting, oldest = (
                 await session.execute(
                     select(func.count(), func.min(OutboxRow.created_at)).where(unsent)

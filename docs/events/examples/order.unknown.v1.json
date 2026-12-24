@@ -6,6 +6,7 @@
   "stream_key": "paper-main",
   "sequence": 13,
   "trace_id": "example-trace",
+  "organisation_id": "default",
   "payload": {
     "order_id": "paper-6",
     "reason": "No answer from the venue in 5 seconds."

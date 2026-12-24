@@ -76,7 +76,7 @@ export default function MacroPanel() {
           <SeriesTable series={shown} onOpen={(id) => void setOpen(id)} />
         ) : (
           <EmptyState title="No series of this kind is collected">
-            An admin picks them in the settings of the integration.
+            Whoever runs this server picks them in the settings of the integration.
           </EmptyState>
         )}
         <Notice meta={data.meta} />

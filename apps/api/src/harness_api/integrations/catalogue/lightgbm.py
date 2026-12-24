@@ -7,9 +7,7 @@ from typing import TYPE_CHECKING
 
 from harness.tools import Connector
 
-from harness_api.context import Role
 from harness_api.integrations.spec import IntegrationJob, IntegrationSpec
-from harness_api.permission import Permission
 from harness_api.training.settings import LIGHTGBM, LightGbmIntegration
 
 if TYPE_CHECKING:
@@ -95,25 +93,4 @@ SPEC = IntegrationSpec(
     connect=_connect,
     jobs=_jobs,
     router=_router,
-    permissions=(
-        Permission(
-            "models.read",
-            "Administration",
-            "See the forecast models and how each was tested",
-            Role.ADMIN,
-            ("GET /admin/models", "GET /admin/models/{model_id}"),
-        ),
-        Permission(
-            "models.manage",
-            "Administration",
-            "Train, promote and retire forecast models",
-            Role.ADMIN,
-            (
-                "POST /admin/models/trainings",
-                "POST /admin/models/trainings/{training_id}/cancel",
-                "POST /admin/models/{model_id}/stage",
-            ),
-            recent_login=True,
-        ),
-    ),
 )

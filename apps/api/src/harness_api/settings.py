@@ -79,6 +79,9 @@ class Settings(BaseSettings):
     login_attempts_total: int = Field(default=100, ge=1)
     # Who must use an authenticator app. The others may.
     two_step_required: Literal["nobody", "admins", "everyone"] = "nobody"
+    # Who sells the plans. none: this server belongs to one company and nothing is limited.
+    # sample: a new organisation starts on a trial, plans can be chosen, and nothing is charged.
+    billing_provider: Literal["none", "sample"] = "none"
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None
     cors_origins: Annotated[list[str], NoDecode] = [
@@ -86,6 +89,10 @@ class Settings(BaseSettings):
         "http://127.0.0.1:3100",
     ]
     web_dist_dir: Path | None = None
+    # Whether an operator may add organisations. Not before an outside test of their isolation.
+    more_organisations: bool = False
+    # How long the data of a closed organisation is kept before it may be deleted.
+    closed_data_days: int = Field(default=90, ge=0)
     code_version: str = Field(default="dev", max_length=64)
     chat_per_minute: int = Field(default=20, ge=1)
     backtests_per_minute: int = Field(default=10, ge=1)
@@ -122,6 +129,8 @@ class Settings(BaseSettings):
     # Whose daily prices the worker keeps up to date. nse and bse download the exchange's files.
     daily_prices: Annotated[list[Literal["sample", "nse", "bse"]], NoDecode] = ["sample"]
     market_data_dir: Path = Path("data/market")
+    # With MARKET_PROVIDER=bhavcopy, the integration nse_prices is on until an operator changes it.
+    market_sync: bool = True
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
@@ -143,6 +152,7 @@ class Settings(BaseSettings):
     health_host: str = "127.0.0.1"
     market_port: int = Field(default=8002, ge=1, le=65535)
     worker_port: int = Field(default=8003, ge=1, le=65535)
+    notifier_port: int = Field(default=8004, ge=1, le=65535)
 
     # The core process, which needs PostgreSQL. It takes commands on this port.
     core_secret: SecretStr | None = None

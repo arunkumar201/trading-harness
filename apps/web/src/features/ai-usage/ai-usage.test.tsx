@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { AiUsage } from "@/api/types";
 import { AdminPanel } from "@/features/admin";
-import { renderPanel, signedInAs } from "@/test/render";
+import { renderPanel, signedInAsOperator } from "@/test/render";
 
 const row = { owner: "o1", name: "asha", failed: 0, input_tokens: 900, output_tokens: 100 };
 const USAGE: AiUsage = {
@@ -34,7 +34,7 @@ beforeEach(() => window.history.replaceState(null, "", "/?admin_view=ai"));
 it("adds the cost up by day and by person, beside the caps", async () => {
   const getAiUsage = vi.fn(async () => USAGE);
   const { user } = renderPanel(<AdminPanel />, {
-    ...signedInAs("admin"),
+    ...signedInAsOperator(),
     listUsers: async () => [],
     getAiUsage,
   });
@@ -57,7 +57,7 @@ it("adds the cost up by day and by person, beside the caps", async () => {
 
 it("says so when no model was called", async () => {
   renderPanel(<AdminPanel />, {
-    ...signedInAs("admin"),
+    ...signedInAsOperator(),
     listUsers: async () => [],
     getAiUsage: async () => ({ ...USAGE, rows: [] }),
   });

@@ -1,5 +1,5 @@
 import { useServices } from "@/api/queries";
-import { useIsAdmin } from "@/api/roles";
+import { useIsOperator } from "@/api/roles";
 import { OpenIntegration } from "@/features/integrations/integration-gate";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +17,7 @@ export function ModeName({ className }: { className?: string }) {
 /** Says plainly who answers, and how to connect a model where there is none. */
 export function ModeNote({ className }: { className?: string }) {
   const chat = useServices().data?.chat;
-  const isAdmin = useIsAdmin();
+  const isOperator = useIsOperator();
   if (!chat) return null;
   return (
     <p className={cn("text-xs text-muted-foreground", className)}>
@@ -29,9 +29,9 @@ export function ModeNote({ className }: { className?: string }) {
       ) : (
         <>
           No AI model is connected. Answers follow fixed rules over this app&apos;s own data.{" "}
-          {isAdmin
+          {isOperator
             ? "The Data tab says how to connect one. "
-            : "An admin can connect one and turn on AI chat."}
+            : "Whoever runs this server can connect one and turn on AI chat."}
           <OpenIntegration id="ai_chat">Set up AI chat</OpenIntegration>
         </>
       )}

@@ -1,11 +1,13 @@
-"""What an admin sees of the platform, and the two things that can be done to a job."""
+"""What an operator sees of the platform, and the two things that can be done to a job."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
 from api_support import Client
+from harness_api.context import Caller, acting_as
 from harness_api.db import BackupRunRow, JobRow
+from harness_api.tenancy import across
 from harness_api.worker.queue import JobQueue, JobStatus, NewJob
 from sqlalchemy import insert, update
 
@@ -17,12 +19,13 @@ async def make_jobs(client: Client) -> JobQueue:
     await queue.add(NewJob("evening:1", "evening", {"secret": "what a person asked"}))
     await queue.add(NewJob("evening:2", "evening"))
     await queue.add(NewJob("news:1", "news"))
-    async with client.services.sessions.begin() as session:
-        await session.execute(
-            update(JobRow)
-            .where(JobRow.id == "evening:2")
-            .values(status=JobStatus.FAILED, attempts=5, error="The file was not there.")
-        )
+    with across("jobs"):  # a job of the platform is no customer's to change
+        async with client.services.sessions.begin() as session:
+            await session.execute(
+                update(JobRow)
+                .where(JobRow.id == "evening:2")
+                .values(status=JobStatus.FAILED, attempts=5, error="The file was not there.")
+            )
     return queue
 
 
@@ -38,6 +41,18 @@ async def test_jobs_are_filtered_paged_and_say_no_payload(client: Client) -> Non
     assert failed["key"] == "evening:2" and failed["error"] == "The file was not there."
     assert "payload" not in failed
     assert (await client.get(f"{URL}/jobs", params={"status": "lost"})).status_code == 422
+
+
+async def test_an_operator_sees_the_jobs_of_every_customer(client: Client) -> None:
+    with acting_as(Caller(organisation_id="other")):
+        queue = JobQueue.ours(client.services.sessions)
+        await queue.add(NewJob("backtest:theirs", "backtest", {"secret": "what a person asked"}))
+    reply = await client.get(f"{URL}/jobs")
+    assert [job["key"] for job in reply.json()["jobs"]] == ["backtest:theirs"]
+    assert "what a person asked" not in reply.text
+    seen = {part["name"]: part for part in (await client.get(f"{URL}/health")).json()["parts"]}
+    assert "1 waiting" in seen["jobs"]["detail"]
+    assert (await client.post(f"{URL}/jobs/backtest:theirs/cancel")).json()["status"] == "cancelled"
 
 
 async def test_retry_and_cancel_are_audited_once(client: Client) -> None:

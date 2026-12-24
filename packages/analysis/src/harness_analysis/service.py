@@ -13,7 +13,8 @@ from datetime import date, datetime, timedelta
 from typing import Protocol
 
 from harness.calendar import IST
-from harness.market import Instrument, MarketDataProvider, UnknownSymbol
+from harness.domain import InstrumentId, company_of
+from harness.market import Instrument, MarketDataProvider, UnknownSymbol, listings
 from harness.tools import ToolError
 from oq_core.calendar import NSE_CLOSE
 from pydantic import BaseModel
@@ -32,7 +33,7 @@ class QuoteFeed(Protocol):
 
 
 def _name(instrument: Instrument) -> str:
-    return f"{instrument.exchange}:{instrument.symbol}"
+    return str(InstrumentId.of(instrument.symbol, instrument.exchange))
 
 
 class Update(BaseModel):
@@ -101,8 +102,10 @@ class AnalysisService:
     async def ensure(self, symbol: str) -> str:
         """Load ``SYMBOL`` or ``EXCHANGE:SYMBOL`` if needed and return its full name."""
         exchange, _, bare = symbol.strip().upper().rpartition(":")
-        instruments = await asyncio.to_thread(self.provider.instruments)
-        found = [i for i in instruments if i.symbol == bare and exchange in ("", i.exchange)]
+        instruments = await asyncio.to_thread(listings, self.provider)
+        found = [
+            i for i in instruments if company_of(i.symbol) == bare and exchange in ("", i.exchange)
+        ]
         if not found:
             demo = ""
             if self.provider.synthetic:

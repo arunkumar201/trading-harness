@@ -15,11 +15,13 @@ from harness.events import catalogue as c
 from harness.ledger import POSITION
 from harness.orders import OrderState
 
+from harness_api.context import FIRST_ORGANISATION
+
 Facts = Mapping[str, Any]
 
 
-def to_envelope(saved: Facts) -> EventEnvelope[Any]:
-    """``saved`` is an outbox row: a ``DomainEvent`` with a ``trace_id``.
+def to_envelope(saved: Facts, organisation: str = FIRST_ORGANISATION) -> EventEnvelope[Any]:
+    """``saved`` is an outbox row of ``organisation``: a ``DomainEvent`` with a ``trace_id``.
 
     Raises ``LookupError`` or ``ValueError`` for one that can't be told.
     """
@@ -33,6 +35,7 @@ def to_envelope(saved: Facts) -> EventEnvelope[Any]:
         stream_key=event.account_id,
         sequence=event.sequence,
         trace_id=saved.get("trace_id") or event.id,
+        organisation_id=organisation,
         payload=payload,
     )
 

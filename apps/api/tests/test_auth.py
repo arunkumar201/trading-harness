@@ -16,7 +16,19 @@ ACCOUNT = "/api/v1/paper/account"
 ORDERS = "/api/v1/paper/orders"
 ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
 OWN = {"Origin": "http://localhost"}
-NOTHING_MORE = {"next": None, "setup": None, "seconds_left": None, "idle_seconds_left": None}
+NOTHING_MORE = {
+    "next": None,
+    "setup": None,
+    "seconds_left": None,
+    "idle_seconds_left": None,
+    "organisation": None,
+    "operator": False,
+}
+# Whoever signs in with the password from the settings also runs the platform.
+AS_OWNER = {
+    "organisation": {"slug": "default", "name": "My organisation"},
+    "operator": True,
+}
 
 
 async def log_in(client: Client, password: str = PASSWORD) -> httpx.Response:
@@ -65,6 +77,7 @@ async def test_login_and_logout(connect: Connect) -> None:
             "role": "admin",
             "name": None,
             **NOTHING_MORE,
+            **AS_OWNER,
             "setup": "open",  # there is no user yet, and the owner may make the first
         }
         assert (await client.get(ACCOUNT)).status_code == 200
@@ -169,6 +182,7 @@ async def test_login_needs_a_password_to_be_set(connect: Connect) -> None:
             "role": "admin",
             "name": None,
             **NOTHING_MORE,
+            "operator": True,
             "setup": "open",
         }
         reply = await log_in(client)
@@ -260,6 +274,7 @@ async def test_an_open_api_only_answers_this_machine(
         "role": "admin" if allowed else None,
         "name": None,
         **NOTHING_MORE,
+        "operator": allowed,
         "setup": "open" if allowed else "closed",
     }
     assert (await other.get("/healthz")).status_code == 200

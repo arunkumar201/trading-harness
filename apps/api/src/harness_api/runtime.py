@@ -1,6 +1,6 @@
 """Runs one background process: logs, health checks, and a clean stop on SIGTERM or Ctrl-C.
 
-``market``, ``core`` and ``worker`` each hand ``run`` their work. The API has a server of its own.
+``market``, ``worker`` and ``notifier`` each hand ``run`` their work. The API has its own server.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import os
 import signal
 import sys
 import threading
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from typing import NoReturn
 
 import structlog
@@ -64,7 +64,7 @@ class Process:
 Work = Callable[[Process], Awaitable[None]]
 
 
-def health_app(process: Process) -> Starlette:
+def health_app(process: Process, routes: Sequence[Route] = ()) -> Starlette:
     async def healthz(_: Request) -> Response:
         return JSONResponse({"status": "ok"})
 
@@ -76,7 +76,12 @@ def health_app(process: Process) -> Starlette:
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     return Starlette(
-        routes=[Route("/healthz", healthz), Route("/readyz", readyz), Route("/metrics", metrics)]
+        routes=[
+            Route("/healthz", healthz),
+            Route("/readyz", readyz),
+            Route("/metrics", metrics),
+            *routes,
+        ]
     )
 
 
@@ -88,14 +93,21 @@ class _Server(uvicorn.Server):
         yield
 
 
-def run(name: str, work: Work, settings: Settings, port: int) -> NoReturn:
-    """Exits with 0 after a clean stop, and with 1 when the work failed or ended by itself."""
+def run(
+    name: str, work: Work, settings: Settings, port: int, *, routes: Sequence[Route] = ()
+) -> NoReturn:
+    """Exits with 0 after a clean stop, and with 1 when the work failed or ended by itself.
+
+    ``routes`` are answered on the port of the health checks.
+    """
     configure_logging(settings.log_level, settings.secret_values(), name)
     configure_tracing(name, settings.otel_exporter_otlp_endpoint)
-    sys.exit(asyncio.run(_serve(name, work, settings, port)))
+    sys.exit(asyncio.run(_serve(name, work, settings, port, routes)))
 
 
-async def _serve(name: str, work: Work, settings: Settings, port: int) -> int:
+async def _serve(
+    name: str, work: Work, settings: Settings, port: int, routes: Sequence[Route]
+) -> int:
     process = Process(settings)
 
     def stop() -> None:
@@ -114,7 +126,7 @@ async def _serve(name: str, work: Work, settings: Settings, port: int) -> int:
 
     server = _Server(
         uvicorn.Config(
-            health_app(process),
+            health_app(process, routes),
             host=settings.health_host,
             port=port,
             log_config=None,

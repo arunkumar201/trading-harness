@@ -12,9 +12,9 @@ from harness_api.http import ApiError, json_response
 from harness_api.integrations import admin
 from harness_api.integrations.catalogue import catalogue
 from harness_api.routes import (
-    ADMIN,
     CONFLICT,
     FRESH,
+    OPERATOR,
     VIEWER,
     App,
     Id,
@@ -35,7 +35,9 @@ class OnlyWhileOn:
         if not request.app.state.services.integrations.is_on(self.integration):
             title = catalogue()[self.integration].title
             raise ApiError(
-                409, "integration_off", f"{title} isn't connected. An admin can turn it on."
+                409,
+                "integration_off",
+                f"{title} isn't connected. Whoever runs this server can turn it on.",
             )
 
 
@@ -63,7 +65,7 @@ async def integration_summary(app: App) -> Response:
     return json_response(admin.summaries(app))
 
 
-@api.get("/integrations", response_model=admin.IntegrationList, dependencies=[ADMIN])
+@api.get("/integrations", response_model=admin.IntegrationList, dependencies=OPERATOR)
 async def list_integrations(app: App) -> Response:
     found = await admin.views(app, list(catalogue().values()))
     return json_response(admin.IntegrationList(integrations=found))
@@ -73,7 +75,7 @@ async def list_integrations(app: App) -> Response:
     "/integrations/{id}",
     response_model=admin.IntegrationView,
     responses=CONFLICT,
-    dependencies=[ADMIN, FRESH],
+    dependencies=[*OPERATOR, FRESH],
 )
 async def change_integration(app: App, id: Id, body: admin.IntegrationChange) -> Response:
     await admin.change(app, id, body)
@@ -84,7 +86,7 @@ async def change_integration(app: App, id: Id, body: admin.IntegrationChange) ->
 @api.post(
     "/integrations/{id}/test",
     response_model=admin.IntegrationTestResult,
-    dependencies=[ADMIN, FRESH],
+    dependencies=[*OPERATOR, FRESH],
 )
 async def test_integration(app: App, id: Id, body: admin.IntegrationTest) -> Response:
     """Asks the service with these settings. Nothing is saved."""

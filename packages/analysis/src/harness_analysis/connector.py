@@ -168,7 +168,8 @@ class AnalysisConnector(_Reads):
 
     async def _scan(self, args: ScanInput) -> ToolResult:
         engine = self._service.engine
-        views = [engine.view(n) for n in engine.instruments()]
+        # A BSE listing is there once somebody looked at it. Its company is ranked by the NSE one.
+        views = [engine.view(n) for n in engine.instruments() if not n.startswith("BSE:")]
         scored = [
             (v, v.technicals)
             for v in views

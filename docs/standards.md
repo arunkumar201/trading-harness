@@ -22,7 +22,7 @@ The rules every person and every agent follows in this repo. CI enforces the one
 
 - A package never imports an app, and packages never import each other's private modules (names that start with `_`).
 - A new outside service is a new adapter behind the existing interface, with a sample-data version beside it.
-- An admin can turn such a service off. Describe it in one file in `apps/api/src/harness_api/integrations/catalogue/`, and put its screen, if it has one, in `apps/web/src/integrations/<id>/`. `integrations/spec.py` says what the file holds.
+- An operator can turn such a service off, for every customer at once. Describe it in one file in `apps/api/src/harness_api/integrations/catalogue/`, and put its screen, if it has one, in `apps/web/src/integrations/<id>/`. `integrations/spec.py` says what the file holds.
 - One file does one job. Split it when you need the word "and" to say what it does.
 - Tests sit in a `tests` folder next to the code they test. Web tests sit beside the component.
 
@@ -66,6 +66,16 @@ Copying a good open source project and building on it is the normal way to work 
 - Add each new setting to `.env.example` with what it is for and whether it is required. The app must still start without it.
 - News, web pages and model output are untrusted text. They never decide what code runs or which order is placed.
 - Pin Docker images and GitHub Actions to an exact version.
+
+## Customers
+
+One installation can hold several organisations, and none may see another's rows.
+
+- Every new table says whose rows it has. A customer's: its class takes the `Tenant` mixin and its migration calls `isolate`
+  (`harness_api/migrations/isolation.py`). The same for everyone: its name goes in `SHARED` (`harness_api/tenancy.py`). A test fails on neither.
+- Never filter by an organisation from a request. The session gives it, and `tenancy` adds it to every query.
+- Work without a caller, such as a job, runs inside `acting_as(Caller(organisation_id=...))` of whoever it is for.
+- An answer with a customer's data goes in no shared cache, unless the key has the organisation in it.
 
 ## Logs and metrics
 

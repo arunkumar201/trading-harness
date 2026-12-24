@@ -65,7 +65,7 @@ async def test_command_orders(client: Client) -> None:
     draft = end["result"]["data"]["draft"]
     assert (draft["ticket"]["symbol"], draft["ticket"]["quantity"]) == ("ZELQORA", 2)
     assert Decimal(draft["estimated_value"]) > 0 and Decimal(draft["estimated_charges"]) > 0
-    assert "Nothing is placed unless you confirm" in said(events)
+    assert "It is not placed unless you confirm" in said(events)
     assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
     seen = {"draft_hash": draft["draft_hash"]}
     placed = await client.post(f"/api/v1/paper/drafts/{draft['id']}/confirm", json=seen)
@@ -113,7 +113,7 @@ async def test_failed_command_is_a_plain_sentence(client: Client) -> None:
     assert ended(events)[0]["ok"] is False
     assert "RELIANCE" in said(events) and "made-up companies, such as ZELQORA" in said(events)
     (end,) = ended(await client.ask("/news"))
-    assert "An admin can turn it on" in end["error"]
+    assert "Whoever runs this server can turn it on" in end["error"]
     assert "WORLDMONITOR" not in end["error"]
 
 

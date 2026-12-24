@@ -1,7 +1,8 @@
 """What each role may do, in words, for the screen that shows it.
 
 The routes are what decides (``roles.RoleCheck``). A test fails when a line here says something else
-than its routes do, and when a route that writes is on no line.
+than its routes do, and when a route that writes is on no line. What only an operator of the server
+does is on none: it comes with no role.
 """
 
 from __future__ import annotations
@@ -112,10 +113,11 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "watchlist.save",
         "Workspace",
-        "Keep a watchlist of their own",
+        "Keep a watchlist of their own, and close the guide to the first steps",
         _V,
-        ("POST /preferences/watchlist",),
+        ("POST /preferences/watchlist", "POST /guide"),
     ),
+    Permission("status.read", "Workspace", "See the status page", _V, ("GET /status",)),
     Permission("audit.read", "Administration", "Read the audit log", _V, ("GET /audit",)),
     Permission("users.read", "Administration", "See who has an account", _A, ("GET /users",)),
     Permission(
@@ -134,45 +136,45 @@ PERMISSIONS: tuple[Permission, ...] = (
     ),
     Permission("ai.usage", "Administration", "See what the AI costs", _A, ("GET /admin/ai-usage",)),
     Permission(
-        "prices.load",
+        "data.export",
         "Administration",
-        "Load the prices of past days, and stop that",
+        "Download the data of this installation",
         _A,
-        ("POST /data/backfills", "POST /data/backfills/{id}/cancel"),
-    ),
-    Permission(
-        "integrations.read",
-        "Administration",
-        "See the integrations, their settings and their health",
-        _A,
-        ("GET /integrations",),
-    ),
-    Permission(
-        "integrations.manage",
-        "Administration",
-        "Turn integrations on and off, change their settings and test them",
-        _A,
-        ("PATCH /integrations/{id}", "POST /integrations/{id}/test"),
+        ("POST /admin/export",),
         recent_login=True,
     ),
     Permission(
-        "platform.read",
+        "users.invite",
         "Administration",
-        "See the health of the platform: jobs, events and backups",
+        "Make and withdraw links to join, or to choose a new password",
         _A,
         (
-            "GET /platform/health",
-            "GET /platform/jobs",
-            "GET /platform/events",
-            "GET /platform/backups",
+            "POST /invitations",
+            "DELETE /invitations/{invitation_id}",
+            "POST /users/{name}/link",
         ),
+        recent_login=True,
     ),
     Permission(
-        "platform.jobs",
+        "invitations.read",
         "Administration",
-        "Run a failed job again, and cancel one",
+        "See which links still work",
         _A,
-        ("POST /platform/jobs/{key}/retry", "POST /platform/jobs/{key}/cancel"),
+        ("GET /invitations",),
+    ),
+    Permission(
+        "billing.read",
+        "Administration",
+        "See the plan and what is used of it",
+        _A,
+        ("GET /billing",),
+    ),
+    Permission(
+        "billing.change",
+        "Administration",
+        "Choose another plan",
+        _A,
+        ("POST /billing/plan",),
         recent_login=True,
     ),
 )

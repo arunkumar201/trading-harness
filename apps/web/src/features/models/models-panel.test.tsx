@@ -10,7 +10,7 @@ import type {
   ModelsView,
   TrainedModel,
 } from "@/api/types";
-import { renderPanel, signedInAs } from "@/test/render";
+import { renderPanel, signedInAsOperator } from "@/test/render";
 
 import { ModelsPanel } from ".";
 
@@ -105,7 +105,7 @@ const on =
 
 const setup = (methods: Partial<HarnessApi> = {}) =>
   renderPanel(<ModelsPanel />, {
-    ...signedInAs("admin"),
+    ...signedInAsOperator(),
     getIntegrations: on("lightgbm"),
     listModels: async () => VIEW,
     getModel: async () => ({ model: MODEL, report: REPORT }),

@@ -1,6 +1,6 @@
 import { csvTime } from "@/lib/csv";
 
-import type { AuditEntry, AuditFilter, AuditOrder, AuditPage } from "../../types";
+import type { AuditEntry, AuditFilter, AuditKind, AuditOrder, AuditPage } from "../../types";
 import { isRecord, JsonStore } from "../storage";
 
 const KEPT = 1000;
@@ -15,6 +15,17 @@ const isEntry = (value: unknown): boolean =>
 
 const areEntries = (value: unknown): value is AuditEntry[] =>
   Array.isArray(value) && value.every(isEntry);
+
+/** The sample has no users, so an action of the account itself is always the app's own. */
+const KIND_OF: Partial<Record<string, AuditKind>> = {
+  order: "orders",
+  draft: "orders",
+  trading: "safety",
+  limits: "safety",
+  session: "people",
+  user: "people",
+};
+const kindOf = (action: string): AuditKind => KIND_OF[action.split(".")[0] ?? ""] ?? "system";
 
 /** What was done to the sample account. Unlike the real log, this one is not protected. */
 export class SampleAudit {
@@ -50,15 +61,16 @@ export class SampleAudit {
 
   page(
     before: number | null,
-    { person = "", since = "", until = "" }: AuditFilter = {},
+    { person = "", since = "", until = "", kind }: AuditFilter = {},
   ): AuditPage {
     const name = person.trim().toLowerCase();
-    const older = this.entries.filter(({ seq, at, actor }) => {
+    const older = this.entries.filter(({ seq, at, actor, action }) => {
       const day = csvTime(at).slice(0, 10);
       return (
         (before === null || seq < before) &&
         // The sample has one person and no names, so a name finds only what the log calls them.
         actor.startsWith(name) &&
+        (!kind || kindOf(action) === kind) &&
         (!since || day >= since) &&
         (!until || day <= until)
       );

@@ -3,7 +3,7 @@ import { useId, useRef } from "react";
 
 import { useApi } from "@/api/context";
 import { useBackfills, useDailySources, useRefreshData } from "@/api/data-queries";
-import { useIsAdmin } from "@/api/roles";
+import { useIsOperator } from "@/api/roles";
 import type { Backfill, DailySource } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -26,7 +26,7 @@ const GAPS_SHOWN = 20;
 /** The prices that the backend collects each evening: how far they go, what is missing, and loading more. */
 export function CollectedPrices() {
   const api = useApi();
-  const isAdmin = useIsAdmin();
+  const isOperator = useIsOperator();
   const id = useId();
   const { data, error, refetch } = useDailySources();
   const [open, setOpen] = useQueryState("data_source", SOURCE_PARAM);
@@ -72,10 +72,10 @@ export function CollectedPrices() {
             <Details
               source={shown}
               busy={action.busy}
-              onRetry={isAdmin && shown.collecting ? load : null}
+              onRetry={isOperator && shown.collecting ? load : null}
             />
           )}
-          {isAdmin && (
+          {isOperator && (
             <div className="flex flex-col gap-2 px-3 pb-1">
               {collected.length > 0 && (
                 <BackfillForm
@@ -93,7 +93,7 @@ export function CollectedPrices() {
               )}
             </div>
           )}
-          <Backfills action={action} onCancel={isAdmin ? cancel : null} />
+          <Backfills action={action} onCancel={isOperator ? cancel : null} />
         </div>
       )}
     </section>

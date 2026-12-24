@@ -15,6 +15,12 @@ import type {
   Backfill,
   BacktestJob,
   BacktestRules,
+  Billing,
+  Role,
+  Offer,
+  NewLink,
+  Invitation,
+  Customer,
   BacktestRun,
   BacktestRunSummary,
   BacktestSpec,
@@ -22,6 +28,7 @@ import type {
   BarSeries,
   ChatEvent,
   Conversation,
+  DownloadedFile,
   ConversationSummary,
   DailySource,
   EventFilter,
@@ -37,6 +44,7 @@ import type {
   PlatformJobs,
   PlatformOverview,
   ForecastRankings,
+  GuideData,
   ImpactsData,
   InstrumentList,
   Integration,
@@ -65,9 +73,11 @@ import type {
   SavedWatchlist,
   ScreenerData,
   ServicesData,
+  Plan,
   Session,
   SettingValue,
   StageRequest,
+  StatusData,
   StockForecasts,
   Timeframe,
   ToolResult,
@@ -98,6 +108,12 @@ export interface HarnessApi {
   readonly kind: "api" | "sample";
 
   getServices(options?: CallOptions): Promise<ServicesData>;
+  /** Each part of the app and the age of its data, in words for a customer. */
+  getStatus(options?: CallOptions): Promise<StatusData>;
+  /** The first steps, and which of them are done. */
+  getGuide(options?: CallOptions): Promise<GuideData>;
+  /** Closes the guide for this person on every computer, or brings it back. */
+  hideGuide(hidden: boolean): Promise<GuideData>;
   /** Runs one of the tools that `getServices` lists. Status 404 means the backend doesn't have it. */
   runTool(name: string, args: object, options?: CallOptions): Promise<ToolResult>;
 
@@ -215,9 +231,10 @@ export interface HarnessApi {
   getSession(options?: CallOptions): Promise<Session>;
   /**
    * Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it.
-   * Without a name it is the owner, whose password is in the backend's settings.
+   * Without a name it is the owner, whose password is in the backend's settings. `organisation` is the
+   * end of its sign-in address; without one it is the first.
    */
-  signIn(password: string, name?: string): Promise<SignInAnswer>;
+  signIn(password: string, name?: string, organisation?: string): Promise<SignInAnswer>;
   /** The second step: a code from the authenticator app, or a recovery code. */
   signInWithCode(code: string): Promise<void>;
   signOut(): Promise<void>;
@@ -235,10 +252,14 @@ export interface HarnessApi {
   confirmTwoStep(code: string): Promise<string[]>;
   endTwoStep(): Promise<void>;
   newRecoveryCodes(): Promise<string[]>;
+  /** A ZIP file with everything the backend holds about you, without secrets. */
+  exportOwnData(): Promise<DownloadedFile>;
+  /** For good. `name` is your own, typed to be sure. The session ends with it. */
+  closeAccount(name: string): Promise<void>;
   /** What each role may do. */
   listPermissions(options?: CallOptions): Promise<Permission[]>;
 
-  /** The macro series that an admin chose. Rejects with "integration_off" while OpenBB is off. */
+  /** The macro series that an operator chose. Rejects with "integration_off" while OpenBB is off. */
   getMacroSeries(options?: CallOptions): Promise<MacroList>;
   /** One of them over the last `days`, with the stocks that rules link it to. */
   getMacroDetail(id: string, days: number, options?: CallOptions): Promise<MacroDetail>;
@@ -246,7 +267,7 @@ export interface HarnessApi {
   /** The daily prices that the backend collects, and how complete they are. */
   getDailySources(options?: CallOptions): Promise<DailySource[]>;
   listBackfills(options?: CallOptions): Promise<Backfill[]>;
-  /** For an admin. Days that are complete are left alone, so asking again is safe. */
+  /** For an operator. Days that are complete are left alone, so asking again is safe. */
   startBackfill(days: Pick<Backfill, "source" | "start" | "end">): Promise<Backfill>;
   cancelBackfill(id: string): Promise<Backfill>;
 
@@ -263,8 +284,10 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
-  /** What the AI models cost over the last `days`. */
+  /** What the AI models cost the caller's organisation over the last `days`. */
   getAiUsage(days: number, options?: CallOptions): Promise<AiUsage>;
+
+  // From here to `getBackups` for an operator of the server.
   listIntegrations(options?: CallOptions): Promise<Integration[]>;
   /** Rejects with status 409 when someone else changed it since `change.revision`. */
   changeIntegration(id: string, change: IntegrationChange): Promise<Integration>;
@@ -290,6 +313,32 @@ export interface HarnessApi {
   cancelJob(key: string): Promise<PlatformJob>;
   getPlatformEvents(onlyWaiting: boolean, options?: CallOptions): Promise<PlatformEvents>;
   getBackups(options?: CallOptions): Promise<PlatformBackups>;
+  /** A ZIP file with what everyone shares, and the activity log. No one's private work is in it. */
+  exportInstallation(): Promise<DownloadedFile>;
+  // Links that let one person in. The first four are for an admin.
+  listInvitations(options?: CallOptions): Promise<Invitation[]>;
+  invite(role: Role): Promise<NewLink>;
+  makePasswordLink(name: string): Promise<NewLink>;
+  withdrawInvitation(id: string): Promise<void>;
+  /** Nobody has to be signed in for these two. The secret is what stands after `#` in the link. */
+  lookAtLink(secret: string): Promise<Offer>;
+  acceptLink(answer: { secret: string; password: string; name?: string }): Promise<Offer>;
+
+  // For an operator of the server.
+  listOrganisations(
+    options?: CallOptions,
+  ): Promise<{ organisations: Customer[]; why_no_more: string | null }>;
+  addOrganisation(organisation: { slug: string; name: string }): Promise<Customer>;
+  changeOrganisation(
+    slug: string,
+    change: { name?: string; suspended?: boolean; closed?: boolean },
+  ): Promise<Customer>;
+  inviteAdmin(slug: string): Promise<NewLink>;
+
+  /** The customer's plan and what is used of it. */
+  getBilling(options?: CallOptions): Promise<Billing>;
+  /** The answer still has the old plan while the billing provider has to confirm the change. */
+  changePlan(plan: Plan["key"]): Promise<Billing>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;

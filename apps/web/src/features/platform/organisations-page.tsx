@@ -1,0 +1,262 @@
+import { Building2Icon } from "lucide-react";
+import { type SubmitEvent, useId, useRef, useState } from "react";
+
+import { useApi } from "@/api/context";
+import { useOrganisations, useSession } from "@/api/queries";
+import type { Customer, NewLink } from "@/api/types";
+import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { NewLinkBox } from "@/features/invitations";
+import { ActionResult } from "@/features/session/action-result";
+import { useAdminAction } from "@/features/session/use-admin-action";
+import { formatDate } from "@/lib/format";
+
+const SLUG = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
+
+/** The customers on this server. An operator sees that they are there, and nothing inside them. */
+export function OrganisationsPage() {
+  const operator = useSession().data?.operator;
+  if (!operator) {
+    return (
+      <EmptyState title="For operators only">
+        Only whoever runs this server can manage its organisations.
+      </EmptyState>
+    );
+  }
+  return <Organisations />;
+}
+
+function Organisations() {
+  const api = useApi();
+  const { data, error, refetch } = useOrganisations();
+  const action = useAdminAction();
+  const button = useRef<HTMLButtonElement>(null);
+  const [made, setMade] = useState<{ link: NewLink; title: string } | null>(null);
+  const [suspending, setSuspending] = useState<Customer | null>(null);
+  const [closing, setClosing] = useState<Customer | null>(null);
+  if (!data) {
+    if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
+    return <LoadingState label="Loading organisations" />;
+  }
+  const act = async (work: () => Promise<unknown>) => {
+    setMade(null);
+    const done = await action.run(work);
+    void refetch();
+    return done;
+  };
+  const invite = ({ slug, name }: Customer) =>
+    act(async () =>
+      setMade({ link: await api.inviteAdmin(slug), title: `Link for an admin of ${name}` }),
+    );
+  return (
+    <div className="grid gap-4">
+      <ActionResult action={action} button={button} />
+      {made && <NewLinkBox {...made} onClose={() => setMade(null)} />}
+      <ul className="divide-y rounded-lg border bg-card" aria-label="Organisations">
+        {data.organisations.map((one) => (
+          <li
+            key={one.slug}
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3"
+          >
+            <div className="grid min-w-0 gap-0.5">
+              <h2 className="flex items-center gap-2 font-medium">
+                <Building2Icon aria-hidden className="size-4 text-muted-foreground" />
+                <span className="truncate">{one.name}</span>
+                {one.suspended && (
+                  <Badge variant="destructive">{one.closed_at ? "Closed" : "Suspended"}</Badge>
+                )}
+              </h2>
+              <p className="text-muted-foreground">
+                {one.people === 1 ? "1 person" : `${one.people ?? 0} people`}, since{" "}
+                {formatDate(one.created_at)}. Signs in at{" "}
+                <span className="font-mono text-xs break-all">{signInAt(one.slug)}</span>
+              </p>
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={action.busy || one.suspended}
+                onClick={() => void invite(one)}
+              >
+                Link for an admin
+              </Button>
+              {one.slug !== "default" && !one.closed_at && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={action.busy}
+                  onClick={() => setClosing(one)}
+                >
+                  Close
+                </Button>
+              )}
+              {one.slug !== "default" && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={action.busy}
+                  onClick={() =>
+                    one.suspended
+                      ? void act(() => api.changeOrganisation(one.slug, { suspended: false }))
+                      : setSuspending(one)
+                  }
+                >
+                  {one.suspended ? "Open again" : "Suspend"}
+                </Button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ul>
+      {data.why_no_more ? (
+        <EmptyState title="No other organisation can be added yet">{data.why_no_more}</EmptyState>
+      ) : (
+        <NewOrganisation
+          busy={action.busy}
+          button={button}
+          onAdd={(slug, name) => act(() => api.addOrganisation({ slug, name }))}
+        />
+      )}
+      <AlertDialog open={suspending !== null} onOpenChange={(open) => !open && setSuspending(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Suspend {suspending?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Everyone there is signed out and can’t sign in, and their paper orders and alerts
+              stop. Nothing is deleted, and you can open it again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it open</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const slug = suspending?.slug;
+                if (slug) void act(() => api.changeOrganisation(slug, { suspended: true }));
+              }}
+            >
+              Suspend
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={closing !== null} onOpenChange={(open) => !open && setClosing(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close {closing?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              For a customer who has left. Everyone there is signed out, and paper orders and alerts
+              stop. The data is kept for a while, and then whoever runs the server may delete it for
+              good. Until then you can open it again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const slug = closing?.slug;
+                if (slug) void act(() => api.changeOrganisation(slug, { closed: true }));
+              }}
+            >
+              Close the organisation
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}
+
+const signInAt = (slug: string): string =>
+  slug === "default" ? `${location.origin}/sign-in` : `${location.origin}/o/${slug}`;
+
+function NewOrganisation({
+  busy,
+  button,
+  onAdd,
+}: {
+  busy: boolean;
+  button: React.RefObject<HTMLButtonElement | null>;
+  /** Resolves to true when it was added. */
+  onAdd: (slug: string, name: string) => Promise<boolean>;
+}) {
+  const id = useId();
+  const [name, setName] = useState("");
+  const [slug, setSlug] = useState("");
+  const [problem, setProblem] = useState<string | null>(null);
+  const submit = async (event: SubmitEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!name.trim()) return setProblem("Give it a name.");
+    if (slug.length < 2 || !SLUG.test(slug)) {
+      return setProblem("Use 2 to 32 small letters, digits and dashes for the address.");
+    }
+    setProblem(null);
+    if (!(await onAdd(slug, name.trim()))) return;
+    setName("");
+    setSlug("");
+  };
+  return (
+    <form
+      noValidate
+      aria-label="Add an organisation"
+      onSubmit={(event) => void submit(event)}
+      className="grid gap-4 rounded-lg border bg-card p-4 sm:p-5"
+    >
+      <div className="grid gap-1">
+        <h2 className="font-medium">Add an organisation</h2>
+        <p className="max-w-prose text-muted-foreground">
+          It starts empty. Make a link for its first admin next, who invites everyone else.
+        </p>
+      </div>
+      <div className="flex flex-wrap items-start gap-4">
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${id}-name`}>Name</Label>
+          <Input
+            id={`${id}-name`}
+            maxLength={80}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            className="h-8 w-64"
+          />
+        </div>
+        <div className="grid gap-1.5">
+          <Label htmlFor={`${id}-slug`}>End of its sign-in address</Label>
+          <Input
+            id={`${id}-slug`}
+            maxLength={32}
+            autoCapitalize="none"
+            spellCheck={false}
+            value={slug}
+            onChange={(event) => setSlug(event.target.value.toLowerCase())}
+            aria-describedby={`${id}-slug-hint`}
+            className="h-8 w-64"
+          />
+          <p id={`${id}-slug-hint`} className="text-muted-foreground">
+            It can’t change later.
+          </p>
+        </div>
+      </div>
+      {problem && (
+        <p role="alert" className="text-destructive">
+          {problem}
+        </p>
+      )}
+      <Button ref={button} type="submit" size="sm" disabled={busy} className="w-fit">
+        Add the organisation
+      </Button>
+    </form>
+  );
+}

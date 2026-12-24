@@ -94,7 +94,8 @@ class IntegrationSpec[S: IntegrationSettings]:
     viewer_tools: tuple[str, ...] = ()
     """Its tools that a viewer may run. Any other needs a trader."""
     permissions: tuple[Permission, ...] = ()
-    """A line for the Roles screen for each route of ``router`` that writes."""
+    """A line for the Roles screen for each route of ``router`` that writes. Not for one that asks
+    for ``OPERATOR``: no role opens it."""
 
 
 class NoSettings(IntegrationSettings):

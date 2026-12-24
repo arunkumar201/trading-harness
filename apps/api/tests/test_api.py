@@ -270,7 +270,8 @@ async def test_backtests(client: Client) -> None:
     assert set(done) == set(created)
     assert done["report"]["metrics"]["net_cagr"] is not None
     (run,) = (await client.get("/api/v1/research/backtests")).json()["runs"]
-    assert set(run) == {"id", "created_at", "strategy", "metrics", "synthetic"}
+    assert set(run) == {"id", "created_at", "strategy", "engine", "metrics", "synthetic"}
+    assert run["engine"] == "paper"
     bad = await client.post("/api/v1/research/backtests", json={"strategy": "astrology"})
     assert bad.status_code == 422
     unknown = await client.post("/api/v1/research/backtests", json={"symbols": ["NOSUCH"]})
@@ -281,6 +282,10 @@ async def test_a_backtest_from_a_tool_is_saved_too(client: Client) -> None:
     result = await client.post("/api/v1/tools/run_backtest", json={"arguments": {}})
     run_id = result.json()["data"]["run_id"]
     assert (await client.get(f"/api/v1/research/backtests/{run_id}")).status_code == 200
+    # It has no risk limits, unlike a run from the panel, so list and answer say which it is.
+    (run,) = (await client.get("/api/v1/research/backtests")).json()["runs"]
+    assert run["engine"] == "quick"
+    assert result.json()["summary"].startswith("Quick estimate without risk limits.")
 
 
 async def test_a_replay_runs_in_the_pool_and_is_not_saved_or_booked(client: Client) -> None:
@@ -490,6 +495,25 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
         "GET /api/v1/permissions",
+        "GET /api/v1/invitations",
+        "POST /api/v1/invitations",
+        "DELETE /api/v1/invitations/{invitation_id}",
+        "POST /api/v1/users/{name}/link",
+        "POST /api/v1/join",
+        "POST /api/v1/join/look",
+        "GET /api/v1/billing",
+        "POST /api/v1/billing/plan",
+        "GET /api/v1/platform/organisations",
+        "POST /api/v1/platform/organisations",
+        "PATCH /api/v1/platform/organisations/{slug}",
+        "POST /api/v1/platform/organisations/{slug}/invitation",
+        "GET /api/v1/platform/activity",
+        "GET /api/v1/guide",
+        "POST /api/v1/guide",
+        "GET /api/v1/status",
+        "POST /api/v1/account/export",
+        "POST /api/v1/account/close",
+        "POST /api/v1/admin/export",
         "GET /api/v1/platform/health",
         "GET /api/v1/platform/jobs",
         "POST /api/v1/platform/jobs/{key}/retry",
@@ -651,3 +675,16 @@ async def test_text_about_a_null_character_is_fine(client: Client) -> None:
         "/api/v1/paper/kill-switch", content=body, headers={"Content-Type": "application/json"}
     )
     assert reply.json()["kill_switch"] == {"engaged": True, "reason": r"it sent \u0000"}
+
+
+async def test_a_bse_stock_works_like_an_nse_one(client: Client) -> None:
+    listed = (await client.get("/api/v1/market/instruments")).json()["instruments"]
+    assert ("BSE:ZELQORA", "BSE") in {(i["symbol"], i["exchange"]) for i in listed}
+    bars = (await client.get("/api/v1/market/bars/BSE:ZELQORA")).json()
+    assert bars["symbol"] == "BSE:ZELQORA" and bars["bars"]
+    assert (await client.get("/api/v1/market/bars/BSE:NOPE")).status_code == 404
+    order = {**ORDER, "symbol": "BSE:ZELQORA", "client_order_id": "bse-1"}
+    placed = (await client.post("/api/v1/paper/orders", json=order)).json()
+    assert (placed["symbol"], placed["status"]) == ("BSE:ZELQORA", "OPEN")
+    forecasts = await client.get("/api/v1/forecasts/stocks/BSE:ZELQORA")
+    assert forecasts.status_code == 200 and forecasts.json()["forecasts"] == []

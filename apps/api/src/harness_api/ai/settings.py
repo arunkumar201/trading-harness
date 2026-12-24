@@ -13,7 +13,9 @@ class ResearchSettings(SpendingSettings):
     )
     runs_per_day: int = Field(default=20, ge=1, le=1000, title="Runs a day for one person")
     runs_at_once: int = Field(default=3, ge=1, le=50, title="Runs at once for one person")
-    runs_at_once_all: int = Field(default=12, ge=1, le=500, title="Runs at once for everybody")
+    runs_at_once_all: int = Field(
+        default=12, ge=1, le=500, title="Runs at once for one organisation"
+    )
 
 
 class CommitteeSettings(SpendingSettings):

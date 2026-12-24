@@ -33,5 +33,5 @@ class SpendingSettings(IntegrationSettings):
         default=2, ge=0, le=10_000, title="Most US dollars a day for one person"
     )
     monthly_usd: float = Field(
-        default=50, ge=0, le=1_000_000, title="Most US dollars a month for everybody"
+        default=50, ge=0, le=1_000_000, title="Most US dollars a month for one organisation"
     )

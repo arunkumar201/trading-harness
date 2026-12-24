@@ -42,7 +42,7 @@ stock's history is prepared once: about 1 second for all 500.
 `GET /api/v1/analysis/scan` gives every stock's reading, filtered, sorted and paged. The table behind it is
 made at most once a second. `GET /api/v1/analysis/stream?symbols=A,B` pushes changes as server-sent events.
 
-An admin can turn all of this off under Integrations. `get_quote` and prices stay.
+An operator can turn all of this off under Integrations. `get_quote` and prices stay.
 
 ## The score
 

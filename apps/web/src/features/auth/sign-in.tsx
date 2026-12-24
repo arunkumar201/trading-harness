@@ -18,12 +18,15 @@ interface Props {
   startAtCode?: boolean;
   /** Why the sign-in shows, when the person was in a moment ago. */
   reason?: SignInReason | null;
+  /** From the address. None is the first one, which most installations never add to. */
+  organisation?: string | null;
 }
 
 const REASONS: Record<SignInReason, string> = {
   ended:
     "Your session ended, because it ran out or was ended from somewhere else. Sign in to go back to where you were.",
   "signed-out": "You are signed out.",
+  closed: "Your account is closed. What was private to you has been deleted.",
 };
 
 /** Too many tries, or an account that is turned off: trying again now can't help. */
@@ -33,7 +36,12 @@ const isLocked = (error: unknown): boolean =>
     error.code === "rate_limited" ||
     error.code === "account_off");
 
-export function SignIn({ onSignedIn, startAtCode = false, reason = null }: Props) {
+export function SignIn({
+  onSignedIn,
+  startAtCode = false,
+  reason = null,
+  organisation = null,
+}: Props) {
   const [atCode, setAtCode] = useState(startAtCode);
   const [why, setWhy] = useState<string | null>(reason && REASONS[reason]);
   if (atCode) {
@@ -47,16 +55,24 @@ export function SignIn({ onSignedIn, startAtCode = false, reason = null }: Props
       />
     );
   }
-  return <PasswordStep why={why} onSignedIn={onSignedIn} onCode={() => setAtCode(true)} />;
+  return (
+    <PasswordStep
+      why={why}
+      organisation={organisation}
+      onSignedIn={onSignedIn}
+      onCode={() => setAtCode(true)}
+    />
+  );
 }
 
 interface PasswordStepProps {
   why: string | null;
+  organisation: string | null;
   onSignedIn: () => void | Promise<void>;
   onCode: () => void;
 }
 
-function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
+function PasswordStep({ why, organisation, onSignedIn, onCode }: PasswordStepProps) {
   const api = useApi();
   const id = useId();
   const nameField = useRef<HTMLInputElement>(null);
@@ -75,6 +91,11 @@ function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
     if (busy || !input) return;
     const password = input.value;
     input.value = "";
+    if (organisation && !name.trim()) {
+      setError("Enter your name and your password.");
+      nameField.current?.focus();
+      return;
+    }
     if (!password) {
       setError("Enter your password.");
       input.focus();
@@ -85,7 +106,11 @@ function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
     setBusy(true);
     let answer;
     try {
-      answer = await (name.trim() ? api.signIn(password, name.trim()) : api.signIn(password));
+      answer = await (organisation
+        ? api.signIn(password, name.trim(), organisation)
+        : name.trim()
+          ? api.signIn(password, name.trim())
+          : api.signIn(password));
     } catch (reason) {
       (isLocked(reason) ? setLocked : setError)(errorMessage(reason));
       setBusy(false);
@@ -99,7 +124,7 @@ function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
 
   return (
     <AuthFrame
-      title="Sign in to the workspace"
+      title={organisation ? `Sign in to ${organisation}` : "Sign in to the workspace"}
       footer={
         <details className="group">
           <summary className="w-fit rounded-sm font-medium text-foreground underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">
@@ -107,6 +132,12 @@ function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
           </summary>
           <ul className="mt-2 grid list-disc gap-1 pl-4">
             <li>An admin of your workspace can give you a temporary password, or an account.</li>
+            {organisation && (
+              <li>
+                You are signing in to the organisation “{organisation}”. Check the address with your
+                admin if that isn’t yours.
+              </li>
+            )}
             <li>
               Whoever runs the server can leave the name empty and use the owner password from its
               settings, if it has one.

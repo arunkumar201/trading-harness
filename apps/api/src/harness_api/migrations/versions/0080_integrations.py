@@ -2,8 +2,8 @@
 
 Only adds, so the version before this one keeps working next to it.
 
-Revision ID: 0017
-Revises: 0016
+Revision ID: 0080
+Revises: 0026
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
-revision = "0017"
-down_revision = "0016"
+revision = "0080"
+down_revision = "0026"
 branch_labels = None
 depends_on = None
 
@@ -42,7 +42,7 @@ def upgrade() -> None:
         sa.Column("checked_at", _MOMENT, nullable=False),
     )
     if op.get_bind().dialect.name == "postgresql":
-        # Every process reads the switches and only the API, after an admin's sign-in, turns them.
+        # Every process reads the switches and only the API turns them, for an operator.
         # Each says how it is doing itself. ``market`` has no role of its own yet.
         op.execute(f"GRANT SELECT ON integrations, integration_status TO {_EVERYONE}")
         op.execute("GRANT INSERT, UPDATE ON integrations TO harness_api")

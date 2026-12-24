@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 import { MAX_COMPARED, toggleCompared } from "./compared-runs";
 import { toPercent } from "./comparison";
 import { JOB_STATES } from "./job-view";
-import { STRATEGY_INFO } from "./strategies";
+import { engineWords, STRATEGY_INFO } from "./strategies";
 
 const rowClass = cn(
   "flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-1.5 text-left hover:bg-accent",
@@ -100,6 +100,7 @@ export function RunList({ jobs, selectedId, compared, onSelect, onCompare }: Run
                 {formatDateTime(run.created_at)}
                 {run.synthetic && <SampleBadge label="Sample" />}
               </span>
+              <span className="text-xs text-muted-foreground">{engineWords(run.engine)}</span>
             </button>
           </li>
         ))}

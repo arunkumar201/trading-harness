@@ -4,7 +4,7 @@ import { beforeEach, expect, it } from "vitest";
 import { ApiError } from "@/api/client";
 import { researchAnswer } from "@/api/http/analyst-shapes";
 import type { ResearchEvent, ResearchOptions, ResearchStep, ToolResult } from "@/api/types";
-import { renderPanel, signedInAs } from "@/test/render";
+import { renderPanel, signedInAs, signedInAsOperator } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ResearchPanel } from "./index";
@@ -110,8 +110,8 @@ it("starts a committee with the most it can cost in view", async () => {
   expect(asked).toEqual([{ symbol: "TCS", question: "", depth: "committee" }]);
 });
 
-it("says that research is off, and gives only an admin the way to turn it on", async () => {
-  const reason = "AI research is switched off. An admin can turn it on.";
+it("says that research is off, and gives only an operator the way to turn it on", async () => {
+  const reason = "AI research is switched off. Whoever runs this server can turn it on.";
   const off: ResearchOptions = {
     model: null,
     depths: OPTIONS.depths.map((item) => ({ ...item, open: false, reason })),
@@ -125,7 +125,7 @@ it("says that research is off, and gives only an admin the way to turn it on", a
   expect(screen.getByRole("button", { name: "Research TCS" })).toBeDisabled();
   expect(screen.queryByRole("button", { name: "Turn on AI research" })).toBeNull();
   unmount();
-  renderPanel(<ResearchPanel />, { ...methods, ...signedInAs("admin") });
+  renderPanel(<ResearchPanel />, { ...methods, ...signedInAsOperator() });
   expect(await screen.findByRole("button", { name: "Turn on AI research" })).toBeVisible();
 });
 

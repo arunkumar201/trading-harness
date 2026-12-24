@@ -19,6 +19,8 @@ export interface Figure {
   /** What the figure is, or why there is none. */
   note: string;
   missing?: boolean;
+  /** Why there is none, in a word or two that stand beside the dash. */
+  short?: string;
 }
 
 /** From here on a limit is close enough to say so. */
@@ -50,8 +52,14 @@ export function useFigures(account: AccountSnapshot): Record<FigureId, Figure> {
       note: `${formatInr(toRupees(equity))}. Cash and shares at the prices on the screen.`,
     },
     day:
-      before === null
-        ? { name: "Day P&L", value: "–", note: start.reason ?? "", missing: true }
+      start.equity === null || before === null
+        ? {
+            name: "Day P&L",
+            value: "–",
+            note: start.reason ?? "",
+            missing: true,
+            ...(start.equity === null ? { short: start.short } : {}),
+          }
         : {
             name: "Day P&L",
             value: <Change paise={equity - before} base={before} />,

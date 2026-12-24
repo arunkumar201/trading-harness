@@ -95,7 +95,7 @@ async def test_off_and_on_reach_tools_chat_routes_and_the_sample(connect: Connec
         impacts = (await client.get("/api/v1/intelligence/impacts")).json()
         assert impacts["meta"]["synthetic"] is True
         run = await client.post("/api/v1/tools/get_world_events", json={"arguments": {}})
-        assert run.status_code == 400 and "An admin can turn it on" in run.text
+        assert run.status_code == 400 and "Whoever runs this server can turn it on" in run.text
 
         view = await turn(client, True)
         # There is no worker in this test, and it needs one to be live.

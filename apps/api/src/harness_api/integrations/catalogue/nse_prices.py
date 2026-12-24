@@ -36,9 +36,15 @@ def _jobs(services: Services) -> Mapping[str, IntegrationJob]:
     }
 
 
+def _in_env(env: Settings) -> bool:
+    """Named itself, or as the prices that the screens show."""
+    shown = env.market_provider == "bhavcopy" and env.market_sync
+    return shown or "nse" in env.daily_prices
+
+
 def _defaults(env: Settings) -> NsePriceSettings:
-    # Whoever named it in .env was told there to check the terms.
-    return NsePriceSettings(terms_checked="nse" in env.daily_prices)
+    # Whoever chose it in .env was told there to check the terms.
+    return NsePriceSettings(terms_checked=_in_env(env))
 
 
 SPEC = IntegrationSpec(
@@ -57,7 +63,7 @@ SPEC = IntegrationSpec(
     settings=NsePriceSettings,
     setup="The screens show these prices with MARKET_PROVIDER=bhavcopy in .env and a restart.",
     processes=("api", "worker"),
-    on_by_default=source.in_env("nse"),
+    on_by_default=_in_env,
     defaults=_defaults,
     connect=source.connect("nse"),
     check=source.check("nse"),

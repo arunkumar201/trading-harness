@@ -105,6 +105,13 @@ def require_role(needed: Role) -> RoleCheck:
     return RoleCheck(needed)
 
 
+def require_operator(connection: HTTPConnection) -> None:
+    """Someone at the screen who runs the platform. A customer's admin never is one."""
+    who = caller_of(connection)
+    if not (who.operator and who.is_person):
+        raise ApiError(403, "forbidden", "Only an operator of this server can do this.")
+
+
 def require_fresh_login(connection: HTTPConnection) -> None:
     """A person who signed in a few minutes ago (``FRESH_LOGIN_MINUTES``), at the screen now."""
     check_fresh_login(caller_of(connection))

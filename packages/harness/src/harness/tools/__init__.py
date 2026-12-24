@@ -223,7 +223,7 @@ class ToolRegistry:
 
 
 def switched_off(title: str) -> str:
-    return f"{title} isn't connected. An admin can turn it on."
+    return f"{title} isn't connected. Whoever runs this server can turn it on."
 
 
 async def _call(tool: Tool, arguments: dict[str, Any], default_timeout_s: float) -> ToolResult:

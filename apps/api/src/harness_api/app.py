@@ -16,9 +16,16 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import Scope
 
-from harness_api import account_routes, platform_routes, routes
+from harness_api import (
+    account_routes,
+    platform_health_routes,
+    platform_routes,
+    routes,
+    trust_routes,
+)
 from harness_api.ai import routes as ai_routes
 from harness_api.auth import IDLE_HEADER, Access
+from harness_api.billing import routes as billing_routes
 from harness_api.context import Caller
 from harness_api.daily_prices import routes as data_routes
 from harness_api.http import RequestMiddleware, install_error_handlers
@@ -112,12 +119,15 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     install_error_handlers(app)
     app.include_router(routes.health)
     app.include_router(account_routes.api)
+    app.include_router(billing_routes.api)
+    app.include_router(platform_routes.api)
     app.include_router(routes.api)
     app.include_router(data_routes.api)
     app.include_router(ai_routes.api)
-    app.include_router(platform_routes.api)
+    app.include_router(platform_health_routes.api)
     app.include_router(integration_routes.api)
     app.include_router(integration_routes.added_routes())
+    app.include_router(trust_routes.api)
     if settings.web_dist_dir is not None:
         app.router.default = WebApp(settings.web_dist_dir)
     return app

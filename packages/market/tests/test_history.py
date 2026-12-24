@@ -178,7 +178,7 @@ def test_only_stocks_of_the_newest_session_are_listed(tmp_path: Path) -> None:
     store = BarStore(tmp_path, synthetic=False)
     history = StoredHistory(store)
     assert history.instruments() == []
-    with pytest.raises(ToolError, match="An admin can load them"):
+    with pytest.raises(ToolError, match="Whoever runs this server can load them"):
         history.last_session()
     store.write([daily(DAY, 500), replace(daily(date(2026, 12, 18), 300), instrument=TCS)])
     assert [i.symbol for i in history.instruments()] == ["INFY"]

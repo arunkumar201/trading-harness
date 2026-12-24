@@ -23,10 +23,10 @@ from harness_api.db import JobRow, Sessions
 from harness_api.http import ApiError
 from harness_api.services import Services
 from harness_api.vibe_factors.settings import ID, FactorSettings
+from harness_api.vibe_factors.settings import KIND as KIND
 from harness_api.worker.queue import JobQueue, JobStatus, NewJob
 from harness_api.worker.runner import Failed, JobFunction, Run
 
-KIND = "factor_test"
 HORIZONS = (1, 5, 10, 20, 60)
 _LISTED = 50
 _LEAST_STOCKS = 5
@@ -120,7 +120,7 @@ class FactorLab:
     def __init__(self, app: Services) -> None:
         self._app = app
         self._sessions: Sessions = app.sessions
-        self._queue = JobQueue(app.sessions)
+        self._queue = JobQueue.ours(app.sessions)
 
     @property
     def _settings(self) -> FactorSettings:

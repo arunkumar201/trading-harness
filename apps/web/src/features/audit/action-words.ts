@@ -1,61 +1,69 @@
-import type { AuditEntry, AuditUserChange } from "@/api/types";
+import type { AuditEntry, AuditKind, AuditUserChange } from "@/api/types";
 
-/** The kinds of entries that a person can pick from. */
+/** The kinds of entries that a person can pick from. The backend knows which action is of which kind. */
 export const GROUPS = {
   all: "All activity",
   orders: "Orders",
   safety: "Stops and limits",
   people: "Sign-ins and users",
   system: "The app itself",
-} as const;
+} as const satisfies Record<AuditKind | "all", string>;
 export type Group = keyof typeof GROUPS;
 
-const ACTIONS: Record<string, { words: string; group: Exclude<Group, "all"> }> = {
-  "order.place": { words: "Sent a paper order", group: "orders" },
-  "order.cancel": { words: "Cancelled a paper order", group: "orders" },
-  "order.report": { words: "Recorded what became of a paper order", group: "orders" },
-  "order.settle": { words: "Settled a paper order whose result was not known", group: "orders" },
-  "draft.create": { words: "Drafted a paper order in the chat", group: "orders" },
-  "draft.confirm": { words: "Confirmed a drafted paper order", group: "orders" },
-  "draft.dismiss": { words: "Threw away a drafted paper order", group: "orders" },
-  "trading.halted": { words: "Stopped trading", group: "safety" },
-  "trading.reducing": { words: "Allowed only sells", group: "safety" },
-  "trading.active": { words: "Allowed trading again", group: "safety" },
-  "limits.change": { words: "Changed the risk limits", group: "safety" },
-  "limits.load": { words: "Loaded the risk limits", group: "safety" },
-  "user.add": { words: "Added a user", group: "people" },
-  "user.change": { words: "Changed a user", group: "people" },
-  "user.remove": { words: "Removed a user", group: "people" },
-  "session.login": { words: "Signed in", group: "people" },
-  "session.logout": { words: "Signed out", group: "people" },
-  "session.refused": { words: "Tried to sign in and was refused", group: "people" },
-  "session.locked": { words: "Tried to sign in too often and has to wait", group: "people" },
-  "session.code_refused": { words: "Gave a wrong sign-in code", group: "people" },
-  "session.recovery_code": { words: "Signed in with a recovery code", group: "people" },
-  "user.sign_out": { words: "Signed a user out everywhere", group: "people" },
-  "user.two_step_reset": { words: "Reset a user’s two-step sign-in", group: "people" },
-  "account.password": { words: "Changed their own password", group: "people" }, // pragma: allowlist secret
-  "account.refused": { words: "Gave a wrong password or code of their own", group: "people" },
-  "account.sign_out": { words: "Ended sessions of their own", group: "people" },
-  "account.two_step_on": { words: "Turned two-step sign-in on", group: "people" },
-  "account.two_step_off": { words: "Turned two-step sign-in off", group: "people" },
-  "account.recovery_codes": { words: "Made new recovery codes", group: "people" },
-  "prices.load": { words: "Asked for the prices of past days", group: "system" },
-  "prices.load_cancel": { words: "Stopped loading past days", group: "system" },
-  "integration.on": { words: "Turned an integration on", group: "system" },
-  "integration.off": { words: "Turned an integration off", group: "system" },
-  "integration.settings": { words: "Changed the settings of an integration", group: "system" },
-  "job.retry": { words: "Ran a job again", group: "system" },
-  "job.cancel": { words: "Cancelled a job", group: "system" },
-  "account.refresh": { words: "Updated the paper account at new prices", group: "system" },
-  "account.recover": { words: "Checked the books after a start", group: "system" },
-  "model.added": { words: "Added a forecast model", group: "system" },
-  "model.stage": { words: "Changed the stage of a forecast model", group: "system" },
+const ACTIONS: Record<string, string> = {
+  "order.place": "Sent a paper order",
+  "order.cancel": "Cancelled a paper order",
+  "order.report": "Recorded what became of a paper order",
+  "order.settle": "Settled a paper order whose result was not known",
+  "draft.create": "Drafted a paper order in the chat",
+  "draft.confirm": "Confirmed a drafted paper order",
+  "draft.dismiss": "Threw away a drafted paper order",
+  "trading.halted": "Stopped trading",
+  "trading.reducing": "Allowed only sells",
+  "trading.active": "Allowed trading again",
+  "limits.change": "Changed the risk limits",
+  "limits.load": "Loaded the risk limits",
+  "user.add": "Added a user",
+  "user.change": "Changed a user",
+  "user.remove": "Removed a user",
+  "user.operator": "Changed whether a user runs the server",
+  "invitation.make": "Made a link to join or for a new password",
+  "invitation.use": "Used a link to join or for a new password",
+  "invitation.withdraw": "Withdrew a link",
+  "session.login": "Signed in",
+  "session.logout": "Signed out",
+  "session.refused": "Tried to sign in and was refused",
+  "session.locked": "Tried to sign in too often and has to wait",
+  "session.code_refused": "Gave a wrong sign-in code",
+  "session.recovery_code": "Signed in with a recovery code",
+  "user.sign_out": "Signed a user out everywhere",
+  "user.two_step_reset": "Reset a user’s two-step sign-in",
+  "account.password": "Changed their own password", // pragma: allowlist secret
+  "account.refused": "Gave a wrong password or code of their own",
+  "account.sign_out": "Ended sessions of their own",
+  "account.two_step_on": "Turned two-step sign-in on",
+  "account.two_step_off": "Turned two-step sign-in off",
+  "account.recovery_codes": "Made new recovery codes",
+  "account.export": "Downloaded their own data",
+  "account.close": "Closed their own account",
+  "data.export": "Downloaded the data of the installation",
+  "prices.load": "Asked for the prices of past days",
+  "prices.load_cancel": "Stopped loading past days",
+  "integration.on": "Turned an integration on",
+  "integration.off": "Turned an integration off",
+  "integration.settings": "Changed the settings of an integration",
+  "job.retry": "Ran a job again",
+  "job.cancel": "Cancelled a job",
+  "account.refresh": "Updated the paper account at new prices",
+  "account.recover": "Checked the books after a start",
+  "plan.change": "Changed the subscription plan",
+  "model.added": "Added a forecast model",
+  "model.stage": "Changed the stage of a forecast model",
 };
 
 /** What was done, as a sentence without its subject. An action that has no words here shows as it is. */
 export const actionWords = (action: string): string =>
-  Object.hasOwn(ACTIONS, action) ? (ACTIONS[action]?.words ?? action) : action;
+  Object.hasOwn(ACTIONS, action) ? (ACTIONS[action] ?? action) : action;
 
 const DONE_WORDS: Record<AuditUserChange["done"][number], string> = {
   turned_off: "account turned off",
@@ -73,10 +81,6 @@ export function userWords({ actor, user, user_change: change }: AuditEntry): str
   const what = [role, ...change.done.map((done) => DONE_WORDS[done])].filter(Boolean);
   return what.length ? `${user}: ${what.join(", ")}` : user;
 }
-
-/** An action that this version doesn't know belongs to no group, so only "All activity" has it. */
-export const isInGroup = (action: string, group: Group): boolean =>
-  group === "all" || (Object.hasOwn(ACTIONS, action) && ACTIONS[action]?.group === group);
 
 /**
  * Who did it. The log writes `session:asha:1a2b3c4d`: how they came in, their name and the start of

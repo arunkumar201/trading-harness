@@ -53,6 +53,12 @@ export function BacktestView({
   const whole = start && end ? (end.net / start - 1) * 100 : null;
   return (
     <>
+      {report && report.engine !== "paper" && (
+        <p className="border-b px-3 py-2 text-xs text-muted-foreground">
+          <strong className="font-medium text-foreground">Quick estimate, no risk limits.</strong>{" "}
+          The Backtests panel applies the limits of the paper account, so its return differs.
+        </p>
+      )}
       <Stats
         items={[
           ["Return after costs", <Change key="whole" value={whole} />],

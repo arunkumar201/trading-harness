@@ -9,7 +9,8 @@ import socket
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractAsyncContextManager, AbstractContextManager, nullcontext
+from types import SimpleNamespace
 from typing import Any
 
 from harness.tools import ToolError
@@ -21,7 +22,7 @@ from harness_research.checkpoint import Checkpoint, Journal, LostRun, RunTool
 from harness_research.model import Model
 from harness_research.news import NewsSource
 from harness_research.orchestrator import Orchestrator, build_report
-from harness_research.store_interface import RunStore
+from harness_research.store_interface import Isolation, RunStore
 from harness_research.types import (
     Depth,
     Limits,
@@ -37,6 +38,13 @@ log = logging.getLogger("harness_research")
 
 Traced = Callable[[str], AbstractContextManager[object]]
 """Runs the work inside it under a trace id."""
+Counted = Callable[[], AbstractAsyncContextManager[Any]]
+"""Around the start of a run: counts it, or refuses it. ``counts = False`` on what it gives says
+that nothing new was started."""
+
+
+def uncounted() -> AbstractAsyncContextManager[Any]:
+    return nullcontext(SimpleNamespace())
 
 
 class _StoreDown(Exception):
@@ -68,6 +76,8 @@ class ResearchService:
         trace_id: Callable[[], str] = str,
         traced: Traced = nullcontext,
         requester: Callable[[], str] = str,
+        isolation: Isolation | None = None,
+        use: Counted = uncounted,
     ) -> None:
         """``heartbeat_seconds`` is how often a worker looks whether its run was cancelled.
 
@@ -96,6 +106,8 @@ class ResearchService:
         self._trace_id = trace_id
         self._traced = traced
         self.requester = requester
+        self._isolation = isolation or Isolation()
+        self._use = use
 
     async def start(
         self, symbol: str, question: str = "", depth: Depth = "standard"
@@ -111,14 +123,17 @@ class ResearchService:
         if self._before is not None:
             await self._before(depth)
         rules = self.rules(depth)
-        return await self.store.create(
-            RunRequest(symbol=symbol, question=" ".join(question.split()), depth=depth),
-            max_active=rules.max_active,
-            max_per_day=rules.max_per_day,
-            max_active_all=rules.max_active_all,
-            trace_id=self._trace_id(),
-            requested_by=self.requester(),
-        )
+        async with self._use() as use:
+            record, created = await self.store.create(
+                RunRequest(symbol=symbol, question=" ".join(question.split()), depth=depth),
+                max_active=rules.max_active,
+                max_per_day=rules.max_per_day,
+                max_active_all=rules.max_active_all,
+                trace_id=self._trace_id(),
+                requested_by=self.requester(),
+            )
+            use.counts = created
+        return record, created
 
     async def work(self, stop: asyncio.Event, *, concurrency: int = 2, idle: float = 1.0) -> None:
         """Run queued research until ``stop`` is set. The app's worker process calls this.
@@ -154,7 +169,8 @@ class ResearchService:
         if record is None:
             return False
         checkpoint = Checkpoint.model_validate(record.state)
-        with self._traced(checkpoint.trace_id):
+        within = self._isolation.within(record.organisation_id)
+        with within, self._traced(checkpoint.trace_id):
             await self._run(record, owner, checkpoint)
         return True
 

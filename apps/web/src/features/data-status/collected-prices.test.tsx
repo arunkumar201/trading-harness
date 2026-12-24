@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import type { HarnessApi } from "@/api/client";
 import type { Backfill, DailySource } from "@/api/types";
-import { renderPanel, signedInAs } from "@/test/render";
+import { renderPanel, signedInAs, signedInAsOperator } from "@/test/render";
 
 import { CollectedPrices } from "./collected-prices";
 
@@ -38,7 +38,7 @@ const running: Backfill = {
   error: null,
 };
 const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
-  ...signedInAs("admin"),
+  ...signedInAsOperator(),
   getDailySources: async () => [nse],
   listBackfills: async () => [running],
   ...extra,
@@ -60,7 +60,7 @@ it("shows how far each source goes, and keeps the open one in the address", asyn
   expect(screen.queryByRole("button", { name: /again|Load|Cancel/ })).toBeNull();
 });
 
-it("lets an admin retry a day, load a range and cancel", async () => {
+it("lets an operator retry a day, load a range and cancel", async () => {
   const startBackfill = vi.fn(async () => running);
   const cancelBackfill = vi.fn(async () => running);
   const { user } = renderPanel(<CollectedPrices />, backend({ startBackfill, cancelBackfill }));
@@ -84,7 +84,7 @@ it("lets an admin retry a day, load a range and cancel", async () => {
   expect(cancelBackfill).toHaveBeenCalledWith(running.id);
 });
 
-it("sends an admin to the switch while nothing is collected", async () => {
+it("sends an operator to the switch while nothing is collected", async () => {
   renderPanel(
     <CollectedPrices />,
     backend({ getDailySources: async () => [], listBackfills: async () => [] }),

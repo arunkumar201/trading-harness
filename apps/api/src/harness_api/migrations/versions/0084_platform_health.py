@@ -2,8 +2,8 @@
 
 Only adds, so the version before this one keeps working next to it.
 
-Revision ID: 0022
-Revises: 0021
+Revision ID: 0084
+Revises: 0083
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0022"
-down_revision = "0021"
+revision = "0084"
+down_revision = "0083"
 branch_labels = None
 depends_on = None
 
@@ -26,7 +26,7 @@ def upgrade() -> None:
     )
     op.create_index("ix_jobs_updated_at", "jobs", ["updated_at"])
     if op.get_bind().dialect.name == "postgresql":
-        # scripts/backup.sh writes as the owner of the database. The app only reads.
+        # infra/backup/take.sh writes as the owner of the database. The app only reads.
         op.execute("GRANT SELECT ON backup_runs TO harness_api")
         # The account is one document that is written at every order. This packs it faster than the
         # usual way, where the server can. What is stored already stays as it is until the next one.

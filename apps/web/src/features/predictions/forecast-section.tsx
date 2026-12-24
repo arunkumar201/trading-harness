@@ -9,7 +9,7 @@ import {
   shortRecord,
 } from "@/lib/forecast-words";
 import { formatDate, formatDateTime, toneClass } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
+import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
 import { Calibration } from "./calibration";
 import { ExperimentalSwitch, StageBadge } from "./experimental-switch";
@@ -76,7 +76,16 @@ export function ForecastSection({ symbol, horizon, query, sample }: Props) {
               </span>
             </p>
           ))}
-          {!data.forecasts.length && !data.without.length && <NoForecast horizon={horizon} />}
+          {!data.forecasts.length &&
+            !data.without.length &&
+            (exchangeOf(symbol) === "BSE" ? (
+              <p>
+                Models forecast from NSE prices only. Open {tickerOf(symbol)} NSE for the forecast
+                of this company.
+              </p>
+            ) : (
+              <NoForecast horizon={horizon} />
+            ))}
           {(shown.some((forecast) => modelOf(data, forecast)?.stage !== "active") ||
             hidden.length > 0) && <ExperimentalSwitch />}
         </>

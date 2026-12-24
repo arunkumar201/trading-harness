@@ -3,11 +3,14 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
+import { handOver } from "@/lib/belongings";
+
 afterEach(() => {
   // Drops a change of the address that still waits, which would end up in the next test. It takes the
   // adapter that `cleanup` removes.
   act(() => void window.dispatchEvent(new PopStateEvent("popstate")));
   cleanup();
+  handOver(""); // what a signed-in person kept must not show in the next test
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");

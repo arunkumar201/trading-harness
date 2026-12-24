@@ -7,9 +7,7 @@ from typing import TYPE_CHECKING
 
 from harness.tools import Connector
 
-from harness_api.context import Role
 from harness_api.integrations.spec import EnvValue, IntegrationJob, IntegrationSpec
-from harness_api.permission import Permission
 from harness_api.training.settings import MLFLOW, MlflowIntegration
 
 if TYPE_CHECKING:
@@ -84,13 +82,4 @@ SPEC = IntegrationSpec(
     connect=_connect,
     jobs=_jobs,
     router=_router,
-    permissions=(
-        Permission(
-            "experiments.read",
-            "Administration",
-            "Compare the training runs of the forecast models",
-            Role.ADMIN,
-            ("GET /admin/experiments", "GET /admin/experiments/{run_id}"),
-        ),
-    ),
 )

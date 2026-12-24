@@ -87,7 +87,7 @@ fi
 
 ensure_network
 # PostgreSQL has no released image: it is built here, from infra/backup, to hold the backup tools.
-docker compose build postgres || die "Can't build the PostgreSQL image. Nothing was changed."
+docker compose build postgres backup || die "Can't build the PostgreSQL image. Nothing was changed."
 docker compose up --detach --no-build --wait postgres redis || die "PostgreSQL or Redis did not start."
 
 # 1. Migrate, while the old release still runs. Migrations must be backward compatible.
@@ -126,10 +126,10 @@ start_and_check() {
   local ready service id ref
   ready="$(curl --silent --max-time 20 "http://localhost:$(setting API_PORT 8000)/readyz")" || return 1
   grep -q '"status": *"ok"' <<<"$ready" || { echo "FAIL  /readyz is not ok: $ready" >&2; return 1; }
-  for service in api web market core worker; do
+  for service in api web market core worker notifier; do
     ref="$API_IMAGE"
     [ "$service" != web ] || ref="$WEB_IMAGE"
-    for id in $(docker compose --profile worker ps --quiet "$service"); do
+    for id in $(docker compose --profile '*' ps --quiet "$service"); do
       [ "$(docker inspect --format '{{.Config.Image}}' "$id")" = "$ref" ] ||
         { echo "FAIL  $service does not run $ref" >&2; return 1; }
     done

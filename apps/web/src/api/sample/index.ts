@@ -20,7 +20,7 @@ import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
 import { sampleMeta } from "./meta";
-import { SAMPLE_SERVICES } from "./services";
+import { SAMPLE_SERVICES, sampleStatus } from "./services";
 import { browserStorage, JsonStore } from "./storage";
 import { sampleTools } from "./tools";
 import { SampleAnalysis } from "./tools/analysis";
@@ -45,6 +45,11 @@ const noAccount = () =>
   );
 const noAdmin = () =>
   Promise.reject(new ApiError("unsupported", "The sample has no users and its limits are fixed."));
+
+const noPlans = () =>
+  Promise.reject(
+    new ApiError("unsupported", "The sample runs in this browser and has no plans or limits."),
+  );
 
 const DEFAULT_SEED = 2026;
 const MAX_PIECE_MS = 25;
@@ -75,6 +80,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
   const api: HarnessApi = {
     kind: "sample",
     getServices: read(() => structuredClone(SAMPLE_SERVICES)),
+    getStatus: read(({ market }) => sampleStatus(market.session, now())),
+    // One person tries the sample, in one browser, and nothing has to be set up for it.
+    getGuide: async () => ({ hidden: true, workspace: [], you: [] }),
+    hideGuide: async (hidden) => ({ hidden, workspace: [], you: [] }),
     runTool: (name, args, { signal } = {}) => respond(({ runTool }) => runTool(name, args), signal),
 
     getResearchOptions: read(({ research }) => research.options()),
@@ -214,6 +223,9 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     confirmTwoStep: noAccount,
     endTwoStep: noAccount,
     newRecoveryCodes: noAccount,
+    exportOwnData: noAccount,
+    closeAccount: noAccount,
+    exportInstallation: noAccount,
     listPermissions: noAccount,
     listUsers: noAdmin,
     addUser: noAdmin,
@@ -227,6 +239,18 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     cancelJob: noAdmin,
     getPlatformEvents: noAdmin,
     getBackups: noAdmin,
+    listInvitations: noAdmin,
+    invite: noAdmin,
+    makePasswordLink: noAdmin,
+    withdrawInvitation: noAdmin,
+    lookAtLink: noAdmin,
+    acceptLink: noAdmin,
+    listOrganisations: noAdmin,
+    addOrganisation: noAdmin,
+    changeOrganisation: noAdmin,
+    inviteAdmin: noAdmin,
+    getBilling: noPlans,
+    changePlan: noPlans,
     getLimits: noAdmin,
     setLimits: noAdmin,
     getMacroSeries: read(() => sampleMacroList(now())),

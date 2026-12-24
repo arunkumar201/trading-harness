@@ -58,6 +58,7 @@ async def session(app: App, request: Request) -> Response:
         role=who.role if who else None,
         name=who.user or None if who else None,
         next=who.step if who else None,
+        operator=who is not None and who.operator,
         setup=await _setup(logins, who),
     )
     if who is not None and who.kind == "session":
@@ -66,6 +67,7 @@ async def session(app: App, request: Request) -> Response:
             idle_end = min(login.expires_at, login.last_seen_at + logins.idle)
             view.seconds_left = max(0, int((login.expires_at - now).total_seconds()))
             view.idle_seconds_left = max(0, int((idle_end - now).total_seconds()))
+            view.organisation = schemas.OrganisationView(slug=login.slug, name=login.organisation)
     elif who is None and (step := step_cookie(headers)) and await logins.waiting_user(step):
         view.next = "code"
     return json_response(view)
@@ -117,6 +119,7 @@ async def log_in(app: App, request: Request, body: schemas.LoginRequest) -> Resp
         device_of(request.scope, request.headers),
         session_cookie(request.headers),
         body.name,
+        body.organisation,
     )
     if opened.session is not None:
         return _signed_in(app, request, opened.session)
@@ -163,7 +166,7 @@ async def own_account(app: App, request: Request) -> Response:
             created_at=user.created_at if user else None,
             password_set_at=user.password_set_at if user else None,
             two_step=user is not None and two_step.enabled_now(user),
-            two_step_required=bool(user and app.logins.needs_two_step(Role(user.role))),
+            two_step_required=bool(user and app.logins.must_have_two_step(user)),
             recovery_codes_left=await app.account.recovery_codes_left(who) if user else 0,
         )
     )

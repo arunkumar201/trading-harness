@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { AlertWatcher } from "@/features/alerts";
 import { AssistantPage, useAssistantView } from "@/features/chat";
+import { GuideBar } from "@/features/guide";
 import { IntegrationWatcher } from "@/features/integrations/integration-watcher";
 import { AccountFigures, StopBar } from "@/features/trading";
 
@@ -35,6 +36,7 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
       {/* What the money does stands over every view, the assistant included. */}
       <AccountFigures className="shrink-0" />
       <StopBar />
+      <GuideBar />
       <main className="min-h-0 flex-1">
         {assistant.isOpen ? <AssistantPage /> : wide ? <DesktopLayout /> : <NarrowLayout />}
       </main>

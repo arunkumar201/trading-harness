@@ -36,8 +36,13 @@ export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synth
 export type Session = From<"SessionView", "required" | "authenticated"> &
   /** Backends from before the roles send neither. */
   Partial<From<"SessionView", "role" | "name">> &
-  /** Backends from before two-step sign-in send none of these. */
-  Partial<From<"SessionView", "next" | "setup" | "seconds_left" | "idle_seconds_left">>;
+  /** Backends from before two-step sign-in or the organisations send none of these. */
+  Partial<
+    From<
+      "SessionView",
+      "next" | "setup" | "seconds_left" | "idle_seconds_left" | "organisation" | "operator"
+    >
+  >;
 
 /** Each role may also do what the ones before it may. */
 export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Role[];
@@ -64,6 +69,48 @@ export type OwnSession = Required<Api["OwnSession"]>;
 /** For the authenticator app. Never keep it in a cache or storage. */
 export type TwoStepSetup = Required<Api["TwoStepSetup"]>;
 export type Permission = Required<Api["PermissionView"]>;
+
+/** One part of the app on the status page. "off" is what nobody switched on, which is no fault. */
+export type StatusPart = Required<Api["StatusPart"]>;
+export type DataFreshness = Required<Api["DataFreshness"]>;
+export type StatusData = From<
+  "StatusView",
+  "overall" | "checked_at",
+  { parts: StatusPart[]; data: DataFreshness[] }
+>;
+/** A step is done when the backend's own data says so. */
+export type GuideStep = Required<Api["GuideStep"]>;
+export type GuideData = From<"GuideView", "hidden", { workspace: GuideStep[]; you: GuideStep[] }>;
+/** A file from the backend, for `saveFile`. */
+export interface DownloadedFile {
+  name: string;
+  blob: Blob;
+}
+
+/** A link that was just made. Its secret is shown this once. */
+export type NewLink = From<"NewLink", "id" | "secret" | "expires_at">;
+export type Invitation = From<"InvitationView", "id" | "role" | "user" | "expires_at">;
+/** What a link is for: to join, or a new password for `user`. */
+export type Offer = From<"OfferView", "organisation" | "role" | "user">;
+/** An organisation, as an operator of the server sees it. */
+export type Customer = From<
+  "CustomerView",
+  "slug" | "name" | "created_at" | "suspended" | "closed_at" | "people"
+>;
+
+/** What a plan limits. */
+export type Meter = Api["Meter"];
+export type Plan = From<
+  "PlanView",
+  "key" | "name" | "about" | "limits" | "price" | "trial_days",
+  { limits: Record<Meter, number | null> }
+>;
+/** The customer's plan and what is used of it. */
+export type Billing = From<
+  "BillingView",
+  "plan" | "status" | "trial_ends_at" | "resets_on" | "usage" | "plans" | "provider",
+  { plan: Plan; plans: Plan[] }
+>;
 
 // Market -----------------------------------------------------------------------------------------
 
@@ -774,7 +821,7 @@ export type BacktestJob = From<
 
 export type BacktestRunSummary = From<
   "BacktestRunSummary",
-  "id" | "created_at" | "synthetic",
+  "id" | "created_at" | "synthetic" | "engine",
   { strategy: Strategy; metrics: BacktestMetrics }
 >;
 
@@ -930,12 +977,16 @@ export type AuditEntry = From<
   /** Whose account or sign-in it is about, and for an admin what was done to that user. */
   Partial<From<"AuditEntry", "user", { user_change: AuditUserChange | null }>>;
 
+export type AuditKind = "orders" | "safety" | "people" | "system";
+
 /** `since` and `until` are days in India, as 2026-12-22, both included. */
 export interface AuditFilter {
   /** The start of a name. "owner" is whoever signs in without one. */
   person?: string;
   since?: string;
   until?: string;
+  /** Every kind when it is left out. */
+  kind?: AuditKind;
 }
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */

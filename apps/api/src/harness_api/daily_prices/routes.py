@@ -9,7 +9,7 @@ from harness_api import schemas
 from harness_api.daily_prices import backfills
 from harness_api.data_status import SOURCES, daily_status, sources_with_days
 from harness_api.http import json_response
-from harness_api.routes import ADMIN, CONFLICT, VIEWER, App, Id, api_dependencies, api_errors
+from harness_api.routes import CONFLICT, OPERATOR, VIEWER, App, Id, api_dependencies, api_errors
 from harness_api.worker.queue import utc_now
 
 api = APIRouter(
@@ -40,12 +40,14 @@ async def list_backfills(app: App) -> Response:
     return json_response(await backfills.listed(app))
 
 
-@api.post("/backfills", response_model=backfills.Backfill, responses=CONFLICT, dependencies=[ADMIN])
+@api.post(
+    "/backfills", response_model=backfills.Backfill, responses=CONFLICT, dependencies=OPERATOR
+)
 async def start_backfill(app: App, body: backfills.BackfillRequest) -> Response:
     """Asking again is safe. To retry one day, give it as both ``start`` and ``end``."""
     return json_response(await backfills.start(app, body))
 
 
-@api.post("/backfills/{id}/cancel", response_model=backfills.Backfill, dependencies=[ADMIN])
+@api.post("/backfills/{id}/cancel", response_model=backfills.Backfill, dependencies=OPERATOR)
 async def cancel_backfill(app: App, id: Id) -> Response:
     return json_response(await backfills.cancel(app, id))

@@ -166,7 +166,8 @@ class StoredHistory:
         newest = self._load().newest
         if newest is None:
             raise ToolError(
-                "No daily prices are stored yet, so nothing can be shown. An admin can load them."
+                "No daily prices are stored yet, so nothing can be shown. "
+                "Whoever runs this server can load them."
             )
         return newest
 

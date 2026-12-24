@@ -1,75 +1,220 @@
-"""Platform health over HTTP. For admins only: it names what runs and what went wrong."""
+"""Invitation links, and what an operator does: the organisations on this server.
+
+An operator makes, names and suspends organisations. No route here reads a chat, an order, a user
+or any other record of one: what an operator learns is how many people it has.
+"""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query
+from fastapi import APIRouter, Query, Request
 from starlette.responses import Response
 
-from harness_api import platform_health as health
+from harness_api import schemas
+from harness_api.audit import actor_of, read_page
+from harness_api.auth import client_key
+from harness_api.auth.invitations import Made, Offer
+from harness_api.context import PLATFORM, Role, acting_as, caller
+from harness_api.db import OrganisationRow
 from harness_api.http import json_response
-from harness_api.platform_health import PlatformHealth
-from harness_api.routes import ADMIN, CONFLICT, FRESH, App, api_dependencies, api_errors
-from harness_api.worker.queue import JobStatus
+from harness_api.organisations import no_such
+from harness_api.routes import (
+    ADMIN,
+    CONFLICT,
+    FRESH,
+    OPERATOR,
+    App,
+    Id,
+    api_dependencies,
+    api_errors,
+)
 
-api = APIRouter(
-    prefix="/api/v1/platform",
-    responses=api_errors,
-    dependencies=[*api_dependencies, ADMIN],
+api = APIRouter(prefix="/api/v1", responses=api_errors, dependencies=api_dependencies)
+
+
+def _link(made: Made) -> Response:
+    """The only answer that ever holds the secret."""
+    return json_response(
+        schemas.NewLink(id=made.id, secret=made.secret, expires_at=made.expires_at), 201
+    )
+
+
+# --- links, for the admin of an organisation ------------------------------------------------------
+
+
+@api.get(
+    "/invitations", response_model=schemas.InvitationList, tags=["users"], dependencies=[ADMIN]
+)
+async def invitations(app: App) -> Response:
+    """The links that still work. Their secrets can't be shown again."""
+    found = [
+        schemas.InvitationView(
+            id=row.id,
+            role=Role(row.role) if row.role else None,
+            user=name,
+            created_at=row.created_at,
+            expires_at=row.expires_at,
+        )
+        for row, name in await app.invitations.waiting()
+    ]
+    return json_response(schemas.InvitationList(invitations=found))
+
+
+@api.post(
+    "/invitations",
+    status_code=201,
+    response_model=schemas.NewLink,
+    tags=["users"],
+    dependencies=[ADMIN, FRESH],
+)
+async def invite(app: App, body: schemas.InviteRequest) -> Response:
+    """A link for one new person of this role. It works once, for 72 hours."""
+    return _link(await app.invitations.invite(body.role))
+
+
+@api.delete(
+    "/invitations/{invitation_id}", status_code=204, tags=["users"], dependencies=[ADMIN, FRESH]
+)
+async def withdraw_invitation(app: App, invitation_id: Id) -> Response:
+    await app.invitations.withdraw(invitation_id)
+    return Response(status_code=204)
+
+
+@api.post(
+    "/users/{name}/link",
+    status_code=201,
+    response_model=schemas.NewLink,
+    tags=["users"],
+    dependencies=[ADMIN, FRESH],
+)
+async def password_link(app: App, name: Id) -> Response:
+    """A link with which this person chooses a new password. The old one works until then."""
+    return _link(await app.invitations.reset(name))
+
+
+# --- links, for whoever has one -------------------------------------------------------------------
+
+
+def _offer(offer: Offer) -> Response:
+    return json_response(
+        schemas.OfferView(
+            organisation=schemas.OrganisationView(slug=offer.slug, name=offer.organisation),
+            role=offer.role,
+            user=offer.user,
+        )
+    )
+
+
+@api.post("/join/look", response_model=schemas.OfferView, tags=["session"])
+async def look_at_link(app: App, request: Request, body: schemas.LinkRequest) -> Response:
+    """What the link is for. A POST, so that its secret is in no address."""
+    client = client_key(request.scope)
+    return _offer(await app.invitations.look(body.secret.get_secret_value(), client))
+
+
+@api.post("/join", response_model=schemas.OfferView, responses=CONFLICT, tags=["session"])
+async def accept_link(app: App, request: Request, body: schemas.JoinRequest) -> Response:
+    """Makes the account, or sets the new password. Then sign in at the organisation's address."""
+    password = body.password.get_secret_value()
+    client = client_key(request.scope)
+    offer = await app.invitations.accept(
+        body.secret.get_secret_value(), body.name, password, client
+    )
+    return _offer(offer)
+
+
+# --- the operator ---------------------------------------------------------------------------------
+
+
+def _organisation(row: OrganisationRow, people: int | None = None) -> schemas.CustomerView:
+    return schemas.CustomerView(
+        slug=row.slug,
+        name=row.name,
+        created_at=row.created_at,
+        suspended=row.suspended_at is not None,
+        closed_at=row.closed_at,
+        people=people,
+    )
+
+
+@api.get(
+    "/platform/organisations",
+    response_model=schemas.CustomerList,
     tags=["platform"],
+    dependencies=OPERATOR,
 )
-
-
-def _health(app: App) -> PlatformHealth:
-    return PlatformHealth(app.sessions, app.cache, app.audit)
-
-
-Platform = Annotated[PlatformHealth, Depends(_health)]
-Key = Annotated[str, Path(max_length=64)]
-
-
-@api.get("/health", response_model=health.Overview)
-async def overview(platform: Platform) -> Response:
-    return json_response(await platform.overview())
-
-
-@api.get("/jobs", response_model=health.JobPage)
-async def jobs(
-    platform: Platform,
-    status: JobStatus | None = None,
-    kind: Annotated[str | None, Query(max_length=64)] = None,
-    offset: Annotated[int, Query(ge=0)] = 0,
-    limit: Annotated[int, Query(ge=1, le=200)] = 50,
-) -> Response:
-    return json_response(await platform.jobs(status, kind, offset=offset, limit=limit))
+async def organisations(app: App) -> Response:
+    found = [_organisation(row, people) for row, people in await app.organisations.all()]
+    return json_response(
+        schemas.CustomerList(organisations=found, why_no_more=await app.organisations.why_no_more())
+    )
 
 
 @api.post(
-    "/jobs/{key}/retry", response_model=health.JobView, responses=CONFLICT, dependencies=[FRESH]
+    "/platform/organisations",
+    status_code=201,
+    response_model=schemas.CustomerView,
+    responses=CONFLICT,
+    tags=["platform"],
+    dependencies=[*OPERATOR, FRESH],
 )
-async def retry_job(platform: Platform, key: Key) -> Response:
-    """Runs a failed or cancelled job again from the start."""
-    return json_response(await platform.retry(key))
+async def add_organisation(app: App, body: schemas.NewCustomerRequest) -> Response:
+    """It is empty. Its first admin comes in with the link of the next route."""
+    return json_response(_organisation(await app.organisations.add(body.slug, body.name), 0), 201)
+
+
+@api.patch(
+    "/platform/organisations/{slug}",
+    response_model=schemas.CustomerView,
+    responses=CONFLICT,
+    tags=["platform"],
+    dependencies=[*OPERATOR, FRESH],
+)
+async def change_organisation(app: App, slug: Id, body: schemas.CustomerChangeRequest) -> Response:
+    row = await app.organisations.change(
+        slug, name=body.name, suspended=body.suspended, closed=body.closed
+    )
+    app.logins.forget()  # nobody goes on with a remembered login of a suspended one
+    return json_response(_organisation(row))
 
 
 @api.post(
-    "/jobs/{key}/cancel", response_model=health.JobView, responses=CONFLICT, dependencies=[FRESH]
+    "/platform/organisations/{slug}/invitation",
+    status_code=201,
+    response_model=schemas.NewLink,
+    tags=["platform"],
+    dependencies=[*OPERATOR, FRESH],
 )
-async def cancel_job(platform: Platform, key: Key) -> Response:
-    """A waiting job ends at once, a running one within seconds."""
-    return json_response(await platform.cancel(key))
+async def invite_admin(app: App, slug: Id) -> Response:
+    """A link for an admin of this organisation: the first one, or when none can get in any more.
+
+    Check who asks before you send it. It shows in the organisation's own activity log.
+    """
+    row = await app.organisations.by_slug(slug)
+    if row is None:
+        raise no_such()
+    with acting_as(replace(caller(), organisation_id=row.id)):
+        return _link(await app.invitations.invite(Role.ADMIN))
 
 
-@api.get("/events", response_model=health.EventPage)
-async def events(
-    platform: Platform,
-    waiting: bool = False,
-    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+@api.get(
+    "/platform/activity",
+    response_model=schemas.PlatformActivity,
+    tags=["platform"],
+    dependencies=OPERATOR,
+)
+async def platform_activity(
+    app: App, before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None
 ) -> Response:
-    return json_response(await platform.events(only_waiting=waiting, limit=limit))
-
-
-@api.get("/backups", response_model=health.BackupView)
-async def backups(platform: Platform) -> Response:
-    return json_response(await platform.backups())
+    """What was done to the organisations as such. What happens inside one isn't here."""
+    with acting_as(replace(caller(), organisation_id=PLATFORM)):
+        rows, following = await read_page(app.sessions, before=before, limit=100)
+    entries = [
+        schemas.PlatformEntry(
+            seq=row.seq, at=row.at, actor=actor_of(row), action=row.action, organisation=row.target
+        )
+        for row in rows
+    ]
+    return json_response(schemas.PlatformActivity(entries=entries, next=following))

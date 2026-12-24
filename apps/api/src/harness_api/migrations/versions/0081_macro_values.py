@@ -2,8 +2,8 @@
 
 Only adds, so the version before this one keeps working next to it.
 
-Revision ID: 0019
-Revises: 0017, 0018
+Revision ID: 0081
+Revises: 0080
 """
 
 from __future__ import annotations
@@ -11,8 +11,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0019"
-down_revision = ("0017", "0018")
+revision = "0081"
+down_revision = "0080"
 branch_labels = None
 depends_on = None
 

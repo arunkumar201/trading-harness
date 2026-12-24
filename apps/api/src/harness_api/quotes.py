@@ -5,10 +5,10 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncGenerator, Iterable
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
-from harness.market import DataMeta, MarketDataProvider, UnknownSymbol
+from harness.market import DataMeta, MarketDataProvider, UnknownSymbol, listings
 from harness_market import (
     Flag,
     InstrumentId,
@@ -40,9 +40,7 @@ class LivePrices:
     def __init__(self, prices: MarketFeed | QuoteReader, provider: MarketDataProvider) -> None:
         self._prices = prices
         self._meta = provider.meta()
-        self._known = frozenset(
-            InstrumentId.of(i.symbol, i.exchange) for i in provider.instruments()
-        )
+        self._known = frozenset(InstrumentId.of(i.symbol, i.exchange) for i in listings(provider))
         self._calendar = MarketCalendar()
 
     def named(self, symbols: str) -> frozenset[InstrumentId]:
@@ -55,6 +53,13 @@ class LivePrices:
             except ValueError:
                 continue
         return self._known & found
+
+    def newest(self) -> tuple[datetime | None, bool]:
+        """When the last price of any stock was made, and whether it is a made-up one."""
+        latest = max(self._prices.hub.latest.values(), key=lambda q: q.exchange_ts, default=None)
+        if latest is None:
+            return None, False
+        return latest.exchange_ts.astimezone(UTC), Flag.SYNTHETIC in latest.flags
 
     def batch(self, names: Iterable[InstrumentId]) -> dict[str, Any]:
         """Leaves out a stock with no price yet, or whose previous close isn't known."""
@@ -138,9 +143,8 @@ class LivePrices:
         def number(value: Any) -> float:
             return float(quote.price if value is None else value)
 
-        exchange, symbol = quote.instrument.exchange, quote.instrument.symbol
         return {
-            "symbol": symbol if exchange == "NSE" else f"{exchange}:{symbol}",
+            "symbol": quote.instrument.key,
             "last": float(quote.price),
             "open": number(quote.day_open),
             "high": number(quote.day_high),

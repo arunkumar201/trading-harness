@@ -5,7 +5,7 @@ import { ApiError, type HarnessApi } from "@/api/client";
 import { integration as shape } from "@/api/http/integration-shapes";
 import type { Integration, IntegrationState, IntegrationSummary } from "@/api/types";
 import { AdminPanel } from "@/features/admin";
-import { renderPanel, signedInAs } from "@/test/render";
+import { renderPanel, signedInAs, signedInAsOperator } from "@/test/render";
 import { useIntents } from "@/workspace/preferences";
 
 import { IntegrationGate, IntegrationPanels } from ".";
@@ -47,7 +47,7 @@ beforeEach(() => window.history.replaceState(null, "", "/?admin_view=integration
 
 function setup(methods: Partial<HarnessApi> = {}) {
   return renderPanel(<AdminPanel />, {
-    ...signedInAs("admin"),
+    ...signedInAsOperator(),
     listUsers: async () => [],
     listIntegrations: async () => [OFF],
     ...methods,
@@ -157,14 +157,14 @@ it("shows a panel only while its integration is on", async () => {
 
   gate({ ...signedInAs("viewer"), getIntegrations: async () => summary("off") });
   expect(await screen.findByText("WorldMonitor is off")).toBeVisible();
-  expect(screen.getByText(/It brings world news\. Ask your administrator\./)).toBeVisible();
+  expect(screen.getByText(/It brings world news\. Ask whoever runs this server\./)).toBeVisible();
   expect(screen.queryByRole("button")).toBeNull();
   expect(screen.queryByText("The panel")).toBeNull();
 });
 
-it("takes an admin from the gate to the switch", async () => {
+it("takes an operator from the gate to the switch", async () => {
   const { user } = gate({
-    ...signedInAs("admin"),
+    ...signedInAsOperator(),
     getIntegrations: async () => summary("needs_setup"),
   });
   expect(await screen.findByText("WorldMonitor needs a key or an address")).toBeVisible();

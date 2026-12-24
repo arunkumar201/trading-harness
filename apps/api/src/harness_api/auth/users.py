@@ -1,11 +1,11 @@
-"""The people who may sign in, and their roles."""
+"""The people who may sign in, and their roles: those of the caller's organisation."""
 
 from __future__ import annotations
 
 import asyncio
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -16,8 +16,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from harness_api.audit import Audit
 from harness_api.auth import two_step
 from harness_api.auth.passwords import hash_password, matches, weakness
-from harness_api.context import Role
+from harness_api.context import Role, caller
 from harness_api.db import (
+    GuideRow,
     LayoutRow,
     LoginAttemptRow,
     LoginSessionRow,
@@ -27,6 +28,7 @@ from harness_api.db import (
     WatchlistRow,
 )
 from harness_api.http import ApiError
+from harness_api.tenancy import across, current_organisation
 
 _LOOK_EVERY = 5.0
 _LAST_ADMIN = "This is the last admin who can sign in. Make another one first."
@@ -42,11 +44,14 @@ class Users:
         *,
         on_change: Callable[[], None] = lambda: None,
         name_hash: Callable[[str], str] = lambda name: name,
+        check_seats: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> None:
+        """``check_seats`` refuses one person too many for the plan, inside the transaction."""
         self._sessions = sessions
         self._audit = audit
         self._on_change = on_change
         self._name_hash = name_hash
+        self._check_seats = check_seats
         self._exist: bool | None = None
         self._looked = float("-inf")
         self._hashing = asyncio.Semaphore(2)  # each one takes 64 MB
@@ -77,8 +82,9 @@ class Users:
         recent = time.monotonic() - self._looked <= _LOOK_EVERY
         if self._exist is None or (self._exist is False and not recent):
             try:
-                async with asyncio.timeout(2), self._sessions() as session:
-                    found = await session.scalar(select(UserRow.id).limit(1))
+                with across("sign_in"):  # in any organisation: from then on everyone signs in
+                    async with asyncio.timeout(2), self._sessions() as session:
+                        found = await session.scalar(select(UserRow.id).limit(1))
                 self._exist = found is not None
             except (SQLAlchemyError, OSError, TimeoutError):
                 pass  # down, or the table isn't there yet: keep what we knew
@@ -108,9 +114,18 @@ class Users:
             return {str(user): count for user, count in (await session.execute(query)).all()}
 
     async def add(
-        self, name: str, role: Role, password: str, *, temporary: bool = False
+        self,
+        name: str,
+        role: Role,
+        password: str,
+        *,
+        temporary: bool = False,
+        by_link: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> UserRow:
-        """``temporary``: someone else chose the password, so the user must change it first."""
+        """``temporary``: someone else chose the password, so the user must change it first.
+
+        ``by_link`` uses up the invitation, in the transaction that makes the account.
+        """
         now = datetime.now(UTC)
         user = UserRow(
             id=uuid.uuid4().hex,
@@ -120,14 +135,20 @@ class Users:
             created_at=now,
             password_set_at=now,
             must_change_password=temporary,
+            organisation_id=current_organisation(),
+            operator=False,
         )
         try:
             async with self._sessions.begin() as session:
+                if by_link is not None:
+                    await by_link(session)
                 after = _shown(user) | ({"temporary_password": True} if temporary else {})
                 await self._audit.add(session, "user.add", target=name, after=after)
                 values = {c.name: getattr(user, c.name) for c in UserRow.__table__.columns}
                 await session.execute(insert(UserRow).values(values))
                 await self._keep_an_admin(session, "The first user must be an admin.")
+                if self._check_seats is not None:
+                    await self._check_seats(session)
         except IntegrityError:
             raise ApiError(409, "conflict", "There is already a user with that name.") from None
         self._exist = True
@@ -141,6 +162,7 @@ class Users:
         password: str | None = None,
         temporary: bool = False,
         disabled: bool | None = None,
+        by_link: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> UserRow:
         """A new role counts from the next request.
 
@@ -148,7 +170,9 @@ class Users:
         """
         new_hash = await self.new_hash(name, password) if password is not None else None
         async with self._sessions.begin() as session:
-            before = await self._must_get(session, name)
+            if by_link is not None:
+                await by_link(session)
+            before = await self._must_get(session, name, by_link=by_link is not None)
             shown = _shown(before)
             after: dict[str, Any] = dict(shown)
             values: dict[str, Any] = {}
@@ -179,6 +203,8 @@ class Users:
             if values:
                 await session.execute(update(UserRow).where(UserRow.id == before.id).values(values))
             await self._keep_an_admin(session, _LAST_ADMIN)
+            if self._check_seats is not None and after["disabled"] < shown["disabled"]:
+                await self._check_seats(session)
         return await self._changed(name)
 
     async def sign_out(self, name: str) -> None:
@@ -198,14 +224,24 @@ class Users:
             await self.end_sessions(session, user.id)
         return await self._changed(name)
 
-    async def remove(self, name: str) -> None:
+    async def remove(
+        self,
+        name: str,
+        *,
+        action: str = "user.remove",
+        first: Callable[[AsyncSession, UserRow], Awaitable[None]] | None = None,
+    ) -> None:
+        """``first`` runs in the same transaction, and by raising it stops the removal."""
         async with self._sessions.begin() as session:
             user = await self._must_get(session, name)
-            await self._audit.add(session, "user.remove", target=user.name, before=_shown(user))
+            await self._audit.add(session, action, target=user.name, before=_shown(user))
+            if first is not None:
+                await first(session, user)
             await self.end_sessions(session, user.id)
             await two_step.turn_off(session, user.id)
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
+            await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(UserRow).where(UserRow.id == user.id))
             await self._keep_an_admin(session, _LAST_ADMIN)
         self._on_change()
@@ -224,13 +260,41 @@ class Users:
         )
         return now == user.password_hash
 
-    async def _must_get(self, session: AsyncSession, name: str) -> UserRow:
+    async def may_change(self, name: str) -> UserRow:
+        """The user, when the caller may change them."""
+        async with self._sessions() as session:
+            return await self._must_get(session, name)
+
+    async def name_of(self, user_id: str) -> str | None:
+        async with self._sessions() as session:
+            found: str | None = await session.scalar(
+                select(UserRow.name).where(UserRow.id == user_id)
+            )
+        return found
+
+    async def set_operator(self, name: str, operator: bool) -> UserRow:
+        """Only from the command line. Someone in the first organisation, who then needs two-step
+        sign-in."""
+        async with self._sessions.begin() as session:
+            user = await self._must_get(session, name)
+            await self._audit.add(session, "user.operator", target=name, after={"on": operator})
+            await session.execute(
+                update(UserRow).where(UserRow.id == user.id).values(operator=operator)
+            )
+        return await self._changed(name)
+
+    async def _must_get(
+        self, session: AsyncSession, name: str, *, by_link: bool = False
+    ) -> UserRow:
         """The user, held until commit so that nobody else changes the same one meanwhile."""
         user: UserRow | None = await session.scalar(
             select(UserRow).where(UserRow.name == name).with_for_update()
         )
         if user is None:
             raise _unknown()
+        who = caller()
+        if user.operator and not (who.operator or by_link or who.kind == "system"):
+            raise ApiError(403, "forbidden", "Only an operator can change an operator's account.")
         return user
 
     async def end_sessions(self, session: AsyncSession, user_id: str) -> None:

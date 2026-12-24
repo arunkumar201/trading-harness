@@ -133,7 +133,7 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
             </div>
           }
         >
-          An admin can turn it on. Announcements don&apos;t need it.
+          Whoever runs this server can turn it on. Announcements don&apos;t need it.
         </EmptyState>
       </Fill>
     );

@@ -33,7 +33,41 @@ export function navigate(to: string, { replace = false }: { replace?: boolean } 
 
 /** Screens that only show on the way in. Nobody goes back to one. */
 const ON_THE_WAY_IN = ["/sign-in", "/setup"];
-export const isOnTheWayIn = (path: string): boolean => ON_THE_WAY_IN.includes(path);
+export const isOnTheWayIn = (path: string): boolean =>
+  ON_THE_WAY_IN.includes(path) || path === JOIN_PATH || organisationIn(path) !== null;
+
+/** Opened with an invitation link. Its secret stands after the `#`, which no browser sends. */
+export const JOIN_PATH = "/join";
+export const joinAddress = (secret: string): string => `${location.origin}${JOIN_PATH}#${secret}`;
+
+/** Each organisation signs in at an address of its own, `/o/<slug>`. */
+export const organisationIn = (path: string): string | null =>
+  /^\/o\/([a-z0-9-]{1,32})\/?$/.exec(path)?.[1] ?? null;
+export const isSignIn = (path: string): boolean =>
+  path === "/sign-in" || organisationIn(path) !== null;
+
+const FIRST_ORGANISATION = "default";
+const LAST_ORGANISATION = "harness.organisation";
+
+/** So that a session that ends leads back to the sign-in of the same organisation. */
+export function rememberOrganisation(slug: string): void {
+  try {
+    if (slug === FIRST_ORGANISATION) localStorage.removeItem(LAST_ORGANISATION);
+    else localStorage.setItem(LAST_ORGANISATION, slug);
+  } catch {
+    // The person then needs the full address again.
+  }
+}
+
+/** The sign-in of the organisation that this browser was last used for. */
+export function signInPath(): string {
+  try {
+    const address = `/o/${localStorage.getItem(LAST_ORGANISATION) ?? ""}`;
+    return organisationIn(address) ? address : "/sign-in";
+  } catch {
+    return "/sign-in";
+  }
+}
 
 /** Where to go after a sign-in. An address on another site, however it is written, counts as none. */
 export function nextPlace(search: string = location.search): string {
@@ -48,7 +82,7 @@ export function nextPlace(search: string = location.search): string {
   }
 }
 
-export type SignInReason = "ended" | "signed-out";
+export type SignInReason = "ended" | "signed-out" | "closed";
 
 /** A screen on the way in, with the way back to the current page. */
 function onTheWay(to: string, query = new URLSearchParams()): string {
@@ -58,7 +92,7 @@ function onTheWay(to: string, query = new URLSearchParams()): string {
 }
 
 export const signInAddress = (reason?: SignInReason): string =>
-  onTheWay("/sign-in", new URLSearchParams(reason && { reason }));
+  onTheWay(signInPath(), new URLSearchParams(reason && { reason }));
 
 /** The question to make the first admin. */
 export const setupAddress = (): string => onTheWay("/setup");

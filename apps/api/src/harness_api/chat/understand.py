@@ -12,6 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from harness.sectors import asked_sector
+
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.glossary import meaning
 from harness_api.chat.proposals import ASKED_FOR
@@ -24,6 +26,7 @@ Topic = Literal[
     "stock_news",
     "market",
     "scan",
+    "sector",
     "news",
     "portfolio",
     "backtest",
@@ -151,6 +154,12 @@ class Request:
 def find_stocks(text: str, names: Mapping[str, str]) -> list[str]:
     """The stocks a text names, by symbol or by company name, in the order they appear."""
     found: dict[str, int] = {}
+    # The app writes a BSE listing as "INFY BSE".
+    text = re.sub(
+        r"\b([A-Za-z0-9&-]+) BSE\b",
+        lambda m: f"BSE:{m[1]}" if f"BSE:{m[1].upper()}" in names else m[0],
+        text,
+    )
     for word in _TOKEN.finditer(text):
         symbol = word[0].upper().removeprefix("NSE:")
         typed_small = word[0] != word[0].upper()
@@ -159,6 +168,8 @@ def find_stocks(text: str, names: Mapping[str, str]) -> list[str]:
             found.setdefault(symbol, word.start())
     lowered = f" {' '.join(re.findall(r'[a-z0-9&]+', text.lower()))} "
     for symbol, name in names.items():
+        if symbol.startswith("BSE:"):  # a company's name alone means its NSE listing
+            continue
         plain = " ".join(re.findall(r"[a-z0-9&]+", _NOISE.sub(" ", name).lower()))
         if len(plain) > 3 and symbol not in found and (at := lowered.find(f" {plain} ")) >= 0:
             found[symbol] = at
@@ -171,7 +182,9 @@ def read_request(
     """``earlier`` is the chat before, oldest first, for "what about its news?"."""
     text = " ".join(message.lower().replace("\u2019", "'").split())
     stocks = find_stocks(message, names)
-    if not stocks and _SAME_STOCK.search(text) and not _NO_SINGLE_STOCK.search(text):
+    sector = asked_sector(text)
+    # In "show me it stocks", it is the sector.
+    if not (stocks or sector) and _SAME_STOCK.search(text) and not _NO_SINGLE_STOCK.search(text):
         stocks = next((s for t in reversed(earlier) if (s := find_stocks(t, names))), [])[:1]
 
     if not gate.orders and not stocks:
@@ -265,10 +278,14 @@ def _about_everything(message: str, text: str, names: Mapping[str, str]) -> Requ
         return Request("research_runs", [("list_research_runs", {"limit": 10})])
     if _PORTFOLIO.search(text):
         return Request("portfolio", [("get_paper_account", {}), ("get_paper_performance", {})])
-    if missing := [t for t in _TICKER.findall(message) if t not in names and t not in _NOT_STOCKS]:
+    sector = asked_sector(text)
+    missing = [t for t in _TICKER.findall(message) if t not in names and t not in _NOT_STOCKS]
+    if missing and not sector:  # FMCG is a sector, not a stock
         return Request("unknown_stock", stocks=missing[:1])
     if _NEWS.search(text):
         return Request("news", [("get_event_impacts", {"limit": 10})])
+    if sector:
+        return Request("sector", [("list_instruments", {"sector": sector, "limit": 50})])
     if _SCAN.search(text) and not _SECTORS.search(text):
         order = "lowest" if _WEAK.search(text) else "highest"
         return Request("scan", [("scan_live_analysis", {"order": order, "limit": 10})])

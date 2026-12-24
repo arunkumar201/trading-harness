@@ -49,6 +49,7 @@ export class BacktestRuns {
       id,
       created_at,
       strategy: report.spec.strategy,
+      engine: report.engine ?? "quick",
       metrics: report.metrics,
       synthetic: report.meta.synthetic,
     }));

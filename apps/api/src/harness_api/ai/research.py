@@ -22,9 +22,11 @@ class ResearchPolicy:
 
     def closed(self, depth: Depth) -> str | None:
         if not self._switches.is_on(RESEARCH):
-            return "AI research is switched off. An admin can turn it on."
+            return "AI research is switched off. Whoever runs this server can turn it on."
         if depth == "committee" and not self._switches.is_on(COMMITTEE):
-            return "The research committee is switched off. An admin can turn it on."
+            return (
+                "The research committee is switched off. Whoever runs this server can turn it on."
+            )
         return None
 
     def rules(self, depth: Depth) -> RunRules:

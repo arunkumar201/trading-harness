@@ -21,7 +21,8 @@ async function show(panel: ReactNode, synthetic: boolean) {
       chat: { mode: "commands", model: null },
       live_trading: false,
     }),
-    getAccount: async () => makeAccount({ positions: [makePosition()] }),
+    // Not a sample itself: the strip over every view then marks no prices, so each panel has to.
+    getAccount: async () => makeAccount({ positions: [makePosition()], synthetic: false }),
     streamQuotes: (_, handlers) => {
       feed = handlers;
       return () => {};

@@ -1,4 +1,4 @@
-"""The paper account, kept in the database and safe under concurrent use.
+"""The paper account of an organisation, kept in the database and safe under concurrent use.
 
 Every change runs the same way: load the newest saved state, apply the change, and save it only
 if nobody else saved in between. A lock keeps this process in order, and the version number keeps
@@ -44,7 +44,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
 from harness_api.auth.roles import check_fresh_login, check_role
-from harness_api.context import Role, caller
+from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as, caller
 from harness_api.core.points import reach
 from harness_api.core.repository import Repository
 from harness_api.db import (
@@ -58,6 +58,7 @@ from harness_api.db import (
 )
 from harness_api.drafts import Drafts, DraftTaken
 from harness_api.http import DATABASE_DOWN, ApiError
+from harness_api.tenancy import current_organisation
 
 log = structlog.get_logger("harness_api.paper")
 
@@ -93,7 +94,26 @@ class _Unknown(Exception):
     """The commit started and didn't answer, so it may or may not have happened."""
 
 
+def account_id_of(organisation: str, prices: str) -> str:
+    """Demo and real prices never share an account, and neither do two organisations.
+
+    Ids of orders and events are worked out from it, so it never changes.
+    """
+    return (
+        f"default-{prices}"
+        if organisation == FIRST_ORGANISATION
+        else f"org-{organisation}-{prices}"
+    )
+
+
+def organisation_of(account_id: str) -> str:
+    kind, _, rest = account_id.partition("-")
+    return rest.partition("-")[0] if kind == "org" else FIRST_ORGANISATION
+
+
 class PaperService:
+    """The account of one organisation. It refuses to work for a caller of another."""
+
     def __init__(
         self,
         sessions: Sessions,
@@ -104,12 +124,19 @@ class PaperService:
         draft_minutes: float = 5,
         on_commit: Callable[[], None] = lambda: None,
         rules: ExchangeRules | None = None,
+        organisation: str = FIRST_ORGANISATION,
+        check_on_use: bool = False,
     ) -> None:
-        """``rules`` is what the exchange has set for each day: ``core.india`` in the app."""
+        """``rules`` is what the exchange has set for each day: ``core.india`` in the app.
+
+        ``check_on_use``: nobody calls ``recover``, so the first use of the account does.
+        """
         self._sessions = sessions
         self.provider = provider
-        # Demo and real prices never share an account.
-        self.account_id = f"default-{provider.name}"
+        self.organisation_id = organisation
+        self.account_id = account_id_of(organisation, provider.name)
+        self._check_on_use = check_on_use
+        self._checking = asyncio.Lock()
         self.drafts = Drafts(sessions, audit, self.account_id, draft_minutes)
         self.books = _PENDING
         self._audit = audit
@@ -166,8 +193,25 @@ class PaperService:
             self.books = _MATCH
         return self.books
 
+    async def _checked(self) -> None:
+        """Compare the books before the first use, where no start of the app does it."""
+        if not self._check_on_use or self.books.status != "pending":
+            return
+        self._must_be_ours()
+        async with self._checking:
+            if self.books.status == "pending":
+                with acting_as(Caller(organisation_id=self.organisation_id)):
+                    await self.recover()
+
+    def _must_be_ours(self) -> None:
+        """The filter on every query already finds nothing for another organisation. But an account
+        that isn't found is a new one, so stop before one is made."""
+        if current_organisation() != self.organisation_id:
+            raise RuntimeError("This paper account belongs to another organisation.")
+
     async def look(self) -> tuple[TradingState, str | None, Books]:
         """The trading state now, without needing prices."""
+        await self._checked()
         if self.books.status in ("pending", "unreadable"):
             return "HALTED", self.books.detail, self.books
         async with self._sessions() as session:
@@ -340,6 +384,7 @@ class PaperService:
         account, so it must not have effects outside the account. ``first`` and ``last`` run in
         the same transaction, before and after it.
         """
+        await self._checked()
         if self.books.status in ("pending", "unreadable"):
             raise ApiError(503, "unavailable", self.books.detail)
         try:
@@ -437,6 +482,7 @@ class PaperService:
     # --- storage --------------------------------------------------------------------------------
 
     async def _load(self, session: AsyncSession) -> tuple[int, State | None]:
+        self._must_be_ours()
         version = await session.scalar(
             select(PaperAccountRow.version).where(PaperAccountRow.id == self.account_id)
         )
@@ -634,6 +680,25 @@ def _only_an_admin_changes_limits(before: State | None, after: State) -> None:
         check_fresh_login(caller())
 
 
+class PaperAccounts:
+    """One account for each organisation, opened when somebody of it first asks."""
+
+    def __init__(self, first: PaperService, make: Callable[[str], PaperService]) -> None:
+        self._accounts = {first.organisation_id: first}
+        self._make = make
+
+    def ours(self) -> PaperService:
+        """The account of the caller's organisation, and never another one."""
+        organisation = current_organisation()
+        if organisation not in self._accounts:
+            self._accounts[organisation] = self._make(organisation)
+        return self._accounts[organisation]
+
+    async def close(self) -> None:
+        for account in self._accounts.values():
+            await account.close()
+
+
 @dataclass(frozen=True, slots=True)
 class _Prices:
     provider: MarketDataProvider
@@ -646,9 +711,14 @@ class StoredPaperConnector(PaperConnector):
     just for its price provider. So no account is held here, and none can go out of date.
     """
 
-    def __init__(self, service: PaperService) -> None:
-        super().__init__(cast("PaperAccount", _Prices(service.provider)))
-        self._service = service
+    def __init__(self, ours: Callable[[], PaperService], provider: MarketDataProvider) -> None:
+        """``ours`` gives the account of whoever calls the tool."""
+        super().__init__(cast("PaperAccount", _Prices(provider)))
+        self._ours = ours
+
+    @property
+    def _service(self) -> PaperService:
+        return self._ours()
 
     def tools(self) -> Iterable[Tool]:
         for tool in super().tools():

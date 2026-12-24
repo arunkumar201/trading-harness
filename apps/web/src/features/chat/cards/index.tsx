@@ -20,10 +20,18 @@ import { useIntents } from "@/workspace/preferences";
 import type { ToolCallView } from "../store";
 import { baseName } from "../tool-info";
 import type { ChartProps } from "./chart";
-import { MarketView, RegimeView } from "./market";
+import { MarketView, RegimeView, SectorView } from "./market";
 import { AnnouncementsView, EventsView, ImpactsView, StockNewsView } from "./news";
 import { ResultCard } from "./parts";
-import { measures, priceHistory, quoteView, scanRows, stockNews, worldNews } from "./shapes";
+import {
+  measures,
+  priceHistory,
+  quoteView,
+  scanRows,
+  sectorStocks,
+  stockNews,
+  worldNews,
+} from "./shapes";
 import { AnalysisView, CompareView, ForecastView, QuoteView, ScanView } from "./stock";
 import {
   AccountView,
@@ -68,6 +76,14 @@ function draw(tool: ToolCallView): Drawn | null {
     case "get_market_overview": {
       const data = read(tool, marketOverview);
       return data && { title: "The market", body: <MarketView data={data} /> };
+    }
+    case "list_instruments": {
+      if (!tool.arguments["sector"]) return null;
+      const rows = read(tool, sectorStocks)?.instruments;
+      const sector = rows?.[0]?.sector;
+      return rows && sector
+        ? { title: `Stocks in ${sector}`, body: <SectorView rows={rows} /> }
+        : null;
     }
     case "get_market_regime": {
       const data = read(tool, marketRegime);

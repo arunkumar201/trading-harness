@@ -9,7 +9,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, insert, or_, select, update
+from sqlalchemy import delete, func, insert, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -220,6 +220,7 @@ class BacktestStore:
                 BacktestRow.id,
                 BacktestRow.created_at,
                 BacktestRow.strategy,
+                func.coalesce(BacktestRow.report["engine"].as_string(), "quick").label("engine"),
                 BacktestRow.metrics,
                 BacktestRow.synthetic,
             )

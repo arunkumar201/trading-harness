@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-from collections.abc import Awaitable, Callable, Iterable
+import math
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from contextlib import suppress
 from datetime import date, timedelta
 from typing import Any
@@ -13,6 +14,7 @@ from pydantic import BaseModel, Field
 
 from harness.market import (
     DataMeta,
+    Instrument,
     MarketDataProvider,
     OverviewData,
     market_overview,
@@ -20,6 +22,7 @@ from harness.market import (
 from harness.paper import AccountSnapshot, OrderRefused, OrderTicket, OrderView, PaperAccount
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestReport, BacktestSpec, factor_ic, run_backtest
+from harness.sectors import sector_key
 from harness.tools import Effect, Health, Tool, ToolError, ToolInput, ToolResult
 
 STALE_AFTER_DAYS = 5
@@ -94,15 +97,20 @@ class MarketConnector:
     name = "market"
     title = "Market data"
 
-    def __init__(self, provider: MarketDataProvider) -> None:
+    def __init__(
+        self, provider: MarketDataProvider, sectors: Mapping[str, str] | None = None
+    ) -> None:
+        """``sectors`` names the sector of a stock whose price source leaves it blank."""
         self._provider = provider
+        self._sectors = sectors or {}
 
     def tools(self) -> Iterable[Tool]:
         return (
             Tool(
                 name="list_instruments",
                 description="List the stocks that have prices here, with name and sector. "
-                "Use it to find a symbol.",
+                "Use it to find a symbol, or with a sector to show its stocks with their last "
+                "close and move.",
                 input_model=ListInstrumentsInput,
                 handler=self._list_instruments,
             ),
@@ -134,13 +142,19 @@ class MarketConnector:
 
     async def _list_instruments(self, args: ListInstrumentsInput) -> ToolResult:
         # In a thread, because the first read of a real price store can take seconds.
-        found = await asyncio.to_thread(self._provider.instruments)
+        found = [
+            i
+            if i.sector.strip()
+            else i.model_copy(update={"sector": self._sectors[i.symbol]})
+            if i.symbol in self._sectors
+            else i
+            for i in await asyncio.to_thread(self._provider.instruments)
+        ]
         if args.query:
             text = args.query.strip().lower()
             found = [i for i in found if text in i.symbol.lower() or text in i.name.lower()]
         if args.sector:
-            sector = args.sector.strip().lower()
-            found = [i for i in found if i.sector.lower() == sector]
+            return await asyncio.to_thread(self._sector, args.sector, found, args.limit)
         shown = found[: args.limit]
         meta = self._provider.meta()
         summary = f"{len(found)} stocks match."
@@ -149,6 +163,35 @@ class MarketConnector:
         return _result(
             summary, {"instruments": [_json(i) for i in shown], "meta": _json(meta)}, meta
         )
+
+    def _sector(self, asked: str, stocks: list[Instrument], limit: int) -> ToolResult:
+        """The stocks of one sector, each with its last close and move."""
+        meta = self._provider.meta()
+        key = sector_key(asked)
+        found = [i for i in stocks if sector_key(i.sector) == key]
+        if not found:
+            known = sorted({i.sector for i in stocks if i.sector.strip()})
+            summary = (
+                f"No stock here is marked as {asked.strip()}. The sectors are {', '.join(known)}."
+                if known
+                else "The prices here don't say which sector a stock is in."
+            )
+            return _result(
+                summary, {"instruments": [], "sectors": known, "meta": _json(meta)}, meta
+            )
+        shown = found[:limit]
+        since = self._provider.last_session() - timedelta(days=14)
+        close = self._provider.panel([i.symbol for i in shown], start=since)["close"].to_numpy()
+        before = close[-2] if len(close) > 1 else close[-1] * math.nan
+        moves = (close[-1] / before - 1) * 100
+        rows = [
+            {**_json(i), "close": _known(last), "change_pct": _known(move)}
+            for i, last, move in zip(shown, close[-1].tolist(), moves.tolist(), strict=True)
+        ]
+        summary = f"{len(found)} stocks here are marked as {found[0].sector}."
+        if len(shown) < len(found):
+            summary += f" Showing the first {len(shown)}."
+        return _result(summary, {"instruments": rows, "meta": _json(meta)}, meta)
 
     async def _price_history(self, args: PriceHistoryInput) -> ToolResult:
         def read() -> ToolResult:
@@ -173,6 +216,10 @@ class MarketConnector:
     async def _regime(self, args: RegimeInput) -> ToolResult:
         found = await asyncio.to_thread(market_regime, self._provider, args.as_of)
         return _result(_regime_summary(found), _json(found), found.meta)
+
+
+def _known(value: float) -> float | None:
+    return round(value, 2) if math.isfinite(value) else None
 
 
 def _overview_summary(overview: OverviewData) -> str:
@@ -270,6 +317,7 @@ class ResearchConnector:
             else numbers.final_net_value / spec.initial_capital - 1.0
         )
         summary = (
+            "Quick estimate without risk limits. "
             f"{spec.strategy.replace('_', ' ').capitalize()} from {report.equity[0].date} to "
             f"{report.equity[-1].date} returned {_percent(net_return)} after costs, against "
             f"{_percent(base_return)} for holding every stock equally. "

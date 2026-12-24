@@ -3,7 +3,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { PlatformJob, PlatformJobs } from "@/api/types";
-import { renderPanel, signedInAs } from "@/test/render";
+import { renderPanel, signedInAsOperator } from "@/test/render";
 
 import { PlatformHealth } from ".";
 
@@ -59,7 +59,7 @@ it("asks before it runs a job again, and keeps the question open after a refusal
     .mockResolvedValue(job("nse:1", { status: "queued" }));
   const listJobs = vi.fn<HarnessApi["listJobs"]>(async () => page([job("nse:1")], 120));
   const { user } = renderPanel(<PlatformHealth />, {
-    ...signedInAs("admin"),
+    ...signedInAsOperator(),
     listJobs,
     retryJob,
   });

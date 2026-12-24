@@ -20,6 +20,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from harness_api.bus.interface import Bus, Message, Topic
+from harness_api.context import Caller, acting_as
 from harness_api.db import ProcessedEventRow, create_sessions, is_up
 from harness_api.telemetry import traced
 
@@ -136,6 +137,10 @@ class Consumer:
             # A newer sender. It sends the version we know as well (docs/events/README.md).
             self._log.info("bus_event_unknown", type=str(error))
             return
+        with acting_as(Caller(organisation_id=event.organisation_id, trace_id=event.trace_id)):
+            await self._work(event)
+
+    async def _work(self, event: EventEnvelope[Any]) -> None:
         async with self._sessions.begin() as session:
             try:
                 await session.execute(

@@ -1,5 +1,7 @@
 """What every AI model call cost, and the caps that no call may pass.
 
+The month's cap is for each organisation: a call counts for the one that it is made for.
+
 The likely cost of a call is written down before it is made and corrected after. So calls made side
 by side, here or in another process, can't pass a cap together, and a call cut off by a crash stays
 counted. Money is in whole millionths of a dollar.
@@ -59,7 +61,7 @@ class Spent:
     """In millionths of a dollar."""
 
     mine_today: int
-    all_this_month: int
+    ours_this_month: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -176,8 +178,8 @@ class Ledger:
         caps, what = self.caps(feature), _WORDS[feature]
         if spent.mine_today + cost > caps.daily_usd_per_person * MICROS:
             words = f"Your spending limit for {what} today is used up. It resets at 00:00 UTC."
-        elif spent.all_this_month + cost > caps.monthly_usd * MICROS:
-            words = f"This month's spending limit for {what} is used up. An admin can raise it."
+        elif spent.ours_this_month + cost > caps.monthly_usd * MICROS:
+            words = f"This month's spending limit for {what} is used up."
         else:
             return
         log.info("ai_cap_reached", feature=feature)

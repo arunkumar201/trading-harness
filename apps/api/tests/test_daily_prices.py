@@ -14,6 +14,7 @@ from api_support import Client, Connect, until
 from harness_api.integrations.catalogue import nse_prices
 from harness_api.prices import price_provider
 from harness_api.services import Services
+from harness_api.settings import Settings
 from harness_api.worker.jobs import all_jobs, ingest, share_actions
 from harness_api.worker.queue import JobQueue, JobStatus
 from harness_api.worker.runner import JobRunner
@@ -71,7 +72,9 @@ async def test_an_admin_loads_past_days_and_the_app_reads_them(
     connect: Connect, exchange: Exchange, tmp_path: Path
 ) -> None:
     folder = tmp_path / "prices"
-    async with connect(market_data_dir=folder, market_provider="bhavcopy") as client:
+    async with connect(
+        market_data_dir=folder, market_provider="bhavcopy", market_sync=False
+    ) as client:
         assert (await client.post(LOADS, json=ASK)).json()["error"]["code"] == "integration_off"
         await turn_on(client)
         started = await client.post(LOADS, json=ASK)
@@ -117,6 +120,21 @@ async def test_nothing_is_fetched_before_the_terms_are_checked(
             ("sample", False),
             ("nse", False),
         ]
+
+
+@pytest.mark.parametrize(
+    ("chosen", "on"),
+    [
+        ({"market_provider": "bhavcopy"}, True),
+        ({"market_provider": "bhavcopy", "market_sync": False}, False),
+        ({"market_provider": "synthetic"}, False),
+    ],
+)
+def test_nse_prices_on_the_screens_are_also_collected(chosen: dict[str, Any], on: bool) -> None:
+    env = Settings(**chosen)
+    assert nse_prices.SPEC.on_by_default(env) is on
+    assert nse_prices.SPEC.defaults is not None
+    assert nse_prices.SPEC.defaults(env).terms_checked is on
 
 
 async def test_a_load_can_be_stopped_and_asked_for_again(

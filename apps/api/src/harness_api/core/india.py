@@ -34,16 +34,19 @@ from harness_api.paper import PaperService
 
 log = structlog.get_logger("harness_api.core")
 
-_EXCHANGE: Exchange = "NSE"  # where every price source of the paper account comes from
+_EXCHANGE: Exchange = (
+    "NSE"  # of a symbol that names none, and whose holidays count. BSE keeps the same
+)
 
 
 class DatedCharges:
     """The delivery charges of the trade's day. A day before the table starts pays its first row."""
 
     def charges(self, trade: ChargeableTrade, /) -> ChargeBreakdown:
-        day = max(trade.day, earliest_day(_EXCHANGE))
+        exchange: Exchange = "BSE" if trade.instrument_id.exchange == "BSE" else "NSE"
+        day = max(trade.day, earliest_day(exchange))
         value = Decimal(trade.price) * int(trade.quantity)
-        parts = charges_for(day, trade.side, value, exchange=_EXCHANGE)
+        parts = charges_for(day, trade.side, value, exchange=exchange)
         return ChargeBreakdown(**{name: Money(part) for name, part in asdict(parts).items()})
 
 
@@ -144,7 +147,7 @@ class IndianRules:
 
         def stock(instrument: InstrumentId, day: date) -> StockDay | None:
             """None also when there is no earlier close: its band can't be worked out then."""
-            symbol = instrument.symbol
+            symbol = instrument.key
             rule = self.rule(symbol, day)
             if rule is None:
                 return None
@@ -170,7 +173,7 @@ def _settled(paper: PaperService) -> Callable[[InstrumentId], int]:
         """Shares held, less those bought in the account's session. ``core`` saves every fill
         before it looks at the next trade, so the saved account is up to date."""
         saved = paper.saved
-        held = None if saved is None else saved[1]["positions"].get(instrument.symbol)
+        held = None if saved is None else saved[1]["positions"].get(instrument.key)
         return 0 if held is None else held["quantity"] - held["bought_this_session"]
 
     return settled

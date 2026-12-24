@@ -1,5 +1,5 @@
 import { screen, waitFor } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished, vi } from "vitest";
 
 import type { LimitUse, PaperPerformance } from "@/api/types";
 import { makeAccount, makeQuote, renderPanel } from "@/test/render";
@@ -79,7 +79,9 @@ function figures(performance: PaperPerformance, limit = lossLimit("1234.50", 4.1
 it("has no day's profit on the first day, and says why", async () => {
   figures(curve([["2026-12-22", "991000.10"]]));
   await screen.findByText("4.10%");
-  expect(figure("Day P&L")).toHaveTextContent("Day P&L– Starts after the first full session.");
+  expect(figure("Day P&L")).toHaveTextContent(
+    "Day P&L–first day Starts after the first full session.",
+  );
   expect(figure("Day P&L")).toHaveAttribute("title", "Starts after the first full session.");
 });
 
@@ -109,6 +111,26 @@ it("doesn't measure the day with a curve from another session", async () => {
   await waitFor(() =>
     expect(figure("Day P&L")).toHaveTextContent("Waiting for the figures of this session."),
   );
+});
+
+it("asks again soon when the account is in a new session and the curve is not", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => void vi.useRealTimers());
+  const before = curve([
+    ["2026-12-18", "1000000.00"],
+    ["2026-12-21", "990500.05"],
+  ]);
+  const getPerformance = vi
+    .fn(async () => ({
+      ...before,
+      as_of: "2026-12-22",
+      points: [...before.points, { date: "2026-12-22", equity: "991000.10", benchmark: 100 }],
+    }))
+    .mockResolvedValueOnce(before);
+  renderPanel(<AccountFigures />, { getAccount: async () => account, getPerformance });
+  await waitFor(() => expect(figure("Day P&L")).toHaveTextContent("–updating"));
+  await vi.advanceTimersByTimeAsync(2_000);
+  await waitFor(() => expect(figure("Day P&L")).toHaveTextContent("+₹500.05 +0.05%"));
 });
 
 it("says in words when the day's loss is close to its limit", async () => {

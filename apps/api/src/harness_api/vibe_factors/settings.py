@@ -7,6 +7,8 @@ from pydantic import Field
 from harness_api.integrations.spec import IntegrationSettings
 
 ID = "vibe_factors"
+KIND = "factor_test"
+"""Of the job that does a test."""
 
 
 class FactorSettings(IntegrationSettings):

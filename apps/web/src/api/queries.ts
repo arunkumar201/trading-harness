@@ -31,6 +31,8 @@ const MINUTE = 60 * SECOND;
 export const keys = {
   session: ["session"],
   services: ["services"],
+  status: ["status"],
+  guide: ["guide"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
   regime: ["market", "regime"],
@@ -55,6 +57,9 @@ export const keys = {
   limits: ["paper", "limits"],
   users: ["users"],
   permissions: ["permissions"],
+  invitations: ["invitations"],
+  organisations: ["organisations"],
+  billing: ["billing"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -120,6 +125,35 @@ export const usePermissions = () => {
   });
 };
 
+/** The links of the caller's organisation that still work. Only an admin may ask. */
+export const useInvitations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.invitations,
+    queryFn: ({ signal }) => api.listInvitations({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
+};
+
+/** The customers on this server. Only an operator may ask. */
+export const useOrganisations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.organisations,
+    queryFn: ({ signal }) => api.listOrganisations({ signal }),
+  });
+};
+
+/** The customer's plan and what is used of it. */
+export const useBilling = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.billing,
+    queryFn: ({ signal }) => api.getBilling({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
+};
+
 /** Your own login. */
 export const useOwnAccount = () => {
   const api = useApi();
@@ -155,7 +189,7 @@ export const useServices = () => {
   });
 };
 
-/** Which integrations are on. Often enough that a screen follows an admin's switch in seconds. */
+/** Which integrations are on. Often enough that a screen follows an operator's switch in seconds. */
 export const useIntegrations = () => {
   const api = useApi();
   return useQuery({
@@ -165,13 +199,45 @@ export const useIntegrations = () => {
   });
 };
 
-/** All about each. Only an admin may ask. */
+/** All about each. Only an operator may ask. */
 export const useIntegrationList = () => {
   const api = useApi();
   return useQuery({
     queryKey: keys.integrationList,
     queryFn: ({ signal }) => api.listIntegrations({ signal }),
     refetchInterval: 15 * SECOND,
+  });
+};
+
+export const useStatus = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.status,
+    queryFn: ({ signal }) => api.getStatus({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
+};
+
+/** Steps are done elsewhere in the app, so it is asked again each time it comes into view. */
+export const useGuide = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.guide,
+    queryFn: ({ signal }) => api.getGuide({ signal }),
+    refetchInterval: ({ state: { data } }) => (data?.hidden ? false : 30 * SECOND),
+    retry: false,
+  });
+};
+
+export const useHideGuide = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (hidden: boolean) => api.hideGuide(hidden),
+    onSuccess: async (guide) => {
+      await client.cancelQueries({ queryKey: keys.guide });
+      client.setQueryData(keys.guide, guide);
+    },
   });
 };
 
@@ -294,13 +360,17 @@ export const useOrderHistory = () => {
   });
 };
 
-/** Grows by one point for each session, so there is no need to ask often. */
-export const usePerformance = () => {
+/**
+ * Grows by one point for each session, so there is no need to ask often. Only when the account is
+ * already in another session than this answer, `session`, is it asked again right away.
+ */
+export const usePerformance = (session?: string) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.performance,
     queryFn: ({ signal }) => api.getPerformance({ signal }),
-    refetchInterval: MINUTE,
+    refetchInterval: ({ state: { data } }) =>
+      data && session && data.as_of !== session ? 2 * SECOND : MINUTE,
   });
 };
 

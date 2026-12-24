@@ -19,10 +19,12 @@ from pydantic import (
     ConfigDict,
     Field,
     SecretStr,
+    StringConstraints,
     field_validator,
     model_validator,
 )
 
+from harness_api.billing.plans import Meter, PlanKey
 from harness_api.context import Role, Step
 from harness_api.errors import ErrorCode
 from harness_api.worldmonitor.normalise import Event
@@ -76,11 +78,75 @@ class ServicesView(BaseModel):
     trading: TradingView
 
 
+class StatusPart(BaseModel):
+    key: str
+    title: str
+    state: Literal["ok", "limited", "down", "off"] = Field(
+        description="`off`: nobody switched it on, which is no fault."
+    )
+    detail: str
+
+
+class DataFreshness(BaseModel):
+    key: Literal["daily", "live", "forecasts", "news"]
+    title: str
+    state: Literal["ok", "late", "sample", "none"] = Field(
+        description="`sample`: made up. `none`: there is none yet."
+    )
+    as_of: date | None = Field(default=None, description="The trading day it is about.")
+    at: datetime | None = Field(default=None, description="When the newest one was made.")
+    detail: str
+
+
+class StatusView(BaseModel):
+    overall: Literal["ok", "limited", "problems", "down"]
+    checked_at: datetime
+    parts: list[StatusPart]
+    data: list[DataFreshness]
+
+
+GuideKey = Literal[
+    "admin",
+    "admins_two_step",
+    "people",
+    "limits",
+    "prices",
+    "model",
+    "two_step",
+    "watchlist",
+    "question",
+    "backtest",
+    "order",
+]
+
+
+class GuideStep(BaseModel):
+    key: GuideKey
+    done: bool = Field(description="From the app's own data. Nobody ticks it.")
+
+
+class GuideView(BaseModel):
+    hidden: bool = Field(description="This person closed the guide.")
+    workspace: list[GuideStep] = Field(description="Setting up the workspace. Empty unless admin.")
+    you: list[GuideStep] = Field(description="Only what this person's role may do.")
+
+
+class OrganisationView(BaseModel):
+    """The organisation of whoever asks."""
+
+    slug: str = Field(description="The end of its sign-in address, `/o/<slug>`.")
+    name: str
+
+
 class SessionView(BaseModel):
     required: bool
     authenticated: bool = Field(description="Also true while `next` still has to be done.")
     role: Role | None = Field(description="Null while `next` still has to be done.")
     name: str | None = Field(description="Null for the owner and for scripts.")
+    organisation: OrganisationView | None = Field(
+        default=None, description="Where this person belongs. Null for scripts."
+    )
+    operator: bool = Field(default=False, description="May manage the organisations.")
     next: Step | None = Field(
         default=None,
         description="What this person does first. Until then every other call is refused.",
@@ -340,6 +406,10 @@ class BacktestRunSummary(BaseModel):
     id: str
     created_at: datetime
     strategy: str
+    engine: Literal["quick", "paper"] = Field(
+        description="paper applied the risk limits of the paper account, quick is an estimate "
+        "without them. Their returns differ for the same strategy."
+    )
     metrics: BacktestMetrics
     synthetic: bool
 
@@ -581,6 +651,11 @@ class LoginRequest(_Body):
     # Any text, so that a wrong name gets the same answer as a wrong password.
     name: Annotated[str, BeforeValidator(_user_name)] | None = Field(default=None, max_length=200)
     password: SecretStr = Field(min_length=1, max_length=1024)
+    organisation: str | None = Field(
+        default=None,
+        max_length=64,
+        description="From its sign-in address, `/o/<organisation>`. Without one, the first.",
+    )
 
 
 class CodeRequest(_Body):
@@ -599,6 +674,108 @@ class NewUserRequest(_Body):
     temporary: bool = Field(
         default=True, description="They must choose a password of their own at the first sign-in."
     )
+
+
+class InviteRequest(_Body):
+    role: Role
+
+
+Secret = Annotated[SecretStr, Field(min_length=20, max_length=100)]
+
+
+class LinkRequest(_Body):
+    secret: Secret = Field(description="What stands after `#` in the link.")
+
+
+class JoinRequest(LinkRequest):
+    name: UserName | None = Field(default=None, description="Not for a new password.")
+    password: NewPassword
+
+
+class NewLink(BaseModel):
+    """Shown once. The app keeps only a hash of `secret`."""
+
+    id: str
+    secret: str = Field(description="The web app puts it after `#` in `/join`.")
+    expires_at: datetime
+
+
+class InvitationView(BaseModel):
+    id: str
+    role: Role | None = Field(description="Of the new person. Null for a new password.")
+    user: str | None = Field(description="Whose new password it is for. Null for a new person.")
+    created_at: datetime
+    expires_at: datetime
+
+
+class InvitationList(BaseModel):
+    invitations: list[InvitationView]
+
+
+class OfferView(BaseModel):
+    """What a link is for."""
+
+    organisation: OrganisationView
+    role: Role | None
+    user: str | None
+
+
+Slug = Annotated[
+    str,
+    BeforeValidator(_user_name),
+    Field(pattern=r"^[a-z0-9]([a-z0-9-]*[a-z0-9])?$", min_length=2, max_length=32),
+]
+OrganisationName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)
+]
+
+
+class NewCustomerRequest(_Body):
+    slug: Slug = Field(description="The end of its sign-in address. It can't change later.")
+    name: OrganisationName
+
+
+class CustomerChangeRequest(_Body):
+    name: OrganisationName | None = None
+    suspended: bool | None = None
+    closed: bool | None = Field(
+        default=None, description="The customer left. Suspended too, and may be deleted later."
+    )
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.name is None and self.suspended is None and self.closed is None:
+            raise ValueError("give a name, suspended or closed")
+        return self
+
+
+class CustomerView(BaseModel):
+    slug: str
+    name: str
+    created_at: datetime
+    suspended: bool
+    closed_at: datetime | None = None
+    people: int | None = Field(description="How many have an account. Null after a change.")
+
+
+class CustomerList(BaseModel):
+    organisations: list[CustomerView]
+    why_no_more: str | None = Field(description="Why another one can't be added, if it can't.")
+
+
+class PlatformEntry(BaseModel):
+    seq: int
+    at: datetime
+    actor: str
+    action: str
+    organisation: str | None
+
+
+class PlatformActivity(BaseModel):
+    """Newest first. ``next`` is the ``before`` of the following page, or null at the end."""
+
+    entries: list[PlatformEntry]
+    next: int | None
 
 
 class UserChangeRequest(_Body):
@@ -819,3 +996,61 @@ class DailySourceStatus(BaseModel):
 
 class DataStatus(BaseModel):
     sources: list[DailySourceStatus]
+
+
+class GuideRequest(_Body):
+    hidden: bool
+
+
+class ExportRequest(_Body):
+    """Nothing to choose yet."""
+
+
+class CloseAccountRequest(_Body):
+    name: str = Field(max_length=32, description="Your own name, typed to be sure.")
+
+
+class PlanLimits(BaseModel):
+    """The most of each. Null: no limit."""
+
+    seats: int | None
+    alerts: int | None
+    assistant_messages: int | None
+    research_runs: int | None
+    backtests: int | None
+
+
+class PlanView(BaseModel):
+    key: PlanKey
+    name: str
+    about: str
+    limits: PlanLimits
+    price: str | None = Field(description="Null until the owner of the product sets one.")
+    trial_days: int | None
+
+
+class UsageView(BaseModel):
+    meter: Meter
+    used: int | None = Field(description="Null when it can't be counted here.")
+    limit: int | None = Field(description="Null: no limit.")
+    monthly: bool = Field(description="Starts again each month. The others are what is in use now.")
+
+
+class BillingProviderView(BaseModel):
+    name: str
+    sample: bool = Field(description="Nothing is charged.")
+
+
+class BillingView(BaseModel):
+    plan: PlanView
+    status: Literal["active", "trial", "trial_ended"]
+    trial_ends_at: datetime | None
+    month: date = Field(description="Its first day. Months are those of India.")
+    resets_on: date
+    usage: list[UsageView]
+    plans: list[PlanView] = Field(description="Empty when this server sells none.")
+    provider: BillingProviderView | None
+
+
+class PlanRequest(_Body):
+    plan: PlanKey

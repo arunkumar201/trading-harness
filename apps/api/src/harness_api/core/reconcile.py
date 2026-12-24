@@ -22,6 +22,7 @@ from harness.ledger import POSITION, Balances, Entry, Fill, Ledger
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from harness_api.context import Caller, set_caller
 from harness_api.core.repository import OPENING, Repository
 from harness_api.db import (
     FillRow,
@@ -34,6 +35,7 @@ from harness_api.db import (
     create_engine,
     create_sessions,
 )
+from harness_api.paper import organisation_of
 from harness_api.settings import Settings
 
 SHOW_EVENTS = 20
@@ -178,7 +180,7 @@ async def examine(session: AsyncSession, account_id: str) -> Report:
     differences = compare(
         rebuild(opening, booked),
         positions={
-            InstrumentId(name).symbol: (quantity, cost) for name, quantity, cost in stored_positions
+            InstrumentId(name).key: (quantity, cost) for name, quantity, cost in stored_positions
         },
         orders={order_id: (state, filled) for order_id, state, filled in stored_orders},
         account=state,
@@ -214,7 +216,7 @@ async def _ledger(session: AsyncSession, account_id: str) -> tuple[Balances, lis
     )
     opening, booked = Balances(), []
     for row, fill, side in rows:
-        symbol = None if row.instrument_id is None else InstrumentId(row.instrument_id).symbol
+        symbol = None if row.instrument_id is None else InstrumentId(row.instrument_id).key
         entry = Entry(
             sequence=row.sequence,
             at=row.at,
@@ -250,6 +252,7 @@ async def main(arguments: Sequence[str]) -> int:
     account_id = parser.parse_args(arguments).account
     engine = create_engine(Settings().database_url.get_secret_value(), 1)
     try:
+        set_caller(Caller(organisation_id=organisation_of(account_id)))
         async with create_sessions(engine)() as session:  # never committed
             known = await session.get(PaperAccountRow, account_id)
             await session.rollback()

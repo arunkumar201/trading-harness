@@ -29,7 +29,7 @@ cleanup() {
     docker rm -f "$name" >/dev/null 2>&1 || true
     docker volume rm "$name" "$name-files" >/dev/null 2>&1 || true
   done
-  docker volume rm "${COMPOSE_PROJECT_NAME}_postgres-data" "${COMPOSE_PROJECT_NAME}_market-data" >/dev/null 2>&1 || true
+  docker volume rm "${COMPOSE_PROJECT_NAME}_postgres-data" "${COMPOSE_PROJECT_NAME}_postgres-socket" "${COMPOSE_PROJECT_NAME}_market-data" >/dev/null 2>&1 || true
   # On Linux the backup files belong to the container's users, so a container removes them.
   docker run --rm -v "$tmp:/t" --entrypoint rm "$postgres" -rf /t/backups >/dev/null 2>&1 || true
   rm -rf "$tmp"

@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useApi } from "./context";
 import type { JobFilter } from "./types";
 
-/** What an admin reads about the platform itself. Each is read again while its page is open. */
+/** What an operator reads about the platform itself. Each is read again while its page is open. */
 
 const EVERY = 10_000;
 export const PLATFORM_KEY = ["platform"] as const;

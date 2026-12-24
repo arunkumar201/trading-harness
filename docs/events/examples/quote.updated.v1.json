@@ -6,6 +6,7 @@
   "stream_key": "NSE:RELIANCE",
   "sequence": 1,
   "trace_id": "example-trace",
+  "organisation_id": "default",
   "payload": {
     "instrument_id": "NSE:RELIANCE",
     "last": "1500.0500",

@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { belongsToPerson, keptForPerson } from "@/lib/belongings";
+
 import { readDrawing, type Drawing } from "./drawing";
 
 export const MOST_DRAWINGS = 50;
@@ -55,11 +57,13 @@ export const useDrawings = create<Drawings>()(
     }),
     {
       name: "harness.drawings",
+      storage: keptForPerson(),
       version: 1,
       merge: (saved, current) => ({ ...current, bySymbol: readSaved(saved) }),
     },
   ),
 );
+belongsToPerson(useDrawings);
 
 export const useSymbolDrawings = (symbol: string | undefined): readonly Drawing[] =>
   useDrawings((state) => (symbol === undefined ? NONE : (state.bySymbol[symbol] ?? NONE)));

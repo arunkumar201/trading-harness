@@ -11,6 +11,7 @@ from typing import Any, cast
 import pytest
 from api_support import Client, Connect, ScriptedModel, Step, read_events
 from harness_api.ai.ledger import CapReached, Ledger, Prices, RunPurse
+from harness_api.context import Caller, acting_as
 from harness_api.db import create_engine, create_sessions, migrate
 from harness_api.integrations.switches import Switches
 from harness_api.settings import Settings
@@ -85,7 +86,9 @@ async def test_research_off_refuses_a_start_and_keeps_reports(connect: Connect) 
         offered = {one["name"] for one in (await client.get("/api/v1/tools")).json()["tools"]}
         assert "start_research" not in offered and "get_research_report" in offered
         refused = await tool(client, "start_research", symbol="ZELQORA")
-        assert refused.status_code == 400 and "An admin can turn it on" in refused.text
+        assert (
+            refused.status_code == 400 and "Whoever runs this server can turn it on" in refused.text
+        )
         report = (await tool(client, "get_research_report", run_id=run_id)).json()["data"]
         assert report["status"] == "done" and report["claims"]
         # Someone who comes back later sees the whole timeline.
@@ -171,6 +174,19 @@ async def test_calls_side_by_side_cannot_pass_a_cap(ledger: Ledger) -> None:
     assert await ledger.reserve("chat", "ann", 50_000, 20_000)
     assert await ledger.reserve("chat", "ben", 50_000, 20_000)
     assert await ledger.reserve("research", "ann", 50_000, 20_000)
+
+
+async def test_the_cap_of_the_month_is_for_each_organisation(ledger: Ledger) -> None:
+    # 26 people at $1.90 would pass the $50 of one organisation.
+    for person in range(26):
+        await ledger.reserve("chat", f"p{person}", 950_000, 0)
+    with pytest.raises(CapReached, match="This month's"):
+        await ledger.reserve("chat", "one-more", 950_000, 0)
+    with acting_as(Caller(organisation_id="other")):
+        assert (await ledger.month())["chat"] == 0
+        assert await ledger.reserve("chat", "one-more", 950_000, 0)
+        assert [line.owner for line in await ledger.lines(1)] == ["one-more"]
+    assert "one-more" not in {line.owner for line in await ledger.lines(1)}
 
 
 async def test_a_run_is_paid_by_the_person_who_asked_and_stops_at_the_cap(ledger: Ledger) -> None:

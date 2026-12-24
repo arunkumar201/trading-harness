@@ -64,8 +64,10 @@ export function useWatchlistSync(): void {
   });
 
   useEffect(() => {
+    // Every look at the account runs this again, also one that found the same list: a save may have failed.
+    if (!account || dataUpdatedAt === 0) return;
     // Another tab in front does it, or this one once it is looked at again.
-    if (!account || !session || !instruments?.length || isSaving.current || document.hidden) return;
+    if (!session || !instruments?.length || isSaving.current || document.hidden) return;
     const symbols = instruments.map(({ symbol }) => symbol);
     const { watchlistSaved: saved } = usePreferences.getState();
     const starting = startingWatchlist(symbols);

@@ -328,6 +328,8 @@ describe("session", () => {
       setup: null,
       seconds_left: null,
       idle_seconds_left: null,
+      organisation: null,
+      operator: false,
     });
     expect(paths()).toEqual(["/api/v1/session"]);
   });

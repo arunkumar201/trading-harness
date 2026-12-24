@@ -1,0 +1,60 @@
+# HTTPS in front of the web container. scripts/start.sh --https runs it, and compose.yaml fills in the settings.
+# infra/README.md, "HTTPS", says how to choose a certificate.
+{
+	admin off
+	metrics
+	# The same ports inside and outside, so that a redirect names the right one.
+	http_port {$HTTP_PORT:80}
+	# A browser sends no name when the address is a number, and the container doesn't know its outside address.
+	default_sni {$HTTPS_DOMAIN:localhost}
+	servers {
+		# A load balancer or CDN in front of this one. Only these may say who the caller is.
+		trusted_proxies static {$HTTPS_TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
+		# A client that sends its request very slowly must not hold a connection.
+		timeouts {
+			read_header 10s
+			read_body 30s
+			idle 2m
+		}
+		max_header_size 32KB
+	}
+}
+
+# auto: this computer's own certificate for localhost, and a free one from Let's Encrypt for a public domain.
+(certificate-auto) {
+}
+
+# internal: signed by Caddy itself, for a name or an address that only your own network knows.
+(certificate-internal) {
+	tls internal
+}
+
+# files: your own certificate, from HTTPS_CERTIFICATE_DIR.
+(certificate-files) {
+	tls /certificates/fullchain.pem /certificates/privkey.pem
+}
+
+{$HTTPS_DOMAIN:localhost}:{$HTTPS_PORT:443} {
+	import certificate-{$HTTPS_CERTIFICATE:auto}
+
+	request_body {
+		max_size 1MB
+	}
+
+	# Browsers then never use plain http for this name again. Not for localhost: that would also break
+	# http://localhost:3100.
+	@public not host localhost 127.0.0.1
+	header @public Strict-Transport-Security "max-age=31536000"
+
+	reverse_proxy web:8081 {
+		# One address, whatever the caller claimed: nginx and the API count requests by it.
+		header_up X-Forwarded-For {client_ip}
+		header_down -Strict-Transport-Security
+	}
+}
+
+# For Prometheus, inside the Docker network only.
+http://:9180 {
+	metrics
+}

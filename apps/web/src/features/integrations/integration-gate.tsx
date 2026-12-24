@@ -1,7 +1,7 @@
 import { useQueryState } from "nuqs";
 import type { ReactNode } from "react";
 
-import { useIsAdmin } from "@/api/roles";
+import { useIsOperator } from "@/api/roles";
 import type { IntegrationState } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
@@ -10,13 +10,13 @@ import { useIntents } from "@/workspace/preferences";
 import { ADMIN_VIEW_PARAM, INTEGRATION_PARAM } from "./url-params";
 import { useIntegration } from "./use-integration";
 
-/** Takes an admin to the switch of an integration. Shows nothing to anyone else. */
+/** Takes an operator to the switch of an integration. Shows nothing to anyone else. */
 export function OpenIntegration({ id, children }: { id: string; children: ReactNode }) {
-  const isAdmin = useIsAdmin();
+  const isOperator = useIsOperator();
   const openPanel = useIntents((state) => state.openPanel);
   const [, setView] = useQueryState("admin_view", ADMIN_VIEW_PARAM);
   const [, setOpen] = useQueryState("integration", INTEGRATION_PARAM);
-  if (!isAdmin) return null;
+  if (!isOperator) return null;
   const open = () => {
     void setView("integrations");
     void setOpen(id);
@@ -48,7 +48,7 @@ interface Props {
 /** Shows its children while the integration is on, and otherwise why not and what to do about it. */
 export function IntegrationGate({ id, about, children }: Props) {
   const { isOn, isLoading, error, summary, retry } = useIntegration(id);
-  const isAdmin = useIsAdmin();
+  const isOperator = useIsOperator();
   if (isOn) return children;
   if (isLoading) return <LoadingState label="Loading" />;
   if (error) return <ErrorState error={error} onRetry={retry} />;
@@ -57,9 +57,9 @@ export function IntegrationGate({ id, about, children }: Props) {
   return (
     <EmptyState
       title={`${summary.title} ${is}`}
-      action={isAdmin && <OpenIntegration id={id}>{button}</OpenIntegration>}
+      action={isOperator && <OpenIntegration id={id}>{button}</OpenIntegration>}
     >
-      {about} {!isAdmin && "Ask your administrator."}
+      {about} {!isOperator && "Ask whoever runs this server."}
     </EmptyState>
   );
 }

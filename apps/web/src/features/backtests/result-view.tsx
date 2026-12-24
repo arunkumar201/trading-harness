@@ -11,7 +11,7 @@ import { OrdersTable } from "./orders-table";
 import { FallsTable, MonthlyTable } from "./returns-tables";
 import { RunCard } from "./run-card";
 import { DrawdownChart, EquityChart } from "./run-charts";
-import { STRATEGY_INFO } from "./strategies";
+import { engineWords, STRATEGY_INFO } from "./strategies";
 import { CostsTable, FoldsTable } from "./tables";
 import { Warnings } from "./warnings";
 
@@ -32,6 +32,7 @@ export function ResultView({ run }: { run: BacktestRun }) {
     <div className="flex flex-col">
       <div className="sticky top-0 z-10 flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-card px-3 py-1.5">
         <h3 className="font-medium">{STRATEGY_INFO[spec.strategy].title}</h3>
+        <p className="text-xs">{engineWords(report.engine)}</p>
         {meta.synthetic && <SampleBadge />}
         {warnings.length > 0 && (
           // Stays in view with the heading, for someone who has scrolled past the warnings.
