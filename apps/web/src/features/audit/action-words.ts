@@ -50,7 +50,7 @@ const ACTIONS: Record<string, string> = {
   "account.recovery_codes": "Made new recovery codes",
   "account.export": "Downloaded their own data",
   "account.close": "Closed their own account",
-  "data.export": "Downloaded the data of the installation",
+  "data.export": "Downloaded the data of the workspace",
   "account.refresh": "Updated the paper account at new prices",
   "account.recover": "Checked the books after a start",
   "plan.change": "Changed the subscription plan",

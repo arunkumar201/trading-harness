@@ -187,7 +187,7 @@ it("offers the owner no account to close", async () => {
   expect(screen.queryByRole("button", { name: "Close my account" })).toBeNull();
 });
 
-it("keeps the data of the installation for admins", async () => {
+it("keeps the data of the workspace for admins", async () => {
   show("/account/export");
   expect(await screen.findByText("For admins only")).toBeVisible();
 });
