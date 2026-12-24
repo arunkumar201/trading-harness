@@ -88,6 +88,12 @@ const run: BacktestRun = {
       orders_refused: { "Paper trading is stopped.": 212 },
       orders_cancelled: { "Replaced by a newer decision.": 2 },
       stopped_on: "2026-05-27",
+      whole_period: {
+        from: "2024-06-28",
+        to: "2026-12-21",
+        sessions: 613,
+        metrics: { annual_return: -0.05, sharpe: null, max_drawdown: -0.27, final_value: 891890 },
+      },
     },
     run_card: {
       versions: { data: "d1", code: "c1", limits: "1-l1", charges: "NSE-2024-10-01-r1" },

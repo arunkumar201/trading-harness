@@ -880,6 +880,23 @@ export interface BacktestFigures {
   orders_cancelled: Record<string, number>;
   /** The day a risk limit stopped trading. */
   stopped_on: string | null;
+  /**
+   * Every session, if a risk limit stopped the run before its end. The report's `metrics` are then
+   * about the days up to `stopped_on` only. Runs from before this was told apart have none.
+   */
+  whole_period?: BacktestPeriod | null;
+}
+
+export interface BacktestPeriod {
+  from: string;
+  to: string;
+  sessions: number;
+  metrics: {
+    annual_return: number | null;
+    sharpe: number | null;
+    max_drawdown: number | null;
+    final_value: number | null;
+  };
 }
 
 /** What a run was made of. Two runs with the same version of something used the same content. */
