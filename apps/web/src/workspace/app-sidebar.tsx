@@ -1,47 +1,9 @@
-import {
-  ActivityIcon,
-  ArrowLeftRightIcon,
-  BellIcon,
-  BellRingIcon,
-  BookmarkIcon,
-  BrainCircuitIcon,
-  BriefcaseBusinessIcon,
-  BriefcaseIcon,
-  Building2Icon,
-  CandlestickChartIcon,
-  CircleHelpIcon,
-  ClipboardListIcon,
-  CompassIcon,
-  DatabaseIcon,
-  DownloadIcon,
-  FlaskConicalIcon,
-  GaugeIcon,
-  HardDriveIcon,
-  KeyRoundIcon,
-  LandmarkIcon,
-  LayoutGridIcon,
-  ListChecksIcon,
-  LockIcon,
-  type LucideIcon,
-  MicroscopeIcon,
-  MonitorSmartphoneIcon,
-  NewspaperIcon,
-  PlugIcon,
-  ScrollTextIcon,
-  ShieldAlertIcon,
-  SlidersHorizontalIcon,
-  SparklesIcon,
-  TableIcon,
-  TargetIcon,
-  TrendingUpIcon,
-  UsersIcon,
-} from "lucide-react";
-import { useQueryState } from "nuqs";
-import type { MouseEvent } from "react";
+import { ChevronRightIcon, LockIcon } from "lucide-react";
+import type { MouseEvent, ReactNode } from "react";
 
-import { useSession } from "@/api/queries";
-import { useIsAdmin } from "@/api/roles";
 import { useUnreadAlerts } from "@/api/tool-queries";
+import { useIsAdmin } from "@/api/roles";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Sidebar,
   SidebarContent,
@@ -60,129 +22,61 @@ import {
 } from "@/components/ui/sidebar";
 import { useAssistantView } from "@/features/chat";
 import { useGoalsView } from "@/features/goals";
-import { navigate, usePath } from "@/lib/route";
+import { isWorkspacePath, usePath } from "@/lib/route";
 
-import { focusPanel } from "./focus-panel";
-import { placeOf, useIntents, type AnyPanel } from "./preferences";
+import { useNavGroups, type NavGroup, type NavItem, type Place } from "./nav-items";
+import { usePreferences } from "./preferences";
+import { useGoTo } from "./use-go-to";
 
-const isWorkspacePath = (path: string) =>
-  path === "/" || path === "/workspace" || path.startsWith("/workspace/");
-
-interface PanelItem {
-  panel: AnyPanel;
-  label: string;
-  icon: LucideIcon;
-  adminOnly?: boolean;
-}
-
-interface RouteItem {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  adminOnly?: boolean;
-  operatorOnly?: boolean;
-}
-
-const MARKETS_AND_TRADING: readonly PanelItem[] = [
-  { panel: "watchlist", label: "Watchlist", icon: BookmarkIcon },
-  { panel: "screener", label: "Screener", icon: SlidersHorizontalIcon },
-  { panel: "movers", label: "Movers", icon: TrendingUpIcon },
-  { panel: "chart", label: "Chart", icon: CandlestickChartIcon },
-  { panel: "trade", label: "Trade Ticket", icon: ArrowLeftRightIcon },
-  { panel: "positions", label: "Positions & Performance", icon: BriefcaseIcon },
-  { panel: "orders", label: "Orders", icon: ClipboardListIcon },
-  { panel: "alerts", label: "Alerts", icon: BellRingIcon },
-];
-
-const INTELLIGENCE_AND_OPS: readonly PanelItem[] = [
-  { panel: "news", label: "News", icon: NewspaperIcon },
-  { panel: "research", label: "Research", icon: MicroscopeIcon },
-  { panel: "backtests", label: "Backtests", icon: FlaskConicalIcon },
-  { panel: "predictions", label: "AI View", icon: BrainCircuitIcon },
-  { panel: "audit", label: "Activity Log", icon: ScrollTextIcon },
-  { panel: "data", label: "Data Status", icon: DatabaseIcon },
-  { panel: "admin", label: "Admin & Risk Limits", icon: ShieldAlertIcon, adminOnly: true },
-];
-
-const SETTINGS_ITEMS: readonly RouteItem[] = [
-  { to: "/account/brokers", label: "Brokers", icon: LandmarkIcon },
-  { to: "/account", label: "Account & Security", icon: KeyRoundIcon },
-  { to: "/account/sessions", label: "Sessions", icon: MonitorSmartphoneIcon },
-  { to: "/account/assistants", label: "Assistants / MCP", icon: PlugIcon },
-  { to: "/account/users", label: "Users", icon: UsersIcon, adminOnly: true },
-  { to: "/account/roles", label: "Roles & Permissions", icon: TableIcon },
-  { to: "/account/company", label: "Company SSO", icon: BriefcaseBusinessIcon, adminOnly: true },
-  { to: "/account/plan", label: "Plan & Usage", icon: GaugeIcon, adminOnly: true },
-  { to: "/account/alerts", label: "Alert Channels", icon: BellIcon, adminOnly: true },
-  { to: "/account/data", label: "Your Data", icon: HardDriveIcon },
-  { to: "/account/export", label: "Data Export", icon: DownloadIcon, adminOnly: true },
-  { to: "/account/organisations", label: "Organisations", icon: Building2Icon, operatorOnly: true },
-];
-
-const SUPPORT_ITEMS: readonly RouteItem[] = [
-  { to: "/start", label: "First Steps", icon: ListChecksIcon },
-  { to: "/help", label: "Help", icon: CircleHelpIcon },
-  { to: "/status", label: "System Status", icon: ActivityIcon },
-  { to: "/welcome", label: "Landing Preview", icon: CompassIcon },
-];
+const hrefOf = (place: Place): string => {
+  if ("to" in place) return place.to;
+  if ("panel" in place) return `/workspace?panel=${place.panel}`;
+  return place.view === "desk" ? "/workspace" : `/workspace?view=${place.view}`;
+};
 
 export function AppSidebar() {
   const path = usePath();
-  const { setOpenMobile } = useSidebar();
-  const session = useSession().data;
-  const isAdmin = useIsAdmin();
-  const isOperator = Boolean(session?.operator && session.required);
-  const unreadAlerts = useUnreadAlerts();
-
+  const { setOpenMobile, state, isMobile } = useSidebar();
   const assistant = useAssistantView();
   const goals = useGoalsView();
-  const [, setView] = useQueryState("view");
+  const goTo = useGoTo();
+  const groups = useNavGroups();
+  const hidden = usePreferences((preferences) => preferences.navHidden);
+  // The rail has no room for headings, so it shows every item.
+  const isRail = state === "collapsed" && !isMobile;
 
   const onWorkspace = isWorkspacePath(path);
-  const onDesk = onWorkspace && !assistant.isOpen && !goals.isOpen;
+  const isHere = (place: Place) => {
+    if ("panel" in place) return false;
+    if ("to" in place) {
+      if (place.to === "/help") return path === "/help" || path.startsWith("/help/");
+      return path === place.to;
+    }
+    if (!onWorkspace) return false;
+    if (place.view === "desk") return !assistant.isOpen && !goals.isOpen;
+    return place.view === "assistant" ? assistant.isOpen : goals.isOpen;
+  };
 
-  const handleRouteClick = (
-    event: MouseEvent<HTMLAnchorElement>,
-    to: string,
-    action?: () => void,
-  ) => {
+  const go = (place: Place) => {
+    goTo(place);
+    setOpenMobile(false);
+  };
+  const follow = (event: MouseEvent<HTMLAnchorElement>, place: Place) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
     event.preventDefault();
-    if (action) action();
-    else navigate(to);
-    setOpenMobile(false);
+    go(place);
   };
 
-  const handlePanelClick = (panel: AnyPanel) => {
-    useIntents.getState().openPanel(panel);
-    if (onWorkspace) {
-      if (assistant.isOpen || goals.isOpen) void setView(null);
-      focusPanel(placeOf(panel).panel);
-    } else {
-      navigate(`/workspace?panel=${panel}`);
-    }
-    setOpenMobile(false);
-  };
-
-  const isRouteActive = (to: string) => {
-    if (to === "/help") return path === "/help" || path.startsWith("/help/");
-    return path === to;
-  };
-
-  const workspaceBase = path === "/" ? "/" : "/workspace";
+  const shown = groups
+    .map((group) => ({ ...group, items: group.items.filter(({ id }) => !hidden.includes(id)) }))
+    .filter(({ items }) => items.length > 0);
 
   return (
     <Sidebar collapsible="icon" aria-label="Primary navigation">
       <SidebarHeader className="flex h-(--header-h) shrink-0 justify-center border-b border-sidebar-border px-2.5 py-0">
         <a
           href="/workspace"
-          onClick={(event) =>
-            handleRouteClick(
-              event,
-              workspaceBase,
-              onWorkspace ? () => void setView(null) : () => navigate("/workspace"),
-            )
-          }
+          onClick={(event) => follow(event, { view: "desk" })}
           className="flex items-center gap-2.5 rounded-md px-1 py-0.5 outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
         >
           <span
@@ -199,164 +93,22 @@ export function AppSidebar() {
       </SidebarHeader>
 
       <SidebarContent className="py-1">
-        <SidebarGroup>
-          <SidebarGroupLabel>Workspace</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={onDesk} tooltip="Trading Desk">
-                  <a
-                    href={workspaceBase}
-                    onClick={(event) =>
-                      handleRouteClick(
-                        event,
-                        workspaceBase,
-                        onWorkspace ? () => void setView(null) : () => navigate("/workspace"),
-                      )
-                    }
-                  >
-                    <LayoutGridIcon aria-hidden />
-                    <span>Trading Desk</span>
-                  </a>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={onWorkspace && assistant.isOpen}
-                  tooltip="Assistant"
-                >
-                  <a
-                    href={`${workspaceBase}?view=assistant`}
-                    onClick={(event) =>
-                      handleRouteClick(
-                        event,
-                        `${workspaceBase}?view=assistant`,
-                        onWorkspace ? assistant.open : () => navigate("/workspace?view=assistant"),
-                      )
-                    }
-                  >
-                    <SparklesIcon aria-hidden />
-                    <span>Assistant</span>
-                  </a>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton
-                  asChild
-                  isActive={onWorkspace && goals.isOpen}
-                  tooltip="Autonomous Goals"
-                >
-                  <a
-                    href={`${workspaceBase}?view=goals`}
-                    onClick={(event) =>
-                      handleRouteClick(
-                        event,
-                        `${workspaceBase}?view=goals`,
-                        onWorkspace ? goals.open : () => navigate("/workspace?view=goals"),
-                      )
-                    }
-                  >
-                    <TargetIcon aria-hidden />
-                    <span>Autonomous Goals</span>
-                  </a>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarSeparator />
-
-        <SidebarGroup>
-          <SidebarGroupLabel>Markets & Trading</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {MARKETS_AND_TRADING.map(({ panel, label, icon: Icon }) => (
-                <SidebarMenuItem key={panel}>
-                  <SidebarMenuButton tooltip={label} onClick={() => handlePanelClick(panel)}>
-                    <Icon aria-hidden />
-                    <span>{label}</span>
-                  </SidebarMenuButton>
-                  {panel === "alerts" && unreadAlerts !== null && unreadAlerts > 0 && (
-                    <SidebarMenuBadge>{unreadAlerts}</SidebarMenuBadge>
-                  )}
-                </SidebarMenuItem>
+        {shown.map((group, index) => (
+          <div key={group.id}>
+            {index > 0 && <SidebarSeparator />}
+            <Group group={group} isRail={isRail} isHere={group.items.some((i) => isHere(i.place))}>
+              {group.items.map((item) => (
+                <Item
+                  key={item.id}
+                  item={item}
+                  isActive={isHere(item.place)}
+                  onGo={go}
+                  onFollow={follow}
+                />
               ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarSeparator />
-
-        <SidebarGroup>
-          <SidebarGroupLabel>Intelligence & Ops</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {INTELLIGENCE_AND_OPS.filter((item) => !item.adminOnly || isAdmin).map(
-                ({ panel, label, icon: Icon }) => (
-                  <SidebarMenuItem key={panel}>
-                    <SidebarMenuButton tooltip={label} onClick={() => handlePanelClick(panel)}>
-                      <Icon aria-hidden />
-                      <span>{label}</span>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                ),
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarSeparator />
-
-        <SidebarGroup>
-          <SidebarGroupLabel>Settings</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {SETTINGS_ITEMS.filter((item) => !item.operatorOnly || isOperator).map(
-                ({ to, label, icon: Icon, adminOnly }) => {
-                  const locked = Boolean(adminOnly) && !isAdmin;
-                  return (
-                    <SidebarMenuItem key={to}>
-                      <SidebarMenuButton asChild isActive={isRouteActive(to)} tooltip={label}>
-                        <a href={to} onClick={(event) => handleRouteClick(event, to)}>
-                          <Icon aria-hidden />
-                          <span>{label}</span>
-                          {locked && (
-                            <LockIcon
-                              aria-hidden
-                              className="ml-auto size-3 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden"
-                            />
-                          )}
-                        </a>
-                      </SidebarMenuButton>
-                    </SidebarMenuItem>
-                  );
-                },
-              )}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        <SidebarSeparator />
-
-        <SidebarGroup>
-          <SidebarGroupLabel>Onboarding & Support</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              {SUPPORT_ITEMS.map(({ to, label, icon: Icon }) => (
-                <SidebarMenuItem key={to}>
-                  <SidebarMenuButton asChild isActive={isRouteActive(to)} tooltip={label}>
-                    <a href={to} onClick={(event) => handleRouteClick(event, to)}>
-                      <Icon aria-hidden />
-                      <span>{label}</span>
-                    </a>
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              ))}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
+            </Group>
+          </div>
+        ))}
       </SidebarContent>
 
       <SidebarFooter className="border-t border-sidebar-border px-3 py-2 group-data-[collapsible=icon]:hidden">
@@ -364,5 +116,96 @@ export function AppSidebar() {
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
+  );
+}
+
+/** A heading that folds its items away. The group of the current page stays open. */
+function Group({
+  group: { id, title, icon: Icon, closed = false },
+  isRail,
+  isHere,
+  children,
+}: {
+  group: NavGroup;
+  isRail: boolean;
+  isHere: boolean;
+  children: ReactNode;
+}) {
+  const kept = usePreferences((state) => state.navOpen[id]);
+  const setNavOpen = usePreferences((state) => state.setNavOpen);
+  const open = isRail || isHere || (kept ?? !closed);
+  return (
+    <Collapsible open={open} onOpenChange={(next) => !isHere && setNavOpen(id, next)} asChild>
+      <SidebarGroup>
+        {!isRail && (
+          <SidebarGroupLabel asChild>
+            <CollapsibleTrigger
+              aria-disabled={isHere || undefined}
+              className="group/heading w-full gap-2 hover:bg-sidebar-accent"
+            >
+              <Icon aria-hidden />
+              <span className="truncate">{title}</span>
+              <ChevronRightIcon
+                aria-hidden
+                className="ml-auto transition-transform duration-200 group-data-[state=open]/heading:rotate-90"
+              />
+            </CollapsibleTrigger>
+          </SidebarGroupLabel>
+        )}
+        <CollapsibleContent>
+          <SidebarGroupContent>
+            <SidebarMenu>{children}</SidebarMenu>
+          </SidebarGroupContent>
+        </CollapsibleContent>
+      </SidebarGroup>
+    </Collapsible>
+  );
+}
+
+function Item({
+  item: { id, label, icon: Icon, place, adminOnly },
+  isActive,
+  onGo,
+  onFollow,
+}: {
+  item: NavItem;
+  isActive: boolean;
+  onGo: (place: Place) => void;
+  onFollow: (event: MouseEvent<HTMLAnchorElement>, place: Place) => void;
+}) {
+  const isAdmin = useIsAdmin();
+  const unread = useUnreadAlerts();
+  const content = (
+    <>
+      <Icon aria-hidden />
+      <span>{label}</span>
+    </>
+  );
+  return (
+    <SidebarMenuItem>
+      {"panel" in place ? (
+        <SidebarMenuButton tooltip={label} onClick={() => onGo(place)}>
+          {content}
+        </SidebarMenuButton>
+      ) : (
+        <SidebarMenuButton asChild isActive={isActive} tooltip={label}>
+          <a href={hrefOf(place)} onClick={(event) => onFollow(event, place)}>
+            {content}
+            {adminOnly && !isAdmin && (
+              <>
+                <LockIcon
+                  aria-hidden
+                  className="ml-auto size-3 shrink-0 text-muted-foreground group-data-[collapsible=icon]:hidden"
+                />
+                <span className="sr-only">(for admins)</span>
+              </>
+            )}
+          </a>
+        </SidebarMenuButton>
+      )}
+      {id === "alerts" && unread !== null && unread > 0 && (
+        <SidebarMenuBadge>{unread}</SidebarMenuBadge>
+      )}
+    </SidebarMenuItem>
   );
 }
