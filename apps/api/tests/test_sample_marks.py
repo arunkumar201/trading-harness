@@ -212,6 +212,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     draft = await ask("POST", tool, {"arguments": order}, name="draft_paper_order")
     draft_id = draft["data"]["draft"]["id"]
     seen = {"draft_hash": draft["data"]["draft"]["draft_hash"]}
+    found["waiting drafts"] = await ask("GET", paper + "/drafts")
     confirm = paper + "/drafts/{draft_id}/confirm"
     found["confirmed"] = await ask("POST", confirm, seen, draft_id=draft_id)
     found["confirmed again"] = await ask("POST", confirm, seen, draft_id=draft_id)

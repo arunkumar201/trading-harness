@@ -1,5 +1,6 @@
 import type {
   AssistantSettings,
+  DraftList,
   AssistantWishes,
   AccountSnapshot,
   AlertTarget,
@@ -182,6 +183,8 @@ export interface HarnessApi {
    * is not that of the saved order.
    */
   confirmDraft(id: string, draftHash: string): Promise<OrderView>;
+  /** Drafts that can still be confirmed, newest first. */
+  getDrafts(options?: CallOptions): Promise<DraftList>;
   /** Throws a draft away, so it can't be confirmed from anywhere. */
   dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;

@@ -780,6 +780,15 @@ async def _set_state(app: Services, state: TradingState, reason: str) -> Respons
         raise ApiError(409, "conflict", str(error)) from error
 
 
+@api.get("/paper/drafts", response_model=schemas.DraftList, tags=["paper"], dependencies=[VIEWER])
+async def list_drafts(app: App) -> Response:
+    drafts = await app.paper.drafts.waiting()
+    synthetic = app.paper.provider.meta().synthetic
+    return json_response(
+        schemas.DraftList.model_validate({"drafts": drafts, "synthetic": synthetic})
+    )
+
+
 @api.post(
     "/paper/drafts/{draft_id}/confirm",
     response_model=OrderView,
