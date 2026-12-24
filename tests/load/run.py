@@ -121,7 +121,7 @@ def machine() -> dict[str, Any]:
         "memory_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1),
         "system": platform.platform(),
         "python": platform.python_version(),
-        "redis": output(find("redis-server"), "--version").split()[2].removeprefix("v="),
+        "redis": output(find("redis-server"), "--version").partition("v=")[2].split()[0],
         "postgres": output(find("postgres"), "--version").split()[2],
     }
 

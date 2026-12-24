@@ -78,7 +78,10 @@ def pytest_configure(config: pytest.Config) -> None:
 
 
 # The same images as in compose.yaml.
-_REDIS = "redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2"
+_REDIS = (
+    "valkey/valkey:8.1.13-alpine"
+    "@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1"
+)
 _POSTGRES = (
     "postgres:18-alpine@sha256:8b91ad9fee480dd9c050dd82285299bd6922db2a7cf19afb00fdb936ec561ce5"
 )
@@ -111,7 +114,7 @@ def postgres_server() -> Iterator[str]:
 
 
 class RedisServer:
-    """A Redis that keeps its data and its address when it restarts, as the one in Compose does."""
+    """A Valkey that keeps its data and its address when it restarts, as the one in Compose does."""
 
     def __init__(self) -> None:
         with socket.socket() as free:
@@ -120,12 +123,12 @@ class RedisServer:
         self.url = f"redis://127.0.0.1:{port}/0"
         started = _docker(
             *("run", "--detach", "--publish", f"127.0.0.1:{port}:6379", _REDIS),
-            *("redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"),
+            *("valkey-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"),
         )
-        self._container = _container("Redis", started)
+        self._container = _container("Valkey", started)
 
     def command(self, *arguments: str) -> str:
-        return _docker("exec", self._container, "redis-cli", *arguments).stdout.strip()
+        return _docker("exec", self._container, "valkey-cli", *arguments).stdout.strip()
 
     def stop(self) -> None:
         assert _docker("stop", self._container).returncode == 0
@@ -144,9 +147,10 @@ class RedisServer:
 
 
 class LocalRedis(RedisServer):
-    """The same from the ``redis-server`` program of this machine, whatever its version."""
+    """The same from the Valkey or Redis of this machine, whatever its version."""
 
-    def __init__(self, folder: Path) -> None:
+    def __init__(self, folder: Path, name: str) -> None:
+        self._name = name
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             self._port = str(free.getsockname()[1])
@@ -157,7 +161,7 @@ class LocalRedis(RedisServer):
 
     def command(self, *arguments: str) -> str:
         return subprocess.run(  # noqa: S603 - fixed commands
-            ["redis-cli", "-p", self._port, *arguments],  # noqa: S607
+            [f"{self._name}-cli", "-p", self._port, *arguments],
             capture_output=True,
             text=True,
             timeout=30,
@@ -171,7 +175,7 @@ class LocalRedis(RedisServer):
     def start(self) -> None:
         self._process = subprocess.Popen(  # noqa: S603 - fixed command
             [
-                *("redis-server", "--port", self._port, "--bind", "127.0.0.1"),
+                *(f"{self._name}-server", "--port", self._port, "--bind", "127.0.0.1"),
                 *("--appendonly", "yes", "--maxmemory-policy", "noeviction"),
                 *("--dir", str(self._folder)),
             ],
@@ -223,11 +227,16 @@ def own_postgres() -> Iterator[PostgresServer]:
         server.remove()
 
 
+def _programs(name: str) -> tuple[str, str]:
+    return f"{name}-server", f"{name}-cli"
+
+
 @pytest.fixture(scope="session")
 def _redis(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RedisServer]:
     no_docker = _docker("info").returncode != 0 and not os.environ.get("CI")
-    if no_docker and shutil.which("redis-server") and shutil.which("redis-cli"):
-        server: RedisServer = LocalRedis(tmp_path_factory.mktemp("redis"))
+    here = [name for name in ("valkey", "redis") if all(map(shutil.which, _programs(name)))]
+    if no_docker and here:
+        server: RedisServer = LocalRedis(tmp_path_factory.mktemp("redis"), here[0])
     else:
         server = RedisServer()
     try:
@@ -239,7 +248,7 @@ def _redis(tmp_path_factory: pytest.TempPathFactory) -> Iterator[RedisServer]:
 
 @pytest.fixture
 def redis_server(_redis: RedisServer) -> RedisServer:
-    """A running, empty Redis: that of compose.yaml, or without Docker the one of this machine."""
+    """A running, empty Valkey: that of compose.yaml, or without Docker the one of this machine."""
     _redis.command("flushall")
     return _redis
 

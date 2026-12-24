@@ -241,22 +241,24 @@ services:
       <<: *health
       test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8005/metrics"]
 
+  # Valkey: the BSD-licensed fork of Redis. It keeps the name that REDIS_URL and the metrics use.
+  # Stay on 8.1: its saved file can go back to Redis, and that of Valkey 9 can't.
   redis:
-    image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
+    image: valkey/valkey:8.1.13-alpine@sha256:082126f460d612af52b7266ca1b20e870a2f03487c680fabd1d6c053f6d2d6b1
     restart: unless-stopped
     environment:
       REDISCLI_AUTH: ${REDIS_PASSWORD:?run scripts/setup.sh first}
-    # noeviction: a full Redis must fail loudly, not drop queued jobs.
+    # noeviction: a full store must fail loudly, not drop queued jobs.
     command:
       - sh
       - -c
-      - exec redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
-    volumes: [redis-data:/data]
+      - exec valkey-server --requirepass "$$REDISCLI_AUTH" --appendonly yes --maxmemory 512mb --maxmemory-policy noeviction
+    volumes: [valkey-data:/data]
     networks: [data]
     security_opt: ["no-new-privileges:true"]
     logging: *logging
     healthcheck:
-      test: [CMD-SHELL, "redis-cli ping | grep -q PONG"]
+      test: [CMD-SHELL, "valkey-cli ping | grep -q PONG"]
       interval: 5s
       timeout: 3s
       retries: 12
@@ -375,7 +377,7 @@ volumes:
   postgres-data:
     name: ${POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_postgres-data}
   postgres-socket:
-  redis-data:
+  valkey-data: # not redis-data, which Redis 8 wrote and Valkey can't read: docs/runbooks/redis-down.md
   https-data:
   https-config:
   prometheus-data:

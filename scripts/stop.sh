@@ -25,6 +25,9 @@ fi
 scripts/worldmonitor.sh stop
 if $delete; then
   docker compose --profile '*' down --volumes
+  # Redis wrote this one before Valkey took its place, so compose.yaml no longer names it.
+  old="$(setting COMPOSE_PROJECT_NAME trading-harness)_redis-data"
+  if docker volume inspect "$old" >/dev/null 2>&1; then docker volume rm "$old" >/dev/null; fi
 else
   docker compose --profile '*' down
 fi

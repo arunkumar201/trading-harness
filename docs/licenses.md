@@ -15,6 +15,14 @@
 
 A known hole of severity HIGH or above fails the build. So does an advisory with no score.
 
+## Containers
+
+`check_deps.py` reads the lock files, not the images. Check the license of an image by hand before you pin it.
+
+The store in the container `redis` is Valkey, BSD-3-Clause, and its image is pinned by version and digest. Don't
+go back to a Redis image of 7.4 or newer: its licenses are RSAL, SSPL and, from 8.0, AGPL. The Python client
+`redis` is MIT and stays.
+
 ## What may be copied
 
 MIT, BSD and Apache-2.0 only, with their notices. Copy nothing from AGPL, GPL or LGPL projects. A

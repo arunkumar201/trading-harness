@@ -124,7 +124,8 @@ jobs:
           python-version: "3.13"
           enable-cache: true
       - run: uv sync --locked --all-packages
-      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends postgresql redis-server
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends postgresql valkey-server
+      - run: sudo ln --symbolic --force valkey-server /usr/bin/redis-server # the name that tests/load starts
       - run: uv run --locked --all-packages pytest -rs tests/load
       - run: >-
           uv run --locked --all-packages python tests/load/run.py --seconds 30 --scale 0.1

@@ -25,6 +25,7 @@ from harness_api.bus.dead import show_or_replay
 from harness_api.db import AccountRow, create_engine, migrate
 from prometheus_client import REGISTRY
 from redis.asyncio import Redis
+from redis.exceptions import OutOfMemoryError
 from sqlalchemy import event as sql_event
 from sqlalchemy import select
 from sqlalchemy.exc import OperationalError
@@ -346,6 +347,28 @@ async def test_consumers_reconnect_after_redis_restarts(
         await asyncio.to_thread(redis_server.wait)
         await bus.publish("orders", make("b"))
         await becomes(booked, ["a", "b"], seconds=30)
+    await bus.close()
+
+
+@pytest.mark.integration
+async def test_a_full_store_refuses_new_messages_and_keeps_the_old(redis_server: Any) -> None:
+    redis = Redis.from_url(redis_server.url)
+    bus = RedisBus(redis)
+    await bus.publish("orders", make("a"))
+    before = await redis.xrange("harness:bus:orders")
+    try:
+        await redis.config_set("maxmemory", 1)
+        with pytest.raises(OutOfMemoryError, match="maxmemory"):
+            await bus.publish("orders", make("b"))
+        assert await redis.xrange("harness:bus:orders") == before
+        await asyncio.to_thread(redis_server.stop)
+        await asyncio.to_thread(redis_server.start)
+        await asyncio.to_thread(redis_server.wait)
+        assert await redis.xrange("harness:bus:orders") == before
+    finally:
+        await redis.config_set("maxmemory", 0)
+    await bus.publish("orders", make("b"))
+    assert await redis.xlen("harness:bus:orders") == 2
     await bus.close()
 
 

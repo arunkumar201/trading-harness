@@ -91,7 +91,7 @@ fi
 ensure_network
 # PostgreSQL has no released image: it is built here, from infra/backup, to hold the backup tools.
 docker compose build postgres backup || die "Can't build the PostgreSQL image. Nothing was changed."
-docker compose up --detach --no-build --wait postgres redis || die "PostgreSQL or Redis did not start."
+docker compose up --detach --no-build --wait postgres redis || die "PostgreSQL or Valkey did not start."
 # An older database lacks the login of the migrations. The release that runs keeps its rights.
 docker compose exec -T postgres sh <infra/postgres/roles.sh >/dev/null ||
   die "Could not make the database roles. Look at: docker compose logs postgres"

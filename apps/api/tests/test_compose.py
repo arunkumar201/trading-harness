@@ -87,3 +87,10 @@ def test_every_alert_has_a_page_and_every_process_is_watched() -> None:
     prometheus = yaml.safe_load((ROOT / "infra/observability/prometheus.yml").read_text())
     jobs = {job["job_name"] for job in prometheus["scrape_configs"]}
     assert jobs >= {"api", "core", "market", "worker", "notifier", "backup", "postgres", "redis"}
+
+
+def test_the_store_is_valkey_and_the_tests_use_the_same_image() -> None:
+    image = _services("compose.yaml")["redis"]["image"]
+    assert image.startswith("valkey/valkey:8.1.")  # the saved file of 9 can't go back to Redis
+    text = (ROOT / "apps/api/tests/conftest.py").read_text().replace('"\n    "', "")
+    assert f'"{image}"' in text

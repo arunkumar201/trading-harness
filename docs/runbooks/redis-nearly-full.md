@@ -2,7 +2,7 @@
 
 ## What it means
 
-Redis uses more than 85% of the memory it may use. At 100% it refuses every write, so that it never
+The store (Valkey, in the container `redis`) uses more than 85% of the memory it may use. At 100% it refuses every write, so that it never
 drops a queued job: events, research and live prices then stop.
 
 ## First check
@@ -10,8 +10,8 @@ drops a queued job: events, research and live prices then stop.
 How full it is, and the biggest keys:
 
 ```bash
-docker compose exec -T redis redis-cli info memory | grep -E "used_memory_human|maxmemory_human"
-docker compose exec -T redis redis-cli --memkeys
+docker compose exec -T redis valkey-cli info memory | grep -E "used_memory_human|maxmemory_human"
+docker compose exec -T redis valkey-cli --memkeys
 ```
 
 ## Make it safe
@@ -19,7 +19,7 @@ docker compose exec -T redis redis-cli --memkeys
 Give it more room until its next restart, if the computer has it:
 
 ```bash
-docker compose exec -T redis redis-cli config set maxmemory 1gb
+docker compose exec -T redis valkey-cli config set maxmemory 1gb
 ```
 
 ## End it
@@ -27,9 +27,9 @@ docker compose exec -T redis redis-cli config set maxmemory 1gb
 A stream that grows is one that nobody reads. For `harness:bus:orders`, see who is behind:
 
 ```bash
-docker compose exec -T redis redis-cli xinfo groups harness:bus:orders
+docker compose exec -T redis valkey-cli xinfo groups harness:bus:orders
 ```
 
-Start the process whose `lag` grows. Finished messages are then dropped by themselves. If Redis just
+Start the process whose `lag` grows. Finished messages are then dropped by themselves. If it just
 needs more, raise `--maxmemory` in `compose.yaml`. Never run `flushall` or delete a `harness:bus:` key:
 that loses messages.

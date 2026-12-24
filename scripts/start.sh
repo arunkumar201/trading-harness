@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and starts the app in Docker, then waits until it is healthy.
 #
-#   scripts/start.sh                 web, API, market, core, worker, PostgreSQL and Redis
+#   scripts/start.sh                 web, API, market, core, worker, PostgreSQL and Valkey
 #   scripts/start.sh --https         also HTTPS, for HTTPS_DOMAIN or for localhost
 #   scripts/start.sh --metrics       also Prometheus, Alertmanager, Grafana and Jaeger
 #   scripts/start.sh --worldmonitor  also WorldMonitor, as its own separate stack
