@@ -89,7 +89,8 @@ it("shows a loss as fully as a gain", async () => {
   expect(loss).toHaveTextContent("-2.00%");
   expect(loss).toHaveTextContent("Average +0.40%");
   expect(loss).toHaveTextContent("Fell under ₹94.00");
-  expect(await rowOf("GAIN")).toHaveTextContent("Stayed over ₹94.00");
+  // A result of this one is still open, so the price may yet be broken.
+  expect(await rowOf("GAIN")).toHaveTextContent("Over ₹94.00 so far");
 });
 
 it("totals each time span with its count and the average stock", async () => {
