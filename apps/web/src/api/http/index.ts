@@ -21,7 +21,7 @@ import { DailyQuotes } from "./daily-quotes";
 import { dailySources } from "./data-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { goalList, goalReport, goalRuns } from "./goal-shapes";
-import { layout, layoutList, savedWatchlist } from "./layout-shapes";
+import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
 import {
   announcementFeed,
   announcementsData,
@@ -264,6 +264,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/preferences/watchlist", savedWatchlist, {
         method: "POST",
         body: { symbols: [...symbols], version } satisfies RequestBody<"WatchlistRequest">,
+      }),
+    getWorkspace: ({ signal } = {}) =>
+      http.json("/api/v1/preferences/workspace", workspaceState, { signal }),
+    saveWorkspace: (workspace, version) =>
+      http.json("/api/v1/preferences/workspace", workspaceState, {
+        method: "POST",
+        body: { workspace, version } satisfies RequestBody<"WorkspaceRequest">,
       }),
 
     streamChat: (request, call) => streamChat(http, request, call),

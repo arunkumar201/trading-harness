@@ -2,8 +2,8 @@
 
 Only adds, so the version before this one keeps working next to it.
 
-Revision ID: 0071
-Revises: 0070
+Revision ID: 0091
+Revises: 0090
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from harness_api.migrations.isolation import isolate, same_organisation
 
-revision = "0071"
-down_revision = "0070"
+revision = "0091"
+down_revision = "0090"
 branch_labels = None
 depends_on = None
 

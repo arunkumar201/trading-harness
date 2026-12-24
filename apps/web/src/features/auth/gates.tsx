@@ -18,7 +18,7 @@ import { TwoStepSetupFlow } from "./two-step-setup";
 
 export const USER_NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
 export const USER_NAME_HELP =
-  "Use up to 32 letters, digits, dots, dashes or underscores, starting with a letter or digit.";
+  "Use a short name without spaces, such as asha.rao: letters, digits, dots, dashes or underscores, 32 at most.";
 
 /** Somebody else chose this person's password. */
 export function ChoosePassword({ onDone }: { onDone: () => Promise<void> }) {
@@ -157,11 +157,16 @@ export function FirstAdmin({ onSignedIn, onSkip }: SetupProps) {
             maxLength={32}
             readOnly={action.busy}
             aria-invalid={errorIn("name") !== null}
-            aria-describedby={errorIn("name") ? `${id}-name-error` : undefined}
+            aria-describedby={errorIn("name") ? `${id}-name-error` : `${id}-name-hint`}
           />
           {errorIn("name") && (
             <p id={`${id}-name-error`} role="alert" className="text-destructive">
               {errorIn("name")}
+            </p>
+          )}
+          {!errorIn("name") && (
+            <p id={`${id}-name-hint`} className="text-muted-foreground">
+              You sign in with it. No spaces, such as asha.rao.
             </p>
           )}
         </div>

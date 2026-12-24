@@ -9,7 +9,7 @@ import { alertName, isTriggerMet, triggerText } from "@/lib/alert-trigger";
 import { formatInr } from "@/lib/format";
 import { labelOf, toKey } from "@/lib/instrument";
 import { useQuoteValue, useWatchSymbols } from "@/live/hooks";
-import { useIntents, usePreferences } from "@/workspace/preferences";
+import { useIntents, usePreferences, watchedIn } from "@/workspace/preferences";
 
 import { answerProposal, useProposals, type Proposal } from "./proposal";
 
@@ -145,7 +145,8 @@ function AlertCard({ id, proposal }: { id: string; proposal: AlertProposal }) {
 
 function WatchlistCard({ id, proposal }: { id: string; proposal: WatchlistProposal }) {
   const { action, symbols } = proposal;
-  const { watchlist, addToWatchlist, removeFromWatchlist } = usePreferences();
+  const { addToWatchlist, removeFromWatchlist } = usePreferences();
+  const watchlist = usePreferences(watchedIn);
   const isAdd = action === "add";
   const left = symbols.filter((symbol) => watchlist.includes(symbol) !== isAdd);
   const names = symbols.map(labelOf).join(", ");

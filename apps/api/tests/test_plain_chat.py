@@ -47,6 +47,7 @@ def read(message: str, *earlier: str) -> tuple[str, list[str], list[str]]:
         ("Should I buy 10 INFY?", "stock", "get_live_analysis"),
         ("price of TCS", "price", "get_quote"),
         ("Will INFY go up next week?", "forecast", "get_stock_forecast"),
+        ("Which stocks does the model expect to rise?", "rankings", "get_forecast_rankings"),
         ("Any news on ITC?", "stock_news", "get_stock_news"),
         ("Compare INFY and TCS", "compare", "get_live_analysis"),
         ("How is my paper portfolio doing?", "portfolio", "get_paper_account"),
@@ -79,6 +80,20 @@ def test_a_plain_question_picks_its_tools(message: str, topic: str, tool: str) -
 )
 def test_what_needs_other_words_runs_no_tool(message: str, topic: str) -> None:
     assert read(message)[:2] == (topic, [])
+
+
+@pytest.mark.parametrize(
+    ("message", "horizon"),
+    [
+        ("Which stocks will rise tomorrow?", 1),
+        ("What do you predict for next week?", 5),
+        ("Show me the forecasts for two weeks", 10),
+        ("Which stocks are likely to fall next month?", 20),
+    ],
+)
+def test_a_forecast_for_all_stocks_reads_how_far_ahead(message: str, horizon: int) -> None:
+    request = read_request(message, NAMES, TurnGate(message, NAMES))
+    assert request.calls == [("get_forecast_rankings", {"horizon": horizon})]
 
 
 def test_it_means_the_stock_named_before() -> None:
@@ -166,6 +181,7 @@ def test_words_for_a_person() -> None:
         "Compare ZELQORA and NIMBRASK",
         "What is the price of ZELQORA?",
         "Is there a forecast for ZELQORA?",
+        "Which stocks does the model expect to rise?",
         "Any news on ZELQORA?",
         "What is in the news?",
         "How is my paper portfolio doing?",

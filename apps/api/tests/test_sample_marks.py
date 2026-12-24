@@ -52,6 +52,8 @@ NO_PRICES = {
     "DELETE /api/v1/preferences/layouts",
     "GET /api/v1/preferences/watchlist",  # names of stocks, without a price
     "POST /api/v1/preferences/watchlist",
+    "GET /api/v1/preferences/workspace",  # an arrangement, names of stocks and saved filters
+    "POST /api/v1/preferences/workspace",
     "POST /api/v1/research/backtests/{run_id}/cancel",  # a run that ends has no report
     "GET /api/v1/session/ways",
     "POST /api/v1/session/forgot",
@@ -155,6 +157,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
+    "get_forecast_rankings": {},
 }
 
 

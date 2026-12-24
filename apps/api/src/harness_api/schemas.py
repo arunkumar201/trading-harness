@@ -467,13 +467,33 @@ class TrackRecord(BaseModel):
     calibration: list[CalibrationGroup]
 
 
+class ModelTest(BaseModel):
+    """What the model did on past sessions that it was not trained on, before its first forecast."""
+
+    sessions: int
+    net_per_period: float | None = Field(
+        description="What its picks made on average over one horizon, after costs."
+    )
+    low: float | None = Field(description="The low end of that average, with 90% confidence.")
+    high: float | None
+    failed_checks: int = Field(description="Of those that it must all pass to be approved.")
+
+
 class ForecastModel(BaseModel):
     id: str
     stage: Literal["candidate", "shadow", "active", "retired"]
     approved: bool = Field(description="It passed every check of its test report.")
     trained_until: date
     synthetic: bool
+    test: ModelTest | None = Field(description="Null when its results were not kept.")
     track_record: TrackRecord
+
+
+class ForecastReason(BaseModel):
+    """One input that weighed in the chance of a gain. It explains the model, not the market."""
+
+    measure: str = Field(description="What the input measures, in plain words.")
+    effect: Literal["raised", "lowered"] = Field(description="What it did to the chance.")
 
 
 class ForecastView(BaseModel):
@@ -496,6 +516,17 @@ class ForecastView(BaseModel):
     expected_return: float
     round_trip_cost: float
     net_expected_return: float
+    reasons: list[ForecastReason] | None = Field(
+        description="The inputs that weighed most, strongest first. Empty when the model gives "
+        "every stock the same chance. Null on a forecast that didn't keep them."
+    )
+    breaks_at: float = Field(
+        description="The price that would prove it wrong: as far the other way as `loss`, from the "
+        "close that it starts from."
+    )
+    watched: bool = Field(
+        description="Whether the app checks live prices against `breaks_at` and sends a message."
+    )
     left_out: str | None = Field(description="The limit that kept it out of the ranking.")
     result: Literal["waiting", "right", "wrong", "none"]
     actual_return: float | None
@@ -989,6 +1020,7 @@ class ConfirmDraftRequest(_Body):
 
 
 PlainName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,40}$")]
+GivenName = Annotated[str, Field(min_length=1, max_length=60, pattern=r"^\S([^\p{Cc}]*\S)?$")]
 Share = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
 
 
@@ -1008,7 +1040,7 @@ class Layout(_Body):
     """
 
     version: Literal[1]
-    name: str = Field(min_length=1, max_length=60, pattern=r"^\S([^\p{Cc}]*\S)?$")
+    name: GivenName
     panels: list[PlainName] = Field(max_length=50)
     sizes: dict[PlainName, dict[PlainName, Share]] = Field(
         max_length=20, description="Percent of a group that each of its parts takes."
@@ -1021,17 +1053,25 @@ class Layout(_Body):
 
     @field_validator("sections")
     @classmethod
-    def _few_places(cls, value: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
-        if value and (len(value) > 20 or any(len(items) > 50 for items in value.values())):
-            raise ValueError("a layout has at most 20 places, with at most 50 items each")
-        return value
+    def _limit_places(cls, value: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
+        return value and _few_places(value)
 
     @field_validator("sizes")
     @classmethod
-    def _few_parts(cls, value: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
-        if any(len(parts) > 20 for parts in value.values()):
-            raise ValueError("a group has at most 20 parts")
-        return value
+    def _limit_parts(cls, value: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+        return _few_parts(value)
+
+
+def _few_places(value: dict[str, list[str]]) -> dict[str, list[str]]:
+    if len(value) > 20 or any(len(items) > 50 for items in value.values()):
+        raise ValueError("there are at most 20 places, with at most 50 items each")
+    return value
+
+
+def _few_parts(value: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+    if any(len(parts) > 20 for parts in value.values()):
+        raise ValueError("a group has at most 20 parts")
+    return value
 
 
 class LayoutList(BaseModel):
@@ -1056,6 +1096,64 @@ class WatchlistRequest(_Body):
     @classmethod
     def _once_each(cls, value: list[str]) -> list[str]:
         return list(dict.fromkeys(value))
+
+
+class WorkspaceArrangement(_Body):
+    """The sections and their sizes, as in ``Layout``."""
+
+    sections: Annotated[dict[PlainName, list[PlainName]], AfterValidator(_few_places)]
+    sizes: Annotated[dict[PlainName, dict[PlainName, Share]], AfterValidator(_few_parts)] = Field(
+        max_length=20
+    )
+
+
+class NamedWatchlist(_Body):
+    """One beside the first, which ``/preferences/watchlist`` keeps."""
+
+    name: GivenName
+    symbols: list[WatchedSymbol] = Field(max_length=100)
+
+
+class SavedScreen(_Body):
+    """Filters and an order for the screener. ``presets`` and ``sort`` are the web app's names."""
+
+    name: GivenName
+    exchange: Literal["NSE", "BSE"] | None
+    text: str = Field(max_length=80)
+    sector: str | None = Field(max_length=80)
+    presets: list[PlainName] = Field(max_length=20)
+    sort: PlainName
+    descending: bool
+
+
+class Workspace(_Body):
+    """What a person set up. A null or missing part is as the app has it at first."""
+
+    arrangement: WorkspaceArrangement | None
+    columns: Annotated[dict[PlainName, list[PlainName]], AfterValidator(_few_places)] = Field(
+        description="The columns that a person chose for a table, by the name of the table."
+    )
+    watchlists: list[NamedWatchlist] = Field(max_length=20)
+    screens: list[SavedScreen] = Field(max_length=30)
+
+    @field_validator("watchlists", "screens")
+    @classmethod
+    def _names_once[Named: (NamedWatchlist, SavedScreen)](cls, value: list[Named]) -> list[Named]:
+        if len({item.name.lower() for item in value}) < len(value):
+            raise ValueError("two have the same name")
+        return value
+
+
+class WorkspaceView(BaseModel):
+    """The caller's own. ``workspace`` is null, and ``version`` 0, until one was saved."""
+
+    workspace: Workspace | None
+    version: int
+
+
+class WorkspaceRequest(_Body):
+    workspace: Workspace
+    version: int = Field(ge=0, description="The version that was changed. 0 when none was saved.")
 
 
 class KillSwitchRequest(_Body):

@@ -31,6 +31,7 @@ from harness_api.db import (
     Sessions,
     UserRow,
     WatchlistRow,
+    WorkspaceRow,
 )
 from harness_api.http import ApiError
 from harness_api.tenancy import across, current_organisation
@@ -288,6 +289,7 @@ class Users:
             await two_step.turn_off(session, user.id)
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
+            await session.execute(delete(WorkspaceRow).where(WorkspaceRow.owner == user.id))
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(GoalRow).where(GoalRow.owner_id == user.id))
             # Their brokers end with the login. The keys of their assistants went with the sessions.

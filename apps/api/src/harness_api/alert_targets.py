@@ -2,7 +2,7 @@
 Telegram chat.
 
 An admin sets them. What was given is kept encrypted and never shown again, only which address, host
-or chat it is. E-mail leaves through the mail server of the settings (``HARNESS_NOTIFY_EMAIL_*``),
+or chat it is. E-mail leaves through the mail server of the settings (``Settings.alert_mail``),
 and an address counts only once the code that was mailed to it came back, so nobody can have alerts
 sent to a stranger. Nobody can name a mail server: that would let a customer reach into our network.
 
@@ -36,7 +36,6 @@ from harness_monitoring.notify.email import EmailChannel
 from harness_monitoring.notify.settings import (
     SIGNING_KEY_PREFIX,
     EmailSettings,
-    NotifySettings,
     TelegramSettings,
     WebhookSettings,
 )
@@ -154,14 +153,14 @@ class AlertTargets:
         sessions: Sessions,
         audit: Audit,
         key: SecretStr | None,
-        platform: NotifySettings,
+        mail_server: EmailSettings,
         *,
         make: Callable[[str, Any], Channel] | None = None,
     ) -> None:
         self._sessions = sessions
         self._audit = audit
         self._vault = Vault(key)
-        self._mail = platform.email
+        self._mail = mail_server
         self._make = make or _channel
 
     # --- what an admin sees -------------------------------------------------------------------
@@ -320,7 +319,7 @@ class AlertTargets:
             raise ApiError(
                 409,
                 "conflict",
-                "This server can't send mail. Whoever runs it has to set HARNESS_NOTIFY_EMAIL_*.",
+                "This server can't send mail. Whoever runs it can set one up.",
             )
 
     # --- for the alerts -----------------------------------------------------------------------

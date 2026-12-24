@@ -202,6 +202,9 @@ const forecast: ForecastView = {
   expected_return: 0.02,
   round_trip_cost: 0.002,
   net_expected_return: 0.018,
+  reasons: null,
+  breaks_at: 106,
+  watched: true,
   left_out: null,
   result: "waiting",
   actual_return: null,
@@ -213,6 +216,7 @@ const model: ForecastModel = {
   approved: true,
   trained_until: "2026-06-30",
   synthetic: true,
+  test: null,
   track_record: {
     finished: 132,
     right: 71,

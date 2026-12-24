@@ -38,6 +38,7 @@ VIEWER_TOOLS = frozenset(
         "list_notifications",
         "get_stock_forecast",
         "get_broker_holdings",  # the caller's own brokers only
+        "get_forecast_rankings",
     }
 )
 

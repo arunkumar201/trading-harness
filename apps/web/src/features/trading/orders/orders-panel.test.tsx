@@ -8,6 +8,8 @@ import { useAccount } from "@/api/queries";
 import type { OrderView } from "@/api/types";
 import { makeAccount, renderPanel as render } from "@/test/render";
 
+import { useIntents } from "@/workspace/preferences";
+
 import { makeOrder } from "../test-data";
 import { OrdersPanel } from "./orders-panel";
 
@@ -51,6 +53,55 @@ it("does not pass an order with no proven outcome for a waiting one", async () =
   // The first can't be cancelled, and the second already is being cancelled.
   expect(screen.getAllByRole("button", { name: /^Cancel/ })).toHaveLength(1);
   expect(screen.getByRole("button", { name: "Cancel Buy 10 SBIN" })).toBeVisible();
+});
+
+it("changes a waiting order by cancelling it and filling in the ticket", async () => {
+  const order = makeOrder({
+    id: "7",
+    symbol: "SBIN",
+    state: "ACCEPTED",
+    order_type: "SL",
+    price: "99",
+    trigger_price: "98",
+  });
+  const cancelOrder = vi.fn(async () => ({ ...order, status: "CANCELLED" as const }));
+  const placeOrder = vi.fn();
+  const { user } = renderPanel(<OrdersPanel />, {
+    getAccount: async () => makeAccount({ orders: [order] }),
+    cancelOrder,
+    placeOrder,
+  });
+  await user.click(await screen.findByRole("button", { name: /^Change Buy 10 SBIN/ }));
+  await waitFor(() =>
+    expect(useIntents.getState().ticket).toMatchObject({
+      symbol: "SBIN",
+      side: "BUY",
+      quantity: 10,
+      type: "SL",
+      price: 99,
+      trigger: 98,
+    }),
+  );
+  expect(cancelOrder).toHaveBeenCalledWith("7");
+  expect(placeOrder).not.toHaveBeenCalled();
+});
+
+it("fills in no ticket when the order filled before it could be changed", async () => {
+  useIntents.setState({ ticket: null });
+  const order = makeOrder({ id: "7", symbol: "SBIN", state: "ACCEPTED" });
+  const cancelOrder = vi.fn(async () => ({
+    ...order,
+    status: "COMPLETE" as const,
+    filled_quantity: 10,
+  }));
+  const { user } = renderPanel(<OrdersPanel />, {
+    getAccount: async () => makeAccount({ orders: [order] }),
+    cancelOrder,
+  });
+  await user.click(await screen.findByRole("button", { name: /^Change Buy 10 SBIN/ }));
+  await waitFor(() => expect(cancelOrder).toHaveBeenCalled());
+  await act(async () => {});
+  expect(useIntents.getState().ticket).toBeNull();
 });
 
 it("filters", async () => {

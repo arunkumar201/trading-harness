@@ -2,7 +2,7 @@ import { useForecastRankings, useServices } from "@/api/queries";
 import type { ForecastModel, ForecastRankings, ForecastView, RankedForecast } from "@/api/types";
 import { NotAdvice } from "@/components/not-advice";
 import { SampleBadge } from "@/components/sample-badge";
-import { formatChance, formatReturn, shortRecord } from "@/lib/forecast-words";
+import { formatChance, formatReturn, sessionsText, shortRecord } from "@/lib/forecast-words";
 import { formatDate, toneClass } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
@@ -63,7 +63,7 @@ function About({ rankings }: { rankings: ForecastRankings }) {
   return (
     <>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-semibold">Forecast model, {horizon} sessions ahead</span>
+        <span className="font-semibold">Forecast model, {sessionsText(horizon)} ahead</span>
         <StageBadge stage={model.stage} />
         {rankings.synthetic && <SampleBadge />}
       </p>
@@ -85,7 +85,7 @@ function About({ rankings }: { rankings: ForecastRankings }) {
       )}
       <More title="Track record in detail">
         <p className="pb-1 text-xs wrap-anywhere text-muted-foreground">Model {model.id}</p>
-        <Calibration model={model} />
+        <Calibration model={model} horizon={horizon} />
       </More>
     </>
   );
