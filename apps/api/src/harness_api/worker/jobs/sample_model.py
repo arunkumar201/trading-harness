@@ -14,11 +14,12 @@ from pathlib import Path
 
 import structlog
 from harness.calendar import SessionCalendar
-from harness.market import FIELDS
+from harness.market import FIELDS, MarketDataProvider
 from harness_prediction import (
     DEFAULT_SPECS,
     FileModelRegistry,
     ForecastSpec,
+    MarketData,
     TrainSettings,
     train,
 )
@@ -41,13 +42,12 @@ _AT_ONCE = 2
 _WAIT = timedelta(minutes=1)
 
 
-def _train(folder: Path, spec: ForecastSpec, settings: TrainSettings) -> str:
-    """Runs in a process of its own, which can be stopped while it trains."""
-    provider = loaded()
+def sample_data(provider: MarketDataProvider) -> MarketData:
+    """Every sample price there is."""
     panel = provider.panel([found.symbol for found in provider.instruments()])
     first, last = panel["close"].index[0].date(), provider.last_session()
     meta = provider.meta()
-    data = market_data_from_panel(
+    return market_data_from_panel(
         {name: panel[name] for name in FIELDS},
         source=meta.source,
         synthetic=True,
@@ -55,6 +55,11 @@ def _train(folder: Path, spec: ForecastSpec, settings: TrainSettings) -> str:
         # A month ahead, so that the next session is known.
         calendar=SessionCalendar(assume_weekdays=True).sessions(first, last + timedelta(days=30)),
     )
+
+
+def _train(folder: Path, spec: ForecastSpec, settings: TrainSettings) -> str:
+    """Runs in a process of its own, which can be stopped while it trains."""
+    data = sample_data(loaded())
     files = FileModelRegistry(folder / "models")
     return train(data, spec, settings, files, threads=_THREADS).model_id
 

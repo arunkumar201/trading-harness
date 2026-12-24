@@ -254,6 +254,10 @@ async def test_unadjusted_prices_make_no_case_of_falls(store: SqlRunStore) -> No
 # To change a prompt, copy it to the next version and point its agent there. A stored report names
 # the version it used, so the text behind that name must stay as it was.
 PINNED = {
+    "bear.v1": "6f779a7c7513e85b",  # pragma: allowlist secret
+    "bull.v1": "5cdb2d6efa197d31",  # pragma: allowlist secret
+    "debate.v1": "b666db0bda114592",  # pragma: allowlist secret
+    "risk_review.v1": "7727cf5584ce109e",  # pragma: allowlist secret
     "company.v1": "9aa14544e6858024",  # pragma: allowlist secret
     "market.v1": "80e4f073603c3a70",  # pragma: allowlist secret
     "news.v1": "d20321919965ddb5",  # pragma: allowlist secret
@@ -264,6 +268,7 @@ PINNED = {
     "risk.v1": "791c0dca15123799",  # pragma: allowlist secret
     "rules.v1": "ae5c5d804521f5db",  # pragma: allowlist secret
 }
+COMMITTEE = {"bull.v1", "bear.v1", "debate.v1", "risk_review.v1"}
 
 
 async def test_a_prompt_file_never_changes_once_it_has_a_version() -> None:
@@ -273,7 +278,9 @@ async def test_a_prompt_file_never_changes_once_it_has_a_version() -> None:
 
 async def test_a_report_names_the_prompts_it_used(store: SqlRunStore) -> None:
     report = await report_on(store, Scripted())
-    assert report.prompts == sorted(PINNED.keys() - {"news.v1"})  # news.v2 took its place
+    assert report.prompts == sorted(
+        PINNED.keys() - {"news.v1"} - COMMITTEE
+    )  # news.v2 took its place
 
 
 async def test_a_report_stored_before_sides_were_kept_still_loads(store: SqlRunStore) -> None:

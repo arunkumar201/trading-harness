@@ -33,6 +33,7 @@ def market_data_from_panel(
     point_in_time_universe: bool = False,
     calendar: Iterable[date] | None = None,
     suspended: frozenset[str] = frozenset(),
+    real_moves: frozenset[tuple[str, date]] = frozenset(),
 ) -> MarketData:
     """``panel`` holds one frame per field, with sessions down and symbols across.
 
@@ -83,5 +84,6 @@ def market_data_from_panel(
         source=source,
         point_in_time_universe=point_in_time_universe,
         suspended=suspended,
+        real_moves=real_moves,
         calendar=None if calendar is None else pd.DatetimeIndex(pd.to_datetime(list(calendar))),
     )

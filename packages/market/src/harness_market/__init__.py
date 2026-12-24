@@ -23,8 +23,9 @@ from harness_market.list_files import Listing, bse_listing, nse_listing
 from harness_market.live import LiveHub, serve
 from harness_market.manifest import DamagedStore, UnknownVersion
 from harness_market.quality import TickGate
-from harness_market.reference import InstrumentMaster, InstrumentVersion
+from harness_market.reference import InstrumentMaster, InstrumentVersion, NamesFile
 from harness_market.session import MarketCalendar, Phase, Session
+from harness_market.share_actions import ShareActionFile
 from harness_market.store import BarStore
 from harness_market.types import FeedEvent, Flag, Quality, Quote, Tick, TimeBar
 
@@ -56,10 +57,12 @@ __all__ = [
     "LiveMarketConnector",
     "MarketCalendar",
     "MarketFeed",
+    "NamesFile",
     "Phase",
     "Quality",
     "Quote",
     "Session",
+    "ShareActionFile",
     "StoredHistory",
     "Tick",
     "TickGate",

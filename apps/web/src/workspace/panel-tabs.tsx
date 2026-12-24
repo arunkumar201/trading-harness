@@ -35,25 +35,25 @@ export function PanelTabs<Id extends PanelId>({
       }}
       className="h-full min-h-0 gap-0 bg-card"
     >
-      <div className="flex h-7 shrink-0 items-center border-b">
+      <div className="flex h-8 shrink-0 items-center border-b bg-muted/20">
         <TabsList
           aria-label={label}
           variant="line"
-          className="h-7! min-w-0 flex-1 justify-start gap-0 overflow-x-auto p-0"
+          className="h-8! min-w-0 flex-1 justify-start gap-0 overflow-x-auto p-0"
         >
           {ids.map((id) => (
             <TabsTrigger
               key={id}
               value={id}
               data-panel={id}
-              className="h-full flex-none rounded-none border-0 px-2.5 text-xs after:bottom-0! after:bg-primary focus-visible:ring-2 focus-visible:ring-inset"
+              className="h-full flex-none rounded-none border-0 px-3 text-xs font-medium after:bottom-0! after:bg-primary focus-visible:ring-2 focus-visible:ring-inset data-[state=active]:text-foreground"
             >
               {panelTitle(id)}
               {id === "alerts" && <UnreadAlerts />}
             </TabsTrigger>
           ))}
         </TabsList>
-        {actions && <div className="flex shrink-0 items-center px-1">{actions}</div>}
+        {actions && <div className="flex shrink-0 items-center gap-0.5 px-1.5">{actions}</div>}
       </div>
       <TabsContent value={open} className="min-h-0">
         <PanelView id={open} />

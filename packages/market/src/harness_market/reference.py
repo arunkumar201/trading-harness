@@ -242,3 +242,26 @@ def _from_row(row: dict[str, str]) -> InstrumentVersion:
         closing_auction=row["closing_auction"].strip().lower() == "true",
         available_at=available_at,
     )
+
+
+class NamesFile:
+    """Each stock's name, sector and ISIN, for ``StoredHistory``, from the list beside the prices.
+
+    ``python -m harness_market.real_data names`` writes it. It is read again when it changes.
+    """
+
+    def __init__(self, folder: Path | str, exchange: str = "NSE") -> None:
+        self.path = Path(folder) / "instruments.csv"
+        self._exchange = exchange
+        self._read: tuple[tuple[int, int], dict[str, Instrument]] | None = None
+
+    def details(self) -> dict[str, Instrument]:
+        try:
+            found = self.path.stat()
+        except FileNotFoundError:
+            return {}
+        stamp = found.st_mtime_ns, found.st_size
+        if self._read is None or self._read[0] != stamp:
+            master = InstrumentMaster.from_csv(self.path)
+            self._read = stamp, master.details(self._exchange, datetime.now(IST).date())
+        return self._read[1]

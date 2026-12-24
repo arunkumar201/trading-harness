@@ -11,7 +11,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { CATEGORY_LABELS, SEVERITY_LABELS } from "./event-text";
+import { CATEGORY_LABELS, COUNTRIES, countryName, SEVERITY_LABELS } from "./event-text";
 import {
   isCategory,
   isSeverity,
@@ -28,14 +28,28 @@ export function HeadlineFilters({
   onCategory,
   severity,
   onSeverity,
+  country,
+  onCountry,
 }: {
   category: Category | null;
   onCategory: (category: Category | null) => void;
   severity: Severity | null;
   onSeverity: (severity: Severity | null) => void;
+  country: string | null;
+  onCountry: (country: string | null) => void;
 }) {
+  // The one of the address stays in the list, also when it is none of ours.
+  const countries = [...new Set<string>([...COUNTRIES, ...(country ? [country] : [])])];
   return (
     <>
+      <Filter
+        label="Country"
+        value={country ?? "all"}
+        onChange={(value) => onCountry(value === "all" ? null : value)}
+      >
+        <SelectItem value="all">All countries</SelectItem>
+        <Options labels={Object.fromEntries(countries.map((one) => [one, countryName(one)]))} />
+      </Filter>
       <Filter
         label="Category"
         value={category ?? "all"}

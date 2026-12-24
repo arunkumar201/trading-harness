@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 from zoneinfo import available_timezones
 
 from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
+from harness.money import Rupees
 from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
+from harness_analysis.leads import Lead
 from harness_research.mapping import LinkedEvent
 from pydantic import (
     AfterValidator,
@@ -627,6 +630,9 @@ class AuditEntry(BaseModel):
     user_change: AuditUserChange | None = Field(
         description="Only for an admin, and only when a user was added, changed or removed."
     )
+    integration: str | None = Field(
+        description="The title of the integration that was turned on or off or got new settings."
+    )
 
 
 class AuditPage(BaseModel):
@@ -1067,6 +1073,24 @@ class LimitsRequest(_Body):
         return value
 
 
+class DraftView(BaseModel):
+    """An order waiting for a person's confirm."""
+
+    id: str
+    ticket: OrderTicket
+    estimated_value: Rupees
+    estimated_charges: Rupees
+    draft_hash: str
+    expires_at: datetime
+
+
+class DraftList(BaseModel):
+    """``synthetic``: the estimates come from sample prices."""
+
+    drafts: list[DraftView]
+    synthetic: bool
+
+
 class ConfirmDraftRequest(_Body):
     """``draft_hash`` comes from the draft on the person's screen."""
 
@@ -1210,6 +1234,72 @@ class WorkspaceRequest(_Body):
     version: int = Field(ge=0, description="The version that was changed. 0 when none was saved.")
 
 
+class AssistantSettings(_Body):
+    """A person's own wishes for the assistant. A limit that is null is the server's own."""
+
+    instructions: str = Field(default="", max_length=4000)
+    max_steps: int | None = Field(default=None, ge=1)
+    max_tokens: int | None = Field(default=None, ge=1000)
+
+
+class AssistantSettingsView(AssistantSettings):
+    most_steps: int
+    most_tokens: int
+    model: str | None = Field(description="Null when no AI model is connected.")
+
+
+class AssistantToolView(BaseModel):
+    name: str
+    description: str
+    effect: Effect
+    on: bool
+
+
+class AssistantToolList(BaseModel):
+    tools: list[AssistantToolView]
+
+
+class AssistantToolSwitch(_Body):
+    on: bool
+
+
+_OneLine = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\r\n]+$")]
+
+
+class AssistantSkill(_Body):
+    name: _OneLine = Field(max_length=60)
+    description: _OneLine = Field(max_length=200)
+    body: str = Field(min_length=1, max_length=4000, description="Markdown.")
+
+
+class AssistantSkillView(AssistantSkill):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    updated_at: datetime
+
+
+class AssistantSkillList(BaseModel):
+    skills: list[AssistantSkillView]
+    most: int
+
+
+class AssistantFact(_Body):
+    fact: _OneLine = Field(max_length=300)
+
+
+class AssistantFactView(AssistantFact):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    created_at: datetime
+
+
+class AssistantFactList(BaseModel):
+    facts: list[AssistantFactView]
+    most: int
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)
@@ -1275,10 +1365,12 @@ class RejectedPrice(BaseModel):
 
 
 class DailySourceStatus(BaseModel):
-    """One source of daily prices. A session counts from 08:00 IST the next day."""
+    """One source of daily files. A session counts from 08:00 IST the next day."""
 
-    source: Literal["sample", "nse", "bse"]
+    source: Literal["sample", "nse", "bse", "announcements"]
     synthetic: bool
+    collecting: bool = Field(description="The worker asks for each new day")
+    on_screen: bool = Field(description="The app's prices are these")
     last_complete_session: date | None
     expected_session: date | None
     late: bool
@@ -1371,3 +1463,251 @@ class CustomerPlanRequest(_Body):
 
 class PlanRequest(_Body):
     plan: PlanKey
+
+
+class BrokerView(BaseModel):
+    id: str
+    title: str
+    sample: bool = Field(description="A practice broker inside this app, with made-up figures.")
+    markets: list[str]
+    currencies: list[str]
+    notice: str = Field(description="What to read before connecting.")
+    state: Literal["not_connected", "waiting", "connected", "login_needed"] = Field(
+        description="`login_needed`: connected, but the broker's login for today has ended."
+    )
+    account_label: str | None
+    connected_at: datetime | None
+    expires_at: datetime | None = Field(description="When today's login ends.")
+
+
+class BrokerList(BaseModel):
+    brokers: list[BrokerView]
+
+
+class BrokerLogin(BaseModel):
+    state: str = Field(description="Send it back with what the login returns. Works once.")
+    login_url: str | None = Field(
+        description="The broker's own login page, or null when the app shows the login itself."
+    )
+
+
+class BrokerCallbackRequest(_Body):
+    state: str = Field(min_length=1, max_length=200)
+    code: str = Field(min_length=1, max_length=1024)
+
+
+class McpKeyView(BaseModel):
+    id: str
+    name: str
+    created_at: datetime
+    expires_at: datetime
+    last_used_at: datetime | None
+
+
+class McpKeyList(BaseModel):
+    path: str = Field(description="Where an assistant connects, on the address of this app.")
+    keys: list[McpKeyView]
+
+
+class NewMcpKey(McpKeyView):
+    path: str
+    key: str = Field(description="Shown this once.")
+
+
+class McpKeyRequest(_Body):
+    name: str = Field(min_length=1, max_length=60, description="Which assistant it is for.")
+
+
+class GoalRunView(BaseModel):
+    id: str
+    scheduled: bool = Field(description="By the clock, and not because someone asked for it now.")
+    status: Literal["waiting", "running", "done", "failed"]
+    error: str | None = Field(description="Why it failed.")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class GoalRunList(BaseModel):
+    runs: list[GoalRunView]
+
+
+class GoalReport(GoalRunView):
+    report: str = Field(description="Markdown. Of a failed run, what it had written until then.")
+    tool_calls: list[ChatToolCall]
+
+
+class GoalView(BaseModel):
+    id: str
+    text: str
+    at: str = Field(description="India time, such as `18:00`.")
+    weekday: int | None = Field(description="0 is Monday. Null: every day.")
+    ends_on: date = Field(description="The last day it runs.")
+    created_at: datetime
+    state: Literal["active", "paused", "ended"]
+    next_run_at: datetime | None
+    newest_run: GoalRunView | None
+
+
+class GoalList(BaseModel):
+    goals: list[GoalView]
+    most_active: int = Field(description="How many one person can have running at once.")
+
+
+class GoalRequest(_Body):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+    at: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="India time.")
+    weekday: int | None = Field(ge=0, le=6, description="0 is Monday. Null: every day.")
+    ends_on: date = Field(description="At most 90 days from today.")
+
+
+class PauseGoalRequest(_Body):
+    paused: bool
+
+
+class LeadView(Lead):
+    symbol: str
+    name: str
+
+
+class LeadsView(BaseModel):
+    day: date | None
+    """The session the list was picked from, and the date of its prices. Null: nothing saved."""
+    synthetic: bool
+    recorded_at: datetime | None = None
+    unlisted_day: date | None = None
+    """A newer session whose prices are in and whose list is not saved, or not yet."""
+    leads: list[LeadView] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+
+
+class LeadMessage(BaseModel):
+    day: date
+    sent: bool = Field(description="The mail server took it. If not, it isn't tried again.")
+
+
+class LeadMessagesView(BaseModel):
+    """Whether the caller gets the evening's leads by e-mail."""
+
+    on: bool
+    when_empty: bool = Field(description="A message also on a day without a lead.")
+    available: bool = Field(description="There is a mail server, and an address to send to.")
+    email: str | None = Field(description="Of the caller's own account. It goes nowhere else.")
+    last: LeadMessage | None
+
+
+class LeadMessagesRequest(_Body):
+    on: bool
+    when_empty: bool
+
+
+class LeadResult(BaseModel):
+    """One lead, bought at the next open and sold ``horizon`` sessions later, after charges."""
+
+    horizon: int
+    status: Literal["open", "done", "no_result"]
+    ended_on: date | None = None
+    return_pct: float | None = None
+    average_pct: float | None = None
+    """The average stock of the scan over the same days, after the same charges."""
+
+
+class LeadRecordRow(BaseModel):
+    day: date
+    instrument_id: str
+    symbol: str
+    name: str
+    rank: int
+    rules: list[str]
+    close: Decimal
+    invalid_below: Decimal
+    broken: bool | None
+    """Whether a price went under ``invalid_below``. Null: not worked out."""
+    results: list[LeadResult]
+
+
+LeadRule = Literal["breakout", "announcement"]
+
+
+class LeadRuleRequest(_Body):
+    rule: LeadRule
+
+
+class LeadWorstRun(BaseModel):
+    """The most lead days in a row that did worse than the average stock."""
+
+    first: date
+    last: date
+    days: int
+    difference_pct: float
+
+
+class LeadRuleResult(BaseModel):
+    """All past leads of one rule over one time span. A mean is null when none has finished."""
+
+    horizon: int
+    leads: int
+    """Finished ones. The means are over these."""
+    lead_days: int
+    open: int
+    without_result: int
+    """There was nothing to buy at the next open."""
+    stopped: int
+    """Did not trade on the last day, so the price before that counts."""
+    gained_pct: float | None
+    beat_average_pct: float | None
+    before_charges_pct: float | None
+    mean_return_pct: float | None
+    """After charges, like ``mean_average_pct``."""
+    mean_average_pct: float | None
+    difference_pct: float | None
+    error_pct: float | None
+    """The plain error of ``difference_pct``. The real one is larger."""
+    worst_run: LeadWorstRun | None
+
+
+class LeadRuleReport(BaseModel):
+    source: str
+    synthetic: bool
+    """Made-up prices prove nothing about a rule."""
+    data_version: str
+    first: date
+    last: date
+    days: int
+    """Sessions on which the rule was asked."""
+    quiet_days: int
+    stocks: int
+    charges: str
+    needed: int
+    """Fewer finished leads than this are too few to judge the rule by."""
+    results: list[LeadRuleResult]
+    cautions: list[str]
+
+
+class LeadRuleTest(BaseModel):
+    id: str
+    rule: LeadRule
+    state: Literal["queued", "running", "done", "failed"]
+    synthetic: bool
+    error: str | None = None
+    report: LeadRuleReport | None = None
+
+
+class LeadTotal(BaseModel):
+    horizon: int
+    finished: int
+    open: int
+    without_result: int
+    beat_average: int
+    mean_return_pct: float | None
+    mean_average_pct: float | None
+    enough: bool
+
+
+class LeadRecordView(BaseModel):
+    synthetic: bool
+    needed: int
+    """Fewer finished leads than this are too few to judge the rules by."""
+    totals: list[LeadTotal]
+    rows: list[LeadRecordRow]
+    count: int
+    """Leads in all, of which ``rows`` is one page."""

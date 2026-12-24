@@ -1,6 +1,14 @@
 import { expect, it } from "vitest";
 
-import { formatAge, formatInr, formatInrWhole, formatPrice, formatSignedInr } from "./format";
+import {
+  formatAge,
+  formatIn,
+  formatInr,
+  formatInrWhole,
+  formatPrice,
+  formatSignedInr,
+  formatUnits,
+} from "./format";
 
 it.each([
   ["0.01", "₹0.01"],
@@ -32,6 +40,20 @@ it("rounds text and numbers alike, and shows a dash for what is no amount", () =
   for (const nothing of ["", "ten", "NaN", "1e5", null, undefined, Number.NaN]) {
     expect(formatInr(nothing)).toBe("–");
   }
+});
+
+it("shows an amount in its own currency, and a part of a share", () => {
+  expect(formatIn("USD", "1234567.5")).toBe("$1,234,567.50");
+  expect(formatIn("INR", "1234567.5")).toBe("₹12,34,567.50");
+  expect(formatIn("INR", "84.2575")).toBe("₹84.2575");
+  expect(formatIn("INR", "-91650.00")).toBe("-₹91,650.00");
+  expect(["148.80", "-58.75", "0.00"].map((v) => formatIn("USD", v, { signed: true }))).toEqual([
+    "+$148.80",
+    "-$58.75",
+    "$0.00",
+  ]);
+  expect(formatIn("USD", "ten")).toBe("–");
+  expect(["12", "-1", "0.125"].map(formatUnits)).toEqual(["12", "-1", "0.125"]);
 });
 
 it("rounds ages down to one unit", () => {

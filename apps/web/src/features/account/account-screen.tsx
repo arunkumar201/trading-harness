@@ -7,8 +7,10 @@ import {
   DownloadIcon,
   GaugeIcon,
   KeyRoundIcon,
+  LandmarkIcon,
   type LucideIcon,
   MonitorSmartphoneIcon,
+  PlugIcon,
   TableIcon,
   UsersIcon,
 } from "lucide-react";
@@ -18,9 +20,12 @@ import { useSession } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
+import { Card } from "@/components/ui/card";
 import { UsersSection } from "@/features/admin";
 import { AlertTargetsPage } from "@/features/alert-targets";
+import { AssistantsPage } from "@/features/assistants";
 import { PlanPage } from "@/features/billing";
+import { BrokersPage } from "@/features/brokers";
 import { InvitationsSection } from "@/features/invitations";
 import { OrganisationsPage } from "@/features/platform";
 import { SignedInAs } from "@/features/session/signed-in-as";
@@ -64,6 +69,20 @@ const YOURS: Place[] = [
     lead: "Which alerts reach you, how, and when it should be quiet. This is for you alone.",
     icon: BellRingIcon,
     page: AlertsPage,
+  },
+  {
+    path: "/account/brokers",
+    title: "Brokers",
+    lead: "Connect your broker to see what you hold there. The app only reads: it places no orders.",
+    icon: LandmarkIcon,
+    page: BrokersPage,
+  },
+  {
+    path: "/account/assistants",
+    title: "Assistants",
+    lead: "Let an AI assistant that you already use look things up here.",
+    icon: PlugIcon,
+    page: AssistantsPage,
   },
   {
     path: "/account/data",
@@ -134,13 +153,23 @@ const PLATFORM: Place[] = [
 ];
 const PLACES = [...YOURS, ...EVERYONES, ...PLATFORM];
 
-export const isAccountPath = (path: string): boolean =>
-  path === "/account" || path.startsWith("/account/");
+/** Maps `/settings` and `/settings/*` aliases onto canonical `/account` paths. */
+export function normalizeSettingsPath(path: string): string {
+  if (path === "/settings" || path === "/settings/") return "/account";
+  if (path.startsWith("/settings/")) return `/account${path.slice("/settings".length)}`;
+  return path;
+}
+
+export const isAccountPath = (path: string): boolean => {
+  const normalized = normalizeSettingsPath(path);
+  return normalized === "/account" || normalized.startsWith("/account/");
+};
 
 export function AccountScreen({ path }: { path: string }) {
   const session = useSession().data;
   const isAdmin = session?.role === "admin";
-  const place = PLACES.find((one) => one.path === path);
+  const normalizedPath = normalizeSettingsPath(path);
+  const place = PLACES.find((one) => one.path === normalizedPath);
   const Page = place?.page;
   const menu = (places: Place[]) =>
     places.map((one) => ({ ...one, locked: Boolean(one.admin) && !isAdmin }));
@@ -154,7 +183,7 @@ export function AccountScreen({ path }: { path: string }) {
         { title: "Workspace", places: menu(EVERYONES) },
         ...(session?.operator ? [{ title: "Server", places: menu(PLATFORM) }] : []),
       ]}
-      path={path}
+      path={normalizedPath}
       title={place?.title ?? "There is no such page"}
       lead={place?.lead ?? "Choose one from the menu."}
     >
@@ -167,10 +196,10 @@ function UsersPage() {
   const refusal = useRefusal("admin", "Managing users");
   if (refusal) return <EmptyState title="For admins only">{refusal}</EmptyState>;
   return (
-    <div className="grid gap-4">
-      <div className="@container overflow-hidden rounded-lg border bg-card">
+    <div className="grid gap-5">
+      <Card className="@container gap-0 overflow-hidden py-0">
         <UsersSection title="Everyone with an account" heading="h2" />
-      </div>
+      </Card>
       <InvitationsSection />
     </div>
   );

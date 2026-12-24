@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from api_support import PROVIDER, Client, Connect
 from harness.market import SyntheticProvider
 from harness.paper import OrderTicket
@@ -18,6 +19,7 @@ from harness_api.db import (
     Base,
     PaperAccountRow,
     PaperOrderRow,
+    alembic_config,
     create_engine,
     create_sessions,
     downgrade,
@@ -70,6 +72,26 @@ async def test_a_migration_that_stops_half_way_can_run_again(database_url: str) 
         await migrate(engine)
     finally:
         await engine.dispose()
+
+
+def test_the_migrations_are_one_line() -> None:
+    scripts = ScriptDirectory.from_config(alembic_config())
+    assert scripts.get_heads() == ["0103"]
+    assert not [one.revision for one in scripts.walk_revisions() if one.is_merge_point]
+
+
+@pytest.mark.parametrize("released", ["0018", "0026"])
+async def test_a_database_from_before_the_integrations_gets_them(
+    database_url: str, released: str
+) -> None:
+    """0018 is on main, and 0026 was the newest before the integrations came in as 0080."""
+    engine = create_engine(database_url)
+    await migrate(engine, released)
+    await migrate(engine)
+    async with engine.connect() as connection:
+        tables = await connection.run_sync(lambda c: inspect(c).get_table_names())
+    await engine.dispose()
+    assert {"integrations", "watchlists", "macro_values", "ai_usage"} <= set(tables)
 
 
 @pytest.mark.parametrize("_round", range(5))  # it takes some luck to make them collide

@@ -1,9 +1,10 @@
 """Backtests for NSE and BSE stocks that run on the paper trading code."""
 
+from harness.charges import Charges, Rates, charges_for, rates_on
+
 from harness_backtest.account import DatedPaperAccount
 from harness_backtest.bands import BandRow, PriceBands
 from harness_backtest.canary import Lookahead, check_lookahead
-from harness_backtest.charges import Charges, Rates, charges_for, rates_on
 from harness_backtest.engine import RunResult, Split, TradingRun, run_backtest
 from harness_backtest.replay import IndexUniverse, ReplayProvider
 from harness_backtest.report import build_report

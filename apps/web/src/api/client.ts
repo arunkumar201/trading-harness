@@ -1,5 +1,14 @@
+import type { Scan, ScanQuery } from "./http/analysis-shapes";
 import type {
+  AssistantMemory,
+  AssistantSettings,
+  DraftList,
+  AssistantSkills,
+  SkillDraft,
+  AssistantTool,
+  AssistantWishes,
   AccountSnapshot,
+  AiUsage,
   AlertChoices,
   AlertChoicesChange,
   AlertTarget,
@@ -7,6 +16,7 @@ import type {
   AnnouncementsData,
   AuditFilter,
   AuditPage,
+  Backfill,
   BacktestJob,
   BacktestRules,
   BacktestRun,
@@ -14,6 +24,9 @@ import type {
   BacktestSpec,
   BacktestStarted,
   BarSeries,
+  Broker,
+  BrokerLogin,
+  BrokerPortfolio,
   Billing,
   ChatEvent,
   CompanyAnswer,
@@ -23,20 +36,49 @@ import type {
   ConversationSummary,
   Customer,
   CustomerPlan,
+  DailySource,
   DownloadedFile,
   EventFilter,
   EventsData,
+  ExperimentDetail,
+  ExperimentsView,
+  FactorList,
+  FactorRun,
+  FactorRuns,
+  FactorSpec,
   FeedState,
   ForecastHistory,
   ForecastRankings,
+  GoalList,
+  LeadRecord,
+  LeadMessages,
+  LeadMessagesChoice,
+  LeadRule,
+  LeadRuleTest,
+  Leads,
+  GoalReport,
+  GoalRun,
   GuideData,
   ImpactsData,
   InstrumentList,
+  Integration,
+  IntegrationChange,
+  IntegrationSummary,
+  IntegrationTestResult,
   Invitation,
+  JobFilter,
   Layout,
   LimitSet,
+  MacroDetail,
+  MacroList,
   MarketOverview,
   MarketRegime,
+  ModelDetail,
+  ModelsView,
+  ModelTraining,
+  NewGoal,
+  McpKeys,
+  NewMcpKey,
   NewLink,
   NewUser,
   Offer,
@@ -48,7 +90,15 @@ import type {
   PaperPerformance,
   Permission,
   Plan,
+  PlatformBackups,
+  PlatformEvents,
+  PlatformJob,
+  PlatformJobs,
+  PlatformOverview,
+  PlatformPage,
   QuoteBatch,
+  ResearchEvent,
+  ResearchOptions,
   RiskData,
   Role,
   SavedWatchlist,
@@ -56,12 +106,15 @@ import type {
   ScreenerData,
   ServicesData,
   Session,
+  SettingValue,
   SignInWays,
+  StageRequest,
   StatusData,
   StockForecasts,
   Timeframe,
   ToolResult,
   TradingState,
+  TrainRequest,
   TwoStepSetup,
   User,
   UserChange,
@@ -103,6 +156,8 @@ export interface HarnessApi {
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
   getBars(symbol: string, timeframe: Timeframe, options?: CallOptions): Promise<BarSeries>;
   getScreener(options?: CallOptions): Promise<ScreenerData>;
+  /** One page of the technical readings. Status 409 while Live analysis is switched off. */
+  scanReadings(query: ScanQuery, options?: CallOptions): Promise<Scan>;
   /** Sends a first price for every symbol, then changes, until the returned function is called. */
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 
@@ -140,6 +195,10 @@ export interface HarnessApi {
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
   /** Resolves at once. A run without a report yet is in `listBacktestJobs` until it is done. */
+  /** What research may be started now. */
+  getResearchOptions(options?: CallOptions): Promise<ResearchOptions>;
+  /** Every step of a run so far, then each new one. Ends when the run does. */
+  streamResearch(id: string, options?: CallOptions): AsyncIterable<ResearchEvent>;
   startBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestStarted>;
   /** Runs that wait or run now, and those of the last day that failed or were cancelled. */
   listBacktestJobs(options?: CallOptions): Promise<BacktestJob[]>;
@@ -148,6 +207,14 @@ export interface HarnessApi {
   /** Finished runs, newest first. */
   listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
+
+  // The factor lab. Each rejects with code "integration_off" while it is off.
+  getFactors(options?: CallOptions): Promise<FactorList>;
+  /** Your own, newest first and without their results. */
+  listFactorRuns(options?: CallOptions): Promise<FactorRuns>;
+  getFactorRun(id: string, options?: CallOptions): Promise<FactorRun>;
+  startFactorRun(spec: FactorSpec): Promise<FactorRun>;
+  cancelFactorRun(id: string): Promise<FactorRun>;
 
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
   /** The account at each close, with its return, its risk and a benchmark. */
@@ -169,6 +236,8 @@ export interface HarnessApi {
    * is not that of the saved order.
    */
   confirmDraft(id: string, draftHash: string): Promise<OrderView>;
+  /** Drafts that can still be confirmed, newest first. */
+  getDrafts(options?: CallOptions): Promise<DraftList>;
   /** Throws a draft away, so it can't be confirmed from anywhere. */
   dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;
@@ -197,6 +266,31 @@ export interface HarnessApi {
   /** For good. Orders, alerts and runs that came from it stay. */
   deleteConversation(id: string): Promise<void>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
+
+  /** The newest saved list of daily leads. */
+  getLeads(options?: CallOptions): Promise<Leads>;
+  /** Every past lead, newest first, and totals over all of them. */
+  getLeadRecord(options?: CallOptions): Promise<LeadRecord>;
+  /** Resolves at once. The same prices are tested once, so asking again gives the same test. */
+  testLeadRule(rule: LeadRule): Promise<LeadRuleTest>;
+  getLeadMessages(options?: CallOptions): Promise<LeadMessages>;
+  /** For the person who is signed in, and nobody else. */
+  setLeadMessages(choice: LeadMessagesChoice): Promise<LeadMessages>;
+  getLeadRuleTest(id: string, options?: CallOptions): Promise<LeadRuleTest>;
+
+  /** What the assistant looks at by itself for this person. Every run of one only reads. */
+  listGoals(options?: CallOptions): Promise<GoalList>;
+  /** Rejects with status 409 when as many run as one person may have. */
+  createGoal(goal: NewGoal): Promise<GoalList>;
+  /** Pauses it, or takes it up again. */
+  pauseGoal(id: string, paused: boolean): Promise<GoalList>;
+  /** For good, with its reports. */
+  deleteGoal(id: string): Promise<GoalList>;
+  /** One more run now. Resolves to the runs, with the new one waiting. */
+  runGoal(id: string): Promise<GoalRun[]>;
+  /** Newest first. */
+  listGoalRuns(id: string, options?: CallOptions): Promise<GoalRun[]>;
+  getGoalReport(id: string, run: string, options?: CallOptions): Promise<GoalReport>;
 
   getSession(options?: CallOptions): Promise<Session>;
   /**
@@ -235,6 +329,21 @@ export interface HarnessApi {
   /** What each role may do. */
   listPermissions(options?: CallOptions): Promise<Permission[]>;
 
+  /** The macro series that an operator chose. Rejects with "integration_off" while OpenBB is off. */
+  getMacroSeries(options?: CallOptions): Promise<MacroList>;
+  /** One of them over the last `days`, with the stocks that rules link it to. */
+  getMacroDetail(id: string, days: number, options?: CallOptions): Promise<MacroDetail>;
+
+  /** The daily prices that the backend collects, and how complete they are. */
+  getDailySources(options?: CallOptions): Promise<DailySource[]>;
+  listBackfills(options?: CallOptions): Promise<Backfill[]>;
+  /** For an operator. Days that are complete are left alone, so asking again is safe. */
+  startBackfill(days: Pick<Backfill, "source" | "start" | "end">): Promise<Backfill>;
+  cancelBackfill(id: string): Promise<Backfill>;
+
+  /** Which integrations are on, for every role. */
+  getIntegrations(options?: CallOptions): Promise<IntegrationSummary[]>;
+
   // For admins only. A change rejects with code "fresh_login_required" when the sign-in is too old.
   listUsers(options?: CallOptions): Promise<User[]>;
   addUser(user: NewUser): Promise<User>;
@@ -245,9 +354,37 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
+  /** What the AI models cost the caller's organisation over the last `days`. */
+  getAiUsage(days: number, options?: CallOptions): Promise<AiUsage>;
+
+  // From here to `getBackups` for an operator of the server.
+  listIntegrations(options?: CallOptions): Promise<Integration[]>;
+  /** Rejects with status 409 when someone else changed it since `change.revision`. */
+  changeIntegration(id: string, change: IntegrationChange): Promise<Integration>;
+  /** Asks the service behind it, with these settings. Saves nothing. */
+  testIntegration(
+    id: string,
+    settings: Record<string, SettingValue>,
+  ): Promise<IntegrationTestResult>;
+  listModels(options?: CallOptions): Promise<ModelsView>;
+  getModel(id: string, options?: CallOptions): Promise<ModelDetail>;
+  /** The worker trains it. Ask `listModels` how it goes. */
+  trainModel(request: TrainRequest): Promise<ModelTraining>;
+  cancelTraining(id: string): Promise<ModelTraining>;
+  /** The worker makes the change, so the answer may still have `moving_to`. */
+  moveModel(id: string, request: StageRequest): Promise<ModelDetail>;
+  listExperiments(options?: CallOptions): Promise<ExperimentsView>;
+  getExperiment(id: string, options?: CallOptions): Promise<ExperimentDetail>;
+  getPlatformHealth(options?: CallOptions): Promise<PlatformOverview>;
+  /** Those that changed last come first. */
+  listJobs(filter: JobFilter, options?: CallOptions): Promise<PlatformJobs>;
+  /** Runs a failed or cancelled job again. Rejects with status 409 for any other. */
+  retryJob(key: string): Promise<PlatformJob>;
+  cancelJob(key: string): Promise<PlatformJob>;
+  getPlatformEvents(onlyWaiting: boolean, options?: CallOptions): Promise<PlatformEvents>;
+  getBackups(options?: CallOptions): Promise<PlatformBackups>;
   /** A ZIP file with what everyone shares, and the activity log. No one's private work is in it. */
   exportOrganisation(): Promise<DownloadedFile>;
-  /** The customer's plan and what is used of it. */
   // Links that let one person in. The first four are for an admin.
   listInvitations(options?: CallOptions): Promise<Invitation[]>;
   /** With an address, on a server that sends e-mail, the link goes there and isn't in the answer. */
@@ -273,6 +410,8 @@ export interface HarnessApi {
     change: { name?: string; suspended?: boolean; closed?: boolean },
   ): Promise<Customer>;
   inviteAdmin(slug: string): Promise<NewLink>;
+  /** `before` is the `next` of the page before this one, and null for the newest. */
+  listPlatformActivity(before: number | null, options?: CallOptions): Promise<PlatformPage>;
   /** The plan of one customer, and numbers of what it uses. */
   getCustomerPlan(slug: string, options?: CallOptions): Promise<Billing>;
   setCustomerPlan(slug: string, change: CustomerPlan): Promise<Billing>;
@@ -296,6 +435,38 @@ export interface HarnessApi {
   /** Rejects with the reason when the message did not arrive. */
   testAlertTarget(channel: AlertTarget["channel"]): Promise<void>;
 
+  // The person's own brokers, to read only. Nothing here places an order.
+  listBrokers(options?: CallOptions): Promise<Broker[]>;
+  /** Begins a login. Rejects with code "fresh_login_required" when the sign-in is too old. */
+  connectBroker(broker: string): Promise<BrokerLogin>;
+  /** What the login sent back. Status 409 means it ran out or was used. */
+  finishBrokerLogin(broker: string, login: { state: string; code: string }): Promise<Broker[]>;
+  disconnectBroker(broker: string): Promise<Broker[]>;
+  /** Status 409 means today's login has ended. */
+  getBrokerPortfolio(broker: string, options?: CallOptions): Promise<BrokerPortfolio>;
+
+  getAssistantSettings(options?: CallOptions): Promise<AssistantSettings>;
+  saveAssistantSettings(wishes: AssistantWishes): Promise<AssistantSettings>;
+  getAssistantTools(options?: CallOptions): Promise<AssistantTool[]>;
+  /** For the person's chats and scheduled runs. */
+  switchAssistantTool(name: string, on: boolean): Promise<AssistantTool[]>;
+
+  getAssistantSkills(options?: CallOptions): Promise<AssistantSkills>;
+  /** A null id adds one. Rejects with code "conflict" for a taken name or too many. */
+  saveAssistantSkill(id: string | null, draft: SkillDraft): Promise<AssistantSkills>;
+  removeAssistantSkill(id: string): Promise<AssistantSkills>;
+
+  getAssistantMemory(options?: CallOptions): Promise<AssistantMemory>;
+  saveAssistantFact(fact: string): Promise<AssistantMemory>;
+  removeAssistantFact(id: string): Promise<AssistantMemory>;
+
+  // Keys for the person's own assistant, which can only read with one.
+  listMcpKeys(options?: CallOptions): Promise<McpKeys>;
+  /** Rejects with code "fresh_login_required" when the sign-in is too old. */
+  createMcpKey(name: string): Promise<NewMcpKey>;
+  removeMcpKey(id: string): Promise<McpKeys>;
+
+  /** The customer's plan and what is used of it. */
   getBilling(options?: CallOptions): Promise<Billing>;
   /** The answer still has the old plan while the billing provider has to confirm the change. */
   changePlan(plan: Plan["key"]): Promise<Billing>;

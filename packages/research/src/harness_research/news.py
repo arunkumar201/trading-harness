@@ -137,6 +137,16 @@ class ToolNews:
         )
 
 
+class SwitchedNews:
+    """The real news while it is on, and the sample while it is off. Asked at every reading."""
+
+    def __init__(self, is_live: Callable[[], bool], live: NewsSource, sample: NewsSource) -> None:
+        self._is_live, self._live, self._sample = is_live, live, sample
+
+    async def latest(self) -> NewsFeed:
+        return await (self._live if self._is_live() else self._sample).latest()
+
+
 class Match(BaseModel):
     """An item that bears on a stock, how closely, and the words that say so."""
 

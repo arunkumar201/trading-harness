@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 from api_support import Client, Connect, FakeWorldMonitor, backtest_in, backtest_worker
+from fastapi.routing import iter_route_contexts
 from harness.market import BhavcopyProvider
 from harness_api.app import create_app
+from harness_api.integrations.routes import added_routes
 from harness_api.settings import Settings
 
 ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 2}
@@ -45,11 +47,17 @@ async def test_services_and_tools(client: Client) -> None:
         "worldmonitor",
         "announcements",
         "analysis",
+        "quotes",
         "analyst",
+        "ai_research",
         "app",
         "monitoring",
         "forecasts",
+        "models",
         "proposals",
+        "screener",
+        "brokers",
+        "skills",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
     assert "WORLDMONITOR_URL" in by_name["worldmonitor"]["setup"]  # this machine is the owner
@@ -68,35 +76,34 @@ async def test_services_and_tools(client: Client) -> None:
         "get_factor_ic",
         "get_paper_account",
         "get_paper_performance",
+        "get_broker_holdings",
         "draft_paper_order",
         "cancel_paper_order",
-        "get_world_events",
         "start_research",
         "get_research_report",
         "list_research_runs",
         "cancel_research",
         "get_stock_news",
         "get_event_impacts",
-        "get_world_market_data",
         "get_company_announcements",
         "get_quote",
         "get_stock_forecast",
+        "get_forecast_rankings",
         "get_service_status",
         "get_live_analysis",
         "scan_live_analysis",
         "get_analysis_events",
         "propose_alert",
         "propose_watchlist_change",
+        "screen_stocks",
+        "load_skill",
+        "propose_memory",
         "create_alert",
         "list_alerts",
         "set_alert_enabled",
         "delete_alert",
         "list_notifications",
         "mark_notifications_read",
-        "list_forecasts",
-        "get_forecast",
-        "get_forecast_scorecard",
-        "list_model_states",
         "list_audit_log",
     }
     assert tools["draft_paper_order"]["effect"] == "simulate"
@@ -164,7 +171,7 @@ async def test_market_screener(client: Client) -> None:
     row = found["rows"][0]
     assert set(row) == {
         *("symbol", "name", "sector", "last", "change_pct", "volume"),
-        *("rsi_14", "sma_50", "high_52w", "low_52w"),
+        *("volume_ratio", "delivery_pct", "rsi_14", "sma_50", "high_52w", "low_52w"),
     }
     bars = (await client.get(f"/api/v1/market/bars/{row['symbol']}?days=30")).json()["bars"]
     assert (row["last"], row["volume"]) == (bars[-1]["close"], bars[-1]["volume"])
@@ -465,7 +472,13 @@ async def test_empty_price_store_is_explained(database_url: str, tmp_path: Path)
 
 def test_openapi_covers_the_contract() -> None:
     schema = create_app(Settings()).openapi()
-    assert {f"{m.upper()} {p}" for p, item in schema["paths"].items() for m in item} == {
+    # Each integration brings its own, and docs/contract.md lists them: see the next test.
+    added = {
+        f"{method} {route.path}"
+        for route in iter_route_contexts(added_routes().routes)
+        for method in route.methods or ()
+    }
+    assert {f"{m.upper()} {p}" for p, item in schema["paths"].items() for m in item} - added == {
         "GET /healthz",
         "GET /readyz",
         "GET /api/v1/session",
@@ -486,13 +499,61 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
         "GET /api/v1/permissions",
+        "GET /api/v1/invitations",
+        "POST /api/v1/invitations",
+        "DELETE /api/v1/invitations/{invitation_id}",
+        "POST /api/v1/users/{name}/link",
+        "POST /api/v1/join",
+        "POST /api/v1/join/look",
+        "GET /api/v1/billing",
+        "POST /api/v1/billing/plan",
+        "GET /api/v1/platform/organisations",
+        "POST /api/v1/platform/organisations",
+        "PATCH /api/v1/platform/organisations/{slug}",
+        "POST /api/v1/platform/organisations/{slug}/invitation",
+        "GET /api/v1/platform/activity",
+        "GET /api/v1/guide",
+        "POST /api/v1/guide",
+        "GET /api/v1/status",
+        "POST /api/v1/account/export",
+        "POST /api/v1/account/close",
+        "POST /api/v1/admin/export",
+        "GET /api/v1/platform/health",
+        "GET /api/v1/platform/jobs",
+        "POST /api/v1/platform/jobs/{key}/retry",
+        "POST /api/v1/platform/jobs/{key}/cancel",
+        "GET /api/v1/platform/events",
+        "GET /api/v1/platform/backups",
+        "GET /api/v1/integrations",
+        "GET /api/v1/integrations/summary",
+        "PATCH /api/v1/integrations/{id}",
+        "POST /api/v1/integrations/{id}/test",
+        "GET /api/v1/assistant/settings",
+        "PUT /api/v1/assistant/settings",
+        "GET /api/v1/assistant/tools",
+        "PUT /api/v1/assistant/tools/{name}",
+        "GET /api/v1/assistant/skills",
+        "POST /api/v1/assistant/skills",
+        "PUT /api/v1/assistant/skills/{skill_id}",
+        "DELETE /api/v1/assistant/skills/{skill_id}",
+        "GET /api/v1/assistant/memory",
+        "POST /api/v1/assistant/memory",
+        "DELETE /api/v1/assistant/memory/{fact_id}",
         "DELETE /api/v1/users/{name}/sessions",
         "DELETE /api/v1/users/{name}/two-step",
         "GET /api/v1/preferences/layouts",
         "POST /api/v1/preferences/layouts",
         "DELETE /api/v1/preferences/layouts",
         "GET /api/v1/preferences/watchlist",
+        "GET /api/v1/leads",
+        "GET /api/v1/leads/record",
+        "POST /api/v1/leads/rule-tests",
+        "GET /api/v1/leads/rule-tests/{test_id}",
+        "GET /api/v1/lead-messages",
+        "PUT /api/v1/lead-messages",
         "POST /api/v1/preferences/watchlist",
+        "GET /api/v1/preferences/workspace",
+        "POST /api/v1/preferences/workspace",
         "GET /api/v1/services",
         "GET /api/v1/tools",
         "POST /api/v1/tools/{name}",
@@ -501,6 +562,9 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/regime",
         "GET /api/v1/market/screener",
         "GET /api/v1/data/status",
+        "GET /api/v1/data/backfills",
+        "POST /api/v1/data/backfills",
+        "POST /api/v1/data/backfills/{id}/cancel",
         "GET /api/v1/market/bars/{symbol}",
         "GET /api/v1/market/quotes",
         "GET /api/v1/market/stream",
@@ -511,6 +575,9 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/research/backtests",
         "GET /api/v1/research/backtests",
         "GET /api/v1/research/backtests/{run_id}",
+        "GET /api/v1/research/options",
+        "GET /api/v1/research/runs/{run_id}/events",
+        "GET /api/v1/admin/ai-usage",
         "POST /api/v1/research/backtests/{run_id}/cancel",
         "GET /api/v1/paper/account",
         "GET /api/v1/paper/risk",
@@ -520,6 +587,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/forecasts/stocks/{symbol}/history",
         "GET /api/v1/audit",
         "GET /api/v1/paper/orders",
+        "GET /api/v1/paper/drafts",
         "POST /api/v1/paper/orders",
         "DELETE /api/v1/paper/orders/{order_id}",
         "POST /api/v1/paper/kill-switch",
@@ -532,22 +600,15 @@ def test_openapi_covers_the_contract() -> None:
         "PATCH /api/v1/chat/conversations/{conversation_id}",
         "DELETE /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/chat/conversations/{conversation_id}",
-        "GET /api/v1/analysis/stream",
-        "GET /api/v1/billing",
-        "POST /api/v1/billing/plan",
-        "GET /api/v1/invitations",
-        "POST /api/v1/invitations",
-        "DELETE /api/v1/invitations/{invitation_id}",
-        "POST /api/v1/users/{name}/link",
-        "POST /api/v1/join/look",
-        "POST /api/v1/join",
-        "GET /api/v1/platform/organisations",
-        "POST /api/v1/platform/organisations",
-        "PATCH /api/v1/platform/organisations/{slug}",
-        "POST /api/v1/platform/organisations/{slug}/invitation",
         "GET /api/v1/platform/organisations/{slug}/plan",
         "PUT /api/v1/platform/organisations/{slug}/plan",
-        "GET /api/v1/platform/activity",
+        "GET /api/v1/session/ways",
+        "POST /api/v1/session/forgot",
+        "POST /api/v1/session/company",
+        "POST /api/v1/session/company/finish",
+        "GET /api/v1/company-sign-in",
+        "POST /api/v1/company-sign-in",
+        "DELETE /api/v1/company-sign-in",
         "GET /api/v1/alert-targets",
         "PUT /api/v1/alert-targets/email",
         "POST /api/v1/alert-targets/email/confirm",
@@ -560,19 +621,21 @@ def test_openapi_covers_the_contract() -> None:
         "PUT /api/v1/account/alerts",
         "POST /api/v1/account/alerts/email",
         "POST /api/v1/account/alerts/email/confirm",
-        "GET /api/v1/status",
-        "GET /api/v1/guide",
-        "POST /api/v1/guide",
-        "POST /api/v1/account/export",
-        "POST /api/v1/account/close",
-        "POST /api/v1/admin/export",
-        "GET /api/v1/session/ways",
-        "POST /api/v1/session/forgot",
-        "POST /api/v1/session/company",
-        "POST /api/v1/session/company/finish",
-        "GET /api/v1/company-sign-in",
-        "POST /api/v1/company-sign-in",
-        "DELETE /api/v1/company-sign-in",
+        "GET /api/v1/brokers",
+        "POST /api/v1/brokers/{broker}/connect",
+        "POST /api/v1/brokers/{broker}/callback",
+        "DELETE /api/v1/brokers/{broker}",
+        "GET /api/v1/brokers/{broker}/portfolio",
+        "GET /api/v1/mcp-keys",
+        "POST /api/v1/mcp-keys",
+        "DELETE /api/v1/mcp-keys/{key_id}",
+        "GET /api/v1/goals",
+        "POST /api/v1/goals",
+        "PATCH /api/v1/goals/{goal_id}",
+        "DELETE /api/v1/goals/{goal_id}",
+        "POST /api/v1/goals/{goal_id}/runs",
+        "GET /api/v1/goals/{goal_id}/runs",
+        "GET /api/v1/goals/{goal_id}/runs/{run_id}",
     }
 
 
@@ -586,8 +649,11 @@ def test_the_contract_lists_every_route() -> None:
     paths = create_app(Settings()).openapi()["paths"]
     real = {f"{m.upper()} {path}" for path, item in paths.items() for m in item}
     unnamed = {re.sub(r"{\w+}", "{}", route) for route in real}
-    # /metrics is served beside the API, so its schema doesn't list it.
-    assert {re.sub(r"{\w+}", "{}", route) for route in written} == unnamed | {"GET /metrics"}
+    # /metrics is served beside the API, and /mcp speaks MCP, so the schema doesn't list them.
+    assert {re.sub(r"{\w+}", "{}", route) for route in written} == unnamed | {
+        "GET /metrics",
+        "POST /api/v1/mcp",
+    }
 
 
 _MONEY = {

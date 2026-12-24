@@ -1,18 +1,19 @@
-import { DownloadIcon } from "lucide-react";
+import { CheckCircle2Icon, DownloadIcon, TriangleAlertIcon } from "lucide-react";
 import { type SubmitEvent, useId, useRef, useState } from "react";
 
+import { ApiError } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useOwnAccount } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { DownloadedFile, OwnAccount } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { PlaceLink } from "@/components/place-link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
-import { ApiError } from "@/api/client";
 import { forgetPerson } from "@/lib/belongings";
 import { saveFile } from "@/lib/download";
 import { signInPath } from "@/lib/route";
@@ -27,10 +28,10 @@ export function OwnDataPage() {
       return <EmptyState title="No accounts here">{error.message}</EmptyState>;
     }
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
-    return <LoadingState label="Loading your account" />;
+    return <LoadingState label="Loading your account" variant="cards" />;
   }
   return (
-    <>
+    <div className="grid gap-5">
       <Section
         title="Download my data"
         about="One ZIP file that a text editor and other programs can read. A note inside says what each part is."
@@ -45,14 +46,14 @@ export function OwnDataPage() {
             "What the activity log says about you",
           ]}
         />
-        <p className="max-w-prose text-muted-foreground">
+        <p className="max-w-prose text-xs text-muted-foreground">
           Your password and two-step secrets are left out, because a file is no safe place for them.
           The paper account and the alerts are shared by the workspace, so they are not in it.
         </p>
         <Download title="Download my data" make={() => api.exportOwnData()} />
       </Section>
       <CloseAccount account={data} />
-    </>
+    </div>
   );
 }
 
@@ -84,11 +85,13 @@ export function ExportPage() {
           ]}
         />
       </div>
-      <p className="max-w-prose">
-        The activity log stays as it is. The file holds a copy, and the download itself becomes a
-        new entry in the log.
-      </p>
-      <p className="max-w-prose text-muted-foreground">
+      <Alert variant="info">
+        <AlertDescription>
+          The activity log stays as it is. The file holds a copy, and the download itself becomes a
+          new entry in the log.
+        </AlertDescription>
+      </Alert>
+      <p className="max-w-prose text-xs text-muted-foreground">
         This is a copy, not a backup: it can’t be loaded back into the app. Keep the file safe,
         because it names people and what they did.
       </p>
@@ -99,9 +102,9 @@ export function ExportPage() {
 
 function Holds({ title, items }: { title: string; items: readonly string[] }) {
   return (
-    <div>
-      <h3 className="pb-1 text-xs font-medium text-muted-foreground">{title}</h3>
-      <ul className="grid list-disc gap-1 pl-4">
+    <div className="rounded-lg border border-border bg-muted/35 p-3.5">
+      <h3 className="pb-1.5 text-xs font-semibold tracking-wide text-muted-foreground">{title}</h3>
+      <ul className="grid list-disc gap-1 pl-4 text-sm text-foreground">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
@@ -132,7 +135,12 @@ function Download({ title, make }: { title: string; make: () => Promise<Download
         <DownloadIcon aria-hidden />
         {action.busy ? "Making the file" : title}
       </Button>
-      {saved && !action.error && <p role="status">{saved} is in your downloads.</p>}
+      {saved && !action.error && (
+        <Alert role="status" variant="info">
+          <CheckCircle2Icon aria-hidden />
+          <AlertDescription>{saved} is in your downloads.</AlertDescription>
+        </Alert>
+      )}
       <ActionResult action={action} button={button} />
     </div>
   );
@@ -186,12 +194,15 @@ function CloseAccount({ account }: { account: OwnAccount }) {
         />
       </div>
       {open ? (
-        <form onSubmit={submit} className="grid gap-2">
+        <form
+          onSubmit={submit}
+          className="grid gap-2.5 rounded-lg border border-destructive/30 bg-destructive-fill/40 p-3.5"
+        >
           <Label htmlFor={id}>Type your name, {name}, to close your account</Label>
           <div className="flex flex-wrap gap-2">
             <Input
               id={id}
-              className="h-9 w-56"
+              className="h-9 w-56 bg-background"
               autoComplete="off"
               autoCapitalize="none"
               spellCheck={false}
@@ -222,11 +233,12 @@ function CloseAccount({ account }: { account: OwnAccount }) {
         </form>
       ) : (
         <Button variant="outline" className="w-fit" onClick={() => setOpen(true)}>
+          <TriangleAlertIcon aria-hidden />
           Close my account
         </Button>
       )}
       <ActionResult action={action} button={button} />
-      <p className="text-muted-foreground">
+      <p className="text-xs text-muted-foreground">
         More in the <PlaceLink to="/legal/privacy">privacy notice</PlaceLink>.
       </p>
     </Section>

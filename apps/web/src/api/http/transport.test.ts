@@ -220,12 +220,12 @@ describe("users and limits", () => {
       // What a backend from before these fields leaves out.
       {
         ...asha,
+        email: null,
         disabled: false,
         must_change_password: false,
         two_step: false,
         last_login_at: null,
         sessions: 0,
-        email: null,
       },
     ]);
     await api.addUser({ name: "asha", role: "viewer", password: "a long password" });

@@ -19,7 +19,7 @@ SEBI_FEE = 0.000001  # each side, 10 rupees per crore
 GST = 0.18  # on brokerage, exchange and SEBI fees
 
 # (first session, fraction of turnover per side). NSE includes its investor protection fund fee.
-# A test compares every row with the sourced table in harness_backtest.charges.
+# A test compares every row with the sourced table in harness.charges.
 # BSE rates are for the main groups; groups such as X, XT and Z are charged more.
 EXCHANGE_FEES: dict[str, tuple[tuple[str, float], ...]] = {
     "NSE": (

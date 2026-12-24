@@ -16,7 +16,7 @@ from prometheus_client import Counter
 from pydantic import BaseModel, Field
 
 from harness_api.cache import Cache
-from harness_api.worldmonitor import normalise
+from harness_api.worldmonitor import normalise, sample
 from harness_api.worldmonitor.client import McpClient, UpstreamError
 from harness_api.worldmonitor.normalise import Category, Event, Quote
 
@@ -152,6 +152,10 @@ class SnapshotCache[T: BaseModel]:
         self._refresh = asyncio.create_task(refresh())
         self._refresh.add_done_callback(finished)
 
+    def tune(self, *, ttl: float, page_wait: float) -> None:
+        self._ttl, self._wait = ttl, page_wait
+        self._last_error, self._failed_at = None, -_RETRY_AFTER_FAILURE
+
     async def close(self) -> None:
         if self._refresh is not None:
             self._refresh.cancel()
@@ -209,6 +213,8 @@ class WorldMonitorConnector:
         page_wait: float = 2.5,
     ) -> None:
         self._client = client
+        self.on_sample = False
+        """Made-up prices, because there is no server. ``events`` then has nothing."""
         # In no registry yet: the app adds it to its own, so tests never share counts.
         self.unknown_categories = Counter(
             "worldmonitor_unknown_categories_total",
@@ -222,6 +228,12 @@ class WorldMonitorConnector:
         self._quotes = SnapshotCache(
             "wm:quotes:v1", QuotesSnapshot, self._fetch_quotes, cache, ttl=ttl, page_wait=page_wait
         )
+
+    def use(self, client: McpClient, *, ttl: float, page_wait: float) -> None:
+        """Read from this server from now on. ``close`` ends that, and this can follow it again."""
+        self._client, self.on_sample = client, False
+        self._events.tune(ttl=ttl, page_wait=page_wait)
+        self._quotes.tune(ttl=ttl, page_wait=page_wait)
 
     def tools(self) -> Iterable[Tool]:
         return [
@@ -246,19 +258,24 @@ class WorldMonitorConnector:
         ]
 
     async def status(self) -> tuple[Health, str]:
+        if self.on_sample:
+            return Health.DEGRADED, sample.DETAIL
         reading = await self.events()
         return reading.health, reading.detail
 
     async def events(self, *, patient: bool = False) -> Reading[EventsSnapshot]:
         if self._client is None:
-            return Reading(value=None, health=Health.NOT_CONFIGURED, detail=NOT_CONFIGURED)
+            detail = sample.NO_NEWS if self.on_sample else NOT_CONFIGURED
+            return Reading(value=None, health=Health.NOT_CONFIGURED, detail=detail)
         return await self._events.get(patient=patient)
 
     async def close(self) -> None:
         await self._events.close()
         await self._quotes.close()
-        if self._client is not None:
-            await self._client.close()
+        client, self._client = self._client, None
+        self.on_sample = False
+        if client is not None:
+            await client.close()
 
     async def _fetch_events(self) -> EventsSnapshot:
         client = self._client
@@ -354,18 +371,24 @@ class WorldMonitorConnector:
         )
 
     async def _world_market(self, args: WorldMarketInput) -> ToolResult:
+        if self.on_sample:
+            made_up = _chosen(sample.QUOTES, args)
+            return ToolResult(
+                summary=f"{len(made_up)} made-up world market quotes.",
+                data={
+                    "quotes": [quote.model_dump(mode="json") for quote in made_up],
+                    "sentiment": None,
+                    "health": Health.OK.value,
+                },
+                source=sample.SOURCE,
+                synthetic=True,
+            )
         if self._client is None:
             raise ToolUnavailable(NOT_CONFIGURED)
         reading = await self._quotes.get()
         if reading.value is None:
             raise ToolUnavailable(reading.detail)
-        wanted = {symbol.upper() for symbol in args.symbols or []}
-        found = [
-            quote
-            for quote in reading.value.quotes
-            if (args.asset_class is None or quote.asset_class == args.asset_class)
-            and (not wanted or quote.symbol.upper() in wanted)
-        ][: args.limit]
+        found = _chosen(reading.value.quotes, args)
         note = "" if reading.health is Health.OK else f" {reading.detail}"
         label = (reading.value.sentiment or {}).get("label")
         return ToolResult(
@@ -383,3 +406,13 @@ class WorldMonitorConnector:
                 if text
             ],
         )
+
+
+def _chosen(quotes: Iterable[Quote], args: WorldMarketInput) -> list[Quote]:
+    wanted = {symbol.upper() for symbol in args.symbols or []}
+    return [
+        quote
+        for quote in quotes
+        if (args.asset_class is None or quote.asset_class == args.asset_class)
+        and (not wanted or quote.symbol.upper() in wanted)
+    ][: args.limit]

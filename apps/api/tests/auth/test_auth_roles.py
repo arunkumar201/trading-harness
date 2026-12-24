@@ -9,13 +9,13 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from api_support import Client, Connect, client_for
+from api_support import Client, Connect, FakeWorldMonitor, client_for
 from fastapi import Depends, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import iter_route_contexts
 from harness.tools import Effect, Tool, ToolInput
 from harness_api.app import create_app
-from harness_api.auth.permissions import PERMISSIONS
+from harness_api.auth.permissions import all_permissions
 from harness_api.auth.roles import (
     VIEWER_TOOLS,
     RoleCheck,
@@ -28,6 +28,7 @@ from harness_api.auth.roles import (
 from harness_api.context import Caller, Role, set_caller
 from harness_api.db import AuditRow, LoginSessionRow
 from harness_api.http import ApiError
+from harness_api.integrations.catalogue import catalogue
 from harness_api.routes import may_run_tool
 from harness_api.settings import Settings
 from sqlalchemy import select, update
@@ -79,7 +80,7 @@ OWN_ACCOUNT = {
     "POST /api/v1/account/close",
 }
 # What a viewer writes that isn't about their login: the stocks they watch, how their own screen is
-# arranged, and closing the guide.
+# arranged, closing the guide, and ending what is their own.
 VIEWER_WRITES = {
     "POST /api/v1/preferences/watchlist",
     "POST /api/v1/preferences/workspace",
@@ -88,8 +89,28 @@ VIEWER_WRITES = {
     "PUT /api/v1/account/alerts",
     "POST /api/v1/account/alerts/email",
     "POST /api/v1/account/alerts/email/confirm",
+    # Ending what is their own: whoever is made a viewer must still be able to.
+    "DELETE /api/v1/brokers/{broker}",
+    "DELETE /api/v1/mcp-keys/{key_id}",
 }
+# Opens with a person's own key and no session, and only reads: tested in test_mcp.py.
+MCP = "POST /api/v1/mcp"
 RUN_TOOL = "POST /api/v1/tools/{name}"
+# What is the same for every customer, so an operator of the server decides about it.
+OPERATORS = {
+    "GET /api/v1/integrations",
+    "PATCH /api/v1/integrations/{id}",
+    "POST /api/v1/integrations/{id}/test",
+    "POST /api/v1/data/backfills",
+    "POST /api/v1/data/backfills/{id}/cancel",
+    "GET /api/v1/admin/models",
+    "GET /api/v1/admin/models/{model_id}",
+    "POST /api/v1/admin/models/trainings",
+    "POST /api/v1/admin/models/trainings/{training_id}/cancel",
+    "POST /api/v1/admin/models/{model_id}/stage",
+    "GET /api/v1/admin/experiments",
+    "GET /api/v1/admin/experiments/{run_id}",
+}
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
 
 
@@ -156,8 +177,9 @@ def operators_only() -> set[str]:
 
 
 def test_every_platform_route_is_for_an_operator_alone() -> None:
-    assert operators_only() == {name for name in routes() if "/api/v1/platform/" in name}
-    assert len(operators_only()) >= 5
+    platform = {name for name in routes() if "/api/v1/platform/" in name}
+    assert operators_only() == platform | OPERATORS
+    assert len(platform) >= 11
 
 
 async def test_no_role_makes_an_operator(connect: Connect) -> None:
@@ -184,7 +206,7 @@ def test_no_write_but_their_own_preferences_is_open_to_a_viewer() -> None:
     writes = {
         name: roles_in(checks)
         for name, checks in routes().items()
-        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} | operators_only()
+        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL, MCP} | operators_only()
         and not name.startswith(("GET ", "HEAD "))
     }
     assert len(writes) > 10
@@ -194,30 +216,37 @@ def test_no_write_but_their_own_preferences_is_open_to_a_viewer() -> None:
 
 def test_what_needs_a_recent_login() -> None:
     fresh = {name for name, checks in routes().items() if require_fresh_login in checks}
+    # What an integration adds is on its own permission line, which the next test compares.
+    added = {
+        route.replace(" ", " /api/v1", 1)
+        for spec in catalogue().values()
+        for line in spec.permissions
+        for route in line.routes
+    }
     # Starting trading again needs one too, but stopping doesn't, and they share a route.
-    assert fresh == {
+    assert fresh - added == {
         "POST /api/v1/paper/limits",
         "POST /api/v1/users",
         "PATCH /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}/sessions",
         "DELETE /api/v1/users/{name}/two-step",
+        "POST /api/v1/platform/jobs/{key}/retry",
+        "POST /api/v1/platform/jobs/{key}/cancel",
         "POST /api/v1/account/two-step",
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
+        "PATCH /api/v1/integrations/{id}",
+        "POST /api/v1/integrations/{id}/test",
+        "POST /api/v1/admin/models/trainings",
+        "POST /api/v1/admin/models/trainings/{training_id}/cancel",
+        "POST /api/v1/admin/models/{model_id}/stage",
         "POST /api/v1/account/export",
         "POST /api/v1/account/close",
         "POST /api/v1/admin/export",
         "POST /api/v1/billing/plan",
         "POST /api/v1/company-sign-in",
         "DELETE /api/v1/company-sign-in",
-        "POST /api/v1/invitations",
-        "DELETE /api/v1/invitations/{invitation_id}",
-        "POST /api/v1/users/{name}/link",
-        "POST /api/v1/platform/organisations",
-        "PATCH /api/v1/platform/organisations/{slug}",
-        "POST /api/v1/platform/organisations/{slug}/invitation",
-        "PUT /api/v1/platform/organisations/{slug}/plan",
         "PUT /api/v1/alert-targets/email",
         "POST /api/v1/alert-targets/email/confirm",
         "PUT /api/v1/alert-targets/webhook",
@@ -225,6 +254,15 @@ def test_what_needs_a_recent_login() -> None:
         "PATCH /api/v1/alert-targets/{channel}",
         "DELETE /api/v1/alert-targets/{channel}",
         "POST /api/v1/alert-targets/{channel}/test",
+        "PUT /api/v1/platform/organisations/{slug}/plan",
+        "POST /api/v1/invitations",
+        "DELETE /api/v1/invitations/{invitation_id}",
+        "POST /api/v1/users/{name}/link",
+        "POST /api/v1/platform/organisations",
+        "PATCH /api/v1/platform/organisations/{slug}",
+        "POST /api/v1/platform/organisations/{slug}/invitation",
+        "POST /api/v1/brokers/{broker}/connect",
+        "POST /api/v1/mcp-keys",
     }
 
 
@@ -238,7 +276,7 @@ async def test_every_write_checks_session_role_and_origin(connect: Connect) -> N
         stranger = client_for(client)
         for name in routes():
             method, path = name.split(" ")
-            if name in PUBLIC or method in ("GET", "HEAD"):
+            if name in PUBLIC | {MCP} or method in ("GET", "HEAD"):
                 continue
             path = re.sub(r"{\w+}", "x", path)
             assert code(await stranger.request(method, path, headers=OWN)) == (401, "unauthorized")
@@ -259,7 +297,9 @@ async def test_every_route_asks_each_role(connect: Connect) -> None:
         asked = 0
         for name, found in routes().items():
             method, path = name.split(" ")
-            if not (needed := roles_in(found)) or name == RUN_TOOL or require_operator in found:
+            if not (needed := roles_in(found)) or name in {RUN_TOOL, MCP}:
+                continue
+            if require_operator in found:
                 continue
             path = re.sub(r"{\w+}", "nobody-0", path)
             for role in Role:
@@ -280,7 +320,9 @@ async def test_every_route_asks_each_role(connect: Connect) -> None:
 def test_the_permission_list_says_what_the_routes_do() -> None:
     found = routes()
     listed = [
-        (route.replace(" ", " /api/v1", 1), one) for one in PERMISSIONS for route in one.routes
+        (route.replace(" ", " /api/v1", 1), one)
+        for one in all_permissions()
+        for route in one.routes
     ]
     assert len({route for route, _ in listed}) == len(listed)
     for route, one in listed:
@@ -374,11 +416,9 @@ READS: dict[str, dict[str, Any]] = {
     "get_service_status": {},
     "list_alerts": {},
     "list_notifications": {},
-    "list_forecasts": {},
-    "get_forecast": {"forecast_id": "nosuch"},
-    "get_forecast_scorecard": {},
-    "list_model_states": {},
     "get_stock_forecast": {"symbol": "ZELQORA"},
+    "get_broker_holdings": {},
+    "get_forecast_rankings": {},
 }
 WRITES: dict[str, dict[str, Any]] = {
     "run_backtest": {},
@@ -396,11 +436,15 @@ WRITES: dict[str, dict[str, Any]] = {
     "list_audit_log": {},
     "propose_alert": {},
     "propose_watchlist_change": {},
+    "screen_stocks": {},
+    "load_skill": {"name": "none"},
+    "propose_memory": {"fact": "I am patient."},
 }
 
 
 async def test_a_viewer_runs_the_tools_that_only_read(connect: Connect) -> None:
-    async with connect(harness_password=PASSWORD, research_in_api=False) as client:
+    options = {"worldmonitor": FakeWorldMonitor("down"), "harness_password": PASSWORD}
+    async with connect(research_in_api=False, **options) as client:
         found = [tool.name for tool in client.services.registry.tools()]
         assert sorted(found) == sorted([*READS, *WRITES])
         assert set(READS) == VIEWER_TOOLS
@@ -423,6 +467,11 @@ async def test_a_viewer_runs_the_tools_that_only_read(connect: Connect) -> None:
             for name in ("start_research", "draft_paper_order"):
                 assert (await run(role, name, WRITES[name])).status_code == 200, (role, name)
         assert code(await run("viewer", "nosuch", {})) == (403, "forbidden")
+        # One that is turned off is off for everyone, and more rights would not help.
+        client.services.registry.switch_off("worldmonitor")
+        for role in ("viewer", "trader"):
+            reply = await run(role, "get_world_market_data", {})
+            assert code(reply) == (400, "tool_error") and "isn't connected" in reply.text
         assert code(await run("trader", "nosuch", {})) == (404, "not_found")
 
         # The chat can run any tool and costs model money, so it stays with traders.

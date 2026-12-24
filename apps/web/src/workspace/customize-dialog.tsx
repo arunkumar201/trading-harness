@@ -2,7 +2,6 @@ import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { useApi } from "@/api/context";
-import { useIsAdmin } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,7 +11,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { OffMark } from "@/features/integrations";
 
 import { closeDialog, useDialogs } from "./dialogs";
 import { returnFocus } from "./focus-return";
@@ -20,6 +27,7 @@ import { openLayouts } from "./layouts/dialog-store";
 import { openLayout } from "./layouts/open-layout";
 import { PRESETS } from "./layouts/presets";
 import { panelTitle } from "./panels";
+import { useIsAllowed } from "./allowed";
 import { DOCK_TABS, PINNED_TABS, usePreferences, type DockTab } from "./preferences";
 import {
   COLUMNS,
@@ -35,8 +43,6 @@ import {
 } from "./sections";
 import { useMediaQuery } from "./use-media-query";
 
-const SELECT_CLASS =
-  "h-7 rounded-md border border-input bg-card px-1.5 text-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 const COLUMN_NAME: Record<Column, string> = { left: "Left", centre: "Centre", right: "Right" };
 
 /** Which sections show and where, the tabs under the chart, and how the workspace looks. */
@@ -189,23 +195,30 @@ function Rows({
             <span className="min-w-0 flex-1 truncate">{SECTION_TITLE[id]}</span>
             {column && (
               <>
-                <select
-                  aria-label={`Column of ${SECTION_TITLE[id]}`}
-                  data-arrange={`${id} column`}
+                <Select
                   value={column}
-                  className={SELECT_CLASS}
-                  onChange={(event) => {
-                    const to = COLUMNS.find((item) => item === event.target.value);
+                  onValueChange={(value) => {
+                    const to = COLUMNS.find((item) => item === value);
                     if (to) arrange((now) => moveSection(now, id, to));
                     keepFocus(`${id} column`);
                   }}
                 >
-                  {COLUMNS.map((item) => (
-                    <option key={item} value={item}>
-                      {COLUMN_NAME[item]}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger
+                    size="sm"
+                    aria-label={`Column of ${SECTION_TITLE[id]}`}
+                    data-arrange={`${id} column`}
+                    className="h-7 w-24"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent position="popper">
+                    {COLUMNS.map((item) => (
+                      <SelectItem key={item} value={item}>
+                        {COLUMN_NAME[item]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Movers
                   id={id}
                   title={SECTION_TITLE[id]}
@@ -225,8 +238,7 @@ function Rows({
 /** The tabs under the chart. One that is off stands under More. */
 function DockTabs() {
   const { dockPinned, setDockPinned } = usePreferences();
-  const isAdmin = useIsAdmin();
-  const allowed = DOCK_TABS.filter((id) => id !== "admin" || isAdmin);
+  const allowed = DOCK_TABS.filter(useIsAllowed());
   const pinned = dockPinned.filter((id) => allowed.includes(id));
   const rows = [...pinned, ...allowed.filter((id) => !pinned.includes(id))];
 
@@ -256,7 +268,10 @@ function DockTabs() {
                   keepFocus(`${id} show`);
                 }}
               />
-              <span className="min-w-0 flex-1 truncate">{panelTitle(id)}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {panelTitle(id)}
+                <OffMark panel={id} />
+              </span>
               {isPinned ? (
                 <Movers
                   id={id}
@@ -330,35 +345,41 @@ function Look() {
       <div className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor={`${id}-density`}>Density</Label>
-          <select
-            id={`${id}-density`}
+          <Select
             value={density}
-            className={SELECT_CLASS}
-            onChange={({ target: { value } }) => {
+            onValueChange={(value) => {
               if (value === "auto" || value === "compact" || value === "comfortable") {
                 setDensity(value);
               }
             }}
           >
-            <option value="auto">Fits this device</option>
-            <option value="compact">Compact</option>
-            <option value="comfortable">Comfortable</option>
-          </select>
+            <SelectTrigger id={`${id}-density`} size="sm" className="h-7 w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="auto">Fits this device</SelectItem>
+              <SelectItem value="compact">Compact</SelectItem>
+              <SelectItem value="comfortable">Comfortable</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor={`${id}-theme`}>Theme</Label>
-          <select
-            id={`${id}-theme`}
+          <Select
             value={theme}
-            className={SELECT_CLASS}
-            onChange={({ target: { value } }) => {
+            onValueChange={(value) => {
               if (value === "dark" || value === "light" || value === "system") setTheme(value);
             }}
           >
-            <option value="dark">Dark</option>
-            <option value="light">Light</option>
-            <option value="system">Same as this device</option>
-          </select>
+            <SelectTrigger id={`${id}-theme`} size="sm" className="h-7 w-40">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper">
+              <SelectItem value="dark">Dark</SelectItem>
+              <SelectItem value="light">Light</SelectItem>
+              <SelectItem value="system">Same as this device</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor={`${id}-keys`}>Single keys, such as B and ?</Label>

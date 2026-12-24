@@ -1,6 +1,7 @@
 import { useForecastHistory, useForecastRankings, useServices } from "@/api/queries";
 import type { useForecasts } from "@/api/queries";
 import type { ForecastModel, ForecastView, StockForecasts } from "@/api/types";
+import { Progress } from "@/components/ui/progress";
 import {
   formatChance,
   formatReturn,
@@ -101,14 +102,20 @@ function Forecast({ forecast, model }: { forecast: ForecastView; model: Forecast
   const { probability, net_expected_return, round_trip_cost, target, loss } = forecast;
   const { track_record: record } = model;
   const past = pastOfChance(record, probability);
+  const pct = Math.round(probability * 100);
   return (
     <div className="flex flex-col gap-2">
-      <div>
+      <div className="space-y-1">
         <p className={record.enough ? "font-semibold" : "text-muted-foreground"}>
           Chance of a gain in {sessionsText(forecast.horizon)}: {formatChance(probability)}
         </p>
         <p>{shortRecord(record)}</p>
         {past && <p className="text-xs text-muted-foreground">{past}</p>}
+        <Progress
+          value={pct}
+          className="h-1.5"
+          aria-label={`Gain probability ${formatChance(probability)}`}
+        />
       </div>
       <dl className="grid grid-cols-3 gap-x-3">
         <Figure

@@ -8,17 +8,19 @@ import type {
   BacktestJob,
   BacktestRun,
   Conversation,
+  DailySource,
   EventLink,
-  ImpactsData,
   ForecastHistory,
   ForecastModel,
   ForecastRankings,
   ForecastView,
+  ImpactsData,
   Layout,
   MarketOverview,
   MarketRegime,
-  PaperPerformance,
   OrderPage,
+  PaperPerformance,
+  PlatformPage,
   RiskData,
   StockForecasts,
 } from "../types";
@@ -408,7 +410,12 @@ describe("answers from the backend", () => {
           trace_id: "t",
           orders: [{ id: "o", symbol: "TCS", side: "BUY", quantity: 2 }],
           user: "ravi",
-          user_change: { role_before: "viewer", role_after: "trader", done: ["new_password"] },
+          user_change: {
+            role_before: "viewer",
+            role_after: "trader",
+            done: ["new_email", "new_password"],
+          },
+          integration: "Factor lab",
         },
       ],
       next: 9,
@@ -421,6 +428,45 @@ describe("answers from the backend", () => {
       "/api/v1/audit",
       "/api/v1/audit?before=9",
       "/api/v1/audit?person=ra%26vi&since=2026-12-21",
+    ]);
+  });
+
+  it("keeps the collected prices and what was done to the organisations", async () => {
+    const source: DailySource = {
+      source: "bse",
+      synthetic: false,
+      collecting: true,
+      on_screen: false,
+      last_complete_session: null,
+      expected_session: "2026-12-23",
+      late: true,
+      gap_count: 1,
+      gaps: [{ day: "2026-12-23", status: "failed", detail: "No answer." }],
+      rows: 0,
+      rejected_rows: 3,
+      rejected: [{ line: 4, symbol: "TCS", reason: "No price." }],
+      updated_at: null,
+      problem: null,
+    };
+    expect(await apiFor({ sources: [source] }).api.getDailySources()).toEqual([source]);
+    const page: PlatformPage = {
+      entries: [
+        {
+          seq: 7,
+          at: "2026-12-24T05:00:00Z",
+          actor: "session:asha:1a2b",
+          action: "organisation.add",
+          organisation: "beta",
+        },
+      ],
+      next: 7,
+    };
+    const { api, calls } = apiFor(page);
+    expect(await api.listPlatformActivity(null)).toEqual(page);
+    await api.listPlatformActivity(7);
+    expect(calls.map(({ path }) => path)).toEqual([
+      "/api/v1/platform/activity",
+      "/api/v1/platform/activity?before=7",
     ]);
   });
 
@@ -600,6 +646,129 @@ it("reads the saved watchlist, and sends the version that was changed", async ()
     path: "/api/v1/preferences/watchlist",
     body: { symbols: ["TCS"], version: 3 },
   });
+});
+
+describe("goals", () => {
+  const goalRun = {
+    id: "r1",
+    scheduled: true,
+    status: "failed",
+    error: "It took too long.",
+    created_at: "2026-12-22T12:30:00Z",
+    finished_at: "2026-12-22T12:32:00Z",
+  };
+  const goals = {
+    goals: [
+      {
+        id: "g/1",
+        text: "Check my watchlist",
+        at: "18:00",
+        weekday: 4,
+        ends_on: "2027-01-31",
+        created_at: "2026-12-21T09:00:00Z",
+        state: "active",
+        next_run_at: "2026-12-25T12:30:00Z",
+        newest_run: goalRun,
+      },
+    ],
+    most_active: 5,
+  };
+
+  it("keeps every field", async () => {
+    expect(await apiFor(goals).api.listGoals()).toEqual(goals);
+    expect(await apiFor({ runs: [goalRun] }).api.listGoalRuns("g1")).toEqual([goalRun]);
+    const steps = conversation.messages.flatMap(({ tool_calls }) => tool_calls);
+    const report = { ...goalRun, report: "Quiet.", tool_calls: steps };
+    expect(steps.length).toBeGreaterThan(0);
+    expect(await apiFor(report).api.getGoalReport("g1", "r1")).toEqual(report);
+  });
+
+  it("asks at the right addresses", async () => {
+    const { api, calls } = apiFor(goals);
+    const goal = { text: "Check it", at: "18:00", weekday: null, ends_on: "2027-01-31" };
+    await api.createGoal(goal);
+    await api.pauseGoal("g/1", true);
+    await api.deleteGoal("g/1");
+    expect(calls).toMatchObject([
+      { method: "POST", path: "/api/v1/goals", body: goal },
+      { method: "PATCH", path: "/api/v1/goals/g%2F1", body: { paused: true } },
+      { method: "DELETE", path: "/api/v1/goals/g%2F1" },
+    ]);
+    const started = apiFor({ runs: [goalRun] });
+    await started.api.runGoal("g1");
+    expect(started.calls[0]).toMatchObject({ method: "POST", path: "/api/v1/goals/g1/runs" });
+  });
+});
+
+it("keeps every field of the brokers and of what is held there", async () => {
+  const brokers = [
+    {
+      id: "practice",
+      title: "Practice broker (India)",
+      sample: true,
+      markets: ["NSE"],
+      currencies: ["INR"],
+      notice: "A pretend broker.",
+      state: "login_needed",
+      account_label: "PRACTICE",
+      connected_at: "2026-12-23T05:00:00Z",
+      expires_at: "2026-12-24T00:30:00Z",
+    },
+  ];
+  const listed = apiFor({ brokers });
+  expect(await listed.api.listBrokers()).toEqual(brokers);
+  await listed.api.finishBrokerLogin("practice", { state: "s1", code: "practice" });
+  await listed.api.disconnectBroker("practice");
+  expect(listed.calls.slice(1)).toMatchObject([
+    {
+      method: "POST",
+      path: "/api/v1/brokers/practice/callback",
+      body: { state: "s1", code: "practice" },
+    },
+    { method: "DELETE", path: "/api/v1/brokers/practice" },
+  ]);
+  const login = { state: "s1", login_url: null };
+  expect(await apiFor(login).api.connectBroker("practice")).toEqual(login);
+  const portfolio = {
+    holdings: [
+      {
+        symbol: "EURINR",
+        market: "NSE",
+        asset_type: "currency_future",
+        currency: "INR",
+        quantity: "-1",
+        multiplier: 1000,
+        average_price: "92.1000",
+        last_price: "91.6500",
+        value: "-91650.00",
+        profit: "450.00",
+      },
+    ],
+    cash: [{ currency: "USD", amount: "0.00" }],
+    as_of: "2026-12-21",
+  };
+  expect(await apiFor(portfolio).api.getBrokerPortfolio("practice")).toEqual(portfolio);
+  const unknown = { ...portfolio, cash: [{ currency: "dollars", amount: "1" }] };
+  await expect(apiFor(unknown).api.getBrokerPortfolio("practice")).rejects.toThrow();
+});
+
+it("keeps every field of the keys for an assistant", async () => {
+  const key = {
+    id: "k1",
+    name: "Laptop",
+    created_at: "2026-12-23T05:00:00Z",
+    expires_at: "2027-03-23T05:00:00Z",
+    last_used_at: null,
+  };
+  const keys = { path: "/api/v1/mcp", keys: [key] };
+  const { api, calls } = apiFor(keys);
+  expect(await api.listMcpKeys()).toEqual(keys);
+  expect(await api.removeMcpKey("k1")).toEqual(keys);
+  expect(calls[1]).toMatchObject({ method: "DELETE", path: "/api/v1/mcp-keys/k1" });
+  const made = { ...key, path: "/api/v1/mcp", key: "example" };
+  const creating = apiFor(made);
+  expect(await creating.api.createMcpKey("Laptop")).toEqual(made);
+  expect(creating.calls[0]).toMatchObject({ method: "POST", body: { name: "Laptop" } });
 });
 
 describe("saved layouts", () => {

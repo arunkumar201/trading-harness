@@ -105,6 +105,24 @@ export const TOPICS: readonly Topic[] = [
     role: "trader",
   },
   {
+    id: "goals",
+    title: "Set a goal",
+    lead: "Let the assistant look at something each day or week and write you a report.",
+    steps: [
+      "Press Goals at the top, or Ctrl K and then “Open Goals”.",
+      "Write what to look at in your own words, and choose the time and the last day.",
+      "Press “Save goal”. “Run now” makes a first report at once.",
+      "Read each report on the same page.",
+    ],
+    good: [
+      "A goal only reads. It can’t draft or place an order, stop trading or change a limit.",
+      "Mention alerts or your watchlist to get suggestions. Each waits on a card until you press it.",
+      "Your goals and reports are private to you, for an admin too.",
+    ],
+    open: { title: "Open Goals", to: "/?view=goals" },
+    role: "trader",
+  },
+  {
     id: "backtest",
     title: "Run a backtest",
     lead: "See how a strategy would have done on past prices.",

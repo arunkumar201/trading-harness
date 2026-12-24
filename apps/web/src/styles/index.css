@@ -1,6 +1,10 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@fontsource-variable/anek-latin/standard.css";
+@import "@fontsource-variable/outfit/wght.css";
+@import "@fontsource/red-hat-mono/400.css";
+@import "@fontsource/red-hat-mono/500.css";
+@import "@fontsource/red-hat-mono/600.css";
+@import "@fontsource/red-hat-mono/700.css";
 
 @custom-variant dark (&:is(.dark *));
 /* Rows close together. `workspace/density.ts` sets it, and public/theme.js does the first paint. */
@@ -10,63 +14,156 @@
  * Colour has jobs here, and each job has one colour.
  *   up, down   price moves and profit or loss, always next to a + or - sign
  *   sample     marigold: this is not real money or not real market data
- *   primary    what you can press, and where the keyboard is
- * Everything else is neutral. src/styles/contrast.test.ts checks the pairs that carry text.
+ *   primary    what you can press, and where the keyboard is (light-mode fill; dark-mode fill & text)
+ *   warning    caution, approaching limits, or stale feeds
+ *   info       neutral system notice or guidance
+ * Everything else is neutral. src/styles/contrast.test.ts checks every text/surface pair >= 4.5:1.
  */
 :root {
-  --background: #eef2f3;
-  --foreground: #14232a;
-  --card: #ffffff;
-  --card-foreground: #14232a;
-  --popover: #ffffff;
-  --popover-foreground: #14232a;
-  --primary: #0b617f;
-  --primary-foreground: #ffffff;
-  --secondary: #e3eaec;
-  --secondary-foreground: #14232a;
-  --muted: #e9eef0;
-  --muted-foreground: #4b5f68;
-  --accent: #dfe8eb;
-  --accent-foreground: #14232a;
-  --destructive: #b3311f;
-  --border: #cfd9dd;
-  --input: #81939b;
-  --ring: #0b617f;
-  --up: #0a6b4a;
-  --down: #b3311f;
-  --sample: #6f4a00;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.4202 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.4202 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.4202 0 0);
+  --primary: oklch(0.7347 0.1109 81.9404);
+  --primary-foreground: oklch(0.2002 0 0);
+  --secondary: oklch(0.9551 0 0);
+  --secondary-foreground: oklch(0.4202 0 0);
+  --muted: oklch(0.9551 0 0);
+  /* Calibrated from 0.5693 so muted text meets WCAG AA >= 4.5:1 against --muted and --accent. */
+  --muted-foreground: oklch(0.48 0 0);
+  --accent: oklch(0.9192 0.0252 81.1223);
+  --accent-foreground: oklch(0.3485 0 0);
+  --destructive: oklch(0.5136 0.1934 25.9249);
+  --destructive-foreground: oklch(1 0 0);
+  --border: oklch(0.8203 0 0);
+  --input: oklch(0.8203 0 0);
+  --ring: oklch(0.7347 0.1109 81.9404);
+  --chart-1: oklch(0.7347 0.1109 81.9404);
+  --chart-2: oklch(0.646 0.1423 253.92);
+  --chart-3: oklch(0.5693 0 0);
+  --chart-4: oklch(0.5136 0.1934 25.9249);
+  --chart-5: oklch(0.8203 0 0);
+
+  --sidebar: oklch(0.9551 0 0);
+  --sidebar-foreground: oklch(0.4202 0 0);
+  --sidebar-primary: oklch(0.7347 0.1109 81.9404);
+  --sidebar-primary-foreground: oklch(0.2002 0 0);
+  --sidebar-accent: oklch(0.9192 0.0252 81.1223);
+  --sidebar-accent-foreground: oklch(0.3485 0 0);
+  --sidebar-border: oklch(0.8203 0 0);
+  --sidebar-ring: oklch(0.7347 0.1109 81.9404);
+
+  --up: #0b6b49;
+  --up-fill: #e3f4ec;
+  --down: #b32d1e;
+  --down-fill: #fbe9e7;
+  --destructive-fill: #fbe9e7;
+  --warning: #7a4b00;
+  --warning-fill: #fdf0d5;
+  --info: #15558c;
+  --info-fill: #e6f0fa;
+  --sample: #704900;
   --sample-fill: #fbe9c0;
+
   --chart-ma-fast: #a05a00;
   --chart-ma-slow: #3f5fb8;
   --chart-ma-long: #8a3f8f;
+
+  --font-sans: "Outfit Variable", Outfit, sans-serif;
+  --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-mono: "Red Hat Mono", ui-monospace, monospace;
+  --radius: 1rem;
+  --shadow-x: 0;
+  --shadow-y: 1px;
+  --shadow-blur: 3px;
+  --shadow-spread: 0px;
+  --shadow-opacity: 0.1;
+  --shadow-color: oklch(0 0 0);
+  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
+  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.05);
+  --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
+  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 1px 2px -1px hsl(0 0% 0% / 0.1);
+  --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 2px 4px -1px hsl(0 0% 0% / 0.1);
+  --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 4px 6px -1px hsl(0 0% 0% / 0.1);
+  --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.1), 0 8px 10px -1px hsl(0 0% 0% / 0.1);
+  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.25);
+  --tracking-normal: 0em;
+  --spacing: 0.25rem;
 }
 
 .dark {
-  --background: #0c161b;
-  --foreground: #e3ecef;
-  --card: #121f25;
-  --card-foreground: #e3ecef;
-  --popover: #18282f;
-  --popover-foreground: #e3ecef;
-  --primary: #7fc4dd;
-  --primary-foreground: #08171d;
-  --secondary: #1d2f37;
-  --secondary-foreground: #e3ecef;
-  --muted: #1a2a31;
-  --muted-foreground: #95aab3;
-  --accent: #203540;
-  --accent-foreground: #e3ecef;
-  --destructive: #f08a76;
-  --border: #263a43;
-  --input: #607a86;
-  --ring: #7fc4dd;
-  --up: #4fc79a;
-  --down: #f08a76;
-  --sample: #f0bb55;
-  --sample-fill: #33290f;
+  --background: oklch(0.1591 0 0);
+  --foreground: oklch(0.9612 0 0);
+  --card: oklch(0.2002 0 0);
+  --card-foreground: oklch(0.9612 0 0);
+  --popover: oklch(0.235 0 0);
+  --popover-foreground: oklch(0.9612 0 0);
+  --primary: oklch(0.7347 0.1109 81.9404);
+  --primary-foreground: oklch(0 0 0);
+  --secondary: oklch(0.252 0 0);
+  --secondary-foreground: oklch(0.9189 0 0);
+  --muted: oklch(0.2134 0 0);
+  --muted-foreground: oklch(0.6797 0 0);
+  /* Calibrated from 0.4202 so muted and semantic text on hover/accent rows passes >= 4.5:1. */
+  --accent: oklch(0.26 0 0);
+  --accent-foreground: oklch(0.9612 0 0);
+  /* Calibrated from 0.5904 / 1.0000 so text-destructive and bg-destructive both pass >= 4.5:1. */
+  --destructive: oklch(0.7 0.16 26.1033);
+  --destructive-foreground: oklch(0.15 0 0);
+  --border: oklch(0.3012 0 0);
+  --input: oklch(0.329 0 0);
+  --ring: oklch(0.7347 0.1109 81.9404);
+  --chart-1: oklch(0.7891 0.1347 82.0991);
+  --chart-2: oklch(0.6799 0.1294 253.8421);
+  --chart-3: oklch(0.6394 0.1596 25.7679);
+  --chart-4: oklch(0.4997 0 0);
+  --chart-5: oklch(0.6993 0 0);
+
+  --sidebar: oklch(0.1286 0 0);
+  --sidebar-foreground: oklch(0.8015 0 0);
+  --sidebar-primary: oklch(0.7347 0.1109 81.9404);
+  --sidebar-primary-foreground: oklch(0 0 0);
+  --sidebar-accent: oklch(0.209 0 0);
+  --sidebar-accent-foreground: oklch(0.9189 0 0);
+  --sidebar-border: oklch(0.2603 0 0);
+  --sidebar-ring: oklch(0.7347 0.1109 81.9404);
+
+  --up: #4cc99b;
+  --up-fill: #0d2920;
+  --down: #f08575;
+  --down-fill: #2e1412;
+  --destructive-fill: #2e1412;
+  --warning: #f0b44c;
+  --warning-fill: #2e220c;
+  --info: #72b8f2;
+  --info-fill: #102336;
+  --sample: #f2be59;
+  --sample-fill: #33260c;
+
   --chart-ma-fast: #f0a94e;
   --chart-ma-slow: #8fabf5;
   --chart-ma-long: #d79bdc;
+
+  --font-sans: "Outfit Variable", Outfit, sans-serif;
+  --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --font-mono: "Red Hat Mono", ui-monospace, monospace;
+  --radius: 1rem;
+  --shadow-x: 0;
+  --shadow-y: 1px;
+  --shadow-blur: 3px;
+  --shadow-spread: 0px;
+  --shadow-opacity: 0.3;
+  --shadow-color: oklch(0 0 0);
+  --shadow-2xs: 0 1px 3px 0px hsl(0 0% 0% / 0.15);
+  --shadow-xs: 0 1px 3px 0px hsl(0 0% 0% / 0.15);
+  --shadow-sm: 0 1px 3px 0px hsl(0 0% 0% / 0.3), 0 1px 2px -1px hsl(0 0% 0% / 0.3);
+  --shadow: 0 1px 3px 0px hsl(0 0% 0% / 0.3), 0 1px 2px -1px hsl(0 0% 0% / 0.3);
+  --shadow-md: 0 1px 3px 0px hsl(0 0% 0% / 0.3), 0 2px 4px -1px hsl(0 0% 0% / 0.3);
+  --shadow-lg: 0 1px 3px 0px hsl(0 0% 0% / 0.3), 0 4px 6px -1px hsl(0 0% 0% / 0.3);
+  --shadow-xl: 0 1px 3px 0px hsl(0 0% 0% / 0.3), 0 8px 10px -1px hsl(0 0% 0% / 0.3);
+  --shadow-2xl: 0 1px 3px 0px hsl(0 0% 0% / 0.75);
 }
 
 @theme inline {
@@ -85,21 +182,55 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-fill: var(--destructive-fill);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+
   --color-up: var(--up);
+  --color-up-fill: var(--up-fill);
   --color-down: var(--down);
+  --color-down-fill: var(--down-fill);
+  --color-warning: var(--warning);
+  --color-warning-fill: var(--warning-fill);
+  --color-info: var(--info);
+  --color-info-fill: var(--info-fill);
   --color-sample: var(--sample);
   --color-sample-fill: var(--sample-fill);
 
-  --font-sans: "Anek Latin Variable", system-ui, sans-serif;
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+  --font-serif: var(--font-serif);
 
-  --radius-xs: 2px;
-  --radius-sm: 3px;
-  --radius-md: 4px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
+  --radius-xs: 4px;
+  --radius-sm: calc(var(--radius) - 8px);
+  --radius-md: calc(var(--radius) - 6px);
+  --radius-lg: calc(var(--radius) - 2px);
+  --radius-xl: var(--radius);
+
+  --shadow-2xs: var(--shadow-2xs);
+  --shadow-xs: var(--shadow-xs);
+  --shadow-sm: var(--shadow-sm);
+  --shadow: var(--shadow);
+  --shadow-md: var(--shadow-md);
+  --shadow-lg: var(--shadow-lg);
+  --shadow-xl: var(--shadow-xl);
+  --shadow-2xl: var(--shadow-2xl);
 
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
@@ -107,17 +238,32 @@
   --text-xs--line-height: 1.0625rem;
   --text-sm: 0.8125rem;
   --text-sm--line-height: 1.1875rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.4375rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.875rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 2.375rem;
+  --text-3xl--line-height: 2.625rem;
 }
 
 @layer base {
   * {
-    border-color: var(--border);
+    @apply border-border outline-ring/50;
   }
 
   html {
     color-scheme: light;
     scrollbar-color: var(--input) transparent;
     scrollbar-width: thin;
+    --row: 2rem;
+    --panel-pad: 0.75rem;
+    --header-h: 2.75rem;
+    --sidebar-width: 14rem;
+    --sidebar-width-icon: 3.5rem;
   }
 
   html.dark {
@@ -125,22 +271,32 @@
   }
 
   /* The height of a row in every list and table. The same numbers are in workspace/density.ts. */
-  html {
-    --row: 2rem;
-  }
-
   html[data-density="compact"] {
     --row: 1.5rem;
+    --panel-pad: 0.5rem;
+    --header-h: 2.5rem;
   }
 
   body {
-    background: var(--background);
-    color: var(--foreground);
+    @apply bg-background text-foreground;
+    font-family: var(--font-sans);
     font-size: var(--text-sm);
     line-height: var(--text-sm--line-height);
     /* Digits of equal width: a changing price must not shake the column. */
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--primary) 22%, transparent);
+    color: var(--foreground);
+  }
+
+  input,
+  textarea,
+  select {
+    caret-color: var(--primary);
   }
 
   ::placeholder {
@@ -148,8 +304,18 @@
     opacity: 1;
   }
 
+  a {
+    text-underline-offset: 0.2em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
   button:not(:disabled),
   [role="tab"],
+  [role="button"]:not([aria-disabled="true"]),
   summary,
   select {
     cursor: pointer;
@@ -162,6 +328,25 @@
     select {
       font-size: 16px !important;
     }
+  }
+
+  /* Custom browser scrollbars aligned with the active theme palette. */
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--input) 55%, transparent);
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--input);
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -177,6 +362,15 @@
 }
 
 @layer components {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
   /* Dense tables of numbers: positions, orders, screener. */
   .data-table {
     width: 100%;

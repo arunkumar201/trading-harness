@@ -89,6 +89,10 @@ class Home(Protocol):
     def open(self, organisation: str) -> tuple[Any, Turn]:
         """What a ``MonitoringService`` takes as its storage, and whose turn it is. It can wait."""
 
+    def on_closes(self, organisation: str) -> Storage | None:
+        """For the worker, which checks each day's close beside the process whose turn it is. None
+        when the organisation has no alerts yet. It can wait."""
+
     def close(self) -> None: ...
 
 
@@ -138,6 +142,11 @@ class FileHome:
         path = file_of(self._path, organisation)
         path.parent.mkdir(parents=True, exist_ok=True)
         return path, FileTurn(path)
+
+    def on_closes(self, organisation: str) -> Storage | None:
+        path = file_of(self._path, organisation)
+        # The API makes it, and nobody has an alert before that.
+        return Database(path) if path.exists() else None
 
     def close(self) -> None:
         self.checking.close()
@@ -391,6 +400,13 @@ class DatabaseHome:
 
         return storage, turn
 
+    def on_closes(self, organisation: str) -> Storage | None:
+        storage = PostgresStorage(self._database, organisation)
+        file = file_of(self._files, organisation)
+        if file.exists() and not _moved(storage) and not _has_history(storage):
+            raise StorageError("the API has not copied the older alerts yet")
+        return storage
+
     def close(self) -> None:
         self.checking.close()
         self._database.close()
@@ -432,7 +448,7 @@ def move_file(database: AlertDatabase, organisation: str, file: Path) -> bool:
     with _nobody_writes(file), _copy_of(file) as old, storage.transaction():
         if _moved(storage):  # another process was first
             return False
-        if storage.one("SELECT 1 FROM audit_log LIMIT 1"):
+        if _has_history(storage):
             # Two histories can't be joined. This happens when the file was missing at first.
             log.error("alerts_file_not_moved", file=str(file), reason="there are newer alerts")
             return False
@@ -450,6 +466,10 @@ def move_file(database: AlertDatabase, organisation: str, file: Path) -> bool:
 
 def _moved(storage: PostgresStorage) -> bool:
     return storage.one("SELECT 1 FROM moves") is not None
+
+
+def _has_history(storage: PostgresStorage) -> bool:
+    return storage.one("SELECT 1 FROM audit_log LIMIT 1") is not None
 
 
 def _copy_table(old: Database, storage: PostgresStorage, table: str) -> int:

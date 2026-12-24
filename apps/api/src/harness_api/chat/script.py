@@ -20,7 +20,7 @@ from harness_api.chat.understand import Request, read_request
 
 NO_MODEL = (
     "No AI model is connected, so I answer with fixed rules over this app's own data. "
-    "Whoever runs this server can connect one for free conversation."
+    "Whoever runs this server can connect one and turn on AI chat for free conversation."
 )
 CAN_ASK = """Things you can ask in plain words:
 
@@ -191,6 +191,8 @@ def _stock(request: Request, results: Results) -> str:
     if forecast := results.get("get_stock_forecast"):
         if forecast[0].data["forecasts"]:
             parts.append(_forecast_words(forecast[0]))
+        elif forecast[0].data["held_back"]:
+            unknown.append(f"What it may do next: {forecast[0].data['why_none']}")
         else:
             unknown.append("What it may do next: no model has saved a forecast for it.")
     if news := results.get("get_stock_news"):
@@ -246,6 +248,8 @@ def _forecast(request: Request, results: Results) -> str:
         parts.append(
             _forecast_words(found[0])
             if found[0].data["forecasts"]
+            else tidy(found[0].summary)
+            if found[0].data["held_back"]
             else f"No forecast is saved for {symbol}. {found[0].data.get('why_none') or ''} "
             "This app shows a chance only when a model gave one, so I won't guess."
         )

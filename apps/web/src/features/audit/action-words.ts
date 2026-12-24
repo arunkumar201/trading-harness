@@ -51,6 +51,13 @@ const ACTIONS: Record<string, string> = {
   "account.export": "Downloaded their own data",
   "account.close": "Closed their own account",
   "data.export": "Downloaded the data of the workspace",
+  "prices.load": "Asked for the prices of past days",
+  "prices.load_cancel": "Stopped loading past days",
+  "integration.on": "Turned an integration on",
+  "integration.off": "Turned an integration off",
+  "integration.settings": "Changed the settings of an integration",
+  "job.retry": "Ran a job again",
+  "job.cancel": "Cancelled a job",
   "account.refresh": "Updated the paper account at new prices",
   "account.recover": "Checked the books after a start",
   "plan.change": "Changed the subscription plan",
@@ -59,6 +66,18 @@ const ACTIONS: Record<string, string> = {
   "alert_target.confirm": "Confirmed the e-mail address for alerts",
   "alert_target.switch": "Turned a place where alerts go on or off",
   "alert_target.remove": "Removed a place where alerts go",
+  "lead_messages.change": "Changed their evening stock leads e-mail",
+  "goal.create": "Gave the assistant a goal",
+  "goal.change": "Paused a goal or took it up again",
+  "goal.delete": "Deleted a goal and its reports",
+  "goal.run_now": "Asked for a goal to run now",
+  "goal.run": "Ran a goal and saved its report",
+  "organisation.add": "Added an organisation",
+  "organisation.change": "Changed an organisation",
+  "organisation.plan": "Set the plan or its limits of an organisation",
+  "organisation.export": "Took a copy of an organisation’s data",
+  "organisation.delete": "Deleted an organisation’s data",
+  "organisation.restore": "Brought back an organisation’s data",
   "model.added": "Added a forecast model",
   "model.stage": "Changed the stage of a forecast model",
 };
@@ -94,6 +113,7 @@ export function actorWords(actor: string): string {
   const [kind, ...rest] = (inChat ? actor.slice(0, -"/chat".length) : actor).split(":");
   const name = whoIs(kind ?? "", rest);
   if (name === null) return actor;
+  if (kind === "goal") return `The assistant, for a goal of ${name}`;
   return inChat ? `${name}, through the chat` : name;
 }
 
@@ -101,6 +121,8 @@ function whoIs(kind: string, [first, session]: string[]): string | null {
   switch (kind) {
     case "session":
       return first && session ? first : "Owner";
+    case "goal":
+      return first ?? "the owner";
     case "local":
       return "This computer, without a sign-in";
     case "token":

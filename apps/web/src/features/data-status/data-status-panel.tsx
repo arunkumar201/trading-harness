@@ -12,11 +12,14 @@ import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
+import { CollectedPrices } from "./collected-prices";
+
 /**
  * Where the data on screen comes from, how old it is and what is wrong with it. Each part asks for
  * itself, so one source that fails doesn't hide the others.
  */
 export function DataStatusPanel() {
+  const isSample = useApi().kind === "sample";
   return (
     // Often nothing in here takes focus, so the scroll area must, or the keyboard can't scroll it.
     <div
@@ -32,6 +35,7 @@ export function DataStatusPanel() {
         <StockHistory />
         <News />
       </ul>
+      {!isSample && <CollectedPrices />}
       <Services />
     </div>
   );

@@ -4,7 +4,7 @@ from decimal import Decimal
 import numpy as np
 import pandas as pd
 import pytest
-from harness_backtest.charges import SCHEDULES, charges_for
+from harness.charges import SCHEDULES, charges_for
 
 from harness_prediction.costs import EXCHANGE_FEES, CostSettings, round_trip_cost
 from harness_prediction.evaluate import (

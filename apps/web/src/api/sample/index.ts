@@ -5,16 +5,23 @@ import { openAccount } from "./account/opening";
 import { PaperAccount } from "./account/paper-account";
 import { isAccountState, type AccountState } from "./account/state";
 import { wait } from "./async";
+import { SampleBrokers } from "./brokers";
+import { SampleAssistantSettings } from "./assistant-settings";
+import { SampleMcpKeys } from "./mcp-keys";
 import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
 import { SAMPLE_RULES } from "./backtest/spec";
+import type { ChatBackend } from "./chat/answers";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
 import { sampleAnnouncementFeed, sampleAnnouncements } from "./announcements";
 import { sampleEvents } from "./events";
 import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
+import { SampleGoals } from "./goals";
 import { SampleLayouts } from "./layouts";
+import { sampleLeadRecord, sampleLeads, sampleRuleTest } from "./leads";
+import { sampleMacroDetail, sampleMacroList } from "./macro";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -22,6 +29,7 @@ import { sampleMeta } from "./meta";
 import { SAMPLE_SERVICES, sampleStatus } from "./services";
 import { browserStorage, JsonStore } from "./storage";
 import { sampleTools } from "./tools";
+import { SampleAnalysis } from "./tools/analysis";
 import { SampleMonitoring } from "./tools/monitoring";
 import { SampleResearch } from "./tools/research";
 
@@ -75,6 +83,14 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     ({ signal }: CallOptions = {}) =>
       respond(work, signal);
 
+  let goals: SampleGoals | null = null;
+  const chatBackend = (): ChatBackend => ({
+    ...api,
+    draftOrder: (order) => respond(({ drafts }) => drafts.create(order)),
+  });
+  const withGoals = <T>(work: (goals: SampleGoals) => T | Promise<T>, signal?: AbortSignal) =>
+    respond(() => work((goals ??= new SampleGoals(storage, now, chatBackend()))), signal);
+
   const api: HarnessApi = {
     kind: "sample",
     getServices: read(() => structuredClone(SAMPLE_SERVICES)),
@@ -83,6 +99,9 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getGuide: async () => ({ hidden: true, workspace: [], you: [] }),
     hideGuide: async (hidden) => ({ hidden, workspace: [], you: [] }),
     runTool: (name, args, { signal } = {}) => respond(({ runTool }) => runTool(name, args), signal),
+
+    getResearchOptions: read(({ research }) => research.options()),
+    streamResearch: (id, { signal } = {}) => world().research.follow(id, signal),
 
     listInstruments: read(({ market }) => ({
       instruments: market.instruments.map(({ symbol, name, sector, exchange, isin }) => ({
@@ -97,6 +116,17 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getOverview: read(({ views }) => views.overview()),
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
+    getLeads: read(({ market }) => sampleLeads(market)),
+    getLeadRecord: read(({ market }) => sampleLeadRecord(market)),
+    // No accounts and no mail in the browser, so there is nothing to turn on.
+    getLeadMessages: () =>
+      Promise.resolve({ on: false, when_empty: false, available: false, email: null, last: null }),
+    setLeadMessages: noAccount,
+    testLeadRule: (rule) => respond(({ market }) => sampleRuleTest(market, rule)),
+    getLeadRuleTest: (id, { signal } = {}) =>
+      respond(({ market }) => sampleRuleTest(market, id), signal),
+    scanReadings: (query, { signal } = {}) =>
+      respond(({ market }) => new SampleAnalysis(market).scan(query), signal),
     getBars: (symbol, timeframe, { signal } = {}) =>
       respond(({ market }) => {
         if (!market.has(symbol)) {
@@ -165,6 +195,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ account }) => account.orders(cursor), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
     confirmDraft: (id, draftHash) => respond(({ drafts }) => drafts.confirm(id, draftHash)),
+    getDrafts: read(({ drafts }) => ({ drafts: drafts.waiting(), synthetic: true })),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
@@ -184,7 +215,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     streamChat: (request, { signal } = {}) =>
       streamChat(
         {
-          api: { ...api, draftOrder: (order) => respond(({ drafts }) => drafts.create(order)) },
+          api: chatBackend(),
           conversations: world().conversations,
           pieceMs: Math.min(latencyMs, MAX_PIECE_MS),
         },
@@ -198,6 +229,14 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     deleteConversation: (id) => respond(({ conversations }) => conversations.remove(id)),
     getConversation: (id, { signal } = {}) =>
       respond(({ conversations }) => conversations.get(id), signal),
+
+    listGoals: ({ signal } = {}) => withGoals((goals) => goals.list(), signal),
+    createGoal: (goal) => withGoals((goals) => goals.create(goal)),
+    pauseGoal: (id, paused) => withGoals((goals) => goals.pause(id, paused)),
+    deleteGoal: (id) => withGoals((goals) => goals.remove(id)),
+    runGoal: (id) => withGoals((goals) => goals.run(id)),
+    listGoalRuns: (id, { signal } = {}) => withGoals((goals) => goals.runs(id), signal),
+    getGoalReport: (id, run, { signal } = {}) => withGoals((goals) => goals.get(id, run), signal),
 
     // The sample lives in this browser, so there is nobody to keep out.
     getSession: async () => ({
@@ -232,6 +271,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     removeUser: noAdmin,
     signOutUser: noAdmin,
     resetTwoStep: noAdmin,
+    getPlatformHealth: noAdmin,
+    listJobs: noAdmin,
+    retryJob: noAdmin,
+    cancelJob: noAdmin,
+    getPlatformEvents: noAdmin,
+    getBackups: noAdmin,
     listInvitations: noAdmin,
     invite: noAdmin,
     makePasswordLink: noAdmin,
@@ -245,6 +290,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     addOrganisation: noAdmin,
     changeOrganisation: noAdmin,
     inviteAdmin: noAdmin,
+    listPlatformActivity: noAdmin,
     getCustomerPlan: noAdmin,
     setCustomerPlan: noAdmin,
     getAlertChoices: noAdmin,
@@ -259,10 +305,64 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     switchAlertTarget: noAdmin,
     removeAlertTarget: noAdmin,
     testAlertTarget: noAdmin,
+    listBrokers: read(({ brokers }) => brokers.list()),
+    connectBroker: (id) => respond(({ brokers }) => brokers.connect(id)),
+    finishBrokerLogin: (id, login) => respond(({ brokers }) => brokers.finish(id, login)),
+    disconnectBroker: (id) => respond(({ brokers }) => brokers.disconnect(id)),
+    getBrokerPortfolio: (id, { signal } = {}) =>
+      respond(({ brokers }) => brokers.portfolio(id), signal),
+    getAssistantSettings: read(({ assistant }) => assistant.get()),
+    saveAssistantSettings: (wishes) => respond(({ assistant }) => assistant.save(wishes)),
+    getAssistantTools: read(({ assistant }) => assistant.tools()),
+    switchAssistantTool: (name, on) => respond(({ assistant }) => assistant.switch(name, on)),
+    getAssistantSkills: read(({ assistant }) => assistant.skills()),
+    saveAssistantSkill: (id, draft) => respond(({ assistant }) => assistant.saveSkill(id, draft)),
+    removeAssistantSkill: (id) => respond(({ assistant }) => assistant.removeSkill(id)),
+    getAssistantMemory: read(({ assistant }) => assistant.memory()),
+    saveAssistantFact: (fact) => respond(({ assistant }) => assistant.saveFact(fact)),
+    removeAssistantFact: (id) => respond(({ assistant }) => assistant.removeFact(id)),
+    listMcpKeys: read(({ mcpKeys }) => mcpKeys.list()),
+    createMcpKey: (name) => respond(({ mcpKeys }) => mcpKeys.create(name)),
+    removeMcpKey: (id) => respond(({ mcpKeys }) => mcpKeys.remove(id)),
     getBilling: noPlans,
     changePlan: noPlans,
     getLimits: noAdmin,
     setLimits: noAdmin,
+    getMacroSeries: read(() => sampleMacroList(now())),
+    getMacroDetail: (id, days, { signal } = {}) =>
+      respond(() => {
+        const found = sampleMacroDetail(id, days, now());
+        if (!found) throw new ApiError("not_found", "There is no such macro series.", 404);
+        return found;
+      }, signal),
+    getDailySources: read(() => []),
+    listBackfills: read(() => []),
+    startBackfill: noAdmin,
+    cancelBackfill: noAdmin,
+    // Its headlines are among the samples. Add an integration here once the sample has data for it.
+    getIntegrations: read(() => [
+      { id: "live_analysis", title: "Live analysis", on: true, state: "live" },
+      { id: "worldmonitor", title: "WorldMonitor", on: true, state: "live" },
+      { id: "openbb", title: "OpenBB macro data", on: true, state: "live" },
+      { id: "ai_research", title: "AI research", on: true, state: "degraded" },
+    ]),
+    getAiUsage: noAdmin,
+    // The factor lab is off here: it needs the backend's worker.
+    getFactors: noAdmin,
+    listFactorRuns: noAdmin,
+    getFactorRun: noAdmin,
+    startFactorRun: noAdmin,
+    cancelFactorRun: noAdmin,
+    listIntegrations: noAdmin,
+    changeIntegration: noAdmin,
+    testIntegration: noAdmin,
+    listModels: noAdmin,
+    getModel: noAdmin,
+    trainModel: noAdmin,
+    cancelTraining: noAdmin,
+    moveModel: noAdmin,
+    listExperiments: noAdmin,
+    getExperiment: noAdmin,
   };
   return api;
 }
@@ -290,16 +390,21 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
   market.onMove(() => account.onPrices());
   const monitoring = new SampleMonitoring(market, storage, now);
   market.onMove(() => monitoring.onPrices());
+  const research = new SampleResearch(market, storage, now);
   return {
     market,
+    research,
     account,
     audit,
     drafts: new OrderDrafts(account, storage, now),
     views: new MarketViews(market, now),
     forecasts: sampleForecasts(market, seed),
-    runTool: sampleTools(monitoring, new SampleResearch(market, storage, now)),
+    runTool: sampleTools(monitoring, research),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
     layouts: new SampleLayouts(storage),
+    brokers: new SampleBrokers(market, storage, now),
+    mcpKeys: new SampleMcpKeys(storage, now),
+    assistant: new SampleAssistantSettings(storage),
   };
 }

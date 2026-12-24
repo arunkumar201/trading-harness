@@ -3,10 +3,7 @@ from datetime import date
 from decimal import Decimal as D
 
 import pytest
-from harness.paper import OrderTicket
-from harness.testing import FrameProvider, SessionClock, frame
-from harness_backtest.account import DatedPaperAccount
-from harness_backtest.charges import (
+from harness.charges import (
     SCHEDULES,
     SOURCES,
     NoRates,
@@ -14,6 +11,9 @@ from harness_backtest.charges import (
     charges_for,
     rates_on,
 )
+from harness.paper import OrderTicket
+from harness.testing import FrameProvider, SessionClock, frame
+from harness_backtest.account import DatedPaperAccount
 from hypothesis import given
 from hypothesis import strategies as st
 

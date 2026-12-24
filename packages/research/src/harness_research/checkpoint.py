@@ -13,10 +13,15 @@ from harness.tools import ToolResult
 from pydantic import AwareDatetime, BaseModel, Field
 
 from harness_research.news import NewsFeed
-from harness_research.types import Claim, ReportClaim, Source, Usage
+from harness_research.types import Claim, Debate, ReportClaim, Source, StepState, Usage
 
 RunTool = Callable[[str, dict[str, Any]], Awaitable[ToolResult]]
 Save = Callable[[dict[str, Any]], Awaitable[None]]
+Tell = Callable[[str, StepState, str], Awaitable[None]]
+
+
+async def _nobody(step: str, state: StepState, detail: str) -> None:
+    """For a run whose steps nobody follows."""
 
 
 class _Arrived(BaseModel):
@@ -59,6 +64,7 @@ class Checkpoint(BaseModel):
     news: News | None = None
     findings: dict[str, Findings] = Field(default_factory=dict)
     review: Review | None = None
+    debate: Debate | None = None
     usage: Usage = Field(default_factory=Usage)
     elapsed_seconds: float = 0.0
     model: str = ""
@@ -75,9 +81,10 @@ class Journal:
     Each save adds the time spent so far, so a run's time limit holds across restarts.
     """
 
-    def __init__(self, checkpoint: Checkpoint, save: Save) -> None:
+    def __init__(self, checkpoint: Checkpoint, save: Save, tell: Tell = _nobody) -> None:
         self.checkpoint = checkpoint
         self._save = save
+        self._tell = tell
         self._lock = asyncio.Lock()
         self._before = checkpoint.elapsed_seconds
         self._started = time.monotonic()
@@ -86,6 +93,11 @@ class Journal:
         async with self._lock:
             self.checkpoint.elapsed_seconds = self._before + time.monotonic() - self._started
             await self._save(self.checkpoint.model_dump(mode="json"))
+
+    async def step(self, name: str, state: StepState, detail: str = "") -> None:
+        """Add a line to the run's timeline, for whoever watches it."""
+        async with self._lock:
+            await self._tell(name, state, detail)
 
 
 def tool_key(name: str, arguments: dict[str, Any]) -> str:

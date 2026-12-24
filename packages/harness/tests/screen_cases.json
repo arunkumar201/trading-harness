@@ -1,0 +1,25 @@
+{
+  "rows": [
+    {"symbol": "AXIS", "name": "AXIS Limited", "sector": "Banks", "last": 100.0, "change_pct": 2.5, "volume": 1000, "volume_ratio": 2.0, "delivery_pct": 50.0, "rsi_14": 50.0, "sma_50": 80.0, "high_52w": 104.0, "low_52w": 50.0},
+    {"symbol": "BOND", "name": "BOND Limited", "sector": "Banks", "last": 100.0, "change_pct": -1.0, "volume": 1000, "volume_ratio": 1.5, "delivery_pct": 60.0, "rsi_14": 50.0, "sma_50": 80.0, "high_52w": 100.0, "low_52w": 50.0},
+    {"symbol": "CANE", "name": "CANE Limited", "sector": "FMCG", "last": 100.0, "change_pct": 1.0, "volume": 1000, "volume_ratio": 1.0, "delivery_pct": 60.01, "rsi_14": 29.9, "sma_50": 100.0, "high_52w": 125.0, "low_52w": 50.0},
+    {"symbol": "DUNE", "name": "Axis Dunes", "sector": "Banks", "last": 100.0, "change_pct": 1.0, "volume": 1000, "volume_ratio": null, "delivery_pct": null, "rsi_14": 30.0, "sma_50": null, "high_52w": 0.0, "low_52w": 50.0},
+    {"symbol": "EAST", "name": "EAST Limited", "sector": "Banks", "last": 100.0, "change_pct": 0.0, "volume": 1000, "volume_ratio": 1.51, "delivery_pct": 50.0, "rsi_14": 70.01, "sma_50": 101.0, "high_52w": 105.26, "low_52w": 50.0},
+    {"symbol": "FERN", "name": "FERN Limited", "sector": "", "last": 100.0, "change_pct": -3.0, "volume": 1000, "volume_ratio": 3.0, "delivery_pct": 75.0, "rsi_14": null, "sma_50": 80.0, "high_52w": 105.27, "low_52w": 50.0},
+    {"symbol": "GOLD", "name": "GOLD Limited", "sector": "FMCG", "last": 100.0, "change_pct": 2.5, "volume": 1000, "volume_ratio": 1.0, "delivery_pct": 50.0, "rsi_14": 70.0, "sma_50": 80.0, "high_52w": 99.0, "low_52w": 50.0}
+  ],
+  "cases": [
+    {"filters": {"text": "", "sector": null, "presets": []}, "sort": {"key": "change_pct", "descending": true}, "symbols": ["AXIS", "GOLD", "CANE", "DUNE", "EAST", "BOND", "FERN"]},
+    {"filters": {"text": "", "sector": null, "presets": ["gainers"]}, "sort": {"key": "change_pct", "descending": true}, "symbols": ["AXIS", "GOLD", "CANE", "DUNE"]},
+    {"filters": {"text": "", "sector": null, "presets": ["losers"]}, "sort": {"key": "change_pct", "descending": false}, "symbols": ["FERN", "BOND"]},
+    {"filters": {"text": "", "sector": null, "presets": ["oversold"]}, "sort": {"key": "rsi_14", "descending": false}, "symbols": ["CANE"]},
+    {"filters": {"text": "", "sector": null, "presets": ["overbought"]}, "sort": {"key": "rsi_14", "descending": true}, "symbols": ["EAST"]},
+    {"filters": {"text": "", "sector": null, "presets": ["above_sma"]}, "sort": {"key": "vs_sma_50", "descending": true}, "symbols": ["AXIS", "BOND", "FERN", "GOLD"]},
+    {"filters": {"text": "", "sector": null, "presets": ["near_high"]}, "sort": {"key": "below_high", "descending": false}, "symbols": ["BOND", "GOLD", "AXIS", "EAST"]},
+    {"filters": {"text": "", "sector": null, "presets": ["high_volume"]}, "sort": {"key": "volume_ratio", "descending": true}, "symbols": ["FERN", "AXIS", "EAST"]},
+    {"filters": {"text": "", "sector": null, "presets": ["high_delivery"]}, "sort": {"key": "delivery_pct", "descending": true}, "symbols": ["FERN", "CANE"]},
+    {"filters": {"text": "", "sector": "Banks", "presets": ["near_high", "high_volume"]}, "sort": {"key": "below_high", "descending": false}, "symbols": ["AXIS", "EAST"]},
+    {"filters": {"text": "  aXis ", "sector": null, "presets": []}, "sort": {"key": "change_pct", "descending": true}, "symbols": ["AXIS", "DUNE"]},
+    {"filters": {"text": "nothing", "sector": null, "presets": []}, "sort": {"key": "change_pct", "descending": true}, "symbols": []}
+  ]
+}

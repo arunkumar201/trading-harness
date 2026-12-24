@@ -28,6 +28,7 @@ from harness.paper import (
     AccountSnapshot,
     Clock,
     DomainEvent,
+    FinishedOrders,
     OrderTicket,
     OrderView,
     PaperAccount,
@@ -144,6 +145,8 @@ class PaperService:
         self._on_commit = on_commit
         self._lock = asyncio.Lock()
         self._saved: tuple[int, State] | None = None
+        self._finished = FinishedOrders()
+        """Used under ``_lock`` only."""
         # Set by ``core``: the last step before a commit, which refuses a writer without the lease.
         self.fence: Step | None = None
         # Set by ``core``: the order tables, written in the same transaction as the account.
@@ -453,7 +456,11 @@ class PaperService:
     ) -> tuple[R, State, list[DomainEvent]]:
         if before is None:
             account = PaperAccount(
-                self.provider, account_id=self.account_id, clock=self._clock, rules=self.rules
+                self.provider,
+                account_id=self.account_id,
+                clock=self._clock,
+                rules=self.rules,
+                finished=self._finished,
             )
         else:
             try:
@@ -463,6 +470,7 @@ class PaperService:
                     account_id=self.account_id,
                     clock=self._clock,
                     rules=self.rules,
+                    finished=self._finished,
                 )
             except (ValueError, KeyError, TypeError, ArithmeticError) as error:
                 raise _Unreadable(str(error)) from error

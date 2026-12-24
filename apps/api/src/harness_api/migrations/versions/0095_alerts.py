@@ -24,7 +24,7 @@ from alembic import op
 from harness_api.migrations.isolation import isolate
 
 revision = "0095"
-down_revision = "0070"
+down_revision = "0103"
 branch_labels = None
 depends_on = None
 

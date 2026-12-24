@@ -9,21 +9,28 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 import httpx
 import pytest
-from api_support import PROVIDER, Client, make_provider
+from api_support import PROVIDER, Client, make_provider, until
+from harness.calendar import IST
 from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.audit import Audit, verify
 from harness_api.auth.two_step import code_at
 from harness_api.context import FIRST_ORGANISATION
 from harness_api.db import Base, create_engine, create_sessions, downgrade, migrate
+from harness_api.integrations.switches import Switches
 from harness_api.organisations import Organisations
-from harness_api.services import Overrides
+from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
 from harness_api.tenancy import SHARED
+from harness_api.worker.jobs import goal_jobs
+from harness_api.worker.queue import JobQueue
+from harness_api.worker.runner import JobRunner
+from harness_api.worker.scheduler import Scheduler
 from harness_api.world_events import EventStore, Wanted
 from harness_api.worldmonitor.normalise import Event
 from sqlalchemy import text
@@ -94,6 +101,11 @@ RECORDS = f"""
         state, at_us, actor, reason, measures) VALUES ('ORG', 'm', 5, 0, 'watch', 1, '', '', '');
     INSERT INTO alert_audit (organisation_id, at_us, actor, action, object_id, detail, prev_hash,
         hash) VALUES ('ORG', 1, 'asha', 'alert.created', 'rule', '', '', '');
+    INSERT INTO research_events (run_id, step, state, detail, at, organisation_id)
+        VALUES ('r-ORG', 'price', 'done', '', {NOW}, 'ORG');
+    INSERT INTO ai_usage (id, feature, model, state, input_tokens, output_tokens, cost_micros,
+        trace_id, created_at, organisation_id)
+        VALUES ('a-ORG', 'chat', 'm', 'done', 1, 1, 1, '', {NOW}, 'ORG');
 """
 
 Run = Callable[..., Awaitable[Any]]
@@ -456,6 +468,81 @@ async def test_todays_app_works_with_the_rights_of_its_role(
     assert await run(owner, "SELECT count(*) FROM audit_log")
 
 
+async def test_each_process_sees_a_switch_at_once_and_only_the_api_turns_it(
+    as_role: dict[str, AsyncEngine],
+) -> None:
+    api, worker = as_role["harness_api"], as_role["harness_worker"]
+    env = Settings(worldmonitor_url="http://worldmonitor.test")
+    # Its next look would be in a minute, so what it hears in time came from PostgreSQL.
+    switches = Switches("worker", create_sessions(worker), env, poll_seconds=60)
+    following = asyncio.create_task(switches.run(worker))
+    turned = (
+        "INSERT INTO integrations VALUES ('worldmonitor', false, '{}', 1, 'test', now()); "
+        "NOTIFY integrations"
+    )
+    try:
+        async with asyncio.timeout(10):
+            await switches.changed.wait()
+            assert switches.is_on("worldmonitor")
+
+            async def told() -> bool:
+                rows = "SELECT count(*) FROM integration_status WHERE process = 'worker'"
+                return bool(await run(api, rows))
+
+            await until(told)
+            assert "permission denied" in await refused(worker, turned)
+            changed = switches.changed
+            await run(api, turned)
+            await changed.wait()
+        assert not switches.is_on("worldmonitor")
+    finally:
+        following.cancel()
+        await asyncio.gather(following, return_exceptions=True)
+
+
+async def test_a_goal_runs_with_the_rights_of_the_worker(
+    owner: AsyncEngine, sign_in: Callable[[str], str], as_role: dict[str, AsyncEngine]
+) -> None:
+    """The worker finds a goal in any organisation, reads it as its owner and saves the report."""
+    await run(owner, RECORDS.replace("ORG", "aaa"))
+    await run(
+        owner,
+        f"INSERT INTO organisations (id, slug, name, created_at) VALUES ('aaa', 'aaa', 'A', {NOW});"
+        "UPDATE watchlists SET symbols = '[\"ZELQORA\"]';"
+        "INSERT INTO goals VALUES ('g', 'aaa', 'user-aaa', 'user-aaa', 'What changed?', '18:00', "
+        f"NULL, '2026-12-31', {NOW}, {NOW}, NULL)",
+    )
+    services = await build_services(
+        Settings(
+            database_url=sign_in("harness_worker"),
+            auto_migrate=False,
+            live_sample_ticks_per_second=0,
+        ),
+        Overrides(provider=PROVIDER, warm_up=False),
+        trading=False,
+    )
+    evening = datetime(2026, 12, 23, 18, 5, tzinfo=IST)
+    queue, functions = JobQueue(services.sessions), goal_jobs(services)
+    try:
+        scheduler = Scheduler(queue, [services.goals.due], clock=lambda: evening)
+        assert await scheduler.look() == 1
+        job = await queue.claim(functions)
+        assert job is not None
+        await JobRunner(queue, functions)._run(job, time.monotonic(), asyncio.Event())
+    finally:
+        await services.close()
+    found = "SELECT status || coalesce(error, '') FROM goal_runs"
+    assert await run_for("aaa", as_role["harness_api"], found) == "done"
+    report = await run_for("aaa", as_role["harness_api"], "SELECT report FROM goal_runs")
+    assert "ZELQORA" in report
+    assert await run(as_role["harness_api"], "SELECT count(*) FROM goal_runs") == 0
+    worker = as_role["harness_worker"]
+    for column in ("password_hash", "totp_secret", "email"):
+        assert "permission denied" in await refused(worker, f"SELECT {column} FROM users")
+    for change in ("DELETE FROM goals", "UPDATE goals SET text = 'x'", "DELETE FROM goal_runs"):
+        assert "permission denied" in await refused(worker, change)
+
+
 async def test_the_apps_login_can_not_open_the_lock(owner: AsyncEngine) -> None:
     """``infra/postgres/roles.sh`` gives the app a login with the rights of the three processes. It
     owns nothing, so row security, the triggers and the tables are out of its reach."""
@@ -501,7 +588,8 @@ async def test_every_customers_table_is_locked(owner: AsyncEngine) -> None:
 @pytest.mark.parametrize(
     "table",
     [
-        *("users", "conversations", "messages", "watchlists", "research_runs", "jobs"),
+        *("users", "conversations", "messages", "watchlists", "jobs"),
+        *("research_runs", "research_events", "ai_usage"),
         *("alert_rules", "alert_states", "alert_firings", "alert_bars"),
         *("alert_messages", "alert_deliveries", "alert_inbox"),
     ],
@@ -518,6 +606,9 @@ async def test_a_forgotten_filter_finds_nothing(
         assert await run_for(organisation, api, count) == 1
         found = await run_for(organisation, api, f"SELECT organisation_id FROM {table}")
         assert found == organisation
+    if table == "research_events":  # nobody may change one
+        assert "permission denied" in await refused(api, f"DELETE FROM {table}")
+        return
     # Nor does it change, remove or add anything of the other.
     await run_for("aaa", api, f"UPDATE {table} SET organisation_id = organisation_id")
     move = f"UPDATE {table} SET organisation_id = 'bbb'"
@@ -533,6 +624,18 @@ async def test_a_message_can_not_name_a_chat_of_another_organisation(owner: Asyn
     stray = (
         "INSERT INTO messages (id, conversation_id, role, content, tool_calls, created_at, "
         f"organisation_id) VALUES ('x', 'chat-aaa', 'user', 'hi', '[]', {NOW}, 'bbb')"
+    )
+    with pytest.raises(IntegrityError):
+        await run(owner, stray)
+
+
+async def test_a_step_can_not_name_a_research_run_of_another_organisation(
+    owner: AsyncEngine,
+) -> None:
+    await run(owner, RECORDS.replace("ORG", "aaa") + RECORDS.replace("ORG", "bbb"))
+    stray = (
+        "INSERT INTO research_events (run_id, step, state, detail, at, organisation_id) "
+        f"VALUES ('r-aaa', 'price', 'done', '', {NOW}, 'bbb')"
     )
     with pytest.raises(IntegrityError):
         await run(owner, stray)

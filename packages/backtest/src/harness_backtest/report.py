@@ -17,10 +17,10 @@ import pandas as pd
 from backtest.metrics import calc_metrics
 from backtest.models import TradeRecord
 from backtest.validation import bootstrap_sharpe_ci
+from harness.charges import SOURCES, earliest_day
 from harness.domain import Coverage
 
 from harness_backtest.canary import Lookahead
-from harness_backtest.charges import SOURCES, earliest_day
 from harness_backtest.engine import Filled, RunResult, Split
 from harness_backtest.metrics import (
     FLAT,

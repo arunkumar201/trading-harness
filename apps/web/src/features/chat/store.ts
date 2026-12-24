@@ -23,6 +23,8 @@ interface ChatState {
   /** A finished message keeps its identity, so only the one that streams is drawn again. */
   messages: MessageView[];
   running: boolean;
+  /** Written while an answer was coming, to be sent after it. */
+  queued: { id: string; text: string }[];
   /** Kept here so that closing the panel doesn't lose half a question. */
   draft: string;
   /** The last request from another panel that was put in the draft. */
@@ -35,6 +37,7 @@ export const EMPTY_CHAT = {
   conversationId: null,
   messages: [],
   running: false,
+  queued: [],
   announcement: "",
 } satisfies Partial<ChatState>;
 

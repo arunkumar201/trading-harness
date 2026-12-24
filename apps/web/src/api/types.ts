@@ -160,6 +160,70 @@ export type AlertChoices = From<
 export type AlertChoicesChange = Pick<AlertChoices, "kinds" | "quiet" | "time_zone">;
 export type AlertKind = AlertChoices["kinds"][number]["kind"];
 
+/** A broker that a person can connect, to see what they hold there. */
+export type Broker = From<
+  "BrokerView",
+  | "id"
+  | "title"
+  | "sample"
+  | "markets"
+  | "currencies"
+  | "notice"
+  | "state"
+  | "account_label"
+  | "connected_at"
+  | "expires_at"
+>;
+export type BrokerLogin = From<"BrokerLogin", "state" | "login_url">;
+/** Decimal text in the currency named beside it, unlike `Money`, which is rupees. */
+export type BrokerHolding = From<
+  "Holding",
+  | "symbol"
+  | "market"
+  | "asset_type"
+  | "currency"
+  | "quantity"
+  | "multiplier"
+  | "average_price"
+  | "last_price"
+  | "value"
+  | "profit"
+>;
+export type BrokerPortfolio = From<
+  "Portfolio",
+  "as_of",
+  { holdings: BrokerHolding[]; cash: From<"Cash", "currency" | "amount">[] }
+>;
+
+/** A key for the person's own assistant. It only reads. */
+export type McpKey = From<
+  "McpKeyView",
+  "id" | "name" | "created_at" | "expires_at" | "last_used_at"
+>;
+export type McpKeys = From<"McpKeyList", "path", { keys: McpKey[] }>;
+/** The only answer with the key itself. */
+export type NewMcpKey = McpKey & From<"NewMcpKey", "path" | "key">;
+
+export type AssistantSettings = From<
+  "AssistantSettingsView",
+  "instructions" | "max_steps" | "max_tokens" | "most_steps" | "most_tokens" | "model"
+>;
+/** A tool of the assistant, and whether this person has it on. */
+export type AssistantTool = From<"AssistantToolView", "name" | "description" | "effect" | "on">;
+export type AssistantSkill = From<"AssistantSkillView", "id" | "name" | "description" | "body">;
+export type SkillDraft = Omit<AssistantSkill, "id">;
+export interface AssistantSkills {
+  skills: AssistantSkill[];
+  most: number;
+}
+export type AssistantFact = From<"AssistantFactView", "id" | "fact">;
+export interface AssistantMemory {
+  facts: AssistantFact[];
+  most: number;
+}
+/** What is sent to be saved. */
+export type AssistantWishes = Pick<AssistantSettings, "instructions" | "max_steps" | "max_tokens">;
+
 // Market -----------------------------------------------------------------------------------------
 
 export type Instrument = From<"Instrument", "symbol" | "name" | "sector" | "exchange" | "isin">;
@@ -249,13 +313,23 @@ export type ScreenerRow = From<
   | "last"
   | "change_pct"
   | "volume"
+  | "volume_ratio"
+  | "delivery_pct"
   | "rsi_14"
   | "sma_50"
   | "high_52w"
   | "low_52w"
 >;
 
-export type ScreenerData = From<"ScreenerData", never, { rows: ScreenerRow[]; meta: DataMeta }>;
+/** What institutions bought less what they sold in the whole market, in crore rupees. */
+export type MarketFlows = From<"MarketFlows", "fii_net_cr" | "dii_net_cr">;
+
+/** `flows` is null when none are loaded. */
+export type ScreenerData = From<
+  "ScreenerData",
+  never,
+  { rows: ScreenerRow[]; flows: MarketFlows | null; meta: DataMeta }
+>;
 
 // News and events --------------------------------------------------------------------------------
 
@@ -288,6 +362,8 @@ export interface EventFilter {
   sector?: string | undefined;
   category?: WorldEvent["category"] | undefined;
   severity?: WorldEvent["severity"] | undefined;
+  /** Two letters, such as "IN". */
+  country?: string | undefined;
 }
 
 export type EventsData = From<
@@ -380,6 +456,8 @@ export interface ResearchRun {
   run_id: string;
   symbol: string;
   question: string;
+  /** Standard in runs from before there was a committee. */
+  depth: ResearchDepth;
   status: ResearchStatus;
   created_at: string;
 }
@@ -431,7 +509,93 @@ export interface ResearchReport {
   /** What a person has to weigh, in whole sentences. Empty in old reports. */
   points_to_weigh: string[];
   synthetic: boolean;
+  /** Only in a committee's report. */
+  debate: ResearchDebate | null;
 }
+
+export const RESEARCH_DEPTHS = ["standard", "committee"] as const;
+export type ResearchDepth = (typeof RESEARCH_DEPTHS)[number];
+
+/** One sentence of the committee. `claims` are places in `ResearchReport.claims`, from 1. */
+export interface CitedText {
+  text: string;
+  claims: number[];
+}
+
+export interface DebatePoint extends CitedText {
+  id: string;
+  side: "for" | "against";
+  /** The id of the point of the other side that this one replies to. */
+  answers: string | null;
+}
+
+export const BALANCES = ["leans_for", "leans_against", "mixed", "too_little"] as const;
+export type Balance = (typeof BALANCES)[number];
+
+export interface ResearchDebate {
+  points: DebatePoint[];
+  risks: CitedText[];
+  unsettled: CitedText[];
+  /** What would change this view. */
+  invalidation: CitedText[];
+  /** Which way the evidence leans. Never advice. Null when the risk review did not finish. */
+  balance: Balance | null;
+}
+
+/** What may be started now, and the most that it can cost. */
+export type DepthOption = From<
+  "DepthOption",
+  "depth" | "open" | "reason" | "max_cost_usd" | "rounds" | "runs_per_day"
+>;
+export type ResearchOptions = From<"ResearchOptions", "model", { depths: DepthOption[] }>;
+
+export const STEP_STATES = ["working", "done", "failed"] as const;
+
+export interface ResearchStep {
+  id: number;
+  step: string;
+  state: (typeof STEP_STATES)[number];
+  detail: string;
+  at: string;
+}
+
+/** What the stream of a run sends. `steps` names all of them, in order. */
+export type ResearchEvent =
+  { type: "run"; status: ResearchStatus; steps: string[] } | { type: "step"; step: ResearchStep };
+
+export type AiFeatureUse = From<
+  "FeatureUse",
+  | "feature"
+  | "integration"
+  | "title"
+  | "state"
+  | "month_usd"
+  | "monthly_cap_usd"
+  | "daily_cap_usd_per_person"
+>;
+export type AiUsageRow = From<
+  "UsageRow",
+  | "day"
+  | "owner"
+  | "name"
+  | "feature"
+  | "calls"
+  | "failed"
+  | "input_tokens"
+  | "output_tokens"
+  | "cost_usd"
+>;
+/** What the AI models cost, in US dollars. */
+export type AiUsage = From<
+  "AiUsage",
+  | "model"
+  | "input_usd_per_million"
+  | "output_usd_per_million"
+  | "days"
+  | "budget_used_usd"
+  | "budget_usd",
+  { features: AiFeatureUse[]; rows: AiUsageRow[] }
+>;
 
 /** `report` is there only once the run is done. */
 export interface ResearchAnswer {
@@ -863,6 +1027,12 @@ export interface OrderDraft {
   expires_at: string;
 }
 
+/** The caller's drafts that still wait. `synthetic`: their estimates come from sample prices. */
+export interface DraftList {
+  drafts: OrderDraft[];
+  synthetic: boolean;
+}
+
 /** Shares bought today can't be sold until the next session (T+1): see `sellable_quantity`. */
 export type Position = From<
   "PositionView",
@@ -951,8 +1121,8 @@ export type AuditEntry = From<
   "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id",
   { orders: AuditOrder[] }
 > &
-  /** Whose account or sign-in it is about, and for an admin what was done to that user. */
-  Partial<From<"AuditEntry", "user", { user_change: AuditUserChange | null }>>;
+  /** Whose account or sign-in it is about, for an admin what was done to that user, and which integration. */
+  Partial<From<"AuditEntry", "user" | "integration", { user_change: AuditUserChange | null }>>;
 
 export type AuditKind = "orders" | "safety" | "people" | "system";
 
@@ -968,6 +1138,176 @@ export interface AuditFilter {
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
+
+/** What was done to the organisations on the server, for an operator. Newest first. */
+export type PlatformPage = From<
+  "PlatformActivity",
+  "next",
+  { entries: From<"PlatformEntry", "seq" | "at" | "actor" | "action" | "organisation">[] }
+>;
+
+// Macro series -----------------------------------------------------------------------------------
+
+export type MacroSeries = From<
+  "MacroSeries",
+  | "id"
+  | "title"
+  | "group"
+  | "unit"
+  | "every"
+  | "owner"
+  | "day"
+  | "value"
+  | "previous"
+  | "recent"
+  | "old"
+>;
+
+export type MacroMeta = From<"MacroMeta", "source" | "notice" | "terms_url"> & {
+  /** Only the sample in the browser makes these up. */
+  synthetic: boolean;
+};
+
+export type MacroList = { series: MacroSeries[]; meta: MacroMeta };
+
+/** A hand-written rule about a rise of the series. */
+export type MacroLink = From<
+  "MacroLink",
+  "symbol" | "sector" | "when_up" | "strength" | "reason" | "source_url"
+>;
+
+export type MacroDetail = From<"MacroDetail", "corrected"> & {
+  series: MacroSeries;
+  points: From<"MacroPoint", "date" | "value">[];
+  links: MacroLink[];
+  meta: MacroMeta;
+};
+
+// Collected daily prices -------------------------------------------------------------------------
+
+export type DailySource = From<
+  "DailySourceStatus",
+  | "source"
+  | "synthetic"
+  | "collecting"
+  | "on_screen"
+  | "last_complete_session"
+  | "expected_session"
+  | "late"
+  | "gap_count"
+  | "rows"
+  | "rejected_rows"
+  | "updated_at"
+  | "problem",
+  {
+    gaps: From<"PriceGap", "day" | "status" | "detail">[];
+    rejected: From<"RejectedPrice", "line" | "symbol" | "reason">[];
+  }
+>;
+
+/** Past days that the backend loads. `sessions` is null until it has looked how many there are. */
+export type Backfill = From<
+  "Backfill",
+  | "id"
+  | "source"
+  | "start"
+  | "end"
+  | "status"
+  | "stopping"
+  | "sessions"
+  | "done"
+  | "not_ok"
+  | "error"
+>;
+
+// Factor lab -------------------------------------------------------------------------------------
+
+export type Factor = From<"Factor", "id" | "name" | "themes" | "formula">;
+export type FactorList = From<
+  "FactorList",
+  "sectors" | "horizons" | "max_stocks",
+  { factors: Factor[] }
+>;
+export type FactorSpec = Required<From<"FactorSpec", "factor" | "horizon" | "sector" | "years">>;
+export type FactorState = Api["FactorRun"]["state"];
+export type FactorDay = From<"FactorDay", "date" | "ic" | "average">;
+
+export interface FactorTest {
+  report: From<
+    "FactorICReport",
+    | "ic_mean"
+    | "ic_ir"
+    | "ic_positive_ratio"
+    | "observations"
+    | "t_stat"
+    | "observations_non_overlapping"
+    | "t_stat_non_overlapping"
+    | "stocks"
+    | "warnings"
+  > & { synthetic: boolean };
+  /** The share of stocks and days with a value: 0.98 is 98%. */
+  coverage: number;
+  days: FactorDay[];
+}
+
+export type FactorRun = From<
+  "FactorRun",
+  "id" | "factor" | "horizon" | "sector" | "years" | "stocks" | "error" | "created_at",
+  { state: FactorState; result: FactorTest | null }
+>;
+/** `tried`: how many different factors this person has tested. */
+export type FactorRuns = From<"FactorRuns", "tried", { runs: FactorRun[] }>;
+
+// Integrations -----------------------------------------------------------------------------------
+
+export type IntegrationState = Api["IntegrationSummary"]["state"];
+
+/** `on`: its screens and tools work now. */
+export type IntegrationSummary = From<"IntegrationSummary", "id" | "title" | "on" | "state">;
+
+export type SettingValue = boolean | number | string | string[];
+
+/** One field of the settings, from the JSON Schema that the backend sends. */
+export interface SettingField {
+  name: string;
+  title: string;
+  description: string | null;
+  type: "string" | "integer" | "number" | "boolean" | "array";
+  choices: string[] | null;
+  minimum: number | null;
+  maximum: number | null;
+}
+
+export type Integration = From<
+  "IntegrationView",
+  | "id"
+  | "title"
+  | "summary"
+  | "category"
+  | "licence"
+  | "setup"
+  | "adds"
+  | "enabled"
+  | "state"
+  | "detail"
+  | "checked_at"
+  | "revision"
+  | "updated_by"
+  | "updated_at",
+  {
+    settings: Record<string, SettingValue>;
+    env: From<"EnvValueView", "name" | "label" | "required" | "set">[];
+    processes: From<"IntegrationProcess", "process" | "state" | "detail" | "checked_at">[];
+  }
+> & { fields: SettingField[] };
+
+export type IntegrationChange = {
+  revision: number;
+  enabled?: boolean;
+  settings?: Record<string, SettingValue>;
+};
+
+export type IntegrationTestResult = From<"IntegrationTestResult", "ok" | "detail">;
 
 /** `symbols` is null, and `version` 0, until this person saved a list. */
 export type SavedWatchlist = From<"WatchlistView", "symbols" | "version">;
@@ -994,6 +1334,22 @@ export type SavedWorkspace = From<
 
 /** `workspace` is null, and `version` 0, until this person saved one. */
 export type WorkspaceState = From<"WorkspaceView", "version", { workspace: SavedWorkspace | null }>;
+
+// Forecast models, for admins ----------------------------------------------------------------------
+
+/** How a trained model did in its tests. It holds no forecast. */
+export type TrainedModel = Required<Api["TrainedModel"]>;
+export type ModelStage = TrainedModel["stage"];
+export type ScoreRange = Required<Api["ScoreRange"]>;
+export type ModelTraining = Required<Api["Training"]>;
+export type ModelReport = Required<Api["ModelReport"]>;
+export type ModelDetail = Required<Api["ModelDetail"]>;
+export type ModelsView = Required<Api["ModelsView"]>;
+export type TrainRequest = { spec: string; features: TrainedModel["features"] };
+export type StageRequest = Required<Api["StageRequest"]>;
+export type ExperimentRun = Required<Api["ExperimentRun"]>;
+export type ExperimentsView = Required<Api["ExperimentsView"]>;
+export type ExperimentDetail = Required<Api["ExperimentDetail"]>;
 
 // Layouts ----------------------------------------------------------------------------------------
 
@@ -1036,3 +1392,179 @@ export type ConversationSummary = From<
 >;
 
 export type Conversation = From<"ConversationView", "id" | "title", { messages: ChatMessage[] }>;
+
+// Platform health --------------------------------------------------------------------------------
+
+export type HealthLevel = Api["Part"]["level"];
+export type PlatformOverview = From<
+  "Overview",
+  "at",
+  {
+    parts: From<"Part", "name" | "level" | "detail">[];
+    processes: From<"ProcessView", "process" | "level" | "instances" | "heard_at">[];
+  }
+>;
+export type JobStatus = Api["JobStatus"];
+export type PlatformJob = From<
+  "JobView",
+  | "key"
+  | "kind"
+  | "status"
+  | "attempts"
+  | "max_attempts"
+  | "cancel_requested"
+  | "error"
+  | "run_after"
+  | "created_at"
+  | "updated_at"
+>;
+export type PlatformJobs = From<
+  "JobPage",
+  "total" | "kinds",
+  { jobs: PlatformJob[]; counts: Record<JobStatus, number> }
+>;
+export interface JobFilter {
+  status: JobStatus | null;
+  kind: string | null;
+  offset: number;
+  limit: number;
+}
+export type PlatformEvents = From<
+  "EventPage",
+  "relay" | "detail" | "waiting" | "lag_seconds",
+  { events: From<"EventView", "seq" | "event_id" | "type" | "created_at" | "published_at">[] }
+>;
+export type PlatformBackups = From<
+  "BackupView",
+  "level" | "detail" | "archiving" | "last_archived_at" | "last_failed_at" | "failed_count",
+  { runs: From<"BackupRun", "stamp" | "finished_at" | "size_bytes">[] }
+>;
+
+// Goals ------------------------------------------------------------------------------------------
+
+export type GoalRun = From<
+  "GoalRunView",
+  "id" | "scheduled" | "status" | "error" | "created_at" | "finished_at"
+>;
+
+/** One run with what it wrote. The steps are as in a chat, so a suggestion waits on the same card. */
+export type GoalReport = GoalRun & From<"GoalReport", "report", { tool_calls: ChatToolCall[] }>;
+
+/** `at` is the time in India, and `weekday` 0 is Monday. Null: every day. */
+export type Goal = From<
+  "GoalView",
+  "id" | "text" | "at" | "weekday" | "ends_on" | "created_at" | "state" | "next_run_at",
+  { newest_run: GoalRun | null }
+>;
+
+export type GoalList = From<"GoalList", "most_active", { goals: Goal[] }>;
+
+export type NewGoal = From<"GoalRequest", "text" | "at" | "weekday" | "ends_on">;
+
+// Daily leads ------------------------------------------------------------------------------------
+
+export type LeadSource = From<"Source", "title" | "url">;
+
+export type Lead = From<
+  "LeadView",
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "rank"
+  | "rules"
+  | "reasons"
+  | "against"
+  | "close"
+  | "invalid_below",
+  { sources: LeadSource[] }
+>;
+
+/** `day` is the session the list was picked from. Null: nothing is saved yet. */
+export type Leads = From<
+  "LeadsView",
+  "day" | "synthetic" | "recorded_at" | "unlisted_day" | "issues",
+  { leads: Lead[] }
+>;
+
+export type LeadResult = From<
+  "LeadResult",
+  "horizon" | "status" | "ended_on" | "return_pct" | "average_pct"
+>;
+
+export type LeadRecordRow = From<
+  "LeadRecordRow",
+  | "day"
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "rank"
+  | "rules"
+  | "close"
+  | "invalid_below"
+  | "broken",
+  { results: LeadResult[] }
+>;
+
+export type LeadRule = Api["LeadRuleRequest"]["rule"];
+
+export type LeadRuleResult = From<
+  "LeadRuleResult",
+  | "horizon"
+  | "leads"
+  | "lead_days"
+  | "open"
+  | "without_result"
+  | "beat_average_pct"
+  | "mean_return_pct"
+  | "mean_average_pct"
+  | "difference_pct"
+  | "error_pct"
+>;
+
+export type LeadRuleReport = From<
+  "LeadRuleReport",
+  | "synthetic"
+  | "first"
+  | "last"
+  | "days"
+  | "quiet_days"
+  | "stocks"
+  | "charges"
+  | "needed"
+  | "cautions",
+  { results: LeadRuleResult[] }
+>;
+
+/** How a rule did on past prices. `report` is there once `state` is done. */
+export type LeadRuleTest = From<
+  "LeadRuleTest",
+  "id" | "rule" | "state" | "error",
+  { report: LeadRuleReport | null }
+>;
+
+export type LeadTotal = From<
+  "LeadTotal",
+  | "horizon"
+  | "finished"
+  | "open"
+  | "without_result"
+  | "beat_average"
+  | "mean_return_pct"
+  | "mean_average_pct"
+  | "enough"
+>;
+
+export type LeadRecord = From<
+  "LeadRecordView",
+  "synthetic" | "needed" | "count",
+  { totals: LeadTotal[]; rows: LeadRecordRow[] }
+>;
+
+/** Whether this person gets the evening's leads by e-mail. */
+export type LeadMessages = From<
+  "LeadMessagesView",
+  "on" | "when_empty" | "available" | "email",
+  { last: From<"LeadMessage", "day" | "sent"> | null }
+>;
+
+export type LeadMessagesChoice = RequestBody<"LeadMessagesRequest">;

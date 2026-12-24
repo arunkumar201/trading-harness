@@ -48,10 +48,13 @@ class MonitoringConnector:
         actor: str | Callable[[], str] = "app",
         not_fed: Mapping[str, str] | None = None,
         hidden: Callable[[], Collection[str]] = tuple,
+        closes_only: bool = False,
     ) -> None:
-        """``actor`` goes in the audit log. ``not_fed`` and ``hidden``: see ``MonitoringTools``."""
+        """``actor`` goes in the audit log. For the others see ``MonitoringTools``."""
         self._service = service
-        self._tools = MonitoringTools(service, not_fed=not_fed, hidden=hidden)
+        self._tools = MonitoringTools(
+            service, not_fed=not_fed, hidden=hidden, closes_only=closes_only
+        )
         self._actor = actor
 
     def tools(self) -> Iterable[Tool]:

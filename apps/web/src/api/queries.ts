@@ -14,6 +14,8 @@ import type { HarnessApi } from "./client";
 import { useApi } from "./context";
 import type {
   AccountSnapshot,
+  AssistantWishes,
+  SkillDraft,
   AuditFilter,
   BacktestJob,
   BacktestSpec,
@@ -59,12 +61,23 @@ export const keys = {
   permissions: ["permissions"],
   invitations: ["invitations"],
   organisations: ["organisations"],
+  platformActivity: ["organisations", "activity"],
   companyLogin: ["company-login"],
   signInWays: ["sign-in-ways"],
   billing: ["billing"],
   customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
   alertTargets: ["alert-targets"],
   alertChoices: ["my-alerts"],
+  brokers: ["brokers"],
+  // Not under "brokers", which is asked again every minute.
+  brokerPortfolio: (broker: string) => ["broker-portfolio", broker] as const,
+  mcpKeys: ["mcp-keys"],
+  assistantSettings: ["assistant-settings"],
+  // Not under "paper": a confirm would refetch the list and take the answered card away at once.
+  paperDrafts: ["paper-drafts"],
+  assistantTools: ["assistant-tools"],
+  assistantSkills: ["assistant-skills"],
+  assistantMemory: ["assistant-memory"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -75,6 +88,8 @@ export const keys = {
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   layouts: ["layouts"],
+  integrations: ["integrations"],
+  integrationList: ["integrations", "all"],
   watchlist: ["watchlist"],
   workspace: ["workspace"],
   conversations: ["conversations"],
@@ -169,6 +184,17 @@ export const useOrganisations = () => {
   });
 };
 
+/** What was done to the organisations as such, for an operator. */
+export const usePlatformActivity = () => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: keys.platformActivity,
+    queryFn: ({ pageParam, signal }) => api.listPlatformActivity(pageParam, { signal }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (page) => page.next,
+  });
+};
+
 /** One customer's plan, for an operator. */
 export const useCustomerPlan = (slug: string) => {
   const api = useApi();
@@ -195,6 +221,131 @@ export const useAlertChoices = () => {
     queryFn: ({ signal }) => api.getAlertChoices({ signal }),
     // The form keeps what is typed. An answer in between must not take it away.
     refetchOnWindowFocus: false,
+  });
+};
+
+/** The brokers a person can connect. Asked again, because each login ends in the early morning. */
+export const useBrokers = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.brokers,
+    queryFn: ({ signal }) => api.listBrokers({ signal }),
+    refetchInterval: MINUTE,
+  });
+};
+
+/** What the person holds at one connected broker. */
+export const useBrokerPortfolio = (broker: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.brokerPortfolio(broker),
+    queryFn: ({ signal }) => api.getBrokerPortfolio(broker, { signal }),
+  });
+};
+
+export const usePaperDrafts = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.paperDrafts,
+    queryFn: ({ signal }) => api.getDrafts({ signal }),
+    // The chat drafts while this page is open, and a draft lasts only five minutes.
+    refetchInterval: 10_000,
+  });
+};
+
+export const useAssistantSettings = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantSettings,
+    queryFn: ({ signal }) => api.getAssistantSettings({ signal }),
+  });
+};
+
+export const useSaveAssistantSettings = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (wishes: AssistantWishes) => api.saveAssistantSettings(wishes),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSettings, saved),
+  });
+};
+
+export const useAssistantTools = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantTools,
+    queryFn: ({ signal }) => api.getAssistantTools({ signal }),
+  });
+};
+
+export const useSwitchAssistantTool = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.switchAssistantTool(name, on),
+    onSuccess: (tools) => client.setQueryData(keys.assistantTools, tools),
+  });
+};
+
+export const useAssistantSkills = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantSkills,
+    queryFn: ({ signal }) => api.getAssistantSkills({ signal }),
+  });
+};
+
+export const useSaveAssistantSkill = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, draft }: { id: string | null; draft: SkillDraft }) =>
+      api.saveAssistantSkill(id, draft),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSkills, saved),
+  });
+};
+
+export const useRemoveAssistantSkill = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.removeAssistantSkill(id),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSkills, saved),
+  });
+};
+
+export const useAssistantMemory = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantMemory,
+    queryFn: ({ signal }) => api.getAssistantMemory({ signal }),
+  });
+};
+
+export const useSaveAssistantFact = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (fact: string) => api.saveAssistantFact(fact),
+    onSuccess: (saved) => client.setQueryData(keys.assistantMemory, saved),
+  });
+};
+
+export const useRemoveAssistantFact = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.removeAssistantFact(id),
+    onSuccess: (saved) => client.setQueryData(keys.assistantMemory, saved),
+  });
+};
+
+/** The keys for the person's own assistants. A viewer may not ask. */
+export const useMcpKeys = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.mcpKeys,
+    queryFn: ({ signal }) => api.listMcpKeys({ signal }),
   });
 };
 
@@ -240,6 +391,26 @@ export const useServices = () => {
     queryKey: keys.services,
     queryFn: ({ signal }) => api.getServices({ signal }),
     refetchInterval: MINUTE,
+  });
+};
+
+/** Which integrations are on. Often enough that a screen follows an operator's switch in seconds. */
+export const useIntegrations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.integrations,
+    queryFn: ({ signal }) => api.getIntegrations({ signal }),
+    refetchInterval: 15 * SECOND,
+  });
+};
+
+/** All about each. Only an operator may ask. */
+export const useIntegrationList = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.integrationList,
+    queryFn: ({ signal }) => api.listIntegrations({ signal }),
+    refetchInterval: 15 * SECOND,
   });
 };
 

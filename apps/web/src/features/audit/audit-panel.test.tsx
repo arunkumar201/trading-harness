@@ -49,6 +49,17 @@ it("says what was done, by whom, when and why, newest first", async () => {
   expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
 });
 
+it("names the integration that was turned off", async () => {
+  renderPanel(<AuditPanel />, {
+    getAudit: async () => ({
+      entries: [entry(1, { action: "integration.off", integration: "Factor lab" })],
+      next: null,
+    }),
+  });
+  const what = await screen.findByText("Turned an integration off");
+  expect(what.closest("tr")).toHaveTextContent("Factor lab");
+});
+
 it("says which stock and order an entry is about, with the order's id among the details", async () => {
   const order = { id: "o-1", symbol: "TCS", side: "BUY", quantity: 1200 } as const;
   renderPanel(<AuditPanel />, {
@@ -131,7 +142,8 @@ it("shows one kind of activity, and the log's own words when asked, and keeps bo
   });
   const kind = await screen.findByRole("combobox", { name: "Kind of activity" });
   expect(bodyRows()).toHaveLength(3);
-  await user.selectOptions(kind, "Sign-ins and users");
+  await user.click(kind);
+  await user.click(await screen.findByRole("option", { name: "Sign-ins and users" }));
   await waitFor(() => expect(bodyRows()).toHaveLength(1));
   expect(bodyRows()[0]).toHaveTextContent("Signed in");
   expect(screen.getByText("1 found")).toBeVisible();
@@ -140,7 +152,8 @@ it("shows one kind of activity, and the log's own words when asked, and keeps bo
   await waitFor(() =>
     expect(window.location.search).toBe("?activity=people&activity_details=true"),
   );
-  await user.selectOptions(kind, "Stops and limits");
+  await user.click(kind);
+  await user.click(await screen.findByRole("option", { name: "Stops and limits" }));
   expect(await screen.findByText(/^Nothing of this kind/)).toBeVisible();
 });
 

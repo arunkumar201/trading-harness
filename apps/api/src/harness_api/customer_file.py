@@ -14,7 +14,8 @@ It only takes an organisation that was closed at least ``CLOSED_DATA_DAYS`` ago,
 address again, and is for good. Its rows in the activity log stay, because no row of that log can go
 without breaking the check of all others. ``restore`` brings an organisation back suspended, on a
 server of the same version that doesn't have it. Not in the file: open sessions, unused links,
-waiting jobs, unsent events and where alerts are sent. The activity log is, for reading,
+waiting jobs, unsent events, where alerts are sent,
+broker connections and keys for assistants. The activity log is, for reading,
 and isn't put back.
 """
 
@@ -70,12 +71,19 @@ _LEFT_OUT = frozenset(
         "alert_numbers",  # the rows that come back are counted again
         "alert_leases",
         "alert_moves",
+        "broker_connections",
+        "mcp_keys",
     }
 )
 # A number over the rows of all customers. The order is kept and the numbers are new.
-_NUMBERED = frozenset(
-    {"messages", "domain_events", "alert_rules", "alert_firings", "alert_deliveries"}
-)
+_NUMBERED = {
+    "messages": "seq",
+    "domain_events": "seq",
+    "research_events": "id",
+    "alert_rules": "seq",
+    "alert_firings": "seq",
+    "alert_deliveries": "seq",
+}
 # Nobody may change a row of these. Deleting a customer is the one exception, by the tables' owner.
 _APPEND_ONLY = (
     "order_events",
@@ -347,7 +355,7 @@ async def _rows(session: AsyncSession, query: Any) -> AsyncIterator[Mapping[Any,
 async def _load(
     session: AsyncSession, file: zipfile.ZipFile, table: Any, organisation: str
 ) -> None:
-    drop = {"seq"} if table.name in _NUMBERED else set()
+    drop = _NUMBERED.get(table.name)
     batch: list[dict[str, Any]] = []
     with file.open(f"tables/{table.name}.jsonl") as lines:
         for line in lines:
@@ -355,7 +363,7 @@ async def _load(
             if saved.get("organisation_id", organisation) != organisation:
                 raise Refused(f"The file has a row of another customer in {table.name}.")
             batch.append(
-                {c.name: _value(c, saved[c.name]) for c in table.columns if c.name not in drop}
+                {c.name: _value(c, saved[c.name]) for c in table.columns if c.name != drop}
             )
             if len(batch) == 200:
                 await session.execute(insert(table), batch)

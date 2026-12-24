@@ -9,6 +9,7 @@ from starlette.requests import HTTPConnection
 
 from harness_api.context import Caller, Role, Step
 from harness_api.http import ApiError
+from harness_api.integrations.catalogue import catalogue
 
 # The tools a viewer may run: they only look something up. Any other tool needs a trader, a new one
 # too until it is added here. ``Effect.READ`` alone is not enough: ``run_backtest`` and
@@ -36,14 +37,16 @@ VIEWER_TOOLS = frozenset(
         "get_service_status",
         "list_alerts",
         "list_notifications",
-        "list_forecasts",
-        "get_forecast",
-        "get_forecast_scorecard",
-        "list_model_states",
         "get_stock_forecast",
+        "get_broker_holdings",  # the caller's own brokers only
         "get_forecast_rankings",
     }
 )
+
+
+# What a person's goal may use while nobody is there: the same, and two that only suggest. Those
+# change nothing until the person presses the card in the report.
+GOAL_TOOLS = VIEWER_TOOLS | {"propose_alert", "propose_watchlist_change"}
 
 
 _STEPS: dict[Step, str] = {
@@ -55,9 +58,22 @@ _STEPS: dict[Step, str] = {
 
 def role_for(tool: Tool | None) -> Role:
     """Who may run ``tool`` by name. A tool that isn't there needs a trader too."""
-    if tool is not None and tool.effect is Effect.READ and tool.name in VIEWER_TOOLS:
-        return Role.VIEWER
+    if tool is not None and tool.effect is Effect.READ:
+        added = (name for spec in catalogue().values() for name in spec.viewer_tools)
+        if tool.name in VIEWER_TOOLS or tool.name in added:
+            return Role.VIEWER
     return Role.TRADER
+
+
+def refusal(who: Caller, tool: Tool) -> str | None:
+    """Why ``who`` may not run ``tool`` in a chat turn or for a goal. None: they may."""
+    if who.kind == "goal":
+        if tool.effect is Effect.READ and tool.name in GOAL_TOOLS:
+            return None
+        return f"A goal only reads and suggests, so it can't use {tool.name}."
+    if who.role is None or who.role.covers(role_for(tool)):
+        return None
+    return f"Your login can't do this. It needs {role_for(tool)} rights."
 
 
 def caller_of(connection: HTTPConnection) -> Caller:

@@ -39,6 +39,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `asof.py` | Prices, instruments, actions and index members as known at one moment |
 | `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
+| `real_data.py` | `names` beside the collected prices, and `check` (with `price_check.py`): see `docs/real-data.md` |
 | `testing.py` | The checks every daily source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
 | `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |
@@ -117,7 +118,13 @@ IndexHistory.from_csv("members.csv", "spans.csv")
 - No index history comes with this package. The terms of niftyindices.com (read on 23 December
   2026) don't allow copying its lists without written permission.
 
-## Joining the API (not wired yet)
+## Joining the API
+
+With `MARKET_PROVIDER=bhavcopy` the API, the worker and `core` read `StoredHistory` over the store that
+the worker fills, with the splits and bonuses of `actions/NSE.csv` beside it (`harness_api/prices.py`).
+That file can be corrected by hand. Prices that `oq sync` saved come over once with
+`python -m harness_market --import-openquant ~/.openquant --out data/market`. The live feed below is only
+wired for sample prices.
 
 ```python
 # sample data: clock = practice_clock(), passed to both SampleSource and MarketFeed

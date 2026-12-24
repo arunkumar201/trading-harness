@@ -41,6 +41,7 @@ class Wanted:
     sector: str | None = None
     category: str | None = None
     severity: str | None = None
+    country: str | None = None
 
 
 def _utc_now() -> datetime:
@@ -167,6 +168,8 @@ class EventStore:
             query = query.where(WorldEventRow.category == wanted.category)
         if wanted.severity is not None:
             query = query.where(WorldEventRow.severity == wanted.severity)
+        if wanted.country is not None:
+            query = query.where(WorldEventRow.country == wanted.country)
         if stocks:
             query = query.where(
                 WorldEventRow.id.in_(select(WorldEventImpactRow.event_id).where(*stocks))

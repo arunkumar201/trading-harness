@@ -3,7 +3,7 @@
 ## What it means
 
 A background job of the worker ended as failed and is not tried again. The label `kind` says which: for example
-`nse_daily` (daily prices), `app_prices` (the app's own prices with `MARKET_PROVIDER=bhavcopy`), a forecast or a backtest.
+`nse_backfill` (daily prices of past days), a forecast or a backtest.
 
 ## First check
 
@@ -21,8 +21,7 @@ Nothing to do: a job places no orders. Forecasts and prices may be a day old, an
 
 Fix what `error` says. Then:
 
-- `app_prices`: `docker compose run --rm api oq sync --start 2026-12-21 --end 2026-12-21` with the missing day.
-- `nse_daily` and `bse_daily`: see [DailyPricesLate](daily-prices-late.md). The repair job of the next session asks again too.
+- `nse_backfill` and `bse_backfill`: ask again in the Data panel. For a missing day, see [DailyPricesLate](daily-prices-late.md). The repair job of the next session asks again too.
 - A forecast: `docker compose exec worker python -m harness_api.worker.models --help`.
 - A backtest: start it again in the app. One that needs more time or memory: `BACKTEST_RUN_SECONDS`, `BACKTEST_MEMORY_MB`.
 
