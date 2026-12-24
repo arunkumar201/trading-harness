@@ -40,6 +40,8 @@ from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.quotes import LivePrices
 from harness_api.services import Services
+from harness_api.world_events import Wanted
+from harness_api.worldmonitor.normalise import Category, Severity
 
 
 def _services(request: Request) -> Services:
@@ -77,6 +79,7 @@ api = APIRouter(
 )
 
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
+_SYMBOLS = rf"^{_SYMBOL.pattern}(,{_SYMBOL.pattern})*$"  # RELIANCE,TCS
 _CONFIRM_ERRORS = _errors(409, 410)
 # /readyz is open to everyone, so it never gives the reason of a stop: a person may have typed it.
 _BOOKS_DETAIL = {
@@ -248,6 +251,36 @@ async def remove_user(app: App, name: Id) -> Response:
 
 def _user(row: UserRow) -> schemas.UserView:
     return schemas.UserView(name=row.name, role=Role(row.role), created_at=row.created_at)
+
+
+@api.get(
+    "/preferences/layouts",
+    response_model=schemas.LayoutList,
+    tags=["preferences"],
+    dependencies=[VIEWER],
+)
+async def list_layouts(app: App, request: Request) -> Response:
+    return json_response({"layouts": await app.layouts.all(caller_of(request).user)})
+
+
+@api.post(
+    "/preferences/layouts",
+    response_model=schemas.Layout,
+    responses=_CONFLICT,
+    tags=["preferences"],
+    dependencies=[TRADER],
+)
+async def save_layout(app: App, request: Request, body: schemas.Layout) -> Response:
+    await app.layouts.save(caller_of(request).user, body)
+    return json_response(body)
+
+
+@api.delete("/preferences/layouts", status_code=204, tags=["preferences"], dependencies=[TRADER])
+async def remove_layout(
+    app: App, request: Request, name: Annotated[str, Query(max_length=60)]
+) -> Response:
+    await app.layouts.remove(caller_of(request).user, name)
+    return Response(status_code=204)
 
 
 @api.get("/services", response_model=schemas.ServicesView, tags=["services"], dependencies=[VIEWER])
@@ -434,15 +467,30 @@ async def announcements(
     tags=["intelligence"],
     dependencies=[VIEWER],
 )
-async def events(app: App, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> Response:
+async def events(
+    app: App,
+    symbols: Annotated[str | None, Query(max_length=6000, pattern=_SYMBOLS)] = None,
+    sector: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
+    category: Category | None = None,
+    severity: Severity | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+) -> Response:
     reading = await app.worldmonitor.events()
-    snapshot = reading.value
+    if reading.value:
+        # The worker does this too. Here it keeps an app without a worker, and this page, current.
+        await app.world_events.save(reading.value.events)
+    asked = Wanted(
+        symbols=symbols.split(",") if symbols else None,
+        sector=sector,
+        category=category,
+        severity=severity,
+    )
     return json_response(
         {
-            "events": snapshot.events[:limit] if snapshot else [],
+            "events": await app.world_events.find(asked, limit),
             "meta": {
                 "source": app.worldmonitor.title,
-                "as_of": snapshot.as_of if snapshot else None,
+                "as_of": reading.value.as_of if reading.value else None,
                 "health": reading.health,
                 "detail": reading.detail,
             },
@@ -532,13 +580,15 @@ async def forecast_history(
 @api.post(
     "/research/backtests",
     response_model=schemas.BacktestRun,
+    status_code=202,
+    responses={200: {"model": schemas.BacktestRun, "description": "It was done before"}},
     tags=["research"],
     dependencies=[TRADER],
 )
-async def create_backtest(app: App, spec: BacktestSpec) -> Response:
-    await app.limits.backtest()
-    report = await app.pool.backtest(spec)
-    return json_response(await app.backtests.save(report))
+async def create_backtest(app: App, body: schemas.BacktestRequest) -> Response:
+    spec = BacktestSpec.model_validate(body.model_dump(exclude={"strategy_version", "force"}))
+    run = await app.backtests.start(spec, version=body.strategy_version, force=body.force)
+    return json_response(run, 200 if run["state"] == "done" else 202)
 
 
 @api.get(
@@ -548,7 +598,7 @@ async def create_backtest(app: App, spec: BacktestSpec) -> Response:
     dependencies=[VIEWER],
 )
 async def list_backtests(app: App) -> Response:
-    return json_response({"runs": await app.backtests.list_recent()})
+    return json_response(await app.backtests.list_recent())
 
 
 @api.get(
@@ -562,6 +612,17 @@ async def get_backtest(app: App, run_id: Id) -> Response:
     if run is None:
         raise ApiError(404, "not_found", "There is no backtest with that id.")
     return json_response(run)
+
+
+@api.post(
+    "/research/backtests/{run_id}/cancel",
+    response_model=schemas.BacktestRun,
+    responses=_CONFLICT,
+    tags=["research"],
+    dependencies=[TRADER],
+)
+async def cancel_backtest(app: App, run_id: Id) -> Response:
+    return json_response(await app.backtests.cancel(run_id))
 
 
 @api.get("/paper/account", response_model=AccountSnapshot, tags=["paper"], dependencies=[VIEWER])

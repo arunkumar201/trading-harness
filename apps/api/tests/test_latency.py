@@ -51,7 +51,7 @@ async def test_backtests_do_not_slow_other_requests(connect: Connect) -> None:
         async def keep_running() -> None:
             nonlocal finished
             while True:
-                reply = await client.post("/api/v1/research/backtests", json={})
+                reply = await client.post("/api/v1/tools/run_backtest", json={"arguments": {}})
                 assert reply.status_code == 200
                 finished += 1
 

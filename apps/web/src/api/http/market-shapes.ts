@@ -147,6 +147,17 @@ export const eventsData = object<EventsData>({
       source: text,
       url: nullable(text),
       occurred_at: nullable(text),
+      available_at: text,
+      linked_stocks: number,
+      impacts: list(
+        object({
+          symbol: stockKey,
+          direction: oneOf(["up", "down", "unclear"], "unclear"),
+          strength: oneOf(["low", "medium", "high"], "low"),
+          reason: text,
+          source_url: nullable(text),
+        }),
+      ),
     }),
   ),
   meta: object({ source: text, as_of: nullable(text), health, detail: withDefault(text, "") }),

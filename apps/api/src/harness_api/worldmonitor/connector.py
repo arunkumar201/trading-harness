@@ -86,15 +86,16 @@ class SnapshotCache[T: BaseModel]:
         self._failed_at = -_RETRY_AFTER_FAILURE
         self._local: _Entry | None = None
 
-    async def get(self) -> Reading[T]:
+    async def get(self, *, patient: bool = False) -> Reading[T]:
+        """``patient`` waits for a refresh to end. A page can't, a background job can."""
         entry = await self._load()
         age = self._clock() - entry.saved_at if entry else float("inf")
         if entry and age <= self._ttl:
             return self._reading(entry, refreshed=True)
         if self._refresh is None and self._clock() - self._failed_at >= _RETRY_AFTER_FAILURE:
             self._start_refresh()
-        if self._refresh is not None and age > _SERVE_WHILE_REFRESHING:
-            await asyncio.wait({self._refresh}, timeout=self._wait)
+        if self._refresh is not None and (patient or age > _SERVE_WHILE_REFRESHING):
+            await asyncio.wait({self._refresh}, timeout=None if patient else self._wait)
             latest = await self._load()
             if latest and (entry is None or latest.saved_at > entry.saved_at):
                 return self._reading(latest, refreshed=True)
@@ -216,7 +217,7 @@ class WorldMonitorConnector:
         )
         self._unknown_seen: set[str] = set()
         self._events = SnapshotCache(
-            "wm:events:v1", EventsSnapshot, self._fetch_events, cache, ttl=ttl, page_wait=page_wait
+            "wm:events:v2", EventsSnapshot, self._fetch_events, cache, ttl=ttl, page_wait=page_wait
         )
         self._quotes = SnapshotCache(
             "wm:quotes:v1", QuotesSnapshot, self._fetch_quotes, cache, ttl=ttl, page_wait=page_wait
@@ -248,10 +249,10 @@ class WorldMonitorConnector:
         reading = await self.events()
         return reading.health, reading.detail
 
-    async def events(self) -> Reading[EventsSnapshot]:
+    async def events(self, *, patient: bool = False) -> Reading[EventsSnapshot]:
         if self._client is None:
             return Reading(value=None, health=Health.NOT_CONFIGURED, detail=NOT_CONFIGURED)
-        return await self._events.get()
+        return await self._events.get(patient=patient)
 
     async def close(self) -> None:
         await self._events.close()

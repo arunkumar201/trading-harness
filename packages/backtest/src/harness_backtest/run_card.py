@@ -121,6 +121,7 @@ def rerun(
         limits=RiskLimits.model_validate(spec["limits"]),
         bands=_bands(spec["bands"]),
         slippage_bps=spec["slippage_bps"],
+        costs=spec.get("costs", "zerodha"),  # a card from before brokers could be picked
         universe=universe,
         rules=rules,
     )

@@ -10,7 +10,15 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from api_support import Client, Connect, ScriptedModel, Step, client_for
+from api_support import (
+    Client,
+    Connect,
+    ScriptedModel,
+    Step,
+    backtest_in,
+    backtest_worker,
+    client_for,
+)
 from harness_api.context import OWNER, Caller, Role
 from harness_api.db import (
     BacktestRow,
@@ -120,6 +128,19 @@ async def test_a_backtest_shows_only_to_whoever_ran_it(connect: Connect) -> None
             name: {(await who[name].post(BACKTESTS, json={})).json()["id"]}
             for name in ("owner", "asha")
         }
+        assert made["owner"] != made["asha"]  # the same settings, and still a run each
+        for name, client in who.items():
+            assert await ids(client, BACKTESTS, "jobs") == made.get(name, set()), name
+            (asked,) = made["asha"]
+            if name in ("owner", "ravi", "boss", "script"):
+                refused = await client.post(f"{BACKTESTS}/{asked}/cancel")
+                assert refused.status_code == 404, name
+                reply = await tool(client, "get_backtest", run_id=asked)
+                assert reply.status_code == 400, name
+        async with backtest_worker(who["owner"]):
+            for name in ("owner", "asha"):
+                (run,) = made[name]
+                await backtest_in(who[name], run, "done")
         made["script"] = {(await tool(who["script"], "run_backtest")).json()["data"]["run_id"]}
         events = await who["ravi"].ask("/backtest momentum")
         (end,) = [event for kind, event in events if kind == "tool_end"]

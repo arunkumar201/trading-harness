@@ -7,6 +7,7 @@ import { formatDate } from "@/lib/format";
 
 import { compare } from "./comparison";
 import { Metrics } from "./metrics";
+import { OrdersTable } from "./orders-table";
 import { FallsTable, MonthlyTable } from "./returns-tables";
 import { RunCard } from "./run-card";
 import { DrawdownChart, EquityChart } from "./run-charts";
@@ -68,6 +69,9 @@ export function ResultView({ run }: { run: BacktestRun }) {
       </div>
       <div className="grid border-t @3xl:grid-cols-2 @3xl:divide-x">
         <CostsTable costs={report.costs} />
+        <OrdersTable report={report} />
+      </div>
+      <div className="border-t">
         <RunCard run={run} />
       </div>
     </div>

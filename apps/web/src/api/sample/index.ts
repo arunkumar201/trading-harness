@@ -14,6 +14,7 @@ import { sampleAnnouncements } from "./announcements";
 import { sampleEvents } from "./events";
 import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
+import { SampleLayouts } from "./layouts";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -106,8 +107,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       return market.stream((changed) => send(wanted.filter((symbol) => changed.has(symbol))));
     },
 
-    getEvents: (limit, { signal } = {}) =>
-      respond(({ market }) => sampleEvents(market.session, limit), signal),
+    getEvents: (limit, { signal, ...filter } = {}) =>
+      respond(({ market }) => sampleEvents(market.session, limit, filter), signal),
 
     getAnnouncements: (ticker, { signal } = {}) =>
       respond(({ market }) => sampleAnnouncements(market, ticker), signal),
@@ -126,11 +127,15 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ forecasts }) => forecasts.history(symbol, horizon), signal),
 
     getBacktestRules: read(() => structuredClone(SAMPLE_RULES)),
-    runBacktest: (spec, { signal } = {}) =>
-      respond(
-        async ({ market, runs }) => runs.add(await runBacktest(market, spec, signal), now()),
-        signal,
-      ),
+    startBacktest: (spec, { signal } = {}) =>
+      respond(async ({ market, runs }) => {
+        const run = runs.add(await runBacktest(market, spec, signal), now());
+        return { id: run.id, run };
+      }, signal),
+    // This backend works a run out while it is asked, so none is ever waiting.
+    listBacktestJobs: async () => [],
+    cancelBacktest: () =>
+      Promise.reject(new ApiError("conflict", "This backtest has already ended.", 409)),
     listBacktests: read(({ runs }) => runs.list()),
     getBacktest: (id, { signal } = {}) => respond(({ runs }) => runs.get(id), signal),
 
@@ -146,6 +151,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
       respond(({ account }) => account.setKillSwitch(engaged, reason)),
+
+    listLayouts: read(({ layouts }) => layouts.list()),
+    saveLayout: (layout) => respond(({ layouts }) => layouts.save(layout)),
+    deleteLayout: (name) => respond(({ layouts }) => layouts.remove(name)),
 
     streamChat: (request, { signal } = {}) =>
       streamChat(
@@ -213,5 +222,6 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
     runTool: sampleTools(monitoring, new SampleResearch(market, storage, now)),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
+    layouts: new SampleLayouts(storage),
   };
 }

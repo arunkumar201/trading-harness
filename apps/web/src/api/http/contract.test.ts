@@ -4,6 +4,7 @@ import type {
   AccountSnapshot,
   AnnouncementsData,
   AuditPage,
+  BacktestJob,
   BacktestRun,
   Conversation,
   EventLink,
@@ -12,6 +13,7 @@ import type {
   ForecastModel,
   ForecastRankings,
   ForecastView,
+  Layout,
   MarketOverview,
   MarketRegime,
   PaperPerformance,
@@ -52,7 +54,16 @@ const run: BacktestRun = {
       slippage_bps: 5,
     },
     metrics,
-    costs: { brokerage: 1, stt: 2, exchange: 3, sebi: 4, gst: 5, stamp_duty: 6, slippage: 7 },
+    costs: {
+      brokerage: 1,
+      stt: 2,
+      exchange: 3,
+      sebi: 4,
+      gst: 5,
+      stamp_duty: 6,
+      slippage: 7,
+      dp: 8,
+    },
     equity: [{ date: "2026-12-21", gross: 1.2, net: 1.1, benchmark: 1 }],
     folds: [
       {
@@ -66,6 +77,30 @@ const run: BacktestRun = {
     ],
     warnings: ["Short history"],
     meta: META,
+    engine: "paper",
+    strategy_version: 1,
+    figures: {
+      orders_filled: 78,
+      orders_refused: { "Paper trading is stopped.": 212 },
+      orders_cancelled: { "Replaced by a newer decision.": 2 },
+      stopped_on: "2026-05-27",
+    },
+    run_card: {
+      versions: { data: "d1", code: "c1", limits: "1-l1", charges: "NSE-2024-10-01-r1" },
+      commit: null,
+      uncommitted: null,
+      result_hash: "h1",
+      spec: {
+        limits: {
+          max_order_value: "200000.00",
+          max_position_pct: 25,
+          max_sector_pct: 50,
+          max_open_positions: 10,
+          max_daily_loss: "30000.00",
+          max_drawdown_pct: 20,
+        },
+      },
+    },
   },
 };
 
@@ -215,10 +250,30 @@ const apiFor = (answer: unknown) => {
 describe("answers from the backend", () => {
   it("keeps every field of a backtest", async () => {
     const { api } = apiFor(run);
-    expect(await api.runBacktest(run.report.spec)).toEqual(run);
+    expect(await api.startBacktest(run.report.spec)).toEqual({ id: "r1", run });
     expect(await api.getBacktest("r1")).toEqual(run);
     const summary = { id: "r1", created_at: "x", strategy: "momentum", metrics, synthetic: true };
     expect(await apiFor({ runs: [summary] }).api.listBacktests()).toEqual([summary]);
+  });
+
+  it("reads runs that are not done, and cancels one", async () => {
+    const job: BacktestJob = {
+      id: "r2",
+      created_at: "2026-12-21T10:00:00Z",
+      state: "running",
+      strategy: "momentum",
+      progress: { done: 10, total: 614 },
+      cancel_requested: false,
+      error: null,
+    };
+    const { api, calls } = apiFor({ ...job, report: null, runs: [], jobs: [job] });
+    expect(await api.startBacktest(run.report.spec)).toEqual({ id: "r2", run: null });
+    expect(await api.listBacktestJobs()).toEqual([job]);
+    await api.cancelBacktest("r2");
+    expect(calls.at(-1)).toMatchObject({
+      method: "POST",
+      path: "/api/v1/research/backtests/r2/cancel",
+    });
   });
 
   it("reads the limits of a backtest from the tool's schema", async () => {
@@ -267,6 +322,19 @@ describe("answers from the backend", () => {
       ...answer.report,
       equity: report.equity,
     });
+  });
+
+  it("reads a quick estimate, which has no orders and no run card", async () => {
+    const { strategy_version, figures, run_card, ...quick } = run.report;
+    expect([strategy_version, figures, run_card]).not.toContain(undefined);
+    const report = { ...quick, engine: "quick" };
+    const none = { strategy_version: null, figures: null, run_card: null };
+    for (const answer of [report, { ...report, ...none }]) {
+      expect((await apiFor({ ...run, report: answer }).api.getBacktest("r1")).report).toEqual({
+        ...report,
+        ...none,
+      });
+    }
   });
 
   it("keeps every field of the account, also after the kill switch", async () => {
@@ -464,5 +532,32 @@ describe("answers from the backend", () => {
       live_trading: false,
     };
     expect(await apiFor(services).api.getServices()).toEqual(services);
+  });
+});
+
+describe("saved layouts", () => {
+  const layout: Layout = {
+    version: 1,
+    name: "Mine & more",
+    panels: ["news"],
+    sizes: { centre: { chart: 60, dock: 40 } },
+    chart: { timeframe: "1d", style: null, indicators: { rsi: true } },
+  };
+
+  it("leaves out one from a newer version and keeps the rest", async () => {
+    const { api, calls } = apiFor({ layouts: [{ ...layout, version: 2 }, layout] });
+    expect(await api.listLayouts()).toEqual([layout]);
+    expect(calls[0]?.path).toBe("/api/v1/preferences/layouts");
+  });
+
+  it("sends a whole layout and deletes one by name", async () => {
+    const { api, calls } = apiFor(layout);
+    expect(await api.saveLayout(layout)).toEqual(layout);
+    expect(calls[0]).toMatchObject({ method: "POST", body: layout });
+    await api.deleteLayout(layout.name);
+    expect(calls[1]).toMatchObject({
+      method: "DELETE",
+      path: "/api/v1/preferences/layouts?name=Mine%20%26%20more",
+    });
   });
 });

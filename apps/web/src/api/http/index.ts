@@ -6,6 +6,7 @@ import { streamChat } from "./chat";
 import { conversation, conversationList, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
+import { layout, layoutList } from "./layout-shapes";
 import {
   announcementsData,
   eventsData,
@@ -17,7 +18,13 @@ import {
 } from "./market-shapes";
 import { accountSnapshot, auditPage, orderView, paperPerformance, riskData } from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
-import { backtestRules, backtestRun, backtestRuns } from "./research-shapes";
+import {
+  backtestJobs,
+  backtestRules,
+  backtestRun,
+  backtestRuns,
+  backtestStarted,
+} from "./research-shapes";
 import { fetchScreener } from "./screener";
 import { getSession, signIn, signOut } from "./session";
 import { Transport } from "./transport";
@@ -78,9 +85,14 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       return subscription.stop;
     },
 
-    getEvents: (limit, { signal } = {}) => {
+    getEvents: (limit, { signal, symbols, sector, category, severity } = {}) => {
       const count = Math.min(MAX_EVENTS, Math.max(1, Math.round(limit)));
-      return http.json(`/api/v1/intelligence/events?limit=${count}`, eventsData, { signal });
+      const query = new URLSearchParams({ limit: `${count}` });
+      for (const [name, value] of Object.entries({ sector, category, severity })) {
+        if (value !== undefined) query.set(name, value);
+      }
+      if (symbols) query.set("symbols", symbols.join(","));
+      return http.json(`/api/v1/intelligence/events?${query}`, eventsData, { signal });
     },
 
     getAnnouncements: (ticker, { signal } = {}) =>
@@ -115,8 +127,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       ),
 
     getBacktestRules: ({ signal } = {}) => http.json("/api/v1/tools", backtestRules, { signal }),
-    runBacktest: (spec, { signal } = {}) =>
-      http.json("/api/v1/research/backtests", backtestRun, {
+    startBacktest: (spec, { signal } = {}) =>
+      http.json("/api/v1/research/backtests", backtestStarted, {
         method: "POST",
         body: spec satisfies RequestBody<"BacktestSpec">,
         signal,
@@ -124,6 +136,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       }),
     listBacktests: async ({ signal } = {}) =>
       (await http.json("/api/v1/research/backtests", backtestRuns, { signal })).runs,
+    listBacktestJobs: async ({ signal } = {}) =>
+      (await http.json("/api/v1/research/backtests", backtestJobs, { signal })).jobs,
+    cancelBacktest: (run) =>
+      http.send(`/api/v1/research/backtests/${id(run)}/cancel`, { method: "POST" }),
     getBacktest: (run, { signal } = {}) =>
       http.json(`/api/v1/research/backtests/${id(run)}`, backtestRun, { signal }),
 
@@ -151,6 +167,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { engaged, reason } satisfies RequestBody<"KillSwitchRequest">,
       }),
+
+    listLayouts: async ({ signal } = {}) =>
+      (await http.json("/api/v1/preferences/layouts", layoutList, { signal })).layouts,
+    saveLayout: (body) =>
+      http.json("/api/v1/preferences/layouts", layout, { method: "POST", body }),
+    deleteLayout: (name) =>
+      http.send(`/api/v1/preferences/layouts?name=${id(name)}`, { method: "DELETE" }),
 
     streamChat: (request, call) => streamChat(http, request, call),
     listConversations: async ({ signal } = {}) =>

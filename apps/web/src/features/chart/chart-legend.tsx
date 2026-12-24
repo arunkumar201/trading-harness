@@ -36,6 +36,9 @@ const ENTRIES: readonly Entry[] = [
   { indicator: "macd", key: "histogram", label: "Hist", color: "var(--muted-foreground)" },
 ];
 
+/** More would cover the candles. The news panel has them all. */
+const NEWS_SHOWN = 3;
+
 /** Values of the bar under the pointer. The only part of the panel that redraws as it moves. */
 export function ChartLegend({ store }: { store: StoreApi<LegendState> }) {
   const reading = useStore(store, (state) => state.reading);
@@ -43,6 +46,7 @@ export function ChartLegend({ store }: { store: StoreApi<LegendState> }) {
   if (!reading) return null;
 
   const { bar, previousClose, values } = reading;
+  const news = [...new Set(reading.news)]; // two sources may have the same title
   const change = previousClose === null ? null : bar.close - previousClose;
   const percent = change !== null && previousClose ? (change / previousClose) * 100 : null;
 
@@ -66,6 +70,16 @@ export function ChartLegend({ store }: { store: StoreApi<LegendState> }) {
           <Value key={key} label={label} value={formatPrice(values[key])} color={color} />
         ))}
       </div>
+      {news.slice(0, NEWS_SHOWN).map((title) => (
+        <div key={title} className="w-fit max-w-full truncate bg-card/80">
+          <span className="text-muted-foreground">News</span> <bdi>{title}</bdi>
+        </div>
+      ))}
+      {news.length > NEWS_SHOWN && (
+        <div className="w-fit bg-card/80 text-muted-foreground">
+          and {news.length - NEWS_SHOWN} more
+        </div>
+      )}
     </div>
   );
 }

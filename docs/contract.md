@@ -40,7 +40,7 @@ class UnknownSymbol(ToolError)
 ```
 
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
-`replay_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
+`replay_backtest`, `start_backtest`, `get_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
 `get_stock_forecast`, which reads the saved forecasts, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
@@ -74,13 +74,14 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
 | `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
-| `GET /api/v1/intelligence/events?limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`; WorldMonitor off -> 200 with an empty list and `health:"not_configured"` |
+| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
 | `GET /api/v1/forecasts/rankings?horizon=5&allow_experimental=false` | `ForecastRankings` of the newest session. Without `allow_experimental` only an `active` model is ranked |
-| `POST /api/v1/research/backtests` body `BacktestSpec` | `BacktestRun` |
-| `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary]}` / `BacktestRun`. Only your own |
+| `POST /api/v1/research/backtests` body `BacktestSpec`, and `"strategy_version":int\|null,"force":bool` | 202 `BacktestRun`, `queued`; 200 when the same run is done already; 400 when it can't work, 429 when too many wait |
+| `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary],"jobs":[BacktestJob]}` / `BacktestRun`. Only your own |
+| `POST /api/v1/research/backtests/{id}/cancel` | `BacktestRun`; 409 if it is done or has failed |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
 | `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
@@ -95,12 +96,21 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str}` | server-sent events, below |
+| `GET /api/v1/preferences/layouts` | `{"layouts":[Layout]}`, by name: the caller's own |
+| `POST /api/v1/preferences/layouts` body `Layout` | `Layout`. Replaces the one of the same name, whatever its capitals; 409 with 30 already |
+| `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own |
 
 ```jsonc
 // Event
 {"id":"...","title":"...","category":"news|conflict|economic|disaster|cyber|other","severity":"low|medium|high|unknown",
- "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null}
+ "country":"IN"|null,"source":"...","url":null|"https://...","occurred_at":"ISO"|null,
+ "available_at":"ISO","linked_stocks":3,"impacts":[EventImpact]}
+// title, source, url and reason are outside text: show them as text, and open only http(s) links.
+// An event is stored once and stays as it was then. available_at is when this app first had it.
+// EventImpact {"symbol":"TCS","direction":"up|down|unclear","strength":"low|medium|high","reason":"Crude oil up: ...",
+//   "rule_id","source_url":null|"https://..."}. It explains; it is not a forecast. impacts has at most 8, the strongest first, and
+//   linked_stocks counts the stocks in all. With symbols or a sector, both have only the stocks that fit.
 // "other" is a WorldMonitor category this app doesn't know. The API counts and logs each such story once.
 
 // QuoteBatch
@@ -129,6 +139,11 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
  "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
 
+// Layout: a saved screen, without stocks or orders. "panels" may name one that this version lacks: skip it and say so.
+// Null in "chart" keeps what is on the screen. A share is a percent of its group.
+{"version":1,"name":"Morning","panels":["watchlist","orders"],"sizes":{"columns":{"left":19,"centre":58,"right":23}},
+ "chart":{"timeframe":"1d"|null,"style":"candles|line"|null,"indicators":{"rsi":true}}}
+
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
  "sectors":[{"sector":"IT","change_pct":0.4,"members":4}],
@@ -156,10 +171,12 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,
  "rebalance_days":21,"initial_capital":1000000,"costs":"zerodha","slippage_bps":5}
 // BacktestReport: {"spec","metrics":{"net_cagr","gross_cagr","net_sharpe","net_max_drawdown","annual_turnover","cost_drag",
-//   "total_cost_inr","final_net_value"},"costs":{"brokerage","stt","exchange","sebi","gst","stamp_duty","slippage"},
+//   "total_cost_inr","final_net_value"},"costs":{"brokerage","stt","exchange","sebi","gst","stamp_duty","slippage","dp"},
 //   "equity":[{"date","gross","net","benchmark"}],"folds":[{"fold","test_start","test_end","net_return","benchmark_return","net_sharpe"}],
-//   "warnings":[str],"meta":DataMeta}
-// BacktestRun = {"id","created_at","report":BacktestReport};  summary = {"id","created_at","strategy","metrics","synthetic"}
+//   "warnings":[str],"meta":DataMeta,"engine":"quick|paper","strategy_version":1|null,"figures":{}|null,"run_card":{}|null}
+// BacktestJob = {"id","created_at","state":"queued|running|done|failed|canceled","strategy","progress":{"done","total"},
+//   "cancel_requested":false,"error":null}
+// BacktestRun = BacktestJob and "report":BacktestReport|null;  summary = {"id","created_at","strategy","metrics","synthetic"}
 
 // StockForecasts {"symbol","forecasts":[ForecastView],"without":[{"model_id","horizon","as_of","made_at","reason"}],"models":[ForecastModel],"synthetic"}
 // ForecastHistory {"symbol","horizon","forecasts":[ForecastView],"models":[ForecastModel],"synthetic"}
@@ -257,6 +274,16 @@ sends a `: still working` comment line every 15 seconds.
   saved. Its data is `{"spec","metrics","warnings",...,"orders_filled","orders_refused","stopped_on","equity":[{"date","value"}]}`.
 - A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
   and places nothing.
+- A backtest that is posted runs in a worker, with whole-share orders through the paper account (`engine` is `paper`).
+  Read `/{id}` or the list once a second while it is `queued` or `running`; `progress` counts sessions. A `running`
+  one with `cancel_requested` ends within two seconds. `jobs` has the runs without a report: all that wait or run,
+  and a day of those that failed or were cancelled. The same spec on the same prices, strategy version and code
+  keeps its id for each person, and runs again only with `force`, or after it failed or was cancelled. No worker means it stays `queued`.
+- `run_backtest` in the chat is the quick estimate (`engine` is `quick`) and answers at once. Its numbers differ, so
+  don't compare the two. `start_backtest` and `get_backtest` are the background run.
+- `figures` and `run_card` come from `packages/backtest`; its README says what is in them. `dp` is the depository charge.
+  The web app reads `orders_filled`, `orders_refused` and `orders_cancelled` (a count for each reason) and `stopped_on`
+  of `figures`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),
@@ -480,6 +507,9 @@ within 30 seconds with exit code 0. `market` and `core` never import an AI clien
 `harness_api.market.channel`: `reader.hub.latest` has the newest price of each stock, and `reader.current` is false when
 `market` or Redis is gone. `reader.quality()` also knows which prices are old, and `reader.builder` holds the one-minute
 bars made from the prices heard. Nothing queues, so a price can be skipped. Orders, fills and bars never go this way.
+
+`worker` asks WorldMonitor for news every five minutes, as the job `collect_events:<time>`, and stores what is new with
+the stocks it bears on. The API stores new events too when someone opens the news, so it also works without a worker.
 
 | Method and path | Returns |
 |---|---|

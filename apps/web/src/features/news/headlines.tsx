@@ -1,31 +1,109 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 import { useApi } from "@/api/context";
 import { useEvents } from "@/api/queries";
-import type { EventsData, WorldEvent } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
+import { tickerOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
+import { usePreferences } from "@/workspace/preferences";
 
-import { BarSelect } from "./bar-select";
 import { EventRow } from "./event-row";
-import { CATEGORY_LABELS, HEALTH_LABELS } from "./event-text";
+import { HEALTH_LABELS } from "./event-text";
+import { NewsFilters, type Category, type Severity } from "./news-filters";
+import { sectorOf, useNewsSettings } from "./settings";
 import { SourceLine } from "./source-line";
 
-type Category = WorldEvent["category"] | "all";
-
-const CATEGORIES = { all: "All categories", ...CATEGORY_LABELS };
-
-const isCategory = (value: string): value is Category =>
-  value === "all" || Object.hasOwn(CATEGORY_LABELS, value);
-
-/** News and world events from WorldMonitor. */
+/** News and world events from WorldMonitor, each with the stocks it bears on. */
 export function Headlines() {
-  const { data, error, isRefetchError, refetch } = useEvents(50);
-  const sample = useApi().kind === "sample";
   const [category, setCategory] = useState<Category>("all");
-  const retry = () => void refetch();
+  const [severity, setSeverity] = useState<Severity>("all");
+  const { stocks, setStocks } = useNewsSettings();
+  const watchlist = usePreferences((state) => state.watchlist);
+  // Sorted, so moving a stock up in the watchlist doesn't ask for the news again.
+  const mine = useMemo(() => [...new Set(watchlist.map(tickerOf))].sort(), [watchlist]);
+  const query = useEvents(50, {
+    symbols: stocks === "mine" ? mine : undefined,
+    sector: sectorOf(stocks),
+    category: category === "all" ? undefined : category,
+    severity: severity === "all" ? undefined : severity,
+  });
+  const sample = useApi().kind === "sample";
+  const filtered = stocks !== "all" || category !== "all" || severity !== "all";
+  const showAll = () => {
+    setStocks("all");
+    setCategory("all");
+    setSeverity("all");
+  };
 
+  const { data } = query;
+  const connected = data && data.meta.health !== "not_configured";
+  return (
+    <div className="@container flex h-full min-h-0 flex-col">
+      <NewsFilters
+        category={category}
+        onCategory={setCategory}
+        severity={severity}
+        onSeverity={setSeverity}
+      />
+      {data && (connected || data.events.length > 0) && (
+        <div className="flex shrink-0 border-b">
+          <SourceLine
+            asOf={data.meta.as_of}
+            badges={sample ? ["Sample data"] : []}
+            refreshFailed={query.isRefetchError}
+          >
+            <span>
+              {data.meta.source}:{" "}
+              <span className={cn(data.meta.health !== "ok" && "font-semibold text-foreground")}>
+                {HEALTH_LABELS[data.meta.health]}
+              </span>
+            </span>
+            {data.meta.health !== "ok" && data.meta.detail && <span>{data.meta.detail}</span>}
+            {data.events.some(({ impacts }) => impacts.length > 0) && (
+              <span>Links to stocks are rules, not forecasts</span>
+            )}
+          </SourceLine>
+        </div>
+      )}
+      {data?.events.length ? (
+        <ul aria-label="News" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+          {data.events.map((event) => (
+            <EventRow key={event.id} event={event} />
+          ))}
+        </ul>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {stocks === "mine" && !mine.length ? (
+            <EmptyState title="Your watchlist is empty" action={<ShowAll onClick={showAll} />}>
+              Add stocks to the watchlist to read only their news.
+            </EmptyState>
+          ) : (
+            <NoEvents query={query} filtered={filtered} onShowAll={showAll} />
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const ShowAll = ({ onClick }: { onClick: () => void }) => (
+  <Button size="sm" variant="outline" onClick={onClick}>
+    Show all news
+  </Button>
+);
+
+/** What stands in place of the list while there is nothing in it. */
+function NoEvents({
+  query: { data, error, refetch },
+  filtered,
+  onShowAll,
+}: {
+  query: ReturnType<typeof useEvents>;
+  filtered: boolean;
+  onShowAll: () => void;
+}) {
+  const retry = () => void refetch();
   if (!data) {
     return error ? (
       <ErrorState error={error} onRetry={retry} />
@@ -41,72 +119,16 @@ export function Headlines() {
       </EmptyState>
     );
   }
-
-  const events = data.events.filter((event) => category === "all" || event.category === category);
-  return (
-    <div className="@container flex h-full min-h-0 flex-col">
-      <div className="flex min-h-8 shrink-0 items-center border-b">
-        <SourceLine
-          asOf={data.meta.as_of}
-          badges={sample ? ["Sample data"] : []}
-          refreshFailed={isRefetchError}
-        >
-          <span>
-            {data.meta.source}:{" "}
-            <span className={cn(data.meta.health !== "ok" && "font-semibold text-foreground")}>
-              {HEALTH_LABELS[data.meta.health]}
-            </span>
-          </span>
-          {data.meta.health !== "ok" && data.meta.detail && <span>{data.meta.detail}</span>}
-        </SourceLine>
-        <BarSelect
-          label="Category"
-          value={category}
-          options={CATEGORIES}
-          onChange={(value) => isCategory(value) && setCategory(value)}
-        />
-      </div>
-      {events.length ? (
-        <ul aria-label="News" className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-          {events.map((event) => (
-            <EventRow key={event.id} event={event} />
-          ))}
-        </ul>
-      ) : (
-        <div className="min-h-0 flex-1">
-          <NoEvents data={data} onShowAll={() => setCategory("all")} onRetry={retry} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function NoEvents({
-  data,
-  onShowAll,
-  onRetry,
-}: {
-  data: EventsData;
-  onShowAll: () => void;
-  onRetry: () => void;
-}) {
-  if (data.events.length) {
+  if (filtered) {
     return (
-      <EmptyState
-        title="Nothing in this category"
-        action={
-          <Button size="sm" variant="outline" onClick={onShowAll}>
-            Show all categories
-          </Button>
-        }
-      />
+      <EmptyState title="No news fits these filters" action={<ShowAll onClick={onShowAll} />} />
     );
   }
   return (
     <EmptyState
       title={data.meta.health === "ok" ? "No news right now" : "News isn't coming through"}
       action={
-        <Button size="sm" variant="outline" onClick={onRetry}>
+        <Button size="sm" variant="outline" onClick={retry}>
           Check again
         </Button>
       }

@@ -281,6 +281,11 @@ class PaperAccount:
         return self._limits
 
     @property
+    def costs(self) -> str:
+        """The broker whose charges apply."""
+        return self._cost_name
+
+    @property
     def trading_state(self) -> TradingState:
         return self._state
 

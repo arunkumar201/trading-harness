@@ -12,10 +12,10 @@ cp .env.example .env.local
 pnpm dev            # http://localhost:3100
 ```
 
-With `VITE_DATA_SOURCE=sample` it needs no backend: a simulated market runs in the browser and every
-panel says so. With `VITE_DATA_SOURCE=api` it uses the FastAPI backend at `HARNESS_API_URL`. It never
-switches from one to the other by itself, so sample prices can't pass for real ones. A built app with
-`VITE_DATA_SOURCE` unset uses the API. The Docker image and `scripts/dev.sh` use the API too.
+It uses the FastAPI backend at `HARNESS_API_URL`, so start that too: `scripts/dev.sh` in the repo root
+runs both. With `VITE_DATA_SOURCE=sample` it needs no backend: a simulated market runs in the browser and
+every panel says so. It never switches from one to the other by itself, so sample prices can't pass for
+real ones.
 
 When the backend has `HARNESS_PASSWORD` set, the page asks for the password first. The backend answers
 with an httpOnly cookie, so neither the password nor a token is ever kept where the page can read it.
@@ -77,6 +77,13 @@ the chart told NSE. All of that text comes from outside, so it is shown as plain
 and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
 rules written by hand, and the view always says so.
 
+- Headlines are filtered by my stocks (the watchlist), a sector, a category and a severity. The backend
+  does the filtering. Only the choice of stocks is kept in this browser.
+- Each linked stock says which way, how strongly and why. A title, a source and a reason are outside
+  text: put them in as text, inside `<bdi>`, and pass every link through `safeUrl`.
+- The chart marks the bars with news about its stock, and the legend shows the titles. News from after
+  hours stands on the next bar. If the news can't be loaded, only the marks are missing.
+
 ## Research reports
 
 The research panel starts research on the stock on the chart, lists the runs and opens a report. Claims,
@@ -90,7 +97,8 @@ needs https and shows its host, and a claim that its sources don't prove is mark
   with a notice. A layout from a newer `version` is refused.
 - Drawings (`features/chart/drawings`) are kept by symbol with time and price, never pixels, so they stay
   in place at any zoom and on every timeframe. A trend line shows only where both its points are loaded.
-- Both stay in this browser. A layout can be downloaded and added on another computer.
+- Layouts are kept by the backend for each login, so they are on every computer. Drawings stay in this
+  browser. A layout can also be downloaded as a file and added elsewhere.
 - <kbd>Ctrl K</kbd> finds stocks, panels, layouts and chart actions. <kbd>B</kbd> and <kbd>S</kbd> on the
   chart or a watchlist row fill in the ticket. No key and no entry of the search box may send an order:
   that takes Review, and then a second press. `workspace/one-press.test.tsx` checks it.

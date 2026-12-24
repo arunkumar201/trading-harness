@@ -29,8 +29,7 @@ async def test_a_worker_that_dies_is_replaced_and_the_run_tried_again() -> None:
     pool = BacktestPool(make_provider, workers=1, timeout=60)
     first = await _start(pool)
     os.kill(first, signal.SIGKILL)
-    report = await pool.backtest(BacktestSpec())
-    assert report.metrics.final_net_value
+    assert (await pool.plan(BacktestSpec())).sessions > 500
     assert pool._workers[0]._pid != first
     await pool.close()
 
@@ -84,7 +83,7 @@ async def test_a_long_queue_is_refused(connect: Connect) -> None:
         waiting = [asyncio.create_task(pool._run(time.sleep, 0.05)) for _ in range(9)]
         await asyncio.sleep(0)
         with pytest.raises(ToolError, match="Too many backtests"):
-            await pool.backtest(BacktestSpec())
+            await pool.plan(BacktestSpec())
         await asyncio.gather(*waiting)
 
 
