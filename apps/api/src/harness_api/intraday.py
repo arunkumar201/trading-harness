@@ -27,6 +27,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from harness_api.context import Caller, acting_as
 from harness_api.http import ApiError
 from harness_api.market.channel import QuoteReader, connect
+from harness_api.market.feed import SampleSessions
 from harness_api.paper import PaperService
 from harness_api.settings import Settings
 
@@ -40,14 +41,16 @@ _APART = timedelta(minutes=1)  # a feed whose clock is further off than this is 
 class SampleTrades:
     """The newest sample price of each stock, as trades by the clock of the account."""
 
-    def __init__(self, feed: MarketFeed | QuoteReader, clock: Clock) -> None:
+    def __init__(self, feed: MarketFeed | SampleSessions | QuoteReader, clock: Clock) -> None:
         self._feed = feed
         self._clock = clock
 
     def session(self) -> OpenSession | None:
         """The session that these prices are from. None while none come in."""
         # A copy: the feed may add a stock meanwhile.
-        newest = max(self._feed.hub.latest.values(), key=lambda q: q.received_ts, default=None)
+        newest = max(
+            tuple(self._feed.hub.latest.values()), key=lambda q: q.received_ts, default=None
+        )
         if newest is None or not self._usable(newest):
             return None
         ahead = self._feed.clock() - datetime.now(UTC)
@@ -79,7 +82,7 @@ class SampleTrades:
 def sample_trades(
     provider: MarketDataProvider,
     settings: Settings,
-    feed: MarketFeed | QuoteReader | None,
+    feed: MarketFeed | SampleSessions | QuoteReader | None,
     clock: Clock,
 ) -> SampleTrades | None:
     """None where orders fill at closes only: with real prices, no feed, or when switched off."""

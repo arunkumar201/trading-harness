@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -16,7 +18,7 @@ from harness.testing import FrameProvider, SessionClock, frame
 from harness_api.core.india import indian_rules
 from harness_api.db import AuditRow
 from harness_api.intraday import SampleTrades, sample_trades
-from harness_api.market.feed import sample_feed_over
+from harness_api.market.feed import SampleSessions, sample_feed, sample_feed_over
 from harness_api.paper import PaperService
 from harness_api.settings import Settings
 from harness_market import Flag, InstrumentId, MarketFeed, Phase, Quality, Quote
@@ -206,3 +208,25 @@ def test_real_prices_get_no_sample_trades() -> None:
 def test_when_a_new_sample_feed_starts(feed: str, now: str, over: bool) -> None:
     first, second = (datetime.fromisoformat(t).replace(tzinfo=IST) for t in (feed, now))
     assert sample_feed_over(first, second) is over
+
+
+async def test_without_a_market_process_a_new_sample_session_takes_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    first = sample_feed(PROVIDER, 50.0)
+    assert first is not None
+    sessions = SampleSessions(PROVIDER, 50.0, first)
+    hub = sessions.hub
+    monkeypatch.setattr("harness_api.market.feed._HOURS_SECONDS", 0.05)
+    over = iter([True])
+    monkeypatch.setattr("harness_api.market.feed.sample_feed_over", lambda *_: next(over, False))
+    running = asyncio.create_task(sessions.run())
+    try:
+        async with asyncio.timeout(60):
+            while sessions._feed is first or not hub.latest:  # noqa: ASYNC110
+                await asyncio.sleep(0.05)
+    finally:
+        running.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await running
+    assert sessions.hub is hub  # listeners keep the one they subscribed to

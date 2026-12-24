@@ -15,7 +15,7 @@ from typing import Any, Literal
 from harness.sectors import asked_sector
 from harness_research.asked import read_permission
 
-from harness_api.chat.gate import TurnGate
+from harness_api.chat.gate import Symbols, TurnGate, read_orders
 from harness_api.chat.glossary import meaning
 from harness_api.chat.proposals import ASKED_FOR
 
@@ -168,6 +168,7 @@ _NEXT_ASK = re.compile(
     re.IGNORECASE,
 )
 _IS_ASK = re.compile(_LEAD + _BEGINS)
+_SENTENCE_END = re.compile(r"(?<=[.?!])\s+")
 _RESEARCH = re.compile(
     _LEAD + r"(?:(?:start|run|do) (?:(?:a|an|the|some|deep|full) )*(?:research|analysis)"
     r"|research|investigate)\b(?! (?:reports?|runs?|results?|status))"
@@ -242,9 +243,11 @@ def read_requests(
     found = [Request("order")] if gate.orders else []
     left_out: list[str] = []
     parts = _parts(message)
+    if gate.orders:  # a question in the sentence after an order is an ask of its own
+        parts = [one for part in parts for one in _SENTENCE_END.split(part)]
     for at, part in enumerate(parts):
-        if gate.orders and _ORDER.search(part.lower()):
-            continue
+        if gate.orders and read_orders(part, Symbols(names)):
+            continue  # this part is one of those orders
         one = _read(part, message, names, gate, [*earlier, *parts[:at]])
         if one.topic in ("unknown", "help", "thanks") and len(parts) > 1:
             if not _IS_ASK.match(_plain(part)):

@@ -460,3 +460,15 @@ async def test_a_retry_takes_the_place_of_the_last_answer(client: Client) -> Non
     assert await retry("/portfolio") == ["/market", "/portfolio"]
     # Not the last question, so nothing is forgotten.
     assert await retry("/market") == ["/market", "/portfolio", "/market"]
+
+
+def test_an_ask_beside_an_order_is_not_dropped() -> None:
+    names = {"INFY": "Infosys (demo)", "TCS": "Tata Consultancy Services (demo)"}
+    for message in (
+        "Buy 10 INFY. Is TCS a good buy now?",
+        "Buy 10 INFY and research TCS before I buy more",
+        "Buy 10 INFY and then sell 5 TCS tomorrow",
+    ):
+        found = read_requests(message, names, TurnGate(message, names))
+        assert found[0].topic == "order", message
+        assert len(found) == 2, message
