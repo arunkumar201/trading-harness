@@ -127,6 +127,8 @@ export function useUrlSync(wide: boolean): boolean {
       const changed = changes(now, before);
       before = now;
       if (isShowing.current || !Object.keys(changed).length) return;
+      // A sign-out resets the stores after the address has moved to the sign-in.
+      if (window.location.pathname !== "/") return;
       const isStep = STEPS.some((key) => key in changed);
       void setUrl(changed, { history: isStep ? "push" : "replace" });
     };

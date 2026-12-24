@@ -342,7 +342,15 @@ class CompanyLogin:
         for number in ("", *(f"-{count}" for count in range(2, 20))):
             free = f"{name[: 32 - len(number)]}{number}"
             if await users.find(free) is None:
-                return await users.add(free, role, secrets.token_urlsafe(32), email=email)
+                try:
+                    return await users.add(free, role, secrets.token_urlsafe(32), email=email)
+                except ApiError as error:
+                    if error.code != "plan_limit":
+                        raise
+                    # Its own words are for an admin.
+                    raise Refused(
+                        "There is no room for another person now. Ask an admin."
+                    ) from None
         raise Refused("No free name was found for you. Ask an admin to add your account.")
 
     async def _open(
