@@ -82,8 +82,10 @@ if [ -n "$(docker compose --profile https ps --quiet https)" ]; then
   fi
 fi
 
-stopped="$(docker compose --profile '*' ps --all --format '{{.Service}} {{.State}} {{.Health}}' |
-  awk '$2 != "running" || ($3 != "" && $3 != "healthy")')"
+# "migrate" ends by itself once the database is up to date.
+stopped="$(docker compose --profile '*' ps --all --format '{{.Service}} {{.State}} {{.ExitCode}} {{.Health}}' |
+  awk '$1 == "migrate" && $2 == "exited" && $3 == 0 { next }
+    $2 != "running" || ($4 != "" && $4 != "healthy")')"
 if [ -z "$stopped" ]; then
   echo "ok    every container is running"
 else
