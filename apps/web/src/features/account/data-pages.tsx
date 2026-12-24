@@ -18,7 +18,7 @@ import { forgetPerson } from "@/lib/belongings";
 import { saveFile } from "@/lib/download";
 import { signInPath } from "@/lib/route";
 
-import { Section } from "./section";
+import { Section } from "@/components/section";
 
 export function OwnDataPage() {
   const api = useApi();

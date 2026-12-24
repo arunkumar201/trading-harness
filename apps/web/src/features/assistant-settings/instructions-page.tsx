@@ -1,10 +1,12 @@
-import { LoaderCircleIcon } from "lucide-react";
+import { LoaderCircleIcon, ScrollTextIcon } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 import { useAssistantSettings, useSaveAssistantSettings } from "@/api/queries";
 import type { AssistantSettings } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
+import { PageBody, PageHeader } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,7 +25,15 @@ export function InstructionsPage() {
   }
   return (
     <div className="h-full overflow-y-auto">
-      <SettingsForm saved={data} />
+      <PageBody className="max-w-2xl gap-4">
+        <PageHeader icon={ScrollTextIcon} title="Instructions">
+          The assistant reads these before every answer in your chats, not in scheduled runs. They
+          shape how it answers. They never loosen its safety rules.
+        </PageHeader>
+        <Card>
+          <SettingsForm saved={data} />
+        </Card>
+      </PageBody>
     </div>
   );
 }
@@ -44,18 +54,7 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
   };
 
   return (
-    <form
-      onSubmit={submit}
-      onChange={() => save.reset()}
-      className="mx-auto grid max-w-2xl gap-5 p-4 sm:p-6"
-    >
-      <div className="grid gap-1">
-        <h2 className="text-lg font-semibold">Instructions</h2>
-        <p className="text-muted-foreground">
-          The assistant reads these before every answer in your chats and scheduled runs. They shape
-          how it answers. They never loosen its safety rules.
-        </p>
-      </div>
+    <form onSubmit={submit} onChange={() => save.reset()} className="grid gap-5 px-5">
       <div className="grid gap-2">
         <Label htmlFor="assistant-instructions">Instructions</Label>
         <Textarea

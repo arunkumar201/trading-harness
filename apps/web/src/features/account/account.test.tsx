@@ -265,3 +265,17 @@ it("saves company sign-in role via the shadcn Select", async () => {
     }),
   );
 });
+
+it("shows no second menu of the account pages, which the sidebar already lists", async () => {
+  show("/account/roles", { listPermissions });
+  const title = await screen.findByRole("heading", { name: "What each role can do", level: 1 });
+  expect(screen.queryByRole("navigation", { name: "Account" })).toBeNull();
+  // The page's icon sits beside its title.
+  expect(title.closest("[data-slot=page-header]")?.querySelector("svg")).not.toBeNull();
+});
+
+it("keeps the first column of the roles table in view", async () => {
+  show("/account/roles", { listPermissions });
+  expect(await screen.findByRole("rowheader", { name: /Add people/ })).toHaveClass("sticky");
+  expect(screen.getByRole("columnheader", { name: "Can" })).toHaveClass("sticky");
+});

@@ -688,12 +688,20 @@ class ChatToolCall(BaseModel):
     error: str | None = None
 
 
+class ChatAttachment(BaseModel):
+    id: str
+    name: str
+    media_type: str
+    size: int
+
+
 class ChatMessage(BaseModel):
     id: str
     role: Literal["user", "assistant"]
     content: str
     tool_calls: list[ChatToolCall]
     created_at: datetime
+    attachments: list[ChatAttachment]
 
 
 class ConversationSummary(BaseModel):
@@ -1370,6 +1378,14 @@ class ChatRequest(_Body):
         default=False,
         description="Answer the last question of this chat again, in place of its first answer.",
     )
+    replaces: str | None = Field(
+        default=None,
+        max_length=8000,
+        description="The last question of this chat, to be replaced by this message.",
+    )
+    attachment_ids: list[Annotated[str, Field(max_length=32)]] = Field(
+        default_factory=list, max_length=20, description="Uploaded files that go with it."
+    )
 
     @field_validator("message")
     @classmethod
@@ -1568,7 +1584,7 @@ class GoalView(BaseModel):
     id: str
     text: str
     at: str = Field(description="India time, such as `18:00`.")
-    weekday: int | None = Field(description="0 is Monday. Null: every day.")
+    weekdays: list[int] = Field(description="0 is Monday. Empty: every day.")
     ends_on: date = Field(description="The last day it runs.")
     created_at: datetime
     state: Literal["active", "paused", "ended"]
@@ -1584,7 +1600,9 @@ class GoalList(BaseModel):
 class GoalRequest(_Body):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
     at: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="India time.")
-    weekday: int | None = Field(ge=0, le=6, description="0 is Monday. Null: every day.")
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(
+        max_length=7, description="0 is Monday. Empty: every day."
+    )
     ends_on: date = Field(description="At most 90 days from today.")
 
 

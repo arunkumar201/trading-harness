@@ -63,6 +63,8 @@ class Checkpoint(BaseModel):
     tools: dict[str, Answer] = Field(default_factory=dict)
     news: News | None = None
     findings: dict[str, Findings] = Field(default_factory=dict)
+    skip: list[str] = Field(default_factory=list)
+    """Researchers the person left out."""
     review: Review | None = None
     debate: Debate | None = None
     usage: Usage = Field(default_factory=Usage)

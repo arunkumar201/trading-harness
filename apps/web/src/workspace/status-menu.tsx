@@ -55,7 +55,7 @@ export function StatusMenu({ accountBelow = true }: { accountBelow?: boolean }) 
             >
               {FEED_WORD[state]}
             </span>
-            <ChevronDownIcon aria-hidden className="size-3.5 text-muted-foreground" />
+            <ChevronDownIcon aria-hidden className="size-3.5 text-muted-foreground max-sm:hidden" />
           </Button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-80 p-0">

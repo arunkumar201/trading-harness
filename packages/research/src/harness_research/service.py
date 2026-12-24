@@ -19,8 +19,9 @@ from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import Specialist
 from harness_research.checkpoint import Checkpoint, Journal, LostRun, RunTool
 from harness_research.model import Model
-from harness_research.news import NewsSource
+from harness_research.news import NewsSource, SampleNews
 from harness_research.orchestrator import Orchestrator, build_report
+from harness_research.plan import ALWAYS, research_plan
 from harness_research.store_interface import Isolation, RunStore
 from harness_research.types import (
     Depth,
@@ -108,17 +109,43 @@ class ResearchService:
         self._isolation = isolation or Isolation()
         self._use = use
 
-    async def start(
-        self, symbol: str, question: str = "", depth: Depth = "standard"
-    ) -> tuple[RunRecord, bool]:
-        """Queue research on one stock. ``(run, False)`` if this caller's same request
-        is already waiting."""
-        if reason := self.closed(depth):
-            raise ToolError(reason)
+    async def _known(self, symbol: str) -> str:
         symbol = symbol.strip().upper()
         found = await self._run_tool("list_instruments", {"query": symbol, "limit": 5000})
         if not any(row["symbol"] == symbol for row in found.data["instruments"]):
             raise ToolError(f"There is no stock called {symbol} here. list_instruments lists them.")
+        return symbol
+
+    async def plan(self, symbol: str, question: str = "") -> dict[str, Any]:
+        """What :meth:`start` would do. Nothing is started or counted."""
+        return {
+            "symbol": await self._known(symbol),
+            "question": " ".join(question.split()),
+            **research_plan(
+                self._names,
+                self.limits,
+                has_model=self.model is not None,
+                sample_news=isinstance(self.news, SampleNews),
+            ),
+        }
+
+    async def start(
+        self,
+        symbol: str,
+        question: str = "",
+        depth: Depth = "standard",
+        researchers: Sequence[str] | None = None,
+    ) -> tuple[RunRecord, bool]:
+        """Queue research on one stock. ``(run, False)`` if this caller's same request
+        is already waiting. ``researchers`` leaves the others out; price and risk always run."""
+        if reason := self.closed(depth):
+            raise ToolError(reason)
+        symbol = await self._known(symbol)
+        skip = [
+            name
+            for name in self._names
+            if researchers is not None and name not in researchers and name not in ALWAYS
+        ]
         if self._before is not None:
             await self._before(depth)
         rules = self.rules(depth)
@@ -130,6 +157,7 @@ class ResearchService:
                 max_active_all=rules.max_active_all,
                 trace_id=self._trace_id(),
                 requested_by=self.requester(),
+                skip=skip,
             )
             use.counts = created
         return record, created

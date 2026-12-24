@@ -36,6 +36,8 @@ Topic = Literal[
     "backtest",
     "research",
     "research_unclear",
+    "research_plan",
+    "schedule",
     "research_runs",
     "order",
     "order_unclear",
@@ -174,6 +176,7 @@ _THANKS = re.compile(
     r"(?:thanks?|thank you|thx|ok(?:ay)?|great|cool|nice)(?: (?:you|a lot|so much))?[.!]*"
 )
 _RUNS = _any("research (?:runs?|reports?)", "my research", "reports?")
+_PLAN = _any("plan (?:the |a |some )?research", "research plan")
 _ORDER = re.compile(r"\b(?:buy|sell|purchase|order)\b")
 _ASKS = re.compile(r"\b(?:should|would|could i|is it|worth|why|when|good time|or)\b|\?")
 _ADD = _any("add", "put", "include", "watch", "track", "follow")
@@ -271,7 +274,10 @@ def read_requests(
     """
     found = [Request("order")] if gate.orders else []
     left_out: list[str] = []
-    parts = _parts(message)
+    text = _plain(message)
+    # "Every weekday check my watchlist and tell me what changed" is one schedule, not two asks.
+    regular = ASKED_FOR["propose_schedule"].search(text) and _condition(text) is None
+    parts = [message] if regular else _parts(message)
     if gate.orders:  # a question in the sentence after an order is an ask of its own
         parts = [one for part in parts for one in _SENTENCE_END.split(part)]
     for at, part in enumerate(parts):
@@ -343,6 +349,8 @@ def _read(
         return change
     if missing and not stocks:
         return Request("unknown_stock", stocks=missing[:1])
+    if stocks and _PLAN.search(text):
+        return Request("research_plan", [("plan_research", {"symbol": stocks[0]})], stocks)
     if allowed := sorted(gate.research & read_permission(part, names).starts):
         return Request(
             "research",
@@ -379,6 +387,9 @@ def _change(text: str, message: str, stocks: list[str]) -> Request | None:
     """What the person wants changed. It becomes a card to confirm, or a hint how to ask."""
     if re.search(r"\bcancel\b.*\borders?\b|\bcancel (?:it|that|all)\b", text):
         return Request("cancel", [("get_paper_account", {})])
+    # "Alert me each day when X is above 100" is an alert: it has a price or a move.
+    if ASKED_FOR["propose_schedule"].search(text) and _condition(text) is None:
+        return Request("schedule", [("propose_schedule", _schedule(text))])
     wanted, tell = _ALERT.search(text), _TELL.search(text)
     if wanted or (tell and (_condition(tell[1]) or _CHANGES.search(tell[1]))):
         if wanted and not stocks and not re.search(r"\d", text):
@@ -401,6 +412,27 @@ def _change(text: str, message: str, stocks: list[str]) -> Request | None:
     if _ORDER.search(text) and re.search(r"\d", text) and not _ASKS.search(text):
         return Request("order_unclear", stocks=stocks)
     return None
+
+
+_CLOCK = re.compile(r"\b(?:(\d{1,2})(?::([0-5]\d))?\s*(am|pm)|([01]?\d|2[0-3]):([0-5]\d))\b")
+_DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+
+
+def _schedule(text: str) -> dict[str, Any]:
+    """The time and the days that the words name. The card shows them before anything is saved."""
+    at = "08:30" if "morning" in text else "18:00"
+    if found := _CLOCK.search(text):
+        if found[3]:
+            hour = int(found[1]) % 12 + (12 if found[3] == "pm" else 0)
+            minute = found[2] or "00"
+        else:
+            hour, minute = int(found[4]), found[5]
+        if hour < 24:
+            at = f"{hour:02}:{minute}"
+    days = [n for n, name in enumerate(_DAYS) if name in text]
+    if "weekday" in text:
+        days = [0, 1, 2, 3, 4]
+    return {"text": text[:1000], "at": at, "weekdays": days}
 
 
 def _condition(text: str) -> dict[str, Any] | None:

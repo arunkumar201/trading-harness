@@ -472,3 +472,12 @@ def test_an_ask_beside_an_order_is_not_dropped() -> None:
         found = read_requests(message, names, TurnGate(message, names))
         assert found[0].topic == "order", message
         assert len(found) == 2, message
+
+
+async def test_a_schedule_is_only_suggested(client: Client) -> None:
+    events = await client.ask("Every weekday at 6pm check my watchlist and tell me what changed")
+    (end,) = [data for kind, data in events if kind == "tool_end"]
+    proposal = end["result"]["data"]["proposal"]  # type: ignore[index]
+    assert end["ok"] is True and proposal["kind"] == "schedule"
+    assert (proposal["at"], proposal["weekdays"]) == ("18:00", [0, 1, 2, 3, 4])
+    assert (await client.get("/api/v1/goals")).json()["goals"] == []

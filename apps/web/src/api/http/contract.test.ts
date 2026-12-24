@@ -181,6 +181,7 @@ const conversation: Conversation = {
       tool_calls: [
         { call_id: "1", name: "news", arguments: { a: 1 }, ok: false, result: null, error: "No" },
       ],
+      attachments: [],
       created_at: "2026-12-21T10:00:00Z",
     },
   ],
@@ -681,7 +682,7 @@ describe("goals", () => {
         id: "g/1",
         text: "Check my watchlist",
         at: "18:00",
-        weekday: 4,
+        weekdays: [4],
         ends_on: "2027-01-31",
         created_at: "2026-12-21T09:00:00Z",
         state: "active",
@@ -703,7 +704,7 @@ describe("goals", () => {
 
   it("asks at the right addresses", async () => {
     const { api, calls } = apiFor(goals);
-    const goal = { text: "Check it", at: "18:00", weekday: null, ends_on: "2027-01-31" };
+    const goal = { text: "Check it", at: "18:00", weekdays: [], ends_on: "2027-01-31" };
     await api.createGoal(goal);
     await api.pauseGoal("g/1", true);
     await api.deleteGoal("g/1");

@@ -647,7 +647,14 @@ _TOPICS: dict[str, Callable[[Request, Results], str]] = {
     "cancel": _cancel,
     "backtest": _backtest,
     "research": _research,
+    "research_plan": lambda request, results: (
+        f"Here is the plan for {request.stocks[0]}. Nothing has started: tick the researchers "
+        "on the card and press Start."
+    ),
     "research_runs": _research_runs,
+    "schedule": lambda request, results: (
+        "Nothing is saved yet. The card shows the schedule, and only your press there saves it."
+    ),
     "alert": _proposal,
     "watchlist": _proposal,
     "memory": _proposal,

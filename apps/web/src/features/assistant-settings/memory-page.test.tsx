@@ -40,3 +40,16 @@ it.each([
     expect(screen.queryByText(/once an AI model is connected/) !== null).toBe(waits),
   );
 });
+
+it("shows how full the memory is", async () => {
+  renderPanel(<MemoryPage />, {
+    ...signedInAs("trader"),
+    getAssistantMemory: async () => ({
+      facts: [{ id: "one", fact: "I am patient." }],
+      most: 50,
+    }),
+  });
+  const used = await screen.findByRole("progressbar", { name: "Memory used" });
+  expect(used).toHaveAttribute("aria-valuenow", "1");
+  expect(used).toHaveAttribute("aria-valuemax", "50");
+});

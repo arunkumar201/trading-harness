@@ -116,9 +116,9 @@ export const banner = (page: Page) => page.getByRole("banner");
 export async function signIn(page: Page, name = "", password = PASSWORD) {
   const passwordField = page.getByLabel("Password");
   const signInLink = page.getByRole("link", { name: "Sign in", exact: true }).first();
-  // One of the two comes once the page knows that nobody is signed in.
+  // The page may not be drawn yet, so wait for one of the two before choosing.
   await expect(passwordField.or(signInLink).first()).toBeVisible();
-  if ((await passwordField.count()) === 0) await signInLink.click();
+  if (!(await passwordField.isVisible())) await signInLink.click();
   await page.getByLabel("Name").fill(name);
   await passwordField.fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

@@ -18,7 +18,7 @@ import { useAdminAction } from "@/features/session/use-admin-action";
 import { formatDate } from "@/lib/format";
 import { navigate, setupAddress, signInOf } from "@/lib/route";
 
-import { Section } from "./section";
+import { Section } from "@/components/section";
 
 export function SecurityPage() {
   const { data, error, refetch } = useOwnAccount();

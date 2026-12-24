@@ -15,7 +15,6 @@ import {
 } from "lucide-react";
 import type { ComponentType } from "react";
 
-import { useSession } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
@@ -42,11 +41,9 @@ interface Place {
   lead: string;
   icon: LucideIcon;
   page: ComponentType;
-  admin?: true;
-  operator?: true;
 }
 
-const YOURS: Place[] = [
+const PLACES: Place[] = [
   {
     path: "/account",
     title: "Password and sign-in",
@@ -82,15 +79,12 @@ const YOURS: Place[] = [
     icon: DatabaseIcon,
     page: OwnDataPage,
   },
-];
-const EVERYONES: Place[] = [
   {
     path: "/account/users",
     title: "Users",
     lead: "Who may sign in, and what they may do.",
     icon: UsersIcon,
     page: UsersPage,
-    admin: true,
   },
   {
     path: "/account/company",
@@ -98,7 +92,6 @@ const EVERYONES: Place[] = [
     lead: "Let people sign in with the account that they have at your company.",
     icon: BriefcaseBusinessIcon,
     page: CompanyPage,
-    admin: true,
   },
   {
     path: "/account/roles",
@@ -113,7 +106,6 @@ const EVERYONES: Place[] = [
     lead: "Take a copy of what this workspace shares.",
     icon: DownloadIcon,
     page: ExportPage,
-    admin: true,
   },
   {
     path: "/account/plan",
@@ -121,7 +113,6 @@ const EVERYONES: Place[] = [
     lead: "What your plan has room for, and how much of it is in use.",
     icon: GaugeIcon,
     page: PlanPage,
-    admin: true,
   },
   {
     path: "/account/alerts",
@@ -129,20 +120,15 @@ const EVERYONES: Place[] = [
     lead: "The inbox in the app always gets them. They can also go to a mailbox, a webhook or Telegram.",
     icon: BellIcon,
     page: AlertTargetsPage,
-    admin: true,
   },
-];
-const PLATFORM: Place[] = [
   {
     path: "/account/organisations",
     title: "Organisations",
     lead: "The customers on this server. What is inside them stays theirs.",
     icon: Building2Icon,
     page: OrganisationsPage,
-    operator: true,
   },
 ];
-const PLACES = [...YOURS, ...EVERYONES, ...PLATFORM];
 
 /** Maps `/settings` and `/settings/*` aliases onto canonical `/account` paths. */
 export function normalizeSettingsPath(path: string): string {
@@ -157,23 +143,17 @@ export const isAccountPath = (path: string): boolean => {
 };
 
 export function AccountScreen({ path }: { path: string }) {
-  const session = useSession().data;
-  const isAdmin = session?.role === "admin";
   const normalizedPath = normalizeSettingsPath(path);
   const place = PLACES.find((one) => one.path === normalizedPath);
   const Page = place?.page;
-  const menu = (places: Place[]) =>
-    places.map((one) => ({ ...one, locked: Boolean(one.admin) && !isAdmin }));
   return (
     <SideScreen
       name="Account"
       back={{ title: "Workspace", go: backToWorkspace }}
       aside={<SignedInAs />}
-      groups={[
-        { title: "You", places: menu(YOURS) },
-        { title: "Workspace", places: menu(EVERYONES) },
-        ...(session?.operator ? [{ title: "Server", places: menu(PLATFORM) }] : []),
-      ]}
+      // The sidebar lists these pages, so the page has no menu of its own.
+      groups={[]}
+      icon={place?.icon}
       path={normalizedPath}
       title={place?.title ?? "There is no such page"}
       lead={place?.lead ?? "Choose one from the menu."}

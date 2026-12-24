@@ -263,7 +263,6 @@
   html {
     color-scheme: light;
     scrollbar-color: var(--input) transparent;
-    scrollbar-width: thin;
     --row: 2rem;
     --panel-pad: 0.75rem;
     --header-h: 2.75rem;
@@ -335,23 +334,30 @@
     }
   }
 
-  /* Custom browser scrollbars aligned with the active theme palette. */
-  ::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+  /* The colour above is inherited, but the width is not. */
+  * {
+    scrollbar-width: thin;
   }
 
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
+  /* Only for a browser without the two properties above: where it has them, it ignores these. */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
 
-  ::-webkit-scrollbar-thumb {
-    background: color-mix(in srgb, var(--input) 55%, transparent);
-    border-radius: 9999px;
-  }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
 
-  ::-webkit-scrollbar-thumb:hover {
-    background: var(--input);
+    ::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--input) 55%, transparent);
+      border-radius: 9999px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--input);
+    }
   }
 
   @media (prefers-reduced-motion: reduce) {

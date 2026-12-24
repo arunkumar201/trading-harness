@@ -209,7 +209,7 @@ def _state(record: RunRecord) -> ResearchRunState:
         error=record.error,
         created_at=record.created_at,
         updated_at=record.updated_at,
-        steps=[*_STEPS, *debate],
+        steps=[s for s in [*_STEPS, *debate] if s not in record.state.get("skip", [])],
     )
 
 

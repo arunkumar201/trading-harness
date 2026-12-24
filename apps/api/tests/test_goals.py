@@ -40,7 +40,7 @@ GOALS = "/api/v1/goals"
 GOAL: dict[str, Any] = {
     "text": "Each evening, check my watchlist and my brokers and tell me what changed",
     "at": "18:00",
-    "weekday": None,
+    "weekdays": [],
     "ends_on": "2026-12-31",
 }
 MORNING = datetime(2026, 12, 21, 5, 0, tzinfo=UTC)  # Monday, 10:30 in India
@@ -122,7 +122,7 @@ async def test_a_daily_goal_runs_once_a_day_until_its_last_day(connect: Connect)
 
 async def test_a_weekly_goal_runs_on_its_day(connect: Connect) -> None:
     async with starting(connect) as client:
-        goal = await make(client, weekday=2)
+        goal = await make(client, weekdays=[2])
         assert goal["next_run_at"].startswith("2026-12-23T18:00")
         assert [await work(client, EVENING + timedelta(days=n)) for n in range(4)] == [0, 0, 1, 0]
 
@@ -182,7 +182,7 @@ async def test_paused_between_the_queue_and_the_run(connect: Connect) -> None:
         {"text": "  "},
         {"at": "24:00"},
         {"at": "6pm"},
-        {"weekday": 7},
+        {"weekdays": [7]},
         {"ends_on": "2026-12-20"},
         {"ends_on": "2027-03-22"},  # 91 days
     ],
@@ -511,3 +511,23 @@ async def test_goals_are_in_the_download_of_their_owner(connect: Connect) -> Non
         reply = await client.post("/api/v1/account/export", json={})
         (kept,) = files(reply)["goals.json"]
         assert kept["text"] == GOAL["text"] and kept["runs"][0]["report"].startswith(NO_MODEL)
+
+
+async def test_a_goal_runs_on_several_weekdays_and_can_be_edited(connect: Connect) -> None:
+    async with starting(connect) as client:  # a Monday morning
+        goal = await make(client, weekdays=[4, 2, 2])
+        assert goal["weekdays"] == [2, 4]
+        assert goal["next_run_at"] == "2026-12-23T18:00:00+05:30"  # Wednesday
+        assert await work(client, EVENING) == 0
+        assert await work(client, EVENING + timedelta(days=2)) == 1
+
+        set_time(client, MORNING + timedelta(days=2))
+        edit = GOAL | {"text": "Only the news", "at": "09:00", "weekdays": [0, 3]}
+        reply = await client.put(f"{GOALS}/{goal['id']}", json=edit)
+        assert reply.status_code == 200, reply.text
+        (shown,) = reply.json()["goals"]
+        assert (shown["text"], shown["at"], shown["weekdays"]) == ("Only the news", "09:00", [0, 3])
+        assert shown["next_run_at"] == "2026-12-24T09:00:00+05:30"
+        assert code(await client.put(f"{GOALS}/nope", json=edit)) == (404, "not_found")
+        late = edit | {"ends_on": "2027-12-31"}
+        assert (await client.put(f"{GOALS}/{goal['id']}", json=late)).status_code == 422
