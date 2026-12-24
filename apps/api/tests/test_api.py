@@ -20,7 +20,7 @@ async def test_health(client: Client) -> None:
     assert (await client.get("/healthz")).json() == {"status": "ok"}
     assert (await client.get("/readyz")).json() == {
         "status": "ok",
-        "checks": {"database": "ok", "redis": "not_configured", "books": "ok"},
+        "checks": {"database": "ok", "redis": "not_configured", "books": "ok", "accounts": "ok"},
         "detail": None,
     }
 
@@ -576,6 +576,23 @@ def test_openapi_covers_the_contract() -> None:
         "PATCH /api/v1/chat/conversations/{conversation_id}",
         "DELETE /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/chat/conversations/{conversation_id}",
+        "GET /api/v1/platform/organisations/{slug}/plan",
+        "PUT /api/v1/platform/organisations/{slug}/plan",
+        "GET /api/v1/session/ways",
+        "POST /api/v1/session/forgot",
+        "POST /api/v1/session/company",
+        "POST /api/v1/session/company/finish",
+        "GET /api/v1/company-sign-in",
+        "POST /api/v1/company-sign-in",
+        "DELETE /api/v1/company-sign-in",
+        "GET /api/v1/alert-targets",
+        "PUT /api/v1/alert-targets/email",
+        "POST /api/v1/alert-targets/email/confirm",
+        "PUT /api/v1/alert-targets/webhook",
+        "PUT /api/v1/alert-targets/telegram",
+        "PATCH /api/v1/alert-targets/{channel}",
+        "DELETE /api/v1/alert-targets/{channel}",
+        "POST /api/v1/alert-targets/{channel}/test",
     }
 
 
@@ -583,7 +600,7 @@ def test_the_contract_lists_every_route() -> None:
     text = (Path(__file__).parents[3] / "docs/contract.md").read_text()
     written = set()
     for method, path, more in re.findall(
-        r"^\| `(GET|POST|PATCH|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
+        r"^\| `(GET|POST|PUT|PATCH|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
     ):
         written |= {f"{method} {path}"} | ({f"{method} {path}{more}"} if more else set())
     paths = create_app(Settings()).openapi()["paths"]

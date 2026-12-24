@@ -18,7 +18,7 @@ const FEATURES: Record<AiFeatureUse["feature"], string> = {
   committee: "Committee",
 };
 
-/** What the AI costs, by feature, day and person, beside the caps that hold it. For admins. */
+/** What the AI costs, by feature, day and person, beside the budget and the caps that hold it. For admins. */
 export function AiUsageSection() {
   const api = useApi();
   const [days, setDays] = useQueryState("ai_days", DAYS_PARAM);
@@ -36,6 +36,7 @@ export function AiUsageSection() {
       aria-label="AI usage"
       className="@container flex h-full flex-col gap-4 overflow-y-auto p-3"
     >
+      <Budget usage={data} />
       <Caps usage={data} />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-medium">
@@ -80,6 +81,25 @@ export function AiUsageSection() {
 
 const total = (rows: readonly AiUsageRow[]): number =>
   rows.reduce((sum, row) => sum + row.cost_usd, 0);
+
+/** The same number as on the Plan page: the caps below come on top of it. */
+function Budget({ usage: { budget_used_usd: used, budget_usd: budget } }: { usage: AiUsage }) {
+  return (
+    <article aria-label="AI budget of the workspace" className="rounded-sm border p-2">
+      <h3 className="font-medium">AI budget of the workspace</h3>
+      <p>
+        {formatUsd(used)}{" "}
+        <span className="text-muted-foreground">
+          {budget === null ? "this month, no limit" : `of ${formatUsd(budget)} this month`}
+        </span>
+      </p>
+      <p className="text-xs text-muted-foreground">
+        For all uses together, by the plan. Each use also has the limits below, and a call has to
+        fit both.
+      </p>
+    </article>
+  );
+}
 
 function Caps({ usage }: { usage: AiUsage }) {
   return (

@@ -15,6 +15,7 @@ from starlette.responses import Response
 
 from harness_api.ai.caps import SWITCHES, Feature
 from harness_api.ai.ledger import MICROS
+from harness_api.billing import Meter
 from harness_api.chat.service import encode
 from harness_api.context import Role
 from harness_api.http import ApiError, json_response
@@ -84,6 +85,9 @@ class AiUsage(BaseModel):
     features: list[FeatureUse]
     rows: list[UsageRow]
     """By day in UTC, person and feature, newest first."""
+    budget_used_usd: float
+    budget_usd: float | None
+    """Of this month, for all of the AI together: the ``ai_cost`` of the plan. None: no limit."""
 
 
 class ResearchStep(BaseModel):
@@ -212,7 +216,10 @@ def _state(record: RunRecord) -> ResearchRunState:
 async def ai_usage(app: App, days: Annotated[int, Query(ge=1, le=90)] = 30) -> Response:
     """What the AI cost, by day, person and feature, beside its caps."""
     ledger = app.ledger
-    lines, month = await asyncio.gather(ledger.lines(days), ledger.month())
+    lines, month, billing = await asyncio.gather(
+        ledger.lines(days), ledger.month(), app.billing.view()
+    )
+    budget = next(one for one in billing["usage"] if one["meter"] is Meter.AI_COST)
     names = await ledger.names(sorted({line.owner for line in lines}))
     features = []
     for feature, integration in SWITCHES.items():
@@ -234,6 +241,8 @@ async def ai_usage(app: App, days: Annotated[int, Query(ge=1, le=90)] = 30) -> R
             input_usd_per_million=float(ledger.prices.input_usd),
             output_usd_per_million=float(ledger.prices.output_usd),
             days=days,
+            budget_used_usd=budget["used"] / MICROS,
+            budget_usd=None if budget["limit"] is None else budget["limit"] / MICROS,
             features=features,
             rows=[
                 UsageRow(

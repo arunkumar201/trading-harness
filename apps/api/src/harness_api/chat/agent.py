@@ -27,15 +27,11 @@ from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
-from harness_api.ai.ledger import CapReached, Ledger
+from harness_api.ai.ledger import CapReached
 from harness_api.chat.chances import missing_words
 from harness_api.chat.turn import Call, Turn
-from harness_api.context import caller
 
 _MAX_CALLS_PER_STEP = 8
-MAX_REPLY_TOKENS = 8192
-"""Of one model call. The ledger sets this much aside, so the model must be held to it."""
-_TOOL_TOKENS = 10_000  # a generous guess at what the tools' descriptions come to
 _MENTIONS_DEMO = re.compile(r"synthetic|demo|made[- ]up|simulated data", re.IGNORECASE)
 DEMO_NOTE = "These figures are synthetic demo data, not real market prices."
 LIMIT_NOTE = "I reached the limit for one answer, so this may be incomplete."
@@ -85,14 +81,9 @@ class Agent:
         max_steps: int = 6,
         max_tokens: int = 200_000,
         result_chars: int = 6000,
-        ledger: Ledger | None = None,
     ) -> None:
         """``tools`` is asked at each turn, since an admin can turn some on or off meanwhile."""
-        # Not every model has this setting. The estimate is then only a guess.
-        if "max_output_tokens" in type(model).model_fields:
-            model = model.model_copy(update={"max_output_tokens": MAX_REPLY_TOKENS})
         self._plain = model
-        self._ledger = ledger
         self._tools = tools
         self._bound: tuple[Sequence[Tool], Runnable[LanguageModelInput, Any]] = ((), model)
         self._max_steps = max_steps
@@ -144,39 +135,23 @@ class Agent:
         gap = "\n\n" if turn.text else ""
         whole: Any = None
         try:
-            ticket = await self._reserve(messages, last)
-        except CapReached as reached:
-            turn.say(f"{gap}{reached} Commands such as /help still work.")
-            return {"messages": [AIMessage("")], "steps": 1, "tokens": 0, "done": True}
-        try:
             async for chunk in model.astream(messages):
                 if text := str(chunk.text):
                     turn.say(gap + text)
                     gap = ""
                 whole = chunk if whole is None else whole + chunk
-        except Exception:  # not a cancel: that call may still be billed, so it stays counted
-            if self._ledger is not None:
-                await self._ledger.settle(ticket, None, None, failed=True)
-            raise
+        except CapReached as reached:  # the meter on the model refused, so no call was made
+            turn.say(f"{gap}{reached} Commands such as /help still work.")
+            return {"messages": [AIMessage("")], "steps": 1, "tokens": 0, "done": True}
         if last:
             turn.say(f"\n\n{LIMIT_NOTE}")
         usage = getattr(whole, "usage_metadata", None) or {}
-        if self._ledger is not None:
-            await self._ledger.settle(ticket, usage.get("input_tokens"), usage.get("output_tokens"))
         return {
             "messages": [AIMessage("") if whole is None else whole],
             "steps": 1,
             "tokens": usage.get("total_tokens", 0),
             "done": last,
         }
-
-    async def _reserve(self, messages: Sequence[AnyMessage], last: bool) -> str:
-        """Set the most that this call can cost aside, on the account of whoever is asking."""
-        if self._ledger is None:
-            return ""
-        letters = sum(len(str(message.content)) for message in messages)
-        tokens = letters // 3 + 1 + (0 if last else _TOOL_TOKENS)
-        return await self._ledger.reserve("chat", caller().owner, tokens, MAX_REPLY_TOKENS)
 
     def _route(self, state: State) -> str:
         message = state["messages"][-1]

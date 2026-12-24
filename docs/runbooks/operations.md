@@ -38,8 +38,8 @@ What it takes to run the app on a server, on one page. Each alert has [a page of
 | From 18:30 on session days | Forecasts | [JobsFailing](jobs-failing.md) |
 | 21:00 on session days | Fills older gaps in the daily prices | [JobsFailing](jobs-failing.md) |
 | 02:00 each day | Base backup, then old ones are removed | [BackupLate](backup-late.md) |
-| Every minute | Changes of the database to the archive | [BackupArchiveFailing](backup-late.md) |
-| Every 15 minutes | Copy of the backups, with `BACKUP_COPY_TO` | [BackupCopyLate](backup-late.md) |
+| Every minute | Changes of the database to the archive | [BackupArchiveFailing](backup-archive-failing.md) |
+| Every 15 minutes | Copy of the backups, with `BACKUP_COPY_TO` | [BackupCopyLate](backup-copy-late.md) |
 | Before it ends | A new certificate | `docker compose logs https` |
 
 ## Once a month

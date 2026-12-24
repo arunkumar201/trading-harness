@@ -38,7 +38,7 @@ export function OwnDataPage() {
         <Holds
           title="In the file"
           items={[
-            "Your name, role and sign-ins",
+            "Your name, e-mail address, role and sign-ins",
             "Your watchlist and saved layouts",
             "Your chats, every message",
             "Your backtests, research and order drafts",
@@ -62,14 +62,14 @@ export function ExportPage() {
   if (refusal) return <EmptyState title="For admins only">{refusal}</EmptyState>;
   return (
     <Section
-      title="Data of this installation"
+      title="Data of this workspace"
       about="One ZIP file, to keep a copy outside the app or to move elsewhere."
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Holds
           title="In the file"
           items={[
-            "Everyone with an account, and their role",
+            "Everyone with an account, their e-mail address and role",
             "The paper account: cash, holdings, orders, fills and limits",
             "The whole activity log, with the hash of each entry",
             "Forecasts, their models, news and alerts",
@@ -92,7 +92,7 @@ export function ExportPage() {
         This is a copy, not a backup: it can’t be loaded back into the app. Keep the file safe,
         because it names people and what they did.
       </p>
-      <Download title="Download the installation’s data" make={() => api.exportInstallation()} />
+      <Download title="Download the workspace’s data" make={() => api.exportOrganisation()} />
     </Section>
   );
 }

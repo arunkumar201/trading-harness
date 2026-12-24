@@ -11,23 +11,22 @@ from typing import Any
 import httpx
 from api_support import Client, Connect, client_for
 from harness_api.audit import verify
-from harness_api.data_export import _SHARED as EXPORTED
 from harness_api.db import (
     AuditRow,
     ConversationRow,
     JobRow,
     MessageRow,
-    OrganisationRow,
     UserRow,
     WatchlistRow,
 )
-from harness_api.tenancy import SHARED, Tenant
 from harness_research.store import events as research_steps
 from sqlalchemy import func, select, update
+from test_organisations import two
 
 PASSWORD = "correct horse battery"
 OWN = {"Origin": "http://localhost"}
 API = "/api/v1"
+PUBLIC = {f"research/{name}.json" for name in ("models", "forecasts", "news", "news_impacts")}
 
 
 async def sign_in(client: Client, name: str | None) -> Client:
@@ -137,18 +136,54 @@ async def test_the_installation_without_anyones_private_work(connect: Connect) -
         assert log[-1]["action"] == "data.export"
 
 
-async def test_no_download_mixes_two_customers(connect: Connect) -> None:
-    """It works again by itself once every table that it reads knows whose its rows are."""
-    async with connect(harness_password=PASSWORD) as client:
-        owner = await sign_in(client, None)
-        await person(owner, "asha", "admin")
-        async with client.services.sessions.begin() as session:
-            other = OrganisationRow(id="b", slug="b", name="B", created_at=datetime.now(UTC))
-            session.add(other)
-        tables = [AuditRow, *(table for _, table in EXPORTED)]
-        apart = all(issubclass(t, Tenant) or t.__tablename__ in SHARED for t in tables)
-        reply = await owner.post(f"{API}/admin/export", json={})
-        assert reply.status_code == (200 if apart else 409)
+async def test_a_download_holds_one_organisation(connect: Connect) -> None:
+    """Both have an admin called asha, so nothing here is told apart by its name."""
+    # Without live prices an alert can't be made.
+    async with two(connect, live_sample_ticks_per_second=1) as (first, other):
+        stocks = ("ZELQORA", "NIMBRASK")
+        for client, stock, layout in zip(
+            (first, other), stocks, ("Desk one", "Desk two"), strict=True
+        ):
+            await ask(client, f"/quote {stock}")
+            ticket = {"symbol": stock, "side": "BUY", "quantity": 1, "order_type": "MARKET"}
+            body = ticket | {"client_order_id": f"of-{stock}"}
+            assert (await client.post(f"{API}/paper/orders", json=body)).is_success
+            alert = {
+                "name": layout,
+                "instrument_id": f"NSE:{stock}",
+                "trigger": {"kind": "price_level", "side": "above", "level": "0.05"},
+            }
+            made = await client.post(f"{API}/tools/create_alert", json={"arguments": alert})
+            assert made.is_success, made.text
+            run = {"symbol": stock, "question": f"About {stock}"}
+            made = await client.post(f"{API}/tools/start_research", json={"arguments": run})
+            assert made.is_success, made.text
+
+        for client, mine, others in ((first, *stocks), (other, *reversed(stocks))):
+            own = files(await client.post(f"{API}/account/export", json={}))
+            assert [chat["title"] for chat in own["chats.json"]] == [f"/quote {mine}"]
+            assert [run["symbol"] for run in own["research.json"]] == [mine]
+            shared = files(await client.post(f"{API}/admin/export", json={}))
+            assert shared["alerts.json"][0]["instrument_id"] == f"NSE:{mine}"
+            assert shared["private.json"] == [{"person": "asha", "chats": 1, "research": 1}]
+            log, head = shared["activity_log.json"], shared["activity_head.json"]
+            assert (log[-1]["seq"], log[-1]["hash"]) == (head["number"], head["hash"])
+            assert len({row["organisation_id"] for row in log}) == 1
+            # What is public names every stock, so only what belongs to a customer is searched.
+            for name, rows in (own | shared).items():
+                if name not in PUBLIC:
+                    assert others not in json.dumps(rows, default=str), name
+
+
+async def test_the_guide_of_a_later_organisation_asks_for_no_server_setting(
+    connect: Connect,
+) -> None:
+    async with two(connect) as (first, other):
+        steps = [
+            {step["key"] for step in (await one.get(f"{API}/guide")).json()["workspace"]}
+            for one in (first, other)
+        ]
+        assert steps[0] - steps[1] == {"prices", "model"}
 
 
 async def test_closing_an_account(connect: Connect) -> None:

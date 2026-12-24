@@ -17,7 +17,7 @@ from harness.market import Instrument
 from harness.tools import ToolError
 from pydantic import BaseModel, Field
 
-from harness_research.budget import Budget, Purse
+from harness_research.budget import Budget
 from harness_research.checkpoint import Answer, Findings, Journal, News, RunTool, tool_key
 from harness_research.news import NewsSource
 from harness_research.types import Claim, Source, content_hash, short_quote
@@ -48,7 +48,6 @@ class Desk:
     news_source: NewsSource
     journal: Journal
     budget: Budget
-    purse: Purse | None = None
     allowed: frozenset[str] = frozenset()
     """The tools of the researcher who holds this desk."""
     locks: defaultdict[str, asyncio.Lock] = field(default_factory=lambda: defaultdict(asyncio.Lock))

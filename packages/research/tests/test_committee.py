@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from typing import Any
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, ClassVar
 
 import pytest
 from harness.tools import ToolError
@@ -156,34 +159,33 @@ async def test_a_switch_that_goes_off_stops_the_run_and_the_queue(store: SqlRunS
         await research.start("NIMBRASK")
 
 
-class Purse:
-    def __init__(self, calls: int) -> None:
-        self.left = calls
-        self.settled: list[tuple[int | None, bool]] = []
+async def test_a_spending_limit_stops_the_calls_and_not_the_report(store: SqlRunStore) -> None:
+    paying: ContextVar[str] = ContextVar("paying", default="")
 
-    async def reserve(self, input_tokens: int, output_tokens: int) -> str:
-        if self.left == 0:
-            raise LimitReached("the spending cap for today")
-        self.left -= 1
-        return "t"
+    @contextmanager
+    def paid_by(record: RunRecord) -> Iterator[None]:
+        token = paying.set(record.id)
+        yield
+        paying.reset(token)
 
-    async def settle(
-        self,
-        ticket: str,
-        input_tokens: int | None,
-        output_tokens: int | None,
-        *,
-        failed: bool = False,
-    ) -> None:
-        self.settled.append((input_tokens, failed))
+    class Limited(FakeModel):
+        """The app's meter hangs on the model and refuses the seventh call before it is made."""
 
+        payers: ClassVar[list[str]] = []
 
-async def test_a_purse_that_is_empty_stops_the_calls_and_not_the_report(store: SqlRunStore) -> None:
-    purse, model = Purse(6), FakeModel(argue)
-    record = await run(service(store, model, purse=lambda record: purse))
-    assert len(model.prompts) == 6 and purse.settled == [(100, False)] * 6
+        async def complete(self, system: str, prompt: str) -> Reply:
+            if len(self.payers) == 6:
+                raise LimitReached("the spending cap for today")
+            self.payers.append(paying.get())
+            return await super().complete(system, prompt)
+
+    model = Limited(argue)
+    record = await run(service(store, model, paid_by=paid_by))
+    assert len(model.prompts) == 6 and model.payers == [record.id] * 6
     assert record.status is RunStatus.DONE and record.report
-    assert record.report.usage.model_calls == 6
+    # A refused call is not counted as one, and costs the run nothing.
+    usage = record.report.usage
+    assert (usage.model_calls, usage.input_tokens) == (6, 600)
     assert any("spending cap for today" in w for w in record.report.warnings)
 
 

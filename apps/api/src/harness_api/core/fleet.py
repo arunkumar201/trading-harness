@@ -15,11 +15,16 @@ from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 
 import structlog
+from prometheus_client import Gauge
 from sqlalchemy.exc import SQLAlchemyError
 
 from harness_api.core.service import Core
 
 log = structlog.get_logger("harness_api.core")
+
+NOT_READY = Gauge(
+    "core_accounts_not_ready", "Accounts of other organisations that take no orders and should"
+)
 
 _LOOK_SECONDS = 2.0
 _TRY_AGAIN_SECONDS = 15.0
@@ -48,6 +53,7 @@ class Fleet:
         self._look_every = look_every
         self._others: dict[str, _Running] = {}
         self._not_before: dict[str, float] = {}
+        self._wanted: set[str] = set()
         first.stop_others = self._stop_others
 
     def find(self, organisation: str) -> Core | None:
@@ -56,6 +62,16 @@ class Fleet:
             return self.first
         running = self._others.get(organisation)
         return None if running is None else running.core
+
+    def not_ready(self) -> int:
+        """How many of the other accounts should be trading and can't: not open yet, stopped by an
+        error, or with books that don't match."""
+        count = 0
+        for organisation in self._wanted:
+            core = self.find(organisation)
+            if core is None or not core.ready() or core.paper.books.status != "ok":
+                count += 1
+        return count
 
     async def run(self, stop: asyncio.Event) -> None:
         """Until ``stop``. Raises ``LeaseLost`` when the first account's lease is lost."""
@@ -84,6 +100,8 @@ class Fleet:
             except (SQLAlchemyError, OSError) as error:
                 log.warning("organisations_unreadable", error=type(error).__name__)
                 continue
+            self._wanted = wanted
+            NOT_READY.set(self.not_ready())
             now = asyncio.get_running_loop().time()
             for organisation, running in list(self._others.items()):
                 if running.task.done():

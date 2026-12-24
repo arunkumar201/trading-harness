@@ -40,7 +40,7 @@ def test_a_release_runs_no_locally_built_app_image() -> None:
     release = _services("infra/deploy/compose.release.yaml")
     base = _services("compose.yaml")
     built = [n for n, s in base.items() if s.get("image", "").startswith("trading-harness/api:")]
-    assert set(built) == {"api", "core", "market", "worker", "notifier"}
+    assert set(built) == {"migrate", "api", "core", "market", "worker", "notifier"}
     for name in built:
         assert release[name]["image"].startswith("${API_IMAGE:?"), name
     deploy = (ROOT / "infra/deploy/deploy.sh").read_text()
@@ -54,6 +54,23 @@ def test_only_the_https_container_may_say_who_the_caller_is() -> None:
     caddy = (ROOT / "infra/https/Caddyfile").read_text()
     assert "reverse_proxy web:8081" in caddy
     assert "header_up X-Forwarded-For {client_ip}" in caddy
+
+
+def test_only_the_migrations_sign_in_as_the_owner_of_the_tables() -> None:
+    services = _services("compose.yaml")
+    ours = {n: s for n, s in services.items() if "trading-harness/api:" in s.get("image", "")}
+    for name, service in ours.items():
+        environment = service["environment"]
+        assert ("harness_migrate" in environment["DATABASE_URL"]) == (name == "migrate")
+        # .env goes to all of them, so what it holds is emptied.
+        assert environment["MIGRATION_DB_PASSWORD"] == environment["POSTGRES_PASSWORD"] == ""
+    for name in ("api", "core", "market"):
+        assert services[name]["environment"]["AUTO_MIGRATE"] == "false"
+        waits = services[name]["depends_on"]["migrate"]["condition"]
+        assert waits == "service_completed_successfully"
+    # After a rollback the older image must not try its own migrations on the newer schema.
+    release = _services("infra/deploy/compose.release.yaml")
+    assert release["migrate"]["command"] == ["python", "-c", "pass"]
 
 
 def test_only_the_backup_reaches_the_socket_of_the_superuser() -> None:

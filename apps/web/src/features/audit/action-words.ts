@@ -30,6 +30,10 @@ const ACTIONS: Record<string, string> = {
   "invitation.make": "Made a link to join or for a new password",
   "invitation.use": "Used a link to join or for a new password",
   "invitation.withdraw": "Withdrew a link",
+  "company.change": "Changed the company sign-in",
+  "company.remove": "Removed the company sign-in",
+  "company.connect": "Signed in with the company for the first time",
+  "session.company_refused": "Came from the company sign-in and was refused",
   "session.login": "Signed in",
   "session.logout": "Signed out",
   "session.refused": "Tried to sign in and was refused",
@@ -46,7 +50,7 @@ const ACTIONS: Record<string, string> = {
   "account.recovery_codes": "Made new recovery codes",
   "account.export": "Downloaded their own data",
   "account.close": "Closed their own account",
-  "data.export": "Downloaded the data of the installation",
+  "data.export": "Downloaded the data of the workspace",
   "prices.load": "Asked for the prices of past days",
   "prices.load_cancel": "Stopped loading past days",
   "integration.on": "Turned an integration on",
@@ -57,6 +61,11 @@ const ACTIONS: Record<string, string> = {
   "account.refresh": "Updated the paper account at new prices",
   "account.recover": "Checked the books after a start",
   "plan.change": "Changed the subscription plan",
+  "plan.set": "Set the plan or its limits, as whoever runs the server",
+  "alert_target.set": "Set where alerts go",
+  "alert_target.confirm": "Confirmed the e-mail address for alerts",
+  "alert_target.switch": "Turned a place where alerts go on or off",
+  "alert_target.remove": "Removed a place where alerts go",
   "model.added": "Added a forecast model",
   "model.stage": "Changed the stage of a forecast model",
 };
@@ -68,6 +77,7 @@ export const actionWords = (action: string): string =>
 const DONE_WORDS: Record<AuditUserChange["done"][number], string> = {
   turned_off: "account turned off",
   turned_on: "account turned on again",
+  new_email: "new e-mail address",
   new_password: "new password", // pragma: allowlist secret
   temporary_password: "temporary password", // pragma: allowlist secret
 };

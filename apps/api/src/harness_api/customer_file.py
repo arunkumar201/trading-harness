@@ -9,11 +9,13 @@ For whoever runs the server. A backup holds the whole server, so it can't bring 
 The file holds password hashes and everything private of that customer, so it is made readable for
 you alone. Keep it like a backup, and delete it when it isn't needed.
 
-``delete`` only takes an organisation that was closed at least ``CLOSED_DATA_DAYS`` ago, asks for
+``delete`` needs the login that owns the tables: in Docker, run it in ``migrate`` and not in
+``api``. It only takes an organisation that was closed at least ``CLOSED_DATA_DAYS`` ago, asks for
 its address again, and is for good. Its rows in the activity log stay, because no row of that log
 can go without breaking the check of all others. ``restore`` brings an organisation back suspended,
 on a server of the same version that doesn't have it. Not in the file: open sessions, unused links,
-waiting jobs and unsent events. The activity log is, for reading, and is not put back.
+waiting jobs, unsent events and where alerts are sent. The activity log is, for reading, and is not
+put back.
 """
 
 from __future__ import annotations
@@ -55,7 +57,16 @@ from harness_api.tenancy import ELSEWHERE, Tenant
 FORMAT = 1
 _AUDIT = "audit_log"
 # These end with the customer's use of this server, and mean nothing on another.
-_LEFT_OUT = frozenset({"login_sessions", "invitations", "jobs", "outbox"})
+_LEFT_OUT = frozenset(
+    {
+        "login_sessions",
+        "invitations",
+        "company_login_steps",
+        "jobs",
+        "outbox",
+        "alert_targets",
+    }
+)
 # A number over the rows of all customers. The order is kept and the numbers are new.
 _NUMBERED = {"messages": "seq", "domain_events": "seq", "research_events": "id"}
 # Nobody may change a row of these. Deleting a customer is the one exception, by the tables' owner.
@@ -285,6 +296,15 @@ async def _allow_changes(session: AsyncSession, allowed: bool) -> None:
     and only until this transaction ends."""
     if session.get_bind().dialect.name != "postgresql":
         raise Refused("Only PostgreSQL holds more than one organisation.")
+    owns = await session.scalar(
+        text("SELECT pg_has_role(relowner, 'USAGE') FROM pg_class WHERE oid = to_regclass(:table)"),
+        {"table": _APPEND_ONLY[0]},
+    )
+    if not owns:
+        raise Refused(
+            "The app's own login can't delete these rows. Use the login of the migrations: docker "
+            "compose run --rm migrate python -m harness_api.customer_file delete ADDRESS"
+        )
     for table in _APPEND_ONLY:
         state = "DISABLE" if allowed else "ENABLE"
         await session.execute(text(f"ALTER TABLE {table} {state} TRIGGER USER"))

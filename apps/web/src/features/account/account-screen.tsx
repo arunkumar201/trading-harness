@@ -1,4 +1,6 @@
 import {
+  BellIcon,
+  BriefcaseBusinessIcon,
   Building2Icon,
   DatabaseIcon,
   DownloadIcon,
@@ -16,12 +18,14 @@ import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
 import { UsersSection } from "@/features/admin";
+import { AlertTargetsPage } from "@/features/alert-targets";
 import { PlanPage } from "@/features/billing";
 import { InvitationsSection } from "@/features/invitations";
 import { OrganisationsPage } from "@/features/platform";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { backToWorkspace } from "@/lib/route";
 
+import { CompanyPage } from "./company-page";
 import { ExportPage, OwnDataPage } from "./data-pages";
 import { RolesPage } from "./roles-page";
 import { SecurityPage } from "./security-page";
@@ -70,6 +74,14 @@ const EVERYONES: Place[] = [
     admin: true,
   },
   {
+    path: "/account/company",
+    title: "Company sign-in",
+    lead: "Let people sign in with the account that they have at your company.",
+    icon: BriefcaseBusinessIcon,
+    page: CompanyPage,
+    admin: true,
+  },
+  {
     path: "/account/roles",
     title: "What each role can do",
     lead: "The server checks these every time, whatever a screen shows.",
@@ -90,6 +102,14 @@ const EVERYONES: Place[] = [
     lead: "What your plan has room for, and how much of it is in use.",
     icon: GaugeIcon,
     page: PlanPage,
+    admin: true,
+  },
+  {
+    path: "/account/alerts",
+    title: "Where alerts go",
+    lead: "The inbox in the app always gets them. They can also go to a mailbox, a webhook or Telegram.",
+    icon: BellIcon,
+    page: AlertTargetsPage,
     admin: true,
   },
 ];

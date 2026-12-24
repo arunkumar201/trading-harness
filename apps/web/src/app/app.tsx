@@ -19,21 +19,28 @@ import { clearChatForSignIn } from "@/features/chat";
 import { AccountScreen, isAccountPath } from "@/features/account";
 import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features/auth/gates";
 import { InfoScreen, isInfoPath, isPublicPath } from "@/features/info";
+import { CompanyReturn } from "@/features/auth/company-return";
+import { ForgotPassword } from "@/features/auth/forgot-password";
 import { Join } from "@/features/auth/join";
 import { SignIn } from "@/features/auth/sign-in";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
 import { handOver, isTheirs, personOf } from "@/lib/belongings";
 import {
+  companyReturn,
+  forgotOrganisation,
+  isForgot,
   isOnTheWayIn,
   isSignIn,
   JOIN_PATH,
   navigate,
   nextPlace,
   organisationIn,
+  placeBefore,
   rememberOrganisation,
   setupAddress,
   signInAddress,
+  signInOf,
   usePath,
 } from "@/lib/route";
 import { LiveFeed } from "@/live/feed";
@@ -136,6 +143,7 @@ function Screen() {
   useEffect(() => {
     // The terms and the other notices can be read on the way in.
     if (!isFetched || path === JOIN_PATH || isPublicPath(path)) return;
+    if (companyReturn(path) !== null || (gate === "sign-in" && isForgot(path))) return;
     if (gate === "sign-in") {
       if (!isSignIn(path)) {
         navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
@@ -172,6 +180,28 @@ function Screen() {
         }}
       />
     );
+  }
+  const companySlug = companyReturn(path);
+  if (companySlug !== null) {
+    return (
+      <CompanyReturn
+        organisation={companySlug}
+        onSignedIn={async () => {
+          clearChatForSignIn();
+          await enter();
+          navigate(placeBefore(), { replace: true });
+        }}
+        onCode={async () => {
+          await enter();
+          navigate(`${signInOf(companySlug)}?${new URLSearchParams({ next: placeBefore() })}`, {
+            replace: true,
+          });
+        }}
+      />
+    );
+  }
+  if (gate === "sign-in" && isForgot(path)) {
+    return <ForgotPassword key={path} organisation={forgotOrganisation(path)} />;
   }
   if (gate === "sign-in") {
     const reason = new URLSearchParams(location.search).get("reason");

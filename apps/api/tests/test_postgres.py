@@ -21,6 +21,7 @@ from harness_api.auth.two_step import code_at
 from harness_api.context import FIRST_ORGANISATION
 from harness_api.db import create_engine, create_sessions, downgrade, migrate
 from harness_api.integrations.switches import Switches
+from harness_api.organisations import Organisations
 from harness_api.services import Overrides
 from harness_api.settings import Settings
 from harness_api.tenancy import SHARED
@@ -336,6 +337,7 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
             "layouts",
             "watchlists",
             "guides",
+            "alert_targets",
         ):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
             assert await run(owner, may_read) is False
@@ -458,6 +460,35 @@ async def test_each_process_sees_a_switch_at_once_and_only_the_api_turns_it(
     finally:
         following.cancel()
         await asyncio.gather(following, return_exceptions=True)
+
+
+async def test_the_apps_login_can_not_open_the_lock(owner: AsyncEngine) -> None:
+    """``infra/postgres/roles.sh`` gives the app a login with the rights of the three processes. It
+    owns nothing, so row security, the triggers and the tables are out of its reach."""
+    await run(
+        owner,
+        "DROP ROLE IF EXISTS test_app; CREATE ROLE test_app LOGIN PASSWORD 'test'; "
+        "GRANT harness_core, harness_api, harness_worker TO test_app",
+    )
+    address = owner.url.set(username="test_app", password="test")
+    app = create_engine(address.render_as_string(hide_password=False))
+    try:
+        assert await run(app, "SELECT version_num FROM alembic_version")
+        for change in (
+            "ALTER TABLE users NO FORCE ROW LEVEL SECURITY",
+            "ALTER TABLE users DISABLE ROW LEVEL SECURITY",
+            "DROP POLICY organisation ON users",
+            "ALTER TABLE fills DISABLE TRIGGER USER",
+            "DROP TABLE users",
+        ):
+            assert "must be owner" in await refused(app, change), change
+        organisations = Organisations(create_sessions(app), allow_more=True)
+        assert await organisations.why_no_more() is None
+        as_owner = Organisations(create_sessions(owner), allow_more=True)
+        assert await as_owner.why_no_more() is not None
+    finally:
+        await app.dispose()
+        await run(owner, "DROP ROLE test_app")
 
 
 async def test_every_customers_table_is_locked(owner: AsyncEngine) -> None:

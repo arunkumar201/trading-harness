@@ -193,6 +193,8 @@ def user_change_of(row: AuditRow) -> dict[str, Any] | None:
         done.append("new_password")
     if after.get("temporary_password"):
         done.append("temporary_password")
+    if after.get("email_changed"):
+        done.append("new_email")
     changed = before.get("role") != after.get("role")
     return {
         "role_before": before.get("role") if changed else None,
@@ -274,7 +276,7 @@ def _is_kind(kind: Kind) -> ColumnElement[bool]:
         "orders": starts("order", "draft"),
         "safety": starts("trading", "limits"),
         "people": or_(
-            starts("user", "session", "invitation"),
+            starts("user", "session", "invitation", "company"),
             AuditRow.action.in_((*_ABOUT_ONESELF, "account.refused", "account.sign_out")),
         ),
     }

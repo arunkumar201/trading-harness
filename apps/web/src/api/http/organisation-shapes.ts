@@ -1,7 +1,38 @@
-import { type Customer, type Invitation, type NewLink, type Offer, ROLES } from "../types";
+import {
+  type CompanyLogin,
+  type CompanyLoginSettings,
+  type Customer,
+  type Invitation,
+  type NewLink,
+  type Offer,
+  ROLES,
+} from "../types";
 import { flag, list, nullable, number, object, oneOf, text } from "./decode";
 
-export const newLink = object<NewLink>({ id: text, secret: text, expires_at: text });
+export const newLink = object<NewLink>({
+  id: text,
+  secret: nullable(text),
+  expires_at: text,
+  sent_to: nullable(text),
+  mail_failed: (value) => value === true,
+});
+
+export const companyLogin = object<CompanyLogin>({
+  available: flag,
+  redirect_uri: nullable(text),
+  settings: nullable(
+    object<CompanyLoginSettings>({
+      issuer: text,
+      client_id: text,
+      has_secret: flag,
+      label: text,
+      domains: list(text),
+      new_role: nullable(oneOf(ROLES)),
+      enabled: flag,
+      changed_at: text,
+    }),
+  ),
+});
 
 export const invitationList = object({
   invitations: list(
@@ -10,6 +41,7 @@ export const invitationList = object({
       role: nullable(oneOf(ROLES)),
       user: nullable(text),
       expires_at: text,
+      email: nullable(text),
     }),
   ),
 });

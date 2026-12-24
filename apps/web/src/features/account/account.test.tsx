@@ -14,6 +14,7 @@ afterEach(() => history.replaceState(null, "", "/"));
 const ASHA: OwnAccount = {
   kind: "user",
   name: "asha",
+  email: null,
   role: "trader",
   created_at: "2026-12-01T00:00:00Z",
   password_set_at: "2026-12-01T00:00:00Z",
@@ -187,7 +188,7 @@ it("offers the owner no account to close", async () => {
   expect(screen.queryByRole("button", { name: "Close my account" })).toBeNull();
 });
 
-it("keeps the data of the installation for admins", async () => {
+it("keeps the data of the workspace for admins", async () => {
   show("/account/export");
   expect(await screen.findByText("For admins only")).toBeVisible();
 });

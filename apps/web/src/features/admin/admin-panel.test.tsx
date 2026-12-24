@@ -105,6 +105,7 @@ it("adds a user, with a password that is kept nowhere", async () => {
   await user.type(password, `${PASSWORD}{Enter}`);
   expect(addUser).toHaveBeenCalledExactlyOnceWith({
     name: "meera",
+    email: null,
     role: "trader",
     password: PASSWORD,
   });

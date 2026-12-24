@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement, delete, exists, func, insert, select
 from sqlalchemy.exc import IntegrityError
 
 from harness_api.audit import done_by
-from harness_api.context import Caller, Role
+from harness_api.context import FIRST_ORGANISATION, Caller, Role
 from harness_api.db import (
     AuditRow,
     BacktestRow,
@@ -67,7 +67,8 @@ class Guide:
                 select(GuideRow.owner).where(GuideRow.owner == owner_key(who))
             )
         workspace = [GuideStep(key=name, done=bool(found[name])) for name in everyone]
-        if role is Role.ADMIN:
+        # Settings of the server, which the admin of a later organisation can't reach.
+        if role is Role.ADMIN and who.organisation_id == FIRST_ORGANISATION:
             workspace += [
                 GuideStep(key="prices", done=self._real_prices),
                 GuideStep(key="model", done=self._ai_model),

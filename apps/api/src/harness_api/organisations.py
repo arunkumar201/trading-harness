@@ -43,6 +43,11 @@ class Organisations:
             )
         return found
 
+    async def by_id(self, organisation: str) -> OrganisationRow | None:
+        async with self._sessions() as session:
+            found: OrganisationRow | None = await session.get(OrganisationRow, organisation)
+        return found
+
     async def active(self) -> list[str]:
         """The ids of those that are not suspended."""
         query = select(OrganisationRow.id).where(OrganisationRow.suspended_at.is_(None))
@@ -87,7 +92,25 @@ class Organisations:
                 "This server is set up for one organisation. Before another one comes in, have its "
                 "isolation tested by somebody outside, then set MORE_ORGANISATIONS=true."
             )
-        return await self._weakness()
+        return await self._weakness() or await self._owns_tables()
+
+    async def _owns_tables(self) -> str | None:
+        """An owner could turn row security off. The rows are apart all the same, so organisations
+        that are there already go on."""
+        async with self._sessions() as session:
+            owns = await session.scalar(
+                text(
+                    "SELECT EXISTS (SELECT FROM pg_class WHERE relnamespace = "
+                    "'public'::regnamespace AND relkind IN ('r', 'p') "
+                    "AND pg_has_role(current_user, relowner, 'MEMBER'))"
+                )
+            )
+        if not owns:
+            return None
+        return (
+            "The app signs in to PostgreSQL as the owner of its tables. Give the migrations a "
+            "login of their own: see Database roles in infra/README.md."
+        )
 
     # --- the operator -------------------------------------------------------------------------
 
@@ -162,6 +185,11 @@ class Organisations:
         changed = await self.by_slug(slug)
         assert changed is not None  # noqa: S101 - no route removes one
         return changed
+
+    async def note_plan(self, slug: str, asked: dict[str, object]) -> None:
+        """That an operator set this one's plan or limits. ``billing`` does it."""
+        async with self._as_platform() as session:
+            await self._note(session, "organisation.plan", slug, asked)
 
     @asynccontextmanager
     async def _as_platform(self) -> AsyncIterator[AsyncSession]:

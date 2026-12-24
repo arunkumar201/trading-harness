@@ -220,6 +220,7 @@ describe("users and limits", () => {
       // What a backend from before these fields leaves out.
       {
         ...asha,
+        email: null,
         disabled: false,
         must_change_password: false,
         two_step: false,
@@ -237,7 +238,13 @@ describe("users and limits", () => {
       [
         "POST",
         "/api/v1/users",
-        { name: "asha", role: "viewer", password: "a long password", temporary: true },
+        {
+          name: "asha",
+          role: "viewer",
+          password: "a long password",
+          temporary: true,
+          email: null,
+        },
       ],
       ["PATCH", "/api/v1/users/asha", { role: "trader" }],
       ["DELETE", "/api/v1/users/asha", undefined],
@@ -330,6 +337,7 @@ describe("session", () => {
       idle_seconds_left: null,
       organisation: null,
       operator: false,
+      company: false,
     });
     expect(paths()).toEqual(["/api/v1/session"]);
   });

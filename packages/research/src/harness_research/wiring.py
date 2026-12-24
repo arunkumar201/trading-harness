@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from contextlib import nullcontext
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from harness_research.budget import Purse
 from harness_research.checkpoint import RunTool
 from harness_research.connector import AnalystConnector, StartConnector
 from harness_research.model import LangChainModel
@@ -45,7 +44,7 @@ def build_research(
     rules: Callable[[Depth], RunRules] | None = None,
     closed: Callable[[Depth], str | None] = lambda depth: None,
     before: Callable[[Depth], Awaitable[None]] | None = None,
-    purse: Callable[[RunRecord], Purse] | None = None,
+    paid_by: Callable[[RunRecord], AbstractContextManager[None]] | None = None,
     isolation: Isolation | None = None,
     use: Counted = uncounted,
 ) -> Research:
@@ -57,7 +56,7 @@ def build_research(
 
     ``trace_id`` gives the id of the request that queues a run, and the run is done inside
     ``traced`` with that id. ``requester`` names who is asking now: they reach only their own runs.
-    ``rules``, ``closed``, ``before`` and ``purse`` are as in :class:`ResearchService`.
+    ``rules``, ``closed``, ``before`` and ``paid_by`` are as in :class:`ResearchService`.
     ``isolation`` keeps the customers of the app apart.
     ``use`` counts each new run, or refuses it.
 
@@ -88,7 +87,7 @@ def build_research(
         rules=rules,
         closed=closed,
         before=before,
-        purse=purse,
+        paid_by=paid_by,
         isolation=isolation,
         use=use,
     )

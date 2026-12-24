@@ -266,7 +266,7 @@ it("keeps the card after a failure and lets the person confirm again", async () 
 
 it.each([
   [410, /expired.*If you confirmed it before, its order is under Orders/],
-  [404, /no open draft.*may have gone through/],
+  [404, /not open any more.*may have gone through/],
 ])("closes the card when the backend answers %i", async (code, words) => {
   const confirmDraft = confirms().mockRejectedValue(new ApiError("x", "No.", code));
   const { user } = await ask({ confirmDraft });

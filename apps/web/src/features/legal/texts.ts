@@ -119,7 +119,7 @@ export const LEGAL: readonly Notice[] = [
       {
         title: "What the app keeps",
         items: [
-          "Your name in the app, your role, and when your account was made and last used. The app doesn’t ask for an e-mail address or a phone number.",
+          "Your name in the app, your role, and when your account was made and last used. Your e-mail address, where an admin or your company’s sign-in gave one. The app doesn’t ask for a phone number.",
           "Your password as a one-way hash, which can’t be turned back into the password. With two-step sign-in, its secret as well, and hashes of your recovery codes.",
           "Where you are signed in: the time, the network address and the kind of browser. Also failed tries to sign in.",
           "What you make: chats, backtests, research, order drafts, your watchlist and saved layouts.",
@@ -139,7 +139,8 @@ export const LEGAL: readonly Notice[] = [
         title: "What leaves the server",
         items: [
           "Where an AI model is connected, your questions to the assistant and the data that answers them go to Google’s Gemini. The status page says whether one is. [Contract with the supplier, and the country.]",
-          "Alerts go out by Telegram, e-mail or a webhook where whoever runs the server set that up.",
+          "Alerts go out by Telegram, e-mail or a webhook where an admin of your workspace, or whoever runs the server, set that up.",
+          "Where the server can send e-mail, links to join, links for a new password and notices of a new sign-in go to your address. With company sign-in, your browser goes to your company’s own sign-in service.",
           "The app has no advertising and no tracking by others.",
         ],
       },

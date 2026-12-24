@@ -1,6 +1,10 @@
-"""What every AI model call cost, and the caps that no call may pass.
+"""What every AI model call cost, by person and feature, and the caps that no call may pass.
 
-The month's cap is for each organisation: a call counts for the one that it is made for.
+``billing.ai.AiMeter`` writes here, and is the only one that does: it hangs on the model, so that
+each call is held against these caps and against the organisation's AI budget at the same prices.
+
+The month's cap is for each organisation: a call counts for the one that it is made for. The month
+is the one of the budget, which starts at midnight in India. A person's day is in UTC.
 
 The likely cost of a call is written down before it is made and corrected after. So calls made side
 by side, here or in another process, can't pass a cap together, and a call cut off by a crash stays
@@ -10,20 +14,21 @@ counted. Money is in whole millionths of a dollar.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_UP, Decimal
 from typing import Any
 
 import structlog
+from harness.calendar import IST
 from harness.tools import ToolError
-from harness_research.budget import LimitReached
-from harness_research.types import RunRecord
 from sqlalchemy import ColumnElement, case, false, func, select, text, update
 
 from harness_api.ai.caps import SWITCHES, Feature, SpendingSettings
-from harness_api.context import OWNER
+from harness_api.context import OWNER, caller
 from harness_api.db import AiUsageRow, Sessions, UserRow
 from harness_api.integrations.switches import Switches
 from harness_api.telemetry import trace_id
@@ -39,6 +44,24 @@ _WORDS: dict[Feature, str] = {
 }
 
 
+_paying: ContextVar[tuple[Feature, str] | None] = ContextVar("harness_paying", default=None)
+
+
+@contextmanager
+def paid_by(feature: Feature, owner: str) -> Iterator[None]:
+    """Every model call inside counts for this feature and this person."""
+    token = _paying.set((feature, owner))
+    try:
+        yield
+    finally:
+        _paying.reset(token)
+
+
+def who_pays() -> tuple[Feature, str]:
+    """Outside of ``paid_by`` it is the chat of whoever is asking."""
+    return _paying.get() or ("chat", caller().owner)
+
+
 class CapReached(ToolError):
     """The next call could pass a cap, so it was not made."""
 
@@ -49,6 +72,10 @@ class Prices:
 
     input_usd: Decimal
     output_usd: Decimal
+
+    @classmethod
+    def of(cls, input_usd: float, output_usd: float) -> Prices:
+        return cls(Decimal(str(input_usd)), Decimal(str(output_usd)))
 
     def micros(self, input_tokens: int, output_tokens: int) -> int:
         # Dollars for a million tokens are millionths of a dollar for one.
@@ -81,7 +108,7 @@ def _now() -> datetime:
 
 
 def _midnight(at: datetime) -> datetime:
-    return at.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+    return at.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
 class Ledger:
@@ -158,18 +185,22 @@ class Ledger:
         async with self._sessions() as session:
             return await self._spent(session, feature, owner)
 
+    def _month(self) -> datetime:
+        """When this month began in India, as the AI budget counts it."""
+        return _midnight(self._clock().astimezone(IST).replace(day=1)).astimezone(UTC)
+
     async def _spent(self, session: Any, feature: Feature, owner: str) -> Spent:
-        today = _midnight(self._clock())
+        today, month = _midnight(self._clock().astimezone(UTC)), self._month()
         mine = (AiUsageRow.owner_id == owner) & (AiUsageRow.created_at >= today)
         cost = AiUsageRow.cost_micros
         row = (
             await session.execute(
                 select(
                     func.coalesce(func.sum(case((mine, cost), else_=0)), 0),
-                    func.coalesce(func.sum(cost), 0),
-                ).where(
-                    AiUsageRow.feature == feature, AiUsageRow.created_at >= today.replace(day=1)
-                )
+                    func.coalesce(
+                        func.sum(case((AiUsageRow.created_at >= month, cost), else_=0)), 0
+                    ),
+                ).where(AiUsageRow.feature == feature, AiUsageRow.created_at >= min(today, month))
             )
         ).one()
         return Spent(int(row[0]), int(row[1]))
@@ -189,7 +220,7 @@ class Ledger:
 
     async def lines(self, days: int) -> list[UsageLine]:
         """By day in UTC, person and feature, newest first."""
-        since = _midnight(self._clock()) - timedelta(days=days - 1)
+        since = _midnight(self._clock().astimezone(UTC)) - timedelta(days=days - 1)
         async with self._sessions() as session:
             day = _day(session.get_bind().dialect.name)
             failed = case((AiUsageRow.state == "failed", 1), else_=0)
@@ -216,11 +247,10 @@ class Ledger:
             ]
 
     async def month(self) -> dict[Feature, int]:
-        first = _midnight(self._clock()).replace(day=1)
         async with self._sessions() as session:
             rows = await session.execute(
                 select(AiUsageRow.feature, func.sum(AiUsageRow.cost_micros))
-                .where(AiUsageRow.created_at >= first)
+                .where(AiUsageRow.created_at >= self._month())
                 .group_by(AiUsageRow.feature)
             )
             found = {row[0]: int(row[1]) for row in rows}
@@ -244,30 +274,3 @@ def _day(dialect: str) -> ColumnElement[str]:
 
 def _feature(name: str) -> Feature:
     return next(feature for feature in SWITCHES if feature == name)
-
-
-class RunPurse:
-    """Pays for one research run, on the account of whoever asked for it."""
-
-    def __init__(self, ledger: Ledger, record: RunRecord) -> None:
-        self._ledger = ledger
-        self._owner = record.requested_by
-        self._feature: Feature = "committee" if record.request.depth == "committee" else "research"
-
-    async def reserve(self, input_tokens: int, output_tokens: int) -> str:
-        try:
-            return await self._ledger.reserve(
-                self._feature, self._owner, input_tokens, output_tokens
-            )
-        except CapReached as error:
-            raise LimitReached(f"a spending limit ({error})") from error
-
-    async def settle(
-        self,
-        ticket: str,
-        input_tokens: int | None,
-        output_tokens: int | None,
-        *,
-        failed: bool = False,
-    ) -> None:
-        await self._ledger.settle(ticket, input_tokens, output_tokens, failed=failed)

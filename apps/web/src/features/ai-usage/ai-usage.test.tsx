@@ -22,6 +22,8 @@ const USAGE: AiUsage = {
       daily_cap_usd_per_person: 2,
     },
   ],
+  budget_used_usd: 13.25,
+  budget_usd: 20,
   rows: [
     { ...row, day: "2026-12-24", feature: "chat", calls: 3, cost_usd: 0.5 },
     { ...row, day: "2026-12-24", feature: "committee", calls: 9, cost_usd: 0.25 },
@@ -41,6 +43,9 @@ it("adds the cost up by day and by person, beside the caps", async () => {
   expect(await screen.findByRole("heading", { name: "$2.75 in 30 days" })).toBeVisible();
   expect(screen.getByRole("article", { name: "AI chat" })).toHaveTextContent(
     "$12.50 of $50.00 this month",
+  );
+  expect(screen.getByRole("article", { name: "AI budget of the workspace" })).toHaveTextContent(
+    "$13.25 of $20.00 this month",
   );
   const people = within(screen.getByRole("table", { name: "By person" })).getAllByRole("row");
   expect(people.slice(1).map((line) => line.textContent)).toEqual([

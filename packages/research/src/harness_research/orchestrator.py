@@ -15,7 +15,7 @@ from langgraph.graph import END, START, StateGraph
 from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import Desk, Specialist, Work
 from harness_research.agents.reviewer import Verdicts, judge, not_reviewed
-from harness_research.budget import Budget, LimitReached, Purse
+from harness_research.budget import Budget, LimitReached
 from harness_research.checkpoint import Findings, Journal, Review, RunTool
 from harness_research.claims import check_claims, check_unknown, figures
 from harness_research.committee import hold_debate
@@ -63,7 +63,6 @@ class Orchestrator:
         request: RunRequest,
         journal: Journal,
         rules: RunRules,
-        purse: Purse | None = None,
     ) -> None:
         """Fill the journal's checkpoint. Work already in it is not done again."""
         desk = Desk(
@@ -72,7 +71,6 @@ class Orchestrator:
             news_source=self._news,
             journal=journal,
             budget=Budget(rules.limits, journal.checkpoint.usage),
-            purse=purse,
         )
         journal.checkpoint.model = self._model.name if self._model else NO_MODEL
         graph = StateGraph(_State)
@@ -167,24 +165,16 @@ class Orchestrator:
     async def _complete(self, desk: Desk, system: str, prompt: str) -> str:
         assert self._model is not None  # noqa: S101 (callers check)
         estimate = desk.budget.before_model(len(system) + len(prompt))
-        ticket = ""
-        if desk.purse is not None:
-            try:
-                ticket = await desk.purse.reserve(*estimate)
-            except LimitReached:
-                desk.budget.refund(estimate)
-                raise
         await desk.journal.save()
         try:
             reply = await self._model.complete(system, prompt)
+        except LimitReached:  # a limit of the app's, which refused the call before it was made
+            desk.budget.refund(estimate)
+            raise
         except Exception as error:  # whatever the provider raises
             log.exception("research_model_failed")
-            if desk.purse is not None:
-                await desk.purse.settle(ticket, None, None, failed=True)
             raise ModelFailed from error
         desk.budget.after_model(estimate, reply.input_tokens, reply.output_tokens)
-        if desk.purse is not None:
-            await desk.purse.settle(ticket, reply.input_tokens, reply.output_tokens)
         await desk.journal.save()
         return reply.text
 

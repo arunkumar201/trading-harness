@@ -12,6 +12,9 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
+USD = 1_000_000
+"""One US dollar, as ``Meter.AI_COST`` counts."""
+
 PlanKey = Literal["unlimited", "trial", "team", "business"]
 
 
@@ -23,6 +26,8 @@ class Meter(StrEnum):
     ASSISTANT_MESSAGES = "assistant_messages"
     RESEARCH_RUNS = "research_runs"
     BACKTESTS = "backtests"
+    AI_COST = "ai_cost"
+    """What the AI model cost, in millionths of a US dollar. Every call to it counts."""
 
     @property
     def monthly(self) -> bool:
@@ -40,7 +45,12 @@ class Plan:
 
 
 def _limits(
-    seats: int, alerts: int, assistant_messages: int, research_runs: int, backtests: int
+    seats: int,
+    alerts: int,
+    assistant_messages: int,
+    research_runs: int,
+    backtests: int,
+    ai_usd: int,
 ) -> dict[Meter, int | None]:
     return {
         Meter.SEATS: seats,
@@ -48,6 +58,7 @@ def _limits(
         Meter.ASSISTANT_MESSAGES: assistant_messages,
         Meter.RESEARCH_RUNS: research_runs,
         Meter.BACKTESTS: backtests,
+        Meter.AI_COST: ai_usd * USD,
     }
 
 
@@ -61,7 +72,7 @@ TRIAL = Plan(
     "trial",
     "Trial",
     "To try everything with a small group.",
-    _limits(seats=3, alerts=10, assistant_messages=100, research_runs=10, backtests=20),
+    _limits(seats=3, alerts=10, assistant_messages=100, research_runs=10, backtests=20, ai_usd=5),
     trial_days=14,
 )
 OFFERED: tuple[Plan, ...] = (
@@ -70,14 +81,26 @@ OFFERED: tuple[Plan, ...] = (
         "team",
         "Team",
         "For one desk that works with it every day.",
-        _limits(seats=10, alerts=100, assistant_messages=2_000, research_runs=100, backtests=300),
+        _limits(
+            seats=10,
+            alerts=100,
+            assistant_messages=2_000,
+            research_runs=100,
+            backtests=300,
+            ai_usd=50,
+        ),
     ),
     Plan(
         "business",
         "Business",
         "For several desks.",
         _limits(
-            seats=50, alerts=1_000, assistant_messages=15_000, research_runs=500, backtests=2_000
+            seats=50,
+            alerts=1_000,
+            assistant_messages=15_000,
+            research_runs=500,
+            backtests=2_000,
+            ai_usd=300,
         ),
     ),
 )

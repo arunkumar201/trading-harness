@@ -7,6 +7,11 @@ x-environment: &environment
 
 # "build: !reset" is written out per service: Compose drops the tag when it comes through an alias.
 services:
+  # deploy.sh runs the migrations. Here it ends at once: an older image would not know a newer schema.
+  migrate:
+    image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
+    command: [python, -c, pass]
   api:
     image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
     build: !reset null

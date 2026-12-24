@@ -42,6 +42,8 @@ function randomPassword(): string {
   }
   return [0, 4, 8, 12].map((start) => picked.slice(start, start + 4).join("")).join("-");
 }
+const E_MAIL = /^[a-z0-9._%+'-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
+type Field = "name" | "password" | "email";
 const ROLE_HELP: Record<Role, string> = {
   viewer: "Looks at everything but the users, and changes nothing.",
   trader: "Also places and cancels paper orders, stops trading, and uses the chat and backtests.",
@@ -114,11 +116,12 @@ function UserForm({ user, isSelf, startRole, action, onDone }: FormProps) {
   const nameField = useRef<HTMLInputElement>(null);
   // The password stays in its field and out of React state, so it goes away with the dialog.
   const passwordField = useRef<HTMLInputElement>(null);
+  const emailField = useRef<HTMLInputElement>(null);
   const [role, setRole] = useState<Role>(startRole);
   const [copied, setCopied] = useState("");
   // They have to pass a made-up one on, so they have to see it.
   const [shown, setShown] = useState(false);
-  const [problem, setProblem] = useState<{ field: "name" | "password"; text: string } | null>(null);
+  const [problem, setProblem] = useState<{ field: Field; text: string } | null>(null);
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -136,25 +139,31 @@ function UserForm({ user, isSelf, startRole, action, onDone }: FormProps) {
       setProblem({ field: "password", text: `Use at least ${MIN_PASSWORD} characters.` });
       return passwordField.current?.focus();
     }
+    const email = emailField.current?.value.trim().toLowerCase() || null;
+    if (email && !E_MAIL.test(email)) {
+      setProblem({ field: "email", text: "Enter an address such as asha@example.com." });
+      return emailField.current?.focus();
+    }
     setProblem(null);
     const change: UserChange = {
+      ...(email === (user?.email ?? null) ? {} : { email }),
       ...(role === user?.role ? {} : { role }),
       ...(password ? { password } : {}),
     };
     if (user && !Object.keys(change).length) return onDone(`Nothing was changed for ${name}.`);
     const made = await action.run(() =>
-      user ? api.changeUser(name, change) : api.addUser({ name, role, password }),
+      user ? api.changeUser(name, change) : api.addUser({ name, role, password, email }),
     );
     if (made) onDone(user ? `${name} was changed.` : `${name} was added as ${role}.`);
   };
 
-  const problemIn = (field: "name" | "password") =>
+  const problemIn = (field: Field) =>
     problem?.field === field && (
       <p id={`${id}-${field}-error`} role="alert" className="text-destructive">
         {problem.text}
       </p>
     );
-  const invalid = (field: "name" | "password") =>
+  const invalid = (field: Field) =>
     problem?.field === field
       ? { "aria-invalid": true, "aria-describedby": `${id}-${field}-error` }
       : {};
@@ -205,6 +214,23 @@ function UserForm({ user, isSelf, startRole, action, onDone }: FormProps) {
           </Select>
           <p id={`${id}-role-help`} className="text-muted-foreground">
             {ROLE_HELP[role]}
+          </p>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor={`${id}-email`}>E-mail address (optional)</Label>
+          <Input
+            ref={emailField}
+            id={`${id}-email`}
+            type="email"
+            autoComplete="off"
+            maxLength={254}
+            defaultValue={user?.email ?? ""}
+            readOnly={action.busy}
+            {...invalid("email")}
+          />
+          {problemIn("email")}
+          <p className="text-muted-foreground">
+            Whoever reads its mail can choose a new password for this account, so check it.
           </p>
         </div>
         {isSelf ? (

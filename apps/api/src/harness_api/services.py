@@ -18,6 +18,7 @@ from harness.paper import Clock, utc_now
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService, QuoteConnector, ScanBoard
 from harness_market import AnnouncementsConnector, AnnouncementStore
+from harness_monitoring.notify.email import SmtpSend, smtp_send
 from harness_monitoring.notify.settings import NotifySettings
 from harness_research import Isolation, Research, build_research
 from harness_research.india import NSE_LARGE_CAPS
@@ -26,17 +27,20 @@ from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from harness_api.ai.ledger import Ledger, Prices, RunPurse
-from harness_api.ai.research import ResearchPolicy
+from harness_api.ai.ledger import Ledger, Prices, paid_by
+from harness_api.ai.research import ResearchPolicy, feature_of
 from harness_api.ai.tracing import keep_in_house
+from harness_api.alert_targets import AlertTargets
 from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
 from harness_api.audit import Audit
-from harness_api.auth import Logins
+from harness_api.auth import Device, Logins, Notice
 from harness_api.auth.account import OwnAccount
+from harness_api.auth.company import CompanyLogin
 from harness_api.auth.invitations import Invitations
 from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.billing import Billing, Meter, SampleBilling
+from harness_api.billing.ai import AiMeter
 from harness_api.billing.alerts import MeteredAlerts
 from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
@@ -52,7 +56,14 @@ from harness_api.core.india import indian_rules
 from harness_api.core.paper import CorePaperService
 from harness_api.core.relay import OutboxRelay
 from harness_api.data_export import DataExport
-from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
+from harness_api.db import (
+    Sessions,
+    UserRow,
+    create_engine,
+    create_sessions,
+    is_database_down,
+    migrate,
+)
 from harness_api.forecast_reader import ForecastReader
 from harness_api.guide import Guide
 from harness_api.http import dumps
@@ -60,11 +71,14 @@ from harness_api.integrations.parts import Connectors
 from harness_api.integrations.switches import Switches
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
+from harness_api.mail import Mail
 from harness_api.organisations import NotKeptApart, Organisations
+from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
 from harness_api.preferences import LayoutStore, WatchlistStore
 from harness_api.prices import price_provider
 from harness_api.quotes import LivePrices
+from harness_api.readiness import OtherAccounts
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
@@ -90,6 +104,8 @@ class Overrides:
     chat_model: BaseChatModel | None = None
     # In place of the network, by the id of an integration.
     transports: Mapping[str, httpx.AsyncBaseTransport] = field(default_factory=dict)
+    company_transport: httpx.AsyncBaseTransport | None = None  # the internet, for company sign-in
+    send_mail: SmtpSend = smtp_send
     core_transport: httpx.AsyncBaseTransport | None = None
 
 
@@ -105,6 +121,9 @@ class Services:
     account: OwnAccount
     organisations: Organisations
     invitations: Invitations
+    mail: Mail
+    company: CompanyLogin
+    web: PublicWeb
     billing: Billing
     limits: RateLimits
     relay: OutboxRelay | None
@@ -116,6 +135,7 @@ class Services:
     analysis: AnalysisService
     scan: ScanBoard
     alerts_by_organisation: AlertsByOrganisation | None
+    alert_targets: AlertTargets
     live: LivePrices | None
     forecasts: ForecastReader
     registry: ToolRegistry
@@ -124,6 +144,7 @@ class Services:
     worldmonitor: WorldMonitorConnector
     world_events: EventStore
     papers: PaperAccounts
+    other_accounts: OtherAccounts
     backtests: BacktestRuns
     conversations: ConversationStore
     layouts: LayoutStore
@@ -147,6 +168,12 @@ class Services:
         every = self.alerts_by_organisation
         return None if every is None else every.first
 
+    async def tell_old_address(self, email: str, name: str) -> None:
+        """So that nobody loses their account to another address without a word."""
+        organisation = await self.organisations.by_id(current_organisation())
+        if organisation is not None and self.mail.on:
+            self.mail.later(self.mail.address_changed(email, name, organisation.name))
+
     def overview_json(self) -> bytes:
         return dumps(market_overview(self.provider))
 
@@ -168,6 +195,8 @@ class Services:
             await self.relay.close()
         await self.integrations.close()
         await self.worldmonitor.close()
+        await self.mail.close()
+        await self.web.close()
         await self.papers.close()
         await self.cache.close()
         await self.engine.dispose()
@@ -184,6 +213,7 @@ def _gemini(settings: Settings) -> BaseChatModel | None:
         api_key=settings.gemini_api_key,
         timeout=60,
         max_retries=2,
+        max_output_tokens=settings.chat_max_output_tokens,
     )
 
 
@@ -310,6 +340,7 @@ async def build_services(
     registry.register(AnalysisConnector(analysis))
     registry.switch_off(AnalysisConnector.name)
     analysis.switch(False)
+    alert_targets = AlertTargets(sessions, audit, settings.alert_targets_secret, settings.notify)
     alerts = None
     if trading:
 
@@ -323,6 +354,7 @@ async def build_services(
             await asyncio.to_thread(alerts_of, FIRST_ORGANISATION),
             alerts_of,
             organisations.active,
+            alert_targets,
         )
         registry.register(MeteredAlerts(alerts, billing))
         billing.active_alerts = alerts.active
@@ -333,13 +365,18 @@ async def build_services(
 
     runner = ToolRunner(registry)
     model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
-    ledger = Ledger(
-        sessions,
-        integrations,
-        Prices(settings.gemini_input_usd, settings.gemini_output_usd),
-        settings.gemini_model,
-    )
-    policy = ResearchPolicy(integrations, ledger, lambda: caller().owner)
+    prices_of_ai = Prices.of(settings.ai_input_usd_per_million, settings.ai_output_usd_per_million)
+    ledger = Ledger(sessions, integrations, prices_of_ai, settings.gemini_model)
+    if model is not None:
+        # The one count of what the AI costs. It hangs on the model, so no call goes past it.
+        AiMeter(
+            billing,
+            input_usd=settings.ai_input_usd_per_million,
+            output_usd=settings.ai_output_usd_per_million,
+            most_output=settings.chat_max_output_tokens,
+            ledger=ledger,
+        ).watch(model)
+    policy = ResearchPolicy(integrations, ledger, billing, lambda: caller().owner)
     research = build_research(
         engine,
         runner.run,
@@ -352,7 +389,7 @@ async def build_services(
         rules=policy.rules,
         closed=policy.closed,
         before=policy.before if model is not None else None,
-        purse=partial(RunPurse, ledger),
+        paid_by=lambda run: paid_by(feature_of(run.request.depth), run.requested_by),
         isolation=_ResearchIsolation(),
         use=partial(billing.use, Meter.RESEARCH_RUNS),
     )
@@ -366,7 +403,6 @@ async def build_services(
             max_steps=settings.chat_max_steps,
             max_tokens=settings.chat_max_tokens,
             result_chars=settings.chat_tool_result_chars,
-            ledger=ledger,
         )
         if model is not None
         else None
@@ -389,6 +425,9 @@ async def build_services(
         names=names,
     )
     logins = Logins(sessions, audit, settings, billing.check_seats)
+    mail, web = Mail(settings, overrides.send_mail), PublicWeb(overrides.company_transport)
+    if mail.on:
+        logins.on_new_device = _sign_in_notice(mail, organisations)
     services = Services(
         settings=settings,
         overrides=overrides,
@@ -399,7 +438,12 @@ async def build_services(
         logins=logins,
         account=OwnAccount(sessions, audit, logins),
         organisations=organisations,
-        invitations=Invitations(sessions, audit, logins),
+        invitations=Invitations(
+            sessions, audit, logins, mail, partial(billing.check_seats, more=1)
+        ),
+        mail=mail,
+        company=CompanyLogin(sessions, audit, logins, settings, web),
+        web=web,
         billing=billing,
         limits=limits,
         relay=relay,
@@ -411,6 +455,7 @@ async def build_services(
         analysis=analysis,
         scan=ScanBoard(analysis),
         alerts_by_organisation=alerts,
+        alert_targets=alert_targets,
         live=live,
         forecasts=forecasts,
         registry=registry,
@@ -419,6 +464,7 @@ async def build_services(
         worldmonitor=worldmonitor,
         world_events=EventStore(sessions, provider),
         papers=papers,
+        other_accounts=OtherAccounts(papers, organisations),
         backtests=backtests,
         conversations=conversations,
         layouts=LayoutStore(sessions),
@@ -438,8 +484,23 @@ async def build_services(
     if feeding is not None:
         _in_background(services, feeding)
     if alerts is not None:
-        alerts.start()
+        await alerts.start()
     return services
+
+
+def _sign_in_notice(mail: Mail, organisations: Organisations) -> Notice:
+    def notice(user: UserRow, device: Device) -> None:
+        if user.email is not None:
+            mail.later(send(user, user.email, device))
+
+    async def send(user: UserRow, email: str, device: Device) -> None:
+        organisation = await organisations.by_id(user.organisation_id)
+        if organisation is not None:
+            await mail.signed_in(
+                email, user.name, organisation.name, organisation.slug, device.client, device.agent
+            )
+
+    return notice
 
 
 async def _start(services: Services, trading: bool) -> None:

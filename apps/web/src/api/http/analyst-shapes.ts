@@ -168,4 +168,6 @@ export const aiUsage = object<AiUsage>({
       cost_usd: number,
     }),
   ),
+  budget_used_usd: number,
+  budget_usd: nullable(number),
 });

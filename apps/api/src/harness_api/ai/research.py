@@ -9,15 +9,27 @@ from harness_research.types import Depth, Limits, RunRules
 from harness_api.ai.caps import Feature
 from harness_api.ai.ledger import Ledger
 from harness_api.ai.settings import CommitteeSettings, ResearchSettings
+from harness_api.billing import Billing
 from harness_api.integrations.switches import Switches
 
 RESEARCH, COMMITTEE = "ai_research", "research_committee"
 
 
+def feature_of(depth: Depth) -> Feature:
+    return "committee" if depth == "committee" else "research"
+
+
 class ResearchPolicy:
-    def __init__(self, switches: Switches, ledger: Ledger, requester: Callable[[], str]) -> None:
+    def __init__(
+        self,
+        switches: Switches,
+        ledger: Ledger,
+        billing: Billing,
+        requester: Callable[[], str],
+    ) -> None:
         self._switches = switches
         self._ledger = ledger
+        self._billing = billing
         self._requester = requester
 
     def closed(self, depth: Depth) -> str | None:
@@ -61,5 +73,5 @@ class ResearchPolicy:
         )
 
     async def before(self, depth: Depth) -> None:
-        feature: Feature = "committee" if depth == "committee" else "research"
-        await self._ledger.check(feature, self._requester())
+        await self._ledger.check(feature_of(depth), self._requester())
+        await self._billing.check_ai()

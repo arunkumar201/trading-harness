@@ -83,6 +83,7 @@ class Stack:
             "BACKUP_DIR": str(self._folder / "backup"),
             "POSTGRES_PASSWORD": secrets.token_hex(16),
             "APP_DB_PASSWORD": secrets.token_hex(16),
+            "MIGRATION_DB_PASSWORD": secrets.token_hex(16),
             "MONITOR_DB_PASSWORD": secrets.token_hex(16),
             "REDIS_PASSWORD": secrets.token_hex(16),
             "GRAFANA_ADMIN_PASSWORD": secrets.token_hex(16),

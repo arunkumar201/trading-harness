@@ -18,6 +18,8 @@ from starlette.types import Scope
 
 from harness_api import (
     account_routes,
+    alert_target_routes,
+    company_routes,
     platform_health_routes,
     platform_routes,
     routes,
@@ -103,7 +105,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PATCH", "DELETE"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Authorization", "Content-Type", "X-Request-ID", IDLE_HEADER],
         expose_headers=["Server-Timing", "X-Request-ID"],
     )
@@ -119,8 +121,10 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     install_error_handlers(app)
     app.include_router(routes.health)
     app.include_router(account_routes.api)
+    app.include_router(company_routes.api)
     app.include_router(billing_routes.api)
     app.include_router(platform_routes.api)
+    app.include_router(alert_target_routes.api)
     app.include_router(routes.api)
     app.include_router(data_routes.api)
     app.include_router(ai_routes.api)

@@ -59,7 +59,11 @@ export const keys = {
   permissions: ["permissions"],
   invitations: ["invitations"],
   organisations: ["organisations"],
+  companyLogin: ["company-login"],
+  signInWays: ["sign-in-ways"],
   billing: ["billing"],
+  customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
+  alertTargets: ["alert-targets"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -135,12 +139,51 @@ export const useInvitations = () => {
   });
 };
 
+/** The company's own sign-in. Only an admin may ask. */
+export const useCompanyLogin = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.companyLogin,
+    queryFn: ({ signal }) => api.getCompanyLogin({ signal }),
+    // A form is filled in from this, and must not change under somebody's hands.
+    refetchOnWindowFocus: false,
+  });
+};
+
+/** Before anyone is signed in. Without an answer the page offers a name and a password alone. */
+export const useSignInWays = (organisation: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.signInWays, organisation],
+    queryFn: ({ signal }) => api.getSignInWays(organisation, { signal }),
+    staleTime: 60 * SECOND,
+  });
+};
+
 /** The customers on this server. Only an operator may ask. */
 export const useOrganisations = () => {
   const api = useApi();
   return useQuery({
     queryKey: keys.organisations,
     queryFn: ({ signal }) => api.listOrganisations({ signal }),
+  });
+};
+
+/** One customer's plan, for an operator. */
+export const useCustomerPlan = (slug: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.customerPlan(slug),
+    queryFn: ({ signal }) => api.getCustomerPlan(slug, { signal }),
+  });
+};
+
+/** Where the organisation's alerts go. Only an admin may ask. */
+export const useAlertTargets = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.alertTargets,
+    queryFn: ({ signal }) => api.listAlertTargets({ signal }),
   });
 };
 

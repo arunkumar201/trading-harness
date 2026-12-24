@@ -86,10 +86,15 @@ export function ScreenerPanel() {
           </EmptyState>
         </div>
       )}
+      {meta && meta.issues.length > 0 && (
+        <p className="shrink-0 border-t px-3 py-1 text-xs text-muted-foreground">
+          {meta.issues.join(" ")}
+        </p>
+      )}
       <div className="flex min-h-8 shrink-0 items-center gap-2 border-t py-0.5 pr-1 pl-3 text-xs text-muted-foreground">
         <span
           className="min-w-0 flex-1 truncate"
-          title={`Loaded ${formatTime(loadedAt)}.${(meta?.issues ?? []).map((issue) => ` ${issue}`).join("")}`}
+          title={`Loaded ${formatTime(loadedAt)}.`}
           role={refreshFailed ? "alert" : undefined}
         >
           {refreshFailed && "Refresh failed. "}

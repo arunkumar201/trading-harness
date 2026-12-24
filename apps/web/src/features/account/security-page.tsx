@@ -43,6 +43,7 @@ function Who({ account }: { account: OwnAccount }) {
     ["Added", account.created_at && formatDate(account.created_at)],
     ["Password set", account.password_set_at ? formatDate(account.password_set_at) : "not known"],
   ];
+  const email = account.email ?? "none yet";
   return (
     <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border bg-card p-4 sm:grid-cols-4 sm:p-5">
       {facts.map(([name, value]) => (
@@ -51,6 +52,13 @@ function Who({ account }: { account: OwnAccount }) {
           <dd className="font-medium break-all">{value}</dd>
         </div>
       ))}
+      <div className="col-span-2 sm:col-span-4">
+        <dt className="text-xs text-muted-foreground">E-mail address</dt>
+        <dd className="font-medium break-all">{email}</dd>
+        <dd className="text-muted-foreground">
+          For links and notices about your sign-in. An admin can change it.
+        </dd>
+      </div>
     </dl>
   );
 }

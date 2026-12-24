@@ -2,32 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Protocol
-
 from harness_research.types import Limits, Usage
 
 
 class LimitReached(Exception):
     """The next step would pass a limit, so it was not taken."""
-
-
-class Purse(Protocol):
-    """The app's own count of what is spent on models, across runs and people."""
-
-    async def reserve(self, input_tokens: int, output_tokens: int) -> str:
-        """Set the likely cost aside. Raises :class:`LimitReached` when a cap would be passed."""
-        ...
-
-    async def settle(
-        self,
-        ticket: str,
-        input_tokens: int | None,
-        output_tokens: int | None,
-        *,
-        failed: bool = False,
-    ) -> None:
-        """Put the real count in its place. An unknown count keeps the estimate."""
-        ...
 
 
 class Budget:

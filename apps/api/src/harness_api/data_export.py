@@ -1,13 +1,15 @@
-"""Downloads of what the app holds: your own data, or the data of the whole installation.
+"""Downloads of what the app holds: your own data, or what your organisation shares.
 
-Two rules decide what goes in. A secret never does: no password hash, authenticator secret,
+Whose rows a query finds is decided in ``tenancy``, so each download holds one organisation, and
+the public prices, news and forecasts that every organisation sees.
+
+Two more rules decide what goes in. A secret never does: no password hash, authenticator secret,
 recovery code or session key. And nobody gets another person's private work: chats, backtests,
 research and order drafts are only in the download of whoever made them, for an admin too.
 """
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import AsyncIterator, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal
@@ -26,11 +28,11 @@ from harness_api.context import OWNER, Caller
 from harness_api.db import (
     AccountRow,
     AiUsageRow,
-    AuditHeadRow,
     AuditRow,
     BacktestRow,
     Base,
     ConversationRow,
+    CustomerLimitRow,
     DailyPriceDayRow,
     DomainEventRow,
     FillRow,
@@ -45,7 +47,6 @@ from harness_api.db import (
     OrderDraftRow,
     OrderEventRow,
     OrderRow,
-    OrganisationRow,
     PaperAccountRow,
     PaperOrderRow,
     PositionRow,
@@ -60,12 +61,12 @@ from harness_api.db import (
 )
 from harness_api.http import ApiError
 from harness_api.runner import ToolRunner
-from harness_api.tenancy import SHARED, Tenant, current_organisation
+from harness_api.tenancy import current_organisation
 from harness_api.vibe_factors.settings import KIND as FACTOR_TEST
 
 Kind = Literal["user", "owner", "local"]
 
-# Tables that everyone in the installation shares. Prices are left out: they belong to their source.
+# What everyone in an organisation shares. Prices are left out: they belong to their source.
 _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("paper/account_now.json", PaperAccountRow),
     ("paper/accounts.json", AccountRow),
@@ -81,6 +82,7 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("plan/plan.json", SubscriptionRow),
     ("plan/usage.json", UsageRow),
     ("plan/ai_usage.json", AiUsageRow),
+    ("plan/own_limits.json", CustomerLimitRow),
     ("research/models.json", ModelRow),
     ("research/forecasts.json", ForecastRow),
     ("research/news.json", WorldEventRow),
@@ -91,7 +93,7 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
 _OWN_README = """Your data from Trading harness
 Made {at} IST for {who}.
 
-profile.json        your login: name, role and dates
+profile.json        your login: name, e-mail address, role and dates
 sessions.json       where you are signed in now
 watchlist.json      the stocks you watch
 layouts.json        the screens you saved
@@ -109,12 +111,12 @@ them. The paper account and the alerts are shared by everyone in the workspace, 
 listed as yours. Settings that only this browser keeps, such as colours, never reached the server.
 """
 
-_ALL_README = """Data of this Trading harness installation
+_ALL_README = """Data of your organisation in Trading harness
 Made {at} IST for {who}.
 
-users.json          everyone with an account, their role and dates
+users.json          everyone with an account, their e-mail address, role and dates
 activity_log.json   the whole activity log, each entry with its hash
-activity_head.json  the newest number and hash of that log
+activity_head.json  the number and hash of the newest entry in it
 paper/              the paper account. account_now.json has all of it: cash, holdings, orders, fills
                     and limits. The other files list the same as tables, and some are empty where
                     the app runs without a separate order process
@@ -145,46 +147,27 @@ class DataExport:
         self._sessions = sessions
         self._audit = audit
         self._runner = runner
-        self._busy = asyncio.Lock()
-
-    async def _check_apart(self, *tables: type[Base]) -> bool:
-        """Whether there are several customers. Refuses while a table can't tell them apart.
-
-        ``tenancy`` adds "of the caller's organisation" to every query on a ``Tenant``. On a table
-        that isn't one yet, with a second customer on board, a download would hold both.
-        """
-        async with self._sessions() as session:
-            customers = await session.scalar(select(func.count()).select_from(OrganisationRow))
-        if (customers or 0) <= 1:
-            return False
-        if any(not issubclass(t, Tenant) and t.__tablename__ not in SHARED for t in tables):
-            raise ApiError(
-                409,
-                "conflict",
-                "Downloads are off for now, because this server has more than one customer and "
-                "can't yet keep all of their records apart. Nothing was made.",
-            )
-        return True
+        self._busy: set[str] = set()  # organisations
 
     async def own(self, who: Caller) -> StreamingResponse:
-        await self._check_apart(AuditRow)  # the rest is found by the id of a person
         archive = await self._make("account.export", who, self._write_own)
         return archive.response("my-trading-data", datetime.now(UTC))
 
     async def everything(self, who: Caller) -> StreamingResponse:
-        await self._check_apart(AuditRow, *(table for _, table in _SHARED))
         archive = await self._make("data.export", who, self._write_all)
-        return archive.response("trading-installation", datetime.now(UTC))
+        return archive.response("trading-organisation", datetime.now(UTC))
 
     async def _make(self, action: str, who: Caller, write: Any) -> Archive:
-        if self._busy.locked():  # each one reads whole tables
+        organisation = who.organisation_id
+        if organisation in self._busy:  # each one reads whole tables
             raise ApiError(
                 429,
                 "too_many_requests",
                 "Another download is being made. Try again in a minute.",
                 headers={"Retry-After": "60"},
             )
-        async with self._busy:
+        self._busy.add(organisation)
+        try:
             # First, so that a download is on record even when it breaks off half way.
             async with self._sessions.begin() as session:
                 await self._audit.add(session, action, target=who.user or None)
@@ -195,6 +178,8 @@ class DataExport:
                 archive.close()
                 raise
             return archive
+        finally:
+            self._busy.discard(organisation)
 
     # --- one person -------------------------------------------------------------------------------
 
@@ -302,12 +287,14 @@ class DataExport:
                 }
                 session.expunge_all()
 
-    # --- the installation -------------------------------------------------------------------------
+    # --- the organisation -------------------------------------------------------------------------
 
     async def _write_all(self, archive: Archive, who: Caller) -> None:
         await archive.text("README.txt", _ALL_README.format(at=_now(), who=who.user or "the owner"))
         async with self._sessions() as session:
-            head = (await session.execute(select(AuditHeadRow.seq, AuditHeadRow.hash))).one()
+            # The newest of this organisation. Another one may have the newest of the chain.
+            newest = select(AuditRow).order_by(AuditRow.seq.desc()).limit(1)
+            head = (await session.scalars(newest)).one()  # at least the entry about this download
         await archive.one("activity_head.json", {"number": head.seq, "hash": head.hash})
         # Only up to that number, so the copy and its newest hash fit while others go on working.
         log = select(AuditRow).where(AuditRow.seq <= head.seq).order_by(AuditRow.seq)
@@ -349,7 +336,7 @@ class DataExport:
                     counts.setdefault(who, {})[what] = count
         known = {OWNER: "the owner", "token": "scripts", **names}
         for who, found in counts.items():
-            if who in known:  # another may be of another customer, or was removed
+            if who in known:  # another one was removed
                 yield {"person": known[who], **found}
 
     # --- reading ----------------------------------------------------------------------------------
@@ -363,7 +350,8 @@ class DataExport:
     async def _maps(self, query: Select[Any]) -> AsyncIterator[Mapping[str, Any]]:
         async with self._sessions() as session:
             async for row in await session.stream(query.execution_options(yield_per=50)):
-                yield dict(row._mapping)
+                # Column names are not plain text to orjson, which refuses them as keys.
+                yield {str(name): value for name, value in row._mapping.items()}
 
 
 def _columns(row: Base, *names: str) -> dict[str, Any]:
@@ -378,7 +366,7 @@ def _all_columns(row: Base, without: Sequence[str] = ()) -> dict[str, Any]:
 def _profile(user: UserRow) -> dict[str, Any]:
     """Named one by one, so that a new column stays out until someone decides about it."""
     return {
-        **_columns(user, "name", "role", "created_at", "last_login_at", "password_set_at"),
+        **_columns(user, "name", "role", "email", "created_at", "last_login_at", "password_set_at"),
         "disabled": user.disabled_at is not None,
         "two_step_sign_in": two_step.enabled_now(user),
     }

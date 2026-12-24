@@ -165,6 +165,27 @@ async def test_seats(connect: Connect) -> None:
         assert (await usage(owner))["seats"] == (3, 3)
 
 
+async def test_a_link_to_join_needs_a_seat(connect: Connect) -> None:
+    async with two(connect, billing_provider="sample") as (first, _):
+        links, join = "/api/v1/invitations", "/api/v1/join"
+        made = [await first.post(links, json={"role": "viewer"}) for _ in range(3)]
+        answers = [
+            await client_for(first).post(
+                join, json={"secret": one.json()["secret"], "password": PASSWORD, "name": name}
+            )
+            for one, name in zip(made, ("ravi", "meera", "kabir"), strict=True)
+        ]
+        assert [answer.status_code for answer in answers] == [200, 200, 403]
+        assert "Ask whoever sent you this link" in answers[2].text
+
+        assert (await first.post(links, json={"role": "viewer"})).status_code == 403
+        assert (await first.post("/api/v1/users/ravi/link", json={})).is_success  # a password
+        # The one that was refused still works once there is room.
+        assert (await first.delete("/api/v1/users/meera")).is_success
+        body = {"secret": made[2].json()["secret"], "password": PASSWORD, "name": "kabir"}
+        assert (await client_for(first).post(join, json=body)).status_code == 200
+
+
 async def test_alerts(connect: Connect) -> None:
     async with connect(billing_provider="sample", live_sample_ticks_per_second=40) as client:
 

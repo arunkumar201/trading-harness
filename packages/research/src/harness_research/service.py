@@ -17,7 +17,6 @@ from harness.tools import ToolError
 
 from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import Specialist
-from harness_research.budget import Purse
 from harness_research.checkpoint import Checkpoint, Journal, LostRun, RunTool
 from harness_research.model import Model
 from harness_research.news import NewsSource
@@ -70,7 +69,7 @@ class ResearchService:
         rules: Callable[[Depth], RunRules] | None = None,
         closed: Callable[[Depth], str | None] = lambda depth: None,
         before: Callable[[Depth], Awaitable[None]] | None = None,
-        purse: Callable[[RunRecord], Purse] | None = None,
+        paid_by: Callable[[RunRecord], AbstractContextManager[None]] | None = None,
         lease_seconds: float = 30.0,
         heartbeat_seconds: float = 0.5,
         trace_id: Callable[[], str] = str,
@@ -86,8 +85,8 @@ class ResearchService:
         ``rules`` is asked at each start and each run, since an admin can change them. Without it
         ``limits``, ``max_active`` and ``max_per_day`` hold. ``closed`` says why no research of a
         depth may run now, or None: then nothing starts, and what runs is stopped. ``before``
-        may refuse a start with a ``ToolError``, such as when the money is used up. ``purse`` pays
-        for the model calls of a run.
+        may refuse a start with a ``ToolError``, such as when the money is used up. ``paid_by``
+        is entered around the model calls of a run, to say on whose account they are.
         """
         self.store = store
         self.news = news
@@ -97,7 +96,7 @@ class ResearchService:
         self.rules = rules or (lambda depth: usual)
         self.closed = closed
         self._before = before
-        self._purse = purse
+        self._paid_by = paid_by or (lambda record: nullcontext())
         self._run_tool = run_tool
         self._names = tuple(s.name for s in specialists)
         self._orchestrator = Orchestrator(run_tool, news, model, specialists)
@@ -250,10 +249,10 @@ class ResearchService:
         """Run the graph in the time the run has left, counting time across restarts."""
         remaining = rules.limits.max_seconds - journal.checkpoint.elapsed_seconds
         limit = asyncio.timeout(max(remaining, 0))
-        purse = self._purse(record) if self._purse else None
         try:
             async with limit:
-                await self._orchestrator.run(record.request, journal, rules, purse)
+                with self._paid_by(record):
+                    await self._orchestrator.run(record.request, journal, rules)
         except TimeoutError:
             if not limit.expired():  # something else timed out; it is not the run's time limit
                 raise

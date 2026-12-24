@@ -7,18 +7,20 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, cast
+from uuid import UUID, uuid4
 
 import pytest
 from api_support import Client, Connect, ScriptedModel, Step, read_events
-from harness_api.ai.ledger import CapReached, Ledger, Prices, RunPurse
+from harness_api.ai.ledger import CapReached, Ledger, Prices, paid_by
+from harness_api.billing import Meter
+from harness_api.billing.ai import AiMeter
 from harness_api.context import Caller, acting_as
 from harness_api.db import create_engine, create_sessions, migrate
 from harness_api.integrations.switches import Switches
 from harness_api.settings import Settings
 from harness_research.budget import LimitReached
-from harness_research.types import RunRecord, RunRequest, RunStatus
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage
+from langchain_core.outputs import ChatGeneration, ChatResult, LLMResult
 from langsmith.utils import get_env_var, tracing_is_enabled
 
 URL = "/api/v1/integrations"
@@ -189,24 +191,56 @@ async def test_the_cap_of_the_month_is_for_each_organisation(ledger: Ledger) -> 
     assert "one-more" not in {line.owner for line in await ledger.lines(1)}
 
 
-async def test_a_run_is_paid_by_the_person_who_asked_and_stops_at_the_cap(ledger: Ledger) -> None:
-    now = datetime.now(UTC)
-    record = RunRecord(
-        id="r",
-        request=RunRequest(symbol="TCS", depth="committee"),
-        status=RunStatus.RUNNING,
-        requested_by="ann",
-        created_at=now,
-        updated_at=now,
-    )
-    purse = RunPurse(ledger, record)
-    ticket = await purse.reserve(500_000, 50_000)  # $1.50
-    with pytest.raises(LimitReached, match="spending limit"):
-        await purse.reserve(500_000, 50_000)
-    await purse.settle(ticket, None, None)  # the model gave no count, so the estimate stays
+async def test_a_run_is_paid_by_the_person_who_asked_and_stops_at_the_cap(client: Client) -> None:
+    ledger, billing = client.services.ledger, client.services.billing
+    meter = AiMeter(billing, input_usd=2, output_usd=10, most_output=150_000, ledger=ledger)
+    ledger.prices = Prices(Decimal(2), Decimal(10))
+
+    async def ask() -> UUID:
+        call = uuid4()
+        await meter.on_chat_model_start({}, [[HumanMessage("")]], run_id=call)  # $1.50
+        return call
+
+    with paid_by("committee", "ann"):
+        call = await ask()
+        with pytest.raises(LimitReached, match="a spending limit"):
+            await ask()
+    # The model gave no count, so the estimate stays, in both counts.
+    await meter.on_llm_end(LLMResult(generations=[]), run_id=call)
     (line,) = await ledger.lines(1)
-    assert (line.owner, line.feature, line.cost_micros) == ("ann", "committee", 1_500_000)
-    assert line.day == now.strftime("%Y-%m-%d")
+    assert (line.owner, line.feature, line.cost_micros) == ("ann", "committee", 1_500_002)
+    assert line.day == datetime.now(UTC).strftime("%Y-%m-%d")
+    assert await budget_used(client) == 1_500_002
+    with paid_by("committee", "ann"), pytest.raises(LimitReached):  # for them, not for another
+        await ask()
+    with paid_by("committee", "ben"):
+        await ask()
+
+
+async def budget_used(client: Client) -> int:
+    usage = (await client.get("/api/v1/billing")).json()["usage"]
+    return int(next(one["used"] for one in usage if one["meter"] == "ai_cost"))
+
+
+async def test_the_caps_and_the_budget_count_the_same_calls_once(connect: Connect) -> None:
+    steps = [Step("One.", tokens=1000), RuntimeError("down"), Step("Two.", tokens=500)]
+    async with connect(ScriptedModel(steps=steps)) as client:
+        for _ in steps:
+            await client.ask("hello")
+        await change(client, "ai_chat", settings={"daily_usd_per_person": 0.01})
+        assert "spending limit" in said(await client.ask("hello"))  # and gives back what it held
+        usage = (await client.get(USAGE)).json()
+        assert sum(row["cost_usd"] for row in usage["rows"]) == pytest.approx(0.003)
+        assert usage["budget_used_usd"] == 0.003 and usage["budget_usd"] is None
+        assert await budget_used(client) == 3000
+
+
+async def test_research_does_not_start_when_the_budget_is_used_up(connect: Connect) -> None:
+    async with connect(ScriptedModel(steps=[])) as client:
+        await client.services.billing.set_for_customer(limits={Meter.AI_COST: 0})
+        refused = await tool(client, "start_research", symbol="ZELQORA")
+        assert (refused.status_code, refused.json()["error"]["code"]) == (403, "plan_limit")
+        assert (await client.get(USAGE)).json()["budget_usd"] == 0
 
 
 async def test_prompts_go_to_no_tracing_service(

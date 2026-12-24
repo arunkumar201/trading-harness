@@ -37,6 +37,8 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /users/{name}/link": {},
     "POST /research/backtests/{run_id}/cancel": {},
     "POST /factor-runs/{run_id}/cancel": {},
+    "PATCH /alert-targets/{channel}": {"enabled": False},
+    "POST /alert-targets/{channel}/test": {},
 }
 
 
@@ -87,6 +89,8 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     link = await post("/invitations", {"role": "viewer"})
     factor = (await client.get(f"{V1}/factors")).json()["factors"][0]["id"]
     research = (await tool("start_research", symbol="ZELQORA", question=MARK))["run_id"]
+    bot = {"bot_token": f"99999:{MARK}{'x' * 30}", "chat_id": f"@{MARK}"}
+    assert (await client.put(f"{V1}/alert-targets/telegram", json=bot)).is_success
     sessions = (await client.get(f"{V1}/account/sessions")).json()["sessions"]
     addresses = {
         "conversation_id": chat["conversation"]["id"],
@@ -98,6 +102,7 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "invitation_id": link["id"],
         "session_id": sessions[0]["id"],
         "name": PERSON,
+        "channel": "telegram",
     }
     tools = {
         "alert_id": alert["alert"]["id"],
@@ -108,16 +113,22 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
 
 
 async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect) -> None:
+    secret = "k" * 40
     # Without live prices an alert can't be made.
-    async with two(connect, live_sample_ticks_per_second=1) as (first, other):
+    async with two(connect, alert_targets_secret=secret, live_sample_ticks_per_second=1) as (
+        first,
+        other,
+    ):
         await turn_on(first)
+        first.services.limits._message = 1000  # each route is called, one after the other
         addresses, for_tools = await their_ids(other)
-        theirs = {*addresses.values(), *for_tools.values(), MARK, BETA}
+        # The name of a channel is the same for everyone.
+        theirs = {*addresses.values(), *for_tools.values(), MARK, BETA} - {addresses["channel"]}
 
         async def seen_by_them() -> list[Any]:
             paths = (
                 *("paper/orders", "users", "invitations", "chat/conversations", "audit"),
-                *("factor-runs", "admin/ai-usage"),
+                *("alert-targets", "factor-runs", "admin/ai-usage"),
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 

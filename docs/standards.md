@@ -74,6 +74,7 @@ One installation can hold several organisations, and none may see another's rows
 - Every new table says whose rows it has. A customer's: its class takes the `Tenant` mixin and its migration calls `isolate`
   (`harness_api/migrations/isolation.py`). The same for everyone: its name goes in `SHARED` (`harness_api/tenancy.py`). A test fails on neither.
 - Never filter by an organisation from a request. The session gives it, and `tenancy` adds it to every query.
+- Every call to an AI model goes through the model that `services.py` builds, so that the organisation's monthly budget counts it.
 - Work without a caller, such as a job, runs inside `acting_as(Caller(organisation_id=...))` of whoever it is for.
 - An answer with a customer's data goes in no shared cache, unless the key has the organisation in it.
 
