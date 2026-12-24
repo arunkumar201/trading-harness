@@ -1,9 +1,10 @@
 import { useQueryState } from "nuqs";
-import { useId, useMemo } from "react";
+import { useId, useMemo, type ReactNode } from "react";
 
 import { useApi } from "@/api/context";
 import { useAudit } from "@/api/queries";
 import type { AuditEntry, AuditOrder } from "@/api/types";
+import { ExportButton, readPages } from "@/components/export-button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { SpacerRow } from "@/components/spacer-row";
@@ -13,6 +14,7 @@ import { formatDateTime, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
 import { actionWords, actorWords, type Group, GROUPS, isInGroup } from "./action-words";
+import { AUDIT_COLUMNS } from "./audit-csv";
 import { DETAILS_PARAM, GROUP_PARAM } from "./url-params";
 
 const ROW_HEIGHT = 48;
@@ -22,7 +24,8 @@ export function AuditPanel() {
   const [group, setGroup] = useQueryState("activity", GROUP_PARAM);
   const [details, setDetails] = useQueryState("activity_details", DETAILS_PARAM);
   const audit = useAudit();
-  const sample = useApi().kind === "sample";
+  const api = useApi();
+  const sample = api.kind === "sample";
   const entries = useMemo(() => audit.data?.pages.flatMap((page) => page.entries), [audit.data]);
   if (!entries) {
     if (audit.error) {
@@ -38,6 +41,13 @@ export function AuditPanel() {
     );
   }
   const shown = entries.filter(({ action }) => isInGroup(action, group));
+  const loadAll = async () => {
+    const { rows, isWhole } = await readPages(async (before: number | null) => {
+      const page = await api.getAudit(before);
+      return { rows: page.entries, next: page.next };
+    });
+    return { rows: rows.filter(({ action }) => isInGroup(action, group)), isWhole };
+  };
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <Toolbar
@@ -45,7 +55,14 @@ export function AuditPanel() {
         onGroup={(next) => void setGroup(next)}
         details={details}
         onDetails={(next) => void setDetails(next)}
-      />
+      >
+        <ExportButton
+          what="activity entries"
+          fileName="activity"
+          columns={AUDIT_COLUMNS}
+          load={loadAll}
+        />
+      </Toolbar>
       {shown.length ? (
         <AuditTable entries={shown} details={details} />
       ) : (
@@ -89,11 +106,13 @@ function Toolbar({
   onGroup,
   details,
   onDetails,
+  children,
 }: {
   group: Group;
   onGroup: (group: Group) => void;
   details: boolean;
   onDetails: (details: boolean) => void;
+  children: ReactNode;
 }) {
   const id = useId();
   return (
@@ -125,6 +144,7 @@ function Toolbar({
         />
         Technical details
       </label>
+      <span className="ml-auto">{children}</span>
     </div>
   );
 }

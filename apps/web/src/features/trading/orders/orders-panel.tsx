@@ -2,9 +2,11 @@ import { useQueryState } from "nuqs";
 import { useMemo } from "react";
 
 import { errorMessage } from "@/api/client";
+import { useApi } from "@/api/context";
 import { useAccount, useOrderHistory } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { AccountSnapshot, OrderView } from "@/api/types";
+import { ExportButton, readPages } from "@/components/export-button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { SpacerRow } from "@/components/spacer-row";
@@ -16,6 +18,7 @@ import { isWaiting } from "@/lib/order-words";
 
 import { ORDER_FILTERS, ORDERS_PARAM, type OrderFilter } from "../url-params";
 import { allOrders } from "./all-orders";
+import { ORDER_COLUMNS } from "./order-csv";
 import { OrderRow } from "./order-row";
 
 const ROW_HEIGHT = 48;
@@ -42,6 +45,7 @@ const FILTERS: Record<
 const selectOrders = (account: AccountSnapshot) => account.orders;
 
 export function OrdersPanel() {
+  const api = useApi();
   const { data: live, isError, isRefetchError, error, refetch } = useAccount(selectOrders);
   const history = useOrderHistory();
   const [filter, setFilter] = useQueryState("orders", ORDERS_PARAM);
@@ -57,6 +61,13 @@ export function OrdersPanel() {
   const shown = orders.filter(keep);
   // The account carries every waiting order, so only the other lists can have more.
   const hasMore = (name: OrderFilter) => name !== "waiting" && history.hasNextPage;
+  const loadAll = async () => {
+    const { rows, isWhole } = await readPages(async (cursor: string | null) => {
+      const page = await api.getOrders(cursor);
+      return { rows: page.orders, next: page.next_cursor };
+    });
+    return { rows: allOrders(live ?? [], [{ orders: rows }]).filter(keep), isWhole };
+  };
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex shrink-0 items-center justify-between gap-2 border-b px-1.5 py-0.5">
@@ -82,7 +93,16 @@ export function OrdersPanel() {
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
-        <SampleBadge label="Paper money" className="lg:hidden" />
+        <span className="flex items-center gap-1">
+          <SampleBadge label="Paper money" className="lg:hidden" />
+          <ExportButton
+            what={filter === "all" ? "orders" : `${filter} orders`}
+            fileName={filter === "all" ? "orders" : `orders-${filter}`}
+            columns={ORDER_COLUMNS}
+            load={loadAll}
+            disabled={!shown.length && !hasMore(filter)}
+          />
+        </span>
       </div>
       {isRefetchError && (
         <p role="alert" className="border-b px-2.5 py-1 text-xs text-destructive">
