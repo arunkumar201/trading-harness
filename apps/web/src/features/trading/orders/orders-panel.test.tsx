@@ -1,14 +1,19 @@
+import type { ReactNode } from "react";
 import { act, screen, waitFor } from "@testing-library/react";
 import { Toaster } from "sonner";
 import { expect, it, vi } from "vitest";
 
-import { ApiError } from "@/api/client";
+import { ApiError, type HarnessApi } from "@/api/client";
 import { useAccount } from "@/api/queries";
 import type { OrderView } from "@/api/types";
-import { makeAccount, renderPanel } from "@/test/render";
+import { makeAccount, renderPanel as render } from "@/test/render";
 
 import { makeOrder } from "../test-data";
 import { OrdersPanel } from "./orders-panel";
+
+/** With a history that has nothing more than the account, unless the test gives one. */
+const renderPanel = (ui: ReactNode, methods: Partial<HarnessApi> = {}) =>
+  render(ui, { getOrders: async () => ({ orders: [], next_cursor: null }), ...methods });
 
 const ORDERS = [
   makeOrder({ id: "3", symbol: "TCS", status: "REJECTED", reason: "Not enough cash." }),
@@ -27,7 +32,7 @@ it("shows orders in the order they come, with words for the status and the reaso
   renderPanel(<OrdersPanel />, { getAccount: async () => makeAccount({ orders: ORDERS }) });
   const rows = (await screen.findAllByRole("row")).slice(1).map((row) => row.textContent);
   expect(rows).toHaveLength(3);
-  expect(rows[0]).toMatch(/10:30:00.*TCS.*Rejected.*Not enough cash\./);
+  expect(rows[0]).toMatch(/22 Dec, 10:30.*TCS.*Rejected.*Not enough cash\./);
   expect(rows[1]).toMatch(/INFY.*90\.00 trigger.*Waiting/);
   expect(rows[2]).toMatch(/ITC.*95\.00.*₹3\.20.*Filled/);
 });
@@ -126,4 +131,63 @@ it("draws only the rows in view of a long list", async () => {
   expect(await screen.findByRole("table")).toHaveAttribute("aria-rowcount", "501");
   await waitFor(() => expect(screen.getAllByRole("row").length).toBeGreaterThan(2));
   expect(screen.getAllByRole("row").length).toBeLessThan(40);
+});
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 22, 5, minute)).toISOString();
+
+it("shows older orders page by page, and never one of them twice", async () => {
+  const history = Array.from({ length: 70 }, (_, i) =>
+    makeOrder({ id: `h${i}`, status: "COMPLETE", placed_at: at(-i) }),
+  );
+  // The account knows of a fill that the page was read too early for.
+  const live = history.slice(0, 30);
+  const stale = history.map((order, i) =>
+    i === 0 ? { ...order, status: "OPEN" as const } : order,
+  );
+  const getOrders = vi.fn<HarnessApi["getOrders"]>(async (cursor) =>
+    cursor === null
+      ? { orders: stale.slice(0, 40), next_cursor: "h39" }
+      : { orders: stale.slice(39), next_cursor: null },
+  );
+  const { user } = renderPanel(<OrdersPanel />, {
+    getAccount: async () => makeAccount({ orders: live }),
+    getOrders,
+  });
+  expect(await screen.findByRole("radio", { name: "All 40+" })).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Waiting 0" })).toBeVisible();
+  expect(screen.getByText("The newest 40 orders are here.")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Show older orders" }));
+  expect(await screen.findByRole("radio", { name: "All 70" })).toBeVisible();
+  expect(getOrders).toHaveBeenLastCalledWith("h39", expect.anything());
+  expect(screen.getAllByRole("row")).toHaveLength(71);
+  expect(screen.queryByRole("button", { name: "Show older orders" })).toBeNull();
+});
+
+it("keeps the newest orders when the older ones don't load, and tries again", async () => {
+  const getOrders = vi
+    .fn<HarnessApi["getOrders"]>()
+    .mockRejectedValueOnce(new ApiError("down", "The backend is down."))
+    .mockResolvedValue({ orders: [], next_cursor: null });
+  const { user } = renderPanel(<OrdersPanel />, {
+    getAccount: async () => makeAccount({ orders: ORDERS }),
+    getOrders,
+  });
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Older orders did not load. The backend is down.",
+  );
+  expect(screen.getAllByRole("row")).toHaveLength(4);
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+});
+
+it("says when the backend will try a waiting order, and keeps the filter in the address", async () => {
+  const { user } = renderPanel(<OrdersPanel />, {
+    kind: "api",
+    getAccount: async () => makeAccount({ orders: ORDERS }),
+  });
+  await user.click(await screen.findByRole("radio", { name: "Waiting 1" }));
+  expect(screen.getByRole("row", { name: /INFY.*Tried at the next close/ })).toBeVisible();
+  await waitFor(() => expect(location.search).toContain("orders=waiting"));
+  await user.click(screen.getByRole("radio", { name: "All 3" }));
+  await waitFor(() => expect(location.search).not.toContain("orders"));
 });

@@ -15,6 +15,7 @@ import type {
   MarketOverview,
   MarketRegime,
   PaperPerformance,
+  OrderPage,
   RiskData,
   StockForecasts,
 } from "../types";
@@ -276,6 +277,27 @@ describe("answers from the backend", () => {
     expect(calls[1]).toMatchObject({
       path: "/api/v1/paper/kill-switch",
       body: { engaged: true, reason: "Stop" },
+    });
+  });
+
+  it("asks for the page of orders after a cursor, and keeps every field", async () => {
+    const page: OrderPage = { orders: account.orders, next_cursor: "o1" };
+    const { api, calls } = apiFor(page);
+    expect(await api.getOrders(null)).toEqual(page);
+    await api.getOrders("o/1");
+    expect(calls.map(({ path }) => path)).toEqual([
+      "/api/v1/paper/orders?limit=100",
+      "/api/v1/paper/orders?limit=100&cursor=o%2F1",
+    ]);
+  });
+
+  it("sends a change of the trading state with its reason", async () => {
+    const { api, calls } = apiFor(account);
+    expect(await api.setTradingState("REDUCING", "Careful")).toEqual(account);
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/paper/trading-state",
+      body: { state: "REDUCING", reason: "Careful" },
     });
   });
 

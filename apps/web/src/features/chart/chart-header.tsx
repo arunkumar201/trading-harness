@@ -1,5 +1,5 @@
-import { useInstruments } from "@/api/queries";
-import { TIMEFRAMES, type Side, type Timeframe } from "@/api/types";
+import { useAccount, useInstruments } from "@/api/queries";
+import { TIMEFRAMES, type AccountSnapshot, type Side, type Timeframe } from "@/api/types";
 import {
   CloseNote,
   LiveChange,
@@ -12,12 +12,15 @@ import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { labelOf } from "@/lib/instrument";
+import { cn } from "@/lib/utils";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import type { Drawing } from "./drawings/drawing";
 import { DrawingsMenu } from "./drawings/drawings-menu";
 import { ViewControls } from "./view-controls";
 import { TIMEFRAME_LABEL, TIMEFRAME_NAME } from "./time";
+
+const selectSynthetic = (account: AccountSnapshot) => account.synthetic;
 
 interface ChartHeaderProps {
   symbol: string;
@@ -30,26 +33,33 @@ interface ChartHeaderProps {
 export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: ChartHeaderProps) {
   const name = useInstruments().data?.instruments.find((item) => item.symbol === symbol)?.name;
 
+  // The bar at the top already says it when everything is a sample. A phone has no room for that.
+  const alone = useAccount(selectSynthetic).data === false;
+
   return (
     <header className="@container shrink-0 border-b">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-1">
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          <h2 className="text-base font-semibold">
-            <SymbolName symbol={symbol} />
-          </h2>
-          {name && (
-            <span className="max-w-56 truncate text-muted-foreground @3xl:hidden @5xl:inline">
-              {name}
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-baseline gap-x-2">
+            <h2 className="text-xl font-semibold">
+              <SymbolName symbol={symbol} />
+            </h2>
+            {name && (
+              <span className="hidden max-w-56 truncate text-muted-foreground @md:inline @3xl:hidden @5xl:inline">
+                {name}
+              </span>
+            )}
+            <LivePrice symbol={symbol} className="text-xl font-semibold" />
+            <span className="flex gap-1.5">
+              <LiveChange symbol={symbol} />
+              <LiveChangePct symbol={symbol} />
             </span>
-          )}
-          <LivePrice symbol={symbol} className="text-base font-semibold" />
-          <span className="flex gap-1.5">
-            <LiveChange symbol={symbol} />
-            <LiveChangePct symbol={symbol} />
-          </span>
-          <CloseNote symbol={symbol} />
-          <PriceMarks symbol={symbol} className="self-center" />
-          {synthetic && <SampleBadge label="Sample" className="self-center" />}
+            <PriceMarks symbol={symbol} className="self-center" />
+            {synthetic && (
+              <SampleBadge label="Sample" className={cn("self-center", !alone && "lg:hidden")} />
+            )}
+          </div>
+          <CloseNote symbol={symbol} className="block" />
         </div>
         {/* The basis sends the tools to their own line instead of squeezing them beside the price. */}
         <div className="flex flex-1 basis-80 flex-wrap items-center gap-x-2 gap-y-1">

@@ -10,6 +10,7 @@ import { SymbolName } from "@/components/symbol-name";
 import { useWatchSymbols } from "@/live/hooks";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
+import { asSentence } from "../account/stop-bar";
 import type { TicketSeed } from "./draft";
 import { ResultNote } from "./result-note";
 import { TicketForm } from "./ticket-form";
@@ -57,8 +58,9 @@ export function OrderTicketPanel() {
       <header className="flex flex-col gap-1 border-b px-3 py-2">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">Paper order</p>
-          <SamplePricesBadge className="ml-auto" />
-          <SampleBadge label="Paper money" />
+          <CloseNote symbol={session.symbol} className="ml-auto" />
+          <SamplePricesBadge className="lg:hidden" />
+          <SampleBadge label="Paper money" className="lg:hidden" />
         </div>
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 className="min-w-0 text-base font-semibold">
@@ -66,7 +68,6 @@ export function OrderTicketPanel() {
           </h2>
           <LivePrice symbol={session.symbol} className="ml-auto text-base font-semibold" />
           <LiveChangePct symbol={session.symbol} />
-          <CloseNote symbol={session.symbol} className="w-full text-right" />
           <PriceMarks symbol={session.symbol} className="w-full justify-end" />
         </div>
       </header>
@@ -78,7 +79,7 @@ export function OrderTicketPanel() {
               : "Only sells go through"}
           </p>
           <p className="text-muted-foreground">
-            {account.data.trading_state_reason ?? "New paper orders are blocked."}{" "}
+            {asSentence(account.data.trading_state_reason ?? "New paper orders are blocked")}{" "}
             {mayNotAllow
               ? "An admin can allow it again."
               : 'Use "Allow trading again" in the top bar to go on.'}

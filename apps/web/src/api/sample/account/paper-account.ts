@@ -2,10 +2,13 @@ import type {
   AccountSnapshot,
   Money,
   OrderDraft,
+  OrderPage,
   OrderTicket,
   OrderView,
   PaperPerformance,
   RiskData,
+  Side,
+  TradingState,
 } from "../../types";
 import { ApiError } from "../../client";
 import { formatInrWhole } from "@/lib/format";
@@ -29,6 +32,8 @@ import { LIMITS, type AccountState, type StoredOrder } from "./state";
 import { accountView, orderView } from "./view";
 
 const MAX_ORDERS = 500;
+/** How many orders a page of the history holds. */
+const PAGE = 100;
 
 /** Hears of each change. `actor` is left out for what the person did. */
 type Log = (action: string, reason: string | null, actor?: string) => void;
@@ -73,6 +78,18 @@ export class PaperAccount {
 
   performance(index: readonly { date: string; value: number }[]): PaperPerformance {
     return performanceView(this.state, this.prices, index);
+  }
+
+  /** Newest first. `cursor` is the last order of the page above. */
+  orders(cursor: string | null): OrderPage {
+    const { orders } = this.state;
+    const last = cursor === null ? -1 : orders.findIndex(({ id }) => id === cursor);
+    if (cursor !== null && last < 0) {
+      throw new ApiError("invalid_request", "There is no such cursor.", 422);
+    }
+    const page = orders.slice(last + 1, last + 1 + PAGE);
+    const more = last + 1 + PAGE < orders.length;
+    return { orders: page.map(orderView), next_cursor: more ? (page.at(-1)?.id ?? null) : null };
   }
 
   /** The same `client_order_id` gives back the first order, so a retry can't buy twice. */
@@ -130,9 +147,21 @@ export class PaperAccount {
     if (engaged) this.engageKillSwitch(why);
     else {
       this.state.kill = { engaged: false, reason: null };
+      this.state.onlySells = null;
       // Turning it off does not undo a day's loss, so past the limit it goes straight back on.
       this.checkDailyLoss();
     }
+    this.save();
+    return this.snapshot();
+  }
+
+  /** "REDUCING" goes on from a stop too, also after a day's loss: a sell only makes risk smaller. */
+  setTradingState(to: TradingState, reason: string): AccountSnapshot {
+    if (to !== "REDUCING") return this.setKillSwitch(to === "HALTED", reason);
+    this.log("trading.reducing", reason);
+    this.state.kill = { engaged: false, reason: null };
+    this.state.onlySells = reason;
+    this.cancelWaiting("Cancelled because only sells are allowed now.", "BUY");
     this.save();
     return this.snapshot();
   }
@@ -208,7 +237,8 @@ export class PaperAccount {
 
   private checkDailyLoss(): boolean {
     const { state, prices } = this;
-    if (state.kill.engaged) return false;
+    // With only sells left there is nothing more to stop, and those must stay possible.
+    if (state.kill.engaged || (state.onlySells ?? null) !== null) return false;
     const loss = state.dayStart.equity - equityAt(state, (symbol) => prices.last(symbol));
     if (loss < LIMITS.max_daily_loss * 100) return false;
     const why = `Today's loss reached the limit of ${formatInrWhole(LIMITS.max_daily_loss)}.`;
@@ -219,9 +249,15 @@ export class PaperAccount {
 
   private engageKillSwitch(reason: string): void {
     this.state.kill = { engaged: true, reason };
+    this.state.onlySells = null;
+    this.cancelWaiting("Cancelled by the kill switch.");
+  }
+
+  private cancelWaiting(reason: string, side?: Side): void {
     for (const order of this.state.orders.filter(isWaiting)) {
+      if (side && order.side !== side) continue;
       order.status = "CANCELLED";
-      order.reason = "Cancelled by the kill switch.";
+      order.reason = reason;
     }
   }
 

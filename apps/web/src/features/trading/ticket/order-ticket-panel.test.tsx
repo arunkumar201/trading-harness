@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
+import { useAccount } from "@/api/queries";
 import type { AccountSnapshot, OrderTicket, OrderView } from "@/api/types";
 import { makeAccount, makeQuote, renderPanel } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
@@ -407,6 +408,79 @@ it("says that only sells go through while reducing, and leaves the form open for
   expect(screen.getByText("Only sells go through")).toBeVisible();
   expect(screen.getByText(/Fell 10% from the peak\./)).toBeVisible();
   expect(button("Review order")).toBeEnabled();
+});
+
+function WithRefresh() {
+  const { refetch } = useAccount();
+  return (
+    <>
+      <OrderTicketPanel />
+      <button onClick={() => void refetch()}>Look again</button>
+    </>
+  );
+}
+
+describe("only sells", () => {
+  const only = {
+    trading_state: "REDUCING",
+    trading_state_reason: "Careful.",
+    positions: [makePosition()],
+  } as const;
+
+  it("turns Buy off and places a sell", async () => {
+    const { user, place } = await setup({ ...only, positions: [...only.positions] });
+    expect(screen.getByRole("radio", { name: "Buy" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Sell" })).toBeChecked();
+    await user.click(button("Review order"));
+    expect(place).not.toHaveBeenCalled();
+    await user.click(button("Sell 1 RELIANCE"));
+    await waitFor(() => expect(place).toHaveBeenCalledOnce());
+    expect(place.mock.calls[0]?.[0].side).toBe("SELL");
+  });
+
+  it("never swaps the side of a buy that someone asked for", async () => {
+    const { user, place } = await setup({ ...only, positions: [...only.positions] });
+    act(() => useIntents.getState().openTicket({ symbol: "RELIANCE", side: "BUY" }));
+    expect(screen.getByRole("radio", { name: "Buy" })).toBeChecked();
+    expect(button("Review order")).toBeDisabled();
+    expect(button("Review order")).toHaveAccessibleDescription(/Only sells are allowed now/);
+    await user.type(field("Quantity"), "{Enter}");
+    expect(screen.queryByRole("region", { name: "Review paper order" })).toBeNull();
+    expect(place).not.toHaveBeenCalled();
+  });
+
+  it("holds back a buy that was under review when the state changed", async () => {
+    let state: AccountSnapshot = makeAccount();
+    const place = vi.fn(answerFilled);
+    const { user, tick } = renderPanel(<WithRefresh />, {
+      getAccount: async () => state,
+      placeOrder: place,
+    });
+    tick(makeQuote("RELIANCE", 100));
+    await user.click(await screen.findByRole("button", { name: "Review order" }));
+    state = makeAccount({ trading_state: "REDUCING" });
+    await user.click(screen.getByText("Look again"));
+    await waitFor(() => expect(button("Buy 1 RELIANCE")).toHaveAttribute("aria-disabled", "true"));
+    await user.click(button("Buy 1 RELIANCE"));
+    expect(place).not.toHaveBeenCalled();
+  });
+});
+
+it("shows what the order does to the limits before the last press", async () => {
+  const { user, place } = await setup({ positions: [makePosition({ symbol: "TCS" })] });
+  await user.clear(field("Quantity"));
+  await user.type(field("Quantity"), "2000");
+  await user.click(screen.getByRole("radio", { name: "LIMIT" }));
+  await user.click(button("Review order"));
+  const review = within(screen.getByRole("region", { name: "Review paper order" }));
+  expect(review.getByRole("row", { name: /^RELIANCE, of equity/ })).toHaveTextContent(
+    "0.00%19.98%25%",
+  );
+  expect(review.getByRole("row", { name: /^Stocks held/ })).toHaveTextContent("1210");
+  expect(review.getByText(/Every limit is checked again/)).toBeVisible();
+  expect(button("Buy 2,000 RELIANCE")).toHaveTextContent("Buy 2,000 RELIANCE, paper");
+  expect(button("Buy 2,000 RELIANCE")).toHaveAccessibleDescription(/No real money/);
+  expect(place).not.toHaveBeenCalled();
 });
 
 it("offers to try again when the account did not load", async () => {

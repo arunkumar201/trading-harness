@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useRisk } from "@/api/queries";
 import { useRefusal, useIsAdmin } from "@/api/roles";
 import type { LimitUse, RiskData } from "@/api/types";
@@ -19,7 +21,8 @@ const CLOSE_PCT = 80;
 type Used = LimitUse & { used: string; used_pct: number };
 const isUsed = (limit: LimitUse): limit is Used => limit.used !== null && limit.used_pct !== null;
 
-export function RiskPanel() {
+/** `actions` stand beside the trading state, for a screen that can change it. */
+export function RiskPanel({ actions }: { actions?: ReactNode }) {
   const { data, error, isRefetchError, refetch } = useRisk();
   const isAdmin = useIsAdmin();
   const refusal = useRefusal("admin", "Changing limits");
@@ -37,7 +40,8 @@ export function RiskPanel() {
         </span>
         <span>Limits version {data.limits_version}</span>
         <span className="text-muted-foreground">Prices of {formatDate(data.as_of)}</span>
-        <SampleBadge label="Paper money" />
+        <SampleBadge label="Paper money" className="lg:hidden" />
+        {actions && <span className="ml-auto">{actions}</span>}
         {data.trading_state_reason && <span className="w-full">{data.trading_state_reason}</span>}
         {isRefetchError && (
           <span role="alert" className="w-full text-destructive">
