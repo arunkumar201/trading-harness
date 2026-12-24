@@ -1,8 +1,11 @@
-import { Trash2Icon } from "lucide-react";
+import { BrainIcon, Trash2Icon } from "lucide-react";
 
 import { useAssistantMemory, useRemoveAssistantFact } from "@/api/queries";
-import { ErrorState, LoadingState } from "@/components/panel-states";
+import { PageBody, PageHeader } from "@/components/page";
+import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 
 /** What the person let the assistant remember. Facts are saved from its cards in the chat. */
 export function MemoryPage() {
@@ -17,45 +20,46 @@ export function MemoryPage() {
   }
   return (
     <div className="h-full overflow-y-auto">
-      <div className="mx-auto grid max-w-2xl gap-4 p-4 sm:p-6">
-        <div className="grid gap-1">
-          <h2 className="text-lg font-semibold">Memory</h2>
-          <p className="text-muted-foreground">
-            Facts about you that the assistant reads in your chats. It can only suggest one; it is
-            saved when you press Remember on its card.
+      <PageBody className="max-w-2xl gap-4">
+        <PageHeader icon={BrainIcon} title="Memory">
+          Facts about you that the assistant reads in your chats. It can only suggest one; it is
+          saved when you press Remember on its card.
+        </PageHeader>
+        <div className="grid gap-2">
+          <p className="text-muted-foreground tabular-nums">
+            {data.facts.length} of {data.most} facts
           </p>
+          <Progress aria-label="Memory used" value={data.facts.length} max={data.most} />
         </div>
-        <p className="text-muted-foreground tabular-nums">
-          {data.facts.length} of {data.most} facts
-        </p>
         {remove.error && (
           <p role="alert" className="text-destructive">
             {remove.error.message}
           </p>
         )}
-        {data.facts.length === 0 && (
-          <p className="text-muted-foreground">
-            Nothing yet. Tell the assistant, for example, "remember that I only trade large
-            companies".
-          </p>
-        )}
-        <ul className="divide-y">
-          {data.facts.map(({ id, fact }) => (
-            <li key={id} className="flex items-start gap-3 py-3">
-              <p className="min-w-0 flex-1 break-words">{fact}</p>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Delete: ${fact}`}
-                disabled={remove.isPending}
-                onClick={() => remove.mutate(id)}
-              >
-                <Trash2Icon aria-hidden />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </div>
+        <Card className="py-0">
+          {data.facts.length === 0 && (
+            <EmptyState title="Nothing yet" icon={<BrainIcon />}>
+              Tell the assistant, for example, "remember that I only trade large companies".
+            </EmptyState>
+          )}
+          <ul className="divide-y px-5">
+            {data.facts.map(({ id, fact }) => (
+              <li key={id} className="flex items-start gap-3 py-3">
+                <p className="min-w-0 flex-1 break-words">{fact}</p>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Delete: ${fact}`}
+                  disabled={remove.isPending}
+                  onClick={() => remove.mutate(id)}
+                >
+                  <Trash2Icon aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      </PageBody>
     </div>
   );
 }
