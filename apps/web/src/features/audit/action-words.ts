@@ -50,6 +50,11 @@ const ACTIONS: Record<string, string> = {
   "account.refresh": "Updated the paper account at new prices",
   "account.recover": "Checked the books after a start",
   "plan.change": "Changed the subscription plan",
+  "plan.set": "Set the plan or its limits, as whoever runs the server",
+  "alert_target.set": "Set where alerts go",
+  "alert_target.confirm": "Confirmed the e-mail address for alerts",
+  "alert_target.switch": "Turned a place where alerts go on or off",
+  "alert_target.remove": "Removed a place where alerts go",
   "model.added": "Added a forecast model",
   "model.stage": "Changed the stage of a forecast model",
 };

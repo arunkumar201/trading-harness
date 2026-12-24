@@ -1,8 +1,8 @@
 import type { Billing } from "@/api/types";
-import { formatDate, formatQuantity } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-import { METER_NAME, METERS } from "./words";
+import { amountOf, METER_NAME, METERS } from "./words";
 
 const CLOSE_PCT = 80;
 type Usage = Billing["usage"][number];
@@ -43,10 +43,10 @@ function Row({ usage: { meter, used, limit, monthly } }: { usage: Usage }) {
         <span>{name}</span>
         <span>
           <span className="font-medium tabular-nums">
-            {used === null ? "Not counted here" : formatQuantity(used)}
+            {used === null ? "Not counted here" : amountOf(meter, used)}
           </span>
           <span className="text-muted-foreground">
-            {limit === null ? ", no limit" : `, room for ${formatQuantity(limit)}`}
+            {limit === null ? ", no limit" : `, room for ${amountOf(meter, limit)}`}
           </span>
         </span>
       </li>
@@ -61,7 +61,7 @@ function Row({ usage: { meter, used, limit, monthly } }: { usage: Usage }) {
     : share >= CLOSE_PCT
       ? "Almost full"
       : null;
-  const amounts = `${formatQuantity(used)} of ${formatQuantity(limit)}`;
+  const amounts = `${amountOf(meter, used)} of ${amountOf(meter, limit)}`;
   return (
     <li>
       <p className="flex flex-wrap justify-between gap-x-3">

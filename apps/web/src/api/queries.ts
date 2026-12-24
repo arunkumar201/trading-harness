@@ -60,6 +60,8 @@ export const keys = {
   invitations: ["invitations"],
   organisations: ["organisations"],
   billing: ["billing"],
+  customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
+  alertTargets: ["alert-targets"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -139,6 +141,24 @@ export const useOrganisations = () => {
   return useQuery({
     queryKey: keys.organisations,
     queryFn: ({ signal }) => api.listOrganisations({ signal }),
+  });
+};
+
+/** One customer's plan, for an operator. */
+export const useCustomerPlan = (slug: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.customerPlan(slug),
+    queryFn: ({ signal }) => api.getCustomerPlan(slug, { signal }),
+  });
+};
+
+/** Where the organisation's alerts go. Only an admin may ask. */
+export const useAlertTargets = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.alertTargets,
+    queryFn: ({ signal }) => api.listAlertTargets({ signal }),
   });
 };
 
