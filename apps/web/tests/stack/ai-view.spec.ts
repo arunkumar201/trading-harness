@@ -232,7 +232,7 @@ test("chat: reads a stock and the headlines, and opens the AI view from there", 
   await open(page);
   const log = page.getByRole("region", { name: "Chat" }).getByRole("log");
   await say(page, "/impacts ZELQORA");
-  await expect(log).toContainText("Headlines linked by a rule");
+  await expect(log).toContainText("Matched headlines to stocks");
   await say(page, "/analyze ZELQORA");
   await expect(log.getByText(/^ZELQORA is 106\.65/)).toHaveCount(1);
   await checkAccessibility(page);

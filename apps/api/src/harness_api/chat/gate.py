@@ -23,6 +23,8 @@ from harness.tools import Effect, Tool, ToolError
 from harness_research.asked import read_permission
 from pydantic import ValidationError
 
+from harness_api.chat.proposals import ASKED_FOR
+
 Side = Literal["BUY", "SELL"]
 
 _QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”|`[^`]*`|«[^»]*»")
@@ -150,12 +152,27 @@ class TurnGate:
         command = _CANCEL_COMMAND.fullmatch(message.strip())
         self._cancel = command[1] if command else None
         self._research = read_permission(message, names)
+        self._message = message
+        self.names = names
+
+    @property
+    def research(self) -> frozenset[str]:
+        """The stocks that the person asks to have researched."""
+        return frozenset(self._research.starts)
+
+    def guards(self, tool: Tool) -> bool:
+        """Whether the person's own words have to ask for this tool."""
+        return tool.effect is not Effect.READ or tool.name in ASKED_FOR
 
     def check(self, tool: Tool, arguments: Mapping[str, Any]) -> Callable[[], None] | None:
         """Raise ToolError unless the person's message asks for exactly this.
 
         For research, returns how to give the permission back if the call then fails.
         """
+        if (words := ASKED_FOR.get(tool.name)) is not None:
+            if words.search(self._message) is None:
+                raise ToolError("Nothing was suggested. The person has to ask for it first.")
+            return None
         if tool.effect is Effect.ACT:
             return self._research.take(tool.name, arguments)
         fields = tool.input_model.model_fields

@@ -681,9 +681,25 @@ class TradingStateRequest(_Body):
         return value.strip()
 
 
+class RenameConversation(_Body):
+    title: str = Field(min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Write a name.")
+        return value
+
+
 class ChatRequest(_Body):
     conversation_id: str | None = Field(default=None, max_length=64)
     message: str = Field(min_length=1, max_length=8000)
+    retry: bool = Field(
+        default=False,
+        description="Answer the last question of this chat again, in place of its first answer.",
+    )
 
     @field_validator("message")
     @classmethod

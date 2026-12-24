@@ -148,11 +148,12 @@ export interface HarnessApi {
   saveLayout(layout: Layout): Promise<Layout>;
   deleteLayout(name: string): Promise<void>;
 
-  streamChat(
-    request: { conversation_id: string | null; message: string },
-    options?: CallOptions,
-  ): AsyncIterable<ChatEvent>;
-  listConversations(options?: CallOptions): Promise<ConversationSummary[]>;
+  streamChat(request: ChatQuestion, options?: CallOptions): AsyncIterable<ChatEvent>;
+  /** Newest first. `search` looks in the names and in what was written. */
+  listConversations(options?: CallOptions & { search?: string }): Promise<ConversationSummary[]>;
+  renameConversation(id: string, title: string): Promise<ConversationSummary>;
+  /** For good. Orders, alerts and runs that came from it stay. */
+  deleteConversation(id: string): Promise<void>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
 
   getSession(options?: CallOptions): Promise<Session>;
@@ -198,6 +199,13 @@ export interface HarnessApi {
 
 /** `code`: the password was right and a code has to follow. Nothing: signed in. */
 export type SignInAnswer = "code" | void;
+
+export interface ChatQuestion {
+  conversation_id: string | null;
+  message: string;
+  /** Answers the last question of the chat again, in place of its first answer. */
+  retry?: boolean;
+}
 
 export class ApiError extends Error {
   readonly code: string;

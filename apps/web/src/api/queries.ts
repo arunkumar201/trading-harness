@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -474,10 +475,30 @@ export const useDeleteLayout = () => {
   });
 };
 
-export const useConversations = () => {
+export const useConversations = (search = "") => {
   const api = useApi();
   return useQuery({
-    queryKey: keys.conversations,
-    queryFn: ({ signal }) => api.listConversations({ signal }),
+    queryKey: search ? [...keys.conversations, "search", search] : keys.conversations,
+    queryFn: ({ signal }) => api.listConversations({ signal, search }),
+    // The old hits stay on the screen while the next letters are looked for.
+    placeholderData: keepPreviousData,
+  });
+};
+
+export const useRenameConversation = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) => api.renameConversation(id, title),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.conversations }),
+  });
+};
+
+export const useDeleteConversation = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteConversation(id),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.conversations }),
   });
 };

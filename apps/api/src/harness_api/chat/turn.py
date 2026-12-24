@@ -7,9 +7,12 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from harness.tools import Effect, ToolError, ToolResult
+from harness.tools import ToolError, ToolResult
 
+from harness_api.auth.roles import role_for
 from harness_api.chat.gate import TurnGate
+from harness_api.chat.plain import tidy
+from harness_api.context import caller
 from harness_api.runner import ToolRunner
 
 Emit = Callable[[str, dict[str, Any]], None]
@@ -52,7 +55,10 @@ class Turn:
         give_back = None
         try:
             tool = self.runner.registry.get(call.name)
-            if tool.effect is not Effect.READ:
+            who = caller()
+            if who.role is not None and not who.role.covers(role_for(tool)):
+                raise ToolError(f"Your login can't do this. It needs {role_for(tool)} rights.")
+            if self.gate.guards(tool):
                 give_back = self.gate.check(tool, call.arguments)
             outcome = await self.runner.run(call.name, call.arguments)
         except ToolError as error:
@@ -63,7 +69,9 @@ class Turn:
         if isinstance(outcome, ToolResult):
             self.used_synthetic = self.used_synthetic or outcome.synthetic
             self.results.append(outcome)
-            record |= {"ok": True, "result": outcome.model_dump(mode="json")}
+            # The model keeps the exact words. A person gets the same with plain dates and rupees.
+            shown = outcome.model_copy(update={"summary": tidy(outcome.summary)})
+            record |= {"ok": True, "result": shown.model_dump(mode="json")}
         else:
             record |= {"ok": False, "error": str(outcome)}
         self.tool_calls.append({**record, "arguments": call.arguments})

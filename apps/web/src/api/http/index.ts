@@ -13,7 +13,7 @@ import {
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
-import { conversation, conversationList, toolResult } from "./chat-shapes";
+import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { layout, layoutList } from "./layout-shapes";
@@ -206,8 +206,21 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.send(`/api/v1/preferences/layouts?name=${id(name)}`, { method: "DELETE" }),
 
     streamChat: (request, call) => streamChat(http, request, call),
-    listConversations: async ({ signal } = {}) =>
-      (await http.json("/api/v1/chat/conversations", conversationList, { signal })).conversations,
+    listConversations: async ({ signal, search } = {}) =>
+      (
+        await http.json(
+          `/api/v1/chat/conversations${search ? `?search=${encodeURIComponent(search)}` : ""}`,
+          conversationList,
+          { signal },
+        )
+      ).conversations,
+    renameConversation: (chat, title) =>
+      http.json(`/api/v1/chat/conversations/${id(chat)}`, conversationSummary, {
+        method: "PATCH",
+        body: { title } satisfies RequestBody<"RenameConversation">,
+      }),
+    deleteConversation: (chat) =>
+      http.send(`/api/v1/chat/conversations/${id(chat)}`, { method: "DELETE" }),
     getConversation: (chat, { signal } = {}) =>
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
 

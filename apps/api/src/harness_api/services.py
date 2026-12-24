@@ -37,6 +37,7 @@ from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
 from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
+from harness_api.chat.proposals import ProposalConnector
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
 from harness_api.context import Caller, caller, set_caller
@@ -245,6 +246,7 @@ async def build_services(
         registry.register(alerts.connector)
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
+    registry.register(ProposalConnector(provider))
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)

@@ -49,6 +49,7 @@ async def test_services_and_tools(client: Client) -> None:
         "app",
         "monitoring",
         "forecasts",
+        "proposals",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
 
@@ -82,6 +83,8 @@ async def test_services_and_tools(client: Client) -> None:
         "get_live_analysis",
         "scan_live_analysis",
         "get_analysis_events",
+        "propose_alert",
+        "propose_watchlist_change",
         "create_alert",
         "list_alerts",
         "set_alert_enabled",
@@ -501,6 +504,8 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/paper/drafts/{draft_id}",
         "POST /api/v1/chat",
         "GET /api/v1/chat/conversations",
+        "PATCH /api/v1/chat/conversations/{conversation_id}",
+        "DELETE /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/analysis/stream",
     }

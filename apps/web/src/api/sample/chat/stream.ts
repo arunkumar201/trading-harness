@@ -1,10 +1,11 @@
-import { errorMessage, isAbort } from "../../client";
+import { errorMessage, isAbort, type ChatQuestion } from "../../client";
 import type { ChatEvent, ChatToolCall } from "../../types";
 import { throwIfAborted, wait } from "../async";
 import { newId } from "../ids";
 import { answer, type ChatBackend, type ToolAnswer } from "./answers";
 import type { Conversations } from "./conversations";
 import { parseCommand } from "./parse";
+import { readPlain } from "./plain";
 
 export interface ChatSetup {
   api: ChatBackend;
@@ -18,11 +19,12 @@ const pieces = (text: string): string[] => text.match(/(?:\S+\s*){1,3}|\s+/g) ??
 
 export async function* streamChat(
   { api, conversations, pieceMs }: ChatSetup,
-  request: { conversation_id: string | null; message: string },
+  request: ChatQuestion,
   signal: AbortSignal | undefined,
 ): AsyncGenerator<ChatEvent> {
   throwIfAborted(signal);
   const id = conversations.open(request.conversation_id, request.message);
+  if (request.retry) conversations.dropLastTurn(id, request.message);
   conversations.add(id, { role: "user", content: request.message, tool_calls: [] });
   const toolCalls: ChatToolCall[] = [];
   let written = "";
@@ -34,7 +36,13 @@ export async function* streamChat(
 
   try {
     yield { type: "conversation", id };
-    const reply = await answer(parseCommand(request.message), api, signal);
+    let command = parseCommand(request.message);
+    if (command.kind === "talk") {
+      const { instruments } = await api.listInstruments({ signal });
+      const symbols = instruments.map(({ symbol }) => symbol);
+      command = readPlain(request.message, symbols) ?? command;
+    }
+    const reply = await answer(command, api, signal);
     let text: string;
     if ("tool" in reply) {
       const call_id = newId("call");

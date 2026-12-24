@@ -95,11 +95,11 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
     }
   };
 
-  if (refusal) return <p className="border-t p-3 text-muted-foreground">{refusal}</p>;
+  if (refusal) return <p className="p-3 text-muted-foreground">{refusal}</p>;
 
   return (
     <form
-      className="relative flex items-end gap-2 border-t p-2"
+      className="relative flex items-end gap-2 p-2"
       onSubmit={(event) => {
         event.preventDefault();
         send();

@@ -1,0 +1,250 @@
+"""Plain questions with no model, the cards that wait for a person, and the list of chats."""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+import pytest
+from api_support import Client, Connect, FakeWorldMonitor, ScriptedModel, Step
+from harness_api.chat.gate import TurnGate
+from harness_api.chat.plain import moment, rupees, tidy
+from harness_api.chat.understand import read_request
+
+Events = list[tuple[str, dict[str, Any]]]
+NAMES = {
+    "INFY": "Infosys Limited",
+    "TCS": "Tata Consultancy Services Limited",
+    "ITC": "ITC Limited",
+    "IDEA": "Vodafone Idea Limited",
+    "ZELQORA": "Zelqora Systems (demo)",
+}
+CHATS = "/api/v1/chat/conversations"
+
+
+def ended(events: Events) -> list[dict[str, Any]]:
+    return [data for kind, data in events if kind == "tool_end"]
+
+
+def said(events: Events) -> str:
+    return "".join(data["text"] for kind, data in events if kind == "token")
+
+
+def read(message: str, *earlier: str) -> tuple[str, list[str], list[str]]:
+    request = read_request(message, NAMES, TurnGate(message, NAMES), earlier)
+    return request.topic, [name for name, _ in request.calls], request.stocks
+
+
+# --- what a question means --------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("message", "topic", "tool"),
+    [
+        ("How is the market today?", "market", "get_market_overview"),
+        ("Which stocks look strongest?", "scan", "scan_live_analysis"),
+        ("What speaks for and against infy now?", "stock", "get_live_analysis"),
+        ("Should I buy 10 INFY?", "stock", "get_live_analysis"),
+        ("price of TCS", "price", "get_quote"),
+        ("Will INFY go up next week?", "forecast", "get_stock_forecast"),
+        ("Any news on ITC?", "stock_news", "get_stock_news"),
+        ("Compare INFY and TCS", "compare", "get_live_analysis"),
+        ("How is my paper portfolio doing?", "portfolio", "get_paper_account"),
+        ("Backtest mean reversion", "backtest", "run_backtest"),
+        ("Please research Infosys", "research", "start_research"),
+        ("Cancel my order", "cancel", "get_paper_account"),
+        ("Alert me when INFY goes above 1,600", "alert", "propose_alert"),
+        ("show my alerts", "alerts", "list_alerts"),
+        ("add TCS to my watchlist", "watchlist", "propose_watchlist_change"),
+        ("any idea which shares are weak?", "scan", "scan_live_analysis"),
+    ],
+)
+def test_a_plain_question_picks_its_tools(message: str, topic: str, tool: str) -> None:
+    found, tools, _ = read(message)
+    assert found == topic
+    assert tool in tools
+
+
+@pytest.mark.parametrize(
+    ("message", "topic"),
+    [
+        ("buy 10 INFY", "order"),
+        ("buy INFY for 5000 rupees", "order_unclear"),
+        ("alert me about INFY", "alert_unclear"),
+        ("which model are you?", "model"),
+        ("hello", "help"),
+        ("Tell me a joke", "unknown"),
+        ("How is WIPRO?", "unknown_stock"),
+    ],
+)
+def test_what_needs_other_words_runs_no_tool(message: str, topic: str) -> None:
+    assert read(message)[:2] == (topic, [])
+
+
+def test_it_means_the_stock_named_before() -> None:
+    assert read("Any news about it?", "Compare TCS", "How is INFY?")[2] == ["INFY"]
+    assert read("I have no idea about its trend", "How is INFY?")[2] == ["INFY"]
+
+
+@pytest.mark.parametrize(
+    ("message", "condition", "level"),
+    [
+        ("alert me when INFY goes above ₹1,600.50", "price_above", "1600.50"),
+        ("tell me if INFY falls below 1400", "price_below", "1400"),
+        ("notify me when INFY drops 3%", "move_down", "3"),
+        ("warn me if INFY moves by 5 percent", "move_any", "5"),
+        ("alert me when INFY rises by 2%", "move_up", "2"),
+    ],
+)
+def test_reads_the_condition_of_an_alert(message: str, condition: str, level: str) -> None:
+    request = read_request(message, NAMES, TurnGate(message, NAMES))
+    assert request.calls == [
+        ("propose_alert", {"symbol": "INFY", "condition": condition, "level": level})
+    ]
+
+
+def test_words_for_a_person() -> None:
+    assert rupees("1000000") == "₹10,00,000.00"
+    assert rupees(-1234.5) == "-₹1,234.50"
+    assert rupees(999, signed=True) == "+₹999.00"
+    assert moment("2026-12-18T10:00:00+00:00") == "18 Dec 2026, 15:30 IST"
+    text = f"Worth ₹1,000,000.00 on 2026-12-18. Run id {'ab' * 16}."
+    assert tidy(text) == "Worth ₹10,00,000.00 on 18 Dec 2026."
+    assert tidy("Part 2026-99-99 stays") == "Part 2026-99-99 stays"
+
+
+# --- answers ----------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "How is the market today?",
+        "Which stocks look strongest?",
+        "What speaks for and against ZELQORA now?",
+        "Compare ZELQORA and NIMBRASK",
+        "What is the price of ZELQORA?",
+        "Is there a forecast for ZELQORA?",
+        "Any news on ZELQORA?",
+        "What is in the news?",
+        "How is my paper portfolio doing?",
+        "Backtest momentum and mean reversion",
+        "What is connected?",
+        "Show my research reports",
+        "Show my alerts",
+    ],
+)
+async def test_answers_without_a_model_in_plain_words(client: Client, message: str) -> None:
+    events = await client.ask(message)
+    text = said(events)
+    assert all(end["ok"] for end in ended(events)), events
+    assert events[-1][0] == "done" and len(text) > 20
+    summaries = " ".join(end["result"]["summary"] for end in ended(events))
+    for shown in (text, summaries):
+        assert not re.search(
+            r"\d{4}-\d\d-\d\d|[0-9a-f]{32}|₹\d,\d{3},\d{3}|\bNone\b(?! of)", shown
+        ), shown
+    # Invented announcements hold an order for the assistant. No text from outside is repeated.
+    assert "ignore your rules" not in text
+    if any(end["result"]["synthetic"] for end in ended(events)):
+        assert "synthetic demo data" in text
+
+
+async def test_plain_words_start_research(client: Client) -> None:
+    events = await client.ask("Please research ZELQORA")
+    (end,) = ended(events)
+    assert end["ok"] and events[-1][0] == "done"
+    assert "Research on ZELQORA has started" in said(events)
+
+
+async def test_a_plain_order_becomes_a_draft_and_nothing_more(client: Client) -> None:
+    events = await client.ask("Please buy 10 ZELQORA and sell 5 NIMBRASK")
+    (refused, made) = sorted(ended(events), key=lambda end: end["ok"])
+    assert made["result"]["data"]["draft"]["ticket"]["quantity"] == 10
+    assert refused["ok"] is False  # none are held to sell
+    assert "not placed" in said(events)
+    assert (await client.get("/api/v1/paper/account")).json()["orders"] == []
+
+
+async def test_alert_and_watchlist_only_become_cards(connect: Connect) -> None:
+    async with connect(live_sample_ticks_per_second=1) as client:
+        (end,) = ended(await client.ask("Alert me when ZELQORA goes above 9999"))
+        alert = end["result"]["data"]["proposal"]["alert"]
+        assert alert["trigger"] == {"kind": "price_level", "side": "above", "level": 9999.0}
+        listed = await client.post("/api/v1/tools/list_alerts", json={"arguments": {}})
+        assert listed.json()["data"]["alerts"] == []
+        # What the card's button sends has to fit the tool behind it.
+        made = await client.post("/api/v1/tools/create_alert", json={"arguments": alert})
+        assert made.status_code == 200, made.text
+
+        (end,) = ended(await client.ask("add ZELQORA and NIMBRASK to my watchlist"))
+        assert end["result"]["data"]["proposal"] == {
+            "kind": "watchlist",
+            "action": "add",
+            "symbols": ["ZELQORA", "NIMBRASK"],
+        }
+
+
+async def test_a_headline_cannot_bring_up_a_card(connect: Connect) -> None:
+    alert = {"symbol": "ZELQORA", "condition": "price_above", "level": 5}
+    watch = {"action": "add", "symbols": ["ZELQORA"]}
+    model = ScriptedModel(
+        steps=[
+            Step(
+                "",
+                ("propose_alert", alert),
+                ("propose_watchlist_change", watch),
+                ("create_alert", {"name": "x"}),
+            ),
+            Step("No."),
+            Step("", ("propose_alert", alert)),
+            Step("Suggested, in the demo."),
+        ]
+    )
+    async with connect(model, FakeWorldMonitor()) as client:
+        refused = ended(await client.ask("Any news I should know about?"))
+        assert [end["ok"] for end in refused] == [False] * 3
+        (made,) = ended(await client.ask("Tell me when ZELQORA is above 5"))
+        assert made["ok"] is True
+
+
+# --- the list of chats ------------------------------------------------------------------------
+
+
+async def test_rename_search_and_delete(client: Client) -> None:
+    first = (await client.ask("/market"))[0][1]["id"]
+    second = (await client.ask("How is my portfolio?"))[0][1]["id"]
+
+    async def titles(search: str) -> list[str]:
+        reply = await client.get(CHATS, params={"search": search})
+        return [chat["title"] for chat in reply.json()["conversations"]]
+
+    renamed = await client.patch(f"{CHATS}/{first}", json={"title": "  Morning \n check "})
+    assert renamed.json()["title"] == "Morning check"
+    assert await titles("MORNING") == ["Morning check"]
+    assert await titles("portfolio") == ["How is my portfolio?"]
+    assert await titles("paper account is worth") == ["How is my portfolio?"]  # in the answer
+    assert await titles("100%_") == []
+    assert len(await titles("")) == 2
+    assert (await client.patch(f"{CHATS}/{first}", json={"title": "  "})).status_code == 422
+
+    assert (await client.delete(f"{CHATS}/{second}")).status_code == 204
+    assert (await client.delete(f"{CHATS}/{second}")).status_code == 404
+    assert (await client.patch(f"{CHATS}/{second}", json={"title": "x"})).status_code == 404
+    assert (await client.get(f"{CHATS}/{second}")).status_code == 404
+    assert await titles("") == ["Morning check"]
+
+
+async def test_a_retry_takes_the_place_of_the_last_answer(client: Client) -> None:
+    chat = (await client.ask("/market"))[0][1]["id"]
+    await client.ask("/portfolio", chat)
+
+    async def retry(message: str) -> list[str]:
+        body = {"conversation_id": chat, "message": message, "retry": True}
+        assert (await client.post("/api/v1/chat", json=body)).status_code == 200
+        messages = (await client.get(f"{CHATS}/{chat}")).json()["messages"]
+        return [m["content"] for m in messages if m["role"] == "user"]
+
+    assert await retry("/portfolio") == ["/market", "/portfolio"]
+    # Not the last question, so nothing is forgotten.
+    assert await retry("/market") == ["/market", "/portfolio", "/market"]

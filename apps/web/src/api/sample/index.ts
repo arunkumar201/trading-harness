@@ -174,7 +174,11 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
         request,
         signal,
       ),
-    listConversations: read(({ conversations }) => conversations.list()),
+    listConversations: ({ signal, search = "" } = {}) =>
+      respond(({ conversations }) => conversations.list(search), signal),
+    renameConversation: (id, title) =>
+      respond(({ conversations }) => conversations.rename(id, title)),
+    deleteConversation: (id) => respond(({ conversations }) => conversations.remove(id)),
     getConversation: (id, { signal } = {}) =>
       respond(({ conversations }) => conversations.get(id), signal),
 
