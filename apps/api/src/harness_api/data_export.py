@@ -28,6 +28,7 @@ from harness_api.context import OWNER, Caller
 from harness_api.db import (
     AccountRow,
     AssistantSettingsRow,
+    AssistantSkillRow,
     AuditRow,
     BacktestRow,
     Base,
@@ -100,6 +101,7 @@ sessions.json       where you are signed in now
 watchlist.json      the stocks you watch
 workspace.json      your other watchlists, saved screens, and how you arranged the workspace
 assistant.json      your instructions and limits for the assistant
+skills.json         the skills you wrote for the assistant
 layouts.json        the screens you saved
 chats.json          your conversations with the assistant, every message
 backtests.json      your finished backtests, with their full reports
@@ -200,6 +202,13 @@ class DataExport:
             workspace = await session.get(WorkspaceRow, mine)
             assistant = await session.get(AssistantSettingsRow, mine)
         await archive.one("assistant.json", assistant.settings if assistant else {})
+        await archive.rows(
+            "skills.json",
+            self._read(
+                select(AssistantSkillRow).where(AssistantSkillRow.owner == mine),
+                lambda row: _columns(row, "name", "description", "body", "updated_at"),
+            ),
+        )
         await archive.one("profile.json", _profile(user) if user else {"login": "owner"})
         await archive.one(
             "watchlist.json",

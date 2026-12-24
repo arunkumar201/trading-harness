@@ -720,9 +720,21 @@ not use it.
 |---|---|---|
 | `GET /api/v1/assistant/settings` | | `Settings = {"instructions":str,"max_steps":int\|null,"max_tokens":int\|null,"most_steps":int,"most_tokens":int,"model":str\|null}`. A null limit is the server's own, `most_steps` or `most_tokens`. `model` is null with no AI model |
 | `PUT /api/v1/assistant/settings` | `{"instructions","max_steps","max_tokens"}` | `Settings`. 403 for a viewer or anyone who is not a person who logged in; 422 for more than 4000 characters or a limit above the server's |
+| `GET /api/v1/assistant/tools` | | `{"tools":[{"name","description","effect":"read\|simulate\|act\|admin","on":bool}]}` |
+| `PUT /api/v1/assistant/tools/{name}` | `{"on":bool}` | The same list. 403 as above; 404 for a name that is no tool |
+| `GET /api/v1/assistant/skills` | | `Skills = {"skills":[{"id","name","description","body","updated_at"}],"most":20}`, by name |
+| `POST /api/v1/assistant/skills` | `{"name","description","body"}` | `Skills`. 403 as above; 409 `conflict` for a name already used or a 21st skill; 422 for a name over 60 characters or a description over 200 (each one line), or a body over 4000 |
+| `PUT /api/v1/assistant/skills/{skill_id}` | `{"name","description","body"}` | `Skills`. As above; 404 for a skill that isn't yours |
+| `DELETE /api/v1/assistant/skills/{skill_id}` | | `Skills`. 404 for a skill that isn't yours |
 
+- A tool that is off is not offered to the model and is refused, in the person's chats and in their goal runs.
 - The instructions go to the model after the built-in rules, marked as the person's own. They never count as asking for
   an order, an alert or a change: the gate reads only the message.
+- A skill is a note in Markdown. In chats, not in scheduled runs, the model sees each name and description and opens one
+  with the tool `load_skill`, which is only offered to someone who has a skill and hasn't switched it off. A skill's
+  words never count as asking for an order, an alert or a change.
+- The activity log has `assistant.skill` with `add`, `edit` or `delete`, never a name or a word of it. A data export has
+  `skills.json`, and removing a person removes their skills.
 - The model itself can't be chosen: the server has one, and AI cost is counted at its prices.
 - The activity log has `assistant.settings` with the limits, never the words. A data export has `assistant.json`, and
   removing a person removes their settings.

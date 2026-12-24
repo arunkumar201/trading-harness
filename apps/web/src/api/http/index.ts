@@ -13,7 +13,7 @@ import {
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
 import { alertTargets, newSigningKey } from "./alert-target-shapes";
-import { assistantSettings } from "./assistant-shapes";
+import { assistantSettings, assistantSkills, assistantTools } from "./assistant-shapes";
 import { brokerList, brokerLogin, brokerPortfolio, mcpKeys, newMcpKey } from "./broker-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
@@ -107,6 +107,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   const id = encodeURIComponent;
   const TARGETS = "/api/v1/alert-targets";
   const BROKERS = "/api/v1/brokers";
+  const SKILLS = "/api/v1/assistant/skills";
   const MCP_KEYS = "/api/v1/mcp-keys";
 
   const download = async (path: string, name: string): Promise<DownloadedFile> => {
@@ -480,6 +481,23 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "PUT",
         body: wishes satisfies RequestBody<"AssistantSettings">,
       }),
+    getAssistantTools: async ({ signal } = {}) =>
+      (await http.json("/api/v1/assistant/tools", assistantTools, { signal })).tools,
+    switchAssistantTool: async (name, on) =>
+      (
+        await http.json(`/api/v1/assistant/tools/${id(name)}`, assistantTools, {
+          method: "PUT",
+          body: { on } satisfies RequestBody<"AssistantToolSwitch">,
+        })
+      ).tools,
+    getAssistantSkills: ({ signal } = {}) => http.json(SKILLS, assistantSkills, { signal }),
+    saveAssistantSkill: (skill, draft) =>
+      http.json(skill === null ? SKILLS : `${SKILLS}/${id(skill)}`, assistantSkills, {
+        method: skill === null ? "POST" : "PUT",
+        body: draft satisfies RequestBody<"AssistantSkill">,
+      }),
+    removeAssistantSkill: (skill) =>
+      http.json(`${SKILLS}/${id(skill)}`, assistantSkills, { method: "DELETE" }),
     listMcpKeys: ({ signal } = {}) => http.json(MCP_KEYS, mcpKeys, { signal }),
     createMcpKey: (name) =>
       http.json(MCP_KEYS, newMcpKey, {

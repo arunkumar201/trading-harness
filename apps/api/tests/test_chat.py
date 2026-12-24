@@ -157,8 +157,8 @@ async def test_model_gets_every_registered_tool(connect: Connect) -> None:
     model = ScriptedModel(steps=[])
     async with connect(model) as client:
         assert {t["function"]["name"] for t in model.bound} == {
-            t.name for t in client.services.registry.tools()
-        }
+            t.name for t in client.services.registry.tools() if t.name != "load_skill"
+        }  # that one is only for someone with a skill: test_assistant_skills.py
 
 
 async def test_large_results_are_cut_for_the_model_only(connect: Connect) -> None:

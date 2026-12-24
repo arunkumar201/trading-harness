@@ -51,6 +51,7 @@ async def test_services_and_tools(client: Client) -> None:
         "forecasts",
         "proposals",
         "brokers",
+        "skills",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
     assert "WORLDMONITOR_URL" in by_name["worldmonitor"]["setup"]  # this machine is the owner
@@ -90,6 +91,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_analysis_events",
         "propose_alert",
         "propose_watchlist_change",
+        "load_skill",
         "create_alert",
         "list_alerts",
         "set_alert_enabled",
@@ -485,6 +487,14 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
         "GET /api/v1/permissions",
+        "GET /api/v1/assistant/settings",
+        "PUT /api/v1/assistant/settings",
+        "GET /api/v1/assistant/tools",
+        "PUT /api/v1/assistant/tools/{name}",
+        "GET /api/v1/assistant/skills",
+        "POST /api/v1/assistant/skills",
+        "PUT /api/v1/assistant/skills/{skill_id}",
+        "DELETE /api/v1/assistant/skills/{skill_id}",
         "DELETE /api/v1/users/{name}/sessions",
         "DELETE /api/v1/users/{name}/two-step",
         "GET /api/v1/preferences/layouts",

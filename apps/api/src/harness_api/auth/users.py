@@ -19,6 +19,7 @@ from harness_api.auth.passwords import hash_password, matches, weakness
 from harness_api.context import Role, caller
 from harness_api.db import (
     AssistantSettingsRow,
+    AssistantSkillRow,
     BrokerConnectionRow,
     CompanyIdentityRow,
     GoalRow,
@@ -293,6 +294,9 @@ class Users:
             await session.execute(delete(WorkspaceRow).where(WorkspaceRow.owner == user.id))
             await session.execute(
                 delete(AssistantSettingsRow).where(AssistantSettingsRow.owner == user.id)
+            )
+            await session.execute(
+                delete(AssistantSkillRow).where(AssistantSkillRow.owner == user.id)
             )
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(GoalRow).where(GoalRow.owner_id == user.id))

@@ -15,6 +15,7 @@ import { useApi } from "./context";
 import type {
   AccountSnapshot,
   AssistantWishes,
+  SkillDraft,
   AuditFilter,
   BacktestJob,
   BacktestSpec,
@@ -72,6 +73,8 @@ export const keys = {
   brokerPortfolio: (broker: string) => ["broker-portfolio", broker] as const,
   mcpKeys: ["mcp-keys"],
   assistantSettings: ["assistant-settings"],
+  assistantTools: ["assistant-tools"],
+  assistantSkills: ["assistant-skills"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -238,6 +241,50 @@ export const useSaveAssistantSettings = () => {
   return useMutation({
     mutationFn: (wishes: AssistantWishes) => api.saveAssistantSettings(wishes),
     onSuccess: (saved) => client.setQueryData(keys.assistantSettings, saved),
+  });
+};
+
+export const useAssistantTools = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantTools,
+    queryFn: ({ signal }) => api.getAssistantTools({ signal }),
+  });
+};
+
+export const useSwitchAssistantTool = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ name, on }: { name: string; on: boolean }) => api.switchAssistantTool(name, on),
+    onSuccess: (tools) => client.setQueryData(keys.assistantTools, tools),
+  });
+};
+
+export const useAssistantSkills = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantSkills,
+    queryFn: ({ signal }) => api.getAssistantSkills({ signal }),
+  });
+};
+
+export const useSaveAssistantSkill = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, draft }: { id: string | null; draft: SkillDraft }) =>
+      api.saveAssistantSkill(id, draft),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSkills, saved),
+  });
+};
+
+export const useRemoveAssistantSkill = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.removeAssistantSkill(id),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSkills, saved),
   });
 };
 

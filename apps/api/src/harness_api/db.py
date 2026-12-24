@@ -443,6 +443,20 @@ class AssistantSettingsRow(Tenant, Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class AssistantSkillRow(Tenant, Base):
+    """A named note for the assistant. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "assistant_skills"
+    __table_args__ = (UniqueConstraint("organisation_id", "owner", "name"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(32), index=True)
+    name: Mapped[str] = mapped_column(String(60))
+    description: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class GuideRow(Tenant, Base):
     """Someone who closed the first-steps guide. ``owner`` is as in ``LayoutRow``."""
 

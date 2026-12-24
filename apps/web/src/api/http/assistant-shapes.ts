@@ -1,5 +1,5 @@
-import type { AssistantSettings } from "../types";
-import { nullable, number, object, text } from "./decode";
+import type { AssistantSettings, AssistantSkill, AssistantSkills, AssistantTool } from "../types";
+import { flag, list, nullable, number, object, oneOf, text } from "./decode";
 
 export const assistantSettings = object<AssistantSettings>({
   instructions: text,
@@ -8,4 +8,20 @@ export const assistantSettings = object<AssistantSettings>({
   most_steps: number,
   most_tokens: number,
   model: nullable(text),
+});
+
+export const assistantTools = object<{ tools: AssistantTool[] }>({
+  tools: list(
+    object<AssistantTool>({
+      name: text,
+      description: text,
+      effect: oneOf(["read", "simulate", "act", "admin"]),
+      on: flag,
+    }),
+  ),
+});
+
+export const assistantSkills = object<AssistantSkills>({
+  skills: list(object<AssistantSkill>({ id: text, name: text, description: text, body: text })),
+  most: number,
 });

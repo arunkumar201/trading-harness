@@ -67,6 +67,19 @@ PERMISSIONS: tuple[Permission, ...] = (
         ),
     ),
     Permission(
+        "assistant.manage",
+        "Markets and research",
+        "Set up the assistant for yourself: its instructions, tools, skills and memory",
+        _T,
+        (
+            "PUT /assistant/settings",
+            "PUT /assistant/tools/{name}",
+            "POST /assistant/skills",
+            "PUT /assistant/skills/{skill_id}",
+            "DELETE /assistant/skills/{skill_id}",
+        ),
+    ),
+    Permission(
         "goal.manage",
         "Markets and research",
         "Give the assistant goals that it reports on by itself, and stop them",

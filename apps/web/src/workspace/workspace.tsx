@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 
 import { AlertWatcher } from "@/features/alerts";
-import { InstructionsPage } from "@/features/assistant-settings";
+import { InstructionsPage, SkillsPage, ToolsPage } from "@/features/assistant-settings";
 import { AssistantPage, useAssistantView } from "@/features/chat";
 import { GoalsPage, useGoalsView } from "@/features/goals";
 import { GuideBar } from "@/features/guide";
@@ -64,6 +64,10 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
               <GoalsPage />
             ) : assistant.page === "instructions" ? (
               <InstructionsPage />
+            ) : assistant.page === "tools" ? (
+              <ToolsPage />
+            ) : assistant.page === "skills" ? (
+              <SkillsPage />
             ) : (
               <AssistantPage />
             )}
