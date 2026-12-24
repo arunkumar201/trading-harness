@@ -307,7 +307,7 @@ class AlertsByOrganisation:
                 for organisation in wanted - self._others.keys():
                     with acting_as(Caller(organisation_id=organisation)):
                         await self.ours()
-                # Another process may have changed them, and one that couldn't be read is retried.
+                # Another process may have changed them. One that couldn't be read is tried again.
                 for organisation, alerts in (
                     (FIRST_ORGANISATION, self.first),
                     *self._others.items(),

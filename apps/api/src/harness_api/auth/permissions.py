@@ -180,14 +180,14 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "alert_targets.read",
         "Administration",
-        "See where alerts are sent",
+        "See where alerts are sent besides the inbox",
         _A,
         ("GET /alert-targets",),
     ),
     Permission(
         "alert_targets.change",
         "Administration",
-        "Choose where alerts are sent: an e-mail address, a webhook or Telegram",
+        "Choose where alerts are sent, and try it",
         _A,
         (
             "PUT /alert-targets/email",

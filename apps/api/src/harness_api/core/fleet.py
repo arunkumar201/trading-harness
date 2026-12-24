@@ -1,8 +1,8 @@
 """One ``Core`` for each organisation's paper account, in one process.
 
 Each has its own queue, lease, limits and recovery, so what holds one up doesn't hold up another.
-The first organisation's leads: only while this process holds that lease does it open the others.
-So one process has all accounts, and ``scripts/halt.sh`` reaches them all.
+The first organisation's leads: only while this process holds that lease does it open the others. So
+one process has all accounts, and ``scripts/halt.sh`` reaches them all.
 
 An installation with one organisation runs that one ``Core``, as it always did.
 """
@@ -125,7 +125,7 @@ class Fleet:
             self._not_before[organisation] = now + _TRY_AGAIN_SECONDS
 
     async def _stop_others(self, by: str, reason: str) -> None:
-        """The stop for everybody. An error reaches the caller, who then leaves the halt file."""
+        """The stop for everybody. An error here reaches the caller, who leaves the halt file."""
         stops = [running.core.stop_trading(by, reason) for running in self._others.values()]
         done = await asyncio.gather(*stops, return_exceptions=True)
         for error in done:

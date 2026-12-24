@@ -170,7 +170,7 @@ class Invitations:
         now, secret = datetime.now(UTC), secrets.token_urlsafe(32)
         made = Made(uuid.uuid4().hex, secret, now + life)
         async with self._sessions.begin() as session:
-            await self._audit.add(session, "invitation.make", target=made.id, after=shown)
+            await self._audit.add(session, "invitation.make", target=made.id, after=dict(shown))
             if "role" in what and self._check_seat is not None:
                 await self._check_seat(session)
             await session.execute(

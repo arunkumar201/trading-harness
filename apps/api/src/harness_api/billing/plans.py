@@ -2,7 +2,8 @@
 
 The limits, the trial's length and the prices are the product owner's to set, here and nowhere else.
 No price has been chosen, so each one is None and the screen says "Price not set". Never put a
-guess. Keep a plan's key for as long as a customer has it.
+guess.
+Keep a plan's key for as long as a customer has it.
 """
 
 from __future__ import annotations

@@ -1,4 +1,5 @@
-"""Where the alerts of an organisation go besides the inbox: e-mail, a webhook or a Telegram chat.
+"""Where the alerts of an organisation go besides the inbox: an e-mail address, a webhook, a
+Telegram chat.
 
 An admin sets them. What was given is kept encrypted and never shown again, only which address, host
 or chat it is. E-mail leaves through the mail server of the settings (``HARNESS_NOTIFY_EMAIL_*``),
@@ -188,9 +189,9 @@ class AlertTargets:
             "email",
             values,
             "Confirm this address for alerts",
-            f"Somebody asked for the alerts of their trading research account to come here. If "
-            f"that was you, type this code in the app: {code}\n\nIf not, do nothing. "
-            "No alert will come.",
+            "Somebody asked for the alerts of their trading research account to come here. If that "
+            f"was you, type this code in the app: {code}\n\n"
+            "If not, do nothing. No alert will come.",
         )
 
     async def confirm_email(self, code: str) -> None:

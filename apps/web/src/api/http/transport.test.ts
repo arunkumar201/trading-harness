@@ -238,13 +238,7 @@ describe("users and limits", () => {
       [
         "POST",
         "/api/v1/users",
-        {
-          name: "asha",
-          role: "viewer",
-          password: "a long password",
-          temporary: true,
-          email: null,
-        },
+        { name: "asha", role: "viewer", password: "a long password", temporary: true, email: null },
       ],
       ["PATCH", "/api/v1/users/asha", { role: "trader" }],
       ["DELETE", "/api/v1/users/asha", undefined],

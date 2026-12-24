@@ -385,7 +385,7 @@ tests:
             exp_annotations:
               summary: "1 accounts of other organisations take no orders"
               runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/accounts-not-ready.md
-  - name: the accounts of all later organisations take orders
+  - name: every account takes orders
     interval: 1m
     input_series:
       - { series: 'core_accounts_not_ready{job="core"}', values: 0x20 }

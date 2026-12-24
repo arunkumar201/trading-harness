@@ -23,4 +23,4 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     if op.get_bind().dialect.name == "postgresql":
-        op.execute(f"REVOKE SELECT ON alembic_version FROM {_EVERYONE}")  # noqa: S608 (a constant)
+        op.execute(f"REVOKE SELECT ON alembic_version FROM {_EVERYONE}")  # noqa: S608 - our own constant

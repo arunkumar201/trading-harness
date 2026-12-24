@@ -26,13 +26,13 @@ _MOMENT = sa.DateTime(timezone=True)
 _NEW = ("company_login", "company_identities", "company_login_steps")
 
 
-def _organisation(*, primary_key: bool = False) -> sa.Column[str]:
+def _organisation(primary_key: bool = False) -> sa.Column[str]:
     return sa.Column(
         "organisation_id",
         sa.String(32),
+        primary_key=primary_key,
         nullable=False,
         server_default="default",
-        primary_key=primary_key,
     )
 
 

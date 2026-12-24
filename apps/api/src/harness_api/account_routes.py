@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request
 from starlette.datastructures import Headers
@@ -29,7 +29,6 @@ from harness_api.auth import (
 from harness_api.auth.account import public_id
 from harness_api.auth.permissions import all_permissions
 from harness_api.auth.roles import caller_of, require_person
-from harness_api.auth.users import KEEP
 from harness_api.context import Caller, Role
 from harness_api.db import UserRow
 from harness_api.http import ApiError, json_response
@@ -354,13 +353,14 @@ async def add_user(app: App, body: schemas.NewUserRequest) -> Response:
 )
 async def change_user(app: App, name: Id, body: schemas.UserChangeRequest) -> Response:
     before = await app.logins.users.find(name)
+    email: dict[str, Any] = {"email": body.email} if "email" in body.model_fields_set else {}
     changed = await app.logins.users.change(
         name,
         role=body.role,
         password=body.password.get_secret_value() if body.password else None,
         temporary=body.temporary,
         disabled=body.disabled,
-        email=body.email if "email" in body.model_fields_set else KEEP,
+        **email,
     )
     if before is not None and before.email and before.email != changed.email:
         await app.tell_old_address(before.email, changed.name)

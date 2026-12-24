@@ -138,7 +138,6 @@ async def test_the_installation_without_anyones_private_work(connect: Connect) -
 
 async def test_a_download_holds_one_organisation(connect: Connect) -> None:
     """Both have an admin called asha, so nothing here is told apart by its name."""
-    # Without live prices an alert can't be made.
     async with two(connect, live_sample_ticks_per_second=1) as (first, other):
         stocks = ("ZELQORA", "NIMBRASK")
         for client, stock, layout in zip(

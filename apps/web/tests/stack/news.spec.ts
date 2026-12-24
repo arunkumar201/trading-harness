@@ -122,6 +122,9 @@ for (const colorScheme of ["dark", "light"] as const) {
       { width: 390, height: 844 },
     ]) {
       await page.setViewportSize(size);
+      if (size.width < 1024) {
+        await expect(page.getByRole("navigation", { name: "Places" })).toBeVisible();
+      }
       for (const name of PANELS) {
         const panel = await showTab(page, name);
         await expect(panel.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);

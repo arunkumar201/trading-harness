@@ -499,7 +499,7 @@ class SubscriptionRow(Tenant, Base):
 
 
 class UsageRow(Tenant, Base):
-    """What a customer used in a month. Its own count, so that deleting a chat frees nothing."""
+    """What a customer used in a month. A count of its own, so deleting a chat frees nothing."""
 
     __tablename__ = "usage_counts"
 

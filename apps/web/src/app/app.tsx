@@ -25,7 +25,7 @@ import { Join } from "@/features/auth/join";
 import { SignIn } from "@/features/auth/sign-in";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
-import { handOver, isTheirs, personOf } from "@/lib/belongings";
+import { handOver, personOf, useHolder } from "@/lib/belongings";
 import {
   companyReturn,
   forgotOrganisation,
@@ -130,12 +130,10 @@ function Screen() {
   const wasIn = useRef(false);
   // What this browser keeps changes hands before any screen of the new person shows.
   const person = personOf(data);
-  const [, setHandedOver] = useState("");
+  const holder = useHolder();
   const slug = data?.authenticated ? data.organisation?.slug : undefined;
   useLayoutEffect(() => {
     handOver(person);
-    // oxlint-disable-next-line react/set-state-in-effect -- the screens read again what the browser keeps
-    setHandedOver(person);
     if (slug) rememberOrganisation(slug);
   }, [person, slug]);
 
@@ -167,7 +165,7 @@ function Screen() {
     }
   };
 
-  if (!isFetched || !isTheirs(person)) return <LoadingState label="Opening the workspace" />;
+  if (!isFetched || holder !== person) return <LoadingState label="Opening the workspace" />;
   if (gate !== null && isPublicPath(path)) return <InfoScreen path={path} />;
   // Also for somebody who is signed in: the link is for whoever opened it.
   if (path === JOIN_PATH) {

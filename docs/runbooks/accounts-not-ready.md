@@ -2,9 +2,8 @@
 
 ## What it means
 
-The paper account of an organisation after the first one doesn't match its trades, or could not be opened, so it takes no
-orders. The other organisations go on. Until it is right, `/readyz` says `degraded`, and `deploy.sh` takes that as a
-failed release.
+The paper account of an organisation after the first one takes no orders: its books don't match its trades, or it could
+not be opened. The other organisations go on. `/readyz` says `degraded`, and `deploy.sh` takes that as a failed release.
 
 ## First check
 
@@ -13,21 +12,20 @@ docker compose logs core | grep account_stopped
 docker compose logs api | grep account_not_ready
 ```
 
-The log of `core` names the account, and the log of `api` the organisation. Then look at that account, which is
-`org-<id>-synthetic`, or `org-<id>-bhavcopy` with real prices:
+The first names the account, `org-<id>-synthetic` or `org-<id>-bhavcopy`, and the second the organisation. Then compare
+its books. This changes nothing:
 
 ```bash
 docker compose exec core python -m harness_api.core.reconcile --account org-<id>-synthetic
 ```
 
-It prints the expected and the stored value of each difference, and changes nothing.
-
 ## Make it safe
 
-It is safe already. Don't restart `core` again and again: that stops the accounts of all organisations for a moment. Take
-a backup first: `scripts/backup.sh`.
+It is safe already: that account is stopped. Don't restart `core` again and again. Take a backup before you change
+anything: `scripts/backup.sh`.
 
 ## End it
 
-As for [BooksDiffer](books-differ.md): find out what wrote the wrong value, put the row right or restore it, restart `core`,
-and run the check again. It must print no difference.
+1. If the books differ, do what [BooksDiffer](books-differ.md) says, with that account.
+2. If it could not be opened, put right what the log of `core` names.
+3. `docker compose restart core`, and run the first check again. `/readyz` must no longer say `degraded`.

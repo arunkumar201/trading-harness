@@ -1,4 +1,5 @@
-"""OpenID Connect, the part that talks to a company's sign-in provider. It knows none of our users.
+"""OpenID Connect, the part that talks to a company's sign-in provider. It knows nothing of our
+users.
 
 The authorization code flow with PKCE (RFC 7636). ``jwt`` checks the ID token's signature, issuer,
 audience and times; what it leaves to its caller, the nonce, ``azp`` and the age of the sign-in, is

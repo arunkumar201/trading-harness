@@ -100,9 +100,9 @@ class Organisations:
         async with self._sessions() as session:
             owns = await session.scalar(
                 text(
-                    "SELECT EXISTS (SELECT FROM pg_class WHERE relnamespace = "
-                    "'public'::regnamespace AND relkind IN ('r', 'p') "
-                    "AND pg_has_role(current_user, relowner, 'MEMBER'))"
+                    "SELECT EXISTS (SELECT FROM pg_class WHERE "
+                    "relnamespace = 'public'::regnamespace "
+                    "AND relkind IN ('r', 'p') AND pg_has_role(current_user, relowner, 'MEMBER'))"
                 )
             )
         if not owns:

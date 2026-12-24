@@ -1,6 +1,7 @@
 """Runs one background process: logs, health checks, and a clean stop on SIGTERM or Ctrl-C.
 
-``market``, ``worker`` and ``notifier`` each hand ``run`` their work. The API has its own server.
+``market``, ``worker`` and ``notifier`` each hand ``run`` their work. The API has a server of its
+own.
 """
 
 from __future__ import annotations

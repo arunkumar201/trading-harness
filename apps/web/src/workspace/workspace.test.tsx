@@ -7,6 +7,7 @@ import { createSampleApi } from "@/api/sample";
 import { useChatStore } from "@/features/chat/store";
 import { makeQuote, renderPanel } from "@/test/render";
 
+import { currentLayout } from "./layouts/layout";
 import { closePalette } from "./palette-store";
 import { useIntents, usePreferences } from "./preferences";
 import { Workspace } from "./workspace";
@@ -56,6 +57,22 @@ it("finds a stock from the keyboard", async () => {
   await user.clear(screen.getByRole("combobox"));
   await user.keyboard("bse tcs{Enter}");
   expect(usePreferences.getState().symbol).toBe("BSE:TCS");
+});
+
+it("knows the saved layouts before the search opens", async () => {
+  wide(true);
+  const api = sample();
+  usePreferences.setState({ dockTab: "orders" });
+  await api.saveLayout(currentLayout("Morning"));
+  usePreferences.setState({ dockTab: "positions" });
+  const listLayouts = vi.fn(api.listLayouts);
+  const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, { ...api, listLayouts });
+  await vi.waitFor(() => expect(listLayouts).toHaveBeenCalled());
+  await act(async () => void (await listLayouts.mock.results[0]?.value));
+  await user.keyboard("{Control>}k{/Control}Open the layout Morning");
+  await screen.findByRole("option", { name: "Open the layout Morning", selected: true });
+  await user.keyboard("{Enter}");
+  expect(usePreferences.getState().dockTab).toBe("orders");
 });
 
 it("shows one panel at a time on a phone and follows a Buy press to the ticket", async () => {

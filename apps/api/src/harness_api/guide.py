@@ -41,13 +41,11 @@ class Guide:
             )
         mine["watchlist"] = exists().where(WatchlistRow.owner == owner_key(who))
         if role.covers(Role.TRADER):
-            mine |= {
-                "question": exists().where(ConversationRow.owner_id == who.owner),
-                "backtest": exists().where(BacktestRow.owner_id == who.owner),
-                "order": exists().where(
-                    done_by(who.user), AuditRow.action.in_(("order.place", "draft.confirm"))
-                ),
-            }
+            mine["question"] = exists().where(ConversationRow.owner_id == who.owner)
+            mine["backtest"] = exists().where(BacktestRow.owner_id == who.owner)
+            mine["order"] = exists().where(
+                done_by(who.user), AuditRow.action.in_(("order.place", "draft.confirm"))
+            )
         everyone: dict[GuideKey, ColumnElement[bool]] = {}
         if role is Role.ADMIN:
             on = UserRow.disabled_at.is_(None)

@@ -17,7 +17,7 @@ from typing import Any, Literal
 from harness.calendar import IST
 from harness.tools import ToolError
 from harness_research.store import runs as research
-from sqlalchemy import Select, func, inspect, select
+from sqlalchemy import Select, func, select
 from starlette.responses import StreamingResponse
 
 from harness_api.archive import Archive
@@ -127,6 +127,9 @@ alerts.json         price and indicator alerts, at most the newest 200
 private.json        how many private items each person has, not what is in them
 
 Times are in UTC. Amounts are text, so that no digit is lost. Each file is JSON.
+
+An account whose id ends in -synthetic traded at made-up sample prices. Forecasts made from sample
+prices have "is_sample": true.
 
 The activity log is a copy. Making this file changed nothing in the log but added one entry that
 says so. Each entry holds the hash of the one before it, so a change to an older entry shows. On a
@@ -292,7 +295,7 @@ class DataExport:
     async def _write_all(self, archive: Archive, who: Caller) -> None:
         await archive.text("README.txt", _ALL_README.format(at=_now(), who=who.user or "the owner"))
         async with self._sessions() as session:
-            # The newest of this organisation. Another one may have the newest of the chain.
+            # The newest of this organisation, not of the chain, which another may have moved on.
             newest = select(AuditRow).order_by(AuditRow.seq.desc()).limit(1)
             head = (await session.scalars(newest)).one()  # at least the entry about this download
         await archive.one("activity_head.json", {"number": head.seq, "hash": head.hash})
@@ -303,7 +306,7 @@ class DataExport:
             "users.json", self._read(select(UserRow).order_by(UserRow.name), _profile)
         )
         for name, table in _SHARED:
-            query = select(table).order_by(*inspect(table).primary_key)
+            query = select(table).order_by(*table.__table__.primary_key)
             await archive.rows(name, self._read(query, _all_columns))
         await archive.rows("alerts.json", self._alerts())
         await archive.rows("private.json", self._private())

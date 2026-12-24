@@ -258,7 +258,7 @@ async def test_signatures_that_are_not_the_providers(connect: Connect, forged: s
         if forged == "another key":
             provider.signs_with = FakeProvider().key
         elif forged == "short key":
-            provider.key = rsa.generate_private_key(public_exponent=65537, key_size=1024)  # noqa: S505 (it has to be refused)
+            provider.key = rsa.generate_private_key(65537, 1024)  # noqa: S505 - it must be refused
         elif forged == "client secret":
             provider.algorithm, provider.signs_with = "HS256", CLIENT_SECRET.ljust(40, "x")
         else:

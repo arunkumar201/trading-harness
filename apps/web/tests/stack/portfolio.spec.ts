@@ -200,7 +200,9 @@ test("a viewer sees the whole account and can change nothing", async ({ page, br
   const admin = { name: "asha", password: "an-admin-password-1", role: "admin" };
   expect((await post(page, "/api/v1/users", admin)).status()).toBe(201);
   const viewer = { name: "vera", password: "a-viewer-password-1" };
-  expect((await post(page, "/api/v1/users", { ...viewer, role: "viewer" })).status()).toBe(201);
+  // Not temporary, or the app asks for a new password before it shows anything.
+  const account = { ...viewer, role: "viewer", temporary: false };
+  expect((await post(page, "/api/v1/users", account)).status()).toBe(201);
 
   const context = await browser.newContext({ baseURL: new URL(page.url()).origin });
   const other = await context.newPage();

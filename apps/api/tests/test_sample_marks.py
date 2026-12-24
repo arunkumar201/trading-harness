@@ -80,9 +80,7 @@ NO_PRICES = {
     "GET /api/v1/guide",
     "POST /api/v1/guide",
     "GET /api/v1/status",  # says itself that daily prices are the sample's: test_trust.py
-    "POST /api/v1/account/export",  # what was saved, each part as it was marked then
     "POST /api/v1/account/close",
-    "POST /api/v1/admin/export",
     "GET /api/v1/platform/health",
     "GET /api/v1/platform/jobs",
     "POST /api/v1/platform/jobs/{key}/retry",
@@ -124,6 +122,9 @@ NO_PRICES = {
     "GET /api/v1/admin/experiments",
     "GET /api/v1/admin/experiments/{run_id}",
 }
+# ZIP files. An account made with sample prices says so in its id, a backtest and a forecast in a
+# field, and the README explains it.
+FILES = {"POST /api/v1/account/export", "POST /api/v1/admin/export"}
 # Chat passes on tool results. Its own words are covered in test_chat.py.
 CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
 # These need a live feed, which this app runs without. test_quotes.py checks that they are marked.
@@ -263,7 +264,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         for path, methods in app.openapi()["paths"].items()
         for method in methods
     }
-    known = checked | NO_PRICES | CHAT | LIVE
+    known = checked | NO_PRICES | FILES | CHAT | LIVE
     assert routes == known, "say here whether a new endpoint shows prices"
 
 

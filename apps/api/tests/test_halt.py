@@ -18,7 +18,7 @@ import httpx
 import pytest
 from api_support import until
 from harness.paper import OrderTicket
-from harness_api.context import Caller, Role, set_caller
+from harness_api.context import FIRST_ORGANISATION, Caller, Role, set_caller
 from harness_api.core.commands import (
     CommandLoop,
     CoreClient,
@@ -161,7 +161,7 @@ async def test_a_waiting_command_cannot_undo_a_halt() -> None:
 class Paper:
     """The paper account as ``core`` calls it, without the database."""
 
-    account_id, organisation_id, sessions = "test", "default", None
+    account_id, organisation_id, sessions = "test", FIRST_ORGANISATION, None
 
     def __init__(self) -> None:
         self.state = "ACTIVE"
