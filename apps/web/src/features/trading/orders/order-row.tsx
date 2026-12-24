@@ -3,11 +3,12 @@ import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
 import { useCancelOrder } from "@/api/queries";
+import { useApi } from "@/api/context";
 import { useRefusal } from "@/api/roles";
 import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
-import { formatDateTime, formatInr, formatPrice, formatQuantity, formatTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { canCancel, orderName, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 
@@ -21,11 +22,15 @@ export const OrderRow = memo(function OrderRow({
   index: number;
   rowRef: Ref<HTMLTableRowElement> | undefined;
 }) {
+  // The backend tries a waiting order at a close. The sample tries it at every price.
+  const triedAtClose = useApi().kind === "api";
+  const note =
+    order.reason ?? (triedAtClose && canCancel(order) ? "Tried at the next close" : null);
   return (
     <tr ref={rowRef} data-index={index} aria-rowindex={index + 2}>
       <td className="hidden text-muted-foreground @md:table-cell">
-        <time dateTime={order.placed_at} title={formatDateTime(order.placed_at)}>
-          {formatTime(order.placed_at)}
+        <time dateTime={order.placed_at} title={`${formatDate(order.placed_at)} IST`}>
+          {formatDateTime(order.placed_at)}
         </time>
       </td>
       <td className="py-1 whitespace-normal!">
@@ -34,8 +39,8 @@ export const OrderRow = memo(function OrderRow({
           {SIDE_WORD[order.side]} {quantityText(order)}, {order.order_type}
         </span>
         <span className="block text-xs text-muted-foreground @lg:hidden">
-          {order.order_type !== "MARKET" && `${priceText(order)} `}
-          <span className="inline-block @md:hidden">at {formatTime(order.placed_at)}</span>
+          {order.order_type !== "MARKET" && `At ${priceText(order)}. `}
+          <span className="inline-block @md:hidden">{formatDateTime(order.placed_at)}</span>
         </span>
       </td>
       <td className="hidden @2xl:table-cell">{SIDE_WORD[order.side]}</td>
@@ -43,14 +48,14 @@ export const OrderRow = memo(function OrderRow({
       <td className="num hidden @2xl:table-cell">{quantityText(order)}</td>
       <td className="num hidden @lg:table-cell">{priceText(order)}</td>
       <td className="num hidden @md:table-cell">{formatPrice(order.average_price)}</td>
-      <td className="num hidden @3xl:table-cell">{formatInr(order.charges)}</td>
+      <td className="num hidden @3xl:table-cell">
+        {formatInr(order.average_price === null ? null : order.charges)}
+      </td>
       <td className="py-1 whitespace-normal!">
         <span className={cn(order.status === "REJECTED" && "text-destructive")}>
           {statusWord(order)}
         </span>
-        {order.reason && (
-          <span className="block min-w-24 text-xs text-muted-foreground">{order.reason}</span>
-        )}
+        {note && <span className="block min-w-24 text-xs text-muted-foreground">{note}</span>}
       </td>
       <td className="num">{canCancel(order) && <CancelButton order={order} />}</td>
     </tr>

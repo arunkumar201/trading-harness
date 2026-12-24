@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from api_support import Client, Connect, FakeWorldMonitor
+from api_support import Client, Connect, FakeWorldMonitor, backtest_in, backtest_worker
 from harness.market import BhavcopyProvider
 from harness_api.app import create_app
 from harness_api.settings import Settings
@@ -61,6 +61,8 @@ async def test_services_and_tools(client: Client) -> None:
         "get_market_regime",
         "run_backtest",
         "replay_backtest",
+        "start_backtest",
+        "get_backtest",
         "get_factor_ic",
         "get_paper_account",
         "get_paper_performance",
@@ -240,13 +242,13 @@ async def test_event_impacts_read_worldmonitor_when_it_is_set_up(connect: Connec
 
 
 async def test_backtests(client: Client) -> None:
-    created = (
-        await client.post("/api/v1/research/backtests", json={"strategy": "momentum"})
-    ).json()
-    assert set(created) == {"id", "created_at", "report"}
-    assert created["report"]["metrics"]["net_cagr"] is not None
-    again = (await client.get(f"/api/v1/research/backtests/{created['id']}")).json()
-    assert again == created
+    reply = await client.post("/api/v1/research/backtests", json={"strategy": "momentum"})
+    created = reply.json()
+    assert (reply.status_code, created["state"], created["report"]) == (202, "queued", None)
+    async with backtest_worker(client):
+        done = await backtest_in(client, created["id"], "done")
+    assert set(done) == set(created)
+    assert done["report"]["metrics"]["net_cagr"] is not None
     (run,) = (await client.get("/api/v1/research/backtests")).json()["runs"]
     assert set(run) == {"id", "created_at", "strategy", "metrics", "synthetic"}
     bad = await client.post("/api/v1/research/backtests", json={"strategy": "astrology"})
@@ -451,6 +453,9 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/users",
         "PATCH /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}",
+        "GET /api/v1/preferences/layouts",
+        "POST /api/v1/preferences/layouts",
+        "DELETE /api/v1/preferences/layouts",
         "GET /api/v1/services",
         "GET /api/v1/tools",
         "POST /api/v1/tools/{name}",
@@ -468,6 +473,7 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/research/backtests",
         "GET /api/v1/research/backtests",
         "GET /api/v1/research/backtests/{run_id}",
+        "POST /api/v1/research/backtests/{run_id}/cancel",
         "GET /api/v1/paper/account",
         "GET /api/v1/paper/risk",
         "GET /api/v1/paper/performance",

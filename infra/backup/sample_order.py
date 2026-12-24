@@ -13,7 +13,12 @@ def main(number: int) -> None:
         headers = {"Authorization": f"Bearer {os.environ['HARNESS_API_TOKEN']}"}
         instruments = client.get("/api/v1/market/instruments", headers=headers).json()
         symbol = instruments["instruments"][number]["symbol"]
-        order = {"symbol": symbol, "side": "BUY", "quantity": 1}
+        order = {
+            "symbol": symbol,
+            "side": "BUY",
+            "quantity": 1,
+            "client_order_id": f"restore-test-{number}",
+        }
         client.post("/api/v1/paper/orders", headers=headers, json=order).raise_for_status()
 
 

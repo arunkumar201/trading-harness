@@ -2,24 +2,29 @@ import type {
   AccountSnapshot,
   AnnouncementsData,
   AuditPage,
+  BacktestJob,
   BacktestRun,
   BacktestRunSummary,
   BacktestRules,
   BacktestSpec,
+  BacktestStarted,
   BarSeries,
   ChatEvent,
   Conversation,
   ConversationSummary,
+  EventFilter,
   EventsData,
   ForecastHistory,
   ForecastRankings,
   FeedState,
   ImpactsData,
   InstrumentList,
+  Layout,
   LimitSet,
   MarketOverview,
   MarketRegime,
   NewUser,
+  OrderPage,
   OrderTicket,
   OrderView,
   PaperPerformance,
@@ -31,6 +36,7 @@ import type {
   StockForecasts,
   Timeframe,
   ToolResult,
+  TradingState,
   User,
   UserChange,
 } from "./types";
@@ -67,7 +73,8 @@ export interface HarnessApi {
   /** Sends a first price for every symbol, then changes, until the returned function is called. */
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 
-  getEvents(limit: number, options?: CallOptions): Promise<EventsData>;
+  /** Newest first. With symbols or a sector, each event's impacts are only those that fit. */
+  getEvents(limit: number, options?: CallOptions & EventFilter): Promise<EventsData>;
   /** `ticker` has no exchange in front: these are the company's own words to NSE. */
   getAnnouncements(ticker: string, options?: CallOptions): Promise<AnnouncementsData>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
@@ -94,8 +101,13 @@ export interface HarnessApi {
 
   /** What the backtest form may offer: strategies, brokers and the range of each number. */
   getBacktestRules(options?: CallOptions): Promise<BacktestRules>;
-  runBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestRun>;
-  /** Newest first. */
+  /** Resolves at once. A run without a report yet is in `listBacktestJobs` until it is done. */
+  startBacktest(spec: BacktestSpec, options?: CallOptions): Promise<BacktestStarted>;
+  /** Runs that wait or run now, and those of the last day that failed or were cancelled. */
+  listBacktestJobs(options?: CallOptions): Promise<BacktestJob[]>;
+  /** Rejects with status 409 when the run has already ended. */
+  cancelBacktest(id: string): Promise<void>;
+  /** Finished runs, newest first. */
   listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
 
@@ -106,6 +118,11 @@ export interface HarnessApi {
   getRisk(options?: CallOptions): Promise<RiskData>;
   /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
   getAudit(before: number | null, options?: CallOptions): Promise<AuditPage>;
+  /**
+   * Every order there ever was, newest first. The account carries only the newest ones. `cursor` is the
+   * `next_cursor` of the page above, or null.
+   */
+  getOrders(cursor: string | null, options?: CallOptions): Promise<OrderPage>;
   /** A refused order resolves with status REJECTED and a reason. It does not reject. */
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
   /**
@@ -118,6 +135,14 @@ export interface HarnessApi {
   dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
+  /** "REDUCING" takes only sells and cancels the waiting buys. Allowing more needs a recent sign-in. */
+  setTradingState(state: TradingState, reason: string): Promise<AccountSnapshot>;
+
+  /** The saved layouts of the person who is signed in, by name. */
+  listLayouts(options?: CallOptions): Promise<Layout[]>;
+  /** Replaces the layout of the same name. Rejects with status 409 when there is no room. */
+  saveLayout(layout: Layout): Promise<Layout>;
+  deleteLayout(name: string): Promise<void>;
 
   streamChat(request: ChatQuestion, options?: CallOptions): AsyncIterable<ChatEvent>;
   /** Newest first. `search` looks in the names and in what was written. */

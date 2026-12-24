@@ -1,10 +1,15 @@
 import {
   BACKTEST_NUMBERS,
+  BACKTEST_STATES,
+  type BacktestFigures,
+  type BacktestJob,
   type BacktestMetrics,
   type BacktestReport,
   type BacktestRules,
   type BacktestRun,
+  type BacktestRunCard,
   type BacktestRunSummary,
+  type BacktestStarted,
   BROKER_COSTS,
   type EquityPoint,
   type NumberRule,
@@ -14,6 +19,7 @@ import {
   type Decode,
   flag,
   list,
+  money,
   nullable,
   number,
   object,
@@ -27,7 +33,7 @@ import { dataMeta } from "./market-shapes";
 
 const strategy = oneOf(STRATEGIES);
 
-const metrics = object<BacktestMetrics>({
+export const backtestMetrics = object<BacktestMetrics>({
   net_cagr: nullable(number),
   gross_cagr: nullable(number),
   net_sharpe: nullable(number),
@@ -51,7 +57,39 @@ const equityCurve: Decode<EquityPoint[]> = (value, path) =>
     gross === null || net === null || benchmark === null ? [] : [{ date, gross, net, benchmark }],
   );
 
-const report = object<BacktestReport>({
+const counts: Decode<Record<string, number>> = (value, path) =>
+  Object.fromEntries(
+    Object.entries(record(value, path)).map(([key, count]) => [
+      key,
+      number(count, `${path}.${key}`),
+    ]),
+  );
+
+const figures = object<BacktestFigures>({
+  orders_filled: number,
+  orders_refused: counts,
+  orders_cancelled: counts,
+  stopped_on: nullable(text),
+});
+
+const runCard = object<BacktestRunCard>({
+  versions: object({ data: text, code: text, limits: text, charges: text }),
+  commit: nullable(text),
+  uncommitted: nullable(flag),
+  result_hash: text,
+  spec: object({
+    limits: object({
+      max_order_value: money,
+      max_position_pct: number,
+      max_sector_pct: number,
+      max_open_positions: number,
+      max_daily_loss: money,
+      max_drawdown_pct: number,
+    }),
+  }),
+});
+
+const report = object<Required<BacktestReport>>({
   spec: object({
     strategy,
     symbols: nullable(list(text)),
@@ -64,7 +102,7 @@ const report = object<BacktestReport>({
     costs: oneOf(BROKER_COSTS),
     slippage_bps: number,
   }),
-  metrics,
+  metrics: backtestMetrics,
   costs: object({
     brokerage: number,
     stt: number,
@@ -73,6 +111,7 @@ const report = object<BacktestReport>({
     gst: number,
     stamp_duty: number,
     slippage: number,
+    dp: withDefault(number, 0),
   }),
   equity: equityCurve,
   folds: list(
@@ -87,12 +126,50 @@ const report = object<BacktestReport>({
   ),
   warnings: withDefault(list(text), []),
   meta: dataMeta,
+  engine: withDefault(oneOf(["quick", "paper"]), "quick"),
+  strategy_version: nullable(number),
+  figures: nullable(figures),
+  run_card: nullable(runCard),
 });
 
 export const backtestRun = object<BacktestRun>({ id: text, created_at: text, report });
 
+export const backtestStarted: Decode<BacktestStarted> = (value, path) => {
+  const started = record(value, path);
+  return {
+    id: text(started["id"], "id"),
+    run: started["report"] == null ? null : backtestRun(value, path),
+  };
+};
+
+export const backtestJobs = object<{ jobs: BacktestJob[] }>({
+  // A backend from before background runs has no list of them.
+  jobs: withDefault(
+    list(
+      object<BacktestJob>({
+        id: text,
+        created_at: text,
+        strategy,
+        state: oneOf(BACKTEST_STATES),
+        progress: object({ done: number, total: number }),
+        cancel_requested: flag,
+        error: nullable(text),
+      }),
+    ),
+    [],
+  ),
+});
+
 export const backtestRuns = object<{ runs: BacktestRunSummary[] }>({
-  runs: list(object({ id: text, created_at: text, strategy, metrics, synthetic: flag })),
+  runs: list(
+    object({
+      id: text,
+      created_at: text,
+      strategy,
+      metrics: backtestMetrics,
+      synthetic: flag,
+    }),
+  ),
 });
 
 /** The choices of an `enum` that this version knows. */

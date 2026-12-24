@@ -3,7 +3,7 @@ import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
-import { useInstruments, useSession } from "@/api/queries";
+import { useInstruments, useLayouts, useSession } from "@/api/queries";
 import { useIsAdmin } from "@/api/roles";
 import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
@@ -21,7 +21,7 @@ import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
 import { focusPanel } from "./focus-panel";
 import { openLayout } from "./layouts/open-layout";
-import { openLayouts, useLayouts } from "./layouts/store";
+import { openLayouts } from "./layouts/dialog-store";
 import { returnFocus } from "./focus-return";
 import { closePalette, openPalette, usePalette } from "./palette-store";
 import {
@@ -103,7 +103,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const addToWatchlist = usePreferences((state) => state.addToWatchlist);
   const removeFromWatchlist = usePreferences((state) => state.removeFromWatchlist);
   const { style, indicators, setStyle, setIndicator } = useChartSettings();
-  const layouts = useLayouts((state) => state.saved);
+  const layouts = useLayouts().data ?? [];
   const { openPanel, openTicket, startDrawing } = useIntents();
   const canSignOut = useSession().data?.required;
   const isAdmin = useIsAdmin();

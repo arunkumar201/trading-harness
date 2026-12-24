@@ -6,13 +6,12 @@ import type { Decode } from "@/api/http/decode";
 import { stockForecasts } from "@/api/http/forecast-shapes";
 import {
   announcementsData,
-  eventsData,
   impactsData,
   marketOverview,
   marketRegime,
 } from "@/api/http/market-shapes";
 import { accountSnapshot } from "@/api/http/paper-shapes";
-import { backtestRun } from "@/api/http/research-shapes";
+import { backtestMetrics, backtestRun } from "@/api/http/research-shapes";
 import { serverAlerts } from "@/api/http/tool-shapes";
 import { ErrorBoundary } from "@/components/error-boundary";
 import { labelOf, toKey } from "@/lib/instrument";
@@ -24,7 +23,7 @@ import type { ChartProps } from "./chart";
 import { MarketView, RegimeView } from "./market";
 import { AnnouncementsView, EventsView, ImpactsView, StockNewsView } from "./news";
 import { ResultCard } from "./parts";
-import { measures, priceHistory, quoteView, scanRows, stockNews } from "./shapes";
+import { measures, priceHistory, quoteView, scanRows, stockNews, worldNews } from "./shapes";
 import { AnalysisView, CompareView, ForecastView, QuoteView, ScanView } from "./stock";
 import {
   AccountView,
@@ -116,6 +115,13 @@ function draw(tool: ToolCallView): Drawn | null {
         ),
       };
     }
+    // A full run goes on in the background. Until it is done there are no figures to show.
+    case "start_backtest":
+    case "get_backtest": {
+      const metrics = read(tool, backtestMetrics, "metrics");
+      if (!metrics) return null;
+      return { title: "Backtest", body: <BacktestView metrics={metrics} report={null} /> };
+    }
     case "get_paper_account": {
       const data = read(tool, accountSnapshot);
       return data && { title: "Your paper account", body: <AccountView data={data} /> };
@@ -165,7 +171,7 @@ function draw(tool: ToolCallView): Drawn | null {
         : null;
     }
     case "get_world_events": {
-      const events = read(tool, worldEvents, "events");
+      const events = read(tool, worldNews, "events");
       return events?.length ? { title: "World news", body: <EventsView data={events} /> } : null;
     }
     default:
@@ -174,11 +180,9 @@ function draw(tool: ToolCallView): Drawn | null {
 }
 
 const META = { source: "", as_of: null, synthetic: false, stocks_synthetic: false, detail: "" };
-/** The tools send the events alone. The route behind the news panel sends more around the same ones. */
+/** The tool sends the events alone. The route behind the news panel sends more around the same ones. */
 const impactsEvents: Decode<ReturnType<typeof impactsData>["events"]> = (events, path) =>
   impactsData({ events, note: "", meta: META }, path).events;
-const worldEvents: Decode<ReturnType<typeof eventsData>["events"]> = (events, path) =>
-  eventsData({ events, meta: { ...META, health: "ok" } }, path).events;
 
 /** The tool gives the report with its `run_id` beside it. The route gives `{ id, report }`. */
 const withRunId = (result: NonNullable<ToolCallView["result"]>) => ({

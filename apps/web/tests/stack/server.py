@@ -6,19 +6,26 @@ Prices end on a fixed day, so the run is the same on any date. A test writes a c
 
 from __future__ import annotations
 
+import asyncio
 import sqlite3
 import sys
 import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date, datetime
 from functools import partial
 from pathlib import Path
 
 import uvicorn
+from fastapi import FastAPI
 from harness.calendar import IST
 from harness.market import SyntheticProvider
 from harness_api.app import create_app
 from harness_api.services import Overrides
 from harness_api.settings import Settings
+from harness_api.worker.jobs import backtest_jobs
+from harness_api.worker.queue import JobQueue
+from harness_api.worker.runner import JobRunner
 
 FIRST_SESSION = date(2026, 12, 18)
 
@@ -56,6 +63,26 @@ def obey(provider: Demo, clock: Clock, database: Path) -> None:
         print(f"done {command}", flush=True)
 
 
+def with_backtest_worker(app: FastAPI) -> None:
+    """Whole backtests are a job for the worker, so run that one part of it beside the API."""
+    started = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        async with started(app):
+            services = app.state.services
+            stop = asyncio.Event()
+            runner = JobRunner(JobQueue(services.sessions), backtest_jobs(services))
+            work = asyncio.create_task(runner.work(stop))
+            try:
+                yield
+            finally:
+                stop.set()
+                await work
+
+    app.router.lifespan_context = lifespan
+
+
 def main() -> None:
     port, database = int(sys.argv[1]), Path(sys.argv[2])
     provider, clock = Demo(end=FIRST_SESSION), Clock()
@@ -67,6 +94,7 @@ def main() -> None:
             clock=clock,
         ),
     )
+    with_backtest_worker(app)
     threading.Thread(target=obey, args=(provider, clock, database), daemon=True).start()
     uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
 

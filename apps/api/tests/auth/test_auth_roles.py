@@ -224,6 +224,7 @@ READS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": "ZELQORA"},
     "get_event_impacts": {},
     "get_research_report": {"run_id": "nosuch"},
+    "get_backtest": {"run_id": "nosuch"},
     "list_research_runs": {},
     "get_paper_account": {},
     "get_paper_performance": {},
@@ -238,6 +239,7 @@ READS: dict[str, dict[str, Any]] = {
 }
 WRITES: dict[str, dict[str, Any]] = {
     "run_backtest": {},
+    "start_backtest": {},
     "get_factor_ic": {},
     "draft_paper_order": ORDER,
     "cancel_paper_order": {"order_id": "nosuch"},

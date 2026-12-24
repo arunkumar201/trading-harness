@@ -1,63 +1,160 @@
-import type { NewAlert, Quote, ServerAlert } from "@/api/types";
+import { ALERT_INTERVALS, type AlertDraft } from "@/api/http/tool-shapes";
+import type { Quote, ServerAlert } from "@/api/types";
 import { isTriggerMet, triggerText } from "@/lib/alert-trigger";
 import { formatInr, formatPercent } from "@/lib/format";
 import { toInstrumentId, toKey } from "@/lib/instrument";
 import { selectChangePct } from "@/live/hooks";
 
-import type { AlertChoice } from "./alert-form";
+import { type AlertChoice, type AlertInput, type AlertProblem, PERCENT, PRICE } from "./alert-form";
 import { parseLevel } from "./conditions";
 
-export type ServerCondition = "price_above" | "price_below" | "move_up" | "move_down" | "move_any";
+export type ServerCondition =
+  | "price_above"
+  | "price_below"
+  | "move_up"
+  | "move_down"
+  | "move_any"
+  | "volume_jump"
+  | `${"rsi" | "sma" | "ema" | "macd"}_${"above" | "below"}`;
 
-export const SERVER_CHOICES = [
-  { id: "price_above", label: "Price at or above", isPrice: true },
-  { id: "price_below", label: "Price at or below", isPrice: true },
-  { id: "move_up", label: "Moves up in a day by", isPrice: false },
-  { id: "move_down", label: "Moves down in a day by", isPrice: false },
-  { id: "move_any", label: "Moves up or down in a day by", isPrice: false },
-] as const satisfies readonly AlertChoice<ServerCondition>[];
+type Choice = AlertChoice<ServerCondition>;
+type Trigger = AlertDraft["trigger"];
+
+/** On the price alone. The sample can check these, because it needs no bars for them. */
+export const PRICE_CHOICES: readonly [Choice, ...Choice[]] = [
+  { id: "price_above", group: "Price", label: "Price at or above", level: PRICE },
+  { id: "price_below", group: "Price", label: "Price at or below", level: PRICE },
+  { id: "move_up", group: "Day change", label: "Moves up in a day by", level: PERCENT },
+  { id: "move_down", group: "Day change", label: "Moves down in a day by", level: PERCENT },
+  { id: "move_any", group: "Day change", label: "Moves up or down in a day by", level: PERCENT },
+];
+
+const INDICATOR = {
+  group: "Indicator",
+  // Five minutes is the backend's own choice, so it stands first.
+  intervals: ["5m", ...ALERT_INTERVALS.filter((interval) => interval !== "5m")],
+  help: "Judged once, when a bar closes, so it never changes its mind inside a bar.",
+} as const;
+const MACD_HELP = `MACD of 12, 26 and 9 bars. ${INDICATOR.help}`;
+
+const indicator = (id: ServerCondition, label: string, rest: Partial<Choice>): Choice => ({
+  ...INDICATOR,
+  id,
+  label,
+  level: null,
+  ...rest,
+});
+
+/** Everything that the backend can check, with the numbers that people usually start from. */
+export const SERVER_CHOICES: readonly [Choice, ...Choice[]] = [
+  ...PRICE_CHOICES,
+  {
+    id: "volume_jump",
+    group: "Volume",
+    label: "Volume jumps",
+    level: "Times average",
+    intervals: ["5m", "1m", "15m"],
+    help: "A bar's volume beside the average of up to 20 bars before it today. Quiet for the first 5 bars.",
+  },
+  indicator("rsi_above", "RSI above", { level: "RSI level", period: "14" }),
+  indicator("rsi_below", "RSI below", { level: "RSI level", period: "14" }),
+  indicator("sma_above", "Closes above its average (SMA)", { period: "20" }),
+  indicator("sma_below", "Closes below its average (SMA)", { period: "20" }),
+  indicator("ema_above", "Closes above its average (EMA)", { period: "20" }),
+  indicator("ema_below", "Closes below its average (EMA)", { period: "20" }),
+  indicator("macd_above", "MACD histogram above", { level: "Histogram", help: MACD_HELP }),
+  indicator("macd_below", "MACD histogram below", { level: "Histogram", help: MACD_HELP }),
+];
 
 const MAX_NAME = 80;
-const START_PCT = "2.00";
 
-export const startLevel = (condition: ServerCondition, quote: Quote | undefined): string =>
-  condition.startsWith("price") ? (quote?.last.toFixed(2) ?? "") : START_PCT;
+export function startLevel(condition: ServerCondition, quote: Quote | undefined): string {
+  if (condition.startsWith("price")) return quote?.last.toFixed(2) ?? "";
+  if (condition.startsWith("move")) return "2.00";
+  if (condition === "volume_jump") return "3";
+  if (condition === "rsi_above") return "70";
+  if (condition === "rsi_below") return "30";
+  return condition.startsWith("macd") ? "0" : "";
+}
 
-function readTrigger(condition: ServerCondition, text: string): NewAlert["trigger"] | string {
+const wrong = (field: AlertProblem["field"], message: string): AlertProblem => ({ field, message });
+
+/** Any number, also below zero, or null. */
+const toNumber = (text: string): number | null => parseLevel("change_above", text);
+
+function readIndicator(condition: ServerCondition, input: AlertInput): Trigger | AlertProblem {
+  const [name, side] = condition.split("_") as ["rsi" | "sma" | "ema" | "macd", "above" | "below"];
+  const shared = { kind: "indicator", side, interval: input.interval } as const;
+  if (name === "macd") {
+    const level = toNumber(input.level);
+    if (level === null) return wrong("level", "Enter a number, for example 0 or -1.5.");
+    // The backend takes a period and doesn't use it: MACD is always 12, 26 and 9.
+    return { ...shared, indicator: "macd_histogram", period: 14, level };
+  }
+  const period = /^\d{1,3}$/.test(input.period.trim()) ? Number(input.period) : 0;
+  if (period < 2 || period > 400) return wrong("period", "Enter a number of bars from 2 to 400.");
+  if (name !== "rsi") return { ...shared, indicator: name, period, level: null };
+  const level = toNumber(input.level);
+  if (level === null || level <= 0 || level >= 100) {
+    return wrong("level", "Enter an RSI level between 0 and 100.");
+  }
+  return { ...shared, indicator: "rsi", period, level };
+}
+
+function readTrigger(condition: ServerCondition, input: AlertInput): Trigger | AlertProblem {
   if (condition === "price_above" || condition === "price_below") {
-    const level = parseLevel("price_above", text);
-    if (level === null) return "Enter a price above 0.";
+    const level = parseLevel("price_above", input.level);
+    if (level === null) return wrong("level", "Enter a price above 0.");
     const side = condition === "price_above" ? "above" : "below";
     return { kind: "price_level", side, level };
   }
-  const pct = parseLevel("change_above", text);
-  if (pct === null || pct <= 0 || pct > 100) return "Enter a percentage above 0, up to 100.";
-  const direction = ({ move_up: "up", move_down: "down", move_any: "either" } as const)[condition];
-  return { kind: "percent_move", direction, pct };
+  if (condition === "volume_jump") {
+    const multiple = toNumber(input.level);
+    if (multiple === null || multiple <= 1 || multiple > 1000) {
+      return wrong("level", "Enter how many times the average, more than 1 and up to 1000.");
+    }
+    return { kind: "volume_jump", multiple, interval: input.interval };
+  }
+  if (condition === "move_up" || condition === "move_down" || condition === "move_any") {
+    const pct = toNumber(input.level);
+    if (pct === null || pct <= 0 || pct > 100) {
+      return wrong("level", "Enter a percentage above 0, up to 100.");
+    }
+    const direction = ({ move_up: "up", move_down: "down", move_any: "either" } as const)[
+      condition
+    ];
+    return { kind: "percent_move", direction, pct };
+  }
+  return readIndicator(condition, input);
 }
 
 /** The alert to send, or why it can't be set. */
 export function readAlert(
   symbol: string,
   condition: ServerCondition,
-  text: string,
+  input: AlertInput,
   quote: Quote | undefined,
-): NewAlert | string {
-  const trigger = readTrigger(condition, text);
-  if (typeof trigger === "string") return trigger;
+): AlertDraft | AlertProblem {
+  const trigger = readTrigger(condition, input);
+  if ("field" in trigger) return trigger;
+  const instrument_id = toInstrumentId(symbol);
+  const alert = { name: nameOf(instrument_id, trigger), instrument_id, trigger };
+  if (trigger.kind === "volume_jump" || trigger.kind === "indicator") {
+    // Nobody here knows whether it is true now. So the backend waits for it to become true.
+    return { ...alert, fire_if_already_true: false };
+  }
   // The service would fire at once, which nobody means by an alert.
   if (quote && isTriggerMet(trigger, quote)) {
     const now =
       trigger.kind === "price_level"
         ? `the price is ${formatInr(quote.last)}`
         : `the day change is ${formatPercent(selectChangePct(quote))}`;
-    return `This is already true: ${now} now. Choose another level.`;
+    return wrong("level", `This is already true: ${now} now. Choose another level.`);
   }
-  const instrument_id = toInstrumentId(symbol);
-  return { name: nameOf(instrument_id, trigger), instrument_id, trigger };
+  return alert;
 }
 
-const nameOf = (instrumentId: string, trigger: ServerAlert["trigger"] | NewAlert["trigger"]) =>
+const nameOf = (instrumentId: string, trigger: ServerAlert["trigger"] | Trigger) =>
   `${toKey(instrumentId)}, ${triggerText(trigger)}`.slice(0, MAX_NAME);
 
 /** The name somebody gave an alert, or null when it only repeats the rule. */

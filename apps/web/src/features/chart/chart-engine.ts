@@ -15,6 +15,7 @@ import { fade, type ChartColors } from "./colors";
 import type { Drawing, Point } from "./drawings/drawing";
 import { barIndexAt, movePoint, priceStep, roundPrice, shapeOf } from "./drawings/geometry";
 import { IndicatorPlots } from "./indicator-plots";
+import { newsByBar, type NewsByBar, type NewsItem } from "./news-marks";
 import { PricePlot } from "./price-plot";
 import { chartTime } from "./series-data";
 import type { ChartStyle, IndicatorSettings } from "./settings";
@@ -32,6 +33,8 @@ export interface BarReading {
   previousClose: number | null;
   values: StudyValues;
   timeframe: Timeframe;
+  /** Titles of the news of this bar. */
+  news: readonly string[];
 }
 
 export interface ChartData {
@@ -55,6 +58,8 @@ export class ChartEngine {
   private readonly onReading: EngineOptions["onReading"];
   private readonly onPoint: EngineOptions["onPoint"];
   private model: ChartModel | null = null;
+  private news: readonly NewsItem[] = [];
+  private newsAt: NewsByBar = new Map();
   private hovered: number | null = null;
   /** How many bars the canvas holds. The model can be ahead of it. */
   private drawn = 0;
@@ -109,6 +114,7 @@ export class ChartEngine {
     if (latest) model.start(latest);
     scale.applyOptions({ timeVisible: model.timeframe !== "1d" && model.timeframe !== "1w" });
     this.price.setData(model);
+    this.placeNews(model);
     this.indicators.setData(model);
     if (same && before && range) {
       scale.setVisibleLogicalRange(carryRange(range, before.bars, model.bars));
@@ -136,7 +142,7 @@ export class ChartEngine {
       this.price.update(model, index);
       this.indicators.update(model, index);
     }
-    if (model.bars.length > drawn) this.price.drawMarkers(model);
+    if (model.bars.length > drawn) this.placeNews(model);
     this.markDrawn();
     if (this.hovered === null || this.hovered >= drawn - 1) this.report();
   }
@@ -184,6 +190,13 @@ export class ChartEngine {
     this.chart.clearCrosshairPosition();
   }
 
+  setNews(news: readonly NewsItem[]): void {
+    this.news = news;
+    if (!this.model) return;
+    this.placeNews(this.model);
+    this.report();
+  }
+
   setColors(colors: ChartColors): void {
     this.draw();
     this.chart.applyOptions(colorOptions(colors));
@@ -219,6 +232,12 @@ export class ChartEngine {
     this.chart.unsubscribeCrosshairMove(this.onCrosshair);
     this.chart.unsubscribeClick(this.onClick);
     this.chart.remove();
+  }
+
+  /** Also draws the marks of the orders, because the chart library takes all marks at once. */
+  private placeNews(model: ChartModel): void {
+    this.newsAt = newsByBar(this.news, model.bars, model.timeframe);
+    this.price.setNews(this.newsAt, model);
   }
 
   private markDrawn(): void {
@@ -268,7 +287,8 @@ export class ChartEngine {
     const values = model?.studies.values[index];
     if (!model || !bar || !values) return this.onReading(null);
     const previousClose = model.bars[index - 1]?.close ?? null;
-    this.onReading({ bar, previousClose, values, timeframe: model.timeframe });
+    const news = this.newsAt.get(bar.time) ?? [];
+    this.onReading({ bar, previousClose, values, timeframe: model.timeframe, news });
   }
 }
 

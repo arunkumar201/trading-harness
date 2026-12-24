@@ -221,16 +221,18 @@ def _event(
         return None
     link = clean_url(url)
     occurred = clean_time(when)
-    # Upstream ids are not always present, so derive one that stays the same between refreshes.
+    publisher = clean_text(source, 80) or "WorldMonitor"
+    # Stories are stored under this id, once each. Upstream ids are not always present, and a story
+    # may get another category later, so neither may change it.
     key = clean_text(row.get("id"), 120) or f"{text}|{link or occurred or ''}"
-    digest = hashlib.sha256(f"{category}|{key}".encode()).hexdigest()[:16]
+    digest = hashlib.sha256(f"{publisher}|{key}".encode()).hexdigest()[:16]
     return Event(
         id=digest,
         title=text,
         category=category,
         severity=severity,
         country=clean_country(country),
-        source=clean_text(source, 80) or "WorldMonitor",
+        source=publisher,
         url=link,
         occurred_at=occurred,
     )

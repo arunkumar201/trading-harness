@@ -57,6 +57,17 @@ export const stockNews = object({
   ),
 });
 
+/** The tool gives headlines alone. The route behind the news panel adds the stocks they touch. */
+export const worldNews = list(
+  object({
+    id: text,
+    title: text,
+    source: text,
+    url: nullable(text),
+    occurred_at: nullable(text),
+  }),
+);
+
 export const measures = object({
   since: text,
   sessions: number,

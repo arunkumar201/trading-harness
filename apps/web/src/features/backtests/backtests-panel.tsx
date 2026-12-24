@@ -2,7 +2,14 @@ import { useMutationState } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
 import { ApiError } from "@/api/client";
-import { keys, useBacktest, useBacktests, useRunBacktest } from "@/api/queries";
+import {
+  isActive,
+  keys,
+  useBacktest,
+  useBacktestJobs,
+  useBacktests,
+  useRunBacktest,
+} from "@/api/queries";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { RunRefused } from "@/components/run-refused";
 import { useIntents } from "@/workspace/preferences";
@@ -10,6 +17,7 @@ import { useIntents } from "@/workspace/preferences";
 import { BacktestForm } from "./backtest-form";
 import { CompareView } from "./compare-view";
 import { useComparedRuns } from "./compared-runs";
+import { JobView } from "./job-view";
 import { ResultView } from "./result-view";
 import { RunList } from "./run-list";
 
@@ -23,9 +31,14 @@ export function BacktestsPanel() {
   const wanted = useIntents((state) => state.backtestId);
   const { data: runs } = useBacktests();
   const newest = runs?.[0]?.id ?? null;
-  const { data: asked, error } = useBacktest(wanted);
+  const jobs = useBacktestJobs();
+  // A run that has no report yet isn't gone, so don't ask for it: the "not found" would stay in the cache.
+  const hasReport = jobs.isFetched && !jobs.data?.some(({ id }) => id === wanted);
+  const { data: asked, error } = useBacktest(hasReport ? wanted : null);
   const refusal = !asked && error instanceof ApiError && error.status === 404 ? error : null;
-  const selectedId = refusal ? newest : (wanted ?? newest);
+  // After a reload nothing is picked, so show the run that is still going.
+  const selectedId = refusal ? newest : (wanted ?? jobs.data?.find(isActive)?.id ?? newest);
+  const job = jobs.data?.find(({ id }) => id === selectedId);
   const ticked = useComparedRuns((state) => state.ids);
   // The backend keeps a limited number of runs, so a ticked one may be gone.
   const compared = ticked.filter((id) => runs?.some((run) => run.id === id));
@@ -63,7 +76,7 @@ export function BacktestsPanel() {
             // A promise, because `mutate` drops its callbacks when this panel closes during the run.
             onRun={(spec) =>
               void mutateAsync(spec).then(
-                (run) => select(run.id),
+                ({ id }) => select(id),
                 () => {}, // shown above the button
               )
             }
@@ -74,6 +87,7 @@ export function BacktestsPanel() {
           className="max-h-48 overflow-y-auto border-b @3xl:max-h-none @3xl:border-b-0"
         >
           <RunList
+            jobs={jobs.data ?? []}
             selectedId={isComparing ? null : selectedId}
             compared={compared}
             onSelect={select}
@@ -93,6 +107,10 @@ export function BacktestsPanel() {
           </p>
           {isComparing ? (
             <CompareView ids={compared} onClose={() => showComparison(false)} />
+          ) : !jobs.isFetched ? (
+            <LoadingState label="Loading the backtest" />
+          ) : job ? (
+            <JobView key={job.id} job={job} />
           ) : (
             <>
               {refusal && <RunRefused error={refusal} hasNewest={newest !== null} />}

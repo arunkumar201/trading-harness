@@ -69,7 +69,11 @@ class Settings(BaseSettings):
     chat_per_minute: int = Field(default=20, ge=1)
     backtests_per_minute: int = Field(default=10, ge=1)
     backtest_workers: int = Field(default=2, ge=1, le=16)
-    backtest_timeout_seconds: float = Field(default=120.0, gt=0)
+    backtest_timeout_seconds: float = Field(default=120.0, gt=0)  # the quick ones in the chat
+    # Of a background run, which a worker does. backtest_workers of them run at once.
+    backtest_run_seconds: float = Field(default=1800.0, gt=0)
+    backtest_memory_mb: int = Field(default=2048, ge=256)
+    backtests_waiting: int = Field(default=20, ge=1)  # waiting and running together
     draft_minutes: float = Field(default=5, gt=0, le=60)
     max_body_bytes: int = Field(default=64 * 1024, ge=1024)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

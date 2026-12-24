@@ -1,6 +1,7 @@
 import { useId } from "react";
 
-import { useBacktests } from "@/api/queries";
+import { isActive, useBacktests } from "@/api/queries";
+import type { BacktestJob } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
@@ -9,9 +10,18 @@ import { cn } from "@/lib/utils";
 
 import { MAX_COMPARED, toggleCompared } from "./compared-runs";
 import { toPercent } from "./comparison";
+import { JOB_STATES } from "./job-view";
 import { STRATEGY_INFO } from "./strategies";
 
+const rowClass = cn(
+  "flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-1.5 text-left hover:bg-accent",
+  "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+  "aria-[current]:bg-accent aria-[current]:shadow-[inset_2px_0_var(--primary)]",
+);
+
 interface RunListProps {
+  /** Runs without a report. */
+  jobs: readonly BacktestJob[];
   selectedId: string | null;
   /** The ticked runs that are still in the list. */
   compared: readonly string[];
@@ -19,7 +29,7 @@ interface RunListProps {
   onCompare: () => void;
 }
 
-export function RunList({ selectedId, compared, onSelect, onCompare }: RunListProps) {
+export function RunList({ jobs, selectedId, compared, onSelect, onCompare }: RunListProps) {
   const helpId = useId();
   const { data, error, refetch } = useBacktests();
   if (!data) {
@@ -27,11 +37,17 @@ export function RunList({ selectedId, compared, onSelect, onCompare }: RunListPr
     return <LoadingState label="Loading earlier backtests" rows={3} />;
   }
   if (!data.length) {
-    return <p className="p-3 text-muted-foreground">Backtests you run are listed here.</p>;
+    return (
+      <>
+        <JobList jobs={jobs} selectedId={selectedId} onSelect={onSelect} />
+        <p className="p-3 text-muted-foreground">Backtests that are done are listed here.</p>
+      </>
+    );
   }
   const isFull = compared.length >= MAX_COMPARED;
   return (
     <>
+      <JobList jobs={jobs} selectedId={selectedId} onSelect={onSelect} />
       {data.length > 1 && (
         <div className="sticky top-0 z-10 flex flex-col gap-1 border-b bg-card px-3 py-1.5">
           <Button
@@ -70,11 +86,7 @@ export function RunList({ selectedId, compared, onSelect, onCompare }: RunListPr
               type="button"
               aria-current={run.id === selectedId ? "true" : undefined}
               onClick={() => onSelect(run.id)}
-              className={cn(
-                "flex min-w-0 flex-1 flex-col gap-0.5 px-3 py-1.5 text-left hover:bg-accent",
-                "focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
-                "aria-[current]:bg-accent aria-[current]:shadow-[inset_2px_0_var(--primary)]",
-              )}
+              className={rowClass}
             >
               <span className="flex w-full items-baseline justify-between gap-2">
                 <span className="truncate font-medium">
@@ -93,5 +105,34 @@ export function RunList({ selectedId, compared, onSelect, onCompare }: RunListPr
         ))}
       </ul>
     </>
+  );
+}
+
+/** Runs without a report, above the finished ones. */
+function JobList({ jobs, selectedId, onSelect }: Omit<RunListProps, "compared" | "onCompare">) {
+  if (!jobs.length) return null;
+  return (
+    <ul aria-label="Backtests without a result">
+      {jobs.map((job) => (
+        <li key={job.id} className="flex border-b">
+          <button
+            type="button"
+            aria-current={job.id === selectedId ? "true" : undefined}
+            onClick={() => onSelect(job.id)}
+            className={rowClass}
+          >
+            <span className="flex w-full items-baseline justify-between gap-2">
+              <span className="truncate font-medium">{STRATEGY_INFO[job.strategy].title}</span>
+              <span className="text-muted-foreground">{JOB_STATES[job.state]}</span>
+            </span>
+            <span className="text-xs text-muted-foreground">
+              {isActive(job)
+                ? `${job.progress.done} of ${job.progress.total} sessions`
+                : formatDateTime(job.created_at)}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
   );
 }

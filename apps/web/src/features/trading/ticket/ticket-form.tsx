@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
 import {
@@ -37,6 +37,7 @@ const SIDES = [
   { value: "BUY", label: "Buy" },
   { value: "SELL", label: "Sell" },
 ] as const satisfies readonly { value: Side; label: string }[];
+const ONLY_SELL = SIDES.map((side) => ({ ...side, disabled: side.value === "BUY" }));
 const TYPES = ORDER_TYPES.map((value) => ({ value, label: value }));
 const PICKS = [25, 50, 100] as const;
 
@@ -55,7 +56,13 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
   const { kind } = useApi();
   const exchange = exchangeOf(symbol);
   const least = toNumber(account.limits.tick_size);
-  const [draft, setDraft] = useState(() => draftFrom(seed, exchange, least));
+  const [draft, setDraft] = useState(() => {
+    const first = draftFrom(seed, exchange, least);
+    // An empty form starts with what can be done. A side that someone asked for is never swapped.
+    return !seed && account.trading_state === "REDUCING"
+      ? { ...first, side: "SELL" as Side }
+      : first;
+  });
   // Changes only when the price moves into another band, so ticks don't redraw the form.
   const selectStep = useCallback(
     (quote: Quote | undefined) => tickSize(quote?.last, exchange, least),
@@ -68,6 +75,10 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
   const form = useRef<HTMLFormElement>(null);
   const quantity = useRef<HTMLInputElement>(null);
   const blocked = account.trading_state === "HALTED" || refused;
+  const onlySells = account.trading_state === "REDUCING";
+
+  const buyIsOff = onlySells && draft.side === "BUY";
+  const offId = useId();
 
   useEffect(() => {
     if (focusRequest) quantity.current?.focus();
@@ -84,6 +95,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
   };
 
   const review = () => {
+    if (buyIsOff) return;
     const problems = validate(symbol, draft, account, readLast(), priceOf);
     setErrors(problems);
     if (Object.keys(problems).length) {
@@ -137,7 +149,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
         ticket={reviewing}
         account={account}
         isPending={placement.isPending}
-        blocked={blocked}
+        blocked={blocked || (onlySells && reviewing.side === "BUY")}
         onBack={backToForm}
         onPlace={() => {
           void placement.send(reviewing).then((answered) => answered && backToForm());
@@ -157,80 +169,98 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
         review();
       }}
     >
-      <fieldset disabled={blocked} className="min-h-0 flex-1 overflow-y-auto">
-        <div className="flex flex-col gap-3 p-3">
-          <SegmentedControl
-            legend="Side"
-            value={draft.side}
-            options={SIDES}
-            onChange={(side) => change({ ...draft, side })}
-          />
-          <div className="flex flex-col gap-1.5">
+      <div
+        role="region"
+        aria-label="Order form"
+        // With every field off nothing in here takes focus, and the keyboard must still scroll it.
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+        tabIndex={blocked ? 0 : undefined}
+        className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <fieldset disabled={blocked}>
+          <div className="flex flex-col gap-3 p-3">
             <SegmentedControl
-              legend="Order type"
-              value={draft.type}
-              options={TYPES}
-              className="text-xs"
-              onChange={(type) => change(withType(draft, type, readLast(), exchange, least))}
+              legend="Side"
+              value={draft.side}
+              options={onlySells ? ONLY_SELL : SIDES}
+              onChange={(side) => change({ ...draft, side })}
             />
-            <p className="text-xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
-          </div>
-          <NumberField
-            label="Quantity"
-            unit="shares"
-            inputMode="numeric"
-            inputRef={quantity}
-            value={draft.quantity}
-            error={errors?.quantity}
-            onChange={(text) => change({ ...draft, quantity: text })}
-            onStep={(direction) => {
-              const next = (parseQuantity(draft.quantity) ?? 0) + direction;
-              change({ ...draft, quantity: String(Math.max(1, next)) });
-            }}
-          >
-            <div className="flex gap-1.5">
-              {PICKS.map((percent) => (
-                <Button
-                  key={percent}
-                  type="button"
-                  variant="secondary"
-                  size="xs"
-                  className="flex-1"
-                  aria-label={`${percent}% of what you can ${draft.side === "BUY" ? "buy" : "sell"}`}
-                  onClick={() => pick(percent)}
-                >
-                  {percent}%
-                </Button>
-              ))}
+            <div className="flex flex-col gap-1.5">
+              <SegmentedControl
+                legend="Order type"
+                value={draft.type}
+                options={TYPES}
+                className="text-xs"
+                onChange={(type) => change(withType(draft, type, readLast(), exchange, least))}
+              />
+              <p className="text-xs text-muted-foreground">{typeHelp(draft.type, kind)}</p>
             </div>
-          </NumberField>
-          {needsTrigger(draft.type) && (
             <NumberField
-              label="Trigger price"
-              unit={`₹, steps of ${step.toFixed(2)}`}
-              inputMode="decimal"
-              value={draft.trigger}
-              error={errors?.trigger}
-              onChange={(trigger) => change({ ...draft, trigger })}
-              onStep={(direction) => stepPrice("trigger", direction)}
-            />
-          )}
-          {needsPrice(draft.type) && (
-            <NumberField
-              label="Limit price"
-              unit={`₹, steps of ${step.toFixed(2)}`}
-              inputMode="decimal"
-              value={draft.price}
-              error={errors?.price}
-              onChange={(price) => change({ ...draft, price })}
-              onStep={(direction) => stepPrice("price", direction)}
-            />
-          )}
-        </div>
-      </fieldset>
+              label="Quantity"
+              unit="shares"
+              inputMode="numeric"
+              inputRef={quantity}
+              value={draft.quantity}
+              error={errors?.quantity}
+              onChange={(text) => change({ ...draft, quantity: text })}
+              onStep={(direction) => {
+                const next = (parseQuantity(draft.quantity) ?? 0) + direction;
+                change({ ...draft, quantity: String(Math.max(1, next)) });
+              }}
+            >
+              <div className="flex gap-1.5">
+                {PICKS.map((percent) => (
+                  <Button
+                    key={percent}
+                    type="button"
+                    variant="secondary"
+                    size="xs"
+                    className="flex-1"
+                    aria-label={`${percent}% of what you can ${draft.side === "BUY" ? "buy" : "sell"}`}
+                    onClick={() => pick(percent)}
+                  >
+                    {percent}%
+                  </Button>
+                ))}
+              </div>
+            </NumberField>
+            {needsTrigger(draft.type) && (
+              <NumberField
+                label="Trigger price"
+                unit={`₹, steps of ${step.toFixed(2)}`}
+                inputMode="decimal"
+                value={draft.trigger}
+                error={errors?.trigger}
+                onChange={(trigger) => change({ ...draft, trigger })}
+                onStep={(direction) => stepPrice("trigger", direction)}
+              />
+            )}
+            {needsPrice(draft.type) && (
+              <NumberField
+                label="Limit price"
+                unit={`₹, steps of ${step.toFixed(2)}`}
+                inputMode="decimal"
+                value={draft.price}
+                error={errors?.price}
+                onChange={(price) => change({ ...draft, price })}
+                onStep={(direction) => stepPrice("price", direction)}
+              />
+            )}
+          </div>
+        </fieldset>
+      </div>
       <div className="flex flex-col gap-3 border-t p-3">
         <ValueLines order={toOrder(symbol, draft)} account={account} />
-        <Button type="submit" disabled={blocked || placement.isPending}>
+        {buyIsOff && !blocked && (
+          <p id={offId} className="text-xs text-destructive">
+            Only sells are allowed now. Choose Sell to go on.
+          </p>
+        )}
+        <Button
+          type="submit"
+          disabled={blocked || buyIsOff || placement.isPending}
+          aria-describedby={buyIsOff ? offId : undefined}
+        >
           Review order
         </Button>
       </div>

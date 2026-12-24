@@ -12,7 +12,16 @@ import { useCallback } from "react";
 
 import type { HarnessApi } from "./client";
 import { useApi } from "./context";
-import type { AccountSnapshot, BacktestSpec, OrderTicket, Timeframe } from "./types";
+import type {
+  AccountSnapshot,
+  BacktestJob,
+  BacktestSpec,
+  EventFilter,
+  Layout,
+  OrderTicket,
+  Timeframe,
+  TradingState,
+} from "./types";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -38,16 +47,19 @@ export const keys = {
   forecasts: (symbol: string, horizon: number) => ["forecasts", "stock", symbol, horizon],
   forecastHistory: (symbol: string, horizon: number) => ["forecasts", "history", symbol, horizon],
   account: ["paper", "account"],
+  orders: ["paper", "orders"],
   risk: ["paper", "risk"],
   performance: ["paper", "performance"],
   limits: ["paper", "limits"],
   users: ["users"],
   audit: ["audit"],
   backtests: ["backtests"],
+  backtestJobs: ["backtest-jobs"],
   // Not under "backtests", which a new run refreshes.
   backtestRules: ["backtest-rules"],
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
+  layouts: ["layouts"],
   conversations: ["conversations"],
   conversation: (id: string) => ["conversations", id],
 } as const;
@@ -147,11 +159,12 @@ export const useRefreshBars = () => {
   );
 };
 
-export const useEvents = (limit = 50) => {
+export const useEvents = (limit = 50, filter: EventFilter = {}) => {
   const api = useApi();
   return useQuery({
-    queryKey: [...keys.events, limit],
-    queryFn: ({ signal }) => api.getEvents(limit, { signal }),
+    queryKey: [...keys.events, limit, filter],
+    queryFn: ({ signal }) => api.getEvents(limit, { ...filter, signal }),
+    enabled: filter.symbols?.length !== 0,
     refetchInterval: 2 * MINUTE,
   });
 };
@@ -184,6 +197,21 @@ export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapsh
     // Waiting orders fill on the server without this page asking, so look again now and then.
     refetchInterval: 5 * SECOND,
     ...(select ? { select } : {}),
+  });
+};
+
+/**
+ * Orders from before the ones that the account carries. The account is what follows a waiting order
+ * closely, so this looks again only now and then.
+ */
+export const useOrderHistory = () => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: keys.orders,
+    queryFn: ({ pageParam, signal }) => api.getOrders(pageParam, { signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: MINUTE,
   });
 };
 
@@ -253,6 +281,7 @@ const refreshAccount = (client: QueryClient, error: Error | null) => {
   const fresh = Promise.all(
     [keys.account, keys.risk, keys.audit].map((queryKey) => client.invalidateQueries({ queryKey })),
   );
+  void client.invalidateQueries({ queryKey: keys.orders });
   return error ? undefined : fresh;
 };
 
@@ -274,20 +303,36 @@ export const useCancelOrder = () => {
   });
 };
 
-export const useKillSwitch = () => {
-  const api = useApi();
+/** A change of the trading state answers with the whole account, so it shows at once. */
+function useStateChange<T>(change: (request: T) => Promise<AccountSnapshot>) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ engaged, reason }: { engaged: boolean; reason: string }) =>
-      api.setKillSwitch(engaged, reason),
+    mutationFn: change,
     onSuccess: async (account) => {
       // An answer that was asked for before the change would put the old state back on screen.
       await client.cancelQueries({ queryKey: keys.account });
       client.setQueryData(keys.account, account);
-      for (const queryKey of [keys.risk, keys.audit]) void client.invalidateQueries({ queryKey });
+      // A stop also cancels waiting orders.
+      for (const queryKey of [keys.risk, keys.audit, keys.orders]) {
+        void client.invalidateQueries({ queryKey });
+      }
     },
     onError: (error) => refreshAccount(client, error),
   });
+}
+
+export const useKillSwitch = () => {
+  const api = useApi();
+  return useStateChange(({ engaged, reason }: { engaged: boolean; reason: string }) =>
+    api.setKillSwitch(engaged, reason),
+  );
+};
+
+export const useTradingState = () => {
+  const api = useApi();
+  return useStateChange(({ state, reason }: { state: TradingState; reason: string }) =>
+    api.setTradingState(state, reason),
+  );
 };
 
 export const useBacktests = () => {
@@ -324,16 +369,82 @@ export const useBacktestReports = (ids: readonly string[]) => {
   return useQueries({ queries: ids.map((id) => backtestQuery(api, id)) });
 };
 
+/** Both lists: a run that ends moves from one to the other. */
+export const refreshBacktests = (client: QueryClient) =>
+  Promise.all([
+    client.invalidateQueries({ queryKey: keys.backtestJobs }),
+    client.invalidateQueries({ queryKey: keys.backtests, exact: true }),
+  ]);
+
+export const isActive = ({ state }: BacktestJob) => state === "queued" || state === "running";
+
+/** Runs without a report. Asked every second while one of them waits or runs. */
+export const useBacktestJobs = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: keys.backtestJobs,
+    queryFn: async ({ signal }) => {
+      const before = client.getQueryData<BacktestJob[]>(keys.backtestJobs) ?? [];
+      const jobs = await api.listBacktestJobs({ signal });
+      if (before.some(({ id }) => !jobs.some((job) => job.id === id))) {
+        // One is done, so it is in the other list now.
+        void client.invalidateQueries({ queryKey: keys.backtests, exact: true });
+      }
+      return jobs;
+    },
+    refetchInterval: ({ state }) => (state.data?.some(isActive) ? SECOND : false),
+  });
+};
+
+export const useCancelBacktest = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.cancelBacktest(id),
+    onSettled: () => refreshBacktests(client),
+  });
+};
+
 export const useRunBacktest = () => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
     mutationKey: keys.runBacktest,
-    mutationFn: (spec: BacktestSpec) => api.runBacktest(spec),
-    onSuccess: (run) => {
-      client.setQueryData(keys.backtest(run.id), run);
-      return client.invalidateQueries({ queryKey: keys.backtests, exact: true });
+    mutationFn: (spec: BacktestSpec) => api.startBacktest(spec),
+    onSuccess: ({ id, run }) => {
+      if (run) client.setQueryData(keys.backtest(id), run);
+      return refreshBacktests(client);
     },
+  });
+};
+
+export const useLayouts = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.layouts,
+    queryFn: ({ signal }) => api.listLayouts({ signal }),
+  });
+};
+
+const refreshLayouts = (client: QueryClient) =>
+  client.invalidateQueries({ queryKey: keys.layouts });
+
+export const useSaveLayout = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (layout: Layout) => api.saveLayout(layout),
+    onSettled: () => refreshLayouts(client),
+  });
+};
+
+export const useDeleteLayout = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (name: string) => api.deleteLayout(name),
+    onSettled: () => refreshLayouts(client),
   });
 };
 

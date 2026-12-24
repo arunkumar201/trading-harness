@@ -3,7 +3,7 @@ import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
-import { AlertForm } from "./alert-form";
+import { AlertForm, PERCENT, PRICE } from "./alert-form";
 import { AlertList } from "./alert-list";
 import { useAlerts } from "./alert-store";
 import {
@@ -19,7 +19,7 @@ import { NotifyToggle } from "./notify-toggle";
 const choice = (id: Condition) => ({
   id,
   label: CONDITION_LABEL[id],
-  isPrice: isPriceCondition(id),
+  level: isPriceCondition(id) ? PRICE : PERCENT,
 });
 const CHOICES = [
   choice("price_above"),
@@ -27,6 +27,8 @@ const CHOICES = [
   choice("change_above"),
   choice("change_below"),
 ] as const;
+
+const wrong = (message: string) => ({ field: "level", message }) as const;
 
 /** Alerts for a backend that can't keep them. */
 export function BrowserAlerts() {
@@ -42,17 +44,20 @@ export function BrowserAlerts() {
         symbol={symbol}
         choices={CHOICES}
         startLevel={(condition, quote) => measure(condition, quote)?.toFixed(2) ?? ""}
-        onAdd={(condition, text, quote) => {
+        onAdd={(condition, { level: text }, quote) => {
           const level = parseLevel(condition, text);
           if (level === null) {
-            return isPriceCondition(condition)
-              ? "Enter a price above 0."
-              : "Enter a percentage, for example 2 or -1.5.";
+            return wrong(
+              isPriceCondition(condition)
+                ? "Enter a price above 0."
+                : "Enter a percentage, for example 2 or -1.5.",
+            );
           }
           const rule = { symbol, condition, level };
           const problem = whyNotNow(rule, quote);
-          if (!problem) add(rule);
-          return problem;
+          if (problem) return wrong(problem);
+          add(rule);
+          return null;
         }}
       />
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -65,7 +70,11 @@ export function BrowserAlerts() {
         )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t px-2.5 py-1.5 text-xs text-muted-foreground">
-        <p>Alerts are kept in this browser and checked only while this page is open.</p>
+        <p>
+          The backend can&apos;t keep alerts now, so they are kept in this browser and checked only
+          while this page is open. Close it and they stop. Alerts on volume and indicators need a
+          backend with live prices.
+        </p>
         <SamplePricesBadge />
         <NotifyToggle />
       </div>

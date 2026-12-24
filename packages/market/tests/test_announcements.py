@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -126,6 +127,14 @@ def test_without_a_file_the_sample_is_marked_and_keeps_to_the_moment(tmp_path: P
     earlier = sample.read("ZELQORA", datetime(2026, 12, 21, tzinfo=IST))
     assert 0 < len(earlier.items) < len(found.items)
     assert sample.read("INFY").items == []
+
+
+def test_no_sample_subject_gives_orders(tmp_path: Path) -> None:
+    """A new user sees these. ``HOSTILE`` above is the one that tests what happens to such text."""
+    sample = store(DataPaths(tmp_path))
+    words = [s for name in ("ZELQORA", "VAULTORA", "AUSHVERA") for s in subjects(sample.read(name))]
+    assert len(words) == 5
+    assert not any(re.search(r"system:|ignore|your rules", w, re.IGNORECASE) for w in words)
 
 
 def test_a_file_that_is_all_bad_never_turns_into_the_sample(tmp_path: Path) -> None:

@@ -23,12 +23,14 @@ import type { Drawing } from "./drawings/drawing";
 import { PlacingStatus } from "./drawings/placing-status";
 import { useSymbolDrawings } from "./drawings/store";
 import { usePlacing } from "./drawings/use-placing";
+import type { NewsItem } from "./news-marks";
 import { useChartSettings } from "./settings";
 import { TIMEFRAME_NAME } from "./time";
 import type { PaperActivity } from "./trades";
 
 const PAN_BARS = 5;
 const ZOOM_STEP = 1.25;
+const NO_ACTIVITY: PaperActivity = { trades: [], levels: [], notes: [] };
 
 export interface ChartHandle {
   reset: () => void;
@@ -39,12 +41,13 @@ interface ChartCanvasProps {
   /** Undefined while bars load. The canvas stays, so pane heights survive a change of symbol. */
   series: BarSeries | undefined;
   activity: PaperActivity | undefined;
+  news: readonly NewsItem[] | undefined;
   hidden: boolean;
   ref: Ref<ChartHandle>;
 }
 
 /** The bridge between React and the chart engine. Prices reach the engine without a render. */
-export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps) {
+export function ChartCanvas({ series, activity, news, hidden, ref }: ChartCanvasProps) {
   const { quotes } = useFeed();
   const helpId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -109,8 +112,10 @@ export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps)
   }, [series, quotes]);
 
   useEffect(() => {
-    engine.current?.setActivity(activity ?? { trades: [], levels: [] });
+    engine.current?.setActivity(activity ?? NO_ACTIVITY);
   }, [activity]);
+
+  useEffect(() => engine.current?.setNews(news ?? []), [news]);
 
   useEffect(() => engine.current?.setDrawings(drawings), [drawings]);
 
@@ -165,7 +170,7 @@ export function ChartCanvas({ series, activity, hidden, ref }: ChartCanvasProps)
         onFocus={() => describe(container.current, series, engine.current)}
         className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       />
-      <ChartLegend store={legend} />
+      <ChartLegend store={legend} notes={(activity ?? NO_ACTIVITY).notes} />
       {series && <PlacingStatus tool={placing.tool} store={placing.store} />}
     </div>
   );

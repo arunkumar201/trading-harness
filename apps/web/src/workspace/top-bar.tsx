@@ -5,7 +5,7 @@ import { useAssistantView } from "@/features/chat";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { AccountStrip } from "@/features/trading";
 
-import { openLayouts } from "./layouts/store";
+import { openLayouts } from "./layouts/dialog-store";
 import { openPalette } from "./palette-store";
 import { usePreferences } from "./preferences";
 import { StatusMenu } from "./status-menu";

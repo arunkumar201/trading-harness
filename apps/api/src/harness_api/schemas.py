@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, Self
 from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
 from harness.paper import OrderTicket, OrderView, TradingState
-from harness.research import BacktestMetrics, BacktestReport
+from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
 from harness_research.mapping import LinkedEvent
@@ -174,8 +174,27 @@ class EventsMeta(BaseModel):
     detail: str
 
 
+class EventImpactView(BaseModel):
+    symbol: str
+    direction: Literal["up", "down", "unclear"]
+    strength: Literal["low", "medium", "high"]
+    reason: str = Field(description="May quote the title, so it is untrusted text.")
+    rule_id: str
+    source_url: str | None = Field(description="Where the rule comes from.")
+
+
+class StoredEvent(Event):
+    """An event with the stocks it bears on. An explanation, not a forecast."""
+
+    available_at: datetime = Field(description="When this app first had it.")
+    impacts: list[EventImpactView] = Field(
+        description="At most 8, the strongest first. With symbols or a sector, only those."
+    )
+    linked_stocks: int = Field(description="How many stocks there are, also past the 8.")
+
+
 class EventList(BaseModel):
-    events: list[Event]
+    events: list[StoredEvent]
     meta: EventsMeta
 
 
@@ -193,10 +212,32 @@ class EventImpactList(BaseModel):
     meta: EventImpactsMeta
 
 
-class BacktestRun(BaseModel):
+class BacktestRequest(BacktestSpec):
+    """A strategy is chosen by name and version. The API runs no code that a caller sends."""
+
+    strategy_version: int | None = Field(
+        default=None, ge=1, description="Leave empty for the newest."
+    )
+    force: bool = Field(default=False, description="Run it again, although a report exists.")
+
+
+class BacktestProgress(BaseModel):
+    done: int
+    total: int  # sessions
+
+
+class BacktestJob(BaseModel):
     id: str
     created_at: datetime
-    report: BacktestReport
+    state: Literal["queued", "running", "done", "failed", "canceled"]
+    strategy: str
+    progress: BacktestProgress
+    cancel_requested: bool
+    error: str | None
+
+
+class BacktestRun(BacktestJob):
+    report: BacktestReport | None  # once the state is done
 
 
 class BacktestRunSummary(BaseModel):
@@ -209,6 +250,7 @@ class BacktestRunSummary(BaseModel):
 
 class BacktestRunList(BaseModel):
     runs: list[BacktestRunSummary]
+    jobs: list[BacktestJob]
 
 
 class CalibrationGroup(BaseModel):
@@ -481,6 +523,45 @@ class ConfirmDraftRequest(_Body):
     """``draft_hash`` comes from the draft on the person's screen."""
 
     draft_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+PlainName = Annotated[str, Field(pattern=r"^[A-Za-z0-9_.-]{1,40}$")]
+Share = Annotated[float, Field(ge=0, le=100, allow_inf_nan=False)]
+
+
+class LayoutChart(_Body):
+    """How the chart looks. Null keeps what is on the screen."""
+
+    timeframe: Literal["1m", "5m", "15m", "1h", "1d", "1w"] | None
+    style: Literal["candles", "line"] | None
+    indicators: dict[PlainName, bool] = Field(max_length=50)
+
+
+class Layout(_Body):
+    """A saved screen. It holds no stock, watchlist or order.
+
+    ``panels`` may name one that this version doesn't have: the screen skips it and says so. Raise
+    ``version`` when an old reader would get a new layout wrong.
+    """
+
+    version: Literal[1]
+    name: str = Field(min_length=1, max_length=60, pattern=r"^\S([^\p{Cc}]*\S)?$")
+    panels: list[PlainName] = Field(max_length=50)
+    sizes: dict[PlainName, dict[PlainName, Share]] = Field(
+        max_length=20, description="Percent of a group that each of its parts takes."
+    )
+    chart: LayoutChart
+
+    @field_validator("sizes")
+    @classmethod
+    def _few_parts(cls, value: dict[str, dict[str, float]]) -> dict[str, dict[str, float]]:
+        if any(len(parts) > 20 for parts in value.values()):
+            raise ValueError("a group has at most 20 parts")
+        return value
+
+
+class LayoutList(BaseModel):
+    layouts: list[Layout]
 
 
 class KillSwitchRequest(_Body):

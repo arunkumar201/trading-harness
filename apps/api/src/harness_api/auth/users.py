@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
 from harness_api.context import Role
-from harness_api.db import LoginSessionRow, Sessions, UserRow
+from harness_api.db import LayoutRow, LoginSessionRow, Sessions, UserRow
 from harness_api.http import ApiError
 
 _LOOK_EVERY = 5.0
@@ -141,6 +141,7 @@ class Users:
             user = await self._must_get(session, name)
             await self._audit.add(session, "user.remove", before=_shown(user))
             await self._end_sessions(session, user.id)
+            await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(UserRow).where(UserRow.id == user.id))
             await self._keep_an_admin(session, "This is the last admin. Make another one first.")
         self._on_change()

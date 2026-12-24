@@ -12,7 +12,8 @@ from harness.calendar import IST
 _INSTANT = re.compile(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)")
 _DAY = re.compile(r"\b\d{4}-\d\d-\d\d\b")
 _RUPEES = re.compile(r"(-?)₹(\d[\d,]*(?:\.\d+)?)")
-_ID = re.compile(r"\s*\b(?:Run id )?[0-9a-f]{32}\b\.?")
+# "as ID." loses the id and keeps the full stop. "Run id ID." goes as a whole.
+_ID = re.compile(r"\s+as [0-9a-f]{32}\b|\s*\b(?:Run id )?[0-9a-f]{32}\b\.?")
 
 
 _SCORE = re.compile(r"Score (\d+)/100: (strong buy|buy|wait|sell|strong sell)\b")

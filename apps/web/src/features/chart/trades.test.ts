@@ -35,7 +35,7 @@ describe("paperActivity", () => {
         }),
       ],
     });
-    const { trades, levels } = paperActivity(account, "TCS");
+    const { trades, levels, notes } = paperActivity(account, "TCS");
     expect(trades.map(({ side, quantity }) => [side, quantity])).toEqual([
       ["BUY", 10],
       ["SELL", 4],
@@ -44,6 +44,11 @@ describe("paperActivity", () => {
       ["Avg 10", 99.5],
       ["Sell 6 limit", 90],
       ["Sell 6 trigger", 91],
+    ]);
+    expect(notes).toEqual([
+      "Holding 10 at 99.50",
+      "Buy 10 waits, at market",
+      "Sell 6 waits, limit 90.00, trigger 91.00",
     ]);
   });
 });

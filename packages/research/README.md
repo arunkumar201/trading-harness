@@ -83,7 +83,8 @@ is made-up sample news and the report says so. The same goes for company announc
 bears on, which way, how strongly, under which rule and on what evidence. An event is anything
 with `id`, `title` and `country`. It uses no model. `explain_events` groups the answer by headline and
 reason for the `get_event_impacts` tool, `GET /api/v1/intelligence/impacts` and `/impacts`. The news
-researcher adds the links of its stock to the headline they come from, so a report cites both.
+researcher adds the links of its stock to the headline they come from, so a report cites both. The app also
+stores the links with each news event, for the headlines and the chart.
 
 - The links are rules, not forecasts, and every place that shows them says so.
 - Events are read only where a reason could be stated: fighting in West Asia, fighting between India

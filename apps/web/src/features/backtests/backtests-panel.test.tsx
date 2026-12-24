@@ -3,11 +3,19 @@ import { useState } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
-import type { BacktestRun, BacktestRunSummary, BacktestSpec } from "@/api/types";
+import type {
+  BacktestJob,
+  BacktestRun,
+  BacktestRunCard,
+  BacktestRunSummary,
+  BacktestSpec,
+  BacktestStarted,
+} from "@/api/types";
 import { renderPanel, SAMPLE_META } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { BacktestsPanel } from ".";
+import { groupReasons } from "./reasons";
 import { useComparedRuns } from "./compared-runs";
 import { compare, drawdowns } from "./comparison";
 import { formValues, toSpec, useChanges, USUAL_RULES, validate } from "./form-state";
@@ -76,6 +84,41 @@ function makeRun(id: string, spec: Partial<BacktestSpec> = {}): BacktestRun {
   };
 }
 
+/** A run whose orders went through the paper account, as the worker's do. */
+function makePaperRun(id: string): BacktestRun {
+  const run = makeRun(id);
+  Object.assign(run.report, {
+    engine: "paper",
+    strategy_version: 1,
+    figures: {
+      orders_filled: 78,
+      orders_refused: { "Paper trading is stopped: a loss limit.": 212 },
+      orders_cancelled: {
+        "The order is worth about ₹203,278.00, over the ₹200,000.00 limit for one order.": 1,
+        "The order is worth about ₹200,486.50, over the ₹200,000.00 limit for one order.": 1,
+      },
+      stopped_on: "2025-05-27",
+    },
+    run_card: {
+      versions: { data: "d1", code: "c1", limits: "1-l1", charges: "NSE-2024-10-01-r1" },
+      commit: "test-commit",
+      uncommitted: true,
+      result_hash: "h1",
+      spec: {
+        limits: {
+          max_order_value: "200000.00",
+          max_position_pct: 25,
+          max_sector_pct: 50,
+          max_open_positions: 10,
+          max_daily_loss: "30000.00",
+          max_drawdown_pct: 20,
+        },
+      },
+    },
+  } satisfies Partial<BacktestRun["report"]>);
+  return run;
+}
+
 const summary = (id: string): BacktestRunSummary => ({
   id,
   created_at: "2026-12-22T06:00:00Z",
@@ -92,14 +135,20 @@ beforeEach(() => {
 });
 
 it("runs a backtest with the values in the form and shows the result", async () => {
-  const runBacktest = vi.fn(async (spec: BacktestSpec) => makeRun("new", spec));
-  const { user } = renderPanel(<BacktestsPanel />, { listBacktests: async () => [], runBacktest });
+  const startBacktest = vi.fn(async (spec: BacktestSpec) => ({
+    id: "new",
+    run: makeRun("new", spec),
+  }));
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    startBacktest,
+  });
   expect(await screen.findByText("No backtest to show")).toBeVisible();
   const lookback = screen.getByLabelText("Lookback, sessions");
   await user.clear(lookback);
   await user.type(lookback, "60");
   await user.click(screen.getByRole("button", { name: "Run backtest" }));
-  expect(runBacktest).toHaveBeenCalledWith({
+  expect(startBacktest).toHaveBeenCalledWith({
     strategy: "momentum",
     symbols: null,
     start: null,
@@ -128,8 +177,11 @@ it("runs a backtest with the values in the form and shows the result", async () 
 });
 
 it("explains a wrong value next to its field and does not run", async () => {
-  const runBacktest = vi.fn();
-  const { user } = renderPanel(<BacktestsPanel />, { listBacktests: async () => [], runBacktest });
+  const startBacktest = vi.fn();
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    startBacktest,
+  });
   const held = screen.getByLabelText("Stocks to hold");
   await user.clear(held);
   await user.type(held, "2.5");
@@ -139,7 +191,7 @@ it("explains a wrong value next to its field and does not run", async () => {
   expect(held).toHaveAccessibleDescription("Enter a whole number from 1 to 200.");
   expect(held).toHaveFocus();
   expect(screen.getByText("Pick a day after the start.")).toBeVisible();
-  expect(runBacktest).not.toHaveBeenCalled();
+  expect(startBacktest).not.toHaveBeenCalled();
 });
 
 it("accepts every value that the backend accepts", () => {
@@ -170,7 +222,7 @@ it("shows a dash for a number that can't be worked out", async () => {
 it("shows why a run failed and lets the person run again", async () => {
   const { user } = renderPanel(<BacktestsPanel />, {
     listBacktests: async () => [],
-    runBacktest: () => Promise.reject(new ApiError("no_history", "Not enough price history.")),
+    startBacktest: () => Promise.reject(new ApiError("no_history", "Not enough price history.")),
   });
   await user.click(screen.getByRole("button", { name: "Run backtest" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Not enough price history.");
@@ -188,12 +240,12 @@ function Tabs() {
 }
 
 it("shows how a run ended when the person looked at another tab meanwhile", async () => {
-  let end: { ok: (run: BacktestRun) => void; fail: (error: Error) => void } | undefined;
+  let end: { ok: (started: BacktestStarted) => void; fail: (error: Error) => void } | undefined;
   const runs = [summary("old"), summary("older")];
   const { user } = renderPanel(<Tabs />, {
     listBacktests: async () => [...runs],
     getBacktest: async (id) => makeRun(id),
-    runBacktest: () => new Promise((ok, fail) => (end = { ok, fail })),
+    startBacktest: () => new Promise((ok, fail) => (end = { ok, fail })),
   });
   const other = screen.getByRole("button", { name: "Other tab" });
   const list = await screen.findByRole("list", { name: "Earlier backtests" });
@@ -210,7 +262,7 @@ it("shows how a run ended when the person looked at another tab meanwhile", asyn
   expect(screen.queryByRole("alert")).toBeNull();
   await user.click(other);
   runs.unshift(summary("new"));
-  await act(async () => end?.ok(makeRun("new")));
+  await act(async () => end?.ok({ id: "new", run: makeRun("new") }));
   await user.click(other);
   expect(await screen.findByRole("row", { name: "Run id new" })).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
@@ -315,6 +367,70 @@ it("says in the run card how to run the same test again", async () => {
   ).toBeVisible();
 });
 
+it("says how many orders were refused and cancelled, and why", async () => {
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => makePaperRun("a"),
+  });
+  const table = await screen.findByRole("table", { name: "What happened to the orders" });
+  expect(
+    within(table)
+      .getAllByRole("row")
+      .map((row) => row.textContent),
+  ).toEqual([
+    "OutcomeOrders",
+    "Filled78",
+    "RefusedPaper trading is stopped: a loss limit.212",
+    "CancelledThe order is worth about ₹…, over the ₹200,000.00 limit for one order.2",
+  ]);
+  expect(screen.getByText("A risk limit stopped trading on 27 May 2025.")).toBeVisible();
+  const card = screen.getByRole("table", { name: "Run card" });
+  for (const above of [screen.getByRole("table", { name: "Where the costs went" }), table]) {
+    expect(above.compareDocumentPosition(card)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  }
+});
+
+it("says that a quick estimate has no orders and no limits", async () => {
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => makeRun("a"),
+  });
+  expect(await screen.findByText(/A quick estimate sends no orders/)).toBeVisible();
+  expect(screen.getByRole("row", { name: /^Risk limits None/ })).toBeVisible();
+});
+
+it("puts the versions and the limits on the run card", async () => {
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => makePaperRun("a"),
+  });
+  const card = within(await screen.findByRole("table", { name: "Run card" }));
+  for (const name of [
+    "Strategy Momentum, version 1",
+    "Price data version d1",
+    "Charges Zerodha, rates NSE-2024-10-01-r1",
+    "Risk limits ₹2,00,000 in one order, 25% in one stock, 50% in one sector, 10 stocks at once, " +
+      "stops after losing ₹30,000 in a day, or 20% from the peak, version 1-l1",
+    "Code version c1, commit test-co with changes",
+    "Result hash h1",
+  ]) {
+    expect(card.getByRole("row", { name })).toBeVisible();
+  }
+});
+
+it("puts reasons together that differ only in their numbers, most often first", () => {
+  expect(
+    groupReasons({ "INFY has no price.": 1, "TCS has no price.": 3, "Lost ₹5 of ₹9.": 2 }),
+  ).toEqual([
+    { text: "TCS has no price.", count: 3 },
+    { text: "Lost ₹5 of ₹9.", count: 2 },
+    { text: "INFY has no price.", count: 1 },
+  ]);
+  expect(groupReasons({ "Lost ₹5 of ₹9.": 1, "Lost ₹1,234.5 of ₹9.": 1 })).toEqual([
+    { text: "Lost ₹… of ₹9.", count: 2 },
+  ]);
+});
+
 const compareAll = async (runs: BacktestRun[]) => {
   const view = renderPanel(<BacktestsPanel />, {
     listBacktests: async () => runs.map(({ id }) => summary(id)),
@@ -366,6 +482,40 @@ it.each(changed)("says so when two runs differ in %s", async (name, change) => {
   expect(screen.getAllByText("Different")).toHaveLength(1);
 });
 
+const cardChanged: [string, (card: BacktestRunCard) => void][] = [
+  ["price data version", (card) => (card.versions.data = "d2")],
+  ["charges", (card) => (card.versions.charges = "NSE-2026-04-01-r2")],
+  ["risk limits", (card) => (card.spec.limits.max_position_pct = 10)],
+  // A limit that the row doesn't name.
+  ["risk limits", (card) => (card.versions.limits = "1-l2")],
+];
+
+it.each(cardChanged)("says so when two run cards differ in %s", async (name, change) => {
+  const other = makePaperRun("b");
+  if (other.report.run_card) change(other.report.run_card);
+  await compareAll([makePaperRun("a"), other]);
+  expect(screen.getByRole("note", { name: "Different tests" })).toHaveTextContent(
+    `Different: ${name}.`,
+  );
+  expect(screen.getAllByText("Different")).toHaveLength(1);
+});
+
+it("compares two runs on other code without a notice", async () => {
+  const other = makePaperRun("b");
+  if (other.report.run_card) other.report.run_card.versions.code = "c2";
+  await compareAll([makePaperRun("a"), other]);
+  expect(screen.queryByRole("note", { name: "Different tests" })).not.toBeInTheDocument();
+  expect(screen.getByRole("row", { name: /^Code version c1.* c2/ })).toBeVisible();
+});
+
+it("says what differs between a quick estimate and a run on the paper account", async () => {
+  await compareAll([makeRun("a"), makePaperRun("b")]);
+  // The estimate didn't record its data version, so that one isn't known to differ.
+  expect(screen.getByRole("note", { name: "Different tests" })).toHaveTextContent(
+    "Different: worked out, charges, risk limits.",
+  );
+});
+
 it("compares four runs at most, and leaves the comparison for a run that is asked for", async () => {
   const { user } = renderPanel(<BacktestsPanel />, {
     listBacktests: async () => ["a", "b", "c", "d", "e"].map(summary),
@@ -383,11 +533,14 @@ it("compares four runs at most, and leaves the comparison for a run that is aske
 });
 
 it("builds the form from the limits that the backend gives", async () => {
-  const runBacktest = vi.fn(async (spec: BacktestSpec) => makeRun("new", spec));
+  const startBacktest = vi.fn(async (spec: BacktestSpec) => ({
+    id: "new",
+    run: makeRun("new", spec),
+  }));
   const { lookback } = USUAL_RULES.numbers;
   const { user } = renderPanel(<BacktestsPanel />, {
     listBacktests: async () => [],
-    runBacktest,
+    startBacktest,
     getBacktestRules: async () => ({
       strategies: ["mean_reversion"],
       costs: ["dhan", "zero"],
@@ -405,7 +558,7 @@ it("builds the form from the limits that the backend gives", async () => {
   await user.clear(field);
   await user.type(field, "45");
   await user.click(screen.getByRole("button", { name: "Run backtest" }));
-  expect(runBacktest).toHaveBeenCalledWith(
+  expect(startBacktest).toHaveBeenCalledWith(
     expect.objectContaining({ strategy: "mean_reversion", costs: "dhan", lookback: 45 }),
   );
 });
@@ -429,4 +582,88 @@ it("shows the newest run, and says so, when the one of a link isn't there", asyn
   expect(result.getByRole("alert")).toHaveTextContent(
     "There is no backtest with that id. Below is the newest one.",
   );
+});
+
+const makeJob = (extra: Partial<BacktestJob> = {}): BacktestJob => ({
+  id: "j1",
+  created_at: "2026-12-22T06:00:00Z",
+  strategy: "momentum",
+  state: "running",
+  progress: { done: 200, total: 614 },
+  cancel_requested: false,
+  error: null,
+  ...extra,
+});
+
+it("shows a run that is still going after a reload, then its result", async () => {
+  let jobs = [makeJob()];
+  const runs: BacktestRunSummary[] = [summary("old")];
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [...runs],
+    listBacktestJobs: async () => jobs,
+    getBacktest: async (id) => makeRun(id),
+  });
+  expect(await screen.findByText("Momentum: running")).toBeVisible();
+  expect(screen.getByRole("progressbar", { name: "Sessions done" })).toHaveAttribute(
+    "value",
+    "200",
+  );
+  jobs = [];
+  runs.unshift(summary("j1"));
+  const done = { timeout: 3000 };
+  expect(await screen.findByRole("table", { name: "Run card" }, done)).toBeVisible();
+  const list = within(await screen.findByRole("list", { name: "Earlier backtests" }));
+  await waitFor(() => expect(list.getAllByRole("listitem")).toHaveLength(2));
+});
+
+it("doesn't ask for the report of a run that is still going, so a link to it never says it is gone", async () => {
+  useIntents.setState({ backtestId: "j1" });
+  const runs = [summary("old")];
+  let jobs = [makeJob()];
+  const getBacktest = vi.fn(async (id: string) => {
+    if (id === "j1" && jobs.length) throw new ApiError("not_found", "It has no report.", 404);
+    return makeRun(id);
+  });
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [...runs],
+    listBacktestJobs: async () => jobs,
+    getBacktest,
+  });
+  expect(await screen.findByText("Momentum: running")).toBeVisible();
+  expect(getBacktest).not.toHaveBeenCalledWith("j1", expect.anything());
+  jobs = [];
+  runs.unshift(summary("j1"));
+  expect(await screen.findByRole("table", { name: "Run card" }, { timeout: 3000 })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("queues a run, and cancels it", async () => {
+  let jobs: BacktestJob[] = [];
+  const cancelBacktest = vi.fn(async () => {
+    jobs = [makeJob({ state: "canceled" })];
+  });
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    listBacktestJobs: async () => jobs,
+    startBacktest: async () => {
+      jobs = [makeJob({ state: "queued", progress: { done: 0, total: 614 } })];
+      return { id: "j1", run: null };
+    },
+    cancelBacktest,
+  });
+  await user.click(await screen.findByRole("button", { name: "Run backtest" }));
+  expect(await screen.findByText("Momentum: waiting")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(cancelBacktest).toHaveBeenCalledWith("j1");
+  expect(await screen.findByText("Momentum: cancelled")).toBeVisible();
+});
+
+it("says why a run in the background failed", async () => {
+  const error = "The backtest took longer than 1800 seconds.";
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [],
+    listBacktestJobs: async () => [makeJob({ state: "failed", error })],
+  });
+  await user.click(await screen.findByRole("button", { name: /Momentum\s*Failed/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(error);
 });

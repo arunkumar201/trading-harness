@@ -1,5 +1,5 @@
 import type { AccountSnapshot, Bar, Money, Side, Timeframe } from "@/api/types";
-import { formatQuantity } from "@/lib/format";
+import { formatPrice, formatQuantity } from "@/lib/format";
 import { toNumber } from "@/lib/money";
 
 import { barTimeAt, isIntraday, istDay } from "./time";
@@ -22,6 +22,8 @@ export interface PriceLevel {
 export interface PaperActivity {
   trades: Trade[];
   levels: PriceLevel[];
+  /** The holding and each waiting order in words: a market order has no price to draw a line at. */
+  notes: string[];
 }
 
 export interface TradeMarker {
@@ -44,6 +46,7 @@ export function paperActivity(account: AccountSnapshot, symbol: string): PaperAc
     }));
 
   const levels: PriceLevel[] = [];
+  const notes: string[] = [];
   const position = account.positions.find((item) => item.symbol === symbol);
   if (position && position.quantity !== 0) {
     levels.push({
@@ -52,6 +55,9 @@ export function paperActivity(account: AccountSnapshot, symbol: string): PaperAc
       price: toNumber(position.average_price),
       title: `Avg ${formatQuantity(position.quantity)}`,
     });
+    notes.push(
+      `Holding ${formatQuantity(position.quantity)} at ${formatPrice(position.average_price)}`,
+    );
   }
   for (const order of orders) {
     if (order.status !== "OPEN" && order.status !== "PARTIAL") continue;
@@ -64,8 +70,13 @@ export function paperActivity(account: AccountSnapshot, symbol: string): PaperAc
     };
     add("limit", order.price);
     add("trigger", order.trigger_price);
+    const prices = [
+      order.price !== null && `limit ${formatPrice(order.price)}`,
+      order.trigger_price !== null && `trigger ${formatPrice(order.trigger_price)}`,
+    ].filter(Boolean);
+    notes.push(`${name} waits, ${prices.join(", ") || "at market"}`);
   }
-  return { trades, levels };
+  return { trades, levels, notes };
 }
 
 /**

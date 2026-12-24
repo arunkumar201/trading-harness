@@ -1,4 +1,10 @@
-import { ORDER_TYPES, type OrderStatus, type OrderType, type Side } from "../../types";
+import {
+  ORDER_TYPES,
+  type OrderStatus,
+  type OrderType,
+  type Side,
+  type TradingState,
+} from "../../types";
 import { isRecord } from "../storage";
 
 /** Everything here is in whole paise and whole shares, so sums are exact. */
@@ -48,6 +54,8 @@ export interface AccountState {
   orders: StoredOrder[];
   nextOrder: number;
   kill: { engaged: boolean; reason: string | null };
+  /** Set while only sells are taken, with the reason. An account saved by an older version has none. */
+  onlySells?: string | null;
   /** Equity at the previous close, which the daily loss is measured from. */
   dayStart: SessionEquity;
   /** Equity at each close since the account opened. An account saved by an older version has none. */
@@ -69,6 +77,16 @@ export const LIMITS = {
 export function isBalanced({ cash, holdings, charges, realised }: AccountState): boolean {
   const cost = holdings.reduce((sum, holding) => sum + holding.cost, 0);
   return cash + cost + charges - realised === STARTING_CASH;
+}
+
+/** What new orders the account takes now, and why not every one. */
+export function tradingOf({ kill, onlySells }: AccountState): {
+  trading_state: TradingState;
+  trading_state_reason: string | null;
+} {
+  if (kill.engaged) return { trading_state: "HALTED", trading_state_reason: kill.reason };
+  const reason = onlySells ?? null;
+  return { trading_state: reason === null ? "ACTIVE" : "REDUCING", trading_state_reason: reason };
 }
 
 const isWhole = (value: unknown): value is number => Number.isSafeInteger(value);
@@ -106,12 +124,13 @@ const isOrder = (value: unknown): boolean =>
 /** Browser storage can be edited or half written, so a saved account is checked before it is used. */
 export function isAccountState(value: unknown): value is AccountState {
   if (!isRecord(value)) return false;
-  const { kill, dayStart, closes, holdings, orders } = value;
+  const { kill, onlySells, dayStart, closes, holdings, orders } = value;
   return (
     ["seed", "cash", "realised", "charges", "nextOrder"].every((name) => isWhole(value[name])) &&
     isRecord(kill) &&
     typeof kill["engaged"] === "boolean" &&
     orNull(isText, kill["reason"]) &&
+    (onlySells === undefined || orNull(isText, onlySells)) &&
     isSessionEquity(dayStart) &&
     (closes === undefined || (Array.isArray(closes) && closes.every(isSessionEquity))) &&
     Array.isArray(holdings) &&

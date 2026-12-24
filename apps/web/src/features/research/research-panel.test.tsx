@@ -317,3 +317,16 @@ it("shows the newest run, and says so, when the one of a link isn't there", asyn
     "There is no research run with the id gone. Below is the newest one.",
   );
 });
+
+it("says when no AI model wrote the report, and which one did", async () => {
+  const facts = renderPanel(<ResearchPanel />, withReport({ model: "facts only (no AI model)" }));
+  expect(await screen.findByRole("note")).toHaveTextContent("No AI model wrote this.");
+  // Both columns stay, so that a case for or against can't be missed.
+  expect(screen.getByRole("heading", { name: "For the stock" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Against the stock" })).toBeVisible();
+  expect(screen.getAllByText("Nothing was found.")).toHaveLength(2);
+  facts.unmount();
+  renderPanel(<ResearchPanel />, withReport());
+  expect(await screen.findByText(/Written by the AI model/)).toHaveTextContent("test-model");
+  expect(screen.queryByRole("note")).toBeNull();
+});

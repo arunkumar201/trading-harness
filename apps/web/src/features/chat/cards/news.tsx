@@ -1,11 +1,11 @@
-import type { AnnouncementsData, EventsData, ImpactsData } from "@/api/types";
+import type { AnnouncementsData, ImpactsData } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { safeUrl } from "@/lib/safe-url";
 
 import { Note } from "./parts";
-import type { stockNews } from "./shapes";
+import type { stockNews, worldNews } from "./shapes";
 
 /** Strangers wrote these words. They are shown as plain text, and a link says where it goes. */
 
@@ -35,7 +35,7 @@ export function StockNewsView({ data }: { data: ReturnType<typeof stockNews> }) 
   );
 }
 
-export function EventsView({ data }: { data: EventsData["events"] }) {
+export function EventsView({ data }: { data: ReturnType<typeof worldNews> }) {
   return (
     <>
       <ul className="divide-y">
