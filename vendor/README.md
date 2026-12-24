@@ -45,8 +45,8 @@ the others has a GitHub issue.
 
 ## Zelvara chat UI
 
-`apps/web/src/features/chat` (`markdown-view.tsx`, `message-queue.tsx`, `tool-steps.tsx`, the
-composer and bubble styles) is adapted from `apps/web/src/components/chat-core` and
+`apps/web/src/features/chat` (`runtime.ts`, `thread.tsx`, `tool-group.tsx`, `tool-row.tsx`,
+`markdown-view.tsx`, `message-queue.tsx`, and the composer, bubble and action styles) is adapted from `apps/web/src/components/chat-core` and
 `components/assistant-ui` of [zelvara-agentic-platform](https://github.com/arunkumar201/zelvara-agentic-platform),
 commit `6c069573e750d2d006ecae700ade3d6821d1da57`, Apache-2.0. Its license is in
 `apps/web/src/vendor/zelvara/`. It was rewritten for our stream and our tool cards.

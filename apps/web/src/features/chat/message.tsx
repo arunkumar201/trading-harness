@@ -65,13 +65,14 @@ export const Message = memo(function Message({ message, isLast, onRetry }: Messa
           {/* A second answer in its place would hide a card that waits, or was used. */}
           {isLast && !tools.some((tool) => resultDraft(tool) || resultProposal(tool)) && (
             <Button
-              size="xs"
+              size="icon-xs"
               variant="ghost"
               className="text-muted-foreground"
+              aria-label="Answer again"
+              title="Answer again"
               onClick={() => onRetry(message.id)}
             >
               <RotateCcwIcon aria-hidden />
-              Answer again
             </Button>
           )}
         </div>
@@ -84,9 +85,11 @@ function Copy({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <Button
-      size="xs"
+      size="icon-xs"
       variant="ghost"
       className="text-muted-foreground"
+      aria-label={copied ? "Copied" : "Copy"}
+      title={copied ? "Copied" : "Copy"}
       onBlur={() => setCopied(false)}
       onClick={() => {
         // Refused outside https. Then the word on the button doesn't change.
@@ -97,7 +100,6 @@ function Copy({ text }: { text: string }) {
       }}
     >
       {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-      {copied ? "Copied" : "Copy"}
     </Button>
   );
 }
@@ -105,7 +107,7 @@ function Copy({ text }: { text: string }) {
 function Failure({ message, onRetry }: Pick<MessageProps, "message" | "onRetry">) {
   const traded = message.mayHaveTraded;
   return (
-    <div className="flex flex-col items-start gap-1.5 border-l-2 border-destructive pl-2">
+    <div className="flex flex-col items-start gap-1.5 rounded-md border border-destructive bg-destructive/10 p-3">
       <p className="text-destructive">{message.error}</p>
       {traded && (
         <p>

@@ -102,14 +102,14 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
     <>
       <MessageQueue />
       <form
-        className="relative p-2"
+        className="@container relative p-2"
         onSubmit={(event) => {
           event.preventDefault();
           send();
         }}
       >
         {open && <SlashMenu id={menuId} commands={matches} active={index} onPick={pick} />}
-        <div className="flex flex-col gap-1 rounded-2xl border border-input bg-background p-1.5 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+        <div className="flex flex-col gap-1 rounded-2xl border border-input bg-background p-1.5 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 @max-md:flex-row @max-md:items-end">
           <textarea
             ref={box}
             rows={1}
@@ -121,10 +121,10 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
             aria-activedescendant={open ? optionId(menuId, index) : undefined}
             onChange={(event) => change(event.target.value)}
             onKeyDown={onKeyDown}
-            className="field-sizing-content max-h-48 min-h-8 w-full resize-none bg-transparent px-2 py-1.5 outline-none"
+            className="field-sizing-content max-h-48 min-h-8 w-full min-w-0 resize-none bg-transparent px-2 py-1.5 outline-none"
           />
-          <div className="flex items-center justify-between gap-2">
-            <span className="px-2 text-2xs text-muted-foreground">
+          <div className="flex items-center justify-between gap-2 @max-md:shrink-0">
+            <span className="px-2 text-2xs text-muted-foreground @max-md:hidden">
               {running ? "Enter sends it after this answer" : "Shift+Enter for a new line"}
             </span>
             {running ? (
