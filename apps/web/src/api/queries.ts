@@ -1,4 +1,5 @@
 import {
+  keepPreviousData,
   queryOptions,
   useInfiniteQuery,
   useMutation,
@@ -19,6 +20,7 @@ import type {
   Layout,
   OrderTicket,
   Timeframe,
+  TradingState,
 } from "./types";
 
 const SECOND = 1000;
@@ -35,6 +37,7 @@ export const keys = {
   bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
   events: ["events"],
   announcements: (ticker: string) => ["announcements", ticker],
+  announcementFeed: (tickers: readonly string[] | null) => ["announcement-feed", tickers],
   impacts: (ticker: string | null) => ["impacts", ticker],
   forecastRankings: (horizon: number, allowExperimental: boolean) => [
     "forecasts",
@@ -45,10 +48,14 @@ export const keys = {
   forecasts: (symbol: string, horizon: number) => ["forecasts", "stock", symbol, horizon],
   forecastHistory: (symbol: string, horizon: number) => ["forecasts", "history", symbol, horizon],
   account: ["paper", "account"],
+  orders: ["paper", "orders"],
   risk: ["paper", "risk"],
   performance: ["paper", "performance"],
   limits: ["paper", "limits"],
   users: ["users"],
+  permissions: ["permissions"],
+  me: ["me"],
+  mySessions: ["me", "sessions"],
   audit: ["audit"],
   backtests: ["backtests"],
   backtestJobs: ["backtest-jobs"],
@@ -90,6 +97,30 @@ export const useSession = () => {
 export const useUsers = () => {
   const api = useApi();
   return useQuery({ queryKey: keys.users, queryFn: ({ signal }) => api.listUsers({ signal }) });
+};
+
+/** What each role may do. It only changes with a new version of the backend. */
+export const usePermissions = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.permissions,
+    queryFn: ({ signal }) => api.listPermissions({ signal }),
+    staleTime: Infinity,
+  });
+};
+
+/** Your own login. */
+export const useOwnAccount = () => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.me, queryFn: ({ signal }) => api.getOwnAccount({ signal }) });
+};
+
+export const useOwnSessions = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.mySessions,
+    queryFn: ({ signal }) => api.listOwnSessions({ signal }),
+  });
 };
 
 /** Every limit, to edit. Not refreshed by itself, so that nothing moves under the person's hands. */
@@ -175,6 +206,17 @@ export const useAnnouncements = (ticker: string) => {
   });
 };
 
+/** Several companies in one list. Every company when `tickers` is null. */
+export const useAnnouncementFeed = (tickers: readonly string[] | null, enabled: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.announcementFeed(tickers),
+    queryFn: ({ signal }) => api.getAnnouncementFeed(tickers, { signal }),
+    enabled,
+    staleTime: 5 * MINUTE,
+  });
+};
+
 /** Every stock when `ticker` is null. */
 export const useImpacts = (ticker: string | null) => {
   const api = useApi();
@@ -194,6 +236,29 @@ export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapsh
     // Waiting orders fill on the server without this page asking, so look again now and then.
     refetchInterval: 5 * SECOND,
     ...(select ? { select } : {}),
+  });
+};
+
+const selectSynthetic = (account: AccountSnapshot) => account.synthetic;
+
+/**
+ * Whether the account strip already says that everything is a sample. A panel with sample data then
+ * needs no badge of its own.
+ */
+export const useAccountIsSample = (): boolean => useAccount(selectSynthetic).data === true;
+
+/**
+ * Orders from before the ones that the account carries. The account is what follows a waiting order
+ * closely, so this looks again only now and then.
+ */
+export const useOrderHistory = () => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: keys.orders,
+    queryFn: ({ pageParam, signal }) => api.getOrders(pageParam, { signal }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor,
+    refetchInterval: MINUTE,
   });
 };
 
@@ -263,6 +328,7 @@ const refreshAccount = (client: QueryClient, error: Error | null) => {
   const fresh = Promise.all(
     [keys.account, keys.risk, keys.audit].map((queryKey) => client.invalidateQueries({ queryKey })),
   );
+  void client.invalidateQueries({ queryKey: keys.orders });
   return error ? undefined : fresh;
 };
 
@@ -284,20 +350,36 @@ export const useCancelOrder = () => {
   });
 };
 
-export const useKillSwitch = () => {
-  const api = useApi();
+/** A change of the trading state answers with the whole account, so it shows at once. */
+function useStateChange<T>(change: (request: T) => Promise<AccountSnapshot>) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ engaged, reason }: { engaged: boolean; reason: string }) =>
-      api.setKillSwitch(engaged, reason),
+    mutationFn: change,
     onSuccess: async (account) => {
       // An answer that was asked for before the change would put the old state back on screen.
       await client.cancelQueries({ queryKey: keys.account });
       client.setQueryData(keys.account, account);
-      for (const queryKey of [keys.risk, keys.audit]) void client.invalidateQueries({ queryKey });
+      // A stop also cancels waiting orders.
+      for (const queryKey of [keys.risk, keys.audit, keys.orders]) {
+        void client.invalidateQueries({ queryKey });
+      }
     },
     onError: (error) => refreshAccount(client, error),
   });
+}
+
+export const useKillSwitch = () => {
+  const api = useApi();
+  return useStateChange(({ engaged, reason }: { engaged: boolean; reason: string }) =>
+    api.setKillSwitch(engaged, reason),
+  );
+};
+
+export const useTradingState = () => {
+  const api = useApi();
+  return useStateChange(({ state, reason }: { state: TradingState; reason: string }) =>
+    api.setTradingState(state, reason),
+  );
 };
 
 export const useBacktests = () => {
@@ -413,10 +495,30 @@ export const useDeleteLayout = () => {
   });
 };
 
-export const useConversations = () => {
+export const useConversations = (search = "") => {
   const api = useApi();
   return useQuery({
-    queryKey: keys.conversations,
-    queryFn: ({ signal }) => api.listConversations({ signal }),
+    queryKey: search ? [...keys.conversations, "search", search] : keys.conversations,
+    queryFn: ({ signal }) => api.listConversations({ signal, search }),
+    // The old hits stay on the screen while the next letters are looked for.
+    placeholderData: keepPreviousData,
+  });
+};
+
+export const useRenameConversation = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, title }: { id: string; title: string }) => api.renameConversation(id, title),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.conversations }),
+  });
+};
+
+export const useDeleteConversation = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.deleteConversation(id),
+    onSettled: () => client.invalidateQueries({ queryKey: keys.conversations }),
   });
 };

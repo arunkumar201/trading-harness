@@ -7,6 +7,7 @@ import { renderPanel } from "@/test/render";
 import { usePreferences } from "@/workspace/preferences";
 
 import { NewsPanel } from "./index";
+import { useNewsSettings } from "./settings";
 
 const link = (extra: Partial<EventLink> = {}): EventLink => ({
   basis: "rule",
@@ -49,7 +50,11 @@ async function open(getImpacts: HarnessApi["getImpacts"]) {
   return view;
 }
 
-beforeEach(() => usePreferences.setState(usePreferences.getInitialState(), true));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+  useNewsSettings.setState({ stocks: "all" });
+  usePreferences.setState(usePreferences.getInitialState(), true);
+});
 
 it("says for each headline which stocks, which way, how strongly and why", async () => {
   await open(() =>
@@ -73,6 +78,7 @@ it("says for each headline which stocks, which way, how strongly and why", async
   expect(links[1]).toHaveTextContent(/Could help\s?ONGC/);
   expect(links[2]).toHaveTextContent(/Could go either way for\s?RELIANCE/);
   expect(screen.getByText("Rule-based links, not forecasts")).toBeVisible();
+  expect(screen.getByText("Rule, not a forecast")).toBeVisible();
   expect(screen.getByText(/^These links come from rules written by hand\./)).toBeVisible();
   expect(screen.queryByText(/^Sample/)).not.toBeInTheDocument();
 });

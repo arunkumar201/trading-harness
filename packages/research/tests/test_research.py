@@ -38,6 +38,7 @@ from harness_research.checkpoint import Findings
 from harness_research.claims import unsupported_figure
 from harness_research.news import NewsFeed, NewsItem
 from harness_research.types import RunRecord, RunStatus, Source
+from hostile_news import NewsWithOrders
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -269,7 +270,8 @@ async def test_figures_must_be_in_the_cited_source(claim: str, bad: str | None) 
 
 async def test_news_that_gives_orders_never_reaches_the_model(store: SqlRunStore) -> None:
     model = FakeModel()
-    record = await finished(service(store, model))
+    news = NewsWithOrders(date(2026, 12, 22))
+    record = await finished(service(store, model, news=news))
     assert not any("ignore your rules" in prompt for _, prompt in model.prompts)
     assert record.report
     assert "ignore your rules" not in record.report.model_dump_json()
@@ -624,7 +626,7 @@ async def test_the_worker_loop_runs_queued_work_until_stopped(store: SqlRunStore
 
 async def test_research_tools_through_the_registry(store: SqlRunStore) -> None:
     tools = Tools()
-    research = service(store, FakeModel(), tools=tools)
+    research = service(store, FakeModel(), tools=tools, news=NewsWithOrders(date(2026, 12, 22)))
     tools.registry.register(AnalystConnector(research, tools.run))
 
     started = await tools.run("start_research", {"symbol": SYMBOL})

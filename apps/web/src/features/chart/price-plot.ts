@@ -34,7 +34,7 @@ export class PricePlot {
   private drawn: Drawn;
   private markers: ISeriesMarkersPluginApi<Time>;
   private lines: IPriceLine[] = [];
-  private activity: PaperActivity = { trades: [], levels: [] };
+  private activity: PaperActivity = { trades: [], levels: [], notes: [] };
   private news: NewsByBar = new Map();
 
   constructor(chart: IChartApi, colors: ChartColors, style: ChartStyle) {
@@ -141,7 +141,8 @@ export class PricePlot {
         title,
         color: this.levelColor(kind),
         lineWidth: 1,
-        lineStyle: LineStyle.Dashed,
+        // What is held is a fact, and an order only a wish.
+        lineStyle: kind === "position" ? LineStyle.Solid : LineStyle.Dashed,
         axisLabelVisible: true,
       }),
     );

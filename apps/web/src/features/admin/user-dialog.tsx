@@ -22,11 +22,26 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-import { ActionResult } from "./action-result";
-import { useAdminAction } from "./use-admin-action";
+import { USER_NAME, USER_NAME_HELP } from "@/features/auth/gates";
+import { isLongEnough, MIN_PASSWORD } from "@/features/auth/password-form";
+import { ActionResult } from "@/features/session/action-result";
+import { useAdminAction } from "@/features/session/use-admin-action";
 
-const MIN_PASSWORD = 12;
-const NAME = /^[a-z0-9][a-z0-9._-]{0,31}$/;
+// Without the ones that look alike, since it may be read out over the phone.
+const LETTERS = "abcdefghjkmnpqrstuvwxyz23456789"; // pragma: allowlist secret
+
+/** 16 characters, which is about 79 random bits. */
+function randomPassword(): string {
+  const picked: string[] = [];
+  while (picked.length < 16) {
+    // A byte past the last full round would make the first letters likelier.
+    for (const byte of crypto.getRandomValues(new Uint8Array(32))) {
+      const letter = byte < 248 ? LETTERS[byte % 31] : undefined;
+      if (letter && picked.length < 16) picked.push(letter);
+    }
+  }
+  return [0, 4, 8, 12].map((start) => picked.slice(start, start + 4).join("")).join("-");
+}
 const ROLE_HELP: Record<Role, string> = {
   viewer: "Looks at everything but the users, and changes nothing.",
   trader: "Also places and cancels paper orders, stops trading, and uses the chat and backtests.",
@@ -36,12 +51,14 @@ const ROLE_HELP: Record<Role, string> = {
 interface Props {
   /** Null to add one. */
   user: User | null;
+  /** This is the person at the screen. */
+  isSelf?: boolean;
   /** Nobody else is there yet, so it has to be an admin. */
   first?: boolean;
   onDone: (words: string) => void;
 }
 
-export function UserDialog({ user, first = false, onDone }: Props) {
+export function UserDialog({ user, isSelf = false, first = false, onDone }: Props) {
   const action = useAdminAction();
   const [open, setOpen] = useState(false);
   return (
@@ -64,11 +81,12 @@ export function UserDialog({ user, first = false, onDone }: Props) {
           <DialogDescription>
             {user
               ? "A new role counts from their next click. A new password signs them out everywhere."
-              : "Give them the password yourself. This app doesn't show it again."}
+              : "Give them the password yourself. It is temporary: they choose their own at the first sign-in, within 7 days."}
           </DialogDescription>
         </DialogHeader>
         <UserForm
           user={user}
+          isSelf={isSelf}
           startRole={user?.role ?? (first ? "admin" : "viewer")}
           action={action}
           onDone={(words) => {
@@ -83,12 +101,13 @@ export function UserDialog({ user, first = false, onDone }: Props) {
 
 interface FormProps {
   user: User | null;
+  isSelf: boolean;
   startRole: Role;
   action: ReturnType<typeof useAdminAction>;
   onDone: (words: string) => void;
 }
 
-function UserForm({ user, startRole, action, onDone }: FormProps) {
+function UserForm({ user, isSelf, startRole, action, onDone }: FormProps) {
   const api = useApi();
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -96,21 +115,24 @@ function UserForm({ user, startRole, action, onDone }: FormProps) {
   // The password stays in its field and out of React state, so it goes away with the dialog.
   const passwordField = useRef<HTMLInputElement>(null);
   const [role, setRole] = useState<Role>(startRole);
+  const [copied, setCopied] = useState("");
+  // They have to pass a made-up one on, so they have to see it.
+  const [shown, setShown] = useState(false);
   const [problem, setProblem] = useState<{ field: "name" | "password"; text: string } | null>(null);
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     const name = user?.name ?? nameField.current?.value.trim().toLowerCase() ?? "";
     const password = passwordField.current?.value ?? "";
-    if (!user && !NAME.test(name)) {
+    if (!user && !USER_NAME.test(name)) {
       setProblem({
         field: "name",
-        text: "Use up to 32 letters, digits, dots, dashes or underscores, starting with a letter or digit.",
+        text: USER_NAME_HELP,
       });
       return nameField.current?.focus();
     }
     // By character, as the backend counts.
-    if ((!user || password) && [...password].length < MIN_PASSWORD) {
+    if ((!user || password) && !isLongEnough(password)) {
       setProblem({ field: "password", text: `Use at least ${MIN_PASSWORD} characters.` });
       return passwordField.current?.focus();
     }
@@ -185,22 +207,50 @@ function UserForm({ user, startRole, action, onDone }: FormProps) {
             {ROLE_HELP[role]}
           </p>
         </div>
-        <div className="grid gap-2">
-          <Label htmlFor={`${id}-password`}>
-            {user ? "New password (empty keeps the old one)" : "Password"}
-          </Label>
-          <Input
-            ref={passwordField}
-            id={`${id}-password`}
-            type="password"
-            autoComplete="new-password"
-            spellCheck={false}
-            maxLength={1024}
-            readOnly={action.busy}
-            {...invalid("password")}
-          />
-          {problemIn("password")}
-        </div>
+        {isSelf ? (
+          <p className="text-muted-foreground">
+            This is you. Change your own password under Account, Password and sign-in.
+          </p>
+        ) : (
+          <div className="grid gap-2">
+            <Label htmlFor={`${id}-password`}>
+              {user ? "New password (empty keeps the old one)" : "Password"}
+            </Label>
+            <div className="flex gap-2">
+              <Input
+                ref={passwordField}
+                id={`${id}-password`}
+                type={shown ? "text" : "password"}
+                autoComplete="new-password"
+                spellCheck={false}
+                maxLength={1024}
+                readOnly={action.busy}
+                {...invalid("password")}
+              />
+              <Button
+                type="button"
+                variant="outline"
+                disabled={action.busy}
+                onClick={() => {
+                  const field = passwordField.current;
+                  if (!field) return;
+                  field.value = randomPassword();
+                  setShown(true);
+                  navigator.clipboard?.writeText(field.value).then(
+                    () => setCopied("Copied. Send it to them now: it isn’t shown again."),
+                    () => setCopied("Write it down now: it isn’t shown again."),
+                  );
+                }}
+              >
+                Generate
+              </Button>
+            </div>
+            {problemIn("password")}
+            <p role="status" className={copied ? "text-muted-foreground" : "sr-only"}>
+              {copied}
+            </p>
+          </div>
+        )}
         <DialogFooter>
           <Button ref={button} type="submit" disabled={action.busy}>
             {action.busy ? "Saving" : user ? "Save" : "Add user"}

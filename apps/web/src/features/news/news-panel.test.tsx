@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ApiError } from "@/api/client";
 import type { EventFilter, EventImpact, EventsData, WorldEvent } from "@/api/types";
@@ -56,6 +56,7 @@ const backend = (events: WorldEvent[], meta: Partial<EventsData["meta"]> = {}) =
     }),
 });
 
+beforeEach(() => window.history.replaceState(null, "", "/?news=headlines"));
 afterEach(() => {
   useIntents.setState({ chatDraft: null });
   useNewsSettings.setState({ stocks: "all" });
@@ -65,10 +66,9 @@ afterEach(() => {
 it("shows the title, source, time, country and severity in words", async () => {
   renderPanel(<NewsPanel />, backend([event("a", { severity: "high" })]));
   const item = (await screen.findByText("Title a")).closest("li") as HTMLElement;
-  for (const text of ["High", "News", "India", "Test Wire", "22 Dec, 10:30"]) {
+  for (const text of ["High", "News", "India", "Test Wire", "22 Dec, 10:30 IST"]) {
     expect(within(item).getByText(text)).toBeVisible();
   }
-  expect(screen.getByText("Working")).toBeVisible();
   expect(screen.getByText("Sample data")).toBeVisible();
 });
 
@@ -115,12 +115,12 @@ it("filters by category", async () => {
   await screen.findByText("Title a");
   await user.click(screen.getByRole("combobox", { name: "Category" }));
   await user.click(await screen.findByRole("option", { name: "Cyber" }));
+  expect(await screen.findByText("Title b")).toBeVisible();
   expect(screen.queryByText("Title a")).not.toBeInTheDocument();
-  expect(screen.getByText("Title b")).toBeVisible();
   await user.click(screen.getByRole("combobox", { name: "Category" }));
   await user.click(await screen.findByRole("option", { name: "Disaster" }));
-  await user.click(screen.getByRole("button", { name: "Show all news" }));
-  expect(screen.getByText("Title a")).toBeVisible();
+  await user.click(await screen.findByRole("button", { name: "Show all news" }));
+  expect(await screen.findByText("Title a")).toBeVisible();
 });
 
 it("shows each linked stock with its reason, direction and strength", async () => {
@@ -176,7 +176,7 @@ it.each([
   expect(container.querySelector("script, img, iframe, a, b, [onload], [onerror]")).toBeNull();
 });
 
-it("filters by my stocks, a sector and severity, and remembers the stocks", async () => {
+it("filters by the watchlist, a sector and severity, and remembers the stocks", async () => {
   usePreferences.setState({ watchlist: ["BSE:TCS"] });
   const { user, unmount } = renderPanel(
     <NewsPanel />,
@@ -191,46 +191,49 @@ it("filters by my stocks, a sector and severity, and remembers the stocks", asyn
     await user.click(await screen.findByRole("option", { name: option }));
   };
   await screen.findByText("Title none");
-  await pick("Stocks", "My stocks");
+  await pick("Stocks", "Watchlist");
   await waitFor(() => expect(titles()).toEqual(["Title tech"]));
   await pick("Stocks", "Energy");
   await waitFor(() => expect(titles()).toEqual(["Title oil"]));
   await pick("Severity", "Low");
   expect(await screen.findByText("No news fits these filters")).toBeVisible();
+  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+    news: "headlines",
+    news_severity: "low",
+    news_stocks: "sector:Energy",
+  });
   unmount();
+  window.history.replaceState(null, "", "/?news=headlines");
   renderPanel(<NewsPanel />, backend([event("oil", { impacts: [impact("ONGC")] })]));
   expect(await screen.findByRole("combobox", { name: "Stocks" })).toHaveTextContent("Energy");
+  await waitFor(() => expect(window.location.search).toContain("news_stocks=sector:Energy"));
 });
 
 it("says that the watchlist is empty instead of showing all news", async () => {
   usePreferences.setState({ watchlist: [] });
-  useNewsSettings.setState({ stocks: "mine" });
+  useNewsSettings.setState({ stocks: "watchlist" });
   const { user } = renderPanel(<NewsPanel />, backend([event("a")]));
   expect(await screen.findByText("Your watchlist is empty")).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "Show all news" }));
+  await user.click(screen.getByRole("button", { name: "Show all stocks" }));
   expect(await screen.findByText("Title a")).toBeVisible();
 });
 
 it("goes on showing stored news while WorldMonitor is down", async () => {
   renderPanel(<NewsPanel />, backend([event("a")], { health: "down", detail: "Timed out." }));
   expect(await screen.findByText("Title a")).toBeVisible();
-  expect(screen.getByText("Down")).toBeVisible();
-  expect(screen.getByText("Timed out.")).toBeVisible();
+  expect(screen.getByText(/World news isn't coming through in full/)).toBeVisible();
+  expect(screen.getByText(/Timed out\./)).toBeVisible();
 });
 
 it("says when WorldMonitor isn't connected, is down, or can't be asked", async () => {
-  const off = renderPanel(
-    <NewsPanel />,
-    backend([], { health: "not_configured", detail: "Set WORLDMONITOR_URL." }),
-  );
-  expect(await screen.findByText("WorldMonitor isn't connected")).toBeVisible();
-  expect(screen.getByText("Set WORLDMONITOR_URL.")).toBeVisible();
+  const off = renderPanel(<NewsPanel />, backend([], { health: "not_configured", detail: "Off." }));
+  expect(await screen.findByText("World news is not connected")).toBeVisible();
+  expect(screen.getByText(/An admin can turn it on/)).toBeVisible();
   off.unmount();
 
   const down = renderPanel(<NewsPanel />, backend([], { health: "down", detail: "Timed out." }));
-  expect(await screen.findByText("News isn't coming through")).toBeVisible();
-  expect(screen.getByText("Down")).toBeVisible();
-  expect(screen.getByText("Timed out.")).toBeVisible();
+  expect(await screen.findByText(/World news isn't coming through in full/)).toBeVisible();
+  expect(screen.getByText(/Timed out\./)).toBeVisible();
   down.unmount();
 
   renderPanel(<NewsPanel />, {
@@ -238,6 +241,22 @@ it("says when WorldMonitor isn't connected, is down, or can't be asked", async (
   });
   expect(await screen.findByText("The backend is down.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
+});
+
+it("goes on showing stored news after WorldMonitor is switched off, and says so", async () => {
+  renderPanel(
+    <NewsPanel />,
+    backend([event("a")], { health: "not_configured", detail: "Set it." }),
+  );
+  expect(await screen.findByText("Title a")).toBeVisible();
+  expect(screen.getByText("World news is not connected.")).toBeVisible();
+  expect(screen.getByRole("combobox", { name: "Severity" })).toBeVisible();
+});
+
+it("knows the choice of an older version of the app", async () => {
+  localStorage.setItem("harness.news", JSON.stringify({ state: { stocks: "mine" }, version: 1 }));
+  await useNewsSettings.persist.rehydrate();
+  expect(useNewsSettings.getState().stocks).toBe("watchlist");
 });
 
 describe("event text", () => {

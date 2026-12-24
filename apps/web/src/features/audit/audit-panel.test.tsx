@@ -1,10 +1,11 @@
 import { screen, waitFor } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { AuditEntry, AuditPage } from "@/api/types";
 import { renderPanel } from "@/test/render";
 
+import { actorWords } from "./action-words";
 import { AuditPanel } from "./index";
 
 const entry = (seq: number, extra: Partial<AuditEntry> = {}): AuditEntry => ({
@@ -15,12 +16,15 @@ const entry = (seq: number, extra: Partial<AuditEntry> = {}): AuditEntry => ({
   reason: null,
   limits_version: 1,
   trace_id: "trace-1",
+  orders: [],
   ...extra,
 });
 const page = (from: number, to: number, next: number | null = null): AuditPage => ({
   entries: Array.from({ length: from - to + 1 }, (_, i) => entry(from - i)),
   next,
 });
+beforeEach(() => window.history.replaceState(null, "", "/"));
+
 const bodyRows = () => screen.getAllByRole("row").slice(1);
 
 it("says what was done, by whom, when and why, newest first", async () => {
@@ -34,13 +38,35 @@ it("says what was done, by whom, when and why, newest first", async () => {
       next: null,
     }),
   });
-  await screen.findByText("Trading stopped");
+  await screen.findByText("Stopped trading");
   const rows = bodyRows().map((row) => row.textContent);
-  expect(rows[0]).toMatch(/22 Dec, 10:30.*Trading stopped.*Lunch.*session:1a2b3c4d\/chat/);
-  expect(rows[1]).toMatch(/Order sent.*trace-1/);
+  expect(rows[0]).toMatch(/22 Dec, 10:30.*Owner, through the chat.*Stopped trading.*Lunch/);
+  expect(rows[1]).toMatch(/Owner.*Sent a paper order/);
+  // The log's own names are for whoever asks for them.
+  expect(rows.join()).not.toMatch(/session:|trace-1/);
   expect(rows[2]).toMatch(/something\.new/);
   expect(screen.getByText("Entries 1 to 3")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Show older" })).toBeNull();
+});
+
+it("says which stock and order an entry is about, with the order's id among the details", async () => {
+  const order = { id: "o-1", symbol: "TCS", side: "BUY", quantity: 1200 } as const;
+  renderPanel(<AuditPanel />, {
+    getAudit: async () => ({
+      entries: [
+        entry(2, { orders: [order] }),
+        entry(1, { action: "account.refresh", orders: Array.from({ length: 5 }, () => order) }),
+      ],
+      next: null,
+    }),
+  });
+  await screen.findByText("Sent a paper order");
+  const [placed, refreshed] = bodyRows();
+  expect(placed).toHaveTextContent(/Buy 1,200 TCS/);
+  expect(placed).not.toHaveTextContent("o-1");
+  expect(refreshed).toHaveTextContent(/and 2 more/);
+  screen.getByRole("checkbox", { name: "Technical details" }).click();
+  await waitFor(() => expect(bodyRows()[0]).toHaveTextContent("order o-1"));
 });
 
 it("loads older entries, and keeps the list when that fails", async () => {
@@ -77,8 +103,39 @@ it("has loading, empty and error states", async () => {
     .mockRejectedValueOnce(new ApiError("unavailable", "The database can't be reached."))
     .mockResolvedValue({ entries: [], next: null });
   const { user } = renderPanel(<AuditPanel />, { getAudit });
-  expect(screen.getByRole("status")).toHaveTextContent("Loading the audit log");
+  expect(screen.getByRole("status")).toHaveTextContent("Loading the activity");
   expect(await screen.findByRole("alert")).toHaveTextContent("The database can't be reached.");
   await user.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByText("Nothing in the log yet")).toBeVisible();
+  expect(await screen.findByText("No activity yet")).toBeVisible();
+});
+
+it("names whoever did it in words", () => {
+  expect(actorWords("session:asha:1a2b3c4d")).toBe("asha");
+  expect(actorWords("session:asha:1a2b3c4d/chat")).toBe("asha, through the chat");
+  expect(actorWords("session:1a2b3c4d")).toBe("Owner");
+  expect(actorWords("system")).toBe("The app");
+  expect(actorWords("anonymous:asha")).toBe("Someone who gave the name asha");
+  expect(actorWords("robot:9")).toBe("robot:9");
+});
+
+it("shows one kind of activity, and the log's own words when asked, and keeps both in the address", async () => {
+  const { user } = renderPanel(<AuditPanel />, {
+    getAudit: async () => ({
+      entries: [entry(3), entry(2, { action: "session.login" }), entry(1, { action: "toString" })],
+      next: null,
+    }),
+  });
+  const kind = await screen.findByRole("combobox", { name: "Kind of activity" });
+  expect(bodyRows()).toHaveLength(3);
+  await user.selectOptions(kind, "Sign-ins and users");
+  expect(bodyRows()).toHaveLength(1);
+  expect(bodyRows()[0]).toHaveTextContent("Signed in");
+  expect(screen.getByText("1 shown from entries 1 to 3")).toBeVisible();
+  await user.click(screen.getByRole("checkbox", { name: "Technical details" }));
+  expect(bodyRows()[0]).toHaveTextContent("2, session.login, session:1a2b3c4d");
+  await waitFor(() =>
+    expect(window.location.search).toBe("?activity=people&activity_details=true"),
+  );
+  await user.selectOptions(kind, "Stops and limits");
+  expect(screen.getByText(/^Nothing of this kind/)).toBeVisible();
 });

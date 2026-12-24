@@ -21,6 +21,7 @@ def layout(name: str = "Morning", **changes: Any) -> dict[str, Any]:
         "panels": ["watchlist", "orders"],
         "sizes": {"columns": {"left": 19.5, "centre": 57.5, "right": 23}},
         "chart": {"timeframe": "15m", "style": "line", "indicators": {"rsi": False}},
+        "sections": {"left": ["movers", "markets"], "dock": ["orders"]},
     } | changes
 
 
@@ -35,7 +36,7 @@ async def sign_in(client: Client, name: str | None = None) -> Client:
 
 
 async def add_user(owner: Client, name: str, role: str) -> None:
-    person = {"name": name, "role": role, "password": PASSWORD}
+    person = {"name": name, "role": role, "password": PASSWORD, "temporary": False}
     assert (await owner.post("/api/v1/users", json=person)).status_code == 201
 
 
@@ -48,6 +49,15 @@ async def test_a_layout_made_on_one_computer_opens_on_another(connect: Connect) 
         first, second = await sign_in(client), await sign_in(client)
         assert (await first.post(LAYOUTS, json=layout())).json() == layout()
         assert (await second.get(LAYOUTS)).json() == {"layouts": [layout()]}
+
+
+async def test_a_layout_from_before_there_were_sections_can_be_saved(connect: Connect) -> None:
+    old = {name: value for name, value in layout().items() if name != "sections"}
+    async with connect(harness_password=PASSWORD) as client:
+        person = await sign_in(client)
+        assert (await person.post(LAYOUTS, json=old)).json() == old | {"sections": None}
+        crowded = layout(sections={"dock": ["news"] * 51})
+        assert (await person.post(LAYOUTS, json=crowded)).status_code == 422
 
 
 async def test_each_person_sees_and_changes_only_their_own(connect: Connect) -> None:

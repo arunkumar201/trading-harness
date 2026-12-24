@@ -10,7 +10,7 @@ import { makeQuote, renderPanel } from "@/test/render";
 import { usePreferences } from "@/workspace/preferences";
 
 import { useAlerts } from "./alert-store";
-import { AlertsPanel, AlertWatcher } from "./index";
+import { AlertsPanel, AlertWatcher, useUnreadAlerts } from "./index";
 
 beforeEach(() => {
   usePreferences.setState({ symbol: "TCS" });
@@ -192,6 +192,100 @@ it("shows outside text as text and marks messages as read", async () => {
   });
 });
 
+it("sets, pauses and deletes an alert on an indicator", async () => {
+  let alerts: Record<string, unknown>[] = [];
+  const runTool = vi.fn<HarnessApi["runTool"]>(async (name, args) => {
+    if (name === "create_alert") {
+      const made = { id: "a1", status: "active", created_at: "2026-12-22T05:30:00Z" };
+      alerts = [{ ...made, repeat: "once", expires_at: null, ...args }];
+    }
+    if (name === "set_alert_enabled") alerts = alerts.map((it) => ({ ...it, status: "paused" }));
+    if (name === "delete_alert") alerts = [];
+    const answer = await inbox()(name, args);
+    return name === "list_alerts" ? { ...answer, data: { alerts } } : answer;
+  });
+  const { user } = setup({ runTool });
+  await user.selectOptions(await screen.findByRole("combobox", { name: "When TCS" }), "RSI above");
+  const level = screen.getByRole("textbox", { name: "RSI level" });
+  const bars = screen.getByRole("textbox", { name: "Bars" });
+  expect(level).toHaveValue("70");
+  await user.clear(bars);
+  await user.type(bars, "1{Enter}");
+  expect(bars).toHaveAccessibleDescription("Enter a number of bars from 2 to 400.");
+  expect(level).not.toBeInvalid();
+  await user.clear(bars);
+  await user.type(bars, "14");
+  await user.clear(level);
+  await user.type(level, "100{Enter}");
+  expect(level).toBeInvalid();
+  await user.clear(level);
+  await user.type(level, "65");
+  await user.selectOptions(screen.getByRole("combobox", { name: "Length of a bar" }), "15 minutes");
+  await user.click(screen.getByRole("button", { name: "Add alert" }));
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    name: "TCS, RSI(14) on 15m bars is above 65.00",
+    instrument_id: "NSE:TCS",
+    trigger: {
+      kind: "indicator",
+      indicator: "rsi",
+      side: "above",
+      period: 14,
+      level: 65,
+      interval: "15m",
+    },
+    fire_if_already_true: false,
+  });
+  const list = await screen.findByRole("list", { name: "Alerts" });
+  expect(list).toHaveTextContent("TCS RSI(14) on 15m bars is above 65.00Waiting");
+  await user.click(screen.getByRole("button", { name: /^Pause: TCS/ }));
+  await waitFor(() => expect(list).toHaveTextContent("Paused"));
+  await user.click(screen.getByRole("button", { name: /^Delete: TCS/ }));
+  expect(await screen.findByText(/No alerts yet/)).toBeVisible();
+});
+
+it("sets an alert on a jump in volume and on an average", async () => {
+  const runTool = vi.fn(inbox());
+  const { user } = setup({ runTool });
+  const when = await screen.findByRole("combobox", { name: "When TCS" });
+  await user.selectOptions(when, "Volume jumps");
+  const times = screen.getByRole("textbox", { name: "Times average" });
+  await user.clear(times);
+  await user.type(times, "1{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("more than 1 and up to 1000");
+  await user.clear(times);
+  await user.type(times, "2.5{Enter}");
+  expect(runTool).toHaveBeenCalledWith(
+    "create_alert",
+    expect.objectContaining({ trigger: { kind: "volume_jump", multiple: 2.5, interval: "5m" } }),
+  );
+  await user.selectOptions(when, "Closes below its average (EMA)");
+  expect(screen.getAllByRole("textbox")).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Add alert" }));
+  expect(runTool).toHaveBeenCalledWith(
+    "create_alert",
+    expect.objectContaining({
+      trigger: expect.objectContaining({
+        indicator: "ema",
+        side: "below",
+        period: 20,
+        level: null,
+      }),
+    }),
+  );
+});
+
+const Count = () => <output>{String(useUnreadAlerts())}</output>;
+
+it("counts unread messages for the tab, and none while this browser keeps the alerts", async () => {
+  const server = renderPanel(<Count />, { getServices, runTool: inbox("a", "b") });
+  await waitFor(() => expect(server.container).toHaveTextContent("2"));
+  server.unmount();
+  const runTool = vi.fn(inbox("a"));
+  const own = renderPanel(<Count />, { getServices: async () => services(false), runTool });
+  await waitFor(() => expect(own.container).toHaveTextContent("null"));
+  expect(runTool).not.toHaveBeenCalled();
+});
+
 const wait = () => act(() => vi.advanceTimersByTimeAsync(5_100));
 
 it("says so when an alert triggers, whichever panel is open", async () => {
@@ -230,6 +324,8 @@ it("works in sample mode, labelled as such", async () => {
   const { user } = setup({ kind: "sample", runTool });
   expect(await screen.findByText(/These alerts watch simulated prices/)).toBeVisible();
   const level = screen.getByRole("textbox", { name: "Price, ₹" });
+  // The sample can check only prices, so it offers nothing else.
+  expect(screen.queryByRole("option", { name: "RSI above" })).toBeNull();
   await user.type(level, "1{Enter}");
   clock.forward(2000);
   await waitFor(() => expect(screen.getByText(/Triggered and ended/)).toBeVisible(), {

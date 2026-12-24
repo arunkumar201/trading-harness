@@ -64,6 +64,7 @@ const box = () => screen.getByRole("textbox", { name: "Message" });
 const log = () => within(screen.getByRole("log"));
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "/");
   resetChat();
   useChatStore.setState({ draft: "", handledDraftId: 0 });
   useIntents.setState({ chatDraft: null, backtestId: null });
@@ -199,7 +200,7 @@ it("keeps the keyboard focus when the pressed button goes away", async () => {
   expect(screen.getByRole("button", { name: "Send" })).not.toBe(stop);
   await user.click(screen.getByRole("button", { name: "New chat" }));
   expect(screen.getByRole("log")).toHaveFocus();
-  await user.click(screen.getByRole("button", { name: /price/ }));
+  await user.click(screen.getByRole("button", { name: "How is the market today?" }));
   await chat.emit({ type: "error", message: "No." });
   await user.click(screen.getByRole("button", { name: "Try again" }));
   expect(screen.getByRole("log")).toHaveFocus();
@@ -217,7 +218,8 @@ it("shows a tool call with its source, raw data and an action", async () => {
     { type: "tool_end", call_id: "1", name: "get_quote", ok: true, result: result({ data }) },
     { type: "done", message_id: null },
   );
-  expect(screen.getByText("Done")).toBeVisible();
+  expect(screen.queryByText("Simulated market, 22 Dec 2026")).toBeNull();
+  await user.click(screen.getByRole("button", { name: /^Looked up the price of RELIANCE Done/ }));
   expect(screen.getByText("Simulated market, 22 Dec 2026")).toBeVisible();
   expect(screen.getByText("Sample data")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Raw data" }));
@@ -254,6 +256,46 @@ it("opens a backtest, and says why a tool failed", async () => {
   expect(useIntents.getState().backtestId).toBe("bt-7");
 });
 
+it("offers the forecast and the linked headlines of the stock on the chart", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/fo{Enter}{Enter}");
+  expect(chat.requests[0]?.message).toBe("/forecast TCS");
+  await chat.emit({ type: "done", message_id: null });
+  await user.type(box(), "/im{Enter}{Enter}");
+  expect(chat.requests[1]?.message).toBe("/impacts TCS");
+});
+
+it("says a tool's summary once when the answer repeats it", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/quote RELIANCE{Enter}");
+  const call = { call_id: "1", name: "get_quote" };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: {} },
+    { type: "tool_end", ...call, ok: true, result: result() },
+  );
+  await user.click(screen.getByRole("button", { name: /^Looked up the price/ }));
+  expect(log().getByText("RELIANCE is at 2,900.00")).toBeVisible();
+  await chat.emit({ type: "token", text: "RELIANCE is at 2,900.00\n\nSource: Test." });
+  expect(log().getAllByText("RELIANCE is at 2,900.00")).toHaveLength(1);
+  expect(screen.getByText("Simulated market, 22 Dec 2026")).toBeVisible();
+});
+
+it("opens the AI view of a stock from its forecast", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/forecast INFY{Enter}");
+  const call = { call_id: "1", name: "get_stock_forecast" };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: { symbol: "INFY" } },
+    { type: "tool_end", ...call, ok: true, result: result({ data: { symbol: "INFY" } }) },
+  );
+  await user.click(screen.getByRole("button", { name: "Open AI view of INFY" }));
+  expect(usePreferences.getState()).toMatchObject({ symbol: "INFY", rightTab: "predictions" });
+  expect(useIntents.getState().panel).toEqual({ id: "predictions" });
+});
+
 it("opens a research run in its own panel, and not as a backtest", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
@@ -268,7 +310,7 @@ it("opens a research run in its own panel, and not as a backtest", async () => {
       result: result({ data: { run_id: "r-1", status: "queued", symbol: "TCS" } }),
     },
   );
-  expect(screen.getByRole("button", { name: "Raw data" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Research on TCS" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Open backtest" })).toBeNull();
   await user.click(screen.getByRole("button", { name: "Open research" }));
   expect(useIntents.getState()).toMatchObject({ researchId: "r-1", panel: { id: "research" } });
@@ -297,7 +339,7 @@ it("works the command menu from the keyboard", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
   await user.type(box(), "/");
-  expect(screen.getAllByRole("option")).toHaveLength(14);
+  expect(screen.getAllByRole("option")).toHaveLength(17);
   await user.type(box(), "p");
   await user.keyboard("{ArrowDown}");
   const active = screen.getByRole("option", { selected: true });
@@ -326,6 +368,11 @@ it.each([
   ["get_live_analysis", "Live analysis"],
   ["scan_live_analysis", "Live analysis ranking"],
   ["get_analysis_events", "Live analysis changes"],
+  ["get_stock_forecast", "Model forecast"],
+  ["get_event_impacts", "Headlines linked by a rule"],
+  ["get_company_announcements", "Company announcements"],
+  ["get_forecast_scorecard", "Forecast track record"],
+  ["list_audit_log", "Alert changes"],
 ])("names %s in plain words and never takes it for a trade", (name, title) => {
   expect(toolTitle(name)).toBe(title);
   expect(changesAccount(name)).toBe(false);
@@ -358,9 +405,9 @@ it("offers questions for the chosen stock and says what works without a key", as
     streamChat: chat.streamChat,
     getServices: async () => services("commands"),
   });
-  expect(await screen.findByText(/Free questions need a Gemini key/)).toBeVisible();
-  await user.click(screen.getByRole("button", { name: "/price TCS" }));
-  expect(chat.requests[0]?.message).toBe("/price TCS");
+  expect(await screen.findByText(/No AI model is connected/)).toHaveTextContent("GEMINI_API_KEY");
+  await user.click(screen.getByRole("button", { name: "What speaks for and against TCS?" }));
+  expect(chat.requests[0]?.message).toBe("What speaks for and against TCS?");
 });
 
 it("opens an earlier chat and starts a new one", async () => {

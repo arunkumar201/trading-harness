@@ -1,22 +1,82 @@
-const WORDS: Record<string, string> = {
-  "order.place": "Order sent",
-  "order.cancel": "Order cancelled",
-  "draft.create": "Order drafted in the chat",
-  "draft.confirm": "Drafted order confirmed",
-  "draft.dismiss": "Drafted order dismissed",
-  "trading.halted": "Trading stopped",
-  "trading.reducing": "Only sells allowed",
-  "trading.active": "Trading allowed again",
-  "account.refresh": "Account updated at new prices",
-  "account.recover": "Books checked after a start",
-  "limits.change": "Limits changed",
-  "user.add": "User added",
-  "user.change": "User changed",
-  "user.remove": "User removed",
-  "session.login": "Signed in",
-  "session.logout": "Signed out",
-  "session.refused": "Sign-in refused",
+/** The kinds of entries that a person can pick from. */
+export const GROUPS = {
+  all: "All activity",
+  orders: "Orders",
+  safety: "Stops and limits",
+  people: "Sign-ins and users",
+  system: "The app itself",
+} as const;
+export type Group = keyof typeof GROUPS;
+
+const ACTIONS: Record<string, { words: string; group: Exclude<Group, "all"> }> = {
+  "order.place": { words: "Sent a paper order", group: "orders" },
+  "order.cancel": { words: "Cancelled a paper order", group: "orders" },
+  "order.report": { words: "Recorded what became of a paper order", group: "orders" },
+  "order.settle": { words: "Settled a paper order whose result was not known", group: "orders" },
+  "draft.create": { words: "Drafted a paper order in the chat", group: "orders" },
+  "draft.confirm": { words: "Confirmed a drafted paper order", group: "orders" },
+  "draft.dismiss": { words: "Threw away a drafted paper order", group: "orders" },
+  "trading.halted": { words: "Stopped trading", group: "safety" },
+  "trading.reducing": { words: "Allowed only sells", group: "safety" },
+  "trading.active": { words: "Allowed trading again", group: "safety" },
+  "limits.change": { words: "Changed the risk limits", group: "safety" },
+  "limits.load": { words: "Loaded the risk limits", group: "safety" },
+  "user.add": { words: "Added a user", group: "people" },
+  "user.change": { words: "Changed a user", group: "people" },
+  "user.remove": { words: "Removed a user", group: "people" },
+  "session.login": { words: "Signed in", group: "people" },
+  "session.logout": { words: "Signed out", group: "people" },
+  "session.refused": { words: "Tried to sign in and was refused", group: "people" },
+  "session.locked": { words: "Tried to sign in too often and has to wait", group: "people" },
+  "session.code_refused": { words: "Gave a wrong sign-in code", group: "people" },
+  "session.recovery_code": { words: "Signed in with a recovery code", group: "people" },
+  "user.sign_out": { words: "Signed a user out everywhere", group: "people" },
+  "user.two_step_reset": { words: "Reset a user’s two-step sign-in", group: "people" },
+  "account.password": { words: "Changed their own password", group: "people" }, // pragma: allowlist secret
+  "account.refused": { words: "Gave a wrong password or code of their own", group: "people" },
+  "account.sign_out": { words: "Ended sessions of their own", group: "people" },
+  "account.two_step_on": { words: "Turned two-step sign-in on", group: "people" },
+  "account.two_step_off": { words: "Turned two-step sign-in off", group: "people" },
+  "account.recovery_codes": { words: "Made new recovery codes", group: "people" },
+  "account.refresh": { words: "Updated the paper account at new prices", group: "system" },
+  "account.recover": { words: "Checked the books after a start", group: "system" },
+  "model.added": { words: "Added a forecast model", group: "system" },
+  "model.stage": { words: "Changed the stage of a forecast model", group: "system" },
 };
 
-/** An action that this version has no words for shows as the log has it. */
-export const actionWords = (action: string): string => WORDS[action] ?? action;
+/** What was done, as a sentence without its subject. An action that has no words here shows as it is. */
+export const actionWords = (action: string): string =>
+  Object.hasOwn(ACTIONS, action) ? (ACTIONS[action]?.words ?? action) : action;
+
+/** An action that this version doesn't know belongs to no group, so only "All activity" has it. */
+export const isInGroup = (action: string, group: Group): boolean =>
+  group === "all" || (Object.hasOwn(ACTIONS, action) && ACTIONS[action]?.group === group);
+
+/**
+ * Who did it. The log writes `session:asha:1a2b3c4d`: how they came in, their name and the start of
+ * their session. The owner has no name there. `/chat` at the end says that the chat did it for them.
+ */
+export function actorWords(actor: string): string {
+  const inChat = actor.endsWith("/chat");
+  const [kind, ...rest] = (inChat ? actor.slice(0, -"/chat".length) : actor).split(":");
+  const name = whoIs(kind ?? "", rest);
+  if (name === null) return actor;
+  return inChat ? `${name}, through the chat` : name;
+}
+
+function whoIs(kind: string, [first, session]: string[]): string | null {
+  switch (kind) {
+    case "session":
+      return first && session ? first : "Owner";
+    case "local":
+      return "This computer, without a sign-in";
+    case "token":
+      return "A script";
+    case "system":
+      return "The app";
+    case "anonymous":
+      return first ? `Someone who gave the name ${first}` : "Someone not signed in";
+    default:
+      return null;
+  }
+}

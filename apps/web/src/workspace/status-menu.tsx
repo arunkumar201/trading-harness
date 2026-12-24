@@ -1,7 +1,7 @@
 import { ChevronDownIcon } from "lucide-react";
 
 import { useApi } from "@/api/context";
-import { useServices } from "@/api/queries";
+import { useAccountIsSample, useServices } from "@/api/queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -17,6 +17,7 @@ export function StatusMenu() {
   const detail = useFeedStatus((status) => status.detail);
   const synthetic = useFeedStatus((status) => status.meta?.synthetic ?? false);
   const { data, isError } = useServices();
+  const saidBelow = useAccountIsSample();
   const broken = state === "offline" || state === "stopped";
   return (
     <>
@@ -57,7 +58,8 @@ export function StatusMenu() {
           </ul>
         </PopoverContent>
       </Popover>
-      {(sample || synthetic) && (
+      {/* The account strip says it while everything is a sample. */}
+      {(sample || synthetic) && !saidBelow && (
         <SampleBadge label="Sample market" className="hidden sm:inline-flex" />
       )}
     </>

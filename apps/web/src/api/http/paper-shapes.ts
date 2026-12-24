@@ -3,6 +3,7 @@ import {
   type AuditPage,
   type Metric,
   ORDER_TYPES,
+  type OrderPage,
   type OrderView,
   type PaperPerformance,
   type RiskData,
@@ -40,6 +41,11 @@ export const orderView = object<OrderView>({
       "UNKNOWN",
     ]),
   ),
+});
+
+export const orderPage = object<OrderPage>({
+  orders: list(orderView),
+  next_cursor: nullable(text),
 });
 
 export const accountSnapshot = object<AccountSnapshot>({
@@ -121,6 +127,14 @@ export const auditPage = object<AuditPage>({
       reason: nullable(text),
       limits_version: nullable(number),
       trace_id: nullable(text),
+      orders: list(
+        object({
+          id: nullable(text),
+          symbol: stockKey,
+          side: oneOf(["BUY", "SELL"]),
+          quantity: number,
+        }),
+      ),
     }),
   ),
   next: nullable(number),

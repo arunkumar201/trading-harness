@@ -5,7 +5,8 @@ import {
   QueryClientProvider,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { NuqsAdapter } from "nuqs/adapters/react";
+import { useEffect, useRef, useState } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { ApiContext, useApi } from "@/api/context";
@@ -15,14 +16,31 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LoadingState } from "@/components/panel-states";
 import { clearChatForSignIn } from "@/features/chat";
-import { SignIn } from "@/features/session/sign-in";
+import { AccountScreen, isAccountPath } from "@/features/account";
+import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features/auth/gates";
+import { SignIn } from "@/features/auth/sign-in";
+import { SessionGuard } from "@/features/session/session-guard";
+import { useSignedOut } from "@/features/session/use-sign-out";
+import {
+  isOnTheWayIn,
+  navigate,
+  nextPlace,
+  setupAddress,
+  signInAddress,
+  usePath,
+} from "@/lib/route";
 import { LiveFeed } from "@/live/feed";
 import { FeedContext } from "@/live/hooks";
 import { useDark } from "@/workspace/theme";
 import { Workspace } from "@/workspace/workspace";
 
 const MAX_RETRIES = 2;
-const SIGNED_OUT: Session = { required: true, authenticated: false, role: null, name: null };
+/** Kept in this browser: "not now" to the question to make the first admin. */
+const SETUP_SKIPPED = "harness.setup-skipped";
+
+const ROLE_CHANGED = new Set(["forbidden", "unauthorized", "step_required"]);
+/** The session is over, or something has to be done before it opens more, such as a new password. */
+const SESSION_ENDED = new Set(["unauthorized", "step_required"]);
 
 /** Trying again can fix a dropped connection, never a refusal. */
 const shouldRetry = (count: number, error: Error): boolean =>
@@ -32,7 +50,7 @@ function createQueries(): QueryClient {
   const queries: QueryClient = new QueryClient({
     queryCache: new QueryCache({
       onError: (error) => {
-        if (!(error instanceof ApiError && error.code === "unauthorized")) return;
+        if (!(error instanceof ApiError && SESSION_ENDED.has(error.code))) return;
         // Many calls can be refused at once, and one question answers them all.
         void queries.refetchQueries({ queryKey: keys.session }, { cancelRefetch: false });
       },
@@ -51,7 +69,7 @@ function createQueries(): QueryClient {
     mutationCache: new MutationCache({
       onError: (error) => {
         // The role may have changed since this page asked, and the buttons go by it.
-        if (error instanceof ApiError && error.code === "forbidden") {
+        if (error instanceof ApiError && ROLE_CHANGED.has(error.code)) {
           void queries.refetchQueries({ queryKey: keys.session });
         }
       },
@@ -61,30 +79,105 @@ function createQueries(): QueryClient {
   return queries;
 }
 
-/** The sign-in or the workspace, whichever the backend asks for. */
+type Gate = "sign-in" | "closed" | "setup" | "password" | "two-step" | null;
+
+/** What stands between this person and the workspace, from what the backend says about them. */
+function gateOf(session: Session | undefined, setupAsked: boolean): Gate {
+  // With no answer the workspace opens all the same, where each panel says what is wrong.
+  if (!session) return null;
+  if (session.required && !session.authenticated) return "sign-in";
+  if (session.next === "change_password") return "password";
+  if (session.next === "set_up_two_step") return "two-step";
+  if (session.setup === "closed") return "closed";
+  return session.setup === "open" && setupAsked ? "setup" : null;
+}
+
+const readSkipped = (): boolean => {
+  try {
+    return localStorage.getItem(SETUP_SKIPPED) !== null;
+  } catch {
+    return false;
+  }
+};
+
 function Screen() {
   const api = useApi();
   const queries = useQueryClient();
-  const { data, isFetched } = useSession();
+  const path = usePath();
+  const signedOut = useSignedOut();
+  const { data, isFetched, refetch } = useSession();
+  const [skipped, setSkipped] = useState(readSkipped);
+  const gate = gateOf(data, !skipped || path === "/setup");
+  const wasIn = useRef(false);
+
+  // The address follows the screen, so that a reload and the back button do what they say.
+  useEffect(() => {
+    if (!isFetched) return;
+    if (gate === "sign-in") {
+      if (path !== "/sign-in") {
+        navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
+      }
+    } else if (gate === "setup") {
+      if (path !== "/setup") navigate(setupAddress(), { replace: true });
+    } else if (gate === null && isOnTheWayIn(path)) {
+      navigate(nextPlace(), { replace: true });
+    }
+    wasIn.current = gate !== "sign-in" && Boolean(data?.authenticated);
+  }, [gate, path, isFetched, data]);
+
   const setSession = (session: Session) => queries.setQueryData(keys.session, session);
+  const enter = async () => {
+    queries.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== keys.session[0] });
+    try {
+      // Before the workspace opens, so it never shows buttons that this person's role can't use.
+      setSession(await api.getSession());
+    } catch {
+      setSession({ required: true, authenticated: true });
+    }
+  };
+
   if (!isFetched) return <LoadingState label="Opening the workspace" />;
-  // With no answer the workspace opens all the same, where each panel says what is wrong.
-  if (!data?.required || data.authenticated) {
-    return <Workspace onSignedOut={() => setSession(SIGNED_OUT)} />;
+  if (gate === "sign-in") {
+    const reason = new URLSearchParams(location.search).get("reason");
+    return (
+      <SignIn
+        // The address, and with it the reason, is only right after the effect above.
+        key={path === "/sign-in" ? "ready" : "early"}
+        startAtCode={data?.next === "code"}
+        reason={reason === "ended" || reason === "signed-out" ? reason : null}
+        onSignedIn={async () => {
+          clearChatForSignIn();
+          await enter();
+        }}
+      />
+    );
   }
+  if (gate === "password") return <ChoosePassword onDone={enter} />;
+  if (gate === "two-step") return <RequireTwoStep onDone={enter} />;
+  if (gate === "closed") return <NotSetUp onRetry={() => void refetch()} />;
+  if (gate === "setup") {
+    return (
+      <FirstAdmin
+        onSignedIn={enter}
+        onSkip={() => {
+          try {
+            localStorage.setItem(SETUP_SKIPPED, "yes");
+          } catch {
+            // It asks again next time.
+          }
+          setSkipped(true);
+          navigate(nextPlace(), { replace: true });
+        }}
+      />
+    );
+  }
+  // The workspace reads its view from the address, so it must not open before the way back is in there.
+  if (isOnTheWayIn(path)) return <LoadingState label="Opening the workspace" />;
   return (
-    <SignIn
-      onSignedIn={async () => {
-        clearChatForSignIn();
-        queries.removeQueries({ predicate: ({ queryKey }) => queryKey[0] !== keys.session[0] });
-        try {
-          // Before the workspace opens, so it never shows buttons that this person's role can't use.
-          setSession(await api.getSession());
-        } catch {
-          setSession({ required: true, authenticated: true });
-        }
-      }}
-    />
+    <>
+      {isAccountPath(path) ? <AccountScreen path={path} /> : <Workspace onSignedOut={signedOut} />}
+      <SessionGuard />
+    </>
   );
 }
 
@@ -100,7 +193,9 @@ export function App({ api }: { api: HarnessApi }) {
       <QueryClientProvider client={queries}>
         <FeedContext value={feed}>
           <TooltipProvider delayDuration={400}>
-            <Screen />
+            <NuqsAdapter>
+              <Screen />
+            </NuqsAdapter>
           </TooltipProvider>
           <Toaster theme={dark ? "dark" : "light"} />
         </FeedContext>

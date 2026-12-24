@@ -1,30 +1,43 @@
 import { useEffect } from "react";
 
-import { useInstruments } from "@/api/queries";
 import { AlertWatcher } from "@/features/alerts";
+import { AssistantPage, useAssistantView } from "@/features/chat";
+import { AccountFigures, StopBar } from "@/features/trading";
 
 import { CommandPalette } from "./command-palette";
+import { CustomizeDialog } from "./customize-dialog";
+import { useDensity } from "./density";
 import { DesktopLayout } from "./desktop-layout";
 import { LayoutsDialog } from "./layouts/layouts-dialog";
 import { NarrowLayout } from "./narrow-layout";
+import { ShortcutsDialog } from "./shortcuts-dialog";
+import { useShortcuts } from "./shortcuts";
 import { TopBar } from "./top-bar";
-import { followOtherTabs, usePreferences } from "./preferences";
+import { followOtherTabs } from "./preferences";
 import { useMediaQuery } from "./use-media-query";
+import { useUrlSync } from "./use-url-sync";
 
 export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const wide = useMediaQuery("(min-width: 1024px)");
-  const { data } = useInstruments();
-  const fitToMarket = usePreferences((state) => state.fitToMarket);
-  useEffect(() => {
-    if (data) fitToMarket(data.instruments.map(({ symbol }) => symbol));
-  }, [data, fitToMarket]);
+  const isReady = useUrlSync(wide);
   useEffect(followOtherTabs, []);
+  useDensity();
+  useShortcuts();
+  const assistant = useAssistantView();
+  if (!isReady) return null;
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <TopBar />
-      <main className="min-h-0 flex-1">{wide ? <DesktopLayout /> : <NarrowLayout />}</main>
+      {/* What the money does stands over every view, the assistant included. */}
+      <AccountFigures className="shrink-0" />
+      <StopBar />
+      <main className="min-h-0 flex-1">
+        {assistant.isOpen ? <AssistantPage /> : wide ? <DesktopLayout /> : <NarrowLayout />}
+      </main>
       <CommandPalette onSignedOut={onSignedOut} />
       <LayoutsDialog />
+      <CustomizeDialog />
+      <ShortcutsDialog />
       <AlertWatcher />
     </div>
   );

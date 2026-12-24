@@ -1,23 +1,27 @@
 import { memo } from "react";
 
-import type { Position } from "@/api/types";
+import type { Money, Position } from "@/api/types";
 import { PriceMarks } from "@/components/live-price";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
-import { formatPrice, formatQuantity } from "@/lib/format";
+import { formatPercent, formatPrice, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
+import { percentOf, toPaise, toRupees } from "../account/paise";
+import { costOf } from "../account/use-live-holdings";
 import { LastCell, PnlCell, ValueCell } from "./live-cells";
 
 interface Props {
   position: Position;
+  /** Of the whole account, as the backend last sent it. */
+  equity: Money;
   /** The id of the text that explains why shares bought today can't be sold yet. */
   noteId: string;
 }
 
 /** Only the live cells inside follow the price. The row itself changes with the account. */
-export const PositionRow = memo(function PositionRow({ position, noteId }: Props) {
+export const PositionRow = memo(function PositionRow({ position, equity, noteId }: Props) {
   const { symbol, quantity, average_price, sellable_quantity } = position;
   const isSelected = usePreferences((state) => state.symbol === symbol);
   const selectSymbol = usePreferences((state) => state.setSymbol);
@@ -46,11 +50,17 @@ export const PositionRow = memo(function PositionRow({ position, noteId }: Props
       <td className="num hidden @xs:table-cell">
         <LastCell position={position} />
       </td>
+      <td className="num hidden @3xl:table-cell">{formatPrice(toRupees(costOf(position)))}</td>
       <td className="num hidden @xl:table-cell">
         <ValueCell position={position} />
       </td>
       <td className="num py-1">
         <PnlCell position={position} />
+      </td>
+      <td className="num hidden @3xl:table-cell">
+        {formatPercent(percentOf(toPaise(position.market_value), toPaise(equity)), {
+          signed: false,
+        })}
       </td>
       <td className="num">
         <Button

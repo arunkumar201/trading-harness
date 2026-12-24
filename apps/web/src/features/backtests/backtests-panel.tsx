@@ -1,6 +1,7 @@
 import { useMutationState } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 
+import { ApiError } from "@/api/client";
 import {
   isActive,
   keys,
@@ -10,6 +11,7 @@ import {
   useRunBacktest,
 } from "@/api/queries";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { RunRefused } from "@/components/run-refused";
 import { useIntents } from "@/workspace/preferences";
 
 import { BacktestForm } from "./backtest-form";
@@ -30,8 +32,12 @@ export function BacktestsPanel() {
   const { data: runs } = useBacktests();
   const newest = runs?.[0]?.id ?? null;
   const jobs = useBacktestJobs();
+  // A run that has no report yet isn't gone, so don't ask for it: the "not found" would stay in the cache.
+  const hasReport = jobs.isFetched && !jobs.data?.some(({ id }) => id === wanted);
+  const { data: asked, error } = useBacktest(hasReport ? wanted : null);
+  const refusal = !asked && error instanceof ApiError && error.status === 404 ? error : null;
   // After a reload nothing is picked, so show the run that is still going.
-  const selectedId = wanted ?? jobs.data?.find(isActive)?.id ?? newest;
+  const selectedId = refusal ? newest : (wanted ?? jobs.data?.find(isActive)?.id ?? newest);
   const job = jobs.data?.find(({ id }) => id === selectedId);
   const ticked = useComparedRuns((state) => state.ids);
   // The backend keeps a limited number of runs, so a ticked one may be gone.
@@ -106,7 +112,10 @@ export function BacktestsPanel() {
           ) : job ? (
             <JobView key={job.id} job={job} />
           ) : (
-            <Result id={selectedId} />
+            <>
+              {refusal && <RunRefused error={refusal} hasNewest={newest !== null} />}
+              <Result id={selectedId} />
+            </>
           )}
         </section>
       </div>

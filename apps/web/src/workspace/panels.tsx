@@ -4,6 +4,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { LoadingState } from "@/components/panel-states";
 import { AlertsPanel } from "@/features/alerts";
 import { ChatPanel } from "@/features/chat";
+import { MoversPanel } from "@/features/market";
 import { NewsPanel } from "@/features/news";
 import { ScreenerPanel } from "@/features/screener";
 import { OrdersPanel, OrderTicketPanel, PositionsPanel } from "@/features/trading";
@@ -20,10 +21,6 @@ const ResearchPanel = lazy(async () => ({
 const PredictionsPanel = lazy(async () => ({
   default: (await import("@/features/predictions")).PredictionsPanel,
 }));
-const PerformancePanel = lazy(async () => ({
-  default: (await import("@/features/performance")).PerformancePanel,
-}));
-const RiskPanel = lazy(async () => ({ default: (await import("@/features/risk")).RiskPanel }));
 const AuditPanel = lazy(async () => ({ default: (await import("@/features/audit")).AuditPanel }));
 const AdminPanel = lazy(async () => ({ default: (await import("@/features/admin")).AdminPanel }));
 const DataStatusPanel = lazy(async () => ({
@@ -33,17 +30,16 @@ const DataStatusPanel = lazy(async () => ({
 const PANELS = {
   watchlist: { title: "Watchlist", content: <WatchlistPanel /> },
   screener: { title: "Screener", content: <ScreenerPanel /> },
+  movers: { title: "Movers", content: <MoversPanel /> },
   chart: { title: "Chart", content: <ChartPanel /> },
   positions: { title: "Positions", content: <PositionsPanel /> },
-  performance: { title: "Performance", content: <PerformancePanel /> },
   orders: { title: "Orders", content: <OrdersPanel /> },
-  risk: { title: "Risk", content: <RiskPanel /> },
   alerts: { title: "Alerts", content: <AlertsPanel /> },
-  predictions: { title: "Predictions", content: <PredictionsPanel /> },
+  predictions: { title: "AI view", content: <PredictionsPanel /> },
   backtests: { title: "Backtests", content: <BacktestsPanel /> },
   research: { title: "Research", content: <ResearchPanel /> },
   news: { title: "News", content: <NewsPanel /> },
-  audit: { title: "Audit", content: <AuditPanel /> },
+  audit: { title: "Activity", content: <AuditPanel /> },
   data: { title: "Data", content: <DataStatusPanel /> },
   admin: { title: "Admin", content: <AdminPanel /> },
   trade: { title: "Trade", content: <OrderTicketPanel /> },

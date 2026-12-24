@@ -10,8 +10,6 @@ import { cn } from "@/lib/utils";
 import { columnClass, COLUMNS } from "./columns";
 import type { ScreenerItem, SortKey } from "./screen";
 
-export const ROW_HEIGHT = 30;
-
 interface Props {
   item: ScreenerItem;
   /** Place in the whole result, from 0. */

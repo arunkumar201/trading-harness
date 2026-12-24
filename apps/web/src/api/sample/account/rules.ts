@@ -13,7 +13,7 @@ import {
   sellable,
   type PriceSource,
 } from "./ledger";
-import { LIMITS, type AccountState } from "./state";
+import { LIMITS, tradingOf, type AccountState } from "./state";
 
 type Order = OrderDraft["ticket"];
 
@@ -23,6 +23,9 @@ export function refusal(state: AccountState, ticket: Order, prices: PriceSource)
     malformed(ticket, prices) ??
     (state.kill.engaged
       ? "The kill switch is on, so no new order is accepted. Turn it off first."
+      : null) ??
+    (ticket.side === "BUY" && tradingOf(state).trading_state === "REDUCING"
+      ? "Only sells are allowed now, so no buy is accepted."
       : null) ??
     (ticket.side === "SELL" ? cannotSell(state, ticket, prices) : cannotBuy(state, ticket, prices))
   );

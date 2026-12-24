@@ -149,11 +149,14 @@ class Drafts:
                     OrderDraftRow.status == "OPEN",
                 )
                 .values(status="DISMISSED")
-                .returning(OrderDraftRow.id)
+                .returning(OrderDraftRow.ticket)
             )
             if done is not None:
                 await self._audit.add(
-                    session, "draft.dismiss", target=draft_id, after={"id": draft_id}
+                    session,
+                    "draft.dismiss",
+                    target=draft_id,
+                    after={"id": draft_id, "ticket": done},
                 )
                 return
         if (await self._get(draft_id)).status == "CONFIRMED":

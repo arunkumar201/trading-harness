@@ -49,8 +49,11 @@ async def test_services_and_tools(client: Client) -> None:
         "app",
         "monitoring",
         "forecasts",
+        "proposals",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
+    assert "WORLDMONITOR_URL" in by_name["worldmonitor"]["setup"]  # this machine is the owner
+    assert not re.search(r"`|[A-Z]+_[A-Z]+", " ".join(s["detail"] for s in body["services"]))
 
     tools = {t["name"]: t for t in (await client.get("/api/v1/tools")).json()["tools"]}
     assert set(tools) == {
@@ -82,6 +85,8 @@ async def test_services_and_tools(client: Client) -> None:
         "get_live_analysis",
         "scan_live_analysis",
         "get_analysis_events",
+        "propose_alert",
+        "propose_watchlist_change",
         "create_alert",
         "list_alerts",
         "set_alert_enabled",
@@ -111,6 +116,21 @@ async def test_company_announcements(client: Client) -> None:
     assert (await client.get(path + "ZELQORA?limit=51")).status_code == 422
 
 
+async def test_announcements_of_several_companies(client: Client) -> None:
+    path = "/api/v1/market/announcements"
+    everyone = (await client.get(path)).json()
+    found = everyone["announcements"]
+    assert {a["symbol"] for a in found} == {"ZELQORA", "VAULTORA", "AUSHVERA"}
+    assert [a["date"] for a in found] == sorted((a["date"] for a in found), reverse=True)
+    assert everyone["more"] is False and everyone["meta"]["synthetic"] is True
+    two = (await client.get(path, params={"symbols": "VAULTORA,AUSHVERA,NOSUCH"})).json()
+    assert [a["symbol"] for a in two["announcements"]] == ["VAULTORA", "AUSHVERA"]
+    first = (await client.get(path, params={"limit": 1})).json()
+    assert first["announcements"] == found[:1] and first["more"] is True
+    for wrong in ({"symbols": "not one"}, {"limit": 201}):
+        assert (await client.get(path, params=wrong)).status_code == 422
+
+
 async def test_run_tool(client: Client) -> None:
     reply = await client.post(
         "/api/v1/tools/get_price_history", json={"arguments": {"symbol": "ZELQORA"}}
@@ -135,6 +155,24 @@ async def test_market(client: Client) -> None:
     bars = (await client.get("/api/v1/market/bars/zelqora?days=30")).json()
     assert bars["symbol"] == "ZELQORA" and 15 <= len(bars["bars"]) <= 24
     assert set(bars["bars"][0]) == {"date", "open", "high", "low", "close", "volume"}
+
+
+async def test_market_screener(client: Client) -> None:
+    found = (await client.get("/api/v1/market/screener")).json()
+    assert (len(found["rows"]), found["total"]) == (40, 40)
+    assert found["meta"]["synthetic"] is True
+    row = found["rows"][0]
+    assert set(row) == {
+        *("symbol", "name", "sector", "last", "change_pct", "volume"),
+        *("rsi_14", "sma_50", "high_52w", "low_52w"),
+    }
+    bars = (await client.get(f"/api/v1/market/bars/{row['symbol']}?days=30")).json()["bars"]
+    assert (row["last"], row["volume"]) == (bars[-1]["close"], bars[-1]["volume"])
+
+    page = (await client.get("/api/v1/market/screener?limit=15&offset=30")).json()
+    assert (page["rows"], page["total"]) == (found["rows"][30:], 40)
+    for query in ("limit=0", "limit=5001", "offset=-1"):
+        assert (await client.get(f"/api/v1/market/screener?{query}")).status_code == 422
 
 
 async def test_market_regime(client: Client) -> None:
@@ -412,7 +450,7 @@ async def test_empty_price_store_is_explained(database_url: str, tmp_path: Path)
             transport=httpx.ASGITransport(app), base_url="http://localhost"
         ) as client,
     ):
-        for path in ("market/overview", "market/instruments", "paper/account"):
+        for path in ("market/overview", "market/instruments", "market/screener", "paper/account"):
             reply = await client.get(f"/api/v1/{path}")
             assert reply.status_code == 400 and "No NSE prices are loaded" in reply.text
         assert (await client.get("/api/v1/services")).status_code == 200
@@ -432,6 +470,19 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/users",
         "PATCH /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}",
+        "POST /api/v1/session/code",
+        "GET /api/v1/account",
+        "POST /api/v1/account/password",
+        "GET /api/v1/account/sessions",
+        "DELETE /api/v1/account/sessions",
+        "DELETE /api/v1/account/sessions/{session_id}",
+        "POST /api/v1/account/two-step",
+        "POST /api/v1/account/two-step/confirm",
+        "DELETE /api/v1/account/two-step",
+        "POST /api/v1/account/recovery-codes",
+        "GET /api/v1/permissions",
+        "DELETE /api/v1/users/{name}/sessions",
+        "DELETE /api/v1/users/{name}/two-step",
         "GET /api/v1/preferences/layouts",
         "POST /api/v1/preferences/layouts",
         "DELETE /api/v1/preferences/layouts",
@@ -441,10 +492,12 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/instruments",
         "GET /api/v1/market/overview",
         "GET /api/v1/market/regime",
+        "GET /api/v1/market/screener",
         "GET /api/v1/data/status",
         "GET /api/v1/market/bars/{symbol}",
         "GET /api/v1/market/quotes",
         "GET /api/v1/market/stream",
+        "GET /api/v1/market/announcements",
         "GET /api/v1/market/announcements/{symbol}",
         "GET /api/v1/intelligence/events",
         "GET /api/v1/intelligence/impacts",
@@ -469,6 +522,8 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/paper/drafts/{draft_id}",
         "POST /api/v1/chat",
         "GET /api/v1/chat/conversations",
+        "PATCH /api/v1/chat/conversations/{conversation_id}",
+        "DELETE /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/analysis/stream",
     }

@@ -2,7 +2,7 @@ import type { AccountSnapshot, OrderView } from "../../types";
 import { isoDate } from "../market/session";
 import { toMoney } from "../money";
 import { equityAt, sellable, type PriceSource } from "./ledger";
-import { LIMITS, STARTING_CASH, type AccountState, type StoredOrder } from "./state";
+import { LIMITS, STARTING_CASH, tradingOf, type AccountState, type StoredOrder } from "./state";
 
 const moneyOrNull = (paise: number | null) => (paise === null ? null : toMoney(paise));
 
@@ -54,8 +54,7 @@ export function accountView(state: AccountState, prices: PriceSource): AccountSn
       max_daily_loss: toMoney(LIMITS.max_daily_loss * 100),
       tick_size: toMoney(LIMITS.tick_size * 100),
     },
-    trading_state: state.kill.engaged ? "HALTED" : "ACTIVE",
-    trading_state_reason: state.kill.reason,
+    ...tradingOf(state),
     kill_switch: { ...state.kill },
     synthetic: true,
     as_of: isoDate(prices.session),

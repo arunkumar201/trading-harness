@@ -1,5 +1,6 @@
 import type {
   AccountSnapshot,
+  AnnouncementFeed,
   AnnouncementsData,
   AuditPage,
   BacktestJob,
@@ -24,6 +25,7 @@ import type {
   MarketOverview,
   MarketRegime,
   NewUser,
+  OrderPage,
   OrderTicket,
   OrderView,
   PaperPerformance,
@@ -31,10 +33,15 @@ import type {
   RiskData,
   ScreenerData,
   ServicesData,
+  OwnAccount,
+  OwnSession,
+  Permission,
   Session,
   StockForecasts,
   Timeframe,
   ToolResult,
+  TradingState,
+  TwoStepSetup,
   User,
   UserChange,
 } from "./types";
@@ -75,6 +82,11 @@ export interface HarnessApi {
   getEvents(limit: number, options?: CallOptions & EventFilter): Promise<EventsData>;
   /** `ticker` has no exchange in front: these are the company's own words to NSE. */
   getAnnouncements(ticker: string, options?: CallOptions): Promise<AnnouncementsData>;
+  /** The newest of several companies in one list. Null `tickers` means every company. */
+  getAnnouncementFeed(
+    tickers: readonly string[] | null,
+    options?: CallOptions,
+  ): Promise<AnnouncementFeed>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
   getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 
@@ -116,6 +128,11 @@ export interface HarnessApi {
   getRisk(options?: CallOptions): Promise<RiskData>;
   /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
   getAudit(before: number | null, options?: CallOptions): Promise<AuditPage>;
+  /**
+   * Every order there ever was, newest first. The account carries only the newest ones. `cursor` is the
+   * `next_cursor` of the page above, or null.
+   */
+  getOrders(cursor: string | null, options?: CallOptions): Promise<OrderPage>;
   /** A refused order resolves with status REJECTED and a reason. It does not reject. */
   placeOrder(ticket: OrderTicket): Promise<OrderView>;
   /**
@@ -128,6 +145,8 @@ export interface HarnessApi {
   dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
+  /** "REDUCING" takes only sells and cancels the waiting buys. Allowing more needs a recent sign-in. */
+  setTradingState(state: TradingState, reason: string): Promise<AccountSnapshot>;
 
   /** The saved layouts of the person who is signed in, by name. */
   listLayouts(options?: CallOptions): Promise<Layout[]>;
@@ -135,11 +154,12 @@ export interface HarnessApi {
   saveLayout(layout: Layout): Promise<Layout>;
   deleteLayout(name: string): Promise<void>;
 
-  streamChat(
-    request: { conversation_id: string | null; message: string },
-    options?: CallOptions,
-  ): AsyncIterable<ChatEvent>;
-  listConversations(options?: CallOptions): Promise<ConversationSummary[]>;
+  streamChat(request: ChatQuestion, options?: CallOptions): AsyncIterable<ChatEvent>;
+  /** Newest first. `search` looks in the names and in what was written. */
+  listConversations(options?: CallOptions & { search?: string }): Promise<ConversationSummary[]>;
+  renameConversation(id: string, title: string): Promise<ConversationSummary>;
+  /** For good. Orders, alerts and runs that came from it stay. */
+  deleteConversation(id: string): Promise<void>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
 
   getSession(options?: CallOptions): Promise<Session>;
@@ -147,8 +167,26 @@ export interface HarnessApi {
    * Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it.
    * Without a name it is the owner, whose password is in the backend's settings.
    */
-  signIn(password: string, name?: string): Promise<void>;
+  signIn(password: string, name?: string): Promise<SignInAnswer>;
+  /** The second step: a code from the authenticator app, or a recovery code. */
+  signInWithCode(code: string): Promise<void>;
   signOut(): Promise<void>;
+
+  // Your own login. "fresh_login_required" as below, for everything about two-step sign-in.
+  getOwnAccount(options?: CallOptions): Promise<OwnAccount>;
+  /** Signs you out everywhere else. Rejects with "wrong_password" when `current` isn't right. */
+  changePassword(current: string, next: string): Promise<void>;
+  listOwnSessions(options?: CallOptions): Promise<OwnSession[]>;
+  endSession(id: string): Promise<void>;
+  /** All but this one. Resolves to how many ended. */
+  endOtherSessions(): Promise<number>;
+  beginTwoStep(): Promise<TwoStepSetup>;
+  /** Resolves to the recovery codes, which can't be asked for again. */
+  confirmTwoStep(code: string): Promise<string[]>;
+  endTwoStep(): Promise<void>;
+  newRecoveryCodes(): Promise<string[]>;
+  /** What each role may do. */
+  listPermissions(options?: CallOptions): Promise<Permission[]>;
 
   // For admins only. A change rejects with code "fresh_login_required" when the sign-in is too old.
   listUsers(options?: CallOptions): Promise<User[]>;
@@ -156,9 +194,23 @@ export interface HarnessApi {
   /** A new password signs that person out everywhere. */
   changeUser(name: string, change: UserChange): Promise<User>;
   removeUser(name: string): Promise<void>;
+  /** Ends every session of this person. */
+  signOutUser(name: string): Promise<void>;
+  /** For someone who lost the phone and the recovery codes. */
+  resetTwoStep(name: string): Promise<void>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;
+}
+
+/** `code`: the password was right and a code has to follow. Nothing: signed in. */
+export type SignInAnswer = "code" | void;
+
+export interface ChatQuestion {
+  conversation_id: string | null;
+  message: string;
+  /** Answers the last question of the chat again, in place of its first answer. */
+  retry?: boolean;
 }
 
 export class ApiError extends Error {

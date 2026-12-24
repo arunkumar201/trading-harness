@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type {
   AccountSnapshot,
+  AnnouncementFeed,
   AnnouncementsData,
   AuditPage,
   BacktestJob,
@@ -17,6 +18,7 @@ import type {
   MarketOverview,
   MarketRegime,
   PaperPerformance,
+  OrderPage,
   RiskData,
   StockForecasts,
 } from "../types";
@@ -347,6 +349,27 @@ describe("answers from the backend", () => {
     });
   });
 
+  it("asks for the page of orders after a cursor, and keeps every field", async () => {
+    const page: OrderPage = { orders: account.orders, next_cursor: "o1" };
+    const { api, calls } = apiFor(page);
+    expect(await api.getOrders(null)).toEqual(page);
+    await api.getOrders("o/1");
+    expect(calls.map(({ path }) => path)).toEqual([
+      "/api/v1/paper/orders?limit=100",
+      "/api/v1/paper/orders?limit=100&cursor=o%2F1",
+    ]);
+  });
+
+  it("sends a change of the trading state with its reason", async () => {
+    const { api, calls } = apiFor(account);
+    expect(await api.setTradingState("REDUCING", "Careful")).toEqual(account);
+    expect(calls[0]).toMatchObject({
+      method: "POST",
+      path: "/api/v1/paper/trading-state",
+      body: { state: "REDUCING", reason: "Careful" },
+    });
+  });
+
   it("keeps every field of the risk limits and the audit log", async () => {
     const use = { unit: "inr", limit: "30000.00", used: "1200.50", used_pct: 4 } as const;
     const risk: RiskData = {
@@ -372,6 +395,7 @@ describe("answers from the backend", () => {
           reason: "Why",
           limits_version: 2,
           trace_id: "t",
+          orders: [{ id: "o", symbol: "TCS", side: "BUY", quantity: 2 }],
         },
       ],
       next: 9,
@@ -438,6 +462,19 @@ describe("answers from the backend", () => {
     const first = apiFor(said);
     expect(await first.api.getAnnouncements("M&M")).toEqual(said);
     expect(first.calls[0]?.path).toBe("/api/v1/market/announcements/M%26M?limit=30");
+
+    const feed: AnnouncementFeed = {
+      announcements: said.announcements.map((item) => ({ ...item, symbol: "M&M" })),
+      more: true,
+      meta: said.meta,
+    };
+    const several = apiFor(feed);
+    expect(await several.api.getAnnouncementFeed(["M&M", "TCS"])).toEqual(feed);
+    await several.api.getAnnouncementFeed(null);
+    expect(several.calls.map(({ path }) => path)).toEqual([
+      "/api/v1/market/announcements?limit=100&symbols=M%26M%2CTCS",
+      "/api/v1/market/announcements?limit=100",
+    ]);
 
     const link: EventLink = {
       basis: "rule",
@@ -527,7 +564,7 @@ describe("answers from the backend", () => {
     expect(await apiFor({ conversations: [summary] }).api.listConversations()).toEqual([summary]);
     expect(await apiFor(overview).api.getOverview()).toEqual(overview);
     const services = {
-      services: [{ name: "n", title: "N", health: "ok", detail: "d", tools: ["t"] }],
+      services: [{ name: "n", title: "N", health: "ok", detail: "d", tools: ["t"], setup: "s" }],
       chat: { mode: "commands", model: null },
       live_trading: false,
     };
@@ -542,6 +579,7 @@ describe("saved layouts", () => {
     panels: ["news"],
     sizes: { centre: { chart: 60, dock: 40 } },
     chart: { timeframe: "1d", style: null, indicators: { rsi: true } },
+    sections: { left: ["movers"] },
   };
 
   it("leaves out one from a newer version and keeps the rest", async () => {

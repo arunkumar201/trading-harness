@@ -1,3 +1,5 @@
+import { labelOf } from "@/lib/instrument";
+
 export interface Command {
   /** What the menu shows, such as `/price SYMBOL`. */
   usage: string;
@@ -11,6 +13,7 @@ export const COMMANDS: readonly Command[] = [
   { usage: "/price SYMBOL", help: "Recent prices of a stock" },
   { usage: "/backtest momentum", help: "Test a strategy on past prices" },
   { usage: "/replay momentum", help: "Test it order by order, as paper trading would" },
+  { usage: "/forecast SYMBOL", help: "Newest forecast, with how often such ones were right" },
   { usage: "/analyze SYMBOL", help: "Live technical reading of a stock" },
   { usage: "/scan", help: "Watched stocks ranked by that reading" },
   { usage: "/portfolio", help: "Paper cash, holdings and profit" },
@@ -18,6 +21,8 @@ export const COMMANDS: readonly Command[] = [
   { usage: "/sell SYMBOL 10", help: "Draft a paper sell order" },
   { usage: "/cancel ORDER_ID", help: "Cancel an open paper order" },
   { usage: "/news", help: "Latest news and events" },
+  { usage: "/impacts SYMBOL", help: "Headlines that a rule links to a stock, and why" },
+  { usage: "/research SYMBOL", help: "Let the research agents look into a stock" },
   { usage: "/services", help: "What is connected" },
 ];
 
@@ -41,13 +46,72 @@ export function fillCommand(
   return { text, from, to: end < 0 ? text.length : end };
 }
 
-/** First questions for an empty chat. None of them changes anything but the list of backtests. */
-export function starters(mode: "gemini" | "commands" | undefined, symbol: string): string[] {
-  if (mode !== "gemini") return [`/price ${symbol}`, "/market", "/portfolio", "/backtest momentum"];
+export interface StarterGroup {
+  title: string;
+  questions: string[];
+}
+
+/**
+ * First questions for an empty chat. Each one works with and without an AI model, and none changes
+ * anything but the lists of backtests and research runs.
+ */
+export function starterGroups(symbol: string, isSample: boolean): StarterGroup[] {
+  const stock = labelOf(symbol);
+  // The sample in the browser understands fewer questions than the backend.
+  if (isSample) {
+    return [
+      { title: "The market", questions: ["How is the market today?", "What is in the news?"] },
+      {
+        title: stock,
+        questions: [`What speaks for and against ${stock}?`, `Is there a forecast for ${stock}?`],
+      },
+      {
+        title: "Your paper account",
+        questions: ["How is my portfolio doing?", `Buy 10 ${stock}`],
+      },
+      { title: "Longer work", questions: ["Backtest momentum", "Backtest mean reversion"] },
+    ];
+  }
   return [
-    `What is the price of ${symbol}, and how has it moved today?`,
-    "Which sectors lead the market today?",
-    "How is my paper portfolio doing?",
-    "Backtest momentum and compare it with the benchmark",
+    {
+      title: "The market",
+      questions: [
+        "How is the market today?",
+        "Which stocks look strongest now?",
+        "What is in the news, and which stocks could it touch?",
+      ],
+    },
+    {
+      title: stock,
+      questions: [
+        `What speaks for and against ${stock}?`,
+        `Is there a forecast for ${stock}?`,
+        `Any news on ${stock}?`,
+      ],
+    },
+    {
+      title: "Your paper account",
+      questions: ["How is my portfolio doing?", `Buy 10 ${stock}`, "Show my alerts"],
+    },
+    {
+      title: "Longer work",
+      questions: [
+        `Research ${stock}`,
+        "Backtest momentum and mean reversion",
+        "Show my research reports",
+      ],
+    },
   ];
 }
+
+/** The same in short, for the docked panel. */
+export const starters = (symbol: string): string[] => {
+  const stock = labelOf(symbol);
+  return [
+    `What speaks for and against ${stock}?`,
+    "How is the market today?",
+    "Which stocks look strongest now?",
+    "How is my portfolio doing?",
+    "Backtest momentum",
+  ];
+};

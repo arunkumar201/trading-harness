@@ -264,6 +264,33 @@ class UserRow(Base):
     role: Mapped[str] = mapped_column(String(16))
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    password_set_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    must_change_password: Mapped[bool] = mapped_column(server_default=false())
+    """Someone else chose the password, so it only opens the screen to choose another one."""
+    disabled_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    last_login_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    totp_secret: Mapped[str | None] = mapped_column(String(255))  # see auth.two_step.Seal
+    totp_enabled_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # none: not yet proved
+    totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # a code works once
+
+
+class RecoveryCodeRow(Base):
+    """One of the codes that stand in for a lost phone. Only its hash is kept, and it works once."""
+
+    __tablename__ = "recovery_codes"
+
+    user_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    code_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class LoginStepRow(Base):
+    """The password was right and the second step is still to come. This is not a session."""
+
+    __tablename__ = "login_steps"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String(32), index=True)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
 class LayoutRow(Base):
@@ -285,15 +312,23 @@ class LoginSessionRow(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     last_seen_at: Mapped[datetime] = mapped_column(UtcDateTime)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime, index=True)
+    # Shown to the person in the list of their own sessions, and used for nothing else.
+    client: Mapped[str | None] = mapped_column(String(64))
+    agent: Mapped[str | None] = mapped_column(String(200))
 
 
 class LoginAttemptRow(Base):
     __tablename__ = "login_attempts"
-    __table_args__ = (Index("ix_login_attempts_client_at", "client", "at"),)
+    __table_args__ = (
+        Index("ix_login_attempts_client_at", "client", "at"),
+        Index("ix_login_attempts_name_hash", "name_hash"),
+    )
 
     id: Mapped[int] = mapped_column(Sequence64, primary_key=True, autoincrement=True)
     client: Mapped[str] = mapped_column(String(64))
     at: Mapped[datetime] = mapped_column(UtcDateTime)
+    # Which name was tried, whether or not it exists. A hash, since people type a password there.
+    name_hash: Mapped[str | None] = mapped_column(String(64))
 
 
 # The order core. ``harness_core`` writes these and the other roles only read them (migration 0006).

@@ -1,4 +1,4 @@
-import type { AuditEntry, AuditPage } from "../../types";
+import type { AuditEntry, AuditOrder, AuditPage } from "../../types";
 import { isRecord, JsonStore } from "../storage";
 
 const KEPT = 1000;
@@ -8,7 +8,8 @@ const isEntry = (value: unknown): boolean =>
   isRecord(value) &&
   Number.isSafeInteger(value["seq"]) &&
   [value["at"], value["actor"], value["action"]].every((item) => typeof item === "string") &&
-  (value["reason"] === null || typeof value["reason"] === "string");
+  (value["reason"] === null || typeof value["reason"] === "string") &&
+  Array.isArray(value["orders"]);
 
 const areEntries = (value: unknown): value is AuditEntry[] =>
   Array.isArray(value) && value.every(isEntry);
@@ -25,7 +26,12 @@ export class SampleAudit {
     this.entries = this.store.load() ?? [];
   }
 
-  add(action: string, reason: string | null, actor = "local"): void {
+  add(
+    action: string,
+    reason: string | null,
+    orders: readonly AuditOrder[] = [],
+    actor = "local",
+  ): void {
     const entry: AuditEntry = {
       seq: (this.entries[0]?.seq ?? 0) + 1,
       at: new Date(this.now()).toISOString(),
@@ -34,6 +40,7 @@ export class SampleAudit {
       reason,
       limits_version: 1,
       trace_id: null,
+      orders: orders.map(({ id, symbol, side, quantity }) => ({ id, symbol, side, quantity })),
     };
     this.entries = [entry, ...this.entries].slice(0, KEPT);
     this.store.save(this.entries);

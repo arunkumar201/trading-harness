@@ -6,7 +6,8 @@ import { useAccount } from "@/api/queries";
 import type { AccountSnapshot, Session, TradingState } from "@/api/types";
 import { makeAccount, makeAccountIn, renderPanel } from "@/test/render";
 
-import { AccountStrip } from "./account-strip";
+import { AccountFigures } from "./account-figures";
+import { TradingControls } from "./trading-controls";
 
 type SetKillSwitch = HarnessApi["setKillSwitch"];
 
@@ -14,7 +15,8 @@ function Strip() {
   const { refetch } = useAccount();
   return (
     <>
-      <AccountStrip />
+      <TradingControls />
+      <AccountFigures />
       <button onClick={() => void refetch()}>Look again</button>
       <input aria-label="Elsewhere" onKeyDown={(event) => event.stopPropagation()} />
     </>
@@ -293,6 +295,27 @@ it("signs the same person in again, not the owner", async () => {
   expect(password).toHaveAccessibleDescription(/the password of ravi/);
   await user.type(password, "secret{Enter}");
   expect(signIn).toHaveBeenCalledExactlyOnceWith("secret", "ravi");
+  expect(await screen.findByText("Active")).toBeInTheDocument();
+});
+
+it("asks for the code too of someone with two-step sign-in", async () => {
+  const setKillSwitch = vi
+    .fn<SetKillSwitch>()
+    .mockRejectedValueOnce(new ApiError("fresh_login_required", "Log in again first.", 403))
+    .mockResolvedValue(makeAccount());
+  const signInWithCode = vi.fn<HarnessApi["signInWithCode"]>().mockResolvedValue();
+  const { user, dialog } = await pressAllow({
+    ...signedIn("admin", "ravi"),
+    signIn: async () => "code",
+    signInWithCode,
+    setKillSwitch,
+  });
+  await user.type(await within(dialog).findByLabelText("Password"), "secret{Enter}");
+  const code = await within(dialog).findByLabelText("Code");
+  expect(code).toHaveFocus();
+  expect(setKillSwitch).toHaveBeenCalledOnce();
+  await user.type(code, "123456{Enter}");
+  expect(signInWithCode).toHaveBeenCalledExactlyOnceWith("123456");
   expect(await screen.findByText("Active")).toBeInTheDocument();
 });
 

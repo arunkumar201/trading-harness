@@ -1,6 +1,6 @@
 """Market data for NSE and BSE: providers, calendar, bars, quality flags, history and streaming."""
 
-from harness_market.announcements import Announcement, AnnouncementStore
+from harness_market.announcements import Announcement, AnnouncementFeed, AnnouncementStore
 from harness_market.asof import AsOfView
 from harness_market.bars import BarBuilder, BarEvent
 from harness_market.connector import AnnouncementsConnector, LiveMarketConnector
@@ -32,6 +32,7 @@ __all__ = [
     "ActionType",
     "AdjustedSeries",
     "Announcement",
+    "AnnouncementFeed",
     "AnnouncementStore",
     "AnnouncementsConnector",
     "AsOfView",

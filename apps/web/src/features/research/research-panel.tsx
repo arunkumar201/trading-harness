@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
 import { ApiError } from "@/api/client";
-import { useResearchRuns } from "@/api/research-queries";
+import { useResearchRefusal, useResearchRuns } from "@/api/research-queries";
 import { EmptyState } from "@/components/panel-states";
+import { RunRefused } from "@/components/run-refused";
 import { Button } from "@/components/ui/button";
 import { useIntents } from "@/workspace/preferences";
 
@@ -21,7 +22,8 @@ export function ResearchPanel() {
   const [first, setFirst] = useState(newest);
   // Kept, because the list refreshes: a run that someone else starts must not replace what is being read.
   if (first === null && newest !== null) setFirst(newest);
-  const selectedId = wanted ?? first;
+  const refusal = useResearchRefusal(wanted);
+  const selectedId = refusal ? first : (wanted ?? first);
   const page = useRef<HTMLDivElement>(null);
   const report = useRef<HTMLElement>(null);
 
@@ -68,6 +70,7 @@ export function ResearchPanel() {
           tabIndex={0}
           className="min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset @3xl:overflow-y-auto"
         >
+          {refusal && <RunRefused error={refusal} hasNewest={first !== null} />}
           {selectedId ? (
             <ReportView key={selectedId} id={selectedId} />
           ) : (

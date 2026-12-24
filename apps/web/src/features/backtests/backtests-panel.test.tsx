@@ -568,6 +568,22 @@ it("measures each fall from the highest value before it", () => {
   [0, -0.2, 0, -0.25].forEach((fall, i) => expect(falls[i]).toBeCloseTo(fall, 10));
 });
 
+it("shows the newest run, and says so, when the one of a link isn't there", async () => {
+  useIntents.setState({ backtestId: "gone" });
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("newest")],
+    getBacktest: async (id) => {
+      if (id === "gone") throw new ApiError("not_found", "There is no backtest with that id.", 404);
+      return makeRun(id);
+    },
+  });
+  const result = within(screen.getByRole("region", { name: "Result" }));
+  expect(await result.findByText("+12.00%")).toBeVisible();
+  expect(result.getByRole("alert")).toHaveTextContent(
+    "There is no backtest with that id. Below is the newest one.",
+  );
+});
+
 const makeJob = (extra: Partial<BacktestJob> = {}): BacktestJob => ({
   id: "j1",
   created_at: "2026-12-22T06:00:00Z",
@@ -598,6 +614,27 @@ it("shows a run that is still going after a reload, then its result", async () =
   expect(await screen.findByRole("table", { name: "Run card" }, done)).toBeVisible();
   const list = within(await screen.findByRole("list", { name: "Earlier backtests" }));
   await waitFor(() => expect(list.getAllByRole("listitem")).toHaveLength(2));
+});
+
+it("doesn't ask for the report of a run that is still going, so a link to it never says it is gone", async () => {
+  useIntents.setState({ backtestId: "j1" });
+  const runs = [summary("old")];
+  let jobs = [makeJob()];
+  const getBacktest = vi.fn(async (id: string) => {
+    if (id === "j1" && jobs.length) throw new ApiError("not_found", "It has no report.", 404);
+    return makeRun(id);
+  });
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [...runs],
+    listBacktestJobs: async () => jobs,
+    getBacktest,
+  });
+  expect(await screen.findByText("Momentum: running")).toBeVisible();
+  expect(getBacktest).not.toHaveBeenCalledWith("j1", expect.anything());
+  jobs = [];
+  runs.unshift(summary("j1"));
+  expect(await screen.findByRole("table", { name: "Run card" }, { timeout: 3000 })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 it("queues a run, and cancels it", async () => {

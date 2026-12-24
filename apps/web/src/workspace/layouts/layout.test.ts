@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { readLayout } from "@/api/layout";
 import { useChartSettings } from "@/features/chart/settings";
 
-import { usePreferences } from "../preferences";
+import { useIntents, usePreferences } from "../preferences";
+import { DEFAULT_ARRANGEMENT, hideSection, shiftSection } from "../sections";
 import { applyLayout, currentLayout } from "./layout";
 
 beforeEach(() => {
@@ -62,5 +63,27 @@ describe("a layout", () => {
     expect(usePreferences.getState()).toMatchObject({ leftTab: "watchlist", dockTab: "news" });
     // Kept in the layout, for a version that has the panel.
     expect(layout.panels).toContain("heatmap");
+  });
+
+  it("keeps which sections show, where they stand and the tabs under the chart", () => {
+    const sections = shiftSection(hideSection(DEFAULT_ARRANGEMENT, "movers"), "chart", 1);
+    usePreferences.setState({ sections, dockPinned: ["news", "positions"] });
+    const saved = readLayout(JSON.parse(JSON.stringify(currentLayout("Morning"))));
+
+    usePreferences.setState(usePreferences.getInitialState(), true);
+    applyLayout(saved);
+    expect(usePreferences.getState()).toMatchObject({
+      sections,
+      dockPinned: ["news", "positions"],
+    });
+    // A layout from before there were sections leaves them as they are.
+    applyLayout(readLayout(file()));
+    expect(usePreferences.getState().sections).toEqual(sections);
+  });
+
+  it("opens a view of Positions for a panel that became one", () => {
+    expect(applyLayout(readLayout(file({ panels: ["risk"] })))).toEqual([]);
+    expect(usePreferences.getState().dockTab).toBe("positions");
+    expect(useIntents.getState().portfolio).toEqual({ view: "limits" });
   });
 });

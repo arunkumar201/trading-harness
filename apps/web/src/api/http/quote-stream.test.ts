@@ -178,7 +178,7 @@ describe("without a stream", () => {
     await settle();
     expect(feed.states).toEqual([
       ["connecting"],
-      ["delayed", "Prices are the last daily close. The backend has no live stream yet."],
+      ["delayed", "Prices are the last daily close. There are no live prices yet."],
     ]);
     expect(feed.batches[0]?.quotes).toEqual([
       {

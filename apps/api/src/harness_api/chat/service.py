@@ -8,7 +8,6 @@ from typing import Any
 
 import orjson
 import structlog
-from harness.tools import Effect
 
 from harness_api.chat.agent import Agent
 from harness_api.chat.commands import is_command, run_command
@@ -25,6 +24,8 @@ log = structlog.get_logger("harness_api.chat")
 HEARTBEAT_SECONDS = 15.0
 _HISTORY_CHARS = 4000
 FAILED = "The assistant ran into a problem. Try again in a moment."
+
+STOPPED = "This answer was stopped before it was finished."
 
 Item = tuple[str, dict[str, Any]]
 Facts = Callable[[], Awaitable[Mapping[str, str]]]
@@ -57,10 +58,14 @@ class ChatService:
         self._names = names
         self._saving: set[asyncio.Task[str]] = set()
 
-    async def stream(self, conversation_id: str | None, message: str) -> AsyncGenerator[bytes]:
-        """One turn as server-sent events. Closing the stream early stops the turn."""
+    async def stream(
+        self, conversation_id: str | None, message: str, *, retry: bool = False
+    ) -> AsyncGenerator[bytes]:
+        """One turn as server-sent events. Closing the stream early stops the turn.
+
+        ``retry`` puts this answer in place of the last one, if that was to the same question."""
         queue: asyncio.Queue[Item | None] = asyncio.Queue()
-        task = asyncio.create_task(self._turn(conversation_id, message, queue))
+        task = asyncio.create_task(self._turn(conversation_id, message, queue, retry))
         try:
             while True:
                 try:
@@ -76,7 +81,11 @@ class ChatService:
             await asyncio.gather(task, return_exceptions=True)
 
     async def _turn(
-        self, conversation_id: str | None, message: str, queue: asyncio.Queue[Item | None]
+        self,
+        conversation_id: str | None,
+        message: str,
+        queue: asyncio.Queue[Item | None],
+        retry: bool,
     ) -> None:
         def emit(event: str, data: dict[str, Any]) -> None:
             queue.put_nowait((event, data))
@@ -88,6 +97,8 @@ class ChatService:
                 conversation_id = await self._store.create(_title(message))
             act_for_chat(conversation_id)
             emit("conversation", {"id": conversation_id})
+            if retry:
+                await self._store.drop_last_turn(conversation_id, message)
             history = await self._store.history(conversation_id, self._history)
             await self._store.add_message(conversation_id, "user", message)
             turn = Turn(message, self._runner, await self._gate(message), emit)
@@ -95,6 +106,10 @@ class ChatService:
                 await self._answer(turn, history)
         except TimeoutError:
             failure = f"This took longer than {self._timeout:g} seconds, so I stopped."
+        except asyncio.CancelledError:
+            if turn is not None:  # said in the saved chat, so half an answer can't pass for a whole
+                failure = STOPPED
+            raise
         except Exception as error:
             if is_database_down(error):
                 failure = DATABASE_DOWN
@@ -138,13 +153,11 @@ class ChatService:
     async def _answer(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         # Commands also work next to the agent: they are quicker and need no model call.
         if self._agent is None or is_command(turn.message):
-            await run_command(turn)
+            await run_command(turn, [text for _, text in history])
         else:
             await self._agent.run(turn, [(role, text[:_HISTORY_CHARS]) for role, text in history])
 
     async def _gate(self, message: str) -> TurnGate:
-        if not any(tool.effect is not Effect.READ for tool in self._runner.tools()):
-            return TurnGate("", {})
         return TurnGate(message, await self._names())
 
 

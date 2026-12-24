@@ -4,9 +4,9 @@ import type { CallOptions, HarnessApi } from "./client";
 import { useApi } from "./context";
 import type { Decode } from "./http/decode";
 import { decoded } from "./http/errors";
-import { alertNotifications, serverAlerts } from "./http/tool-shapes";
+import { type AlertDraft, alertNotifications, serverAlerts } from "./http/tool-shapes";
 import { useServices } from "./queries";
-import type { NewAlert, ToolResult } from "./types";
+import type { ToolResult } from "./types";
 
 /** Alerts have no endpoints of their own. They are tools, run by name. */
 
@@ -72,6 +72,16 @@ export const useAlertNotifications = (enabled = true) => {
   });
 };
 
+/**
+ * How many alert messages nobody has read, for a count on a tab. Null while the backend hasn't said,
+ * and where this browser keeps the alerts, which have no messages.
+ */
+export const useUnreadAlerts = (): number | null => {
+  const onServer = useHasServerAlerts().data === true;
+  const { data } = useAlertNotifications(onServer);
+  return onServer ? (data?.data.unread ?? null) : null;
+};
+
 /** A tool that changes alerts or notifications. Both lists are read again after it. */
 const useAlertTool = <Args>(name: string, toArgs: (args: Args) => object) => {
   const api = useApi();
@@ -82,7 +92,7 @@ const useAlertTool = <Args>(name: string, toArgs: (args: Args) => object) => {
   });
 };
 
-export const useCreateAlert = () => useAlertTool("create_alert", (alert: NewAlert) => alert);
+export const useCreateAlert = () => useAlertTool("create_alert", (alert: AlertDraft) => alert);
 
 export const useSetAlertEnabled = () =>
   useAlertTool("set_alert_enabled", (alert: { id: string; enabled: boolean }) => ({

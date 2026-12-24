@@ -1,7 +1,9 @@
 import type { GroupImperativeHandle } from "react-resizable-panels";
 
+import type { Column } from "../sections";
+
 /** The groups of the wide window that a person can resize. */
-export type SizeGroup = "columns" | "centre" | "right";
+export type SizeGroup = "columns" | Column;
 /** How much of a group each of its parts takes, in percent. */
 export type Sizes = Record<string, number>;
 
@@ -11,7 +13,12 @@ const keep = (group: SizeGroup) => (handle: GroupImperativeHandle | null) => {
   if (handle) groups.set(group, handle);
   else groups.delete(group);
 };
-const REFS = { columns: keep("columns"), centre: keep("centre"), right: keep("right") };
+const REFS = {
+  columns: keep("columns"),
+  left: keep("left"),
+  centre: keep("centre"),
+  right: keep("right"),
+};
 
 export const groupRef = (group: SizeGroup) => REFS[group];
 

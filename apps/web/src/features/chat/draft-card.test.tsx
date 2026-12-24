@@ -89,7 +89,7 @@ async function ask(
     ...methods,
   });
   await view.user.type(box(), "/buy TCS 10 limit 3500{Enter}");
-  await screen.findByText("Draft of Buy 10 TCS.");
+  await screen.findByRole("button", { name: /^Checked the order (Drafted|Done)/ });
   return view;
 }
 
@@ -132,7 +132,7 @@ it("shows the order in plain words and places nothing by itself", async () => {
   expect(text).toHaveTextContent("Price dataFrom the market");
   expect(text).toHaveTextContent(/Time left(4 min 5\d|5 min 0) s/);
   expect(status()).toHaveTextContent(/only if you confirm.*Open until \d\d:\d\d:\d\d IST/);
-  expect(button(/^Confirm/)).toHaveAccessibleName("Confirm Buy 10 TCS");
+  expect(button(/^Confirm/)).toHaveAccessibleName("Confirm Buy 10 TCS, paper");
   expect(button(/^Dismiss/)).toHaveAccessibleName("Dismiss Buy 10 TCS");
   expect(button(/^Confirm/)).not.toHaveFocus();
   expect(screen.getByText(/An order draft waits for you to confirm/)).toBeInTheDocument();
@@ -155,6 +155,15 @@ it("names the exchange and the trigger price", async () => {
   expect(text).toHaveTextContent("PriceThe market price");
 });
 
+it("says what the order would do to the account while it can still be confirmed", async () => {
+  const { user } = await ask({ getAccount: async () => makeAccount() });
+  await waitFor(() => expect(card()).toHaveTextContent("Cash after, about₹9,64,958.35"));
+  expect(card()).toHaveTextContent("Order size limit17.50% of ₹2,00,000");
+  expect(card()).toHaveTextContent("Of the account after3.50%, limit 25%");
+  await user.click(button(/^Dismiss/));
+  expect(card()).not.toHaveTextContent("Cash after");
+});
+
 it("places the order on Confirm, says what became of it and refreshes the account", async () => {
   const getAccount = vi.fn(async () => makeAccount());
   const confirmDraft = confirms();
@@ -165,11 +174,12 @@ it("places the order on Confirm, says what became of it and refreshes the accoun
     </>
   );
   const { user } = await ask({ confirmDraft, getAccount }, draftOf(), panels);
-  expect(getAccount).toHaveBeenCalledOnce();
+  // The card reads the account too, for what the order would leave.
+  const reads = getAccount.mock.calls.length;
   await user.click(button(/^Confirm/));
   expect(confirmDraft).toHaveBeenCalledExactlyOnceWith("d1", "h1");
   expect(status()).toHaveTextContent("Filled at ₹3,490.00. Charges ₹41.50. Order S-4.");
-  expect(getAccount).toHaveBeenCalledTimes(2);
+  expect(getAccount).toHaveBeenCalledTimes(reads + 1);
   noButton(/^Confirm/);
   noButton(/^Dismiss/);
   expect(card()).toHaveFocus();
@@ -196,6 +206,8 @@ it("works from the keyboard", async () => {
   const confirmDraft = confirms();
   const { user } = await ask({ confirmDraft });
   act(() => screen.getByRole("log").focus());
+  await user.tab();
+  expect(screen.getByRole("button", { name: /^Checked the order/ })).toHaveFocus();
   await user.tab();
   expect(button(/^Confirm/)).toHaveFocus();
   await user.tab();
@@ -329,7 +341,7 @@ async function openLater(draft: OrderDraft) {
   });
   await user.click(screen.getByRole("button", { name: "History" }));
   await user.click(await screen.findByRole("menuitem", { name: /Buy/ }));
-  await screen.findByText("Draft of Buy 10 TCS.");
+  await screen.findByRole("button", { name: /^Checked the order (Drafted|Done)/ });
 }
 
 it("shows an old draft as expired when its chat is opened later", async () => {

@@ -23,7 +23,7 @@ from pydantic import (
     model_validator,
 )
 
-from harness_api.context import Role
+from harness_api.context import Role, Step
 from harness_api.errors import ErrorCode
 from harness_api.worldmonitor.normalise import Event
 
@@ -65,8 +65,12 @@ class TradingView(BaseModel):
     differences: list[str]
 
 
+class ServiceView(ConnectorStatus):
+    setup: str | None = Field(description="How to switch it on or repair it. Null unless an admin.")
+
+
 class ServicesView(BaseModel):
-    services: list[ConnectorStatus]
+    services: list[ServiceView]
     chat: ChatMode
     live_trading: Literal[False]
     trading: TradingView
@@ -74,19 +78,99 @@ class ServicesView(BaseModel):
 
 class SessionView(BaseModel):
     required: bool
-    authenticated: bool
-    role: Role | None
+    authenticated: bool = Field(description="Also true while `next` still has to be done.")
+    role: Role | None = Field(description="Null while `next` still has to be done.")
     name: str | None = Field(description="Null for the owner and for scripts.")
+    next: Step | None = Field(
+        default=None,
+        description="What this person does first. Until then every other call is refused.",
+    )
+    setup: Literal["open", "closed"] | None = Field(
+        default=None,
+        description="There is no user yet. `open`: whoever asks may make the first admin, with "
+        "`POST /users`. `closed`: not from this computer.",
+    )
+    # Seconds and not times, since the clock of the computer that asks may be off.
+    seconds_left: int | None = Field(
+        default=None, description="Until the session ends, used or not."
+    )
+    idle_seconds_left: int | None = Field(
+        default=None, description="Until it ends if nobody touches the screen before then."
+    )
 
 
 class UserView(BaseModel):
     name: str
     role: Role
     created_at: datetime
+    disabled: bool
+    must_change_password: bool = Field(description="Has a temporary password and hasn't used it.")
+    two_step: bool
+    last_login_at: datetime | None
+    sessions: int = Field(description="Open sessions now.")
 
 
 class UserList(BaseModel):
     users: list[UserView]
+
+
+class SecondStep(BaseModel):
+    """The password was right. Send the code to `POST /session/code` within five minutes."""
+
+    next: Literal["code"]
+
+
+class AccountView(BaseModel):
+    kind: Literal["user", "owner", "local"] = Field(
+        description="`owner` signs in with the password from the server's settings, and `local` is "
+        "this computer while no sign-in is set up. Neither has a password or an app to change here."
+    )
+    name: str | None
+    role: Role | None
+    created_at: datetime | None
+    password_set_at: datetime | None
+    two_step: bool
+    two_step_required: bool = Field(description="The server's settings ask for it.")
+    recovery_codes_left: int
+
+
+class OwnSession(BaseModel):
+    id: str
+    created_at: datetime
+    last_seen_at: datetime
+    ends_at: datetime
+    client: str | None = Field(description="The address it was opened from.")
+    agent: str | None = Field(description="What the browser says it is. Anyone can write this.")
+    current: bool
+
+
+class OwnSessionList(BaseModel):
+    sessions: list[OwnSession]
+
+
+class EndedSessions(BaseModel):
+    ended: int
+
+
+class TwoStepSetup(BaseModel):
+    secret: str = Field(description="For typing into the app by hand.")
+    uri: str = Field(description="For the QR code.")
+
+
+class RecoveryCodes(BaseModel):
+    recovery_codes: list[str] = Field(description="Shown this once. Each works one time.")
+
+
+class PermissionView(BaseModel):
+    key: str
+    area: str
+    label: str
+    roles: list[Role] = Field(description="Who may do it.")
+    recent_login: bool = Field(description="Also needs a sign-in from the last few minutes.")
+
+
+class PermissionList(BaseModel):
+    permissions: list[PermissionView]
 
 
 class ToolView(BaseModel):
@@ -164,6 +248,18 @@ class AnnouncementsMeta(BaseModel):
 class AnnouncementList(BaseModel):
     symbol: str
     announcements: list[CompanyAnnouncement]
+    meta: AnnouncementsMeta
+
+
+class FeedAnnouncement(CompanyAnnouncement):
+    symbol: str
+
+
+class AnnouncementFeed(BaseModel):
+    """What several companies told NSE, newest first. ``more`` says that older ones are left out."""
+
+    announcements: list[FeedAnnouncement]
+    more: bool
     meta: AnnouncementsMeta
 
 
@@ -373,6 +469,15 @@ class ForecastRankings(BaseModel):
     synthetic: bool
 
 
+class AuditOrder(BaseModel):
+    """An order that an audit entry is about. ``id`` is null while it is only a draft."""
+
+    id: str | None
+    symbol: str
+    side: Literal["BUY", "SELL"]
+    quantity: int
+
+
 class AuditEntry(BaseModel):
     seq: int
     at: datetime
@@ -381,6 +486,9 @@ class AuditEntry(BaseModel):
     reason: str | None
     limits_version: int | None
     trace_id: str | None
+    orders: list[AuditOrder] = Field(
+        description="What it is about. Empty for a draft, unless an admin asks: it is its owner's."
+    )
 
 
 class AuditPage(BaseModel):
@@ -458,20 +566,34 @@ class LoginRequest(_Body):
     password: SecretStr = Field(min_length=1, max_length=1024)
 
 
+class CodeRequest(_Body):
+    code: SecretStr = Field(min_length=6, max_length=40)
+
+
+class PasswordChangeRequest(_Body):
+    current: SecretStr = Field(min_length=1, max_length=1024)
+    new: NewPassword
+
+
 class NewUserRequest(_Body):
     name: UserName
     role: Role
     password: NewPassword
+    temporary: bool = Field(
+        default=True, description="They must choose a password of their own at the first sign-in."
+    )
 
 
 class UserChangeRequest(_Body):
     role: Role | None = None
     password: NewPassword | None = None
+    temporary: bool = Field(default=True, description="About the password, if there is one.")
+    disabled: bool | None = None
 
     @model_validator(mode="after")
     def _something(self) -> Self:
-        if self.role is None and self.password is None:
-            raise ValueError("give a role or a password")
+        if self.role is None and self.password is None and self.disabled is None:
+            raise ValueError("give a role, a password or disabled")
         return self
 
 
@@ -551,6 +673,17 @@ class Layout(_Body):
         max_length=20, description="Percent of a group that each of its parts takes."
     )
     chart: LayoutChart
+    sections: dict[PlainName, list[PlainName]] | None = Field(
+        default=None,
+        description="What stands in each place, in order. Null keeps the places as they are.",
+    )
+
+    @field_validator("sections")
+    @classmethod
+    def _few_places(cls, value: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
+        if value and (len(value) > 20 or any(len(items) > 50 for items in value.values())):
+            raise ValueError("a layout has at most 20 places, with at most 50 items each")
+        return value
 
     @field_validator("sizes")
     @classmethod
@@ -587,9 +720,25 @@ class TradingStateRequest(_Body):
         return value.strip()
 
 
+class RenameConversation(_Body):
+    title: str = Field(min_length=1, max_length=120)
+
+    @field_validator("title")
+    @classmethod
+    def _one_line(cls, value: str) -> str:
+        value = " ".join(value.split())
+        if not value:
+            raise ValueError("Write a name.")
+        return value
+
+
 class ChatRequest(_Body):
     conversation_id: str | None = Field(default=None, max_length=64)
     message: str = Field(min_length=1, max_length=8000)
+    retry: bool = Field(
+        default=False,
+        description="Answer the last question of this chat again, in place of its first answer.",
+    )
 
     @field_validator("message")
     @classmethod

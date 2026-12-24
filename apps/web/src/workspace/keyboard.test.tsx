@@ -35,7 +35,7 @@ async function open(): Promise<AppRender> {
 
 /** Presses Tab until the control has focus. Fails if it goes all the way round first. */
 async function tabTo(user: AppRender["user"], wanted: () => Element): Promise<void> {
-  for (let presses = 0; presses < 150; presses++) {
+  for (let presses = 0; presses < 300; presses++) {
     if (document.activeElement === wanted()) return;
     await user.tab();
   }
@@ -67,7 +67,7 @@ const quantity = () => trade().getByRole("textbox", { name: "Quantity" });
 const limitPrice = () => trade().getByRole<HTMLInputElement>("textbox", { name: "Limit price" });
 const orders = () => within(panel("Orders"));
 const alerts = () => within(panel("Alerts"));
-const predictions = () => within(panel("Predictions"));
+const predictions = () => within(panel("AI view"));
 const screenerRows = () => [...panel("Screener").querySelectorAll<HTMLElement>("[data-symbol]")];
 /** The table row that holds the focus, counted the way a screen reader counts. */
 const focusedRow = () =>
@@ -208,7 +208,10 @@ describe("keyboard use", { timeout: 30_000 }, () => {
 
   it("predictions: turns on the experimental ranking and opens a stock from it", async () => {
     const { user } = await open();
-    await openTab(user, DOCK, "Predictions");
+    await openTab(user, "AI", "AI view");
+    // The two views are one group of radio buttons, so an arrow key goes on to the other.
+    await tabTo(user, () => predictions().getByRole("radio", { name: "This stock" }));
+    await user.keyboard("{ArrowRight}{Enter}");
     const toggle = await predictions().findByRole("switch", {}, SLOW);
     await tabTo(user, () => toggle);
     await user.keyboard(" ");
@@ -239,19 +242,25 @@ describe("keyboard use", { timeout: 30_000 }, () => {
     const ask = await within(panel("News")).findAllByRole("button", { name: "Ask in chat" }, SLOW);
     await tabTo(user, () => must(ask[0]));
     await user.keyboard("{Enter}");
-    const message = () => within(region("Chat")).getByRole("textbox", { name: "Message" });
+    const message = () => within(panel("Chat")).getByRole("textbox", { name: "Message" });
     await waitFor(() => expect(message()).toHaveFocus());
     expect(message()).not.toHaveValue("");
     await user.clear(message());
     await user.keyboard("/price TCS{Escape}{Enter}");
     // The price is in the answer only, so this is not just the typed command shown back.
-    const log = await within(region("Chat")).findByRole("log");
+    const log = await within(panel("Chat")).findByRole("log");
     await waitFor(() => expect(log).toHaveTextContent(/₹[\d,]+\.\d\d/), SLOW);
   });
 
   it("layout: reaches every resize handle with Tab", async () => {
     const { user } = await open();
-    for (const name of ["the market list", "the chart", "trade and chat", "the chat"]) {
+    for (const name of [
+      "the left column",
+      "Watchlist and screener",
+      "Chart",
+      "the right column",
+      "Order ticket",
+    ]) {
       await tabTo(user, () => screen.getByRole("separator", { name: `Resize ${name}` }));
     }
   });

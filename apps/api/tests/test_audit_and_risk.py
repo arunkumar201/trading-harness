@@ -48,7 +48,11 @@ async def test_the_audit_log_is_read_in_pages(client: Client) -> None:
         "reason": "Lunch",
         "limits_version": 1,
         "trace_id": "",
+        "orders": [],
     }
+    (order,) = first["entries"][1]["orders"]
+    assert order.pop("id")
+    assert order == ORDER
     assert first["entries"][1]["trace_id"] == "trace-0003"
     rest = (await client.get(AUDIT, params={"limit": 3, "before": first["next"]})).json()
     assert [e["seq"] for e in rest["entries"]] == [2, 1]

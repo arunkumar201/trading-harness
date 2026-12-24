@@ -33,8 +33,8 @@ test("claims no order and no fresh price while the backend is down", async ({ pa
   await ticket.getByRole("button", { name: /^Buy 2 / }).click();
   await expect(ticket.getByRole("alert")).toContainText("No clear answer");
   await say(page, "/portfolio");
-  await expect(page.getByRole("region", { name: "Chat" }).getByRole("log")).toContainText(
-    "The backend isn't answering",
+  await expect(page.getByRole("tabpanel", { name: "Chat" }).getByRole("log")).toContainText(
+    "The server isn't answering",
   );
   await after(page, () => expect(banner(page)).toContainText("Prices offline", { timeout: 1000 }));
 });
@@ -44,9 +44,9 @@ test("asks to sign in again when the session expires", async ({ page, stack }) =
   await stack.command("expire");
   await page.getByRole("tab", { name: "Backtests" }).click();
   await expect(page.getByRole("heading", { name: "Sign in to the workspace" })).toBeVisible();
-  await expect(page.getByRole("region", { name: "Paper account" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Account figures" })).toHaveCount(0);
   await signIn(page);
-  await expect(page.getByRole("region", { name: "Paper account" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Account figures" })).toBeVisible();
 });
 
 test("stops trading, refuses orders and allows them again only when asked", async ({ page }) => {

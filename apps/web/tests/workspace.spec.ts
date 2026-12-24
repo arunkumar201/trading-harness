@@ -26,7 +26,8 @@ test("places a paper order from the ticket and shows it in orders and positions"
 
 test("trades from the chat only after Confirm, and tests a strategy there", async ({ page }) => {
   await open(page);
-  const chat = page.getByRole("region", { name: "Chat" });
+  await page.getByRole("tab", { name: "Chat" }).click();
+  const chat = page.getByRole("tabpanel", { name: "Chat" });
   const box = chat.getByRole("combobox").or(chat.getByRole("textbox")).first();
   await box.fill("/buy TCS 2");
   await box.press("Escape");
@@ -111,23 +112,34 @@ test("stops trading and refuses orders until it is allowed again", async ({ page
 for (const theme of ["dark", "light"] as const) {
   test(`has no accessibility faults that a checker can find, ${theme}`, async ({ page }) => {
     test.setTimeout(60_000);
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // Dark is the usual theme, whatever the device says.
+    await page.addInitScript((value) => {
+      localStorage.setItem(
+        "harness.preferences",
+        JSON.stringify({ state: { theme: value }, version: 1 }),
+      );
+    }, theme);
     await open(page);
     for (const tab of [
       "Positions",
-      "Performance",
       "Orders",
-      "Risk",
       "Alerts",
-      "Predictions",
+      "AI view",
+      "Chat",
       "Backtests",
       "Research",
       "News",
-      "Audit",
-      "Data",
       "Screener",
+      "Activity",
+      "Data",
     ]) {
-      await page.getByRole("tab", { name: tab }).click();
+      if (tab === "Activity" || tab === "Data") {
+        await page.getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("menuitem", { name: tab }).click();
+      } else {
+        await page.getByRole("tab", { name: tab }).click();
+      }
       await expect(page.getByRole("tabpanel", { name: tab })).toBeVisible();
       await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);
       const { violations } = await new AxeBuilder({ page }).analyze();
@@ -139,23 +151,22 @@ for (const theme of ["dark", "light"] as const) {
 test("fits a phone without scrolling sideways", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await open(page);
-  for (const tab of [
-    "Watchlist",
-    "Trade",
-    "Positions",
-    "Performance",
-    "News",
-    "Risk",
-    "Audit",
-    "Data",
-    "Chat",
-    "Screener",
-    "Alerts",
-    "Predictions",
-    "Backtests",
-    "Research",
-  ]) {
-    await page.getByRole("tab", { name: tab }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Trading harness");
+  const places: [string, string[]][] = [
+    ["Market", ["Watchlist", "Movers", "Screener"]],
+    ["Chart", []],
+    ["Trade", []],
+    ["Portfolio", ["Positions", "Orders"]],
+    ["AI", ["AI view", "Chat"]],
+    ["More", ["Alerts", "News", "Research", "Backtests", "Activity", "Data"]],
+  ];
+  const steps = places.flatMap(([place, tabs]) => [
+    { role: "button" as const, name: place },
+    ...tabs.map((name) => ({ role: "tab" as const, name })),
+  ]);
+  for (const { role, name: tab } of steps) {
+    const within = role === "button" ? page.getByRole("navigation", { name: "Places" }) : page;
+    await within.getByRole(role, { name: tab, exact: true }).click();
     const extra = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
@@ -235,4 +246,93 @@ test("saves a layout and draws a level without a mouse, and keeps both after a r
   await expect(page.getByRole("tab", { name: "Orders" })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("button", { name: "Draw" }).press("Enter");
   await expect(page.getByRole("list", { name: /Drawings on/ })).toContainText("Level at");
+});
+
+/** The view that the next test sets up. */
+const shows = async (target: Page) => {
+  await expect(target.getByRole("searchbox", { name: /^Filter by symbol/ })).toHaveValue("bank");
+  await expect(target.getByRole("radio", { name: "Announcements" })).toBeChecked();
+  await expect(target.getByRole("radio").filter({ hasText: "1W" }).first()).toBeChecked();
+};
+
+test("opens the view of a link in another browser, and after a reload", async ({
+  page,
+  browser,
+}) => {
+  await open(page);
+  await page.getByRole("tab", { name: "Screener" }).click();
+  await page.getByRole("searchbox", { name: "Filter by symbol or company" }).fill("bank");
+  await page.getByRole("tab", { name: "News" }).click();
+  await page.getByRole("radio", { name: "Announcements" }).click();
+  await page.getByRole("radio").filter({ hasText: "1W" }).first().click();
+  await expect(page).toHaveURL(/dock=news/);
+  await expect(page).toHaveURL(/interval=1w/);
+  await expect(page).toHaveURL(/screen_text=bank/);
+  await page.reload();
+  await shows(page);
+  const other = await (await browser.newContext()).newPage();
+  await other.goto(page.url());
+  await shows(other);
+  await other.context().close();
+});
+
+test("goes back and forward through stocks and tabs", async ({ page }) => {
+  await open(page);
+  const chart = page.getByRole("region", { name: "Chart" }).getByRole("heading");
+  await page.getByRole("button", { name: /^TCS.*Tata Consultancy/ }).click();
+  await expect(chart).toContainText("TCS");
+  await expect(page).toHaveURL(/symbol=TCS/);
+  await page.getByRole("tab", { name: "Orders" }).click();
+  await expect(page).toHaveURL(/dock=orders/);
+  await page.goBack();
+  await expect(page.getByRole("tab", { name: "Positions" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  await expect(chart).toContainText("TCS");
+  await page.goBack();
+  await expect(chart).toContainText("RELIANCE");
+  await page.goForward();
+  await expect(chart).toContainText("TCS");
+});
+
+test("opens as usual for an address with values it doesn't know", async ({ page }) => {
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  await page.goto("/?symbol=%3Cscript%3E&interval=2y&dock=admin&left=__proto__&screen_sort=x");
+  await expect(page.getByRole("region", { name: "Chart" }).getByRole("heading")).toContainText(
+    "RELIANCE",
+  );
+  // Sample data has no logins, so no panel is kept from anyone.
+  await expect(page.getByRole("tab", { name: "Admin" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab", { name: "Positions" })).toBeVisible();
+  expect(failures).toEqual([]);
+});
+
+test("arranges the sections, saves them as a layout and has them back after a reload", async ({
+  page,
+}) => {
+  await open(page);
+  const movers = page.getByRole("region", { name: "Movers" });
+  await expect(movers).toBeVisible();
+  await page.getByRole("button", { name: "Arrange Movers and sectors" }).click();
+  await page.getByRole("menuitem", { name: "Hide" }).click();
+  await expect(movers).toHaveCount(0);
+  await expect(page).toHaveURL(/hide=movers/);
+
+  await page.getByRole("button", { name: "Customize" }).click();
+  const dialog = page.getByRole("dialog", { name: "Customize" });
+  await dialog.getByLabel("Column of AI view and chat").selectOption("Left");
+  await dialog.getByRole("button", { name: "Save as a layout" }).click();
+  await page.getByRole("textbox", { name: "Save this layout as" }).fill("Mine");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Saved Mine.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.reload();
+  await expect(movers).toHaveCount(0);
+  const trade = page.getByRole("region", { name: "Trade" });
+  const ai = page.getByRole("tab", { name: "AI view" });
+  const x = async (target: typeof trade) => (await target.boundingBox())?.x ?? 0;
+  expect(await x(ai)).toBeLessThan(await x(trade));
 });

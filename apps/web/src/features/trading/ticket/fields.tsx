@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 interface Choice<T extends string> {
   value: T;
   label: string;
+  disabled?: boolean;
 }
 
 /** One choice out of a few. Real radio inputs, so arrow keys and screen readers work by themselves. */
@@ -41,6 +42,7 @@ export function SegmentedControl<T extends string>({
               name={name}
               value={option.value}
               checked={value === option.value}
+              disabled={option.disabled}
               onChange={() => onChange(option.value)}
             />
             {option.label}

@@ -1,73 +1,108 @@
+import { Fragment, useMemo } from "react";
 import { useDefaultLayout } from "react-resizable-panels";
 
-import { useIsAdmin } from "@/api/roles";
+import { EmptyState } from "@/components/panel-states";
+import { Button } from "@/components/ui/button";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 
-import { PanelTabs } from "./panel-tabs";
-import { panelTitle, PanelView, type PanelId } from "./panels";
-import { usePreferences } from "./preferences";
 import { groupRef } from "./layouts/sizes";
+import { usePreferences } from "./preferences";
+import { COLUMN_TITLE } from "./section-menu";
+import { SectionView } from "./section-view";
+import {
+  COLUMNS,
+  DEFAULT_ARRANGEMENT,
+  SECTION_TITLE,
+  type Column,
+  type SectionId,
+} from "./sections";
 
-const LEFT = ["watchlist", "screener"] as const;
-const DOCK = [
-  "positions",
-  "performance",
-  "orders",
-  "risk",
-  "alerts",
-  "predictions",
-  "backtests",
-  "research",
-  "news",
-  "audit",
-  "data",
-] as const;
-const ADMIN_DOCK = [...DOCK, "admin"] as const;
+/** Numbers are pixels, and text is a part of the whole in percent. */
+const WIDTH = {
+  left: { defaultSize: "19", minSize: 240, maxSize: "40" },
+  centre: { minSize: 380 },
+  right: { defaultSize: "24", minSize: 300, maxSize: "45" },
+} as const;
+const HEIGHT: Record<SectionId, { minSize: number; defaultSize?: string }> = {
+  strip: { minSize: 28 },
+  markets: { minSize: 120, defaultSize: "56" },
+  movers: { minSize: 90 },
+  chart: { minSize: 200, defaultSize: "62" },
+  dock: { minSize: 110 },
+  trade: { minSize: 140, defaultSize: "50" },
+  ai: { minSize: 140 },
+};
 
+/** The sections as the person arranged them, in up to three columns. */
 export function DesktopLayout() {
-  const columns = useDefaultLayout({ id: "harness.columns" });
-  const centre = useDefaultLayout({ id: "harness.centre" });
-  const right = useDefaultLayout({ id: "harness.right" });
-  const isAdmin = useIsAdmin();
-  const { leftTab, setLeftTab, dockTab, setDockTab } = usePreferences();
-
+  const sections = usePreferences((state) => state.sections);
+  const arrange = usePreferences((state) => state.arrange);
+  const columns = useMemo(() => COLUMNS.filter((column) => sections[column].length), [sections]);
   return (
-    <ResizablePanelGroup {...columns} groupRef={groupRef("columns")}>
-      <ResizablePanel id="left" defaultSize="19" minSize={240} maxSize="40">
-        <PanelTabs label="Markets" ids={LEFT} value={leftTab} onChange={setLeftTab} />
-      </ResizablePanel>
-      <Handle label="Resize the market list" />
-      <ResizablePanel id="centre" minSize={380}>
-        <ResizablePanelGroup {...centre} groupRef={groupRef("centre")} orientation="vertical">
-          <ResizablePanel id="chart" minSize={220}>
-            <div data-panel="chart" tabIndex={-1} className="h-full outline-none">
-              <PanelView id="chart" />
-            </div>
+    <div className="flex h-full flex-col">
+      {sections.top.map((id) => (
+        <SectionView key={id} id={id} />
+      ))}
+      <div className="min-h-0 flex-1">
+        {columns.length ? (
+          // The group reads its sizes once, so other columns need a new group.
+          <Columns key={columns.join()} columns={columns} />
+        ) : (
+          <EmptyState
+            title="Every section is hidden"
+            action={
+              <Button size="sm" onClick={() => arrange(() => DEFAULT_ARRANGEMENT)}>
+                Show the usual sections
+              </Button>
+            }
+          >
+            Your watchlist, orders and settings are as they were.
+          </EmptyState>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Columns({ columns }: { columns: Column[] }) {
+  const sections = usePreferences((state) => state.sections);
+  const sizes = useDefaultLayout({ id: "harness.columns", panelIds: columns });
+  return (
+    <ResizablePanelGroup {...sizes} groupRef={groupRef("columns")}>
+      {columns.map((column, index) => (
+        <Fragment key={column}>
+          {index > 0 && (
+            <Handle label={`Resize the ${COLUMN_TITLE[column === "centre" ? "left" : column]}`} />
+          )}
+          {/* With no centre the others have to fill the width between them. */}
+          <ResizablePanel id={column} {...(columns.includes("centre") ? WIDTH[column] : {})}>
+            <Stack key={sections[column].join()} column={column} ids={sections[column]} />
           </ResizablePanel>
-          <Handle label="Resize the chart" />
-          <ResizablePanel id="dock" defaultSize="34" minSize={120}>
-            <PanelTabs
-              label="Account and research"
-              ids={isAdmin ? ADMIN_DOCK : DOCK}
-              // The browser may remember this tab from someone who was an admin.
-              value={dockTab === "admin" && !isAdmin ? "positions" : dockTab}
-              onChange={setDockTab}
-            />
+        </Fragment>
+      ))}
+    </ResizablePanelGroup>
+  );
+}
+
+/** One column: its sections from top to bottom. */
+function Stack({ column, ids }: { column: Column; ids: SectionId[] }) {
+  const sizes = useDefaultLayout({ id: `harness.${column}`, panelIds: ids });
+  const last = ids.length - 1;
+  return (
+    <ResizablePanelGroup {...sizes} groupRef={groupRef(column)} orientation="vertical">
+      {ids.map((id, index) => (
+        <Fragment key={id}>
+          {index > 0 && <Handle label={`Resize ${SECTION_TITLE[ids[index - 1] ?? id]}`} />}
+          <ResizablePanel
+            id={id}
+            minSize={HEIGHT[id].minSize}
+            // The usual shares fit the usual two. Any other column starts with equal parts.
+            defaultSize={last === 1 && index === 0 ? HEIGHT[id].defaultSize : undefined}
+          >
+            <SectionView id={id} />
           </ResizablePanel>
-        </ResizablePanelGroup>
-      </ResizablePanel>
-      <Handle label="Resize trade and chat" />
-      <ResizablePanel id="right" defaultSize="23" minSize={300} maxSize="45">
-        <ResizablePanelGroup {...right} groupRef={groupRef("right")} orientation="vertical">
-          <ResizablePanel id="trade" defaultSize="57" minSize={160}>
-            <Region id="trade" />
-          </ResizablePanel>
-          <Handle label="Resize the chat" />
-          <ResizablePanel id="chat" minSize={200}>
-            <Region id="chat" />
-          </ResizablePanel>
-        </ResizablePanelGroup>
-      </ResizablePanel>
+        </Fragment>
+      ))}
     </ResizablePanelGroup>
   );
 }
@@ -78,22 +113,5 @@ function Handle({ label }: { label: string }) {
       aria-label={label}
       className="bg-border hover:bg-primary focus-visible:bg-primary data-[separator=active]:bg-primary"
     />
-  );
-}
-
-function Region({ id }: { id: PanelId }) {
-  const title = panelTitle(id);
-  return (
-    <section
-      aria-label={title}
-      data-panel={id}
-      tabIndex={-1}
-      className="flex h-full min-h-0 flex-col bg-card outline-none"
-    >
-      <h2 className="flex h-8 shrink-0 items-center border-b px-3 text-sm font-medium">{title}</h2>
-      <div className="min-h-0 flex-1">
-        <PanelView id={id} />
-      </div>
-    </section>
   );
 }

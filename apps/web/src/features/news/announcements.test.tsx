@@ -2,14 +2,16 @@ import { screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
-import type { Announcement, AnnouncementsData } from "@/api/types";
+import type { AnnouncementFeed, FeedAnnouncement } from "@/api/types";
 import { renderPanel } from "@/test/render";
 import { usePreferences } from "@/workspace/preferences";
 
 import { nseUrl } from "./event-text";
 import { NewsPanel } from "./index";
+import { useNewsSettings } from "./settings";
 
-const item = (subject: string, extra: Partial<Announcement> = {}): Announcement => ({
+const item = (subject: string, extra: Partial<FeedAnnouncement> = {}): FeedAnnouncement => ({
+  symbol: "RELIANCE",
   date: "2026-12-21",
   category: "Board Meeting",
   subject,
@@ -17,10 +19,10 @@ const item = (subject: string, extra: Partial<Announcement> = {}): Announcement 
   ...extra,
 });
 const answer = (
-  announcements: Announcement[],
-  meta: Partial<AnnouncementsData["meta"]> = {},
-): AnnouncementsData => ({
-  symbol: "RELIANCE",
+  announcements: FeedAnnouncement[],
+  meta: Partial<AnnouncementFeed["meta"]> = {},
+): AnnouncementFeed => ({
+  more: false,
   announcements,
   meta: {
     source: "Test filings",
@@ -32,26 +34,37 @@ const answer = (
   },
 });
 
-async function open(getAnnouncements: HarnessApi["getAnnouncements"]) {
-  const view = renderPanel(<NewsPanel />, { getAnnouncements });
+async function open(getAnnouncementFeed: HarnessApi["getAnnouncementFeed"]) {
+  const view = renderPanel(<NewsPanel />, { getAnnouncementFeed });
   await view.user.click(screen.getByRole("radio", { name: "Announcements" }));
   return view;
 }
 
-beforeEach(() => usePreferences.setState(usePreferences.getInitialState(), true));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+  useNewsSettings.setState({ stocks: "all" });
+  usePreferences.setState({ ...usePreferences.getInitialState(), watchlist: [] }, true);
+});
 
-it("shows what the company on the chart told NSE, also for its BSE listing", async () => {
+it("shows what every company told NSE, and only the one on the chart when asked", async () => {
   usePreferences.setState({ symbol: "BSE:TCS" });
-  const getAnnouncements = vi.fn<HarnessApi["getAnnouncements"]>(() =>
-    Promise.resolve(answer([item("Results on Friday")])),
+  const getAnnouncementFeed = vi.fn<HarnessApi["getAnnouncementFeed"]>(() =>
+    Promise.resolve({ ...answer([item("Results on Friday")]), more: true }),
   );
-  await open(getAnnouncements);
-  const list = await screen.findByRole("region", { name: "Announcements by TCS" });
-  expect(getAnnouncements).toHaveBeenCalledWith("TCS", expect.anything());
-  for (const text of ["Results on Friday", "Board Meeting", "21 Dec 2026"]) {
+  const { user } = await open(getAnnouncementFeed);
+  const list = await screen.findByRole("region", { name: "Announcements by all companies" });
+  expect(getAnnouncementFeed).toHaveBeenCalledWith(null, expect.anything());
+  for (const text of ["Results on Friday", "Board Meeting"]) {
     expect(within(list).getByText(text)).toBeVisible();
   }
+  expect(within(list).getByRole("region", { name: "21 Dec 2026" })).toBeVisible();
+  expect(within(list).getByText(/^Only the newest announcements are here/)).toBeVisible();
   expect(screen.queryByText("Sample data")).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole("combobox", { name: "Stocks" }));
+  await user.click(await screen.findByRole("option", { name: "Only TCS" }));
+  await screen.findByRole("region", { name: "Announcements by TCS" });
+  expect(getAnnouncementFeed).toHaveBeenLastCalledWith(["TCS"], expect.anything());
 });
 
 it("shows outside text as text, and links only to NSE", async () => {
@@ -75,7 +88,7 @@ it("shows outside text as text, and links only to NSE", async () => {
 
 it("marks sample data and says what is wrong with it", async () => {
   await open(() => Promise.resolve(answer([], { synthetic: true, issues: ["Made up."] })));
-  expect(await screen.findByText("No announcements by RELIANCE")).toBeVisible();
+  expect(await screen.findByText("No announcements by any company")).toBeVisible();
   expect(screen.getByText("Sample data")).toBeVisible();
   expect(screen.getByText("Made up.")).toBeVisible();
 });

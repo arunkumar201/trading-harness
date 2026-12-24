@@ -1,5 +1,5 @@
 import { RefreshCwIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
@@ -8,18 +8,23 @@ import { formatDate, formatQuantity, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { FilterBar } from "./filter-bar";
-import { filterItems, listedOn, NO_FILTERS, sortItems, type Filters, type Sort } from "./screen";
+import { filterItems, listedOn, NO_FILTERS, sortItems, type Filters } from "./screen";
 import { ScreenerTable } from "./screener-table";
+import { useScreen } from "./url-params";
 import { useSnapshot } from "./use-snapshot";
 
 export function ScreenerPanel() {
   const { items, meta, loadedAt, error, refreshFailed, refreshing, refresh } = useSnapshot();
-  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
-  const [sort, setSort] = useState<Sort>({ key: "change_pct", descending: true });
+  const { filters: asked, sort, change, setSort } = useScreen();
 
   const sectors = useMemo(
     () => [...new Set(items?.map(({ sector }) => sector).filter(Boolean))].sort(),
     [items],
+  );
+  // An address can name a sector that no stock is in. It counts as none chosen.
+  const filters = useMemo<Filters>(
+    () => (asked.sector && !sectors.includes(asked.sector) ? { ...asked, sector: null } : asked),
+    [asked, sectors],
   );
   const listed = useMemo(() => listedOn(items ?? [], filters.exchange), [items, filters.exchange]);
   const matches = useMemo(
@@ -37,14 +42,7 @@ export function ScreenerPanel() {
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
-      <FilterBar
-        filters={filters}
-        sectors={sectors}
-        onChange={(next, nextSort) => {
-          setFilters(next);
-          if (nextSort) setSort(nextSort);
-        }}
-      />
+      <FilterBar filters={filters} sectors={sectors} onChange={change} />
       <div className="flex min-h-7 shrink-0 flex-wrap items-center gap-x-2 border-b px-3 py-0.5 text-xs">
         <span role="status" className="font-medium">
           {formatQuantity(matches.length)} of {formatQuantity(listed.length)} match
@@ -73,7 +71,7 @@ export function ScreenerPanel() {
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => setFilters({ ...NO_FILTERS, exchange: filters.exchange })}
+                  onClick={() => change({ ...NO_FILTERS, exchange: filters.exchange })}
                 >
                   Clear filters
                 </Button>

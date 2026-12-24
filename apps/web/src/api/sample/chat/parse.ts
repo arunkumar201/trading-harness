@@ -8,6 +8,8 @@ export type Command =
   | { kind: "backtest"; strategy: Strategy }
   | { kind: "order"; side: Side; symbol: string; quantity: number; limit: number | null }
   | { kind: "cancel"; id: string }
+  | { kind: "alert"; symbol: string; side: "above" | "below"; level: number }
+  | { kind: "watchlist"; action: "add" | "remove"; symbols: string[] }
   /** Words that are not a command. */
   | { kind: "talk" }
   /** A command written in a way that can't be run, with what to change. */
@@ -95,6 +97,7 @@ export function parseCommand(message: string): Command {
         ? { kind: "cancel", id: first.toUpperCase() }
         : wrong("Give the order's id, like `/cancel S-4`.");
     case "/analyze":
+    case "/impacts":
     case "/scan":
     case "/replay":
       return wrong(`${name} needs the backend. This sample in your browser doesn't have it.`);

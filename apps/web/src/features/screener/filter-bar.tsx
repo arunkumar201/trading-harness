@@ -9,6 +9,7 @@ import { Toggle } from "@/components/ui/toggle";
 import { EXCHANGES } from "@/lib/instrument";
 
 import { PRESETS, togglePreset, type Filters, type PresetId, type Sort } from "./screen";
+import { LONGEST_TEXT } from "./url-params";
 
 const ALL = "all";
 
@@ -37,6 +38,7 @@ export function FilterBar({ filters, sectors, onChange }: Props) {
           placeholder="Symbol or company"
           autoComplete="off"
           spellCheck={false}
+          maxLength={LONGEST_TEXT}
           value={filters.text}
           onChange={(event) => onChange({ ...filters, text: event.target.value })}
           className="h-8 min-w-0 basis-full border-b bg-transparent px-3 outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring @sm:h-auto @sm:flex-1 @sm:basis-0 @sm:border-b-0"

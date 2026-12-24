@@ -7,6 +7,7 @@ import { useDrawings } from "@/features/chart/drawings/store";
 import { renderPanel } from "@/test/render";
 
 import { closePalette } from "./palette-store";
+import { closeDialog } from "./dialogs";
 import { closeLayouts } from "./layouts/dialog-store";
 import { useIntents, usePreferences } from "./preferences";
 import { Workspace } from "./workspace";
@@ -22,6 +23,7 @@ beforeEach(() => {
   useChartSettings.setState(useChartSettings.getInitialState(), true);
   closePalette();
   closeLayouts();
+  closeDialog();
 });
 
 async function open() {
@@ -51,7 +53,7 @@ async function open() {
 
 const letters = Array.from({ length: 26 }, (_, i) => String.fromCharCode(97 + i));
 const digits = Array.from({ length: 10 }, (_, i) => String(i));
-const KEYS = [...letters, ...digits, "+", "-", "/", "{Enter}", " ", "{Delete}", "{F2}"];
+const KEYS = [...letters, ...digits, "+", "-", "/", "?", "{Enter}", " ", "{Delete}", "{F2}"];
 
 it("sends no order with one press, whatever the key and wherever the keyboard is", async () => {
   const { user, sent } = await open();
@@ -65,6 +67,9 @@ it("sends no order with one press, whatever the key and wherever the keyboard is
   for (const place of places) {
     for (const key of KEYS) {
       act(() => {
+        // "/" and "?" open a window of their own.
+        closePalette();
+        closeDialog();
         usePreferences.setState({ symbol: "RELIANCE", watchlist: ["RELIANCE", "TCS"] });
         useIntents.setState({ ticket: null });
       });
@@ -92,7 +97,10 @@ it("sends no order from any entry of the search box", async () => {
   for (let index = 0; index < count; index++) {
     const entry = actions().getAllByRole("option")[index];
     if (entry) await user.click(entry);
-    act(closeLayouts);
+    act(() => {
+      closeLayouts();
+      closeDialog();
+    });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await user.keyboard("{Control>}k{/Control}");
   }
@@ -137,5 +145,5 @@ it("changes the watchlist and the chart from the search box, then goes back", as
   await user.keyboard("{Control>}k{/Control}Remove RELIANCE from{Enter}");
   expect(usePreferences.getState().watchlist).not.toContain("RELIANCE");
   await user.keyboard("{Control>}k{/Control}Open Chat{Enter}");
-  await waitFor(() => expect(screen.getByRole("region", { name: "Chat" })).toHaveFocus());
+  await waitFor(() => expect(screen.getByRole("tab", { name: "Chat" })).toHaveFocus());
 }, 30_000);

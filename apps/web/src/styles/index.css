@@ -3,6 +3,8 @@
 @import "@fontsource-variable/anek-latin/standard.css";
 
 @custom-variant dark (&:is(.dark *));
+/* Rows close together. `workspace/density.ts` sets it, and public/theme.js does the first paint. */
+@custom-variant compact (&:is([data-density="compact"] *));
 
 /*
  * Colour has jobs here, and each job has one colour.
@@ -122,6 +124,15 @@
     color-scheme: dark;
   }
 
+  /* The height of a row in every list and table. The same numbers are in workspace/density.ts. */
+  html {
+    --row: 2rem;
+  }
+
+  html[data-density="compact"] {
+    --row: 1.5rem;
+  }
+
   body {
     background: var(--background);
     color: var(--foreground);
@@ -176,7 +187,7 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    height: 1.75rem;
+    height: 1.5rem;
     padding: 0 0.625rem;
     background: var(--card);
     box-shadow: inset 0 -1px var(--border);
@@ -188,10 +199,16 @@
   }
 
   .data-table td {
-    height: 1.875rem;
+    height: var(--row);
+    font-size: var(--text-xs);
     padding: 0 0.625rem;
     border-bottom: 1px solid var(--border);
     white-space: nowrap;
+  }
+
+  /* A button must not make its row higher than the list that counts on it. */
+  .data-table td button {
+    max-height: calc(var(--row) - 0.25rem);
   }
 
   .data-table tbody tr:hover {

@@ -12,6 +12,8 @@ export class LayoutError extends Error {}
 type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
+const isPlainName = (value: unknown): value is string =>
+  typeof value === "string" && PLAIN_NAME.test(value);
 const fieldsOf = (value: unknown): [string, unknown][] =>
   isObject(value) ? Object.entries(value).filter(([name]) => PLAIN_NAME.test(name)) : [];
 
@@ -47,6 +49,17 @@ function readChart(value: unknown): Layout["chart"] {
   };
 }
 
+/** What stands in each place. Null when the layout says nothing about it. */
+function readSections(value: unknown): Layout["sections"] {
+  if (!isObject(value)) return null;
+  return Object.fromEntries(
+    fieldsOf(value).map(([place, items]) => [
+      place,
+      Array.isArray(items) ? items.filter(isPlainName).slice(0, MOST_PANELS) : [],
+    ]),
+  );
+}
+
 /** Reads a layout from a file or a backend. Throws a `LayoutError` when it is not one. */
 export function readLayout(value: unknown): Layout {
   if (!isObject(value) || typeof value["version"] !== "number") {
@@ -68,11 +81,10 @@ export function readLayout(value: unknown): Layout {
   return {
     version: LAYOUT_VERSION,
     name,
-    panels: panels
-      .filter((id): id is string => typeof id === "string" && PLAIN_NAME.test(id))
-      .slice(0, MOST_PANELS),
+    panels: panels.filter(isPlainName).slice(0, MOST_PANELS),
     sizes,
     chart: readChart(value["chart"]),
+    sections: readSections(value["sections"]),
   };
 }
 

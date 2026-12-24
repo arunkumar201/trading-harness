@@ -1,98 +1,73 @@
-import { useId } from "react";
-
-import { useForecastHistory, useForecastRankings, useForecasts } from "@/api/queries";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { usePreferences } from "@/workspace/preferences";
 
-import { CalibrationSection } from "./calibration-section";
-import { ForecastSection } from "./forecast-section";
-import { HistorySection } from "./history-section";
-import { Warnings } from "./model-marks";
-import { RankingsSection } from "./rankings-section";
-import { HORIZONS, usePredictionSettings } from "./settings";
+import { RankingsView } from "./rankings-view";
+import { StockView } from "./stock-view";
+import { HORIZONS, useHorizon, useView, VIEWS } from "./url-params";
+
+const TITLES = { stock: "This stock", rankings: "Rankings" } as const;
 
 /**
- * The forecast for the selected stock and the rankings, never without what belongs to them: the
- * model, how often it was right, and whether the prices are real.
+ * The AI view: what the models and the technical reading say about the selected stock, or how the
+ * models rank all of them. No chance of a model shows without how often that model was right.
  */
 export function PredictionsPanel() {
   const symbol = usePreferences((state) => state.symbol);
-  const { horizon, allowExperimental } = usePredictionSettings();
-  const rankings = useForecastRankings(horizon, allowExperimental);
-  const forecasts = useForecasts(symbol, horizon);
-  const history = useForecastHistory(symbol, horizon);
-
-  const ranked = rankings.data?.model;
-  const shown = [...(forecasts.data?.models ?? []), ...(ranked ? [ranked] : [])];
-  const models = [...new Map(shown.map((model) => [model.id, model])).values()];
-  const isSample = [rankings.data, forecasts.data, history.data].some((data) => data?.synthetic);
-
+  const [view] = useView();
   return (
-    <div className="@container h-full min-h-0">
-      <div
-        // Scrolls, so the keyboard must be able to reach it.
-        // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-        tabIndex={0}
-        role="region"
-        aria-label="Forecasts and rankings"
-        className="h-full overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-      >
-        <Warnings models={models} isSample={isSample} />
-        <Controls />
-        <ForecastSection symbol={symbol} horizon={horizon} query={forecasts} />
-        <RankingsSection selected={symbol} allowExperimental={allowExperimental} query={rankings} />
-        {models.map((model) => (
-          <CalibrationSection key={model.id} model={model} />
-        ))}
-        <HistorySection symbol={symbol} query={history} />
-        <p className="px-2.5 py-2 text-xs text-muted-foreground">
-          Forecasts are estimates and are often wrong. They are information, not advice.
-        </p>
-      </div>
+    <div className="@container flex h-full min-h-0 flex-col">
+      <Controls />
+      {/* Another stock starts at the top, with nothing of the last one open. */}
+      {view === "stock" ? <StockView key={symbol} symbol={symbol} /> : <RankingsView />}
     </div>
   );
 }
 
 function Controls() {
-  const { horizon, allowExperimental } = usePredictionSettings();
-  const id = useId();
+  const [view, setView] = useView();
+  const [horizon, setHorizon] = useHorizon();
   return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-2.5 py-1.5">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-2 border-b px-1.5 py-0.5">
       <ToggleGroup
         type="single"
         size="sm"
-        variant="outline"
-        aria-label="How far ahead"
-        value={String(horizon)}
+        aria-label="AI view"
+        value={view}
+        // Pressing the open one again gives an empty value. One is always open here.
         onValueChange={(value) => {
-          const next = HORIZONS.find((item) => String(item) === value);
-          if (next) usePredictionSettings.setState({ horizon: next });
+          const next = VIEWS.find((id) => id === value);
+          if (next) void setView(next);
         }}
       >
-        {HORIZONS.map((item) => (
-          <ToggleGroupItem key={item} value={String(item)} className="h-7">
-            {item} sessions
+        {VIEWS.map((id) => (
+          <ToggleGroupItem key={id} value={id} className="h-7 px-1.5 text-xs text-muted-foreground">
+            {TITLES[id]}
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <div className="flex items-center gap-2">
-        <Switch
-          id={id}
+      <div className="flex items-center gap-1 text-xs text-muted-foreground">
+        <ToggleGroup
+          type="single"
           size="sm"
-          checked={allowExperimental}
-          onCheckedChange={(next) => usePredictionSettings.setState({ allowExperimental: next })}
-          aria-describedby={`${id}-help`}
-        />
-        <div>
-          <Label htmlFor={id} className="text-xs">
-            Rank with experimental models
-          </Label>
-          <p id={`${id}-help`} className="text-xs text-muted-foreground">
-            They have not passed their release checks.
-          </p>
-        </div>
+          aria-label="How far ahead"
+          value={String(horizon)}
+          onValueChange={(value) => {
+            const next = HORIZONS.find((item) => String(item) === value);
+            if (next) void setHorizon(next);
+          }}
+        >
+          {HORIZONS.map((item) => (
+            <ToggleGroupItem
+              key={item}
+              value={String(item)}
+              aria-label={`${item} sessions`}
+              className="h-7 min-w-7 px-1.5 text-xs text-muted-foreground"
+            >
+              {item}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+        <span aria-hidden>sessions ahead</span>
       </div>
     </div>
   );

@@ -167,7 +167,7 @@ async def test_tools() -> None:
         }
     ]
     assert quotes.data["sentiment"] == {"score": 41.0, "label": "Fear"}
-    with pytest.raises(ToolUnavailable, match="WORLDMONITOR_URL"):
+    with pytest.raises(ToolUnavailable, match="An admin can turn it on"):
         await WorldMonitorConnector(None, MemoryCache())._world_market(
             next(iter(registry.tools()[1:])).input_model()
         )

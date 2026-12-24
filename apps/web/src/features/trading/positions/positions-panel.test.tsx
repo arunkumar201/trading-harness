@@ -10,7 +10,20 @@ import { PositionsPanel } from "./positions-panel";
 
 vi.mock("@/lib/format", { spy: true });
 
+/** jsdom has no window size. The figures of the account show here only in a narrow one. */
+const windowIs = (wide: boolean) =>
+  vi.spyOn(window, "matchMedia").mockImplementation(
+    (query) =>
+      ({
+        matches: wide,
+        media: query,
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }) as unknown as MediaQueryList,
+  );
+
 beforeEach(() => {
+  windowIs(true);
   usePreferences.setState({ symbol: "RELIANCE" });
   useIntents.setState({ ticket: null });
 });
@@ -41,7 +54,7 @@ it("shows live value and profit, and a live total", async () => {
   expect(row("RELIANCE").getByText("+10.00%")).toBeVisible();
   expect(row("TCS").getByText("-₹100.00")).toBeVisible();
   expect(screen.getByText("₹2,000")).toBeVisible();
-  expect(screen.getByText("₹0.00")).toBeVisible();
+  expect(screen.getByText("Unrealised P&L").parentElement).toHaveTextContent("₹0.00 0.00%");
 });
 
 it("redraws only the live cells of the symbol that ticked", async () => {
@@ -93,6 +106,39 @@ it("keeps the two listings of a company apart", async () => {
     "aria-pressed",
     "true",
   );
+});
+
+it("compares each holding with what it cost and with the whole account", async () => {
+  await setup([
+    {
+      ...makePosition({ quantity: 300, average_price: "100.33", last_price: "110" }),
+      unrealised_pnl: "2900.00",
+    },
+  ]);
+  expect(row("RELIANCE").getByText("30,100.00")).toBeVisible();
+  // ₹33,000 of ₹10,00,000.
+  expect(row("RELIANCE").getByText("3.30%")).toBeVisible();
+});
+
+it("opens performance and limits in the panel, and keeps the view in the address", async () => {
+  const { user } = await setup();
+  await user.click(screen.getByRole("radio", { name: "Limits" }));
+  expect(await screen.findByText("The test has no getRisk.")).toBeVisible();
+  expect(location.search).toContain("portfolio=limits");
+  await user.click(screen.getByRole("radio", { name: "Performance" }));
+  expect(await screen.findByText("The test has no getPerformance.")).toBeVisible();
+  await user.click(screen.getByRole("radio", { name: "Holdings" }));
+  expect(row("TCS").getByText("20")).toBeVisible();
+  await waitFor(() => expect(location.search).not.toContain("portfolio"));
+});
+
+it("shows every figure of the account in a narrow window, and why one is missing", async () => {
+  windowIs(false);
+  await setup();
+  const figures = screen.getByLabelText("Account summary");
+  expect(figures).toHaveTextContent("Equity₹10,02,000");
+  await waitFor(() => expect(figures).toHaveTextContent("Day P&L–The last close did not load."));
+  expect(figures).toHaveTextContent("Daily loss used–The limits did not load.");
 });
 
 it("says what to do when nothing is held", async () => {

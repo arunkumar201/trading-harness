@@ -1,4 +1,4 @@
-import type { EventImpact, Health, WorldEvent } from "@/api/types";
+import type { EventImpact, WorldEvent } from "@/api/types";
 import { safeUrl } from "@/lib/safe-url";
 
 /** Titles come from news feeds, so anyone can write them. Everything here treats them as text. */
@@ -30,13 +30,6 @@ export const STRENGTH_LABELS: Record<EventImpact["strength"], string> = {
   high: "strong link",
   medium: "medium link",
   low: "weak link",
-};
-
-export const HEALTH_LABELS: Record<Health, string> = {
-  ok: "Working",
-  degraded: "Working in part",
-  down: "Down",
-  not_configured: "Not connected",
 };
 
 const COUNTRY = new Intl.DisplayNames("en", { type: "region" });

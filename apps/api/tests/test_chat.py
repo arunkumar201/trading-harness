@@ -12,6 +12,7 @@ from harness.risk.state import Actor, ActorKind
 from harness.tools import Effect, Tool, ToolInput, ToolResult
 from harness.tools.testing import assert_tool_contract
 from harness_api.chat.agent import DEMO_NOTE, LIMIT_NOTE
+from harness_api.chat.service import STOPPED
 from harness_api.context import Caller, Role, set_caller
 from harness_api.db import OrderDraftRow
 from sqlalchemy import select
@@ -90,10 +91,10 @@ async def test_command_orders(client: Client) -> None:
         ("/buy ZELQORA", "/buy SYMBOL 10"),
         ("/price", "Which stock"),
         ("/quote", "Which stock"),
-        ("quote me on that please", "GEMINI_API_KEY"),
+        ("sing me a song please", "GEMINI_API_KEY"),
         ("/cancel", "Which order"),
-        ("how is the market", "GEMINI_API_KEY"),
-        ("buy 10 ZELQORA", "GEMINI_API_KEY"),
+        ("which model are you", "GEMINI_API_KEY"),
+        ("buy ten ZELQORA for 5000", "drafted nothing"),
     ],
 )
 async def test_command_text(client: Client, message: str, expected: str) -> None:
@@ -112,7 +113,8 @@ async def test_failed_command_is_a_plain_sentence(client: Client) -> None:
     assert ended(events)[0]["ok"] is False
     assert "RELIANCE" in said(events) and "made-up companies, such as ZELQORA" in said(events)
     (end,) = ended(await client.ask("/news"))
-    assert "WORLDMONITOR_URL" in end["error"]
+    assert "An admin can turn it on" in end["error"]
+    assert "WORLDMONITOR" not in end["error"]
 
 
 # --- the agent --------------------------------------------------------------------------------
@@ -493,7 +495,7 @@ async def test_stopping_in_a_browser_keeps_what_was_said(connect: Connect) -> No
         path = f"/api/v1/chat/conversations/{listed[0]['id']}"
         messages = (await client.get(path)).json()["messages"]
     assert [m["role"] for m in messages] == ["user", "assistant"]
-    assert messages[1]["content"].strip() == "so far"
+    assert [part.strip() for part in messages[1]["content"].split("\n\n")] == ["so far", STOPPED]
     assert messages[1]["tool_calls"][0]["name"] == "get_paper_account"
 
 

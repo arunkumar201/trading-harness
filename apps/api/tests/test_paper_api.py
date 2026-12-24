@@ -242,7 +242,7 @@ async def test_roles_hold_with_either_writer(start: Start) -> None:
         owner.headers.update(OWN)
         who = {}
         for role in ("admin", "trader", "viewer"):
-            person = {"name": role, "role": role, "password": PASSWORD}
+            person = {"name": role, "role": role, "password": PASSWORD, "temporary": False}
             assert (await owner.post("/api/v1/users", json=person)).status_code == 201
             who[role] = client_for(owner)
             who[role].headers.update(OWN)
@@ -440,7 +440,7 @@ async def test_a_draft_is_its_owners_with_either_writer(start: Start) -> None:
         owner.headers.update(origin)
         people = []
         for name, role in (("asha", "admin"), ("ravi", "trader")):
-            person = {"name": name, "role": role, "password": password}
+            person = {"name": name, "role": role, "password": password, "temporary": False}
             assert (await owner.post("/api/v1/users", json=person)).status_code == 201
             people.append(client := client_for(owner))
             await client.post("/api/v1/session", json={"name": name, "password": password})

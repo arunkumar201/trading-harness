@@ -34,7 +34,7 @@ const areRuns = (value: unknown): value is SavedRun[] =>
 const refused = (message: string): ApiError => new ApiError("tool_error", message, 400);
 
 export class SampleResearch {
-  private readonly market: SampleMarket;
+  readonly market: SampleMarket;
   private readonly now: () => number;
   private readonly store: JsonStore<SavedRun[]>;
   /** Newest first. */

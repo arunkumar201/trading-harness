@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Runs the API, market, core, worker and the web app without Docker, and reloads them when you save a file.
-# Uses a local SQLite file and no Redis, unless .env sets DATABASE_URL and REDIS_URL.
+# Runs the API, market, worker and the web app without Docker, and reloads them when you save a file.
+# Uses a local SQLite file and no Redis, unless .env sets DATABASE_URL and REDIS_URL. With a PostgreSQL, core runs too.
 #
 #   scripts/dev.sh             without Docker
 #   scripts/dev.sh --postgres  on a PostgreSQL of its own in Docker, which keeps its data
@@ -79,11 +79,17 @@ api=$!
 # Vite itself, not `pnpm dev`: pnpm runs it as a child that the kill below misses, so it keeps port 3100.
 (cd apps/web && exec node_modules/.bin/vite) &
 web=$!
-for name in market core worker; do
+# core needs a PostgreSQL, and without one it would only stop with an error. The API then writes the account.
+processes="market worker"
+case "$(setting DATABASE_URL "")" in postgres*) processes="market core worker" ;; esac
+for name in $processes; do
   uv run --all-packages watchfiles --filter python --verbosity warning \
     "python -m harness_api.$name" apps/api/src packages &
   others="$others $!"
 done
+
+say "Starting. In a few seconds the app is at http://localhost:3100"
+if [ -n "$(setting HARNESS_PASSWORD "")" ]; then say "Sign in with HARNESS_PASSWORD from .env"; fi
 
 # Stop all as soon as one of these two ends. bash 3.2 has no "wait -n".
 while kill -0 "$api" 2>/dev/null && kill -0 "$web" 2>/dev/null; do sleep 1; done

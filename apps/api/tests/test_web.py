@@ -50,6 +50,11 @@ async def test_pages_and_caching(connect: Connect, dist: Path) -> None:
         again = await client.get("/favicon.svg", headers={"If-None-Match": icon.headers["etag"]})
         assert again.status_code == 304
         assert (await client.head("/paper")).status_code == 200
+        # The view is in the query, so a link or a reload gets the page whatever it holds.
+        for query in ("symbol=BSE:M%26M&dock=news", "symbol=../../.env", "x=/api/v1/a.js", "a=%00"):
+            reply = await client.get(f"/?{query}")
+            assert (reply.status_code, reply.text) == (200, PAGE), query
+            assert reply.headers["cache-control"] == "no-cache"
         # The API keeps its own rules.
         assert (await client.get("/api/v1/paper/account")).status_code == 401
         assert (await client.get("/healthz")).json() == {"status": "ok"}
