@@ -8,6 +8,9 @@ uv run --all-packages python tests/load/run.py                            # the 
 uv run --all-packages python tests/load/run.py --seconds 30 --scale 0.1   # a quick look
 uv run --all-packages python tests/load/run.py --repeat 2                 # and compare the runs
 uv run --all-packages python tests/load/run.py --out result.json          # with commit, machine and settings
+uv run --all-packages python tests/load/run.py --old-orders 1000          # in an account with a past
+uv run --all-packages python tests/load/orders.py                         # one order, without HTTP
+uv run --all-packages python tests/load/engine.py                         # the analysis of 5,000 stocks
 ```
 
 It needs `redis-server` and PostgreSQL, but no key and no Docker. It starts its own copies in a
@@ -35,64 +38,83 @@ Replacing is meant: only the newest price of a stock matters. A replaced price i
 
 ## Results
 
-Full load: 500 stocks, 2,000 ticks a second, 50 browsers with 50 stocks each and 2 orders a second,
-for 10 minutes. Commit `b0aea9e3`, on 23 December 2026. Four virtual processors of an Intel Xeon at
-2.10 GHz, 15.7 GB of memory, Linux 6.18, Python 3.13.18, Redis 7.0.15, PostgreSQL 16.16. Milliseconds,
-from the second of two runs.
+24 December 2026, four virtual processors of an Intel Xeon at 2.30 GHz, 15.7 GB of memory, Linux 6.18,
+Python 3.13.18, Redis 7.0.15, PostgreSQL 16.16. **Other work ran on the machine the whole time** (57 to
+100% busy), so compare "before" with "after" and don't read a figure as the best this app can do. Before is
+commit `7ca2a67`. Milliseconds at p99, and two runs where there are two figures.
 
-| Step | p50 | p95 | p99 | Target for p99 | Dropped |
+500 stocks, 2,000 ticks a second, 50 browsers with 50 stocks each, 4 orders a second, 60 seconds:
+
+| Step | Target | Before | After | Longest, before | Longest, after |
 |---|---|---|---|---|---|
-| feed | 0.06 | 0.13 | 0.16 | | 0 of 1,200,003 |
-| send | 26.52 | 52.08 | 53.66 | | 119,614 |
-| redis | 4.75 | 10.62 | 16.99 | | 0 |
-| stream | 35.79 | 66.20 | 72.44 | | 126,926 |
-| browser | 5.98 | 13.91 | 19.25 | | 0 |
-| **tick received to another process** | 32.23 | 55.58 | 63.61 | 20: **missed** | |
-| **tick received to the browser** | 74.65 | 117.07 | 133.32 | 100: **missed** | |
-| **risk decision in memory** | 0.06 | 0.10 | 0.12 | 2: met | |
-| core | 32.23 | 46.89 | 57.27 | | |
-| **order request to saved and answered** | 44.83 | 68.56 | 95.37 | 50: **missed** | 0 of 1,200 |
+| **tick received to another process** | 20 | 67.5, 63.6 | 13.8, 11.9: met | 365 | 57 |
+| **tick received to the browser** | 100 | 134.7, 126.2 | 60.2, 57.0: met | 491 | 103 |
+| **risk decision in memory** | 2 | 0.09, 0.10 | 0.09, 0.10: met | | |
+| **order request to saved and answered** | 50 | 80.9, 137.4 | 60.2, 78.1: **missed** | 345 | 533 |
 
-`market` used 29% of one processor, the API 32% and `core` 9%. The generator was 3.8 ms late at p99,
-which is not in the figures.
+One of the 480 orders after the change took 533 ms, 516 of them in `core`, and one was
+refused. The longest of the 480 before took 345 ms, with one refused too. Why is not known.
 
-At a tenth of the ticks and browsers for 30 seconds (`tests/load/baseline.json`), a price reached the
-browser in 62.35 ms at p99 and an order took 34.91 ms. Both meet their targets.
+An order in an account that holds 1,000 finished ones, the most it keeps:
 
-### Two runs
+| | Before | After |
+|---|---|---|
+| Through HTTP, a tenth of the ticks, p50 and p99 (`--scale 0.1 --orders 4 --old-orders 1000`) | 62.7 and 103.3, 50.5 and 125.6 | 35.8 and 50.8 |
+| Without HTTP, p50 (`tests/load/orders.py`) | 33.6, 37.8 | 17.7, 24.6 |
+| The same with no old order, p50 | 13.8, 11.5 | 14.0, 16.3 |
 
-At p95 the two full runs differ by 6% from tick to browser, but by 25% at redis and core, 22% at
-browser and 30% for an order. Other programs ran on this shared machine: it was 40% busy in the first
-run and 31% in the second. A third run, in which the machine was 24% busy, is within 10% of the second
-at every step. A profiler was attached to it for two minutes.
+5,000 stocks and 10,000 ticks a second, 40 seconds. This is above what the app was built for:
 
-At the small load every step is within 12%, except stream: 7.41 and 5.12 ms. Its p50 (1.1 ms) and
-p99 (12.0 and 11.3 ms) agree. Its p95 lies on the jump between them, so a few more slow prices move it.
-The tool says so by itself, and it says "not explained" when it finds no reason.
+| Step, p99 | Target | Before | After |
+|---|---|---|---|
+| tick received to another process | 20 | 1,568 | 122: **missed** |
+| tick received to the browser | 100 | 1,768 | 235: **missed** |
+| order request to saved and answered | 50 | 2,034 | 336: **missed** |
+
+After these runs the reader stopped reading known prices again out of the full table, which comes every two
+seconds. That is not in the figures.
+
+The technical analysis of 5,000 stocks in one process (`tests/load/engine.py`):
+
+| | |
+|---|---|
+| Start-up | 30 to 35 s |
+| Taking in a price | 3.4 µs at p50, so 10,000 a second take 4% of one processor |
+| One reading | 35 µs at p50 |
+| Every reading made new for a scan | 347 ms at p50, against a proposed target of 250: **missed** |
+| A page of a scan made in the last second | 2 ms |
 
 ### A planted delay
 
-With `--plant redis=50 --plant core=50` at the small load, the median went from 1.36 to 52.60 ms at
-redis and from 18.22 to 68.56 ms at core. Stream and browser moved by under 0.5 ms. Send went from 26 to
-51 ms, because `market` waits for Redis before it sends the next message. `tests/load/test_load.py`
-checks this.
+With `--plant redis=50 --plant core=50` at the small load, the median goes up by those 50 ms at redis and at
+core, and only there. Send goes up too, because `market` waits for Redis before it sends the next message.
+`tests/load/test_load.py` checks this.
 
-## What takes the time
+## What took the time, and what changed
 
-- **Prices wait on purpose.** `market` sends at most one message each 0.05 seconds
-  (`_TOGETHER` in `market/channel.py`), and each stream one event each 0.05 seconds (`_TOGETHER` in
-  `quotes.py`). Send and stream together are most of the way to the browser. The first of the two
-  waits alone is above the 20 ms target, at any load.
-- **An order gets slower as finished orders pile up.** `core` reads and writes the whole account for
-  each order, and the account keeps its last 1,000 orders. In the third run it held
-  281 orders (147 kB) after two minutes and 1,000 (521 kB) after eight. The API's median answer to an
-  order took 26 ms in the first minute and 46 ms in the eighth. Rebuilding and writing the account
-  (`PaperService._work`) went from 5% to 19% of the samples in a profile of `core`, most of it in
-  `Order.from_state` and `Order.to_state`.
-- **No part needs another language by this measurement.** Waits that the code asks for, and work that
-  repeats for old orders, cost the time. No process used more than 36% of one processor.
+- **Prices waited on purpose.** `market` sent at most one message each 50 ms and each stream one event each
+  50 ms. It is now 5 ms (`_TOGETHER` in `market/channel.py`) and a thirtieth of a second (`quotes.py`). After a
+  quiet moment both send at once, as before.
+- **Python looked for garbage in all that was loaded.** With 500 stocks that stopped the API for 0.2 to 0.4
+  seconds each time, and with 5,000 for over a second. Every process now tells Python once it has started that
+  what it loaded stays (`settle` in `runtime.py`).
+- **An order got slower as finished orders piled up.** `core` rebuilt up to 1,000 of them for each order. It
+  now remembers the finished ones (`FinishedOrders` in `harness/paper.py`), which can't change any more. The
+  saved account, its rules and its limits are the same: a test runs random orders both ways and compares every
+  answer, event and saved state. PostgreSQL also packs the account with `lz4`.
+- **Still there:** the account is written as one document of about 500 kB for each order. Finished orders in
+  rows of their own would end that. It changes how money is stored, so it needs a plan for going back a version.
 
-Nothing was made faster here. Each point above can be an issue of its own.
+## Rust: not yet
+
+The rule is to write a part in Rust only when tuned Python misses its target and that calculation takes at
+least half of the time. No part passes:
+
+- **Indicators.** A full scan misses its target, but averages, RSI, MACD and the score are 9 of the 30 µs of a
+  reading. The rest builds the answer that is sent, which Python can do with less.
+- **Live prices.** At 5,000 stocks the API and `market` use 69% and 63% of a processor. Reading and writing
+  messages takes it, and there is Python work left to save.
+- **Orders.** The database takes most of the time. Risk decisions take 0.1 ms.
 
 ## What this does not say
 
@@ -100,7 +122,7 @@ Nothing was made faster here. Each point above can be an issue of its own.
   target is held against the event stream.
 - `core` takes no live prices yet. "Visible in `core`" is measured in the API, which reads the same
   Redis channel.
-- The event bus on Redis Streams is not measured: it needs Redis 8.2 and no price or order uses it.
+- The event bus on Redis Streams is not measured on its own. No price or order waits for it.
 - Everything ran on one machine, without Docker, nginx, a real network or a real browser. The clients
   share the four processors with the app.
 - Orders are market orders for one share. Each is cancelled right after, so the account holds no

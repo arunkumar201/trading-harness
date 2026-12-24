@@ -248,6 +248,26 @@ def api() -> None:
 # --- core ---------------------------------------------------------------------------------------
 
 
+async def fill_account(old: int) -> None:
+    from harness_api.audit import Audit
+    from harness_api.context import Caller, set_caller
+    from harness_api.core.repository import Repository
+    from harness_api.db import create_engine, create_sessions, migrate
+    from harness_api.paper import PaperService
+    from harness_api.settings import Settings
+    from orders import fill_up
+
+    engine = create_engine(Settings().database_url.get_secret_value())
+    await migrate(engine)
+    provider = Stocks()
+    service = PaperService(create_sessions(engine), provider, Audit("load"))
+    service.repository = Repository(service.account_id)
+    set_caller(Caller())
+    await service.recover()
+    await fill_up(service, provider.instruments()[0].symbol, old)
+    await engine.dispose()
+
+
 def core() -> None:
     import harness.paper
     from harness_api.core import service
@@ -271,6 +291,8 @@ def core() -> None:
             RECORDER.add("core", time.perf_counter() - began)
         return result
 
+    if old := SETUP.get("old_orders"):
+        asyncio.run(fill_account(old))
     harness.paper.decide = timed_decide
     service.Core._handle = timed_handle  # type: ignore[method-assign]
     service._provider = lambda kind: Stocks()  # type: ignore[assignment]

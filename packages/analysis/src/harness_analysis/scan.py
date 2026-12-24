@@ -84,6 +84,8 @@ class ScanBoard:
         self._views: list[Analysis] = []
         self._stocks = 0
         self._loading: asyncio.Task[None] | None = None
+        self._loads = False
+        """Whether that work loads history, and so adds stocks."""
         self._loaded: date | None = None
 
     async def page(self, query: ScanQuery) -> Scan:
@@ -107,7 +109,7 @@ class ScanBoard:
             total=len(found),
             read=len(self._rows),
             stocks=self._stocks,
-            loading=self._loading is not None and not self._loading.done(),
+            loading=self._loads and self._loading is not None and not self._loading.done(),
             sectors=sorted({row.sector for row in self._rows if row.sector}),
             session=max((v.session for v in views), default=None),
             price_time=max((v.price_time for v in views if v.price_time), default=None),
@@ -126,9 +128,9 @@ class ScanBoard:
             f"{i.exchange}:{i.symbol}": i
             for i in await asyncio.to_thread(service.provider.instruments)
         }
-        self._load_history(service)
+        self._prepare(service)
         names = [name for name in service.engine.instruments() if name in listed]
-        self._views = await service.views(names)
+        self._views = await service.views(names, patterns=False)
         self._stocks = len(listed)
         self._rows = [
             _row(view, listed[view.instrument].name, listed[view.instrument].sector or "")
@@ -136,22 +138,27 @@ class ScanBoard:
             if view.technicals is not None
         ]
 
-    def _load_history(self, service: AnalysisService) -> None:
-        """A live feed loads every stock before it starts. Without one, this does, once a session,
-        in the background: thousands of stocks take a while."""
-        newest = service.provider.last_session()
-        busy = self._loading is not None and not self._loading.done()
-        if service.feed_running or busy or self._loaded == newest:
-            return
+    def _prepare(self, service: AnalysisService) -> None:
+        """What takes long goes on in the background, and the next looks show it.
 
-        async def load() -> None:
+        A live feed loads every stock before it starts. Without one, this does, once a session.
+        Patterns are for each day anew."""
+        newest = service.provider.last_session()
+        if self._loading is not None and not self._loading.done():
+            return
+        load = not service.feed_running and self._loaded != newest
+
+        async def work() -> None:
             try:
-                await asyncio.to_thread(service.watch_all)
-                self._loaded = newest
+                if load:
+                    await asyncio.to_thread(service.watch_all)
+                    self._loaded = newest
+                await asyncio.to_thread(service.engine.fill_patterns)
             except ToolError as error:
                 log.warning("analysis_history_not_loaded reason=%s", error)
 
-        self._loading = asyncio.create_task(load())
+        self._loading = asyncio.create_task(work())
+        self._loads = load
 
     async def close(self) -> None:
         if self._loading is not None:

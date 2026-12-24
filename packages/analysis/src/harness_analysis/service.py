@@ -170,10 +170,13 @@ class AnalysisService:
         finally:
             self.feed_running = False
 
-    async def views(self, names: list[str]) -> list[Analysis]:
+    async def views(self, names: list[str], *, patterns: bool = True) -> list[Analysis]:
         views = []
         for start in range(0, len(names), VIEWS_PER_TURN):
-            views += [self.engine.view(n) for n in names[start : start + VIEWS_PER_TURN]]
+            views += [
+                self.engine.view(n, patterns=patterns)
+                for n in names[start : start + VIEWS_PER_TURN]
+            ]
             await asyncio.sleep(0)
         return views
 

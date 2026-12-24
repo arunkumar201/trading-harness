@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -22,6 +23,7 @@ from harness_api.http import RequestMiddleware, install_error_handlers
 from harness_api.integrations import routes as integration_routes
 from harness_api.metrics import MetricsMiddleware, RequestMetrics
 from harness_api.proxy import TrustedProxy
+from harness_api.runtime import settle
 from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
@@ -62,9 +64,11 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
             market=services.provider.name,
             chat="gemini" if services.chat_model_name else "commands",
         )
+        settle()
         try:
             yield
         finally:
+            gc.unfreeze()
             await services.close()
 
     app = FastAPI(

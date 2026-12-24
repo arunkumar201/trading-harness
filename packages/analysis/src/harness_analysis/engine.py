@@ -233,7 +233,18 @@ class LiveAnalysisEngine:
             self._end_of_minute(quote.instrument, book)
         return True
 
-    def view(self, instrument: str) -> Analysis:
+    def fill_patterns(self) -> None:
+        """Find the candlestick patterns that a new day left open. For another thread than the
+        one with the prices: it takes milliseconds for each stock."""
+        for book in list(self._books.values()):
+            if book.patterns is None:
+                day, history = book.day.date, list(book.history)
+                found = _patterns(history)
+                if book.day.date == day:
+                    book.patterns = found
+
+    def view(self, instrument: str, *, patterns: bool = True) -> Analysis:
+        """Without ``patterns``, those that nobody has looked for yet are left out."""
         book = self._books.get(instrument)
         if book is None:
             raise ToolError(f"There is no analysis for {instrument} yet.")
@@ -256,7 +267,7 @@ class LiveAnalysisEngine:
             notes.append("The price is far from the last close: a split or a bad price?")
         if book.synthetic:
             notes.append("Made-up demo data.")
-        if book.patterns is None:
+        if book.patterns is None and patterns:
             book.patterns = _patterns(book.history)
         return Analysis(
             instrument=instrument,
@@ -272,7 +283,7 @@ class LiveAnalysisEngine:
             volume=volume,
             intraday=intraday,
             technicals=technicals,
-            patterns=book.patterns,
+            patterns=book.patterns or [],
             synthetic=book.synthetic,
             notes=notes,
         )

@@ -129,7 +129,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // price. A price that grows old is sent again with `quality:"stale"`. A comment line comes at least every 15 seconds.
 // Intraday bars are {"time":"ISO, UTC","open","high","low","close","volume"}, counted from 09:15 IST, the last one still
 // open. They cover the newest day the feed saw and `days` is ignored. They start with the feed, or with the API where
-// prices come over Redis, and there a high or low that lasted under 0.05 seconds can be missing. `meta.issues` says when
+// prices come over Redis, and there a high or low that lasted under 0.005 seconds can be missing. `meta.issues` says when
 // the first bar is after the open and when trades may be missing.
 // LinkedEvent  the headline as in Event ("title" and "source" are untrusted text) and its links:
 {"id","title","source","url":null,"country":null,"occurred_at":null,"links":[{"basis":"rule","rule_ids":["crude-ioc"],

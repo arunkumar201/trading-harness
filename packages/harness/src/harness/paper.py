@@ -100,6 +100,38 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+class FinishedOrders:
+    """Remembers how finished orders are saved, so that each load and save of an account doesn't
+    rebuild up to ``KEEP_ORDERS`` of them that can't change any more.
+
+    Give the same one to every ``from_state`` of one account, one at a time. It answers only for
+    the very dict and the very order that belong together, so an account read from elsewhere is
+    built in full. What it gives back equals what it saves the work of making.
+    """
+
+    def __init__(self) -> None:
+        self._known: dict[str, tuple[dict[str, Any], Order]] = {}
+
+    def order(self, saved: dict[str, Any]) -> Order:
+        known = self._known.get(saved["id"])
+        return known[1] if known is not None and known[0] is saved else Order.from_state(saved)
+
+    def states(self, orders: Iterable[Order]) -> list[Any]:
+        states: list[Any] = []
+        finished: dict[str, tuple[dict[str, Any], Order]] = {}
+        for order in orders:
+            if TRANSITIONS[order.state]:  # it may still change
+                states.append(order.to_state())
+                continue
+            known = self._known.get(order.id)
+            if known is None or known[1] is not order:
+                known = (order.to_state(), order)
+            finished[order.id] = known
+            states.append(known[0])
+        self._known = finished
+        return states
+
+
 class PositionView(BaseModel):
     symbol: str
     quantity: int
@@ -226,6 +258,7 @@ class PaperAccount:
         calendar: SessionCalendar | None = None,
         session: date | None = None,
         rules: ExchangeRules | None = None,
+        finished: FinishedOrders | None = None,
     ) -> None:
         if not math.isfinite(starting_cash) or money(starting_cash) <= 0:
             raise ValueError("starting_cash must be above 0")
@@ -252,6 +285,7 @@ class PaperAccount:
             peak_equity=self.starting_cash,
         )
         self._rules = rules
+        self._finished = finished or FinishedOrders()
         self._day = self._book.session
         """The day whose rules count: the one an order is placed for, or the one it fills on."""
         self._shut: str | None = None
@@ -1349,7 +1383,7 @@ class PaperAccount:
                 }
                 for symbol, p in book.positions.items()
             },
-            "orders": [o.to_state() for o in book.orders.values()],
+            "orders": self._finished.states(book.orders.values()),
             "old_client_ids": list(self._old_client_ids),
             "auto_fills": dict(book.auto_fills),
             "ledger": self._ledger.to_state(),
@@ -1367,6 +1401,7 @@ class PaperAccount:
         clock: Clock = utc_now,
         calendar: SessionCalendar | None = None,
         rules: ExchangeRules | None = None,
+        finished: FinishedOrders | None = None,
     ) -> PaperAccount:
         """Rebuild an account saved with :meth:`to_state`, in this or the earlier version.
 
@@ -1389,6 +1424,7 @@ class PaperAccount:
             clock=clock,
             calendar=calendar,
             rules=rules,
+            finished=finished,
             # So that loading reads no prices, and the kill switch works when they are down.
             session=date.fromisoformat(state["session"]),
         )
@@ -1429,7 +1465,7 @@ class PaperAccount:
                 sector=p["sector"],
             )
         for saved in state["orders"]:
-            order = Order.from_state(saved)
+            order = self._finished.order(saved)
             if order.id in book.orders:
                 raise ValueError(f"the saved state holds order {order.id} twice")
             book.orders[order.id] = order
