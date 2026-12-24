@@ -29,7 +29,7 @@ _START = re.compile(
     r"(?:(?:start|run|do|begin|launch|kick off)\s+(?:(?:a|an|the|some|new|fresh|another|deep|"
     r"full)\s+){0,3}(?:research|analysis|deep[- ]?dive)\b"
     r"|(?:start|begin)\s+(?:researching|analy[sz]ing)\b"
-    r"|(?:research|analy[sz]e|investigate|deep[- ]?dive)\b(?!\s+(?:report|result|status|run)))"
+    r"|(?:research|analy[sz]e|investigate|deep[- ]?dive)\b(?!\s+(?:report|result|status|run|plan)))"
 )
 _STOP = re.compile(
     r"(?:cancel|stop|abort|kill)\s+(?:(?:the|that|this|my|all|current|running)\s+)*"

@@ -74,6 +74,7 @@ async def test_services_and_tools(client: Client) -> None:
         "draft_paper_order",
         "cancel_paper_order",
         "get_world_events",
+        "plan_research",
         "start_research",
         "get_research_report",
         "list_research_runs",

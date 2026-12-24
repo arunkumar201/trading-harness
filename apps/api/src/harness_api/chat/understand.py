@@ -31,6 +31,7 @@ Topic = Literal[
     "portfolio",
     "backtest",
     "research",
+    "research_plan",
     "research_runs",
     "order",
     "order_unclear",
@@ -132,6 +133,7 @@ _THANKS = re.compile(
     r"(?:thanks?|thank you|thx|ok(?:ay)?|great|cool|nice)(?: (?:you|a lot|so much))?[.!]*"
 )
 _RUNS = _any("research (?:runs?|reports?)", "my research", "reports?")
+_PLAN = _any("plan (?:the |a |some )?research", "research plan")
 _ORDER = re.compile(r"\b(?:buy|sell|purchase|order)\b")
 _ASKS = re.compile(r"\b(?:should|would|could i|is it|worth|why|when|good time|or)\b|\?")
 _ADD = _any("add", "put", "include", "watch", "track", "follow")
@@ -202,6 +204,8 @@ def read_request(
             return Request("meaning", text=text)
     if (change := _change(text, stocks, gate)) is not None:
         return change
+    if stocks and _PLAN.search(text):
+        return Request("research_plan", [("plan_research", {"symbol": stocks[0]})], stocks)
     if gate.research:
         return Request(
             "research",

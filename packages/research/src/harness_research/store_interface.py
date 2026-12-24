@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Protocol
 
@@ -50,11 +51,12 @@ class RunStore(Protocol):
         max_per_day: int,
         trace_id: str = "",
         requested_by: str = "",
+        skip: Sequence[str] = (),
     ) -> tuple[RunRecord, bool]:
         """Queue a run. ``(record, False)`` when this person's same request is already queued or
         running.
 
-        A new run starts with ``trace_id`` in its checkpoint. Raises :class:`QueueFull`.
+        A new run starts with ``trace_id`` and ``skip`` saved. Raises :class:`QueueFull`.
         """
         ...
 

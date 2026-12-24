@@ -504,6 +504,16 @@ export interface ResearchStep {
   state: (typeof RESEARCH_STEP_STATES)[number];
 }
 
+/** What a run would do. Nothing has started. */
+export interface ResearchPlan {
+  symbol: string;
+  question: string;
+  steps: { name: string; title: string; does: string; sources: string[]; optional: boolean }[];
+  reviewer: string;
+  gaps: string[];
+  cost: string;
+}
+
 export interface ResearchAnswer {
   run_id: string;
   status: ResearchStatus;

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useMemo, type ReactNode } from "react";
 
 import { liveAnalysis } from "@/api/http/analysis-shapes";
-import { researchRuns } from "@/api/http/analyst-shapes";
+import { researchPlan, researchRuns } from "@/api/http/analyst-shapes";
 import type { Decode } from "@/api/http/decode";
 import { forecastRankings, stockForecasts } from "@/api/http/forecast-shapes";
 import {
@@ -46,6 +46,7 @@ import {
   AlertsView,
   BacktestView,
   MeasuresView,
+  ResearchPlanView,
   ResearchRunsView,
   ResearchView,
 } from "./work";
@@ -162,6 +163,15 @@ function draw(tool: ToolCallView): Drawn | null {
     case "get_paper_performance": {
       const data = read(tool, measures);
       return data && { title: "How the account did", body: <MeasuresView data={data} /> };
+    }
+    case "plan_research": {
+      const plan = read(tool, researchPlan, "plan");
+      return (
+        plan && {
+          title: `Research plan for ${labelOf(toKey(plan.symbol))}`,
+          body: <ResearchPlanView plan={plan} />,
+        }
+      );
     }
     case "start_research":
     case "get_research_report": {

@@ -1,3 +1,5 @@
+import { useId, useState } from "react";
+
 import { errorMessage } from "@/api/client";
 import {
   isActive,
@@ -5,12 +7,14 @@ import {
   useCancelResearch,
   useResearchReport,
   useResearchRefusal,
+  useStartResearch,
 } from "@/api/research-queries";
 import { useRefusal } from "@/api/roles";
 import type {
   AccountSnapshot,
   BacktestMetrics,
   BacktestReport,
+  ResearchPlan,
   ResearchReport,
   ResearchRun,
   ResearchSide,
@@ -19,6 +23,7 @@ import type {
 } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ResearchProgress } from "@/features/research";
 import { triggerText } from "@/lib/alert-trigger";
 import {
@@ -227,6 +232,78 @@ function StopResearch({ id }: { id: string }) {
         </p>
       )}
     </>
+  );
+}
+
+/** The plan of a run. The person ticks who runs; only their press starts it. */
+export function ResearchPlanView({ plan }: { plan: ResearchPlan }) {
+  const id = useId();
+  const [left, setLeft] = useState<readonly string[]>([]);
+  const refusal = useRefusal("trader", "Starting research");
+  const { mutate, data, isPending, error } = useStartResearch();
+  if (data) return <ResearchView id={data.data.run_id} />;
+  return (
+    <div className="flex flex-col items-start gap-2.5 px-3 py-2.5">
+      <fieldset className="grid gap-2">
+        <legend className="pb-1.5 font-medium">Researchers</legend>
+        {plan.steps.map((step) => (
+          <div key={step.name} className="flex items-start gap-2">
+            <Checkbox
+              id={`${id}-${step.name}`}
+              className="mt-0.5"
+              checked={!left.includes(step.name)}
+              disabled={!step.optional}
+              onCheckedChange={(on) =>
+                setLeft((out) =>
+                  on === true ? out.filter((name) => name !== step.name) : [...out, step.name],
+                )
+              }
+            />
+            <label htmlFor={`${id}-${step.name}`}>
+              <span className="font-medium">{step.title}</span>
+              {!step.optional && " (always runs)"}
+              <span className="block text-xs text-muted-foreground">
+                {step.does}. Reads: {step.sources.join(", ")}.
+              </span>
+            </label>
+          </div>
+        ))}
+      </fieldset>
+      <p className="text-xs text-muted-foreground">{plan.reviewer}</p>
+      {plan.gaps.length > 0 && (
+        <div>
+          <p className="font-medium">Known gaps</p>
+          <ul className="list-disc pl-4 text-xs text-muted-foreground">
+            {plan.gaps.map((gap) => (
+              <li key={gap}>{gap}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <p>{plan.cost}</p>
+      {refusal ? (
+        <p className="text-muted-foreground">{refusal}</p>
+      ) : (
+        <Button
+          size="sm"
+          disabled={isPending}
+          onClick={() =>
+            mutate({
+              symbol: plan.symbol,
+              question: plan.question,
+              researchers: plan.steps.map(({ name }) => name).filter((n) => !left.includes(n)),
+            })
+          }
+        >
+          {isPending ? "Starting…" : "Start research"}
+        </Button>
+      )}
+      {error && (
+        <p role="alert" className="text-destructive">
+          {errorMessage(error)}
+        </p>
+      )}
+    </div>
   );
 }
 

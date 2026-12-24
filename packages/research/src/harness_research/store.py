@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -164,6 +164,7 @@ class SqlRunStore:
         max_per_day: int,
         trace_id: str = "",
         requested_by: str = "",
+        skip: Sequence[str] = (),
     ) -> tuple[RunRecord, bool]:
         wanted = {
             **_without_nul(request.model_dump()),
@@ -202,7 +203,10 @@ class SqlRunStore:
                     id=uuid4().hex,
                     **wanted,
                     status=RunStatus.QUEUED.value,
-                    state={"trace_id": trace_id} if trace_id else {},
+                    state={
+                        **({"trace_id": trace_id} if trace_id else {}),
+                        **({"skip": list(skip)} if skip else {}),
+                    },
                     attempts=0,
                     cancel_requested=False,
                     created_at=now,

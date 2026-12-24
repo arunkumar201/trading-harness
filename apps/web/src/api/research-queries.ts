@@ -66,7 +66,7 @@ export const useStartResearch = () => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (args: { symbol: string; question: string }) =>
+    mutationFn: (args: { symbol: string; question: string; researchers?: string[] }) =>
       runTool(api, "start_research", args, researchState, {}),
     onSettled: () => client.invalidateQueries({ queryKey: keys.runs }),
   });

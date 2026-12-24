@@ -831,7 +831,7 @@ what only the company can say stands in square brackets.
 
 ## Research agents (`packages/research`)
 
-Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
+Tools: `plan_research {symbol, question}`, `start_research {symbol, question, researchers?}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. A run belongs to the person who started it. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
@@ -852,6 +852,11 @@ whole market. A run is `queued`, `running`, `done`, `failed`
 or `cancelled`. `get_research_report` also gives `"progress":[{"name","state"}]`, a line for each researcher
 and then `reviewer`, read from what the run has saved: `state` is `waiting`, `working`, `done`, `failed`, `stopped`
 or `skipped`.
+
+`plan_research` starts nothing and needs no key. It gives `{"plan":{"symbol","question","steps":[{"name",
+"title","does","sources":[str],"optional"}],"reviewer","gaps":[str],"cost"}}`, shown as a card. The person ticks
+who runs and presses Start, which calls `start_research` with `researchers`. `price`, `risk` and the reviewer
+always run. Without `researchers`, as when they type "research INFY", all run at once.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.

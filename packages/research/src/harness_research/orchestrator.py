@@ -101,6 +101,8 @@ class Orchestrator:
         await graph.compile().ainvoke(_State())
 
     async def _research(self, specialist: Specialist, request: RunRequest, desk: Desk) -> None:
+        if specialist.name in desk.journal.checkpoint.skip:
+            return
         done = desk.journal.checkpoint.findings
         # A restarted run asks again where the model failed, unless the review is already in.
         before = done.get(specialist.name)
@@ -294,7 +296,9 @@ def build_report(
     warnings = []
     unknown: list[str] = []
     prompts = set(checkpoint.review.prompts if checkpoint.review else [])
-    missing = sorted(set(expected) - set(checkpoint.findings))
+    if checkpoint.skip:
+        warnings.append(f"Left out of this run, as you chose: {', '.join(checkpoint.skip)}.")
+    missing = sorted(set(expected) - set(checkpoint.findings) - set(checkpoint.skip))
     for name in missing:
         warnings.append(f"The {name} researcher did not finish.")
     for name in sorted(checkpoint.findings):

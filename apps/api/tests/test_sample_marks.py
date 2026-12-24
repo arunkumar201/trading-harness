@@ -136,6 +136,7 @@ NO_PRICE_TOOLS = {
     "get_world_events",
     "get_world_market_data",
     "get_service_status",
+    "plan_research",  # prices nothing; it names the researchers and the cost
     "start_research",
     "get_research_report",  # says so itself once there is a report: test_research_chat.py
     "list_research_runs",
