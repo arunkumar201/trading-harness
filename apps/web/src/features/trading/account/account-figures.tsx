@@ -1,6 +1,7 @@
 import { useAccount } from "@/api/queries";
 import type { AccountSnapshot } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
+import { STRIP, STRIP_GROUP, STRIP_NAME, STRIP_VALUE } from "@/components/stat-strip";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -8,6 +9,8 @@ import { FIGURES, useFigures, type FigureId } from "./figures";
 
 /** The figures that a window of 1024 to 1439 px still shows. */
 const SHORT: readonly FigureId[] = ["equity", "day", "loss"];
+/** Each begins a group: what was made, what is at work, and the limit. */
+const GROUP_STARTS: readonly FigureId[] = ["day", "cash", "loss"];
 
 /**
  * The account in one row of 28 px, for the full width of the window. It has no buttons: stopping and
@@ -19,7 +22,8 @@ export function AccountFigures({ className }: { className?: string }) {
     <section
       aria-label="Account figures"
       className={cn(
-        "flex h-7 items-center gap-4 overflow-hidden border-b bg-card px-3 text-xs whitespace-nowrap",
+        "flex h-7 items-center gap-3 overflow-hidden whitespace-nowrap",
+        STRIP,
         className,
       )}
     >
@@ -64,7 +68,7 @@ export function PaperBadges({ synthetic, className }: { synthetic: boolean; clas
 function Row({ account }: { account: AccountSnapshot }) {
   const figures = useFigures(account);
   return (
-    <dl className="flex min-w-0 items-center gap-x-5">
+    <dl className="flex min-w-0 items-center gap-x-3">
       {FIGURES.map((id) => {
         const { name, value, note, missing, short } = figures[id];
         return (
@@ -75,10 +79,11 @@ function Row({ account }: { account: AccountSnapshot }) {
               "items-baseline gap-1.5",
               SHORT.includes(id) ? "flex" : "hidden min-[1440px]:flex",
               id !== "equity" && SHORT.includes(id) && "max-lg:hidden",
+              GROUP_STARTS.includes(id) && STRIP_GROUP,
             )}
           >
-            <dt className="text-2xs text-muted-foreground">{name}</dt>
-            <dd className="font-medium">
+            <dt className={STRIP_NAME}>{name}</dt>
+            <dd className={STRIP_VALUE}>
               {value}
               {short && (
                 <span aria-hidden className="ml-1 text-2xs font-normal text-muted-foreground">
