@@ -1,5 +1,6 @@
 import {
   ArrowLeftIcon,
+  GaugeIcon,
   KeyRoundIcon,
   LockIcon,
   type LucideIcon,
@@ -14,6 +15,7 @@ import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 import { UsersSection } from "@/features/admin";
+import { PlanPage } from "@/features/billing";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { backToWorkspace, navigate } from "@/lib/route";
 import { cn } from "@/lib/utils";
@@ -62,6 +64,14 @@ const EVERYONES: Place[] = [
     lead: "The server checks these every time, whatever a screen shows.",
     icon: TableIcon,
     page: RolesPage,
+  },
+  {
+    path: "/account/plan",
+    title: "Plan and usage",
+    lead: "What your plan has room for, and how much of it is in use.",
+    icon: GaugeIcon,
+    page: PlanPage,
+    admin: true,
   },
 ];
 const PLACES = [...YOURS, ...EVERYONES];

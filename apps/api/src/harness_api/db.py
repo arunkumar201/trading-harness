@@ -315,6 +315,28 @@ class WatchlistRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class SubscriptionRow(Base):
+    """Which plan a customer has. See ``harness_api.billing``, also for ``account_id``."""
+
+    __tablename__ = "subscriptions"
+
+    account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    plan: Mapped[str] = mapped_column(String(32))
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class UsageRow(Base):
+    """What a customer used in a month. A count of its own, so that deleting a chat frees nothing."""
+
+    __tablename__ = "usage_counts"
+
+    account_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    meter: Mapped[str] = mapped_column(String(32), primary_key=True)
+    month: Mapped[date] = mapped_column(Date, primary_key=True)  # its first day, in India
+    used: Mapped[int] = mapped_column(BigInteger)
+
+
 class LoginSessionRow(Base):
     __tablename__ = "login_sessions"
 

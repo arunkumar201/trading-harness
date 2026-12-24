@@ -437,10 +437,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users` and `/billing`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
-- **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
+- **admin** also changes limits, sets trading back to `ACTIVE`, manages users and chooses the plan.
 
 A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
 
@@ -483,6 +483,34 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
   So does every WebSocket handshake, with or without a cookie, unless it brings the token.
 - Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
+
+## Plans and usage
+
+For an admin. No price is set and nothing is ever charged: `price` is null until the owner of the product chooses one, and the
+screen says "Price not set". No call takes a card.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /api/v1/billing` | | `BillingView` |
+| `POST /api/v1/billing/plan` | `{"plan":"team"}` | `BillingView`. Needs a login under 5 minutes old. 409 `conflict` when it can't be chosen, is the one in force, or has fewer seats or alerts than are in use |
+
+```jsonc
+// BillingView {"plan":Plan,"status":"active|trial|trial_ended","trial_ends_at":"ISO"|null,"month":"2026-12-01","resets_on":"2027-01-01",
+//   "usage":[{"meter":Meter,"used":int|null,"limit":int|null,"monthly":bool}],"plans":[Plan],"provider":{"name","sample":bool}|null}
+// Plan {"key":"unlimited|trial|team|business","name","about","limits":{Meter:int|null},"price":null,"trial_days":int|null}
+// Meter = "seats|alerts|assistant_messages|research_runs|backtests". A null `limit` is no limit.
+```
+
+- `BILLING_PROVIDER` is `none` by default: the plan is `unlimited`, `plans` is empty, `provider` is null and nothing is refused.
+  With `sample` a customer without a plan starts a trial, and a chosen plan counts at once. A real provider is another class behind
+  `harness_api/billing/provider.py`. While it still has to confirm a change, the answer to the call above has the old plan.
+- What goes past the plan is 403 `plan_limit` with a sentence that says what is used up and what to do. In a chat it is the error of
+  the tool. After the end of a trial, everything that is counted is refused so. The rest goes on: reading, paper orders, stops.
+- `seats` are the accounts that are turned on; the login without a name takes none. `alerts` are those that are active on the server,
+  not those a browser keeps when there are no live prices; it is null when this process has no alerts.
+- The other three count from the first of the month in India, for everyone together. A message counts when it is sent, commands and
+  retries too, and deleting a chat gives nothing back. A backtest that was done before, a request for research that is already
+  waiting and work that doesn't start are not counted.
 
 ## Orders from chat: a draft, then a person confirms
 

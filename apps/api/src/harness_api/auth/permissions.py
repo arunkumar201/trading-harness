@@ -137,4 +137,19 @@ PERMISSIONS: tuple[Permission, ...] = (
         ),
         recent_login=True,
     ),
+    Permission(
+        "billing.read",
+        "Administration",
+        "See the plan and what is used of it",
+        _A,
+        ("GET /billing",),
+    ),
+    Permission(
+        "billing.change",
+        "Administration",
+        "Choose another plan",
+        _A,
+        ("POST /billing/plan",),
+        recent_login=True,
+    ),
 )

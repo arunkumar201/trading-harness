@@ -297,6 +297,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/billing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Billing */
+        get: operations["billing_api_v1_billing_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/billing/plan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Plan
+         * @description The answer still has the old plan when the billing provider has to confirm the change.
+         */
+        post: operations["change_plan_api_v1_billing_plan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/preferences/layouts": {
         parameters: {
             query?: never;
@@ -1488,6 +1525,46 @@ export interface components {
             note: string;
             total_return: components["schemas"]["Metric"];
         };
+        /** BillingProviderView */
+        BillingProviderView: {
+            /** Name */
+            name: string;
+            /**
+             * Sample
+             * @description Nothing is charged.
+             */
+            sample: boolean;
+        };
+        /** BillingView */
+        BillingView: {
+            plan: components["schemas"]["PlanView"];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "active" | "trial" | "trial_ended";
+            /** Trial Ends At */
+            trial_ends_at: string | null;
+            /**
+             * Month
+             * Format: date
+             * @description Its first day. Months are those of India.
+             */
+            month: string;
+            /**
+             * Resets On
+             * Format: date
+             */
+            resets_on: string;
+            /** Usage */
+            usage: components["schemas"]["UsageView"][];
+            /**
+             * Plans
+             * @description Empty when this server sells none.
+             */
+            plans: components["schemas"]["PlanView"][];
+            provider: components["schemas"]["BillingProviderView"] | null;
+        };
         /** Breadth */
         Breadth: {
             /**
@@ -1771,7 +1848,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "account_off" | "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "step_required" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_code" | "wrong_password";
+            code: "account_off" | "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "plan_limit" | "step_required" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_code" | "wrong_password";
             /** Message */
             message: string;
         };
@@ -2397,6 +2474,12 @@ export interface components {
             meta: components["schemas"]["DataMeta"];
         };
         /**
+         * Meter
+         * @description What a plan limits. The first two are counted as they are now, the rest by month.
+         * @enum {string}
+         */
+        Meter: "seats" | "alerts" | "assistant_messages" | "research_runs" | "backtests";
+        /**
          * Metric
          * @description A fraction or ratio. When ``value`` is null, ``reason`` says why.
          */
@@ -2711,6 +2794,50 @@ export interface components {
              * @description An id of your own. Sending the same one again returns the first order.
              */
             client_order_id: string;
+        };
+        /**
+         * PlanLimits
+         * @description The most of each. Null: no limit.
+         */
+        PlanLimits: {
+            /** Seats */
+            seats: number | null;
+            /** Alerts */
+            alerts: number | null;
+            /** Assistant Messages */
+            assistant_messages: number | null;
+            /** Research Runs */
+            research_runs: number | null;
+            /** Backtests */
+            backtests: number | null;
+        };
+        /** PlanRequest */
+        PlanRequest: {
+            /**
+             * Plan
+             * @enum {string}
+             */
+            plan: "unlimited" | "trial" | "team" | "business";
+        };
+        /** PlanView */
+        PlanView: {
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "unlimited" | "trial" | "team" | "business";
+            /** Name */
+            name: string;
+            /** About */
+            about: string;
+            limits: components["schemas"]["PlanLimits"];
+            /**
+             * Price
+             * @description Null until the owner of the product sets one.
+             */
+            price: string | null;
+            /** Trial Days */
+            trial_days: number | null;
         };
         /** PositionView */
         PositionView: {
@@ -3394,6 +3521,25 @@ export interface components {
              */
             uri: string;
         };
+        /** UsageView */
+        UsageView: {
+            meter: components["schemas"]["Meter"];
+            /**
+             * Used
+             * @description Null when it can't be counted here.
+             */
+            used: number | null;
+            /**
+             * Limit
+             * @description Null: no limit.
+             */
+            limit: number | null;
+            /**
+             * Monthly
+             * @description Starts again each month. The others are what is in use now.
+             */
+            monthly: boolean;
+        };
         /** UserChangeRequest */
         UserChangeRequest: {
             role?: components["schemas"]["Role"] | null;
@@ -3555,6 +3701,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -3687,6 +3834,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -3819,6 +3967,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -3942,6 +4091,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4063,6 +4213,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4186,6 +4337,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4320,6 +4472,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4441,6 +4594,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4575,6 +4729,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4709,6 +4864,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4841,6 +4997,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -4979,6 +5136,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5113,6 +5271,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5247,6 +5406,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5368,6 +5528,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5493,6 +5654,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5627,6 +5789,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5767,6 +5930,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -5901,6 +6065,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6024,6 +6189,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6040,6 +6206,267 @@ export interface operations {
              *     - `unknown_symbol`: there is no such stock
              */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    billing_api_v1_billing_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_plan_api_v1_billing_plan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BillingView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6145,6 +6572,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6270,6 +6698,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6404,6 +6833,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6525,6 +6955,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6650,6 +7081,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6784,6 +7216,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -6905,6 +7338,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7032,6 +7466,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7153,6 +7588,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7274,6 +7710,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7397,6 +7834,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7521,6 +7959,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7647,6 +8086,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7768,6 +8208,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -7891,6 +8332,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8014,6 +8456,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8138,6 +8581,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8264,6 +8708,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8391,6 +8836,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8515,6 +8961,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8640,6 +9087,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8765,6 +9213,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -8892,6 +9341,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9013,6 +9463,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9147,6 +9598,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9270,6 +9722,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9393,6 +9846,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9527,6 +9981,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9648,6 +10103,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9769,6 +10225,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -9899,6 +10356,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10023,6 +10481,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10148,6 +10607,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10271,6 +10731,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10409,6 +10870,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10547,6 +11009,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10685,6 +11148,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10825,6 +11289,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -10971,6 +11436,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11121,6 +11587,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11244,6 +11711,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11367,6 +11835,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11488,6 +11957,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11615,6 +12085,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
@@ -11738,6 +12209,7 @@ export interface operations {
             /**
              * @description - `account_off`: an admin turned this account off, or its temporary password ran out
              *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
              *     - `fresh_login_required`: log in again, then repeat it
              *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */

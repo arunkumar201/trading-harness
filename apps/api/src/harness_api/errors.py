@@ -25,6 +25,7 @@ ErrorCode = Literal[
     "not_writer",
     "outcome_unknown",
     "payload_too_large",
+    "plan_limit",
     "step_required",
     "tool_error",
     "too_many_requests",
@@ -50,6 +51,7 @@ MEANINGS: dict[int, dict[ErrorCode, str]] = {
     403: {
         "account_off": "an admin turned this account off, or its temporary password ran out",
         "forbidden": "the role is too low, or the request came from another site",
+        "plan_limit": "the plan has no room for it, or the trial is over. The message says which",
         "fresh_login_required": "log in again, then repeat it",
         "step_required": "finish signing in first: `next` in the session says what is missing",
     },

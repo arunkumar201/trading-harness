@@ -65,6 +65,20 @@ export type OwnSession = Required<Api["OwnSession"]>;
 export type TwoStepSetup = Required<Api["TwoStepSetup"]>;
 export type Permission = Required<Api["PermissionView"]>;
 
+/** What a plan limits. */
+export type Meter = Api["Meter"];
+export type Plan = From<
+  "PlanView",
+  "key" | "name" | "about" | "limits" | "price" | "trial_days",
+  { limits: Record<Meter, number | null> }
+>;
+/** The customer's plan and what is used of it. */
+export type Billing = From<
+  "BillingView",
+  "plan" | "status" | "trial_ends_at" | "resets_on" | "usage" | "plans" | "provider",
+  { plan: Plan; plans: Plan[] }
+>;
+
 // Market -----------------------------------------------------------------------------------------
 
 export type Instrument = From<"Instrument", "symbol" | "name" | "sector" | "exchange" | "isin">;

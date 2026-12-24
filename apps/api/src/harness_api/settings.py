@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     login_attempts_total: int = Field(default=100, ge=1)
     # Who must use an authenticator app. The others may.
     two_step_required: Literal["nobody", "admins", "everyone"] = "nobody"
+    # Who sells the plans. none: this server belongs to one company and nothing is limited.
+    # sample: new customers start on a trial, plans can be chosen, and nothing is charged.
+    billing_provider: Literal["none", "sample"] = "none"
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None
     cors_origins: Annotated[list[str], NoDecode] = [

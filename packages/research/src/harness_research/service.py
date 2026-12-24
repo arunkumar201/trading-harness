@@ -9,7 +9,8 @@ import socket
 import time
 import uuid
 from collections.abc import Callable, Sequence
-from contextlib import AbstractContextManager, nullcontext
+from contextlib import AbstractAsyncContextManager, AbstractContextManager, nullcontext
+from types import SimpleNamespace
 from typing import Any
 
 from harness.tools import ToolError
@@ -27,6 +28,13 @@ log = logging.getLogger("harness_research")
 
 Traced = Callable[[str], AbstractContextManager[object]]
 """Runs the work inside it under a trace id."""
+Counted = Callable[[], AbstractAsyncContextManager[Any]]
+"""Around the start of a run: counts it, or refuses it. ``counts = False`` on what it gives says
+that nothing new was started."""
+
+
+def uncounted() -> AbstractAsyncContextManager[Any]:
+    return nullcontext(SimpleNamespace())
 
 
 class _StoreDown(Exception):
@@ -54,6 +62,7 @@ class ResearchService:
         trace_id: Callable[[], str] = str,
         traced: Traced = nullcontext,
         requester: Callable[[], str] = str,
+        use: Counted = uncounted,
     ) -> None:
         """``heartbeat_seconds`` is how often a worker looks whether its run was cancelled.
 
@@ -73,6 +82,7 @@ class ResearchService:
         self._trace_id = trace_id
         self._traced = traced
         self.requester = requester
+        self._use = use
 
     async def start(self, symbol: str, question: str = "") -> tuple[RunRecord, bool]:
         """Queue research on one stock. ``(run, False)`` if this caller's same request
@@ -81,13 +91,16 @@ class ResearchService:
         found = await self._run_tool("list_instruments", {"query": symbol, "limit": 5000})
         if not any(row["symbol"] == symbol for row in found.data["instruments"]):
             raise ToolError(f"There is no stock called {symbol} here. list_instruments lists them.")
-        return await self.store.create(
-            RunRequest(symbol=symbol, question=" ".join(question.split())),
-            max_active=self._max_active,
-            max_per_day=self._max_per_day,
-            trace_id=self._trace_id(),
-            requested_by=self.requester(),
-        )
+        async with self._use() as use:
+            record, created = await self.store.create(
+                RunRequest(symbol=symbol, question=" ".join(question.split())),
+                max_active=self._max_active,
+                max_per_day=self._max_per_day,
+                trace_id=self._trace_id(),
+                requested_by=self.requester(),
+            )
+            use.counts = created
+        return record, created
 
     async def work(self, stop: asyncio.Event, *, concurrency: int = 2, idle: float = 1.0) -> None:
         """Run queued research until ``stop`` is set. The app's worker process calls this.
