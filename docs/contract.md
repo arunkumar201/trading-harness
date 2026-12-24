@@ -711,6 +711,22 @@ alone, also inside an organisation.
 - The activity log has `goal.create`, `goal.change`, `goal.delete`, `goal.run_now` and `goal.run`, without the words of the goal.
 - The worker is needed: without `python -m harness_api.worker`, a run stays `waiting`.
 
+## Daily leads
+
+A lead is one stock worth looking at after a session, with reasons and what speaks against it. It is not an order or
+advice. The worker saves one list for each session and it is never changed. Sample and real lists are kept apart, and
+these routes answer with the kind that `MARKET_PROVIDER` shows.
+
+| Method and path | Answer |
+|---|---|
+| `GET /api/v1/leads?day=YYYY-MM-DD` | `Leads = {"day":date\|null,"synthetic":bool,"recorded_at":datetime\|null,"leads":[Lead],"issues":[str]}`. Without `day`, the newest list. `day` is null when nothing is saved. An empty `leads` with a `day` means that the rules found nothing that day |
+| `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int}`, newest first. `totals` is over all leads, `rows` is one page |
+
+- `Lead = {"instrument_id","symbol","name","rank":1-10,"rules":[str],"reasons":[str],"against":[str],"close":str,"invalid_below":str,"sources":[{"title","url":str\|null}]}`. `close` is the close of `day`. A source's title is untrusted text.
+- `LeadRecordRow = {"day","instrument_id","symbol","name","rank","rules","close","invalid_below","broken":bool\|null,"results":[{"horizon","status":"open\|done\|no_result","ended_on","return_pct","average_pct"}]}`
+- `LeadTotal = {"horizon","finished","open","without_result","beat_average","mean_return_pct","mean_average_pct","enough":bool}`
+- Both need a viewer. Nothing over HTTP writes a list.
+
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is

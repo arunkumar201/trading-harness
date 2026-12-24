@@ -1110,3 +1110,65 @@ export type Goal = From<
 export type GoalList = From<"GoalList", "most_active", { goals: Goal[] }>;
 
 export type NewGoal = From<"GoalRequest", "text" | "at" | "weekday" | "ends_on">;
+
+// Daily leads ------------------------------------------------------------------------------------
+
+export type LeadSource = From<"Source", "title" | "url">;
+
+export type Lead = From<
+  "LeadView",
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "rank"
+  | "rules"
+  | "reasons"
+  | "against"
+  | "close"
+  | "invalid_below",
+  { sources: LeadSource[] }
+>;
+
+/** `day` is the session the list was picked from. Null: nothing is saved yet. */
+export type Leads = From<
+  "LeadsView",
+  "day" | "synthetic" | "recorded_at" | "issues",
+  { leads: Lead[] }
+>;
+
+export type LeadResult = From<
+  "LeadResult",
+  "horizon" | "status" | "ended_on" | "return_pct" | "average_pct"
+>;
+
+export type LeadRecordRow = From<
+  "LeadRecordRow",
+  | "day"
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "rank"
+  | "rules"
+  | "close"
+  | "invalid_below"
+  | "broken",
+  { results: LeadResult[] }
+>;
+
+export type LeadTotal = From<
+  "LeadTotal",
+  | "horizon"
+  | "finished"
+  | "open"
+  | "without_result"
+  | "beat_average"
+  | "mean_return_pct"
+  | "mean_average_pct"
+  | "enough"
+>;
+
+export type LeadRecord = From<
+  "LeadRecordView",
+  "synthetic" | "needed" | "count",
+  { totals: LeadTotal[]; rows: LeadRecordRow[] }
+>;

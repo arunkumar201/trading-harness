@@ -54,6 +54,7 @@ SHARED = frozenset(
         "world_event_impacts",
         "models",
         "forecasts",
+        "lead_days",
         # The platform's own.
         "organisations",
         "login_attempts",

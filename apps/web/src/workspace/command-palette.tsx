@@ -49,6 +49,7 @@ const PANELS: [AnyPanel | OldPanel, string][] = [
   ["positions", "Positions"],
   ["performance", "Performance"],
   ["orders", "Orders"],
+  ["leads", "Leads"],
   ["risk", "Limits"],
   ["alerts", "Alerts"],
   ["predictions", "AI view"],

@@ -24,6 +24,7 @@ export type LeftTab = (typeof LEFT_TABS)[number];
 export const DOCK_TABS = [
   "positions",
   "orders",
+  "leads",
   "news",
   "research",
   "backtests",
@@ -34,7 +35,7 @@ export const DOCK_TABS = [
 ] as const;
 export type DockTab = (typeof DOCK_TABS)[number];
 /** The tabs for every day. The rest stand under More until someone pins them. */
-export const PINNED_TABS: readonly DockTab[] = DOCK_TABS.slice(0, 6);
+export const PINNED_TABS: readonly DockTab[] = DOCK_TABS.slice(0, 7);
 export const RIGHT_TABS = ["predictions", "chat"] as const;
 export type RightTab = (typeof RIGHT_TABS)[number];
 /** Sections of their own in a wide window. A phone shows them one at a time, like the rest. */

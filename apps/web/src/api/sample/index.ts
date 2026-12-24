@@ -19,6 +19,7 @@ import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
 import { SampleGoals } from "./goals";
 import { SampleLayouts } from "./layouts";
+import { sampleLeadRecord, sampleLeads } from "./leads";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -111,6 +112,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getOverview: read(({ views }) => views.overview()),
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
+    getLeads: read(({ market }) => sampleLeads(market)),
+    getLeadRecord: read(({ market }) => sampleLeadRecord(market)),
     getBars: (symbol, timeframe, { signal } = {}) =>
       respond(({ market }) => {
         if (!market.has(symbol)) {

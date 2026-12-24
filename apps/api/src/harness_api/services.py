@@ -75,6 +75,7 @@ from harness_api.goal_runs import RULES, GoalRuns, GoalTools
 from harness_api.goals import Goals
 from harness_api.guide import Guide
 from harness_api.http import dumps
+from harness_api.leads import LeadStore
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.mail import Mail
@@ -146,6 +147,7 @@ class Services:
     runner: ToolRunner
     brokers: BrokerConnections
     goals: Goals
+    leads: LeadStore
     goal_runs: GoalRuns
     mcp_keys: McpKeys
     mcp: StreamableHTTPSessionManager
@@ -466,6 +468,7 @@ async def build_services(
         runner=runner,
         brokers=brokers,
         goals=Goals(sessions, audit, clock=overrides.clock),
+        leads=LeadStore(sessions),
         goal_runs=GoalRuns(
             sessions,
             audit,

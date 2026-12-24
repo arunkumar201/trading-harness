@@ -1,0 +1,96 @@
+/** Made-up leads over the sample market, so the screens work with no API. Always marked as sample. */
+import type { LeadRecord, LeadResult, Leads } from "../types";
+import type { SampleMarket } from "./market/market";
+import { isoDate } from "./market/session";
+import { at, toMoney, toRupees } from "./money";
+
+const PICKS = 3;
+const HORIZONS = [5, 20] as const;
+
+const picked = (market: SampleMarket) => market.instruments.slice(0, PICKS);
+
+export function sampleLeads(market: SampleMarket): Leads {
+  const day = at(market.days, market.days.length - 1);
+  return {
+    day: isoDate(day),
+    synthetic: true,
+    recorded_at: null,
+    issues: [],
+    leads: picked(market).map(({ symbol, name, exchange }, i) => {
+      const close = market.closeOn(symbol, day);
+      return {
+        instrument_id: `${exchange}:${symbol}`,
+        symbol,
+        name,
+        rank: i + 1,
+        rules: ["breakout"],
+        reasons: [
+          "Closed over its highest price of the 20 days before.",
+          "Traded 2.4 times its usual volume.",
+        ],
+        against: ["It has already risen for several days."],
+        close: toMoney(close),
+        invalid_below: toMoney(close * 0.94),
+        sources: [{ title: "Sample daily prices", url: null }],
+      };
+    }),
+  };
+}
+
+const mean = (values: number[]) =>
+  values.length
+    ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 100) / 100
+    : null;
+
+export function sampleLeadRecord(market: SampleMarket): LeadRecord {
+  const { days } = market;
+  // One lead day 25 sessions back has both results; one 8 sessions back has only the first.
+  const rows = [8, 25].flatMap((back) => {
+    const index = days.length - 1 - back;
+    const day = at(days, index);
+    return picked(market).map(({ symbol, name, exchange }, i) => {
+      const close = market.closeOn(symbol, day);
+      const results: LeadResult[] = HORIZONS.map((horizon) => {
+        const end = index + horizon;
+        if (end >= days.length) {
+          return { horizon, status: "open", ended_on: null, return_pct: null, average_pct: null };
+        }
+        const change = toRupees(market.closeOn(symbol, at(days, end)) / close) * 10_000 - 100;
+        return {
+          horizon,
+          status: "done",
+          ended_on: isoDate(at(days, end)),
+          return_pct: Math.round(change * 100) / 100,
+          average_pct: 0.4,
+        };
+      });
+      return {
+        day: isoDate(day),
+        instrument_id: `${exchange}:${symbol}`,
+        symbol,
+        name,
+        rank: i + 1,
+        rules: ["breakout"],
+        close: toMoney(close),
+        invalid_below: toMoney(close * 0.94),
+        broken: false,
+        results,
+      };
+    });
+  });
+  const totals = HORIZONS.map((horizon) => {
+    const all = rows.flatMap((row) => row.results.filter((r) => r.horizon === horizon));
+    const done = all.filter((r) => r.status === "done");
+    return {
+      horizon,
+      finished: done.length,
+      open: all.length - done.length,
+      without_result: 0,
+      beat_average: done.filter((r) => (r.return_pct ?? 0) > (r.average_pct ?? 0)).length,
+      mean_return_pct: mean(done.map((r) => r.return_pct ?? 0)),
+      mean_average_pct: mean(done.map((r) => r.average_pct ?? 0)),
+      enough: false,
+    };
+  });
+  return { synthetic: true, needed: 100, count: rows.length, totals, rows };
+}

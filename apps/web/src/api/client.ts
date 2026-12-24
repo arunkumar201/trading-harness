@@ -32,6 +32,8 @@ import type {
   ForecastHistory,
   ForecastRankings,
   GoalList,
+  LeadRecord,
+  Leads,
   GoalReport,
   GoalRun,
   GuideData,
@@ -208,6 +210,11 @@ export interface HarnessApi {
   /** For good. Orders, alerts and runs that came from it stay. */
   deleteConversation(id: string): Promise<void>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
+
+  /** The newest saved list of daily leads. */
+  getLeads(options?: CallOptions): Promise<Leads>;
+  /** Every past lead, newest first, and totals over all of them. */
+  getLeadRecord(options?: CallOptions): Promise<LeadRecord>;
 
   /** What the assistant looks at by itself for this person. Every run of one only reads. */
   listGoals(options?: CallOptions): Promise<GoalList>;

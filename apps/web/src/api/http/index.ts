@@ -21,6 +21,7 @@ import { DailyQuotes } from "./daily-quotes";
 import { dailySources } from "./data-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { goalList, goalReport, goalRuns } from "./goal-shapes";
+import { leadRecord, leads } from "./lead-shapes";
 import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
 import {
   announcementFeed,
@@ -292,6 +293,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getConversation: (chat, { signal } = {}) =>
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
 
+    getLeads: ({ signal } = {}) => http.json("/api/v1/leads", leads, { signal }),
+    getLeadRecord: ({ signal } = {}) => http.json("/api/v1/leads/record", leadRecord, { signal }),
     listGoals: ({ signal } = {}) => http.json("/api/v1/goals", goalList, { signal }),
     createGoal: (goal) =>
       http.json("/api/v1/goals", goalList, {

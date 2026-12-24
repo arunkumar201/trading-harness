@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 
 from harness.domain import Quality
@@ -11,6 +12,7 @@ from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
+from harness_analysis.leads import Lead
 from harness_research.mapping import LinkedEvent
 from pydantic import (
     AfterValidator,
@@ -1416,3 +1418,63 @@ class GoalRequest(_Body):
 
 class PauseGoalRequest(_Body):
     paused: bool
+
+
+class LeadView(Lead):
+    symbol: str
+    name: str
+
+
+class LeadsView(BaseModel):
+    day: date | None
+    """The session the list was picked from, and the date of its prices. Null: nothing saved."""
+    synthetic: bool
+    recorded_at: datetime | None = None
+    leads: list[LeadView] = Field(default_factory=list)
+    issues: list[str] = Field(default_factory=list)
+
+
+class LeadResult(BaseModel):
+    """One lead, bought at the next open and sold ``horizon`` sessions later, after charges."""
+
+    horizon: int
+    status: Literal["open", "done", "no_result"]
+    ended_on: date | None = None
+    return_pct: float | None = None
+    average_pct: float | None = None
+    """The average stock of the scan over the same days, after the same charges."""
+
+
+class LeadRecordRow(BaseModel):
+    day: date
+    instrument_id: str
+    symbol: str
+    name: str
+    rank: int
+    rules: list[str]
+    close: Decimal
+    invalid_below: Decimal
+    broken: bool | None
+    """Whether a price went under ``invalid_below``. Null: not worked out."""
+    results: list[LeadResult]
+
+
+class LeadTotal(BaseModel):
+    horizon: int
+    finished: int
+    open: int
+    without_result: int
+    beat_average: int
+    mean_return_pct: float | None
+    mean_average_pct: float | None
+    enough: bool
+
+
+class LeadRecordView(BaseModel):
+    synthetic: bool
+    needed: int
+    """Fewer finished leads than this are too few to judge the rules by."""
+    totals: list[LeadTotal]
+    rows: list[LeadRecordRow]
+    count: int
+    """Leads in all, of which ``rows`` is one page."""

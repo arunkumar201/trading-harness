@@ -27,7 +27,7 @@ interface Place {
 }
 const CHART: Place = { name: "Chart", icon: ChartCandlestickIcon, panels: ["chart"] };
 const PLACES: readonly Place[] = [
-  { name: "Market", icon: ListIcon, panels: ["watchlist", "movers", "screener"] },
+  { name: "Market", icon: ListIcon, panels: ["watchlist", "movers", "screener", "leads"] },
   CHART,
   { name: "Trade", icon: ReceiptTextIcon, panels: ["trade"] },
   { name: "Portfolio", icon: BriefcaseIcon, panels: ["positions", "orders"] },
