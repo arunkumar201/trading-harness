@@ -159,7 +159,8 @@ it("sets a percent move, and shows why the backend refused", async () => {
       : run(name, args),
   );
   const { user } = setup({ runTool });
-  await user.selectOptions(await screen.findByRole("combobox"), "Moves down in a day by");
+  await user.click(await screen.findByRole("combobox"));
+  await user.click(await screen.findByRole("option", { name: "Moves down in a day by" }));
   const size = screen.getByRole("textbox", { name: "Change, %" });
   expect(size).toHaveValue("2.00");
   await user.clear(size);
@@ -212,7 +213,8 @@ it("sets, pauses and deletes an alert on an indicator", async () => {
     return name === "list_alerts" ? { ...answer, data: { alerts } } : answer;
   });
   const { user } = setup({ runTool });
-  await user.selectOptions(await screen.findByRole("combobox", { name: "When TCS" }), "RSI above");
+  await user.click(await screen.findByRole("combobox", { name: "When TCS" }));
+  await user.click(await screen.findByRole("option", { name: "RSI above" }));
   const level = screen.getByRole("textbox", { name: "RSI level" });
   const bars = screen.getByRole("textbox", { name: "Bars" });
   expect(level).toHaveValue("70");
@@ -227,7 +229,8 @@ it("sets, pauses and deletes an alert on an indicator", async () => {
   expect(level).toBeInvalid();
   await user.clear(level);
   await user.type(level, "65");
-  await user.selectOptions(screen.getByRole("combobox", { name: "Length of a bar" }), "15 minutes");
+  await user.click(screen.getByRole("combobox", { name: "Length of a bar" }));
+  await user.click(await screen.findByRole("option", { name: "15 minutes" }));
   await user.click(screen.getByRole("button", { name: "Add alert" }));
   expect(runTool).toHaveBeenCalledWith("create_alert", {
     name: "TCS, RSI(14) on 15m bars is above 65.00",
@@ -254,7 +257,8 @@ it("sets an alert on a jump in volume and on an average", async () => {
   const runTool = vi.fn(inbox());
   const { user } = setup({ runTool });
   const when = await screen.findByRole("combobox", { name: "When TCS" });
-  await user.selectOptions(when, "Volume jumps");
+  await user.click(when);
+  await user.click(await screen.findByRole("option", { name: "Volume jumps" }));
   const times = screen.getByRole("textbox", { name: "Times average" });
   await user.clear(times);
   await user.type(times, "1{Enter}");
@@ -265,7 +269,8 @@ it("sets an alert on a jump in volume and on an average", async () => {
     "create_alert",
     expect.objectContaining({ trigger: { kind: "volume_jump", multiple: 2.5, interval: "5m" } }),
   );
-  await user.selectOptions(when, "Closes below its average (EMA)");
+  await user.click(when);
+  await user.click(await screen.findByRole("option", { name: "Closes below its average (EMA)" }));
   expect(screen.getAllByRole("textbox")).toHaveLength(1);
   await user.click(screen.getByRole("button", { name: "Add alert" }));
   expect(runTool).toHaveBeenCalledWith(

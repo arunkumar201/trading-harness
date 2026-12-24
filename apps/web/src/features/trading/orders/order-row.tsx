@@ -1,3 +1,4 @@
+import { PanelRightOpenIcon } from "lucide-react";
 import { memo, useState, type Ref } from "react";
 import { toast } from "sonner";
 
@@ -7,11 +8,12 @@ import { useApi } from "@/api/context";
 import { useRefusal } from "@/api/roles";
 import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatDateTime, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { canCancel, orderName, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { toNumber } from "@/lib/money";
-import { cn } from "@/lib/utils";
+import { openDrawer } from "@/workspace/drawer-store";
 import { useIntents } from "@/workspace/preferences";
 
 export const OrderRow = memo(function OrderRow({
@@ -28,6 +30,14 @@ export const OrderRow = memo(function OrderRow({
   const triedAtClose = useApi().kind === "api";
   const note =
     order.reason ?? (triedAtClose && canCancel(order) ? "Tried at the next close" : null);
+  const statusVariant =
+    order.status === "COMPLETE"
+      ? "up"
+      : order.status === "REJECTED"
+        ? "down"
+        : order.status === "OPEN" || order.status === "PARTIAL"
+          ? "warning"
+          : "secondary";
   return (
     <tr ref={rowRef} data-index={index} aria-rowindex={index + 2}>
       <td className="hidden text-muted-foreground @md:table-cell">
@@ -54,12 +64,28 @@ export const OrderRow = memo(function OrderRow({
         {formatInr(order.average_price === null ? null : order.charges)}
       </td>
       <td className="py-1 whitespace-normal!">
-        <span className={cn(order.status === "REJECTED" && "text-destructive")}>
+        <Badge variant={statusVariant} className="h-5 px-1.5 text-2xs font-medium">
           {statusWord(order)}
-        </span>
-        {note && <span className="block min-w-24 text-xs text-muted-foreground">{note}</span>}
+        </Badge>
+        {note && (
+          <span className="mt-0.5 block min-w-24 text-xs text-muted-foreground">{note}</span>
+        )}
       </td>
-      <td className="num">{canCancel(order) && <OrderButtons order={order} />}</td>
+      <td className="num">
+        <span className="inline-flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-label={`Inspect ${orderName(order)}`}
+            title="Inspect order details"
+            onClick={() => openDrawer("order", order.id)}
+            className="text-muted-foreground"
+          >
+            <PanelRightOpenIcon />
+          </Button>
+          {canCancel(order) && <OrderButtons order={order} />}
+        </span>
+      </td>
     </tr>
   );
 });

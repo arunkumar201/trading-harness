@@ -433,6 +433,16 @@ class WorkspaceRow(Tenant, Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class AssistantSettingsRow(Tenant, Base):
+    """What a person wants of the assistant. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "assistant_settings"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    settings: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # schemas.AssistantSettings
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class GuideRow(Tenant, Base):
     """Someone who closed the first-steps guide. ``owner`` is as in ``LayoutRow``."""
 

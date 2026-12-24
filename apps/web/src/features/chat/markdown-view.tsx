@@ -1,126 +1,160 @@
-import { memo, type ReactNode } from "react";
+/** Adapted from Zelvara's chat-core Markdown. See apps/web/src/vendor/zelvara. */
+import { TextMessagePartProvider } from "@assistant-ui/react";
+import {
+  MarkdownTextPrimitive,
+  useIsMarkdownCodeBlock,
+  type CodeHeaderProps,
+} from "@assistant-ui/react-markdown";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { memo, useState, type ComponentProps } from "react";
+import remarkGfm from "remark-gfm";
 
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-import { parseMarkdown, type Block, type Inline } from "./markdown";
+import { safeLink } from "./markdown";
+
+// A single tilde means "about" in an answer about prices, not struck-through text.
+const PLUGINS: ComponentProps<typeof MarkdownTextPrimitive>["remarkPlugins"] = [
+  [remarkGfm, { singleTilde: false }],
+];
 
 /** Draws Markdown as React elements, never as HTML, so nothing in the text can run. */
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({
+  text,
+  streaming = false,
+}: {
+  text: string;
+  streaming?: boolean;
+}) {
   return (
-    <div className="flex flex-col gap-2 break-words">
-      {parseMarkdown(text).map((block) => (
-        <BlockView key={block.at} block={block} />
-      ))}
-    </div>
+    <TextMessagePartProvider text={text} isRunning={streaming}>
+      <MarkdownTextPrimitive
+        remarkPlugins={PLUGINS}
+        components={COMPONENTS}
+        // What has arrived is shown at once. Typing it out would hold words back.
+        smooth={false}
+        className="flex flex-col gap-2.5 leading-relaxed break-words"
+      />
+    </TextMessagePartProvider>
   );
 });
 
-function BlockView({ block }: { block: Block }) {
-  switch (block.type) {
-    case "paragraph":
-      return <p className="whitespace-pre-line">{renderInline(block.children)}</p>;
-    case "heading":
-      return <p className="font-semibold">{renderInline(block.children)}</p>;
-    case "code":
-      return (
-        <pre // Scrolls, so the keyboard must be able to reach it.
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          className="overflow-x-auto border bg-muted px-2 py-1.5 font-mono text-xs"
-        >
-          <code>{block.text}</code>
-        </pre>
-      );
-    case "list": {
-      const List = block.ordered ? "ol" : "ul";
-      return (
-        <List
-          start={block.ordered ? block.start : undefined}
-          className={cn("flex flex-col gap-1 pl-5", block.ordered ? "list-decimal" : "list-disc")}
-        >
-          {block.items.map((item) => (
-            <li
-              key={item.at}
-              className={cn(item.depth > 0 && "list-[circle]")}
-              style={{ marginLeft: `${item.depth}rem` }}
-            >
-              {renderInline(item.children)}
-            </li>
-          ))}
-        </List>
-      );
-    }
-    case "table":
-      return (
-        <div // Scrolls, so the keyboard must be able to reach it.
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          role="region"
-          aria-label="Table"
-          className="overflow-x-auto border"
-        >
-          <table className="data-table">
-            <thead>
-              <tr>
-                {block.head.map((cell) => (
-                  <th key={cell.at} scope="col">
-                    {renderInline(cell.children)}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {block.rows.map((row) => (
-                <tr key={row.at}>
-                  {row.cells.map((cell) => (
-                    <td key={cell.at}>{renderInline(cell.children)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      );
-  }
+interface Node {
+  value?: string;
+  children?: Node[];
+}
+const textOf = (node: Node | undefined): string =>
+  node?.value ?? node?.children?.map(textOf).join("") ?? "";
+
+function Link({ node, href }: ComponentProps<"a"> & { node?: unknown }) {
+  const label = textOf(node as Node | undefined);
+  const link = safeLink(label, href ?? "");
+  if (!link) return <span>{label}</span>;
+  return (
+    <a
+      href={link.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="text-primary underline underline-offset-2"
+    >
+      <bdi>{link.label}</bdi>
+      {/* The label can say anything, so show where the link really goes. */}
+      {link.host && ` (${link.host})`}
+    </a>
+  );
 }
 
-/** Characters that reorder the text around them, which could turn the host backwards. */
-const DIRECTION_MARKS = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
-
-/** True only when the label is the address itself, so there is nothing more to say. */
-const isAddress = (label: string, url: string): boolean => label === url || `${label}/` === url;
-
-function renderInline(parts: readonly Inline[]): ReactNode {
-  return parts.map((part) => {
-    switch (part.type) {
-      case "text":
-        return <span key={part.at}>{part.text}</span>;
-      case "code":
-        return (
-          <code key={part.at} className="rounded-xs bg-muted px-1 font-mono text-xs">
-            {part.text}
-          </code>
-        );
-      case "bold":
-        return (
-          <strong key={part.at} className="font-semibold">
-            {renderInline(part.children)}
-          </strong>
-        );
-      case "link":
-        return (
-          <a
-            key={part.at}
-            href={part.url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary underline underline-offset-2"
-          >
-            <bdi>{part.text.replace(DIRECTION_MARKS, "")}</bdi>
-            {/* The label can say anything, so show where the link really goes. */}
-            {!isAddress(part.text, part.url) && ` (${part.host})`}
-          </a>
-        );
-    }
-  });
+function CodeHeader({ language, code }: CodeHeaderProps) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="-mb-2.5 flex items-center justify-between rounded-t-lg border border-b-0 bg-muted py-0.5 pr-1 pl-3 text-xs text-muted-foreground">
+      <span>{language === "unknown" ? "" : language}</span>
+      <Button
+        size="icon-xs"
+        variant="ghost"
+        aria-label={copied ? "Copied" : "Copy code"}
+        onBlur={() => setCopied(false)}
+        onClick={() => {
+          // Refused outside https. Then the picture on the button doesn't change.
+          navigator.clipboard?.writeText(code.replace(/\n$/, "")).then(
+            () => setCopied(true),
+            () => {},
+          );
+        }}
+      >
+        {copied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+      </Button>
+    </div>
+  );
 }
+
+/** The properties for the element, without the parsed node that Markdown hands along. */
+function own<P extends object>(props: P): Omit<P, "node"> {
+  const rest: P & { node?: unknown } = { ...props };
+  delete rest.node;
+  return rest;
+}
+
+const heading = (size: string) =>
+  function Heading(props: ComponentProps<"p">) {
+    // All headings are one level here: the page has its own outline, and an answer must not break it.
+    return <p {...own(props)} className={cn("font-semibold", size)} />;
+  };
+
+const COMPONENTS: ComponentProps<typeof MarkdownTextPrimitive>["components"] = {
+  h1: heading("text-base"),
+  h2: heading("text-base"),
+  h3: heading(""),
+  h4: heading(""),
+  h5: heading(""),
+  h6: heading(""),
+  p: (props) => <p {...own(props)} className={cn("whitespace-pre-line", props.className)} />,
+  a: Link,
+  // A picture's address is loaded without a press, so it could carry data out. Its words do.
+  img: ({ alt }) => <>{alt}</>,
+  ul: (props) => (
+    <ul {...own(props)} className={cn("flex list-disc flex-col gap-1 pl-5", props.className)} />
+  ),
+  ol: (props) => (
+    <ol {...own(props)} className={cn("flex list-decimal flex-col gap-1 pl-5", props.className)} />
+  ),
+  blockquote: (props) => (
+    <blockquote
+      {...own(props)}
+      className={cn("border-l-2 pl-3 text-muted-foreground", props.className)}
+    />
+  ),
+  table: (props) => (
+    <div // Scrolls, so the keyboard must be able to reach it.
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      role="region"
+      aria-label="Table"
+      className="overflow-x-auto rounded-lg border"
+    >
+      <table {...own(props)} className={cn("data-table", props.className)} />
+    </div>
+  ),
+  pre: (props) => (
+    <pre // Scrolls, so the keyboard must be able to reach it.
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+      tabIndex={0}
+      {...own(props)}
+      className={cn(
+        "overflow-x-auto rounded-b-lg border bg-muted/50 px-3 py-2 font-mono text-xs",
+        props.className,
+      )}
+    />
+  ),
+  code: function Code(props) {
+    const isBlock = useIsMarkdownCodeBlock();
+    return (
+      <code
+        {...own(props)}
+        className={cn(!isBlock && "rounded-xs bg-muted px-1 font-mono text-xs", props.className)}
+      />
+    );
+  },
+  CodeHeader,
+};

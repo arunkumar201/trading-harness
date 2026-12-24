@@ -18,6 +18,7 @@ from harness_api.auth import two_step
 from harness_api.auth.passwords import hash_password, matches, weakness
 from harness_api.context import Role, caller
 from harness_api.db import (
+    AssistantSettingsRow,
     BrokerConnectionRow,
     CompanyIdentityRow,
     GoalRow,
@@ -290,6 +291,9 @@ class Users:
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
             await session.execute(delete(WorkspaceRow).where(WorkspaceRow.owner == user.id))
+            await session.execute(
+                delete(AssistantSettingsRow).where(AssistantSettingsRow.owner == user.id)
+            )
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(GoalRow).where(GoalRow.owner_id == user.id))
             # Their brokers end with the login. The keys of their assistants went with the sessions.

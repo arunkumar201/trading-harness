@@ -13,6 +13,7 @@ import {
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
 import { alertTargets, newSigningKey } from "./alert-target-shapes";
+import { assistantSettings } from "./assistant-shapes";
 import { brokerList, brokerLogin, brokerPortfolio, mcpKeys, newMcpKey } from "./broker-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
@@ -489,6 +490,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       (await http.json(`${BROKERS}/${id(broker)}`, brokerList, { method: "DELETE" })).brokers,
     getBrokerPortfolio: (broker, { signal } = {}) =>
       http.json(`${BROKERS}/${id(broker)}/portfolio`, brokerPortfolio, { signal }),
+    getAssistantSettings: ({ signal } = {}) =>
+      http.json("/api/v1/assistant/settings", assistantSettings, { signal }),
+    saveAssistantSettings: (wishes) =>
+      http.json("/api/v1/assistant/settings", assistantSettings, {
+        method: "PUT",
+        body: wishes satisfies RequestBody<"AssistantSettings">,
+      }),
     listMcpKeys: ({ signal } = {}) => http.json(MCP_KEYS, mcpKeys, { signal }),
     createMcpKey: (name) =>
       http.json(MCP_KEYS, newMcpKey, {

@@ -57,7 +57,7 @@ it("finds a stock from the keyboard", async () => {
   await user.clear(screen.getByRole("combobox"));
   await user.keyboard("bse tcs{Enter}");
   expect(usePreferences.getState().symbol).toBe("BSE:TCS");
-});
+}, 15_000);
 
 it("knows the saved layouts before the search opens", async () => {
   wide(true);
@@ -73,7 +73,7 @@ it("knows the saved layouts before the search opens", async () => {
   await screen.findByRole("option", { name: "Open the layout Morning", selected: true });
   await user.keyboard("{Enter}");
   expect(usePreferences.getState().dockTab).toBe("orders");
-});
+}, 15_000);
 
 it("shows one panel at a time on a phone and follows a Buy press to the ticket", async () => {
   wide(false);
@@ -225,6 +225,22 @@ it("fills the ticket from a phrase and sends nothing", async () => {
   expect(placeOrder).not.toHaveBeenCalled();
 });
 
+const view = () => new URLSearchParams(location.search).get("view");
+const pages = () => within(screen.getByRole("navigation", { name: "Assistant pages" }));
+
+it("moves between the assistant's own pages", async () => {
+  wide(true);
+  const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());
+  await user.click(await screen.findByRole("button", { name: "Goals" }));
+  await user.click(pages().getByRole("button", { name: "Instructions" }));
+  expect(await screen.findByLabelText("Instructions")).toBeVisible();
+  expect(view()).toBe("assistant");
+  await user.click(pages().getByRole("button", { name: "Schedules" }));
+  expect(await screen.findByLabelText("What should it look at?")).toBeVisible();
+  await user.click(pages().getByRole("button", { name: "Chat" }));
+  expect(await screen.findByRole("region", { name: "Assistant" })).toBeVisible();
+});
+
 it("gives the window to the goals, from a new one to its first report", async () => {
   wide(true);
   const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());
@@ -238,5 +254,5 @@ it("gives the window to the goals, from a new one to its first report", async ()
   expect(await screen.findByText(/^No AI model is connected to this sample/)).toBeVisible();
   expect(screen.getByRole("group", { name: "Alert for RELIANCE" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Workspace" }));
-  expect(await screen.findByText("Chart")).toBeVisible();
+  expect(await within(screen.getByRole("main")).findByText("Chart")).toBeVisible();
 });

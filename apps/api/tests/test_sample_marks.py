@@ -48,6 +48,10 @@ NO_PRICES = {
     "GET /api/v1/permissions",
     "DELETE /api/v1/users/{name}/sessions",
     "DELETE /api/v1/users/{name}/two-step",
+    "GET /api/v1/assistant/settings",  # the person's own words and limits
+    "PUT /api/v1/assistant/settings",
+    "GET /api/v1/assistant/tools",  # names of tools
+    "PUT /api/v1/assistant/tools/{name}",
     "GET /api/v1/preferences/layouts",  # panels and chart settings, never a stock
     "POST /api/v1/preferences/layouts",
     "DELETE /api/v1/preferences/layouts",

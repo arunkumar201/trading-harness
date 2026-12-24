@@ -8,6 +8,7 @@ import {
 } from "lightweight-charts";
 import { useEffect, useRef, useState } from "react";
 
+import { resolveCssColor } from "@/features/chart/colors";
 import { formatDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -124,7 +125,7 @@ export function LinesChart<Key extends string>({
 
 function paint(chart: IChartApi, series: ReadonlyMap<{ color: string }, ISeriesApi<"Line">>): void {
   const styles = getComputedStyle(document.documentElement);
-  const color = (name: string) => styles.getPropertyValue(name).trim() || "#808080";
+  const color = (name: string) => resolveCssColor(styles.getPropertyValue(name), "#808080");
   const border = color("--border");
   chart.applyOptions({
     layout: {

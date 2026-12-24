@@ -28,11 +28,11 @@ export function ValueLines({
 
   return (
     <div className="flex flex-col gap-0.5">
-      <dl className="grid grid-cols-[1fr_auto] gap-x-3 text-xs">
+      <dl className="grid grid-cols-[1fr_auto] items-baseline gap-x-3 gap-y-1 text-xs tabular-nums">
         <dt className="text-muted-foreground">
           {order.order_type === "MARKET" ? "Order value, about" : "Order value"}
         </dt>
-        <dd className="text-right font-medium">{formatInr(value)}</dd>
+        <dd className="text-right text-base font-semibold">{formatInr(value)}</dd>
         <dt className="text-muted-foreground">Free cash after</dt>
         <dd className={cn("text-right", after !== null && after < 0 && "text-destructive")}>
           {formatInr(after)}

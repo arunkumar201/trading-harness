@@ -87,6 +87,16 @@ PERMISSIONS: tuple[Permission, ...] = (
         ),
     ),
     Permission(
+        "assistant.manage",
+        "Markets and research",
+        "Set your assistant's instructions and switch its tools on and off",
+        _T,
+        (
+            "PUT /assistant/settings",
+            "PUT /assistant/tools/{name}",
+        ),
+    ),
+    Permission(
         "account.read",
         "Paper trading",
         "See the paper account, its orders, performance and risk",

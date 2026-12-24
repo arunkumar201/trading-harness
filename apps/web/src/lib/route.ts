@@ -18,14 +18,22 @@ const subscribe = (listener: () => void): (() => void) => {
 
 export const usePath = (): string => useSyncExternalStore(subscribe, () => location.pathname);
 
+export const WORKSPACE_PATH = "/workspace";
+export const WELCOME_PATH = "/welcome";
+
+export const isWorkspacePath = (path: string): boolean =>
+  path === "/" || path === WORKSPACE_PATH || path.startsWith(`${WORKSPACE_PATH}/`);
+
 /** The workspace's own address holds its view: the stock, the tabs and the filters. */
-let workspace = "/";
+let workspace: string = WORKSPACE_PATH;
 export const backToWorkspace = (): void => navigate(workspace);
 
 export function navigate(to: string, { replace = false }: { replace?: boolean } = {}): void {
-  if (location.pathname === "/") workspace = `/${location.search}`;
+  if (isWorkspacePath(location.pathname)) {
+    workspace = `${location.pathname}${location.search}`;
+  }
   // The next person to sign in starts with a view of their own.
-  if (isOnTheWayIn(to.split("?")[0] ?? "")) workspace = "/";
+  if (isOnTheWayIn(to.split("?")[0] ?? "")) workspace = WORKSPACE_PATH;
   if (replace) history.replaceState(history.state, "", to);
   else history.pushState(null, "", to);
   window.dispatchEvent(new Event(CHANGED));

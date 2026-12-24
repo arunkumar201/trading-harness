@@ -1158,6 +1158,35 @@ class WorkspaceRequest(_Body):
     version: int = Field(ge=0, description="The version that was changed. 0 when none was saved.")
 
 
+class AssistantSettings(_Body):
+    """A person's own wishes for the assistant. A limit that is null is the server's own."""
+
+    instructions: str = Field(default="", max_length=4000)
+    max_steps: int | None = Field(default=None, ge=1)
+    max_tokens: int | None = Field(default=None, ge=1000)
+
+
+class AssistantSettingsView(AssistantSettings):
+    most_steps: int
+    most_tokens: int
+    model: str | None = Field(description="Null when no AI model is connected.")
+
+
+class AssistantToolView(BaseModel):
+    name: str
+    description: str
+    effect: Effect
+    on: bool
+
+
+class AssistantToolList(BaseModel):
+    tools: list[AssistantToolView]
+
+
+class AssistantToolSwitch(_Body):
+    on: bool
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)

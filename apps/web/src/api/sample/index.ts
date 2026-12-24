@@ -6,6 +6,7 @@ import { PaperAccount } from "./account/paper-account";
 import { isAccountState, type AccountState } from "./account/state";
 import { wait } from "./async";
 import { SampleBrokers } from "./brokers";
+import { SampleAssistantSettings } from "./assistant-settings";
 import { SampleMcpKeys } from "./mcp-keys";
 import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
@@ -294,6 +295,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     disconnectBroker: (id) => respond(({ brokers }) => brokers.disconnect(id)),
     getBrokerPortfolio: (id, { signal } = {}) =>
       respond(({ brokers }) => brokers.portfolio(id), signal),
+    getAssistantSettings: read(({ assistant }) => assistant.get()),
+    saveAssistantSettings: (wishes) => respond(({ assistant }) => assistant.save(wishes)),
     listMcpKeys: read(({ mcpKeys }) => mcpKeys.list()),
     createMcpKey: (name) => respond(({ mcpKeys }) => mcpKeys.create(name)),
     removeMcpKey: (id) => respond(({ mcpKeys }) => mcpKeys.remove(id)),
@@ -341,5 +344,6 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
     layouts: new SampleLayouts(storage),
     brokers: new SampleBrokers(market, storage, now),
     mcpKeys: new SampleMcpKeys(storage, now),
+    assistant: new SampleAssistantSettings(storage),
   };
 }
