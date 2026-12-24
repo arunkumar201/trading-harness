@@ -1,7 +1,8 @@
 """Invitation links, and what an operator does: the organisations on this server.
 
-An operator makes, names and suspends organisations. No route here reads a chat, an order, a user
-or any other record of one: what an operator learns is how many people it has.
+An operator makes, names and suspends organisations, and sets their plans and limits. No route here
+reads a chat, an order, a user or any other record of one: what an operator learns is numbers, such as
+how many people it has and how much of its plan it uses.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from harness_api.audit import actor_of, read_page
 from harness_api.auth import client_key
 from harness_api.auth.invitations import Made, Offer
 from harness_api.auth.roles import require_operator
-from harness_api.context import PLATFORM, Role, acting_as, caller
+from harness_api.context import PLATFORM, Caller, Role, acting_as, caller
 from harness_api.db import OrganisationRow
 from harness_api.http import json_response
 from harness_api.organisations import no_such
@@ -212,6 +213,44 @@ async def invite_admin(app: App, slug: Id) -> Response:
         raise no_such()
     with acting_as(replace(caller(), organisation_id=row.id)):
         return _link(await app.invitations.invite(Role.ADMIN))
+
+
+async def _of(app: App, slug: str) -> Caller:
+    """The operator, working on this one organisation."""
+    row = await app.organisations.by_slug(slug)
+    if row is None:
+        raise no_such()
+    return replace(caller(), organisation_id=row.id)
+
+
+@api.get(
+    "/platform/organisations/{slug}/plan",
+    response_model=schemas.BillingView,
+    tags=["platform"],
+    dependencies=OPERATOR,
+)
+async def customer_plan(app: App, slug: Id) -> Response:
+    """The plan of a customer, its limits, and the numbers of what is used. Nothing of what is in
+    them."""
+    with acting_as(await _of(app, slug)):
+        return json_response(await app.billing.view())
+
+
+@api.put(
+    "/platform/organisations/{slug}/plan",
+    response_model=schemas.BillingView,
+    responses=CONFLICT,
+    tags=["platform"],
+    dependencies=[*OPERATOR, FRESH],
+)
+async def set_customer_plan(app: App, slug: Id, body: schemas.CustomerPlanRequest) -> Response:
+    """Sets the plan, limits of the customer's own, or both. It shows in the platform's activity and in
+    the customer's own log. Nothing that is there goes: what is over a limit only can't grow."""
+    who = await _of(app, slug)
+    await app.organisations.note_plan(slug, body.model_dump(mode="json", exclude_none=False))
+    with acting_as(who):
+        await app.billing.set_for_customer(body.plan, body.limits)
+        return json_response(await app.billing.view())
 
 
 @api.get(

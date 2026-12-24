@@ -15,7 +15,7 @@ from harness_api.chat.gate import TurnGate
 from harness_api.chat.turn import Turn
 from harness_api.context import act_for_chat
 from harness_api.db import is_database_down
-from harness_api.http import DATABASE_DOWN
+from harness_api.http import DATABASE_DOWN, ApiError
 from harness_api.runner import ToolRunner
 from harness_api.store import ConversationStore
 
@@ -113,6 +113,8 @@ class ChatService:
         except Exception as error:
             if is_database_down(error):
                 failure = DATABASE_DOWN
+            elif isinstance(error, ApiError) and error.code == "plan_limit":
+                failure = error.message  # the AI budget ran out while it was answering
             else:
                 log.exception("chat_turn_failed")
                 failure = FAILED
@@ -150,9 +152,12 @@ class ChatService:
         if not saving.cancelled() and (error := saving.exception()) is not None:
             log.error("chat_save_failed", exc_info=error)
 
+    def asks_the_model(self, message: str) -> bool:
+        return self._agent is not None and not is_command(message)
+
     async def _answer(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         # Commands also work next to the agent: they are quicker and need no model call.
-        if self._agent is None or is_command(turn.message):
+        if self._agent is None or not self.asks_the_model(turn.message):
             await run_command(turn, [text for _, text in history])
         else:
             await self._agent.run(turn, [(role, text[:_HISTORY_CHARS]) for role, text in history])

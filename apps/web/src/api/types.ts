@@ -140,6 +140,18 @@ export type Billing = From<
   { plan: Plan; plans: Plan[] }
 >;
 
+/** What an operator sets for a customer. `limits` replaces all that were set before. */
+export interface CustomerPlan {
+  plan?: Plan["key"];
+  limits?: Partial<Record<Meter, number | null>>;
+}
+
+/** Where the alerts of the organisation go besides the inbox. */
+export type AlertTarget = From<
+  "AlertTargetView",
+  "channel" | "available" | "set" | "enabled" | "confirmed" | "shown"
+>;
+
 // Market -----------------------------------------------------------------------------------------
 
 export type Instrument = From<"Instrument", "symbol" | "name" | "sector" | "exchange" | "isin">;

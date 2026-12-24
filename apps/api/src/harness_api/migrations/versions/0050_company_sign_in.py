@@ -7,7 +7,7 @@ only from the moment that the provider says the person proved who they are (``pr
 ``company_login_steps`` the sign-ins that are on their way: only a hash of the browser's ticket.
 
 Revision ID: 0050
-Revises: 0026
+Revises: 0062
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from alembic import op
 from harness_api.migrations.isolation import any_organisation, isolate, same_organisation
 
 revision = "0050"
-down_revision = "0026"
+down_revision = "0062"
 branch_labels = None
 depends_on = None
 

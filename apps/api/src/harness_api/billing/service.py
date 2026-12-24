@@ -1,29 +1,37 @@
 """Which plan the caller's organisation has, what is used of it, and the refusal of the rest.
 
-Without a billing provider there are no limits: that is one company on its own server. Its use is
-counted all the same, so that the screen can show it.
+Without a billing provider there are no plans: that is one company on its own server. Its use is
+counted all the same, so that the screen can show it. With or without plans, an operator may give an
+organisation a limit of its own, which then counts in place of the plan's.
 """
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from typing import Any
 
 import structlog
 from harness.calendar import IST
 from harness.paper import Clock, utc_now
-from sqlalchemy import func, select, update
+from sqlalchemy import case, delete, func, insert, select, update
 from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
-from harness_api.billing.plans import OFFERED, PLANS, TRIAL, UNLIMITED, Meter, Plan
+from harness_api.billing.plans import OFFERED, PLANS, TRIAL, UNLIMITED, USD, Meter, Plan
 from harness_api.billing.provider import BillingProvider
-from harness_api.db import Sessions, SubscriptionRow, UsageRow, UserRow, is_database_down
+from harness_api.db import (
+    CustomerLimitRow,
+    Sessions,
+    SubscriptionRow,
+    UsageRow,
+    UserRow,
+    is_database_down,
+)
 from harness_api.http import ApiError
 from harness_api.tenancy import current_organisation
 
@@ -53,6 +61,12 @@ class Use:
 class Subscription:
     plan: Plan
     trial_ends_at: datetime | None = None
+    own: Mapping[Meter, int | None] = field(default_factory=dict)
+    """The limits that an operator set for this customer. They win over the plan's."""
+
+    def limit(self, meter: Meter, plan: Plan | None = None) -> int | None:
+        """The most of this meter, on this plan or on another. None: no limit."""
+        return self.own[meter] if meter in self.own else (plan or self.plan).limits[meter]
 
 
 class Billing:
@@ -96,76 +110,121 @@ class Billing:
             if counted and not use.counts:
                 await self._give_back(meter, month)
 
-    async def _count(self, meter: Meter, month: date) -> bool:
-        async def add(limit: int | None) -> bool:
+    async def _count(self, meter: Meter, month: date, amount: int = 1) -> bool:
+        """False: it could not be counted, and that stops nobody here."""
+        try:
             async with self._sessions.begin() as session:
-                await _add_missing(
-                    session,
-                    UsageRow,
-                    {
-                        "organisation_id": current_organisation(),
-                        "meter": meter.value,
-                        "month": month,
-                        "used": 0,
-                    },
-                )
-                # One statement looks and counts, so that two at once can't share the last place.
-                changed = update(UsageRow).where(*_is(meter, month)).values(used=UsageRow.used + 1)
-                if limit is not None:
-                    changed = changed.where(UsageRow.used < limit)
-                return await session.scalar(changed.returning(UsageRow.used)) is not None
-
-        if self._provider is None:
-            try:
-                return await add(None)
-            except SQLAlchemyError as error:  # with no limits, counting must stop nobody
-                if not is_database_down(error):
-                    raise
-                log.warning("usage_not_counted", meter=meter.value)
-                return False
-        async with self._sessions.begin() as session:
-            subscription = await self._subscription(session)
-        self._check_trial(subscription)
-        limit = subscription.plan.limits[meter]
-        if not await add(limit):
+                subscription = await self._subscription(session)
+            self._check_trial(subscription)
+            limit = subscription.limit(meter)
+            counted = await self._add(meter, month, amount, limit)
+        except SQLAlchemyError as error:
+            # Without plans, counting must stop nobody.
+            if self._provider is not None or not is_database_down(error):
+                raise
+            log.warning("usage_not_counted", meter=meter.value)
+            return False
+        if not counted:
             raise self._full(meter, limit or 0)
         return True
 
-    async def _give_back(self, meter: Meter, month: date) -> None:
+    async def _add(self, meter: Meter, month: date, amount: int, limit: int | None) -> bool:
+        async with self._sessions.begin() as session:
+            await _add_missing(
+                session,
+                UsageRow,
+                {
+                    "organisation_id": current_organisation(),
+                    "meter": meter.value,
+                    "month": month,
+                    "used": 0,
+                },
+            )
+            # One statement looks and counts, so that two at once can't share the last place.
+            changed = update(UsageRow).where(*_is(meter, month)).values(used=UsageRow.used + amount)
+            if limit is not None:
+                changed = changed.where(UsageRow.used + amount <= limit)
+            return await session.scalar(changed.returning(UsageRow.used)) is not None
+
+    async def _give_back(self, meter: Meter, month: date, amount: int = 1) -> None:
+        """A negative amount adds instead, also past the limit: it was used already."""
+        left = UsageRow.used - amount
         async with self._sessions.begin() as session:
             await session.execute(
                 update(UsageRow)
-                .where(*_is(meter, month), UsageRow.used > 0)
-                .values(used=UsageRow.used - 1)
+                .where(*_is(meter, month))
+                .values(used=case((left < 0, 0), else_=left))
             )
+
+    # --- what the AI model costs ----------------------------------------------------------------
+
+    async def check_ai(self) -> None:
+        """Before an answer starts: refuse it when nothing of this month's AI budget is left."""
+        try:
+            async with self._sessions.begin() as session:
+                subscription = await self._subscription(session)
+                limit = subscription.limit(Meter.AI_COST)
+                used = 0
+                if limit is not None:
+                    row = await session.scalar(
+                        select(UsageRow.used).where(*_is(Meter.AI_COST, self._month()))
+                    )
+                    used = row or 0
+        except SQLAlchemyError as error:
+            if self._provider is not None or not is_database_down(error):
+                raise
+            return
+        if limit is not None and used >= limit:
+            raise self._full(Meter.AI_COST, limit)
+
+    async def hold_ai(self, amount: int) -> date | None:
+        """Take the most that one call can cost, before it is made, or refuse the call.
+
+        Calls made side by side can't pass the limit together. Returns the month it was taken from,
+        for ``settle_ai``; None when it could not be counted.
+        """
+        month = self._month()
+        return month if await self._count(Meter.AI_COST, month, amount) else None
+
+    async def settle_ai(self, month: date, held: int, cost: int) -> None:
+        """Put the real cost of the call in place of what was held for it."""
+        if held != cost:
+            await self._give_back(Meter.AI_COST, month, held - cost)
 
     async def check_seats(self, session: AsyncSession) -> None:
         """After someone was let in, in the same transaction. Refuses it when that is one too many.
 
         The audit row that comes first keeps two of these from running at once.
         """
-        if self._provider is None:
-            return
         subscription = await self._subscription(session)
         self._check_trial(subscription)
-        limit = subscription.plan.limits[Meter.SEATS]
+        limit = subscription.limit(Meter.SEATS)
         if limit is not None and await _seats(session) > limit:
             raise self._full(Meter.SEATS, limit)
 
     async def check_alerts(self) -> None:
         """Before one more alert is active."""
-        if self._provider is None:
+        try:
+            async with self._sessions.begin() as session:
+                subscription = await self._subscription(session)
+        except SQLAlchemyError as error:  # the alerts have a file of their own and work without it
+            if self._provider is not None or not is_database_down(error):
+                raise
             return
-        async with self._sessions.begin() as session:
-            subscription = await self._subscription(session)
         self._check_trial(subscription)
-        limit = subscription.plan.limits[Meter.ALERTS]
+        limit = subscription.limit(Meter.ALERTS)
         if limit is not None and (await self._alerts() or 0) >= limit:
             raise self._full(Meter.ALERTS, limit)
 
     def _full(self, meter: Meter, limit: int) -> ApiError:
         what = _amount(meter, limit)
-        if meter.monthly:
+        if meter is Meter.AI_COST:
+            message = (
+                f"This month's AI budget of {what} is used up. It starts again on "
+                f"{_day(_next_month(self._month()))}. Until then the assistant takes commands such "
+                "as /help. An admin can ask for more."
+            )
+        elif meter.monthly:
             message = (
                 f"This month's {what} are used up. The count starts again on "
                 f"{_day(_next_month(self._month()))}. An admin can choose a larger plan."
@@ -188,8 +247,14 @@ class Billing:
 
     async def _subscription(self, session: AsyncSession) -> Subscription:
         """A customer without one starts the trial now."""
+        rows = await session.scalars(
+            select(CustomerLimitRow).where(
+                CustomerLimitRow.organisation_id == current_organisation()
+            )
+        )
+        own = {Meter(each.meter): each.most for each in rows}
         if self._provider is None:
-            return Subscription(UNLIMITED)
+            return Subscription(UNLIMITED, own=own)
         row = await session.get(SubscriptionRow, current_organisation())
         if row is None:
             now = self._clock()
@@ -204,7 +269,7 @@ class Billing:
                 },
             )
             row = await session.get_one(SubscriptionRow, current_organisation())
-        return Subscription(PLANS[row.plan], row.trial_ends_at)
+        return Subscription(PLANS[row.plan], row.trial_ends_at, own)
 
     async def change_plan(self, key: str) -> None:
         if self._provider is None:
@@ -213,15 +278,17 @@ class Billing:
         if plan not in OFFERED or plan is TRIAL:
             raise ApiError(409, "conflict", f"{plan.name} can't be chosen.")
         async with self._sessions.begin() as session:
-            now = (await self._subscription(session)).plan
+            subscription = await self._subscription(session)
             used = await self._used(session)
-        if now is plan:
+        if subscription.plan is plan:
             raise ApiError(409, "conflict", f"You already have the {plan.name} plan.")
         over = [
             f"{_amount(meter, used[meter])} in use and room for {limit}"
-            for meter, limit in plan.limits.items()
+            for meter in plan.limits
             # A month that is over its limit ends by itself.
-            if not meter.monthly and limit is not None and (used[meter] or 0) > limit
+            if not meter.monthly
+            and (limit := subscription.limit(meter, plan)) is not None
+            and (used[meter] or 0) > limit
         ]
         if over:
             raise ApiError(
@@ -248,6 +315,51 @@ class Billing:
                 .values(plan=plan.key, started_at=self._clock(), trial_ends_at=None)
             )
 
+    async def set_for_customer(
+        self, plan: str | None = None, limits: Mapping[Meter, int | None] | None = None
+    ) -> None:
+        """By an operator, for the organisation that this runs as. What is over a new limit stays,
+        and no more of it can be added.
+
+        ``limits`` replaces every limit that was set before. One that isn't in it is the plan's.
+        """
+        if plan is not None and self._provider is None:
+            raise ApiError(409, "conflict", "This server has no plans. Set limits instead.")
+        now = self._clock()
+        async with self._sessions.begin() as session:
+            before = await self._subscription(session)
+            own = before.own if limits is None else limits
+            await self._audit.add(
+                session,
+                "plan.set",
+                target=current_organisation(),
+                before={"plan": before.plan.key, "limits": _named(before.own)},
+                after={"plan": plan or before.plan.key, "limits": _named(own)},
+            )
+            if plan is not None:
+                days = PLANS[plan].trial_days
+                await session.execute(
+                    update(SubscriptionRow)
+                    .where(SubscriptionRow.organisation_id == current_organisation())
+                    .values(
+                        plan=plan,
+                        started_at=now,
+                        trial_ends_at=None if days is None else now + timedelta(days=days),
+                    )
+                )
+            if limits is not None:
+                await session.execute(
+                    delete(CustomerLimitRow).where(
+                        CustomerLimitRow.organisation_id == current_organisation()
+                    )
+                )
+                for meter, most in limits.items():
+                    await session.execute(
+                        insert(CustomerLimitRow).values(
+                            organisation_id=current_organisation(), meter=meter.value, most=most
+                        )
+                    )
+
     # --- the screen ---------------------------------------------------------------------------
 
     async def view(self) -> dict[str, Any]:
@@ -268,7 +380,8 @@ class Billing:
                 {
                     "meter": meter,
                     "used": used[meter],
-                    "limit": subscription.plan.limits[meter],
+                    "limit": subscription.limit(meter),
+                    "own_limit": meter in subscription.own,
                     "monthly": meter.monthly,
                 }
                 for meter in Meter
@@ -325,7 +438,13 @@ def _day(day: date) -> str:
     return f"{day.day} {day:%B %Y}"
 
 
+def _named(limits: Mapping[Meter, int | None]) -> dict[str, int | None]:
+    return {meter.value: most for meter, most in limits.items()}
+
+
 def _amount(meter: Meter, count: int | None) -> str:
+    if meter is Meter.AI_COST:
+        return f"${(count or 0) / USD:,.2f}"
     one, many = _WORDS[meter]
     return f"{count or 0:,} {one if count == 1 else many}"
 

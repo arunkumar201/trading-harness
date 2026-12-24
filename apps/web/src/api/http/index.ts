@@ -12,6 +12,7 @@ import {
   userList,
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
+import { alertTargets, newSigningKey } from "./alert-target-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
@@ -99,6 +100,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   );
   const daily = new DailyQuotes(http);
   const id = encodeURIComponent;
+  const TARGETS = "/api/v1/alert-targets";
 
   const download = async (path: string, name: string): Promise<DownloadedFile> => {
     const file = await http.file(path, {
@@ -315,7 +317,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { name } satisfies RequestBody<"CloseAccountRequest">,
       }),
-    exportInstallation: () => download("/api/v1/admin/export", "trading-installation.zip"),
+    exportOrganisation: () => download("/api/v1/admin/export", "trading-organisation.zip"),
     listPermissions: async ({ signal } = {}) =>
       (await http.json("/api/v1/permissions", permissionList, { signal })).permissions,
 
@@ -376,6 +378,45 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(`/api/v1/platform/organisations/${id(slug)}/invitation`, newLink, {
         method: "POST",
       }),
+    getCustomerPlan: (slug, { signal } = {}) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}/plan`, billing, { signal }),
+    setCustomerPlan: (slug, change) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}/plan`, billing, {
+        method: "PUT",
+        body: change,
+      }),
+    listAlertTargets: async ({ signal } = {}) =>
+      (await http.json(TARGETS, alertTargets, { signal })).targets,
+    setAlertEmail: async (address) =>
+      (await http.json(`${TARGETS}/email`, alertTargets, { method: "PUT", body: { address } }))
+        .targets,
+    confirmAlertEmail: async (code) =>
+      (
+        await http.json(`${TARGETS}/email/confirm`, alertTargets, {
+          method: "POST",
+          body: { code },
+        })
+      ).targets,
+    setAlertWebhook: async (url) =>
+      (await http.json(`${TARGETS}/webhook`, newSigningKey, { method: "PUT", body: { url } }))
+        .signing_key,
+    setAlertTelegram: async (botToken, chatId) =>
+      (
+        await http.json(`${TARGETS}/telegram`, alertTargets, {
+          method: "PUT",
+          body: { bot_token: botToken, chat_id: chatId },
+        })
+      ).targets,
+    switchAlertTarget: async (channel, enabled) =>
+      (
+        await http.json(`${TARGETS}/${channel}`, alertTargets, {
+          method: "PATCH",
+          body: { enabled },
+        })
+      ).targets,
+    removeAlertTarget: async (channel) =>
+      (await http.json(`${TARGETS}/${channel}`, alertTargets, { method: "DELETE" })).targets,
+    testAlertTarget: (channel) => http.send(`${TARGETS}/${channel}/test`, { method: "POST" }),
     getBilling: ({ signal } = {}) => http.json("/api/v1/billing", billing, { signal }),
     changePlan: (plan) =>
       http.json("/api/v1/billing/plan", billing, {

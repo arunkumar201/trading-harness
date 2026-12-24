@@ -54,10 +54,11 @@ function PlanAndUsage() {
 }
 
 function CurrentPlan({
-  billing: { plan, status, trial_ends_at: ends, provider },
+  billing: { plan, status, trial_ends_at: ends, provider, usage },
 }: {
   billing: Billing;
 }) {
+  const limited = usage.some((one) => one.limit !== null);
   return (
     <section
       aria-label="Your plan"
@@ -73,7 +74,13 @@ function CurrentPlan({
               : `The trial ends on ${formatDate(ends)}.`}
           </p>
         )}
-        {!provider && <p>This server has no plans to buy, so nothing here is limited.</p>}
+        {!provider && (
+          <p>
+            {limited
+              ? "This server has no plans to buy. Whoever runs it set some limits for you."
+              : "This server has no plans to buy, so nothing here is limited."}
+          </p>
+        )}
       </div>
       {provider?.sample && (
         <Badge className="bg-sample-fill text-sample">Sample billing, nothing is charged</Badge>

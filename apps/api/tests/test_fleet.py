@@ -23,7 +23,7 @@ from harness_api.core.service import Core, create_app
 from harness_api.db import OrganisationRow, create_engine, create_sessions, migrate
 from harness_api.http import ApiError
 from harness_api.organisations import Organisations
-from harness_api.paper import PaperService
+from harness_api.paper import Books, PaperService
 from sqlalchemy import insert, update
 
 pytestmark = pytest.mark.integration
@@ -146,6 +146,18 @@ async def test_the_stop_on_the_server_stops_everyone(url: str, folder: Path) -> 
                 await asyncio.sleep(0.1)
         with pytest.raises(ApiError):  # the file is still there
             await core.set_state(BETA, "ACTIVE")
+
+
+async def test_the_readiness_answer_counts_the_others(url: str, folder: Path) -> None:
+    async with running(url, folder) as core:
+        await until(lambda: core.fleet.not_ready() == 0 and bool(core.fleet._wanted))
+        beta = core.fleet.find(BETA)
+        assert beta is not None
+        beta.paper.books = Books("differences", "They differ.", ("one",))
+        assert core.fleet.not_ready() == 1
+        assert core.fleet.first.ready()  # so nothing restarts the process for it
+        await core.suspend(datetime.now(UTC))
+        await until(lambda: core.fleet.not_ready() == 0)
 
 
 async def test_a_suspended_organisation_takes_no_orders(url: str, folder: Path) -> None:

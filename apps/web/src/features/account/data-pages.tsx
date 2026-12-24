@@ -62,7 +62,7 @@ export function ExportPage() {
   if (refusal) return <EmptyState title="For admins only">{refusal}</EmptyState>;
   return (
     <Section
-      title="Data of this installation"
+      title="Data of this workspace"
       about="One ZIP file, to keep a copy outside the app or to move elsewhere."
     >
       <div className="grid gap-4 sm:grid-cols-2">
@@ -92,7 +92,7 @@ export function ExportPage() {
         This is a copy, not a backup: it can’t be loaded back into the app. Keep the file safe,
         because it names people and what they did.
       </p>
-      <Download title="Download the installation’s data" make={() => api.exportInstallation()} />
+      <Download title="Download the workspace’s data" make={() => api.exportOrganisation()} />
     </Section>
   );
 }

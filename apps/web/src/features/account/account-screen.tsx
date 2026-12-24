@@ -1,4 +1,5 @@
 import {
+  BellIcon,
   BriefcaseBusinessIcon,
   Building2Icon,
   DatabaseIcon,
@@ -17,6 +18,7 @@ import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
 import { UsersSection } from "@/features/admin";
+import { AlertTargetsPage } from "@/features/alert-targets";
 import { PlanPage } from "@/features/billing";
 import { InvitationsSection } from "@/features/invitations";
 import { OrganisationsPage } from "@/features/platform";
@@ -100,6 +102,14 @@ const EVERYONES: Place[] = [
     lead: "What your plan has room for, and how much of it is in use.",
     icon: GaugeIcon,
     page: PlanPage,
+    admin: true,
+  },
+  {
+    path: "/account/alerts",
+    title: "Where alerts go",
+    lead: "The inbox in the app always gets them. They can also go to a mailbox, a webhook or Telegram.",
+    icon: BellIcon,
+    page: AlertTargetsPage,
     admin: true,
   },
 ];

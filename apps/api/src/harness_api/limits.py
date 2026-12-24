@@ -15,6 +15,7 @@ class RateLimits:
         self._cache = cache
         self._chat = chat
         self._backtests = backtests
+        self._message = 5
 
     async def chat(self) -> None:
         await self._spend("chat", self._chat, "chat messages")
@@ -31,6 +32,10 @@ class RateLimits:
                 "Too many sign-ins were started from here. Wait a minute and try again.",
                 headers={"Retry-After": "60"},
             )
+
+    async def message(self) -> None:
+        """Codes and test messages, which leave the server."""
+        await self._spend("message", self._message, "messages")
 
     async def _spend(self, kind: str, allowed: int, what: str) -> None:
         if await self._cache.hit(f"rate:{kind}:{caller().rate_key}", _WINDOW) > allowed:

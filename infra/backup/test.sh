@@ -14,7 +14,7 @@ export COMPOSE_PROJECT_NAME="i100-test-$$"
 tmp="$(mktemp -d "$ROOT/.restore-test.XXXXXX")"
 export BACKUP_DIR="$tmp/backups" BACKUP_KEY_FILE="$tmp/backup.key"
 export POSTGRES_VOLUME="" MARKET_VOLUME="" IMAGE_TAG="${IMAGE_TAG:-local}"
-for name in POSTGRES_PASSWORD APP_DB_PASSWORD MONITOR_DB_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD \
+for name in POSTGRES_PASSWORD APP_DB_PASSWORD MIGRATION_DB_PASSWORD MONITOR_DB_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD \
   HARNESS_API_TOKEN; do
   export "$name=$(random_secret)"
 done
@@ -43,6 +43,10 @@ order() {
   docker run --rm --network "container:$(docker compose ps -q postgres)" \
     -e "DATABASE_URL=postgresql://harness_app@127.0.0.1:5432/harness" -e HARNESS_API_TOKEN -e RESEARCH_IN_API=false \
     -v "$ROOT/infra/backup/sample_order.py:/sample_order.py:ro" "$api" python /sample_order.py "$1" >/dev/null
+}
+migrate() {
+  docker run --rm --network "container:$(docker compose ps -q postgres)" \
+    -e "DATABASE_URL=postgresql://harness_migrate@127.0.0.1:5432/harness" "$api" python -m harness_api.migrations >/dev/null
 }
 # Ends the current WAL segment and waits until it is in the archive.
 archive() {
@@ -75,6 +79,7 @@ docker volume create "${COMPOSE_PROJECT_NAME}_market-data" \
   --label "com.docker.compose.project=$COMPOSE_PROJECT_NAME" --label com.docker.compose.volume=market-data >/dev/null
 docker run --rm -v "${COMPOSE_PROJECT_NAME}_market-data:/files" --entrypoint sh "$postgres" \
   -c 'echo sample-prices >/files/prices.csv'
+migrate
 order 0
 
 say "Backing up"

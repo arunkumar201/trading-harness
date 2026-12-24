@@ -458,6 +458,30 @@ class UsageRow(Tenant, Base):
     used: Mapped[int] = mapped_column(BigInteger)
 
 
+class CustomerLimitRow(Tenant, Base):
+    """A limit that an operator set for one customer. It counts in place of the plan's."""
+
+    __tablename__ = "customer_limits"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    meter: Mapped[str] = mapped_column(String(32), primary_key=True)
+    most: Mapped[int | None] = mapped_column(BigInteger)  # empty: no limit
+
+
+class AlertTargetRow(Tenant, Base):
+    """Where a customer's alerts go besides the inbox. See ``harness_api.alert_targets``."""
+
+    __tablename__ = "alert_targets"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    channel: Mapped[str] = mapped_column(String(16), primary_key=True)
+    enabled: Mapped[bool] = mapped_column()
+    shown: Mapped[str] = mapped_column(String(320))  # what an admin may read of it
+    sealed: Mapped[str] = mapped_column(Text)  # all of it, with its secrets, encrypted
+    code_hash: Mapped[str | None] = mapped_column(String(64))  # set until the address is confirmed
+    changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class LoginSessionRow(Tenant, Base):
     __tablename__ = "login_sessions"
 

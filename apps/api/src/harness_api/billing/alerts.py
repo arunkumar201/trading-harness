@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import defaultdict
 from collections.abc import Iterable
 from dataclasses import replace
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 from harness.tools import Connector, Health, Tool, ToolResult
 
 from harness_api.billing.service import Billing
+from harness_api.tenancy import current_organisation
 
 
 class MeteredAlerts:
@@ -20,8 +22,9 @@ class MeteredAlerts:
         self._billing = billing
         self.name = alerts.name
         self.title = alerts.title
-        # One at a time, or two could both take the last place. Only one process has the alerts.
-        self._one = asyncio.Lock()
+        # One at a time in each organisation, or two could both take its last place. Only one process
+        # has the alerts.
+        self._one: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     def tools(self) -> Iterable[Tool]:
         return [self._metered(tool) for tool in self._alerts.tools()]
@@ -34,7 +37,7 @@ class MeteredAlerts:
             return tool
 
         async def run(arguments: Any) -> ToolResult:
-            async with self._one:
+            async with self._one[current_organisation()]:
                 if getattr(arguments, "enabled", True):  # pausing one needs no room
                     await self._billing.check_alerts()
                 return await tool.handler(arguments)

@@ -11,7 +11,14 @@ const plan = (key: Plan["key"], name: string, seats: number | null): Plan => ({
   key,
   name,
   about: `About ${name}.`,
-  limits: { seats, alerts: 10, assistant_messages: 100, research_runs: 10, backtests: 20 },
+  limits: {
+    seats,
+    alerts: 10,
+    assistant_messages: 100,
+    research_runs: 10,
+    backtests: 20,
+    ai_cost: 5_000_000,
+  },
   price: null,
   trial_days: key === "trial" ? 14 : null,
 });
@@ -23,11 +30,12 @@ const BILLING: Billing = {
   trial_ends_at: "2027-01-07T06:00:00Z",
   resets_on: "2027-01-01",
   usage: [
-    { meter: "seats", used: 1, limit: 3, monthly: false },
-    { meter: "alerts", used: null, limit: 10, monthly: false },
-    { meter: "assistant_messages", used: 100, limit: 100, monthly: true },
-    { meter: "research_runs", used: 9, limit: 10, monthly: true },
-    { meter: "backtests", used: 0, limit: 20, monthly: true },
+    { meter: "seats", used: 1, limit: 3, own_limit: false, monthly: false },
+    { meter: "alerts", used: null, limit: 10, own_limit: false, monthly: false },
+    { meter: "assistant_messages", used: 100, limit: 100, own_limit: false, monthly: true },
+    { meter: "research_runs", used: 9, limit: 10, own_limit: false, monthly: true },
+    { meter: "backtests", used: 0, limit: 20, own_limit: false, monthly: true },
+    { meter: "ai_cost", used: 1_250_000, limit: 5_000_000, own_limit: false, monthly: true },
   ],
   plans: [TRIAL, TEAM, plan("business", "Business", 50)],
   provider: { name: "Sample billing", sample: true },
@@ -47,6 +55,10 @@ it("shows what is used, and what is used up", async () => {
   show();
   const messages = await screen.findByRole("meter", { name: "Assistant messages" });
   expect(messages).toHaveAttribute("aria-valuetext", "100 of 100");
+  expect(screen.getByRole("meter", { name: "AI budget" })).toHaveAttribute(
+    "aria-valuetext",
+    "$1.25 of $5.00",
+  );
   expect(screen.getByText("Used up")).toBeVisible();
   expect(screen.getByText("Almost full")).toBeVisible();
   expect(screen.getByText("Not counted here")).toBeVisible();

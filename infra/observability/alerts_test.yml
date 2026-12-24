@@ -373,6 +373,18 @@ tests:
       - alertname: BooksDiffer
         eval_time: 5m
         exp_alerts: []
+  - name: the account of a later organisation takes no orders
+    interval: 1m
+    input_series:
+      - { series: 'core_accounts_not_ready{job="core"}', values: 1x20 }
+    alert_rule_test:
+      - alertname: AccountsNotReady
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: { job: core, severity: critical }
+            exp_annotations:
+              summary: "1 accounts of other organisations take no orders"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
   - name: order events wait for 45 seconds
     interval: 1m
     input_series:

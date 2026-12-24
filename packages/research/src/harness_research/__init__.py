@@ -1,5 +1,6 @@
 """Research agents and news for NSE and BSE stocks. They read and report; they can't act."""
 
+from harness_research.budget import LimitReached
 from harness_research.connector import AnalystConnector
 from harness_research.model import LangChainModel, Model, Reply
 from harness_research.news import SampleNews, ToolNews, match_news
@@ -13,6 +14,7 @@ __all__ = [
     "AnalystConnector",
     "Isolation",
     "LangChainModel",
+    "LimitReached",
     "Limits",
     "Model",
     "Reply",
