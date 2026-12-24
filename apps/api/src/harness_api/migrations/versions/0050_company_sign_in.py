@@ -1,7 +1,7 @@
 """E-mail addresses on accounts, and signing in with a company's own provider (OpenID Connect).
 
-A session now says how it was opened. One that a company's provider opened counts as a recent sign-in
-only from the moment that the provider says the person proved who they are (``proved_at``).
+A session now says how it was opened. One that a company's provider opened counts as a recent
+sign-in only from the moment that the provider says the person proved who they are (``proved_at``).
 
 ``company_login`` holds each organisation's provider, ``company_identities`` who is who there, and
 ``company_login_steps`` the sign-ins that are on their way: only a hash of the browser's ticket.

@@ -100,15 +100,16 @@ class Organisations:
         async with self._sessions() as session:
             owns = await session.scalar(
                 text(
-                    "SELECT EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace "
+                    "SELECT EXISTS (SELECT FROM pg_class WHERE "
+                    "relnamespace = 'public'::regnamespace "
                     "AND relkind IN ('r', 'p') AND pg_has_role(current_user, relowner, 'MEMBER'))"
                 )
             )
         if not owns:
             return None
         return (
-            "The app signs in to PostgreSQL as the owner of its tables. Give the migrations a login "
-            "of their own: see Database roles in infra/README.md."
+            "The app signs in to PostgreSQL as the owner of its tables. Give the migrations a "
+            "login of their own: see Database roles in infra/README.md."
         )
 
     # --- the operator -------------------------------------------------------------------------

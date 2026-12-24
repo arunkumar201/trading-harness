@@ -274,7 +274,7 @@ class DataExport:
     async def _write_all(self, archive: Archive, who: Caller) -> None:
         await archive.text("README.txt", _ALL_README.format(at=_now(), who=who.user or "the owner"))
         async with self._sessions() as session:
-            # The newest of this organisation, not of the chain, which another one may have moved on.
+            # The newest of this organisation, not of the chain, which another may have moved on.
             newest = select(AuditRow).order_by(AuditRow.seq.desc()).limit(1)
             head = (await session.scalars(newest)).one()  # at least the entry about this download
         await archive.one("activity_head.json", {"number": head.seq, "hash": head.hash})

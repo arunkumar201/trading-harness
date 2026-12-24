@@ -22,8 +22,8 @@ class MeteredAlerts:
         self._billing = billing
         self.name = alerts.name
         self.title = alerts.title
-        # One at a time in each organisation, or two could both take its last place. Only one process
-        # has the alerts.
+        # One at a time in each organisation, or two could both take its last place. Only one
+        # process has the alerts.
         self._one: defaultdict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     def tools(self) -> Iterable[Tool]:

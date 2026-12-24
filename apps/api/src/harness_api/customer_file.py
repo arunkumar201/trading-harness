@@ -9,12 +9,13 @@ For whoever runs the server. A backup holds the whole server, so it can't bring 
 The file holds password hashes and everything private of that customer, so it is made readable for
 you alone. Keep it like a backup, and delete it when it isn't needed.
 
-``delete`` needs the login that owns the tables: in Docker, run it in ``migrate`` and not in ``api``. It
-only takes an organisation that was closed at least ``CLOSED_DATA_DAYS`` ago, asks for its
+``delete`` needs the login that owns the tables: in Docker, run it in ``migrate``, not in ``api``.
+It only takes an organisation that was closed at least ``CLOSED_DATA_DAYS`` ago, asks for its
 address again, and is for good. Its rows in the activity log stay, because no row of that log can go
 without breaking the check of all others. ``restore`` brings an organisation back suspended, on a
 server of the same version that doesn't have it. Not in the file: open sessions, unused links,
-waiting jobs, unsent events and where alerts are sent. The activity log is, for reading, and is not put back.
+waiting jobs, unsent events and where alerts are sent. The activity log is, for reading,
+and isn't put back.
 """
 
 from __future__ import annotations
@@ -127,7 +128,7 @@ class CustomerFile:
     async def export(self, slug: str, path: Path) -> dict[str, int]:
         """Returns how many rows of each table are in the file."""
         row = await self._find(slug)
-        if path.exists():
+        if await asyncio.to_thread(path.exists):
             raise Refused(f"{path} is there already.")
         part = path.with_name(path.name + ".part")
         # 0600 from the first byte.

@@ -613,8 +613,8 @@ export interface paths {
         get: operations["customer_plan_api_v1_platform_organisations__slug__plan_get"];
         /**
          * Set Customer Plan
-         * @description Sets the plan, limits of the customer's own, or both. It shows in the platform's activity and in
-         *     the customer's own log. Nothing that is there goes: what is over a limit only can't grow.
+         * @description Sets the plan, limits of the customer's own, or both. It shows in the platform's activity and
+         *     in the customer's own log. Nothing that is there goes: what is over a limit only can't grow.
          */
         put: operations["set_customer_plan_api_v1_platform_organisations__slug__plan_put"];
         post?: never;
@@ -671,7 +671,7 @@ export interface paths {
         get?: never;
         /**
          * Set Email
-         * @description Mails a code there. Until it comes back with the next route, no alert goes to that address.
+         * @description Mails a code there. Until it comes back with the next route, no alert goes there.
          */
         put: operations["set_email_api_v1_alert_targets_email_put"];
         post?: never;

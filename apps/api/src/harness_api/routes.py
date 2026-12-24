@@ -95,7 +95,7 @@ _BOOKS_DETAIL = {
     "unreadable": "The paper account can't be read, so paper trading is stopped.",
     "unknown": DATABASE_DOWN,
 }
-# The same about the account of another organisation. It doesn't say which one, or how many there are.
+# The same about the account of another organisation. It doesn't say which one, or how many.
 _OTHERS_DETAIL = {
     "pending": "The books of an account on this server are still being checked.",
     "differences": "The books of an account on this server don't match, so its trading is stopped.",
