@@ -19,6 +19,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     CheckConstraint,
+    ColumnElement,
     Connection,
     Date,
     DateTime,
@@ -34,6 +35,7 @@ from sqlalchemy import (
     event,
     false,
     make_url,
+    or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -93,7 +95,7 @@ def _owner() -> Mapped[str]:
     return mapped_column(String(32), server_default=OWNER)
 
 
-class ConversationRow(Base):
+class ConversationRow(Tenant, Base):
     __tablename__ = "conversations"
     __table_args__ = (Index("ix_conversations_owner_updated", "owner_id", "updated_at"),)
 
@@ -104,7 +106,7 @@ class ConversationRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class MessageRow(Base):
+class MessageRow(Tenant, Base):
     __tablename__ = "messages"
     __table_args__ = (Index("ix_messages_conversation_seq", "conversation_id", "seq"),)
 
@@ -117,7 +119,7 @@ class MessageRow(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class BacktestRow(Base):
+class BacktestRow(Tenant, Base):
     __tablename__ = "backtest_runs"
     __table_args__ = (Index("ix_backtest_runs_owner_created", "owner_id", "created_at"),)
 
@@ -174,7 +176,7 @@ class PaperOrderRow(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
 
 
-class OrderDraftRow(Base):
+class OrderDraftRow(Tenant, Base):
     """An order the chat prepared. Only a person's confirm turns it into an order, and only once."""
 
     __tablename__ = "order_drafts"
@@ -309,7 +311,7 @@ class LoginStepRow(Base):
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LayoutRow(Base):
+class LayoutRow(Tenant, Base):
     """A saved screen layout. ``owner`` is a user's id, or empty for the owner's own login."""
 
     __tablename__ = "layouts"
@@ -320,7 +322,7 @@ class LayoutRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class WatchlistRow(Base):
+class WatchlistRow(Tenant, Base):
     """The stocks a person watches, in their order. ``owner`` is as in ``LayoutRow``."""
 
     __tablename__ = "watchlists"
@@ -497,7 +499,7 @@ class ProcessedEventRow(Base):
     processed_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class JobRow(Base):
+class JobRow(Tenant, Base):
     """Background work, see ``harness_api.worker.queue``.
 
     The id comes from who asks, so asking twice makes one job.
@@ -505,6 +507,11 @@ class JobRow(Base):
 
     __tablename__ = "jobs"
     __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+
+    # None is the platform's own work, on data that everyone sees.
+    organisation_id: Mapped[str | None] = mapped_column(  # type: ignore[assignment]  # wider
+        String(32), server_default=FIRST_ORGANISATION
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     kind: Mapped[str] = mapped_column(String(64))
@@ -519,6 +526,10 @@ class JobRow(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+    @classmethod
+    def of(cls, organisation: str) -> ColumnElement[bool]:
+        return or_(cls.organisation_id == organisation, cls.organisation_id.is_(None))
 
 
 class DailyPriceDayRow(Base):
@@ -663,6 +674,17 @@ class BarRow(Base):
     low: Mapped[Decimal] = mapped_column(Amount)
     close: Mapped[Decimal] = mapped_column(Amount)
     volume: Mapped[int] = mapped_column(BigInteger)
+
+
+def in_the_models(name: str | None, kind: str, _: Any = None) -> bool:
+    """For Alembic's comparison: what only PostgreSQL has is made by hand in the migrations.
+
+    That is each month of ``bars``, and the keys that hold a row to its own organisation.
+    """
+    given = name or ""
+    if kind == "table":
+        return not given.startswith("bars_")
+    return not given.startswith(("uq_organisation_", "fk_organisation_"))
 
 
 def is_database_down(error: BaseException) -> bool:

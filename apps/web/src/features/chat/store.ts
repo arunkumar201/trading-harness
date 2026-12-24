@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import type { ChatMessage, ChatToolCall } from "@/api/types";
+import { personalKey } from "@/lib/belongings";
 
 export interface ToolCallView extends Omit<ChatToolCall, "ok"> {
   state: "running" | "done" | "failed" | "stopped";
@@ -49,8 +50,8 @@ const LAST_CHAT = "harness.chat";
 /** The chat to open again after a reload. For this tab only, and gone when the tab closes. */
 export function rememberChat(id: string | null): void {
   try {
-    if (id === null) sessionStorage.removeItem(LAST_CHAT);
-    else sessionStorage.setItem(LAST_CHAT, id);
+    if (id === null) sessionStorage.removeItem(personalKey(LAST_CHAT));
+    else sessionStorage.setItem(personalKey(LAST_CHAT), id);
   } catch {
     // A blocked storage only means that a reload starts an empty chat.
   }
@@ -58,7 +59,7 @@ export function rememberChat(id: string | null): void {
 
 export function rememberedChat(): string | null {
   try {
-    return sessionStorage.getItem(LAST_CHAT);
+    return sessionStorage.getItem(personalKey(LAST_CHAT));
   } catch {
     return null;
   }

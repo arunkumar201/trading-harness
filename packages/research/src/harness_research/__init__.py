@@ -5,11 +5,13 @@ from harness_research.model import LangChainModel, Model, Reply
 from harness_research.news import SampleNews, ToolNews, match_news
 from harness_research.service import ResearchService
 from harness_research.store import SqlRunStore, metadata
+from harness_research.store_interface import Isolation
 from harness_research.types import Limits, Report
 from harness_research.wiring import Research, build_research
 
 __all__ = [
     "AnalystConnector",
+    "Isolation",
     "LangChainModel",
     "Limits",
     "Model",

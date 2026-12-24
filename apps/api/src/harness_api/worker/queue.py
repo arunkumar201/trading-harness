@@ -7,7 +7,8 @@ lease lapses and another worker takes the job. Works on PostgreSQL and SQLite.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import AsyncIterator, Callable, Collection, Mapping
+from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
@@ -15,8 +16,10 @@ from typing import Any, Literal
 
 from sqlalchemy import and_, case, or_, select, update
 from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.db import JobRow, Sessions
+from harness_api.tenancy import across, current_organisation
 
 _KEY_LENGTH = 64
 _ERROR_LENGTH = 1000
@@ -36,6 +39,7 @@ class NewJob:
     kind: str  # which function does it
     payload: Mapping[str, Any] = field(default_factory=dict)
     run_after: datetime | None = None  # None is now
+    organisation_id: str | None = None  # whose it is; None is the platform's own
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +56,7 @@ class Job:
     error: str | None
     created_at: datetime
     updated_at: datetime
+    organisation_id: str | None = None
 
 
 Beat = Literal["ok", "cancel", "lost"]
@@ -62,7 +67,10 @@ def utc_now() -> datetime:
 
 
 class JobQueue:
-    """Leases compare times from ``clock``, so workers on several machines need synced clocks."""
+    """Leases compare times from ``clock``, so workers on several machines need synced clocks.
+
+    This is the workers' view: the jobs of everybody. What a person asks for goes through ``ours``.
+    """
 
     def __init__(
         self,
@@ -71,11 +79,24 @@ class JobQueue:
         clock: Callable[[], datetime] = utc_now,
         lease_seconds: float = 30.0,
         max_attempts: int = 5,
+        only_ours: bool = False,
     ) -> None:
         self._sessions = sessions
         self._clock = clock
         self.lease_seconds = lease_seconds
         self.max_attempts = max_attempts
+        self._only_ours = only_ours
+
+    @classmethod
+    def ours(cls, sessions: Sessions) -> JobQueue:
+        """Only the jobs of the caller's organisation, and new ones are its own."""
+        return cls(sessions, only_ours=True)
+
+    @asynccontextmanager
+    async def _session(self, *, write: bool = True) -> AsyncIterator[AsyncSession]:
+        with nullcontext() if self._only_ours else across("jobs"):
+            async with self._sessions.begin() if write else self._sessions() as session:
+                yield session
 
     async def add(self, job: NewJob) -> bool:
         """Queue a job. False, and nothing changes, when its key was used before."""
@@ -91,8 +112,9 @@ class JobQueue:
             "run_after": job.run_after or now,
             "created_at": now,
             "updated_at": now,
+            "organisation_id": current_organisation() if self._only_ours else job.organisation_id,
         }
-        async with self._sessions.begin() as session:
+        async with self._session() as session:
             on_postgres = session.get_bind().dialect.name == "postgresql"
             insert = postgresql.insert if on_postgres else sqlite.insert
             added = await session.scalars(
@@ -108,7 +130,7 @@ class JobQueue:
         if await self.add(job):
             return True
         now = self._clock()
-        async with self._sessions.begin() as session:
+        async with self._session() as session:
             again = await session.scalar(
                 update(JobRow)
                 .where(JobRow.id == job.key, JobRow.status.in_([JobStatus.DONE, JobStatus.FAILED]))
@@ -130,14 +152,14 @@ class JobQueue:
     async def is_active(self, kind: str) -> bool:
         """Whether a job of this kind waits or runs."""
         active = JobRow.status.in_([JobStatus.QUEUED, JobStatus.RUNNING])
-        async with self._sessions() as session:
+        async with self._session(write=False) as session:
             found = await session.scalar(
                 select(JobRow.id).where(JobRow.kind == kind, active).limit(1)
             )
             return found is not None
 
     async def get(self, key: str) -> Job | None:
-        async with self._sessions() as session:
+        async with self._session(write=False) as session:
             row = await session.get(JobRow, key)
             return None if row is None else _job(row)
 
@@ -145,7 +167,7 @@ class JobQueue:
         """Queue a failed or cancelled job again, as if it were new. False when it is neither."""
         now = self._clock()
         ended = (JobStatus.FAILED, JobStatus.CANCELLED)
-        async with self._sessions.begin() as session:
+        async with self._session() as session:
             queued = await session.scalar(
                 update(JobRow)
                 .where(JobRow.id == key, JobRow.status.in_(ended))
@@ -174,7 +196,7 @@ class JobQueue:
             .where(JobRow.kind == kind, or_(active, and_(ended, JobRow.updated_at >= ended_since)))
             .order_by(JobRow.created_at.desc(), JobRow.id)
         )
-        async with self._sessions() as session:
+        async with self._session(write=False) as session:
             return [_job(row) for row in await session.scalars(query)]
 
     async def claim(self, kinds: Collection[str]) -> Job | None:
@@ -196,7 +218,7 @@ class JobQueue:
             .with_for_update(skip_locked=True)
             .scalar_subquery()
         )
-        async with self._sessions.begin() as session:
+        async with self._session() as session:
             # First end the jobs whose worker died and that must not run again.
             await session.execute(
                 update(JobRow)
@@ -269,7 +291,7 @@ class JobQueue:
     async def cancel(self, key: str) -> Job | None:
         """A waiting job ends at once. A running one is told at its next beat."""
         waiting = JobRow.status == JobStatus.QUEUED
-        async with self._sessions.begin() as session:
+        async with self._session() as session:
             # One statement, so no worker can take the job between a look and the write.
             await session.execute(
                 update(JobRow)
@@ -288,7 +310,7 @@ class JobQueue:
 
         Returns whether someone asked to cancel it, or None when nothing was written.
         """
-        async with self._sessions.begin() as session:
+        async with self._session() as session:
             cancel: bool | None = await session.scalar(
                 update(JobRow)
                 .where(
@@ -322,4 +344,5 @@ def _job(row: JobRow) -> Job:
         error=row.error,
         created_at=row.created_at,
         updated_at=row.updated_at,
+        organisation_id=row.organisation_id,
     )

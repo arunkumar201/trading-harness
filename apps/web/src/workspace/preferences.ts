@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { belongsToPerson, keptForPerson, personalKey } from "@/lib/belongings";
+
 import type { Side, Timeframe } from "@/api/types";
 import type { PortfolioView } from "@/features/trading/url-params";
 
@@ -162,6 +164,7 @@ export const usePreferences = create<Preferences>()(
     }),
     {
       name: "harness.preferences",
+      storage: keptForPerson(),
       version: 1,
       merge: (kept, now) => {
         const known = kept as Partial<Preferences> | undefined;
@@ -175,6 +178,7 @@ export const usePreferences = create<Preferences>()(
     },
   ),
 );
+belongsToPerson(usePreferences);
 
 /**
  * Takes over the watchlist when another tab changes it. Without this, the next change here would undo
@@ -186,7 +190,7 @@ export function followOtherTabs(): () => void {
 }
 
 function takeWatchlist({ key, newValue }: StorageEvent): void {
-  if (key !== usePreferences.persist.getOptions().name || !newValue) return;
+  if (key !== personalKey("harness.preferences") || !newValue) return;
   const { watchlist, watchlistSaved = null } =
     (JSON.parse(newValue) as { state?: Partial<Preferences> }).state ?? {};
   if (!watchlist) return;

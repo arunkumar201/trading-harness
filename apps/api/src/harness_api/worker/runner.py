@@ -15,6 +15,7 @@ from typing import Any
 
 import structlog
 
+from harness_api.context import FIRST_ORGANISATION, Caller, acting_as
 from harness_api.worker.queue import Job, JobQueue, JobStatus
 
 log = structlog.get_logger("harness_api.worker.runner")
@@ -128,7 +129,9 @@ class JobRunner:
 
     async def _run(self, job: Job, held_at: float, stop: asyncio.Event) -> None:
         log.info("job_started", key=job.key, kind=job.kind, attempt=job.attempts)
-        task = asyncio.ensure_future(self._functions[job.kind](Run(job, self._queue)))
+        # From here on, what the job reads and saves is that of whoever asked for it.
+        with acting_as(Caller(organisation_id=job.organisation_id or FIRST_ORGANISATION)):
+            task = asyncio.ensure_future(self._functions[job.kind](Run(job, self._queue)))
         try:
             why = await self._watch(job, task, held_at, stop)
             outcome = await self._finish(job, task, why)

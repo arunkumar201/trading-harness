@@ -21,6 +21,7 @@ from harness_api.db import (
     create_engine,
     create_sessions,
     downgrade,
+    in_the_models,
     migrate,
 )
 from harness_api.paper import PaperService
@@ -36,7 +37,9 @@ async def test_migrations_match_the_models(database_url: str) -> None:
     await migrate(engine)  # running it again changes nothing
 
     def differences(connection: Connection) -> list[Any]:
-        context = MigrationContext.configure(connection, opts={"compare_type": True})
+        context = MigrationContext.configure(
+            connection, opts={"compare_type": True, "include_name": in_the_models}
+        )
         return list(compare_metadata(context, [Base.metadata, research_metadata]))
 
     async with engine.connect() as connection:

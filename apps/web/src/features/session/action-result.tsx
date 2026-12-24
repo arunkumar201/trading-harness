@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import { signInAgain } from "./sign-in-again";
 import { type AdminAction, needsNewLogin } from "./use-admin-action";
 
 interface Props {
@@ -44,7 +45,8 @@ export function ActionResult({ action, button }: Props) {
 
 function SignInAgain({ onSignedIn }: { onSignedIn: () => void }) {
   const api = useApi();
-  const name = useSession().data?.name;
+  const session = useSession().data;
+  const name = session?.name;
   const id = useId();
   // Out of React state, so it is gone once the field is cleared.
   const field = useRef<HTMLInputElement>(null);
@@ -66,7 +68,7 @@ function SignInAgain({ onSignedIn }: { onSignedIn: () => void }) {
     try {
       if (step === "code") {
         await api.signInWithCode(typed);
-      } else if ((await (name ? api.signIn(typed, name) : api.signIn(typed))) === "code") {
+      } else if ((await signInAgain(api, typed, session)) === "code") {
         setBusy(false);
         return setStep("code");
       }

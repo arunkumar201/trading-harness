@@ -54,6 +54,7 @@ class ResearchService:
         trace_id: Callable[[], str] = str,
         traced: Traced = nullcontext,
         requester: Callable[[], str] = str,
+        isolation: Isolation | None = None,
     ) -> None:
         """``heartbeat_seconds`` is how often a worker looks whether its run was cancelled.
 
@@ -73,6 +74,7 @@ class ResearchService:
         self._trace_id = trace_id
         self._traced = traced
         self.requester = requester
+        self._isolation = isolation or Isolation()
 
     async def start(self, symbol: str, question: str = "") -> tuple[RunRecord, bool]:
         """Queue research on one stock. ``(run, False)`` if this caller's same request
@@ -121,7 +123,8 @@ class ResearchService:
         if record is None:
             return False
         checkpoint = Checkpoint.model_validate(record.state)
-        with self._traced(checkpoint.trace_id):
+        within = self._isolation.within(record.organisation_id)
+        with within, self._traced(checkpoint.trace_id):
             await self._run(record, owner, checkpoint)
         return True
 

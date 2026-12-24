@@ -36,8 +36,13 @@ export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synth
 export type Session = From<"SessionView", "required" | "authenticated"> &
   /** Backends from before the roles send neither. */
   Partial<From<"SessionView", "role" | "name">> &
-  /** Backends from before two-step sign-in send none of these. */
-  Partial<From<"SessionView", "next" | "setup" | "seconds_left" | "idle_seconds_left">>;
+  /** Backends from before two-step sign-in or the organisations send none of these. */
+  Partial<
+    From<
+      "SessionView",
+      "next" | "setup" | "seconds_left" | "idle_seconds_left" | "organisation" | "operator"
+    >
+  >;
 
 /** Each role may also do what the ones before it may. */
 export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Role[];

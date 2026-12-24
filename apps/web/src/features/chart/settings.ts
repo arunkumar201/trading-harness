@@ -1,6 +1,8 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { belongsToPerson, keptForPerson } from "@/lib/belongings";
+
 export const INDICATORS = [
   { id: "sma20", label: "SMA 20" },
   { id: "sma50", label: "SMA 50" },
@@ -42,6 +44,7 @@ export const useChartSettings = create<ChartSettings>()(
     }),
     {
       name: "harness.chart",
+      storage: keptForPerson(),
       version: 1,
       // An indicator added in a later release starts at its default instead of undefined.
       merge: (saved, current) => {
@@ -55,3 +58,4 @@ export const useChartSettings = create<ChartSettings>()(
     },
   ),
 );
+belongsToPerson(useChartSettings);

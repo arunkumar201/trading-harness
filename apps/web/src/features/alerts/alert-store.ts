@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import type { Quote } from "@/api/types";
+import { belongsToPerson, keptForPerson } from "@/lib/belongings";
 import { newUuid } from "@/lib/uuid";
 
 import type { AlertRule } from "./conditions";
@@ -48,9 +49,10 @@ export const useAlerts = create<AlertState>()(
         setNotify: (notify) => set({ notify }),
       };
     },
-    { name: ALERTS_KEY, version: 1 },
+    { name: ALERTS_KEY, version: 1, storage: keptForPerson() },
   ),
 );
+belongsToPerson(useAlerts);
 
 /** The symbols that need live prices, as one string so it only changes when the list does. */
 export const selectWaitingSymbols = ({ alerts }: AlertState): string =>

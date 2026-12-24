@@ -2,15 +2,40 @@
 
 from __future__ import annotations
 
+from contextlib import AbstractContextManager, nullcontext
 from typing import Any, Protocol
 
 from harness.tools import ToolError
+from sqlalchemy.ext.asyncio import AsyncConnection
 
 from harness_research.types import Heartbeat, Report, RunRecord, RunRequest, RunStatus
 
 
 class QueueFull(ToolError):
     """Too many runs are waiting, or the day's allowance is used up."""
+
+
+class Isolation:
+    """Whose runs a call is about, for an app with more than one customer. This one has only one.
+
+    ``claim`` takes the oldest run of ``everyone``. Every other call reaches the runs of
+    ``organisation`` alone.
+    """
+
+    def organisation(self) -> str:
+        """The customer that the work of this moment is for."""
+        return "default"
+
+    async def enter(self, connection: AsyncConnection) -> None:
+        """Called at the start of each transaction, to tell the database the same."""
+
+    def everyone(self) -> AbstractContextManager[None]:
+        """Around the search for the next run."""
+        return nullcontext()
+
+    def within(self, organisation: str) -> AbstractContextManager[None]:
+        """Around the work on a run of ``organisation``."""
+        return nullcontext()
 
 
 class RunStore(Protocol):

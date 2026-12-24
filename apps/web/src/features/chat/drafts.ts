@@ -1,9 +1,10 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 
 import { ApiError, errorMessage } from "@/api/client";
 import { keys } from "@/api/queries";
 import type { OrderDraft, OrderView } from "@/api/types";
+import { belongsToPerson, keptForTab } from "@/lib/belongings";
 
 import type { Backend } from "./run";
 
@@ -38,7 +39,7 @@ export const useDrafts = create<Drafts>()(
   persist((): Drafts => ({ drafts: {} }), {
     name: "harness.chat.drafts",
     version: 1,
-    storage: createJSONStorage(() => sessionStorage),
+    storage: keptForTab(),
     partialize: ({ drafts }) => ({
       drafts: Object.fromEntries(
         Object.entries(drafts).map(([id, state]) => [
@@ -49,6 +50,7 @@ export const useDrafts = create<Drafts>()(
     }),
   }),
 );
+belongsToPerson(useDrafts);
 
 const setDraft = (id: string, state: DraftState) =>
   useDrafts.setState(({ drafts }) => ({ drafts: { ...drafts, [id]: state } }));

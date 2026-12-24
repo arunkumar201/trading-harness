@@ -15,6 +15,8 @@ const session = object<Session>({
   setup: nullable(oneOf(["open", "closed"] as const)),
   seconds_left: nullable(number),
   idle_seconds_left: nullable(number),
+  organisation: nullable(object({ slug: text, name: text })),
+  operator: (value) => value === true,
 });
 const secondStep = object({ next: oneOf(["code"] as const) });
 
@@ -39,11 +41,14 @@ export async function signIn(
   transport: Transport,
   password: string,
   name?: string,
+  organisation?: string,
 ): Promise<SignInAnswer> {
   try {
     const answer = await transport.jsonOrNothing(PATH, secondStep, {
       method: "POST",
-      body: (name ? { name, password } : { password }) satisfies RequestBody<"LoginRequest">,
+      body: (name
+        ? { name, password, ...(organisation && { organisation }) }
+        : { password }) satisfies RequestBody<"LoginRequest">,
     });
     return answer?.next;
   } catch (error) {
