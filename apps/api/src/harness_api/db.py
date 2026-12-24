@@ -315,6 +315,15 @@ class WatchlistRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class GuideRow(Base):
+    """Someone who closed the first-steps guide. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "guides"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    hidden_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class LoginSessionRow(Base):
     __tablename__ = "login_sessions"
 

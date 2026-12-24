@@ -299,6 +299,7 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
             *("users", "login_sessions", "login_attempts", "login_steps", "recovery_codes"),
             "layouts",
             "watchlists",
+            "guides",
         ):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
             assert await run(owner, may_read) is False

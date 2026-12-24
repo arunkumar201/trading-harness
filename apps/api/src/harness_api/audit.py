@@ -155,6 +155,8 @@ _ABOUT_ONESELF = (
     "account.two_step_on",
     "account.two_step_off",
     "account.recovery_codes",
+    "account.export",
+    "account.close",
 )
 
 
@@ -193,6 +195,36 @@ def user_change_of(row: AuditRow) -> dict[str, Any] | None:
     }
 
 
+def _like(text: str) -> str:
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def done_by(name: str) -> ColumnElement[bool]:
+    """Rows of exactly this person. No name is the owner, or this computer without a login."""
+    if name:
+        return AuditRow.actor.like(f"session:{_like(name)}:%", escape="\\")
+    nameless = and_(AuditRow.actor.like("session:%"), AuditRow.actor.not_like("session:%:%"))
+    return or_(nameless, AuditRow.actor.startswith("local"))
+
+
+def concerns(name: str) -> ColumnElement[bool]:
+    """Rows that exactly this person did, or that are about their own login."""
+    if not name:
+        return done_by(name)
+    in_json = _like(orjson.dumps(name).decode())
+    return or_(
+        done_by(name),
+        and_(
+            or_(AuditRow.action.startswith("user."), AuditRow.action.in_(_ABOUT_ONESELF)),
+            AuditRow.target == name,
+        ),
+        and_(
+            or_(AuditRow.action.startswith("session."), AuditRow.action == "account.refused"),
+            AuditRow.after.like(f'%"user":{in_json}%', escape="\\"),
+        ),
+    )
+
+
 def _involves(person: str) -> ColumnElement[bool]:
     """Rows that someone whose name starts with this did, or that are about them.
 
@@ -200,16 +232,13 @@ def _involves(person: str) -> ColumnElement[bool]:
     """
     name = person.strip().lower()
 
-    def like(text: str) -> str:
-        return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-
     # As JSON writes it, so that a quote in what was typed can't reach into the next field.
-    in_json = like(orjson.dumps(name).decode()[1:-1])
+    in_json = _like(orjson.dumps(name).decode()[1:-1])
     found = [
-        AuditRow.actor.like(f"session:{like(name)}%:%", escape="\\"),
+        AuditRow.actor.like(f"session:{_like(name)}%:%", escape="\\"),
         and_(
             or_(AuditRow.action.startswith("user."), AuditRow.action.in_(_ABOUT_ONESELF)),
-            AuditRow.target.like(f"{like(name)}%", escape="\\"),
+            AuditRow.target.like(f"{_like(name)}%", escape="\\"),
         ),
         and_(
             or_(AuditRow.action.startswith("session."), AuditRow.action == "account.refused"),

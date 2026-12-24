@@ -117,10 +117,11 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "watchlist.save",
         "Workspace",
-        "Keep a watchlist of their own",
+        "Keep a watchlist of their own, and close the guide to the first steps",
         _V,
-        ("POST /preferences/watchlist",),
+        ("POST /preferences/watchlist", "POST /guide"),
     ),
+    Permission("status.read", "Workspace", "See the status page", _V, ("GET /status",)),
     Permission("audit.read", "Administration", "Read the audit log", _V, ("GET /audit",)),
     Permission("users.read", "Administration", "See who has an account", _A, ("GET /users",)),
     Permission(
@@ -135,6 +136,14 @@ PERMISSIONS: tuple[Permission, ...] = (
             "DELETE /users/{name}/sessions",
             "DELETE /users/{name}/two-step",
         ),
+        recent_login=True,
+    ),
+    Permission(
+        "data.export",
+        "Administration",
+        "Download the data of this installation",
+        _A,
+        ("POST /admin/export",),
         recent_login=True,
     ),
 )

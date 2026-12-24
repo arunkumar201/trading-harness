@@ -13,12 +13,14 @@ import type {
   BarSeries,
   ChatEvent,
   Conversation,
+  DownloadedFile,
   ConversationSummary,
   EventFilter,
   EventsData,
   ForecastHistory,
   ForecastRankings,
   FeedState,
+  GuideData,
   ImpactsData,
   InstrumentList,
   Layout,
@@ -39,6 +41,7 @@ import type {
   Permission,
   SavedWatchlist,
   Session,
+  StatusData,
   StockForecasts,
   Timeframe,
   ToolResult,
@@ -68,6 +71,12 @@ export interface HarnessApi {
   readonly kind: "api" | "sample";
 
   getServices(options?: CallOptions): Promise<ServicesData>;
+  /** Each part of the app and the age of its data, in words for a customer. */
+  getStatus(options?: CallOptions): Promise<StatusData>;
+  /** The first steps, and which of them are done. */
+  getGuide(options?: CallOptions): Promise<GuideData>;
+  /** Closes the guide for this person on every computer, or brings it back. */
+  hideGuide(hidden: boolean): Promise<GuideData>;
   /** Runs one of the tools that `getServices` lists. Status 404 means the backend doesn't have it. */
   runTool(name: string, args: object, options?: CallOptions): Promise<ToolResult>;
 
@@ -191,6 +200,10 @@ export interface HarnessApi {
   confirmTwoStep(code: string): Promise<string[]>;
   endTwoStep(): Promise<void>;
   newRecoveryCodes(): Promise<string[]>;
+  /** A ZIP file with everything the backend holds about you, without secrets. */
+  exportOwnData(): Promise<DownloadedFile>;
+  /** For good. `name` is your own, typed to be sure. The session ends with it. */
+  closeAccount(name: string): Promise<void>;
   /** What each role may do. */
   listPermissions(options?: CallOptions): Promise<Permission[]>;
 
@@ -204,6 +217,8 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
+  /** A ZIP file with what everyone shares, and the activity log. No one's private work is in it. */
+  exportInstallation(): Promise<DownloadedFile>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;

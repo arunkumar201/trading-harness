@@ -96,7 +96,7 @@ _BOOKS_DETAIL = {
 }
 
 
-async def _trading(app: Services) -> dict[str, Any]:
+async def trading_now(app: Services) -> dict[str, Any]:
     try:
         async with asyncio.timeout(2):
             state, reason, books = await app.paper.look()
@@ -137,7 +137,7 @@ async def healthz() -> Response:
 @health.get("/readyz", response_model=schemas.Ready)
 async def readyz(app: App) -> Response:
     database_up, redis_state, trading = await asyncio.gather(
-        is_up(app.engine), app.cache.state(), _trading(app)
+        is_up(app.engine), app.cache.state(), trading_now(app)
     )
     database_state = "ok" if database_up else "down"
     ready = database_state == "ok" and redis_state != "down" and trading["books"] == "ok"
@@ -223,7 +223,7 @@ async def services(app: App, who: Who) -> Response:
                 "model": app.chat_model_name,
             },
             "live_trading": False,
-            "trading": await _trading(app),
+            "trading": await trading_now(app),
         }
     )
 

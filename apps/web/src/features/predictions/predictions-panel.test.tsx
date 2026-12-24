@@ -676,7 +676,9 @@ it("promises nothing", async () => {
   const { container } = show({}, "?ai_experimental=true");
   await screen.findByText(/^Chance of a gain/);
   expect(container).not.toHaveTextContent(/expected profit|guaranteed/i);
-  expect(container).toHaveTextContent("Estimates, often wrong. Information, not advice.");
+  expect(container).toHaveTextContent(
+    "Estimates, often wrong. Information, not investment advice.",
+  );
 });
 
 it("names a BSE stock as the rest of the workspace does", async () => {

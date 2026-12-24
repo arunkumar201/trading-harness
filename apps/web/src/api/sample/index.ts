@@ -19,7 +19,7 @@ import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
 import { sampleMeta } from "./meta";
-import { SAMPLE_SERVICES } from "./services";
+import { SAMPLE_SERVICES, sampleStatus } from "./services";
 import { browserStorage, JsonStore } from "./storage";
 import { sampleTools } from "./tools";
 import { SampleMonitoring } from "./tools/monitoring";
@@ -73,6 +73,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
   const api: HarnessApi = {
     kind: "sample",
     getServices: read(() => structuredClone(SAMPLE_SERVICES)),
+    getStatus: read(({ market }) => sampleStatus(market.session, now())),
+    // One person tries the sample, in one browser, and nothing has to be set up for it.
+    getGuide: async () => ({ hidden: true, workspace: [], you: [] }),
+    hideGuide: async (hidden) => ({ hidden, workspace: [], you: [] }),
     runTool: (name, args, { signal } = {}) => respond(({ runTool }) => runTool(name, args), signal),
 
     listInstruments: read(({ market }) => ({
@@ -207,6 +211,9 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     confirmTwoStep: noAccount,
     endTwoStep: noAccount,
     newRecoveryCodes: noAccount,
+    exportOwnData: noAccount,
+    closeAccount: noAccount,
+    exportInstallation: noAccount,
     listPermissions: noAccount,
     listUsers: noAdmin,
     addUser: noAdmin,

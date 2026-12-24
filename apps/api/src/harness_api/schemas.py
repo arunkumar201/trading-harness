@@ -76,6 +76,56 @@ class ServicesView(BaseModel):
     trading: TradingView
 
 
+class StatusPart(BaseModel):
+    key: str
+    title: str
+    state: Literal["ok", "limited", "down", "off"] = Field(
+        description="`off`: nobody switched it on, which is no fault."
+    )
+    detail: str
+
+
+class DataFreshness(BaseModel):
+    key: Literal["daily", "live", "forecasts", "news"]
+    title: str
+    state: Literal["ok", "late", "sample", "none"] = Field(
+        description="`sample`: made up. `none`: there is none yet."
+    )
+    as_of: date | None = Field(default=None, description="The trading day it is about.")
+    at: datetime | None = Field(default=None, description="When the newest one was made.")
+    detail: str
+
+
+class StatusView(BaseModel):
+    overall: Literal["ok", "limited", "problems", "down"]
+    checked_at: datetime
+    parts: list[StatusPart]
+    data: list[DataFreshness]
+
+
+class GuideStep(BaseModel):
+    key: Literal[
+        "admin",
+        "admins_two_step",
+        "people",
+        "limits",
+        "prices",
+        "model",
+        "two_step",
+        "watchlist",
+        "question",
+        "backtest",
+        "order",
+    ]
+    done: bool = Field(description="From the app's own data. Nobody ticks it.")
+
+
+class GuideView(BaseModel):
+    hidden: bool = Field(description="This person closed the guide.")
+    workspace: list[GuideStep] = Field(description="Setting up the workspace. Empty unless admin.")
+    you: list[GuideStep] = Field(description="Only what this person's role may do.")
+
+
 class SessionView(BaseModel):
     required: bool
     authenticated: bool = Field(description="Also true while `next` still has to be done.")
@@ -821,3 +871,15 @@ class DailySourceStatus(BaseModel):
 
 class DataStatus(BaseModel):
     sources: list[DailySourceStatus]
+
+
+class GuideRequest(_Body):
+    hidden: bool
+
+
+class ExportRequest(_Body):
+    """Nothing to choose yet."""
+
+
+class CloseAccountRequest(_Body):
+    name: str = Field(max_length=32, description="Your own name, typed to be sure.")

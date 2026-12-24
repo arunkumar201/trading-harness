@@ -2,6 +2,7 @@ import { useId } from "react";
 
 import { useServices } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
+import { NotAdvice } from "@/components/not-advice";
 import { Button } from "@/components/ui/button";
 import { labelOf } from "@/lib/instrument";
 import { useIntents } from "@/workspace/preferences";
@@ -50,9 +51,7 @@ export function ActionBar({ symbol }: { symbol: string }) {
           {refusal}
         </p>
       )}
-      <p className="text-2xs text-muted-foreground">
-        Estimates, often wrong. Information, not advice.
-      </p>
+      <NotAdvice />
     </div>
   );
 }

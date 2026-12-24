@@ -1,6 +1,10 @@
 import {
+  ActivityIcon,
   ChevronDownIcon,
+  CircleHelpIcon,
+  DatabaseIcon,
   KeyRoundIcon,
+  ListChecksIcon,
   LogOutIcon,
   MonitorSmartphoneIcon,
   TableIcon,
@@ -24,6 +28,12 @@ import { cn } from "@/lib/utils";
 
 import { useSignOut } from "./use-sign-out";
 
+const HELP = [
+  ["/start", "First steps", ListChecksIcon],
+  ["/help", "Help", CircleHelpIcon],
+  ["/status", "Status", ActivityIcon],
+] as const;
+
 /** Who is signed in, and the way to their account. The role decides which buttons work. */
 export function SignedInAs({
   compact = false,
@@ -42,6 +52,7 @@ export function SignedInAs({
   const places = [
     ["/account", "Password and sign-in", KeyRoundIcon],
     ["/account/sessions", "Where you’re signed in", MonitorSmartphoneIcon],
+    ["/account/data", "Your data", DatabaseIcon],
     ["/account/roles", "What each role can do", TableIcon],
     ...(role === "admin" ? [["/account/users", "Users", UsersIcon] as const] : []),
   ] as const;
@@ -85,6 +96,12 @@ export function SignedInAs({
           </DropdownMenuItem>
         )}
         {places.map(([to, title, Icon]) => (
+          <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
+            <Icon aria-hidden /> {title}
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        {HELP.map(([to, title, Icon]) => (
           <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
             <Icon aria-hidden /> {title}
           </DropdownMenuItem>

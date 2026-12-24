@@ -48,7 +48,7 @@ export function nextPlace(search: string = location.search): string {
   }
 }
 
-export type SignInReason = "ended" | "signed-out";
+export type SignInReason = "ended" | "signed-out" | "closed";
 
 /** A screen on the way in, with the way back to the current page. */
 function onTheWay(to: string, query = new URLSearchParams()): string {

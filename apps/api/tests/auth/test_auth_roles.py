@@ -60,9 +60,11 @@ OWN_ACCOUNT = {
     "POST /api/v1/account/two-step/confirm",
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
+    "POST /api/v1/account/export",
+    "POST /api/v1/account/close",
 }
-# The one write of a viewer that isn't about their login: which stocks they watch themselves.
-VIEWER_WRITES = {"POST /api/v1/preferences/watchlist"}
+# What a viewer writes that isn't about their login: the stocks they watch, and closing the guide.
+VIEWER_WRITES = {"POST /api/v1/preferences/watchlist", "POST /api/v1/guide"}
 RUN_TOOL = "POST /api/v1/tools/{name}"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
 
@@ -160,6 +162,9 @@ def test_what_needs_a_recent_login() -> None:
         "POST /api/v1/account/two-step",
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
+        "POST /api/v1/account/export",
+        "POST /api/v1/account/close",
+        "POST /api/v1/admin/export",
     }
 
 
