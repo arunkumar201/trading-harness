@@ -6,6 +6,7 @@ import type { LimitSet, User } from "@/api/types";
 import { createSampleApi } from "@/api/sample";
 import { renderPanel, signedInAs } from "@/test/render";
 
+import { InvitationsSection } from "@/features/invitations";
 import { AdminPanel } from ".";
 
 const ASHA: User = { name: "asha", role: "admin", created_at: "2026-12-01T00:00:00Z" };
@@ -354,4 +355,30 @@ it("shows the roles and the fixed limits in the sample, which has no users", asy
   expect(await screen.findByRole("row", { name: /^Value of one order ₹/ })).toBeVisible();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+it("creates an invitation link using the shadcn Select", async () => {
+  const invite = vi.fn(async () => ({
+    id: "inv-1",
+    secret: "join-secret",
+    expires_at: "2026-12-30T00:00:00Z",
+    sent_to: null,
+    mail_failed: false,
+  }));
+  const { user } = renderPanel(<InvitationsSection />, {
+    ...signedInAs("admin"),
+    listInvitations: async () => [],
+    listUsers: async () => USERS,
+    getSignInWays: async () => ({
+      company: null,
+      forgot_password: false,
+      setup: null,
+    }),
+    invite,
+  });
+  await user.click(await screen.findByRole("combobox", { name: "Who is it for?" }));
+  await user.click(screen.getByRole("option", { name: "Someone new, as a trader" }));
+  await user.click(screen.getByRole("button", { name: "Make a link" }));
+  expect(invite).toHaveBeenCalledWith("trader");
+  expect(await screen.findByDisplayValue(/join#join-secret/)).toBeVisible();
 });

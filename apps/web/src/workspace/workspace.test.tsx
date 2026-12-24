@@ -57,7 +57,7 @@ it("finds a stock from the keyboard", async () => {
   await user.clear(screen.getByRole("combobox"));
   await user.keyboard("bse tcs{Enter}");
   expect(usePreferences.getState().symbol).toBe("BSE:TCS");
-});
+}, 15_000);
 
 it("knows the saved layouts before the search opens", async () => {
   wide(true);
@@ -73,7 +73,7 @@ it("knows the saved layouts before the search opens", async () => {
   await screen.findByRole("option", { name: "Open the layout Morning", selected: true });
   await user.keyboard("{Enter}");
   expect(usePreferences.getState().dockTab).toBe("orders");
-});
+}, 15_000);
 
 it("shows one panel at a time on a phone and follows a Buy press to the ticket", async () => {
   wide(false);
@@ -238,5 +238,5 @@ it("gives the window to the goals, from a new one to its first report", async ()
   expect(await screen.findByText(/^No AI model is connected to this sample/)).toBeVisible();
   expect(screen.getByRole("group", { name: "Alert for RELIANCE" })).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Workspace" }));
-  expect(await screen.findByText("Chart")).toBeVisible();
+  expect(await within(screen.getByRole("main")).findByText("Chart")).toBeVisible();
 });

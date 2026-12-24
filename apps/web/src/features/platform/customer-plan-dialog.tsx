@@ -5,6 +5,7 @@ import { useApi } from "@/api/context";
 import { keys, useCustomerPlan } from "@/api/queries";
 import type { Billing, Customer, CustomerPlan, Meter, Plan } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -15,11 +16,17 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { allowance, METER_NAME, METERS, USD, UsageList } from "@/features/billing";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 
-const FIELD = "h-8 rounded-md border bg-background px-2";
 type Choice = "plan" | "none" | "own";
 interface Limit {
   choice: Choice;
@@ -138,46 +145,52 @@ function PlanForm({ slug, billing }: { slug: string; billing: Billing }) {
         {billing.provider ? (
           <div className="grid gap-1.5">
             <Label htmlFor={`${id}-plan`}>Plan</Label>
-            <select
-              id={`${id}-plan`}
+            <Select
               value={plan}
-              onChange={(event) => {
+              onValueChange={(next) => {
                 setSaved(false);
-                setPlan(event.target.value as Plan["key"]);
+                setPlan(next as Plan["key"]);
               }}
-              className={`${FIELD} w-56`}
             >
-              {plans.map((one) => (
-                <option key={one.key} value={one.key}>
-                  {one.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id={`${id}-plan`} size="sm" className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent position="popper">
+                {plans.map((one) => (
+                  <SelectItem key={one.key} value={one.key}>
+                    {one.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
         ) : (
-          <p className="text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             This server has no plans, so only limits can be set.
           </p>
         )}
         <fieldset className="grid gap-3">
-          <legend className="mb-2 font-medium">Limits</legend>
+          <legend className="mb-2 text-sm font-medium">Limits</legend>
           {METERS.map((meter) => (
             <div key={meter} className="flex flex-wrap items-center gap-2">
               <Label htmlFor={`${id}-${meter}`} className="w-44">
                 {METER_NAME[meter]}
               </Label>
-              <select
-                id={`${id}-${meter}`}
+              <Select
                 value={limits[meter].choice}
-                onChange={(event) => change(meter, { choice: event.target.value as Choice })}
-                className={`${FIELD} w-56`}
+                onValueChange={(next) => change(meter, { choice: next as Choice })}
               >
-                <option value="plan">
-                  As in the plan: {allowance(meter, chosen.limits[meter])}
-                </option>
-                <option value="own">A limit of its own</option>
-                <option value="none">No limit</option>
-              </select>
+                <SelectTrigger id={`${id}-${meter}`} size="sm" className="w-60">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent position="popper">
+                  <SelectItem value="plan">
+                    As in the plan: {allowance(meter, chosen.limits[meter])}
+                  </SelectItem>
+                  <SelectItem value="own">A limit of its own</SelectItem>
+                  <SelectItem value="none">No limit</SelectItem>
+                </SelectContent>
+              </Select>
               {limits[meter].choice === "own" && (
                 <Input
                   aria-label={
@@ -189,27 +202,29 @@ function PlanForm({ slug, billing }: { slug: string; billing: Billing }) {
                   inputMode="decimal"
                   value={limits[meter].value}
                   onChange={(event) => change(meter, { value: event.target.value })}
-                  className="h-8 w-28"
+                  className="h-8 w-28 font-mono tabular-nums"
                 />
               )}
               {meter === "ai_cost" && limits[meter].choice === "own" && (
-                <span className="text-muted-foreground">US dollars a month</span>
+                <span className="text-xs text-muted-foreground">US dollars a month</span>
               )}
             </div>
           ))}
         </fieldset>
         {wrong && (
-          <p role="alert" className="text-destructive">
-            {METER_NAME[wrong]}: give a number of 0 or more
-            {wrong === "ai_cost" ? "" : ", without a fraction"}.
-          </p>
+          <Alert variant="destructive">
+            <AlertDescription>
+              {METER_NAME[wrong]}: give a number of 0 or more
+              {wrong === "ai_cost" ? "" : ", without a fraction"}.
+            </AlertDescription>
+          </Alert>
         )}
         <Button ref={button} type="submit" size="sm" disabled={action.busy} className="w-fit">
           {action.busy ? "Saving" : "Save"}
         </Button>
       </form>
       <ActionResult action={action} button={button} />
-      <p role="status" className={saved ? "font-medium" : "sr-only"}>
+      <p role="status" className={saved ? "text-sm font-medium text-foreground" : "sr-only"}>
         {saved ? "Saved. It counts from now on." : ""}
       </p>
     </>
