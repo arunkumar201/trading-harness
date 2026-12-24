@@ -594,7 +594,7 @@ describe("the next steps", () => {
     await user.click(bar.getByRole("button", { name: /^Sell ticket/ }));
     expect(useIntents.getState().ticket).toMatchObject({ symbol: "TCS", side: "SELL" });
     await user.click(bar.getByRole("button", { name: "Ask about this" }));
-    expect(useIntents.getState().chatDraft?.text).toBe("/analyze TCS");
+    expect(useIntents.getState().chatDraft?.text).toBe("What speaks for and against TCS?");
     await user.click(bar.getByRole("button", { name: "Set an alert" }));
     expect(useIntents.getState().panel).toEqual({ id: "alerts" });
     for (const [, call] of calls) expect(call).not.toHaveBeenCalled();

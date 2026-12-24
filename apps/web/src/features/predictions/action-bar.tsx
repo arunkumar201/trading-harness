@@ -15,11 +15,11 @@ export function ActionBar({ symbol }: { symbol: string }) {
   const mode = useServices().data?.chat.mode;
   const id = useId();
   const name = labelOf(symbol);
-  // Free questions need a model. The command gives the same reading without one.
+  // Without a model the short form is one of the questions that the fixed rules answer.
   const question =
     mode === "gemini"
       ? `What speaks for and against ${name} now? Use its forecast with the track record, and the technical reading.`
-      : `/analyze ${symbol}`;
+      : `What speaks for and against ${name}?`;
   const off = { disabled: refusal !== null, "aria-describedby": refusal ? `${id}-why` : undefined };
   return (
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t px-2.5 py-1.5">

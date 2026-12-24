@@ -29,7 +29,8 @@ export function RankingsView() {
       className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <div className="flex flex-col gap-x-4 gap-y-2 border-b px-2.5 py-2 @3xl:flex-row-reverse @3xl:justify-between">
-        <ExperimentalSwitch />
+        {/* With no forecast at all there is nothing to switch on. */}
+        {(!data || data.model) && <ExperimentalSwitch />}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <QueryNote query={query} what="the rankings" rows={6} />
           {data && <About rankings={data} />}

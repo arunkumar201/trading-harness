@@ -77,7 +77,8 @@ export function ForecastSection({ symbol, horizon, query, sample }: Props) {
             </p>
           ))}
           {!data.forecasts.length && !data.without.length && <NoForecast horizon={horizon} />}
-          {(allowExperimental || hidden.length > 0) && <ExperimentalSwitch />}
+          {(shown.some((forecast) => modelOf(data, forecast)?.stage !== "active") ||
+            hidden.length > 0) && <ExperimentalSwitch />}
         </>
       )}
     </Section>

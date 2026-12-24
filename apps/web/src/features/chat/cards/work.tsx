@@ -131,7 +131,9 @@ export function AccountView({ data }: { data: AccountSnapshot }) {
 export function MeasuresView({ data }: { data: ReturnType<typeof measures> }) {
   const { total_return, max_drawdown, benchmark } = data;
   // Before the second session every figure is missing for the same reason.
-  if (total_return.value === null) return <Note>{total_return.reason ?? "Nothing yet."}</Note>;
+  if (total_return.value === null) {
+    return <Note>Too early to measure a return. {total_return.reason}</Note>;
+  }
   return (
     <Stats
       items={[
