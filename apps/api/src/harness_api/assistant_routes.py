@@ -85,3 +85,24 @@ async def change_assistant_skill(
 @api.delete("/skills/{skill_id}", response_model=schemas.AssistantSkillList, dependencies=[TRADER])
 async def remove_assistant_skill(app: App, request: Request, skill_id: Id) -> Response:
     return json_response(await app.assistant_skills.remove(caller_of(request).user, skill_id))
+
+
+@api.get("/memory", response_model=schemas.AssistantFactList, dependencies=[VIEWER])
+async def assistant_memory(app: App, request: Request) -> Response:
+    return json_response(await app.assistant_memory.list(caller_of(request).user))
+
+
+@api.post(
+    "/memory",
+    response_model=schemas.AssistantFactList,
+    responses=CONFLICT,
+    dependencies=[TRADER],
+)
+async def save_assistant_fact(app: App, request: Request, body: schemas.AssistantFact) -> Response:
+    """The person's press on the card of ``propose_memory``. A fact already kept stays as it is."""
+    return json_response(await app.assistant_memory.add(caller_of(request).user, body.fact))
+
+
+@api.delete("/memory/{fact_id}", response_model=schemas.AssistantFactList, dependencies=[TRADER])
+async def remove_assistant_fact(app: App, request: Request, fact_id: Id) -> Response:
+    return json_response(await app.assistant_memory.remove(caller_of(request).user, fact_id))

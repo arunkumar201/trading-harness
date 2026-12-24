@@ -1,4 +1,5 @@
 import type {
+  AssistantMemory,
   AssistantSettings,
   AssistantSkills,
   SkillDraft,
@@ -342,6 +343,10 @@ export interface HarnessApi {
   /** A null id adds one. Rejects with code "conflict" for a taken name or too many. */
   saveAssistantSkill(id: string | null, draft: SkillDraft): Promise<AssistantSkills>;
   removeAssistantSkill(id: string): Promise<AssistantSkills>;
+
+  getAssistantMemory(options?: CallOptions): Promise<AssistantMemory>;
+  saveAssistantFact(fact: string): Promise<AssistantMemory>;
+  removeAssistantFact(id: string): Promise<AssistantMemory>;
 
   // Keys for the person's own assistant, which can only read with one.
   listMcpKeys(options?: CallOptions): Promise<McpKeys>;

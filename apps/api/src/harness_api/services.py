@@ -36,6 +36,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness_api.alert_targets import AlertTargets
 from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
+from harness_api.assistant_memory import AssistantMemory
 from harness_api.assistant_settings import AssistantSettingsStore
 from harness_api.assistant_skills import LOAD_SKILL, AssistantSkills
 from harness_api.audit import Audit
@@ -163,6 +164,7 @@ class Services:
     workspaces: WorkspaceStore
     assistant_settings: AssistantSettingsStore
     assistant_skills: AssistantSkills
+    assistant_memory: AssistantMemory
     guide: Guide
     exports: DataExport
     chat: ChatService
@@ -440,19 +442,22 @@ async def build_services(
         tools=registry.tools,
     )
 
+    assistant_memory = AssistantMemory(sessions, audit)
+
     async def tools_off() -> frozenset[str]:
         return await assistant_settings.tools_off(caller().user)
 
     async def own_agent(off: frozenset[str]) -> Agent | None:
-        """The person's own, with their instructions, lower limits, tools and skills."""
+        """The person's own, with their instructions, lower limits, tools, skills and facts."""
         if model is None:
             return None
         own = await assistant_settings.tailored(caller().user)
         skills = "" if LOAD_SKILL in off else await assistant_skills.index(caller().user)
-        if own is None and not off and not skills:
+        facts = await assistant_memory.rules(caller().user)
+        if own is None and not off and not skills and not facts:
             return agent
         steps, tokens, rules = own or (settings.chat_max_steps, settings.chat_max_tokens, "")
-        rules += skills
+        rules += facts + skills
         hidden = off if skills else off | {LOAD_SKILL}
         tools = [tool for tool in registry.tools() if tool.name not in hidden]
         options = {**agent_options, "max_steps": steps, "max_tokens": tokens}
@@ -538,6 +543,7 @@ async def build_services(
         workspaces=WorkspaceStore(sessions),
         assistant_settings=assistant_settings,
         assistant_skills=assistant_skills,
+        assistant_memory=assistant_memory,
         guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),
         exports=DataExport(sessions, audit, runner),
         chat=chat,

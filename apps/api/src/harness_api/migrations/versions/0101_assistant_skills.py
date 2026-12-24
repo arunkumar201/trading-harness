@@ -1,4 +1,4 @@
-"""The skills each person writes for the assistant.
+"""The skills each person writes for the assistant, and the facts they keep for it.
 
 Only adds, so the version before this one keeps working next to it.
 
@@ -35,6 +35,19 @@ def upgrade() -> None:
         op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON assistant_skills TO harness_api")
         isolate("assistant_skills")
 
+    op.create_table(
+        "assistant_memory",
+        sa.Column("id", sa.String(32), primary_key=True),
+        sa.Column("owner", sa.String(32), nullable=False, index=True),
+        sa.Column("fact", sa.String(300), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("organisation_id", sa.String(32), nullable=False, server_default="default"),
+    )
+    if op.get_bind().dialect.name == "postgresql":
+        op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON assistant_memory TO harness_api")
+        isolate("assistant_memory")
+
 
 def downgrade() -> None:
+    op.drop_table("assistant_memory")
     op.drop_table("assistant_skills")

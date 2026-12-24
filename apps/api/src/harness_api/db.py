@@ -457,6 +457,17 @@ class AssistantSkillRow(Tenant, Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class AssistantMemoryRow(Tenant, Base):
+    """A fact a person kept for the assistant. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "assistant_memory"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(32), index=True)
+    fact: Mapped[str] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class GuideRow(Tenant, Base):
     """Someone who closed the first-steps guide. ``owner`` is as in ``LayoutRow``."""
 

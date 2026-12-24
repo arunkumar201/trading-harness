@@ -1206,6 +1206,22 @@ class AssistantSkillList(BaseModel):
     most: int
 
 
+class AssistantFact(_Body):
+    fact: _OneLine = Field(max_length=300)
+
+
+class AssistantFactView(AssistantFact):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    created_at: datetime
+
+
+class AssistantFactList(BaseModel):
+    facts: list[AssistantFactView]
+    most: int
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)

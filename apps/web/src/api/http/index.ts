@@ -13,7 +13,12 @@ import {
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
 import { alertTargets, newSigningKey } from "./alert-target-shapes";
-import { assistantSettings, assistantSkills, assistantTools } from "./assistant-shapes";
+import {
+  assistantMemory,
+  assistantSettings,
+  assistantSkills,
+  assistantTools,
+} from "./assistant-shapes";
 import { brokerList, brokerLogin, brokerPortfolio, mcpKeys, newMcpKey } from "./broker-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
@@ -108,6 +113,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   const TARGETS = "/api/v1/alert-targets";
   const BROKERS = "/api/v1/brokers";
   const SKILLS = "/api/v1/assistant/skills";
+  const MEMORY = "/api/v1/assistant/memory";
   const MCP_KEYS = "/api/v1/mcp-keys";
 
   const download = async (path: string, name: string): Promise<DownloadedFile> => {
@@ -498,6 +504,14 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       }),
     removeAssistantSkill: (skill) =>
       http.json(`${SKILLS}/${id(skill)}`, assistantSkills, { method: "DELETE" }),
+    getAssistantMemory: ({ signal } = {}) => http.json(MEMORY, assistantMemory, { signal }),
+    saveAssistantFact: (fact) =>
+      http.json(MEMORY, assistantMemory, {
+        method: "POST",
+        body: { fact } satisfies RequestBody<"AssistantFact">,
+      }),
+    removeAssistantFact: (fact) =>
+      http.json(`${MEMORY}/${id(fact)}`, assistantMemory, { method: "DELETE" }),
     listMcpKeys: ({ signal } = {}) => http.json(MCP_KEYS, mcpKeys, { signal }),
     createMcpKey: (name) =>
       http.json(MCP_KEYS, newMcpKey, {

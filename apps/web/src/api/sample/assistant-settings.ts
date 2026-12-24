@@ -1,5 +1,7 @@
 import { ApiError } from "../client";
 import type {
+  AssistantFact,
+  AssistantMemory,
   AssistantSettings,
   AssistantSkill,
   AssistantSkills,
@@ -23,6 +25,10 @@ const TOOLS: Omit<AssistantTool, "on">[] = [
 ];
 
 const MOST_SKILLS = 20;
+const MOST_FACTS = 50;
+
+const areFacts = (value: unknown): value is AssistantFact[] =>
+  Array.isArray(value) && value.every((one) => isRecord(one) && typeof one["fact"] === "string");
 
 const areSkills = (value: unknown): value is AssistantSkill[] =>
   Array.isArray(value) && value.every((one) => isRecord(one) && typeof one["body"] === "string");
@@ -33,6 +39,8 @@ export class SampleAssistantSettings {
   private wishes: AssistantWishes;
   private readonly skillStore: JsonStore<AssistantSkill[]>;
   private kept: AssistantSkill[];
+  private readonly factStore: JsonStore<AssistantFact[]>;
+  private facts: AssistantFact[];
   private readonly off = new Set<string>(); // until the page is reloaded
 
   constructor(storage: Storage | null) {
@@ -40,6 +48,8 @@ export class SampleAssistantSettings {
     this.wishes = this.store.load() ?? { instructions: "", max_steps: null, max_tokens: null };
     this.skillStore = new JsonStore(storage, "harness.sample.skills", 1, areSkills);
     this.kept = this.skillStore.load() ?? [];
+    this.factStore = new JsonStore(storage, "harness.sample.memory", 1, areFacts);
+    this.facts = this.factStore.load() ?? [];
   }
 
   get(): AssistantSettings {
@@ -89,5 +99,27 @@ export class SampleAssistantSettings {
     this.kept = skills;
     this.skillStore.save(skills);
     return this.skills();
+  }
+
+  memory(): AssistantMemory {
+    return { facts: this.facts, most: MOST_FACTS };
+  }
+
+  saveFact(fact: string): AssistantMemory {
+    if (this.facts.some((one) => one.fact === fact)) return this.memory();
+    if (this.facts.length >= MOST_FACTS) {
+      throw new ApiError("conflict", `You can keep ${MOST_FACTS} facts. Delete one.`, 409);
+    }
+    return this.keepFacts([...this.facts, { id: crypto.randomUUID(), fact }]);
+  }
+
+  removeFact(id: string): AssistantMemory {
+    return this.keepFacts(this.facts.filter((one) => one.id !== id));
+  }
+
+  private keepFacts(facts: AssistantFact[]): AssistantMemory {
+    this.facts = facts;
+    this.factStore.save(facts);
+    return this.memory();
   }
 }

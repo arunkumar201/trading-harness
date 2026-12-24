@@ -53,6 +53,9 @@ NO_PRICES = {
     "POST /api/v1/assistant/skills",
     "PUT /api/v1/assistant/skills/{skill_id}",
     "DELETE /api/v1/assistant/skills/{skill_id}",
+    "GET /api/v1/assistant/memory",
+    "POST /api/v1/assistant/memory",
+    "DELETE /api/v1/assistant/memory/{fact_id}",
     "DELETE /api/v1/users/{name}/sessions",
     "DELETE /api/v1/users/{name}/two-step",
     "GET /api/v1/preferences/layouts",  # panels and chart settings, never a stock
@@ -127,6 +130,7 @@ LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
 NO_PRICE_TOOLS = {
     "load_skill",
+    "propose_memory",
     "get_world_events",
     "get_world_market_data",
     "get_service_status",

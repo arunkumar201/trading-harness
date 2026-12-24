@@ -208,6 +208,11 @@ export interface AssistantSkills {
   skills: AssistantSkill[];
   most: number;
 }
+export type AssistantFact = From<"AssistantFactView", "id" | "fact">;
+export interface AssistantMemory {
+  facts: AssistantFact[];
+  most: number;
+}
 /** What is sent to be saved. */
 export type AssistantWishes = Pick<AssistantSettings, "instructions" | "max_steps" | "max_tokens">;
 

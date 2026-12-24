@@ -19,6 +19,7 @@ export function AssistantNav() {
     },
     { name: "Tools", isOpen: assistant.page === "tools", show: go(assistant.openTools) },
     { name: "Skills", isOpen: assistant.page === "skills", show: go(assistant.openSkills) },
+    { name: "Memory", isOpen: assistant.page === "memory", show: go(assistant.openMemory) },
     { name: "Schedules", isOpen: goals.isOpen, show: goals.isOpen ? () => {} : goals.open },
   ];
   return (

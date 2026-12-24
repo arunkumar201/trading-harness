@@ -165,6 +165,20 @@ it("changes the watchlist only on a press", async () => {
   expect(screen.getByText("Added to your watchlist.")).toBeVisible();
 });
 
+it("saves a suggested memory only on a press", async () => {
+  const fact = "I only trade large companies.";
+  const save = vi.fn(async () => ({ facts: [{ id: "one", fact }], most: 50 }));
+  const { user } = openPage([step("propose_memory", { proposal: { kind: "memory", fact } })], {
+    saveAssistantFact: save,
+  });
+  const card = await screen.findByRole("group", { name: "Remember this about you" });
+  expect(card).toHaveTextContent(fact);
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Remember" }));
+  await waitFor(() => expect(card).toHaveTextContent("Saved."));
+  expect(save).toHaveBeenCalledWith(fact);
+});
+
 it("offers nothing to confirm for a proposal that it can't read", () => {
   expect(readProposal({ ...ALERT, alert: { ...ALERT.alert, trigger: { kind: "x" } } })).toBeNull();
   expect(readProposal({ kind: "order", symbols: ["TCS"] })).toBeNull();

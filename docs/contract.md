@@ -726,6 +726,9 @@ not use it.
 | `POST /api/v1/assistant/skills` | `{"name","description","body"}` | `Skills`. 403 as above; 409 `conflict` for a name already used or a 21st skill; 422 for a name over 60 characters or a description over 200 (each one line), or a body over 4000 |
 | `PUT /api/v1/assistant/skills/{skill_id}` | `{"name","description","body"}` | `Skills`. As above; 404 for a skill that isn't yours |
 | `DELETE /api/v1/assistant/skills/{skill_id}` | | `Skills`. 404 for a skill that isn't yours |
+| `GET /api/v1/assistant/memory` | | `Memory = {"facts":[{"id","fact","created_at"}],"most":50}`, oldest first |
+| `POST /api/v1/assistant/memory` | `{"fact"}` | `Memory`. A fact already kept stays as it is. 403 as above; 409 `conflict` for a 51st; 422 for more than 300 characters or more than one line |
+| `DELETE /api/v1/assistant/memory/{fact_id}` | | `Memory`. 404 for a fact that isn't yours |
 
 - A tool that is off is not offered to the model and is refused, in the person's chats and in their goal runs.
 - The instructions go to the model after the built-in rules, marked as the person's own. They never count as asking for
@@ -735,6 +738,11 @@ not use it.
   words never count as asking for an order, an alert or a change.
 - The activity log has `assistant.skill` with `add`, `edit` or `delete`, never a name or a word of it. A data export has
   `skills.json`, and removing a person removes their skills.
+- The chat tool `propose_memory` only suggests a fact: its result data is `{"proposal":{"kind":"memory","fact"}}`, the
+  web app shows a card, and only the person's press saves it. It needs the person's own message to ask, or to say
+  something about themselves ("remember", "I prefer"). Saved facts go to the model in chats, not in scheduled runs, and
+  never count as asking for an order, an alert or a change. The log has `assistant.memory` with `save` or `delete`,
+  never the fact. A data export has `memory.json`, and removing a person removes their facts.
 - The model itself can't be chosen: the server has one, and AI cost is counted at its prices.
 - The activity log has `assistant.settings` with the limits, never the words. A data export has `assistant.json`, and
   removing a person removes their settings.

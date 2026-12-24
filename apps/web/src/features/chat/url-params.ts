@@ -13,7 +13,7 @@ export const CHAT_PARAM = createParser({
 /** Shares `view` with the goals, so only one of them has the window. */
 const VIEW_PARAMS = {
   view: parseAsStringLiteral(["assistant"]),
-  page: parseAsStringLiteral(["instructions", "tools", "skills"]),
+  page: parseAsStringLiteral(["instructions", "tools", "skills", "memory"]),
 };
 
 /** Whether the assistant has the whole window, and which of its pages. A step in the history. */
@@ -30,6 +30,7 @@ export function useAssistantView() {
     ),
     openTools: useCallback(() => void set({ view: "assistant", page: "tools" }), [set]),
     openSkills: useCallback(() => void set({ view: "assistant", page: "skills" }), [set]),
+    openMemory: useCallback(() => void set({ view: "assistant", page: "memory" }), [set]),
     close: useCallback(() => void set({ view: null, page: null }), [set]),
   };
 }

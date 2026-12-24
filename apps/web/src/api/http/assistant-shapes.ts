@@ -1,4 +1,11 @@
-import type { AssistantSettings, AssistantSkill, AssistantSkills, AssistantTool } from "../types";
+import type {
+  AssistantFact,
+  AssistantMemory,
+  AssistantSettings,
+  AssistantSkill,
+  AssistantSkills,
+  AssistantTool,
+} from "../types";
 import { flag, list, nullable, number, object, oneOf, text } from "./decode";
 
 export const assistantSettings = object<AssistantSettings>({
@@ -23,5 +30,10 @@ export const assistantTools = object<{ tools: AssistantTool[] }>({
 
 export const assistantSkills = object<AssistantSkills>({
   skills: list(object<AssistantSkill>({ id: text, name: text, description: text, body: text })),
+  most: number,
+});
+
+export const assistantMemory = object<AssistantMemory>({
+  facts: list(object<AssistantFact>({ id: text, fact: text })),
   most: number,
 });

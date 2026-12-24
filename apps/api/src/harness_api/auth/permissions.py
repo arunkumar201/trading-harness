@@ -77,6 +77,8 @@ PERMISSIONS: tuple[Permission, ...] = (
             "POST /assistant/skills",
             "PUT /assistant/skills/{skill_id}",
             "DELETE /assistant/skills/{skill_id}",
+            "POST /assistant/memory",
+            "DELETE /assistant/memory/{fact_id}",
         ),
     ),
     Permission(

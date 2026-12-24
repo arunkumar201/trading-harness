@@ -75,6 +75,7 @@ export const keys = {
   assistantSettings: ["assistant-settings"],
   assistantTools: ["assistant-tools"],
   assistantSkills: ["assistant-skills"],
+  assistantMemory: ["assistant-memory"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -285,6 +286,32 @@ export const useRemoveAssistantSkill = () => {
   return useMutation({
     mutationFn: (id: string) => api.removeAssistantSkill(id),
     onSuccess: (saved) => client.setQueryData(keys.assistantSkills, saved),
+  });
+};
+
+export const useAssistantMemory = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantMemory,
+    queryFn: ({ signal }) => api.getAssistantMemory({ signal }),
+  });
+};
+
+export const useSaveAssistantFact = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (fact: string) => api.saveAssistantFact(fact),
+    onSuccess: (saved) => client.setQueryData(keys.assistantMemory, saved),
+  });
+};
+
+export const useRemoveAssistantFact = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.removeAssistantFact(id),
+    onSuccess: (saved) => client.setQueryData(keys.assistantMemory, saved),
   });
 };
 
