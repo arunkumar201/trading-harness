@@ -16,6 +16,7 @@ import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
+import { factorList, factorRun, factorRuns } from "./factor-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import {
   integration,
@@ -105,6 +106,18 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getResearchOptions: ({ signal } = {}) =>
       http.json("/api/v1/research/options", researchOptions, { signal }),
     streamResearch: (run, { signal } = {}) => streamResearch(http, run, signal),
+
+    getFactors: ({ signal } = {}) => http.json("/api/v1/factors", factorList, { signal }),
+    listFactorRuns: ({ signal } = {}) => http.json("/api/v1/factor-runs", factorRuns, { signal }),
+    getFactorRun: (run, { signal } = {}) =>
+      http.json(`/api/v1/factor-runs/${id(run)}`, factorRun, { signal }),
+    startFactorRun: (spec) =>
+      http.json("/api/v1/factor-runs", factorRun, {
+        method: "POST",
+        body: spec satisfies RequestBody<"FactorSpec">,
+      }),
+    cancelFactorRun: (run) =>
+      http.json(`/api/v1/factor-runs/${id(run)}/cancel`, factorRun, { method: "POST" }),
 
     listInstruments: ({ signal } = {}) =>
       http.json("/api/v1/market/instruments", instrumentList, { signal }),

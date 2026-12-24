@@ -921,6 +921,44 @@ export type AuditEntry = From<
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
+// Factor lab -------------------------------------------------------------------------------------
+
+export type Factor = From<"Factor", "id" | "name" | "themes" | "formula">;
+export type FactorList = From<
+  "FactorList",
+  "sectors" | "horizons" | "max_stocks",
+  { factors: Factor[] }
+>;
+export type FactorSpec = Required<From<"FactorSpec", "factor" | "horizon" | "sector" | "years">>;
+export type FactorState = Api["FactorRun"]["state"];
+export type FactorDay = From<"FactorDay", "date" | "ic" | "average">;
+
+export interface FactorTest {
+  report: From<
+    "FactorICReport",
+    | "ic_mean"
+    | "ic_ir"
+    | "ic_positive_ratio"
+    | "observations"
+    | "t_stat"
+    | "observations_non_overlapping"
+    | "t_stat_non_overlapping"
+    | "stocks"
+    | "warnings"
+  > & { synthetic: boolean };
+  /** The share of stocks and days with a value: 0.98 is 98%. */
+  coverage: number;
+  days: FactorDay[];
+}
+
+export type FactorRun = From<
+  "FactorRun",
+  "id" | "factor" | "horizon" | "sector" | "years" | "stocks" | "error" | "created_at",
+  { state: FactorState; result: FactorTest | null }
+>;
+/** `tried`: how many different factors this person has tested. */
+export type FactorRuns = From<"FactorRuns", "tried", { runs: FactorRun[] }>;
+
 // Integrations -----------------------------------------------------------------------------------
 
 export type IntegrationState = Api["IntegrationSummary"]["state"];

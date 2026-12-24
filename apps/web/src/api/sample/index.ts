@@ -221,6 +221,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       { id: "ai_research", title: "AI research", on: true, state: "degraded" },
     ]),
     getAiUsage: noAdmin,
+    // The factor lab is off here: it needs the backend's worker.
+    getFactors: noAdmin,
+    listFactorRuns: noAdmin,
+    getFactorRun: noAdmin,
+    startFactorRun: noAdmin,
+    cancelFactorRun: noAdmin,
     listIntegrations: noAdmin,
     changeIntegration: noAdmin,
     testIntegration: noAdmin,

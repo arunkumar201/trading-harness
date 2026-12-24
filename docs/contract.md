@@ -87,6 +87,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/research/backtests/{id}/cancel` | `BacktestRun`; 409 if it is done or has failed |
 | `GET /api/v1/research/options` | `{"model":str\|null,"depths":[{"depth":"standard"\|"committee","open":bool,"reason":str\|null,"max_cost_usd","rounds","runs_per_day"}]}`: what research may be started now, and the most it can cost |
 | `GET /api/v1/research/runs/{run_id}/events?after=0` | Server-sent events. `run` at the start and at each change: `{"run_id","symbol","question","depth","status","error","created_at","updated_at","steps":[names in order]}`. `step`: `{"id","step","state":"working"\|"done"\|"failed","detail","at"}`, every one behind the id `after`. The stream closes once the run has ended. Only your own runs; another's is 404 |
+| `GET /api/v1/factors` | `{"factors":[{"id","name","themes","formula"}],"sectors":[str],"horizons":[int],"max_stocks":int}`. Like the four below, 409 `integration_off` while `vibe_factors` is off |
+| `POST /api/v1/factor-runs` body `{"factor":"roc20","horizon":5,"sector":str\|null,"years":3}` | 202 `FactorRun`, `queued`, for a trader. 400 when it can't work, 429 at the person's limit |
+| `GET /api/v1/factor-runs` / `/{run_id}` | `{"runs":[FactorRun],"tried":int}`, newest first and without results / `FactorRun` with its `result`. `tried` is how many different factors this person has tested. Only your own |
+| `POST /api/v1/factor-runs/{run_id}/cancel` | `FactorRun`; 409 when it has ended |
 | `GET /api/v1/admin/ai-usage?days=30` | For an admin: `{"model","input_usd_per_million","output_usd_per_million","days","features":[{"feature","integration","title","state","month_usd","monthly_cap_usd","daily_cap_usd_per_person"}],"rows":[{"day","owner","name","feature","calls","failed","input_tokens","output_tokens","cost_usd"}]}`. Days are in UTC, and `days` is at most 90 |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
@@ -579,6 +583,13 @@ An order that was on its way when `core` stopped is never sent again. It ends `R
 
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
 The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
+
+## Factor lab
+
+`FactorRun`: `{"id","factor","horizon","sector","years","stocks":int,"state":"queued"|"running"|"done"|"failed"|"canceled","error":str|null,
+"created_at","updated_at","result":null|{"report":FactorICReport,"coverage":0..1,"days":[{"date","ic","average":float|null}]}}`. A
+worker does the test, so it survives a restart of the API. Judge a factor by `t_stat_non_overlapping`: `t_stat` counts overlapping
+returns as if each were new. `average` is over 60 sessions.
 
 ## Research agents (`packages/research`)
 

@@ -1,4 +1,8 @@
 import type {
+  FactorList,
+  FactorRun,
+  FactorRuns,
+  FactorSpec,
   AiUsage,
   ResearchEvent,
   ResearchOptions,
@@ -132,6 +136,14 @@ export interface HarnessApi {
   /** Finished runs, newest first. */
   listBacktests(options?: CallOptions): Promise<BacktestRunSummary[]>;
   getBacktest(id: string, options?: CallOptions): Promise<BacktestRun>;
+
+  // The factor lab. Each rejects with code "integration_off" while it is off.
+  getFactors(options?: CallOptions): Promise<FactorList>;
+  /** Your own, newest first and without their results. */
+  listFactorRuns(options?: CallOptions): Promise<FactorRuns>;
+  getFactorRun(id: string, options?: CallOptions): Promise<FactorRun>;
+  startFactorRun(spec: FactorSpec): Promise<FactorRun>;
+  cancelFactorRun(id: string): Promise<FactorRun>;
 
   getAccount(options?: CallOptions): Promise<AccountSnapshot>;
   /** The account at each close, with its return, its risk and a benchmark. */

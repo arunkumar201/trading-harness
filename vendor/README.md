@@ -29,7 +29,8 @@ Each folder keeps the upstream `LICENSE` and `NOTICE`.
 
 - **vibe-trading:** cut to NSE and BSE. Other engines, loaders, market routing, settings, the data
   gateway and the config and tools packages are removed. The list of edited files is in its
-  `SOURCE.md`.
+  `SOURCE.md`. The monthly returns and drawdown tables of its web app are in
+  `apps/web/src/vendor/vibe-trading/tearsheet.ts`, with the changes named at the top of the file.
 
 ## Known problems in the copied code
 
