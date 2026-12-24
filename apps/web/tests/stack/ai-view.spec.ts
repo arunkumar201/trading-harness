@@ -207,7 +207,9 @@ test("AI view: its buttons fill in forms and send no order", async ({ page }) =>
   const ticket = page.getByRole("region", { name: "Trade" });
   await expect(ticket.getByRole("radio", { name: "Sell" })).toBeChecked();
   await steps.getByRole("button", { name: "Ask about this" }).click();
-  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("/analyze ZELQORA");
+  await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue(
+    "What speaks for and against ZELQORA?",
+  );
   await showTab(page, "AI view");
   await steps.getByRole("button", { name: "Set an alert" }).click();
   await expect(page.getByRole("tabpanel", { name: "Alerts" })).toContainText("When ZELQORA");

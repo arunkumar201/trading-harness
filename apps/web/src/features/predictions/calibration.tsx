@@ -9,10 +9,17 @@ export function Calibration({ model }: { model: ForecastModel }) {
   return (
     <section aria-label={`Track record of ${model.id}`} className="@container">
       <p className="text-xs text-muted-foreground">
-        {formatQuantity(right)} of {formatQuantity(finished)} finished forecasts were right
-        {sessions > 0 && `, on ${sessions} different ${sessions === 1 ? "day" : "days"}`}
-        {since && `, counted since ${formatDate(since)}`}. Right means that a gain followed a chance
-        of 50% or more, or none followed a lower one. {formatQuantity(waiting)} are not over yet.
+        {finished > 0 ? (
+          <>
+            {formatQuantity(right)} of {formatQuantity(finished)} finished forecasts were right
+            {sessions > 0 && `, on ${sessions} different ${sessions === 1 ? "day" : "days"}`}
+            {since && `, counted since ${formatDate(since)}`}.
+          </>
+        ) : (
+          "No forecast of this model can be checked yet. A record grows as its forecasts reach their day."
+        )}{" "}
+        Right means that a gain followed a chance of 50% or more, or none followed a lower one.
+        {waiting > 0 && ` ${formatQuantity(waiting)} are not over yet.`}
         {without_result > 0 && ` ${formatQuantity(without_result)} ended without a result.`}
         {late > 0 && ` ${formatQuantity(late)} were made too late to count.`}
       </p>
