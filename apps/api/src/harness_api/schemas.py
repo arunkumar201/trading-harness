@@ -595,6 +595,9 @@ class AuditEntry(BaseModel):
     user_change: AuditUserChange | None = Field(
         description="Only for an admin, and only when a user was added, changed or removed."
     )
+    integration: str | None = Field(
+        description="The title of the integration that was turned on or off or got new settings."
+    )
 
 
 class AuditPage(BaseModel):

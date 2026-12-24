@@ -36,9 +36,10 @@ from harness_api.auth.roles import (
 from harness_api.auth.streams import while_allowed
 from harness_api.billing import Meter
 from harness_api.context import FIRST_ORGANISATION, Caller, Role
-from harness_api.db import is_database_down, is_up
+from harness_api.db import AuditRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
+from harness_api.integrations.catalogue import catalogue
 from harness_api.quotes import LivePrices
 from harness_api.services import Services
 from harness_api.setup_hints import setup_hint
@@ -624,6 +625,14 @@ async def paper_performance(app: App) -> Response:
     return json_response(await app.paper.performance())
 
 
+def _integration_of(row: AuditRow) -> str | None:
+    if row.target is None or not row.action.startswith("integration."):
+        return None
+    name = row.target.removeprefix("integration:")
+    known = catalogue().get(name)
+    return known.title if known else name  # one that this version no longer has
+
+
 @api.get("/audit", response_model=schemas.AuditPage, tags=["audit"], dependencies=[VIEWER])
 async def audit_log(
     app: App,
@@ -667,6 +676,7 @@ async def audit_log(
             user_change=schemas.AuditUserChange.model_validate(change)
             if is_admin and (change := user_change_of(row))
             else None,
+            integration=_integration_of(row),
         )
         for row in rows
     ]

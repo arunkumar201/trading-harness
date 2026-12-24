@@ -354,9 +354,9 @@ function AuditTable({ entries, details }: { entries: AuditEntry[]; details: bool
   );
 }
 
-/** Which user a change was made to, when it isn't the one who made it. */
+/** Which integration was changed, or which user, when it isn't the one who made the change. */
 function About({ entry }: { entry: AuditEntry }) {
-  const words = userWords(entry);
+  const words = entry.integration ?? userWords(entry);
   return words && <span className="block text-xs wrap-anywhere">{words}</span>;
 }
 

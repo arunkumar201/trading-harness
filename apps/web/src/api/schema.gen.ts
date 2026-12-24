@@ -2299,6 +2299,11 @@ export interface components {
             user: string | null;
             /** @description Only for an admin, and only when a user was added, changed or removed. */
             user_change: components["schemas"]["AuditUserChange"] | null;
+            /**
+             * Integration
+             * @description The title of the integration that was turned on or off or got new settings.
+             */
+            integration: string | null;
         };
         /**
          * AuditOrder
