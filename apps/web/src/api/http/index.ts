@@ -28,6 +28,13 @@ import {
 import { layout, layoutList, savedWatchlist } from "./layout-shapes";
 import { macroDetail, macroList } from "./macro-shapes";
 import {
+  experimentDetail,
+  experimentsView,
+  modelDetail,
+  modelsView,
+  training,
+} from "./model-shapes";
+import {
   announcementFeed,
   announcementsData,
   eventsData,
@@ -346,6 +353,26 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         body: { settings } satisfies RequestBody<"IntegrationTest">,
         timeoutMs: INTEGRATION_TIMEOUT_MS,
       }),
+
+    listModels: ({ signal } = {}) => http.json("/api/v1/admin/models", modelsView, { signal }),
+    getModel: (name, { signal } = {}) =>
+      http.json(`/api/v1/admin/models/${id(name)}`, modelDetail, { signal }),
+    trainModel: (request) =>
+      http.json("/api/v1/admin/models/trainings", training, {
+        method: "POST",
+        body: request satisfies RequestBody<"TrainRequest">,
+      }),
+    cancelTraining: (name) =>
+      http.json(`/api/v1/admin/models/trainings/${id(name)}/cancel`, training, { method: "POST" }),
+    moveModel: (name, request) =>
+      http.json(`/api/v1/admin/models/${id(name)}/stage`, modelDetail, {
+        method: "POST",
+        body: request satisfies RequestBody<"StageRequest">,
+      }),
+    listExperiments: ({ signal } = {}) =>
+      http.json("/api/v1/admin/experiments", experimentsView, { signal }),
+    getExperiment: (name, { signal } = {}) =>
+      http.json(`/api/v1/admin/experiments/${id(name)}`, experimentDetail, { signal }),
 
     getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
     setLimits: (limits, reason) =>

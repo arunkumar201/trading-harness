@@ -8,6 +8,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { AiUsageSection } from "@/features/ai-usage";
 import { IntegrationsSection } from "@/features/integrations";
 import { ADMIN_VIEW_PARAM, ADMIN_VIEWS, type AdminView } from "@/features/integrations/url-params";
+import { ModelsPanel } from "@/features/models";
 
 import { LimitsSection } from "./limits-section";
 import { SampleAdmin } from "./sample-admin";
@@ -17,6 +18,7 @@ const TITLES: Record<AdminView, string> = {
   people: "Users and limits",
   integrations: "Integrations",
   ai: "AI usage",
+  models: "Models",
 };
 
 /** Who may sign in, the risk limits, the integrations and what the AI costs. The workspace shows it to admins only. */
@@ -52,13 +54,10 @@ function Views() {
         ))}
       </ToggleGroup>
       <div className="min-h-0 flex-1">
-        {view === "integrations" ? (
-          <IntegrationsSection />
-        ) : view === "ai" ? (
-          <AiUsageSection />
-        ) : (
-          <UsersAndLimits />
-        )}
+        {view === "people" && <UsersAndLimits />}
+        {view === "integrations" && <IntegrationsSection />}
+        {view === "models" && <ModelsPanel />}
+        {view === "ai" && <AiUsageSection />}
       </div>
     </div>
   );

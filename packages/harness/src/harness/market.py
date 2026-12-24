@@ -96,6 +96,10 @@ class _FrameProvider:
     def last_session(self) -> date:
         return cast("pd.Timestamp", self._panel()["close"].index[-1]).date()
 
+    def every_symbol(self) -> list[str]:
+        """Also the stocks that no longer trade, which a fair test of the past must hold."""
+        return [str(symbol) for symbol in self._panel()["close"].columns]
+
     def _known(self, symbols: list[str], close: pd.DataFrame) -> list[str]:
         wanted = list(dict.fromkeys(s.strip().upper() for s in symbols))
         unknown = [s for s in wanted if s not in close.columns]

@@ -13,9 +13,9 @@ import type {
   AuditPage,
   Backfill,
   BacktestJob,
+  BacktestRules,
   BacktestRun,
   BacktestRunSummary,
-  BacktestRules,
   BacktestSpec,
   BacktestStarted,
   BarSeries,
@@ -25,9 +25,11 @@ import type {
   DailySource,
   EventFilter,
   EventsData,
+  ExperimentDetail,
+  ExperimentsView,
+  FeedState,
   ForecastHistory,
   ForecastRankings,
-  FeedState,
   ImpactsData,
   InstrumentList,
   Integration,
@@ -40,25 +42,30 @@ import type {
   MacroList,
   MarketOverview,
   MarketRegime,
+  ModelDetail,
+  ModelTraining,
+  ModelsView,
   NewUser,
   OrderPage,
   OrderTicket,
   OrderView,
-  PaperPerformance,
-  QuoteBatch,
-  RiskData,
-  ScreenerData,
-  ServicesData,
-  SettingValue,
   OwnAccount,
   OwnSession,
+  PaperPerformance,
   Permission,
+  QuoteBatch,
+  RiskData,
   SavedWatchlist,
+  ScreenerData,
+  ServicesData,
   Session,
+  SettingValue,
+  StageRequest,
   StockForecasts,
   Timeframe,
   ToolResult,
   TradingState,
+  TrainRequest,
   TwoStepSetup,
   User,
   UserChange,
@@ -257,6 +264,15 @@ export interface HarnessApi {
     id: string,
     settings: Record<string, SettingValue>,
   ): Promise<IntegrationTestResult>;
+  listModels(options?: CallOptions): Promise<ModelsView>;
+  getModel(id: string, options?: CallOptions): Promise<ModelDetail>;
+  /** The worker trains it. Ask `listModels` how it goes. */
+  trainModel(request: TrainRequest): Promise<ModelTraining>;
+  cancelTraining(id: string): Promise<ModelTraining>;
+  /** The worker makes the change, so the answer may still have `moving_to`. */
+  moveModel(id: string, request: StageRequest): Promise<ModelDetail>;
+  listExperiments(options?: CallOptions): Promise<ExperimentsView>;
+  getExperiment(id: string, options?: CallOptions): Promise<ExperimentDetail>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;

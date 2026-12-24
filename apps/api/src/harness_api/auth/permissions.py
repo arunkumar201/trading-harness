@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 from harness_api.context import Role
-from harness_api.permission import Permission
+from harness_api.permission import Permission as Permission
 
 _V, _T, _A = Role.VIEWER, Role.TRADER, Role.ADMIN
 PERMISSIONS: tuple[Permission, ...] = (

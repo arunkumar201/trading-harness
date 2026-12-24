@@ -1106,6 +1106,22 @@ export type IntegrationTestResult = From<"IntegrationTestResult", "ok" | "detail
 /** `symbols` is null, and `version` 0, until this person saved a list. */
 export type SavedWatchlist = From<"WatchlistView", "symbols" | "version">;
 
+// Forecast models, for admins ----------------------------------------------------------------------
+
+/** How a trained model did in its tests. It holds no forecast. */
+export type TrainedModel = Required<Api["TrainedModel"]>;
+export type ModelStage = TrainedModel["stage"];
+export type ScoreRange = Required<Api["ScoreRange"]>;
+export type ModelTraining = Required<Api["Training"]>;
+export type ModelReport = Required<Api["ModelReport"]>;
+export type ModelDetail = Required<Api["ModelDetail"]>;
+export type ModelsView = Required<Api["ModelsView"]>;
+export type TrainRequest = { spec: string; features: TrainedModel["features"] };
+export type StageRequest = Required<Api["StageRequest"]>;
+export type ExperimentRun = Required<Api["ExperimentRun"]>;
+export type ExperimentsView = Required<Api["ExperimentsView"]>;
+export type ExperimentDetail = Required<Api["ExperimentDetail"]>;
+
 // Layouts ----------------------------------------------------------------------------------------
 
 /**
