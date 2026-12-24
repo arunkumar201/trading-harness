@@ -67,8 +67,10 @@ _ORDINARY_BEFORE = re.compile(
     rf"\b(?:{_MOVED}){_FEW}{_SIGN}"
     rf"|(?:\b(?:is|was|are|were|now|closed|ended|finished|trading|traded)|'s|[,(;:|]|^)"
     rf"\s*(?:up|down){_FEW}{_SIGN}"
-    rf"|\b(?:{_NOT_A_CHANCE})(?: (?:is|are|was|were|at|comes?|for|on|the|adds?|delivery|intraday))*"
-    rf":?{_FEW}{_SIGN}",
+    rf"|\b(?:sentiment|pay|{_NOT_A_CHANCE})"
+    rf"(?: (?:is|are|was|were|at|comes?|for|on|the|adds?|delivery|intraday))*"
+    rf":?{_FEW}{_SIGN}"
+    rf"|\bpay{_FEW} ₹\s?[\d,.]*\d\s*\($",
     re.IGNORECASE,
 )
 _ORDINARY_AFTER = re.compile(
@@ -108,6 +110,11 @@ _EXPECTS = re.compile(
     r".*[,(:\u2013\u2014-]\s*(?:(?:about|around|roughly|say|i'd say|i think|i'd put it at) )*$",
     re.IGNORECASE | re.DOTALL,
 )
+# "Expected return: 1.2%", and "You will pay ₹18 (0.12%)", where the figure explains the rupees.
+_EXPECTED_MOVE = re.compile(
+    rf"\bexpected (?:\w+ )?(?:{_MOVES})\b[^,;:!?]*:\s*$|₹\s?[\d,.]*\d\s*\($", re.IGNORECASE
+)
+_SIGNED = re.compile(r"(?:^|[\s(:|])[+\-\u2212]$")  # a chance has no sign
 _COSTS = re.compile(rf"\b(?:{_NOT_A_CHANCE})\b", re.IGNORECASE)
 _ALONE = re.compile(r"\s*(?:[).,;!]|$)")
 # What is left of "I'd put it at about 82%, I think."
@@ -118,6 +125,11 @@ _FILLER = re.compile(
     r"|under|more|less|than|for|in|next|\d+ sessions?|sessions?|week|month)\b"
     rf"|\b(?:up|down|{_MOVES})\s*:|[\W_]",
     re.IGNORECASE,
+)
+
+# A figure alone beside one of these is as likely the change over that time as a chance.
+_PERIOD_OR_MOVE = re.compile(
+    rf"\b(?<!next )(?:week|month)\b|\b(?:up|down|{_MOVES})\s*:", re.IGNORECASE
 )
 
 # --- how a figure is written ------------------------------------------------------------------
@@ -214,7 +226,11 @@ def figures(sentence: str, lead: str = "", *, about_chance: bool = False) -> Ite
         rest = text[len(head) : found.start()] + after
         alone = about_chance and not _FILLER.sub("", _FIGURE.sub("", rest))
         often = "times" in found[0].lower() and _COUNTED_AFTER.match(after) is None
-        kind = _kind(before, after, alone=alone or often, named=named, talks=talks)
+        may_be_a_move = _PERIOD_OR_MOVE.search(rest) is not None and not bare_number
+        unsure = alone and not often and may_be_a_move
+        kind = _kind(before, after, alone=(alone and not unsure) or often, named=named, talks=talks)
+        if unsure and kind is None:
+            kind = Kind.FIGURE
         if bare_number and kind is not Kind.CHANCE:
             continue  # a plain number is a chance only when the words tie it to one
         if kind is not None:
@@ -248,12 +264,16 @@ def _decimals(number: str) -> int:
 
 
 def _kind(before: str, after: str, *, alone: bool, named: bool, talks: bool) -> Kind | None:
+    if _SIGNED.search(before) and not named:
+        return None
     if alone or _P_IS.search(before):
         return Kind.CHANCE
     chance_next = _THEN_CHANCE.match(after) is not None
     if not chance_next:
         if _ORDINARY_BEFORE.search(before) or _ORDINARY_AFTER.match(after):
             return None
+        if _EXPECTED_MOVE.search(before):
+            return Kind.FIGURE
         if _EXPECTS.search(before) and _ALONE.match(after) and not _COSTS.search(before):
             return Kind.CHANCE
         if _MAYBE_BEFORE.search(before) or _MAYBE_AFTER.match(after):

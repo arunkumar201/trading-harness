@@ -197,6 +197,51 @@ def test_other_text_is_sent_as_it_is(text: str) -> None:
     assert sent(text, BOTH) == text
 
 
+RETURNS = ToolResult(
+    summary="ZELQORA's returns.",
+    source="Sample prices",
+    data={"week": 0.023, "month": 0.041, "expected_return": 0.012, "tone": 0.6},
+)
+
+
+@pytest.mark.parametrize("question", [ASKED, "Will ZELQORA rise?"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "| Period | Return |\n|---|---|\n| 1 week | 2.3% |\n| 1 month | -4.1% |\n",
+        "Returns so far:\n\n- 1 week: 2.3%\n- 1 month: 4.1%\n",
+        "It's 2.3% for the week.",
+        "Up: 2.3%",
+        "Expected return: 1.2%.",
+        "- Expected net return after costs: 1.2%\n",
+        "You will pay ₹18 (0.13%).",  # worked out by the model
+        "It could reach ₹1,600 (4.1%).",
+        "News sentiment is 60% positive.",
+        "Bearish: -2.5% today.",
+        "The index is bearish today (-1.2%).",
+    ],
+)
+def test_moves_and_costs_are_sent_also_when_the_question_is_about_a_chance(
+    text: str, question: str
+) -> None:
+    assert sent(text, [RETURNS], question) == text
+
+
+def test_a_chance_beside_a_period_or_a_move_is_still_kept_back() -> None:
+    for text in (
+        "| Horizon | Chance |\n|---|---|\n| 1 week | 2.3% |\n",
+        "82% for the next week.",
+        "0.82 for the week.",
+        "Chances of a gain:\n\n-82%\n",
+        "A gain is expected: 2.3%.",
+        "Expected return: good. The chance: 2.3%.",
+        "It could reach ₹1,600 (82%).",
+        "Return: 82%",
+    ):
+        said = sent(text, [RETURNS], "Will ZELQORA rise?")
+        assert "82" not in said and "2.3" not in said, said
+
+
 def test_the_persons_own_figure_is_turned_down_but_never_agreed_to() -> None:
     question = "Is there a 70% chance?"
     for fine in ("I can't confirm a 70% chance.", "You asked about a 70% chance."):
