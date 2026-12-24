@@ -38,6 +38,7 @@ const LIGHT_VARS: Record<string, string> = {
   "--popover-foreground": "oklch(0.4202 0 0)",
   "--primary": "oklch(0.7347 0.1109 81.9404)",
   "--primary-foreground": "oklch(0.2002 0 0)",
+  "--link": "oklch(0.4202 0 0)",
   "--secondary": "oklch(0.9551 0 0)",
   "--secondary-foreground": "oklch(0.4202 0 0)",
   "--muted": "oklch(0.9551 0 0)",
@@ -73,6 +74,7 @@ const DARK_VARS: Record<string, string> = {
   "--popover-foreground": "oklch(0.9612 0 0)",
   "--primary": "oklch(0.7347 0.1109 81.9404)",
   "--primary-foreground": "oklch(0 0 0)",
+  "--link": "oklch(0.7347 0.1109 81.9404)",
   "--secondary": "oklch(0.252 0 0)",
   "--secondary-foreground": "oklch(0.9189 0 0)",
   "--muted": "oklch(0.2134 0 0)",
@@ -404,7 +406,7 @@ export function LandingPage() {
                     >
                       <span className="min-w-0">
                         <span className="block font-medium text-foreground">{rule}</span>
-                        <span className="block truncate text-muted-foreground">{detail}</span>
+                        <span className="block text-muted-foreground">{detail}</span>
                       </span>
                       <Badge variant="up">{status}</Badge>
                     </li>

@@ -1,5 +1,5 @@
 import { focusManager } from "@tanstack/react-query";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
@@ -137,6 +137,8 @@ it("lists where the person is signed in and ends one or all others", async () =>
   });
   expect(await screen.findByText("This one and 2 more.")).toBeVisible();
   expect(screen.getByText("Chrome on Linux")).toBeVisible();
+  const browsers = within(screen.getByRole("list", { name: "Signed-in browsers" }));
+  expect(browsers.getAllByRole("listitem")).toHaveLength(3);
   await user.click(button("Sign out Safari on iOS, 10.0.0.7"));
   expect(endSession).toHaveBeenCalledExactlyOnceWith("b".repeat(16));
   expect(await screen.findByText("Safari on iOS was signed out.")).toHaveFocus();

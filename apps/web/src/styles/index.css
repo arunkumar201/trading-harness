@@ -15,6 +15,7 @@
  *   up, down   price moves and profit or loss, always next to a + or - sign
  *   sample     marigold: this is not real money or not real market data
  *   primary    what you can press, and where the keyboard is (light-mode fill; dark-mode fill & text)
+ *   link       primary where it is text: a link, or the place that is open
  *   warning    caution, approaching limits, or stale feeds
  *   info       neutral system notice or guidance
  * Everything else is neutral. src/styles/contrast.test.ts checks every text/surface pair >= 4.5:1.
@@ -28,6 +29,8 @@
   --popover-foreground: oklch(0.4202 0 0);
   --primary: oklch(0.7347 0.1109 81.9404);
   --primary-foreground: oklch(0.2002 0 0);
+  /* Primary as text. On a light surface the gold itself has a contrast of only 2.4:1. */
+  --link: oklch(0.4202 0 0);
   --secondary: oklch(0.9551 0 0);
   --secondary-foreground: oklch(0.4202 0 0);
   --muted: oklch(0.9551 0 0);
@@ -102,6 +105,7 @@
   --popover-foreground: oklch(0.9612 0 0);
   --primary: oklch(0.7347 0.1109 81.9404);
   --primary-foreground: oklch(0 0 0);
+  --link: oklch(0.7347 0.1109 81.9404);
   --secondary: oklch(0.252 0 0);
   --secondary-foreground: oklch(0.9189 0 0);
   --muted: oklch(0.2134 0 0);
@@ -175,6 +179,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-link: var(--link);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);

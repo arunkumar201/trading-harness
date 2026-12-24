@@ -34,6 +34,14 @@ describe("LandingPage", () => {
     expect(usePreferences.getState().theme).toBe("light");
   });
 
+  it("lets the risk rules wrap, so that none is cut off or wider than a phone", async () => {
+    renderPanel(<LandingPage />, {
+      getSession: async () => ({ required: true, authenticated: false }),
+    });
+    const rule = await screen.findByText("Concentration bounds checked on portfolio NAV");
+    expect(rule).not.toHaveClass("truncate");
+  });
+
   it("shows Create first admin workspace CTA when setup is open", async () => {
     renderPanel(<LandingPage />, {
       getSession: async () => ({ required: true, authenticated: false, setup: "open" }),
