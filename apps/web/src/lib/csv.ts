@@ -1,5 +1,7 @@
 /** Tables as CSV files that Excel, Google Sheets and LibreOffice open as they are. */
 
+import { IST } from "./format";
+
 export type Cell = string | number | null | undefined;
 
 export interface Column<Row> {
@@ -31,16 +33,18 @@ export function toCsv<Row>(columns: readonly Column<Row>[], rows: readonly Row[]
 }
 
 // The Swedish way to write a date is 2026-12-22 14:05:09, which spreadsheets sort and read as a time.
-const moment = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Asia/Kolkata",
-  dateStyle: "short",
-  timeStyle: "medium",
-});
+const momentIn = (zone: string) =>
+  new Intl.DateTimeFormat("sv-SE", { timeZone: zone, dateStyle: "short", timeStyle: "medium" });
+// Kept, because a file can have thousands of rows and making a formatter is slow.
+const inIndia = momentIn(IST);
 
-/** 2026-12-22 14:05:09 in IST. The title of the column has to say IST. */
-export const csvTime = (at: string | null | undefined): string =>
-  at ? moment.format(new Date(at)) : "";
+const moment = (at: Date, zone: string): string =>
+  (zone === IST ? inIndia : momentIn(zone)).format(at);
 
-/** orders-2026-12-22.csv, with today's date in IST. */
-export const csvName = (what: string): string =>
-  `${what}-${moment.format(new Date()).slice(0, 10)}.csv`;
+/** 2026-12-22 14:05:09, in IST unless asked otherwise. The title of the column has to say the zone. */
+export const csvTime = (at: string | null | undefined, zone = IST): string =>
+  at ? moment(new Date(at), zone) : "";
+
+/** orders-2026-12-22.csv, with today's date in IST unless asked otherwise. */
+export const csvName = (what: string, zone = IST): string =>
+  `${what}-${moment(new Date(), zone).slice(0, 10)}.csv`;
