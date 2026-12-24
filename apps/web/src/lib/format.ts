@@ -10,6 +10,7 @@ const price = new Intl.NumberFormat("en-IN", {
   maximumFractionDigits: 2,
 });
 const whole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const units = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 8 });
 const oneDecimal = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
 
 type Maybe = number | null | undefined;
@@ -55,6 +56,30 @@ export function formatSignedInr(value: Amount): string {
   if (!isAmount(value)) return MISSING;
   const digits = price.format(withoutSign(value));
   return `${sign(value, digits)}₹${digits}`;
+}
+
+/**
+ * An amount in the currency it is in: $1,200.00 or ₹1,00,000.00. Rates keep up to four digits.
+ * `currency` is a three-letter code.
+ */
+export function formatIn(
+  currency: string,
+  value: Amount,
+  { signed = false }: { signed?: boolean } = {},
+): string {
+  if (!isAmount(value)) return MISSING;
+  return new Intl.NumberFormat(currency === "INR" ? "en-IN" : "en-US", {
+    style: "currency",
+    currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 4,
+    signDisplay: signed ? "exceptZero" : "negative",
+  }).format(value);
+}
+
+/** Shares or lots at a broker, which may be a part of one: 12, 0.125 */
+export function formatUnits(value: Amount): string {
+  return isAmount(value) ? units.format(value) : MISSING;
 }
 
 export function formatSignedPrice(value: Maybe): string {

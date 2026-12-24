@@ -182,6 +182,12 @@ class Invitations:
                     .where(InvitationRow.user_id == what["user_id"], *_open(now))
                     .values(withdrawn_at=now)
                 )
+            elif what.get("email"):  # so is the newest one to an address: made again, sent again
+                await session.execute(
+                    update(InvitationRow)
+                    .where(InvitationRow.email == what["email"], *_open(now))
+                    .values(withdrawn_at=now)
+                )
             await session.execute(
                 insert(InvitationRow).values(
                     id=made.id,

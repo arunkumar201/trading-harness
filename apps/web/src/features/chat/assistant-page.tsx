@@ -6,7 +6,7 @@ import { useConversations } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { useWatchSymbols } from "@/live/hooks";
-import { useIntents, usePreferences } from "@/workspace/preferences";
+import { useIntents, usePreferences, watchedIn } from "@/workspace/preferences";
 import { PANEL_PARAM } from "@/workspace/url-params";
 
 import { ConversationList } from "./conversation-list";
@@ -26,7 +26,7 @@ export function AssistantPage() {
   useLeaveForPanels(close);
   // The top bar tells how the prices are, and it knows only while somebody follows some.
   const symbol = usePreferences((state) => state.symbol);
-  const watchlist = usePreferences((state) => state.watchlist);
+  const watchlist = usePreferences(watchedIn);
   useWatchSymbols(useMemo(() => [symbol, ...watchlist], [symbol, watchlist]));
 
   const open = (chosen: string) => {
@@ -95,7 +95,7 @@ export function AssistantPage() {
 }
 
 /** "Open chart" and the like lead back to the workspace, to the panel that was asked for. */
-function useLeaveForPanels(close: () => void) {
+export function useLeaveForPanels(close: () => void) {
   const [, setPanel] = useQueryState("panel", PANEL_PARAM);
   useEffect(
     () =>

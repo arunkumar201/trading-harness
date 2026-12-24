@@ -58,6 +58,9 @@ const VIEW: ForecastView = {
   expected_return: 0.02,
   round_trip_cost: 0.0035,
   net_expected_return: 0.0165,
+  reasons: null,
+  breaks_at: 106,
+  watched: true,
   left_out: null,
   result: "waiting",
   actual_return: null,
@@ -75,6 +78,7 @@ const makeModel = ({
   approved: true,
   trained_until: "2026-06-30",
   synthetic: false,
+  test: null,
   ...extra,
   track_record: {
     finished: 132,
@@ -205,6 +209,80 @@ const reading = (technicals: Partial<Technicals> = {}, extra: Partial<LiveAnalys
 });
 
 describe("the forecast", () => {
+  it("shows what weighed in the chance, and calls it the model's way and not the market's", async () => {
+    show(
+      withModel(makeModel(), {
+        reasons: [
+          { measure: "The price change over 20 sessions", effect: "raised" },
+          { measure: "The distance from the 60-session average", effect: "lowered" },
+        ],
+      }),
+    );
+    const forecast = await forecastOf("TCS");
+    const reasons = await within(forecast).findAllByRole("listitem");
+    expect(reasons.map((one) => one.textContent)).toEqual([
+      "↑ Raised it The price change over 20 sessions",
+      "↓ Lowered it The distance from the 60-session average",
+    ]);
+    expect(forecast).toHaveTextContent("Not why the price will move");
+  });
+
+  it("says when a model gives every stock the same chance", async () => {
+    show(withModel(makeModel(), { reasons: [] }));
+    expect(await screen.findByText(/could not tell stocks apart/)).toBeVisible();
+  });
+
+  it("names the price that proves it wrong, and says whether the app looks out for it", async () => {
+    show(withModel(makeModel()));
+    const forecast = await forecastOf("TCS");
+    await within(forecast).findByText("What would prove it wrong");
+    expect(forecast).toHaveTextContent("A price of ₹106.00 or lower, 3% below the close");
+    expect(forecast).toHaveTextContent("writes to you under Alerts");
+  });
+
+  it("says so when nobody watches a forecast, and turns round for an expected fall", async () => {
+    show(withModel(makeModel(), { watched: false, net_expected_return: -0.02, breaks_at: 120 }));
+    const forecast = await forecastOf("TCS");
+    await within(forecast).findByText("What would prove it wrong");
+    expect(forecast).toHaveTextContent("A price of ₹120.00 or higher, 3% above the close");
+    expect(forecast).toHaveTextContent("Nobody watches this one for you");
+  });
+
+  it("tells what the model did in its test, apart from its record", async () => {
+    const test = { sessions: 312, net_per_period: -0.0021, low: -0.006, high: 0.0012 };
+    const { user } = show(withModel(makeModel({ test: { ...test, failed_checks: 9 } })));
+    await user.click(await screen.findByRole("button", { name: "Track record in detail" }));
+    const record = screen.getByRole("region", { name: "Track record of m1" });
+    expect(record).toHaveTextContent("tested on 312 past sessions that it had not seen");
+    expect(record).toHaveTextContent(
+      "Its picks made -0.21% over 5 sessions after costs, or somewhere from -0.60% to +0.12%",
+    );
+    expect(record).toHaveTextContent("It failed 9 of the checks for approval");
+  });
+
+  it("says that a model found nothing to buy in its test, and not that it made 0%", async () => {
+    const test = { sessions: 473, net_per_period: 0, low: 0, high: 0, failed_checks: 32 };
+    const { user } = show(withModel(makeModel({ test })));
+    await user.click(await screen.findByRole("button", { name: "Track record in detail" }));
+    const record = screen.getByRole("region", { name: "Track record of m1" });
+    expect(record).toHaveTextContent("it found no stock worth buying after costs");
+    expect(record).not.toHaveTextContent("Its picks made");
+  });
+
+  it("offers a forecast for 1, 5, 10 and 20 sessions", async () => {
+    const getForecasts = vi.fn(testApi().getForecasts);
+    const { user } = show({ getForecasts }, "?ai_experimental=true");
+    const ahead = await screen.findByRole("radiogroup", { name: "How far ahead" });
+    expect(
+      within(ahead)
+        .getAllByRole("radio")
+        .map((one) => one.textContent),
+    ).toEqual(["1", "5", "10", "20"]);
+    await user.click(within(ahead).getByRole("radio", { name: "1 session" }));
+    expect(await screen.findByText(/Chance of a gain in 1 session:/)).toBeVisible();
+    await waitFor(() => expect(params()).toMatchObject({ ai_horizon: "1" }));
+  });
+
   it("shows the chance with its track record right under it, the model and the time", async () => {
     show(withModel(makeModel()));
     const forecast = within(await forecastOf("TCS"));
@@ -338,11 +416,13 @@ describe("the technical reading", () => {
     expect(within(part).getByText("Trend").nextElementSibling).toHaveTextContent("Down");
     expect(within(part).getByText("Support").nextElementSibling).toHaveTextContent("None found");
     expect(within(part).getByText("Resistance").nextElementSibling).toHaveTextContent("112.85");
-    expect(within(part).getByRole("list", { name: "Reasons" })).toHaveTextContent("under MA5");
+    expect(within(part).getByRole("list", { name: "Reasons" })).toHaveTextContent(
+      "under the 5-session average",
+    );
     expect(within(part).getByRole("list", { name: "Risks" })).toHaveTextContent("downward");
     const checks = within(within(part).getByRole("list", { name: "Checklist" }));
     expect(checks.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-      "Trend is upFail",
+      "Trend is clearly upFail",
       "RSI is not overboughtPass",
       "Price is above VWAPNot known",
     ]);

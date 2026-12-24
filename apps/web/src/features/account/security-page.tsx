@@ -13,7 +13,7 @@ import { RecoveryCodes, TwoStepSetupFlow } from "@/features/auth/two-step-setup"
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 import { formatDate } from "@/lib/format";
-import { navigate, setupAddress } from "@/lib/route";
+import { navigate, setupAddress, signInOf } from "@/lib/route";
 
 import { Section } from "./section";
 
@@ -37,6 +37,7 @@ export function SecurityPage() {
 }
 
 function Who({ account }: { account: OwnAccount }) {
+  const organisation = useSession().data?.organisation;
   const facts = [
     ["Name", account.name],
     ["Role", account.role],
@@ -59,6 +60,17 @@ function Who({ account }: { account: OwnAccount }) {
           For links and notices about your sign-in. An admin can change it.
         </dd>
       </div>
+      {organisation && (
+        <div className="col-span-2 sm:col-span-4">
+          <dt className="text-xs text-muted-foreground">Where you sign in</dt>
+          <dd className="font-medium break-all">{location.origin + signInOf(organisation.slug)}</dd>
+          {organisation.slug !== "default" && (
+            <dd className="text-muted-foreground">
+              The address of {organisation.name}. Keep it as a bookmark: your name only works there.
+            </dd>
+          )}
+        </div>
+      )}
     </dl>
   );
 }
@@ -91,6 +103,7 @@ function ChangePassword({ account }: { account: OwnAccount }) {
   const queries = useQueryClient();
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(false);
+  const company = useSession().data?.company;
   return (
     <Section
       title="Password"
@@ -113,6 +126,12 @@ function ChangePassword({ account }: { account: OwnAccount }) {
       <p role="status" className={done ? undefined : "sr-only"}>
         {done && "Your password was changed. Every other session of yours has ended."}
       </p>
+      {company && (
+        <p className="max-w-prose text-muted-foreground">
+          You came in through your company’s sign-in. If you never chose a password here, you have
+          none to change: ask an admin for a link to choose one.
+        </p>
+      )}
       {open && (
         <div className="grid gap-2">
           {/* So that a password manager knows whose password this is. */}

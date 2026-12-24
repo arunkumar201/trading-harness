@@ -24,6 +24,10 @@ const byPlace =
   (a: string, b: string): number =>
     order.indexOf(a) - order.indexOf(b);
 
+/** Which tabs of the dock stand in the row, in which order. */
+export const readTabs = (names: readonly string[] = []) =>
+  DOCK_TABS.filter((id) => names.includes(id)).sort(byPlace(names));
+
 /** The screen as it is now. */
 export function currentLayout(name: string): Layout {
   const { leftTab, dockTab, rightTab, dockPinned, sections, timeframe } = usePreferences.getState();
@@ -60,9 +64,11 @@ export function applyLayout({ panels, sizes, chart, sections }: Layout): string[
   const arrangement = readArrangement(sections);
   const pinned = sections?.["dock"];
   usePreferences.setState({
+    isArranged: true,
+    sizes,
     ...(arrangement && { sections: arrangement }),
     ...(pinned && {
-      dockPinned: DOCK_TABS.filter((id) => pinned.includes(id)).sort(byPlace(pinned)),
+      dockPinned: readTabs(pinned),
     }),
   });
   applySizes(sizes);

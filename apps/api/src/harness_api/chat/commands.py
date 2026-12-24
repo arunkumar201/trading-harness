@@ -17,6 +17,7 @@ HELP = """Commands you can use:
 - `/market` the market today
 - `/quote SYMBOL` the newest price. `quote SYMBOL` works too
 - `/price SYMBOL` recent prices
+- `/forecast` which stocks the model expects to rise or fall
 - `/forecast SYMBOL` the newest forecast, with how often such forecasts were right
 - `/backtest momentum` test a strategy (`momentum`, `mean_reversion` or `equal_weight`)
 - `/replay momentum` the same strategies, order by order through the paper account's rules
@@ -97,7 +98,7 @@ async def run_command(turn: Turn, earlier: Sequence[str] = ()) -> None:
         if rest:
             await _call(turn, "get_stock_forecast", {"symbol": rest.split()[0].upper()})
         else:
-            turn.say("Which stock? For example `/forecast SYMBOL`.")
+            await _call(turn, "get_forecast_rankings", {})
     elif name == "analyze":
         if rest:
             await _call(turn, "get_live_analysis", {"symbol": rest.split()[0].upper()})

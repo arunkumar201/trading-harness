@@ -12,6 +12,7 @@ from api_support import Client, Connect, client_for
 from harness_api.context import Role
 from harness_api.db import InvitationRow
 from harness_api.settings import Settings
+from harness_monitoring.notify.settings import NotifySettings
 from openid_support import FakeSmtp, secret_in
 from pydantic import ValidationError
 from sqlalchemy import select, text, update
@@ -246,3 +247,29 @@ async def test_an_admin_cant_send_junk_with_it(connect: Connect) -> None:
             old = datetime.now(UTC) - timedelta(hours=2)
             await session.execute(update(InvitationRow).values(created_at=old))
         assert (await first.post("/api/v1/invitations", json=body)).status_code == 201
+
+
+async def test_a_second_invitation_to_an_address_ends_the_first(connect: Connect) -> None:
+    async with two(connect) as (first, _):
+        body = {"role": "viewer", "email": "mira@acme.example"}
+        older, newer = [
+            (await first.post("/api/v1/invitations", json=body)).json()["secret"] for _ in range(2)
+        ]
+        other = client_for(first)
+        assert (await other.post("/api/v1/join/look", json={"secret": older})).status_code == 404
+        assert (await other.post("/api/v1/join/look", json={"secret": newer})).status_code == 200
+        assert len((await first.get("/api/v1/invitations")).json()["invitations"]) == 1
+
+
+def test_alerts_use_the_mail_server_of_the_sign_ins_unless_they_have_their_own() -> None:
+    assert not Settings().alert_mail.enabled
+    shared = Settings(**SMTP).alert_mail
+    assert (shared.enabled, shared.host, shared.from_address) == (
+        True,
+        "mail.example",
+        "app@trade.example",
+    )
+    own = NotifySettings.from_env(
+        {"HARNESS_NOTIFY_EMAIL_ENABLED": "true", "HARNESS_NOTIFY_EMAIL_HOST": "alerts.example"}
+    )
+    assert Settings(**SMTP, notify=own).alert_mail.host == "alerts.example"

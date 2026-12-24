@@ -42,7 +42,7 @@ How to answer:
 - Say the source and the as-of date of the figures you give.
 - If a result has "synthetic": true, say plainly that it is synthetic demo data.
 - Call tools side by side when they don't depend on each other.
-- For what a stock may do next, use get_stock_forecast. Repeat its chance as it stands, with the horizon, the model, when it was made, how many past forecasts are finished and how many were right. Say so if the track record is too short or the model is retired. Never give a chance of your own, and never promise a profit.
+- For what a stock may do next, use get_stock_forecast, and for which stocks may rise or fall, get_forecast_rankings. Repeat its chance as it stands, with the horizon, the model, when it was made, how many past forecasts are finished and how many were right. Say so if the track record is too short or the model is retired. Never give a chance of your own, and never promise a profit.
 - Use short, plain sentences. The app shows the full tool result next to your answer, so don't repeat long tables.
 
 Limits:
@@ -78,7 +78,10 @@ class Agent:
         max_steps: int = 6,
         max_tokens: int = 200_000,
         result_chars: int = 6000,
+        more_rules: str = "",
     ) -> None:
+        """``more_rules`` go after those of the chat."""
+        self._more_rules = more_rules
         self._plain: Runnable[LanguageModelInput, Any] = model
         self._with_tools = model.bind_tools([_declare(tool) for tool in tools]) if tools else model
         self._max_steps = max_steps
@@ -94,7 +97,9 @@ class Agent:
 
     async def run(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         messages: list[AnyMessage] = [
-            SystemMessage(SYSTEM_PROMPT.format(today=datetime.now(UTC).date().isoformat()))
+            SystemMessage(
+                SYSTEM_PROMPT.format(today=datetime.now(UTC).date().isoformat()) + self._more_rules
+            )
         ]
         messages += [
             HumanMessage(text) if role == "user" else AIMessage(text) for role, text in history
@@ -152,7 +157,7 @@ class Agent:
         outcomes = await runtime.context.turn.run_all(calls[:_MAX_CALLS_PER_STEP])
         replies: list[AnyMessage] = [
             ToolMessage(
-                content=self._for_model(outcome)
+                content=for_model(outcome, self._result_chars)
                 if isinstance(outcome, ToolResult)
                 else orjson.dumps({"error": str(outcome)}).decode(),
                 tool_call_id=call.call_id,
@@ -173,21 +178,23 @@ class Agent:
         ]
         return {"messages": replies}
 
-    def _for_model(self, result: ToolResult) -> str:
-        """Facts that must survive go first; only the bulky detail is cut."""
-        data = _mark(result.data, frozenset(result.untrusted_text))
-        detail = orjson.dumps(data).decode()
-        body: dict[str, Any] = {
-            "summary": result.summary,
-            "source": result.source,
-            "as_of": result.as_of,
-            "synthetic": result.synthetic,
-        }
-        if len(detail) <= self._result_chars:
-            body["data"] = data
-        else:
-            body["data_cut_short"] = detail[: self._result_chars]
-        return orjson.dumps(body).decode()
+
+def for_model(result: ToolResult, result_chars: int) -> str:
+    """What an AI model reads of a result: facts that must survive first, only the detail is cut,
+    and text from outside marked as such."""
+    data = _mark(result.data, frozenset(result.untrusted_text))
+    detail = orjson.dumps(data).decode()
+    body: dict[str, Any] = {
+        "summary": result.summary,
+        "source": result.source,
+        "as_of": result.as_of,
+        "synthetic": result.synthetic,
+    }
+    if len(detail) <= result_chars:
+        body["data"] = data
+    else:
+        body["data_cut_short"] = detail[:result_chars]
+    return orjson.dumps(body).decode()
 
 
 def _mark(value: Any, outside: frozenset[str]) -> Any:
