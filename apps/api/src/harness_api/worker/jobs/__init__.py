@@ -53,7 +53,7 @@ def all_jobs(
     settings = services.settings
     leads = daily_leads(services)
     functions: dict[str, JobFunction] = {**leads.functions()}
-    plans: list[Plan] = [leads.plan, services.goals.due]
+    plans: list[Plan] = [services.goals.due, leads.plan]
     if settings.announcements_sync:
         days = PriceDays(services.sessions, ANNOUNCEMENTS)
         functions.update(announcements.AnnouncementDays(days).functions())

@@ -1,9 +1,7 @@
 """The daily lead lists. Rows are only added.
 
-It also joins the two lines that the migrations had become, one ending at 0084 and one at 0101.
-
 Revision ID: 0102
-Revises: 0101, 0084
+Revises: 0084
 """
 
 from __future__ import annotations
@@ -12,7 +10,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0102"
-down_revision = ("0101", "0084")
+down_revision = "0084"
 branch_labels = None
 depends_on = None
 
