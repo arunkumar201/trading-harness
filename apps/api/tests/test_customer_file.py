@@ -108,7 +108,9 @@ async def test_only_a_closed_one_goes_and_only_after_a_while(
     patient = CustomerFile(create_sessions(engine), Audit("test"), tmp_path / "monitoring.db")
     with pytest.raises(Refused, match="90 days"):
         await patient.delete("bbb")
-    assert await run_for("bbb", engine, "SELECT count(*) FROM users") == 1
+    # These statements run as a superuser, whom row security doesn't hold back.
+    people = "SELECT count(*) FROM users WHERE organisation_id = 'bbb'"
+    assert await run_for("bbb", engine, people) == 1
 
 
 async def test_a_file_with_a_row_of_another_customer_is_refused_whole(

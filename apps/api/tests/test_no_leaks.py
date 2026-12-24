@@ -39,7 +39,7 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         assert answer.is_success, (path, answer.text)
         return dict(answer.json()) if answer.content else {}
 
-    async def tool(name: str, **arguments: Any) -> dict[str, Any]:
+    async def tool(name: str, /, **arguments: Any) -> dict[str, Any]:
         return dict((await post(f"/tools/{name}", {"arguments": arguments}))["data"])
 
     with acting_as(Caller(organisation_id=BETA)):
