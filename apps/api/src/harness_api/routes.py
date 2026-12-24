@@ -769,6 +769,40 @@ async def cancel_order(app: App, order_id: Id) -> Response:
         raise ApiError(409, "conflict", str(error)) from error
 
 
+@api.patch(
+    "/paper/orders/{order_id}",
+    response_model=OrderView,
+    responses=CONFLICT,
+    tags=["paper"],
+    dependencies=[TRADER],
+)
+async def modify_order(app: App, order_id: Id, body: schemas.ModifyOrderRequest) -> Response:
+    if not await app.paper.has_order(order_id):
+        raise ApiError(404, "not_found", "There is no paper order with that id.")
+    try:
+        changed = await app.paper.modify(
+            order_id, quantity=body.quantity, price=body.price, trigger_price=body.trigger_price
+        )
+    except ToolError as error:
+        raise ApiError(409, "conflict", str(error)) from error
+    return json_response(changed)
+
+
+@api.post(
+    "/paper/reset",
+    response_model=AccountSnapshot,
+    responses=CONFLICT,
+    tags=["paper"],
+    dependencies=[ADMIN, FRESH],
+)
+async def reset_account(app: App, body: schemas.ResetAccountRequest) -> Response:
+    """Start the practice account again. Its history stays, for the audit log."""
+    try:
+        return json_response(await app.paper.reset(body.starting_cash, body.reason))
+    except ToolError as error:
+        raise ApiError(409, "conflict", str(error)) from error
+
+
 @api.post(
     "/paper/kill-switch",
     response_model=AccountSnapshot,

@@ -113,10 +113,11 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "order.place",
         "Paper trading",
-        "Place and cancel paper orders",
+        "Place, change and cancel paper orders",
         _T,
         (
             "POST /paper/orders",
+            "PATCH /paper/orders/{order_id}",
             "DELETE /paper/orders/{order_id}",
             "POST /paper/drafts/{draft_id}/confirm",
             "DELETE /paper/drafts/{draft_id}",
@@ -137,6 +138,14 @@ PERMISSIONS: tuple[Permission, ...] = (
         "Change the risk limits",
         _A,
         ("POST /paper/limits",),
+        recent_login=True,
+    ),
+    Permission(
+        "account.reset",
+        "Paper trading",
+        "Reset the practice account with other starting cash",
+        _A,
+        ("POST /paper/reset",),
         recent_login=True,
     ),
     Permission(

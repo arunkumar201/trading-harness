@@ -21,6 +21,8 @@ import type {
   BacktestSpec,
   EventFilter,
   Layout,
+  Money,
+  OrderChange,
   OrderTicket,
   Timeframe,
   TradingState,
@@ -641,6 +643,16 @@ export const usePlaceOrder = () => {
   });
 };
 
+export const useModifyOrder = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, change }: { id: string; change: OrderChange }) =>
+      api.modifyOrder(id, change),
+    onSettled: (_, error) => refreshAccount(client, error),
+  });
+};
+
 export const useCancelOrder = () => {
   const api = useApi();
   const client = useQueryClient();
@@ -673,6 +685,20 @@ export const useKillSwitch = () => {
   return useStateChange(({ engaged, reason }: { engaged: boolean; reason: string }) =>
     api.setKillSwitch(engaged, reason),
   );
+};
+
+export const useResetAccount = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  const change = useStateChange(({ cash, reason }: { cash: Money; reason: string }) =>
+    api.resetAccount(cash, reason),
+  );
+  const mutateAsync: typeof change.mutateAsync = async (...request) => {
+    const account = await change.mutateAsync(...request);
+    void client.invalidateQueries({ queryKey: keys.performance });
+    return account;
+  };
+  return { ...change, mutateAsync };
 };
 
 export const useTradingState = () => {

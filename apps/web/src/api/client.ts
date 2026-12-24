@@ -80,6 +80,8 @@ import type {
   NewLink,
   NewUser,
   Offer,
+  Money,
+  OrderChange,
   OrderPage,
   OrderTicket,
   OrderView,
@@ -240,10 +242,17 @@ export interface HarnessApi {
   getDrafts(options?: CallOptions): Promise<DraftList>;
   /** Throws a draft away, so it can't be confirmed from anywhere. */
   dismissDraft(id: string): Promise<void>;
+  /**
+   * Changes a waiting order in one step. What is left out stays. Rejects with status 409 and the reason
+   * when a limit refuses it, and then the order waits on as it was, or when it no longer waits.
+   */
+  modifyOrder(id: string, change: OrderChange): Promise<OrderView>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
   /** "REDUCING" takes only sells and cancels the waiting buys. Allowing more needs a recent sign-in. */
   setTradingState(state: TradingState, reason: string): Promise<AccountSnapshot>;
+  /** Starts the practice account again. The old orders stay in `getOrders`. For an admin. */
+  resetAccount(startingCash: Money, reason: string): Promise<AccountSnapshot>;
 
   /** The saved layouts of the person who is signed in, by name. */
   listLayouts(options?: CallOptions): Promise<Layout[]>;

@@ -77,6 +77,14 @@ def _stopped(kind: type[Payload]) -> Callable[[Facts], Payload]:
     )
 
 
+def _modified(p: Facts) -> Payload:
+    order = p["order"]
+    names = ("quantity", "price", "trigger_price", "limits_version")
+    return c.OrderModified.model_validate(
+        {"order_id": order["id"], **{name: order[name] for name in names}}
+    )
+
+
 def _filled(p: Facts) -> Payload:
     order, fill = p["order"], p["entry"]["fill"]
     facts = {
@@ -155,12 +163,23 @@ def _rebuilt(p: Facts) -> Payload:
     return c.BooksRebuilt.model_validate({**_by_person(p), "differences": told})
 
 
+def _reset(p: Facts) -> Payload:
+    return c.AccountReset.model_validate(
+        {
+            **_by_person(p),
+            "starting_cash": p["starting_cash"],
+            "equity_before": p["before"]["equity"],
+        }
+    )
+
+
 _PAYLOADS: Mapping[str, Callable[[Facts], Payload]] = {
     "OrderInitialized": _initialized,
     "OrderDenied": _stopped(c.OrderDenied),
     "OrderSubmitted": _plain(c.OrderSubmitted),
     "OrderAccepted": _plain(c.OrderAccepted),
     "OrderTriggered": _plain(c.OrderTriggered),
+    "OrderModified": _modified,
     "OrderFilled": _filled,
     "OrderCancelRequested": _stopped(c.OrderCancelPending),
     "OrderCanceled": _stopped(c.OrderCanceled),
@@ -177,6 +196,7 @@ _PAYLOADS: Mapping[str, Callable[[Facts], Payload]] = {
     "LedgerCorrected": _corrected,
     "SharesSplit": _split,
     "BooksRebuilt": _rebuilt,
+    "AccountReset": _reset,
 }
 """``OrderCancelRejected`` is missing: the paper account never makes one."""
 

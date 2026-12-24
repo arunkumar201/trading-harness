@@ -14,6 +14,7 @@ from harness.calendar import IST
 from harness.domain import ChargeBreakdown, InstrumentId
 from harness.exchange import ExchangeRules
 from harness.intraday import OpenSession, Trade
+from harness.market import ShareAction
 from harness.orders import Order, OrderTicket, OrderView, Side
 from harness.paper import PaperAccount
 from harness.risk import InstrumentRule, RiskLimits
@@ -282,3 +283,68 @@ def test_the_events_give_the_same_order() -> None:
     rebuilt = Order.from_events(events)
     assert rebuilt.view(synthetic=True) == desk.order(placed)
     assert rebuilt == desk.account._book.orders[placed.id]
+
+
+def test_a_price_known_before_the_change_never_fills_it() -> None:
+    desk = Desk()
+    desk.practise(FRI)
+    placed = desk.place(order_type="LIMIT", price=95)
+    seen = desk.now + timedelta(seconds=1)
+    desk.now += timedelta(seconds=2)
+    assert desk.account.modify_order(placed.id, price=Decimal(101)).refused is None
+    desk.account.match({"A": Trade(Decimal(100), seen)})
+    assert desk.order(placed).status == "OPEN"
+    desk.trade(100)
+    done = desk.order(placed)
+    assert (done.status, done.average_price) == ("COMPLETE", 100)
+    events = [e for e in desk.account.drain_events() if "order" in e.payload]
+    assert [e.type for e in events] == ["OrderAccepted", "OrderModified", "OrderFilled"]
+    assert Order.from_events(events) == desk.account._book.orders[placed.id]
+
+
+def test_a_change_late_in_the_day_is_for_the_next_session() -> None:
+    desk = Desk()
+    desk.at(MON, 10)
+    placed = desk.place(order_type="LIMIT", price=95)
+    assert placed.fills_on == MON
+    desk.at(MON, 15)
+    changed = desk.account.modify_order(placed.id, price=Decimal(105)).order
+    assert changed.fills_on == TUE
+    desk.at(MON, 18, closes=2)
+    assert desk.order(placed).status == "OPEN"
+    desk.at(TUE, 18, closes=3)
+    assert desk.order(placed).fills_on == TUE
+    assert desk.order(placed).status == "COMPLETE"
+
+
+def test_the_same_stock_can_be_bought_on_the_day_of_a_reset() -> None:
+    desk = Desk()
+    desk.practise(FRI)
+    desk.place()
+    desk.trade(100)
+    desk.account.reset(Decimal(50_000), operator="arun", reason="Start again")
+    desk.place(quantity=4)
+    desk.trade(100)
+    (held,) = desk.account.snapshot().positions
+    assert (held.quantity, held.sellable_quantity) == (4, 0)
+    assert desk.account.reconcile() == []
+    desk.reload()
+    desk.at(MON, 18, closes=2)
+    desk.practise(TUE)
+    assert desk.account.snapshot().positions[0].sellable_quantity == 4
+    assert desk.account.reconcile() == []
+
+
+def test_a_reset_keeps_a_split_that_was_already_made() -> None:
+    prices = FrameProvider(frame({"A": [100, 50, 50]}, start="2026-12-18"), 1)
+    prices.actions = [ShareAction(symbol="A", ex_date=MON, ratio=2.0)]
+    desk = Desk()
+    desk.prices = prices
+    desk.account = PaperAccount(prices, clock=lambda: desk.now, rules=desk.account._rules)
+    desk.place()
+    desk.at(MON, 9)
+    desk.account.snapshot()
+    desk.account.reset(Decimal(100_000), operator="arun", reason="Start again")
+    desk.at(MON, 18, closes=2)
+    desk.place()
+    assert desk.account.reconcile() == []

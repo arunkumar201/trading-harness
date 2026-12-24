@@ -1049,6 +1049,13 @@ export interface DraftList {
   synthetic: boolean;
 }
 
+/** What to change of a waiting order. */
+export interface OrderChange {
+  quantity?: number;
+  price?: Money;
+  trigger_price?: Money;
+}
+
 /** Shares bought today can't be sold until the next session (T+1): see `sellable_quantity`. */
 export type Position = From<
   "PositionView",
@@ -1086,6 +1093,8 @@ export type AccountSnapshot = From<
   {
     /** Where an order placed now is tried first. */
     fills_in?: FillsIn;
+    /** When the account last started again. Null when it never did. */
+    reset_at?: string | null;
     positions: Position[];
     orders: OrderView[];
     limits: RiskLimits;

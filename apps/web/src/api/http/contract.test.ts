@@ -165,6 +165,7 @@ const account: AccountSnapshot = {
   trading_state_reason: "Stop",
   kill_switch: { engaged: true, reason: "Stop" },
   fills_in: "PRACTICE",
+  reset_at: "2026-12-20T05:00:00Z",
   synthetic: true,
   as_of: "2026-12-21",
 };

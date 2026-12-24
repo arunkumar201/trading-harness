@@ -298,6 +298,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       }),
     getDrafts: ({ signal } = {}) => http.json("/api/v1/paper/drafts", draftList, { signal }),
     dismissDraft: (draft) => http.send(`/api/v1/paper/drafts/${id(draft)}`, { method: "DELETE" }),
+    modifyOrder: (order, change) =>
+      http.json(`/api/v1/paper/orders/${id(order)}`, orderView, {
+        method: "PATCH",
+        body: change satisfies RequestBody<"ModifyOrderRequest">,
+      }),
     cancelOrder: (order) =>
       http.json(`/api/v1/paper/orders/${id(order)}`, orderView, { method: "DELETE" }),
     setKillSwitch: (engaged, reason) =>
@@ -309,6 +314,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/paper/trading-state", accountSnapshot, {
         method: "POST",
         body: { state, reason } satisfies RequestBody<"TradingStateRequest">,
+      }),
+    resetAccount: (startingCash, reason) =>
+      http.json("/api/v1/paper/reset", accountSnapshot, {
+        method: "POST",
+        body: { starting_cash: startingCash, reason } satisfies RequestBody<"ResetAccountRequest">,
       }),
 
     listLayouts: async ({ signal } = {}) =>
