@@ -17,6 +17,7 @@ import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
 import { SampleLayouts } from "./layouts";
 import { barsFor } from "./market/bars";
+import { indexBars, indexLevel, indexQuote, SAMPLE_INDEX } from "./market/index-level";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
 import { sampleMeta } from "./meta";
@@ -100,13 +101,19 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
         exchange,
         isin,
       })),
+      indices: [SAMPLE_INDEX],
       meta: sampleMeta(market.session),
     })),
+    getIndices: read(({ market }) => ({ indices: [indexLevel(market)] })),
     getOverview: read(({ views }) => views.overview()),
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
     getBars: (symbol, timeframe, { signal } = {}) =>
       respond(({ market }) => {
+        if (symbol === SAMPLE_INDEX.symbol) {
+          const bars = indexBars(market, timeframe);
+          return { symbol, timeframe, bars, meta: sampleMeta(market.session) };
+        }
         if (!market.has(symbol)) {
           throw new ApiError("unknown_symbol", `${symbol} is not in the sample market.`, 404);
         }
@@ -117,15 +124,21 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     streamQuotes: (symbols, { onQuotes, onState }) => {
       const { market } = world();
       market.sync();
-      const wanted = [...new Set(symbols)].filter((symbol) => market.has(symbol));
+      const wanted = [...new Set(symbols)].filter(
+        (symbol) => market.has(symbol) || symbol === SAMPLE_INDEX.symbol,
+      );
       const send = (names: string[]) => {
         if (!names.length) return;
-        const quotes = names.map((symbol) => market.quote(symbol));
+        const quotes = names.map((symbol) =>
+          symbol === SAMPLE_INDEX.symbol ? indexQuote(market) : market.quote(symbol),
+        );
         onQuotes({ quotes, meta: sampleMeta(market.session) });
       };
       onState("live");
       send(wanted);
-      return market.stream((changed) => send(wanted.filter((symbol) => changed.has(symbol))));
+      return market.stream((changed) =>
+        send(wanted.filter((symbol) => changed.has(symbol) || symbol === SAMPLE_INDEX.symbol)),
+      );
     },
 
     getEvents: (limit, { signal, ...filter } = {}) =>

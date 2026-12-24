@@ -325,3 +325,32 @@ describe("ChartPanel", () => {
     expect(charts[1]?.remove).toHaveBeenCalledOnce();
   });
 });
+
+it("draws an index with its name and its sample mark, and no volume, Buy or Sell", async () => {
+  usePreferences.setState({ symbol: "INDEX:SAMPLE" });
+  renderPanel(
+    <ChartPanel />,
+    backend({
+      getAccount: () => Promise.resolve(makeAccount({ synthetic: false })),
+      listInstruments: () =>
+        Promise.resolve({
+          instruments: [],
+          indices: [
+            {
+              symbol: "INDEX:SAMPLE",
+              name: "Sample Market Index",
+              sector: "",
+              exchange: "INDEX",
+              isin: null,
+            },
+          ],
+          meta: SAMPLE_META,
+        }),
+    }),
+  );
+  expect(await ready()).not.toHaveTextContent("Vol");
+  expect(await screen.findByText("Sample Market Index")).toBeInTheDocument();
+  expect(screen.getByText("Sample")).toBeVisible();
+  expect(screen.getByText("An index can't be bought or sold")).toBeVisible();
+  expect(screen.queryByRole("button", { name: /^(Buy|Sell)/ })).toBeNull();
+});

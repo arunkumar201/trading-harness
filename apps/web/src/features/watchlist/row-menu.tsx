@@ -10,7 +10,7 @@ import {
   DropdownMenuShortcut,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { labelOf } from "@/lib/instrument";
+import { isIndex, labelOf } from "@/lib/instrument";
 
 export type RowAction = "buy" | "sell" | "up" | "down" | "remove";
 
@@ -49,9 +49,13 @@ export function RowMenu({ symbol, tabbable, onAction }: Props) {
           acted.current = false;
         }}
       >
-        <Item label="Buy" keys="B" onSelect={() => act("buy")} />
-        <Item label="Sell" keys="S" onSelect={() => act("sell")} />
-        <DropdownMenuSeparator />
+        {!isIndex(symbol) && (
+          <>
+            <Item label="Buy" keys="B" onSelect={() => act("buy")} />
+            <Item label="Sell" keys="S" onSelect={() => act("sell")} />
+            <DropdownMenuSeparator />
+          </>
+        )}
         <Item label="Move up" keys="Alt ↑" onSelect={() => act("up")} />
         <Item label="Move down" keys="Alt ↓" onSelect={() => act("down")} />
         <DropdownMenuSeparator />

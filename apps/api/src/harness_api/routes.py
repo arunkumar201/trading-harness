@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
-from harness.market import OverviewData, UnknownSymbol, listings
+from harness.market import INDEX, OverviewData, UnknownSymbol, listings
 from harness.paper import AccountSnapshot, OrderView, TradingState, utc_now
 from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
@@ -40,6 +40,7 @@ from harness_api.data_status import daily_status
 from harness_api.db import is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
+from harness_api.indices import index_bars, index_list, index_names
 from harness_api.quotes import LivePrices
 from harness_api.services import Services
 from harness_api.setup_hints import setup_hint
@@ -352,9 +353,24 @@ async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response
 )
 async def instruments(app: App) -> Response:
     def compute() -> bytes:
-        return dumps({"instruments": listings(app.provider), "meta": app.provider.meta()})
+        return dumps(
+            {
+                "instruments": listings(app.provider),
+                "indices": index_names(app.provider),
+                "meta": app.provider.meta(),
+            }
+        )
 
     return json_response(await app.market_cache.get("instruments", compute))
+
+
+@api.get(
+    "/market/indices", response_model=schemas.IndexList, tags=["market"], dependencies=[VIEWER]
+)
+async def indices(app: App) -> Response:
+    return json_response(
+        await app.market_cache.get("indices", lambda: dumps(index_list(app.provider)))
+    )
 
 
 @api.get("/market/overview", response_model=OverviewData, tags=["market"], dependencies=[VIEWER])
@@ -400,6 +416,14 @@ async def bars(
 ) -> Response:
     """Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``."""
     symbol = symbol.strip().upper().removeprefix("NSE:")
+    if symbol.startswith(INDEX):
+        if interval != "1d":
+            raise ApiError(404, "not_found", "An index has one level a day here.")
+        return json_response(
+            await app.market_cache.get(
+                f"bars:{symbol}:{days}", lambda: dumps(index_bars(app.provider, symbol, days))
+            )
+        )
     if not _LISTING.fullmatch(symbol):
         raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
     if interval != "1d":

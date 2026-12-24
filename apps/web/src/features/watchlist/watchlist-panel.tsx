@@ -3,6 +3,7 @@ import { useCallback, useMemo } from "react";
 import { useAccountIsSample, useInstruments } from "@/api/queries";
 import { EmptyState } from "@/components/panel-states";
 import { SamplePricesBadge } from "@/components/sample-prices-badge";
+import { withCharts } from "@/lib/instrument";
 import { useWatchSymbols } from "@/live/hooks";
 import { usePreferences, watchedIn } from "@/workspace/preferences";
 import { useWatchlistUnsaved } from "@/workspace/use-watchlist-sync";
@@ -21,7 +22,7 @@ export function WatchlistPanel() {
   const saidAbove = useAccountIsSample();
   const { data } = useInstruments();
   const names = useMemo(
-    () => new Map(data?.instruments.map(({ symbol, name }) => [symbol, name])),
+    () => new Map(withCharts(data).map(({ symbol, name }) => [symbol, name])),
     [data],
   );
   const rows = useRowControls(watchlist);

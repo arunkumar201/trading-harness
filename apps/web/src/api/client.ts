@@ -38,6 +38,7 @@ import type {
   Layout,
   SharedLayout,
   LimitSet,
+  IndexList,
   MarketOverview,
   MarketRegime,
   NewLink,
@@ -106,6 +107,8 @@ export interface HarnessApi {
   runTool(name: string, args: object, options?: CallOptions): Promise<ToolResult>;
 
   listInstruments(options?: CallOptions): Promise<InstrumentList>;
+  /** Empty when there are no levels, as beside real prices. */
+  getIndices(options?: CallOptions): Promise<IndexList>;
   getOverview(options?: CallOptions): Promise<MarketOverview>;
   getRegime(options?: CallOptions): Promise<MarketRegime>;
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */

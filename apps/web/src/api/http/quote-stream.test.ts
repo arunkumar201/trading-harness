@@ -44,6 +44,24 @@ const settle = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
 beforeEach(() => void vi.useFakeTimers({ now: Date.parse("2026-12-22T00:00:00Z") }));
 afterEach(() => void vi.useRealTimers());
 
+it("sends the closes of an index beside the live stocks, as part of the same feed", async () => {
+  const stream = eventStream();
+  const daily = { ...dailyBars("INDEX:SAMPLE", [10, 11]), meta: { ...META, source: "Index" } };
+  const { fetch, paths } = fakeBackend(({ path }) =>
+    path.includes("/stream") ? stream.response : json(daily),
+  );
+  const feed = listen(createHttpApi({ fetch }), ["INDEX:SAMPLE", "TCS"]);
+  stream.send("quotes", batch(10));
+  await settle();
+  expect(paths()).toContain("/api/v1/market/stream?symbols=TCS");
+  const quotes = feed.batches.flatMap((next) => next.quotes);
+  expect(quotes.find(({ symbol }) => symbol === "INDEX:SAMPLE")?.is_close).toBe(true);
+  expect(feed.names()).toEqual(["connecting", "live"]);
+  await settle(60_000);
+  expect(feed.batches.at(-1)?.meta.source).toBe(META.source);
+  feed.stop();
+});
+
 describe("the live stream", () => {
   it("goes live with the first prices and gives times in Unix ms", async () => {
     const stream = eventStream();

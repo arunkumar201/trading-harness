@@ -11,7 +11,7 @@ import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { labelOf } from "@/lib/instrument";
+import { isIndex, labelOf, withCharts } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 import { SectionMenu } from "@/workspace/section-menu";
@@ -34,7 +34,7 @@ interface ChartHeaderProps {
 
 export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: ChartHeaderProps) {
   const wide = useMediaQuery("(min-width: 1024px)");
-  const name = useInstruments().data?.instruments.find((item) => item.symbol === symbol)?.name;
+  const name = withCharts(useInstruments().data).find((item) => item.symbol === symbol)?.name;
 
   // The bar at the top already says it when everything is a sample.
   const alone = useAccount(selectSynthetic).data === false;
@@ -66,8 +66,16 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: 
           <CloseNote symbol={symbol} className="block" />
         </div>
         <div className="ml-auto flex gap-1 @3xl:order-last">
-          <TradeButton symbol={symbol} side="BUY" />
-          <TradeButton symbol={symbol} side="SELL" />
+          {isIndex(symbol) ? (
+            <span className="self-center text-xs text-muted-foreground">
+              An index can&apos;t be bought or sold
+            </span>
+          ) : (
+            <>
+              <TradeButton symbol={symbol} side="BUY" />
+              <TradeButton symbol={symbol} side="SELL" />
+            </>
+          )}
           {wide && <SectionMenu id="chart" />}
         </div>
         {/* A line of their own where they would squeeze the price. */}

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { TIMEFRAMES, type Bar, type Quote, type QuoteBatch, type Timeframe } from "../../types";
 import type { SampleApiOptions } from "../index";
-import { TUESDAY, testApi, testClock } from "../testing";
+import { TUESDAY, testApi, testClock, ticket } from "../testing";
 import { clockAt, isoDate, sessionAt } from "./session";
 
 const MINUTE = 60_000;
@@ -271,4 +271,26 @@ it("moves prices for someone who only polls", async () => {
 it("stands still at the last minute of the date once it is over", () => {
   const session = sessionAt(TUESDAY);
   expect(clockAt(TUESDAY + 20 * HOUR, session)).toMatchObject({ minute: 884 });
+});
+
+it("has a made-up index, called Sample, with a daily chart and no orders", async () => {
+  const api = testApi();
+  const { instruments, indices } = await api.listInstruments();
+  expect(indices?.map(({ symbol, name }) => [symbol, name])).toEqual([
+    ["INDEX:SAMPLE", "Sample Market Index"],
+  ]);
+  expect(instruments.some(({ symbol }) => symbol.startsWith("INDEX:"))).toBe(false);
+
+  const [index] = (await api.getIndices()).indices;
+  const { bars, meta } = await api.getBars("INDEX:SAMPLE", "1d");
+  expect(index).toMatchObject({ synthetic: true, level: bars.at(-1)?.close });
+  expect(meta.synthetic).toBe(true);
+  expect(bars.length).toBeGreaterThan(700);
+  expect(bars.every(({ open, high, low, close }) => low <= open && close <= high)).toBe(true);
+  await expect(api.getBars("INDEX:SAMPLE", "5m")).rejects.toMatchObject({
+    code: "unsupported_timeframe",
+  });
+  const order = await api.placeOrder(ticket({ symbol: "INDEX:SAMPLE" }));
+  expect(order.status).toBe("REJECTED");
+  expect(order.reason).toMatch(/SAMPLE is a market index.*can't be bought or sold/);
 });

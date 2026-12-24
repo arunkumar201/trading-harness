@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useInstruments } from "@/api/queries";
 import { PORTFOLIO_PARAM } from "@/features/trading/url-params";
+import { withCharts } from "@/lib/instrument";
 
 import { placeOf, tabFor, useIntents, usePreferences } from "./preferences";
 import { hiddenSections, hideExactly, SECTIONS } from "./sections";
@@ -86,7 +87,7 @@ export function useUrlSync(wide: boolean): boolean {
 
   useLayoutEffect(() => {
     const asked: View = { symbol, interval, left, dock, right, hide, list, backtest, research };
-    const symbols = data?.instruments.map((item) => item.symbol) ?? [];
+    const symbols = withCharts(data).map((item) => item.symbol);
     isShowing.current = true;
     show(asked, symbols);
     if (wide && panel) usePreferences.setState(tabFor(placeOf(panel).panel));

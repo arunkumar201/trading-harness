@@ -7,6 +7,7 @@ import type {
   EventLink,
   EventsData,
   ImpactsData,
+  IndexList,
   InstrumentList,
   MarketOverview,
   MarketRegime,
@@ -60,11 +61,29 @@ export const servicesData = object<ServicesData>({
   live_trading: flag,
 });
 
+const instruments = list(
+  object({ symbol: stockKey, name: text, sector: text, exchange: text, isin: nullable(text) }),
+);
+
 export const instrumentList = object<InstrumentList>({
-  instruments: list(
-    object({ symbol: stockKey, name: text, sector: text, exchange: text, isin: nullable(text) }),
-  ),
+  instruments,
+  indices: withDefault(instruments, []),
   meta: dataMeta,
+});
+
+export const indexList = object<IndexList>({
+  indices: list(
+    object({
+      symbol: stockKey,
+      name: text,
+      date: text,
+      level: number,
+      change: nullable(number),
+      change_pct: nullable(number),
+      source: text,
+      synthetic: flag,
+    }),
+  ),
 });
 
 const mover = object<Mover>({

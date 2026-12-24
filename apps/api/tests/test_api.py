@@ -457,6 +457,8 @@ async def test_empty_price_store_is_explained(database_url: str, tmp_path: Path)
         for path in ("market/overview", "market/instruments", "market/screener", "paper/account"):
             reply = await client.get(f"/api/v1/{path}")
             assert reply.status_code == 400 and "No NSE prices are loaded" in reply.text
+        # A sample beside real prices could pass for a real index.
+        assert (await client.get("/api/v1/market/indices")).json() == {"indices": []}
         assert (await client.get("/api/v1/services")).status_code == 200
         chat = await client.post("/api/v1/chat", json={"message": "/help"})
         assert "event: done" in chat.text
@@ -502,6 +504,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/tools",
         "POST /api/v1/tools/{name}",
         "GET /api/v1/market/instruments",
+        "GET /api/v1/market/indices",
         "GET /api/v1/market/overview",
         "GET /api/v1/market/regime",
         "GET /api/v1/market/screener",
@@ -676,6 +679,33 @@ async def test_text_about_a_null_character_is_fine(client: Client) -> None:
         "/api/v1/paper/kill-switch", content=body, headers={"Content-Type": "application/json"}
     )
     assert reply.json()["kill_switch"] == {"engaged": True, "reason": r"it sent \u0000"}
+
+
+async def test_an_index_has_a_level_and_a_chart_but_takes_no_order(client: Client) -> None:
+    (index,) = (await client.get("/api/v1/market/indices")).json()["indices"]
+    assert (index["symbol"], index["name"]) == ("INDEX:SAMPLE", "Sample Market Index")
+    assert index["synthetic"] is True and index["available_at"] == "2026-12-18T10:00:00Z"
+    listed = (await client.get("/api/v1/market/instruments")).json()
+    assert [(i["symbol"], i["name"]) for i in listed["indices"]] == [
+        ("INDEX:SAMPLE", "Sample Market Index")
+    ]
+    assert not [i for i in listed["instruments"] if i["symbol"].startswith("INDEX:")]
+
+    series = (await client.get("/api/v1/market/bars/INDEX:SAMPLE?days=30")).json()
+    before, last = series["bars"][-2:]
+    assert series["symbol"] == "INDEX:SAMPLE" and series["meta"]["synthetic"] is True
+    assert (last["date"], last["close"]) == (index["date"], index["level"])
+    assert index["change"] == pytest.approx(last["close"] - before["close"], abs=0.005)
+    assert (await client.get("/api/v1/market/bars/INDEX:NIFTY")).status_code == 404
+    today = await client.get("/api/v1/market/bars/INDEX:SAMPLE?interval=5m")
+    assert (today.status_code, today.json()["error"]["code"]) == (404, "not_found")
+
+    for symbol in ("INDEX:SAMPLE", " index:sample"):
+        order = {**ORDER, "symbol": symbol, "client_order_id": "index-1"}
+        refused = await client.post("/api/v1/paper/orders", json=order)
+        assert (refused.status_code, refused.json()["error"]["code"]) == (400, "tool_error")
+        assert "SAMPLE is a market index" in refused.json()["error"]["message"]
+    assert (await client.get("/api/v1/paper/orders")).json()["orders"] == []
 
 
 async def test_a_bse_stock_works_like_an_nse_one(client: Client) -> None:

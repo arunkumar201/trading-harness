@@ -1,5 +1,6 @@
+import { isIndex } from "@/lib/instrument";
 import { ApiError, type QuoteStreamHandlers } from "../client";
-import type { FeedState, QuoteBatch } from "../types";
+import type { DataMeta, FeedState, QuoteBatch } from "../types";
 import { sleep } from "./async";
 import type { DailyQuotes } from "./daily-quotes";
 import { decoded, parseJson } from "./errors";
@@ -35,6 +36,7 @@ export class QuoteSubscription {
   private readonly handlers: QuoteStreamHandlers;
   private readonly closing = new AbortController();
   private readonly query: string;
+  private readonly dailyOnly: boolean;
   private failures = 0;
   private told = "";
 
@@ -43,7 +45,10 @@ export class QuoteSubscription {
     daily: DailyQuotes,
     symbols: readonly string[],
     handlers: QuoteStreamHandlers,
+    /** Skips the live sources. */
+    dailyOnly = false,
   ) {
+    this.dailyOnly = dailyOnly;
     this.transport = transport;
     this.daily = daily;
     this.symbols = symbols;
@@ -68,6 +73,7 @@ export class QuoteSubscription {
     const { signal } = this.closing;
     const { transport } = this;
     try {
+      if (this.dailyOnly) return await this.sendCloses();
       const streamed = await transport.optional("quote stream", () => this.readStream());
       if (streamed) return 0;
       const batch = await transport.optional("quotes", () =>
@@ -77,14 +83,19 @@ export class QuoteSubscription {
         this.deliver(batch, "delayed", POLLED);
         return QUOTES_EVERY_MS;
       }
-      this.deliver(await this.daily.load(this.symbols, signal), "delayed", LAST_CLOSE);
-      return DAILY_EVERY_MS;
+      return await this.sendCloses();
     } catch (error) {
       if (signal.aborted) return 0;
       this.failures += 1;
       this.tell("offline", error instanceof ApiError ? error.message : LOST);
       return retryDelay(this.failures);
     }
+  }
+
+  private async sendCloses(): Promise<number> {
+    const batch = await this.daily.load(this.symbols, this.closing.signal);
+    this.deliver(batch, "delayed", LAST_CLOSE);
+    return DAILY_EVERY_MS;
   }
 
   /** Resolves true after a long silence, to connect again at once. Any other end rejects. */
@@ -132,4 +143,37 @@ export class QuoteSubscription {
     this.told = news;
     this.handlers.onState(state, detail);
   }
+}
+
+/**
+ * An index has one level a day and is on no live source, so its closes come beside the stocks'
+ * stream. What is said of the feed is about the stocks, while there are any.
+ */
+export function streamWithIndices(
+  transport: Transport,
+  daily: DailyQuotes,
+  symbols: readonly string[],
+  handlers: QuoteStreamHandlers,
+): () => void {
+  const indices = symbols.filter(isIndex);
+  const stocks = symbols.filter((symbol) => !isIndex(symbol));
+  const subscriptions: QuoteSubscription[] = [];
+  let feed: DataMeta | null = null;
+  if (stocks.length) {
+    const onQuotes = (batch: QuoteBatch) => {
+      feed = batch.meta;
+      handlers.onQuotes(batch);
+    };
+    subscriptions.push(new QuoteSubscription(transport, daily, stocks, { ...handlers, onQuotes }));
+  }
+  if (indices.length) {
+    const beside: QuoteStreamHandlers = {
+      onState: () => {},
+      onQuotes: (batch) => handlers.onQuotes({ ...batch, meta: feed ?? batch.meta }),
+    };
+    const own = stocks.length ? beside : handlers;
+    subscriptions.push(new QuoteSubscription(transport, daily, indices, own, true));
+  }
+  for (const subscription of subscriptions) void subscription.start();
+  return () => subscriptions.forEach((subscription) => subscription.stop());
 }

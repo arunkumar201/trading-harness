@@ -2,7 +2,7 @@ import { act, screen, within } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import type { HarnessApi } from "@/api/client";
-import type { MarketOverview, MarketRegime } from "@/api/types";
+import type { IndexLevel, MarketOverview, MarketRegime } from "@/api/types";
 import { makeAccount, renderPanel, SAMPLE_META } from "@/test/render";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -42,7 +42,18 @@ const regime: MarketRegime = {
   members: 50,
   meta: SAMPLE_META,
 };
+const level: IndexLevel = {
+  symbol: "INDEX:SAMPLE",
+  name: "Sample Market Index",
+  date: "2026-12-22",
+  level: 1234.5,
+  change: -6.2,
+  change_pct: -0.5,
+  source: "Average price of the sample stocks",
+  synthetic: true,
+};
 const backend = {
+  getIndices: async () => ({ indices: [] }),
   getOverview: async () => overview,
   getRegime: async () => regime,
 } satisfies Partial<HarnessApi>;
@@ -86,6 +97,38 @@ it("shows a dash with the reason where there is too little history", async () =>
     "(40 sessions, too few)",
   );
   expect(strip()).toHaveTextContent("Universe index– Needs two sessions of prices.");
+});
+
+it("shows the index with its change and its own sample mark, and opens its chart", async () => {
+  const { user } = renderPanel(<MarketStrip />, {
+    ...backend,
+    getIndices: async () => ({ indices: [level] }),
+    getAccount: async () => makeAccount(), // the strip above says "Sample" for the rest
+  });
+  const index = await within(strip()).findByRole("button", { name: /Sample Market Index/ });
+  expect(index).toHaveTextContent("Sample Market Index1,234.50-0.50%Sample");
+  await user.click(index);
+  expect(usePreferences.getState().symbol).toBe("INDEX:SAMPLE");
+});
+
+it("says that there is no index data, and shows no zero for it", async () => {
+  renderPanel(<MarketStrip />, backend);
+  expect(await within(strip()).findByText("No index data")).toBeVisible();
+  expect(strip()).not.toHaveTextContent(/0\.00/);
+});
+
+it("shows a dash for the change of an index with one level", async () => {
+  const first = { ...level, change: null, change_pct: null };
+  renderPanel(<MarketStrip />, { ...backend, getIndices: async () => ({ indices: [first] }) });
+  expect(await within(strip()).findByRole("button")).toHaveTextContent("1,234.50–");
+});
+
+it("says which index the market mood is about", async () => {
+  renderPanel(<MarketStrip />, {
+    ...backend,
+    getRegime: async () => ({ ...regime, index: "Equal-weight universe" }),
+  });
+  expect(await within(strip()).findByText("by Equal-weight universe")).toBeInTheDocument();
 });
 
 it("says which part didn't load and offers to try again", async () => {

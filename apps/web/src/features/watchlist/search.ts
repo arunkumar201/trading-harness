@@ -1,5 +1,5 @@
 import type { Instrument } from "@/api/types";
-import { compareKeys, exchangeOf, EXCHANGES, tickerOf } from "@/lib/instrument";
+import { compareKeys, marketOf, MARKETS, tickerOf } from "@/lib/instrument";
 
 /** Lower is better, null is no match. A typed symbol should beat a company that merely contains it. */
 function rank(instrument: Instrument, query: string): number | null {
@@ -22,10 +22,10 @@ export function searchInstruments(
   if (!typed) return [];
   // "bse tcs" and "BSE:TCS" ask for one exchange. "bse" alone may be the start of a name.
   const [first, ...rest] = typed.split(/[:\s]+/);
-  const exchange = rest.length ? EXCHANGES.find((name) => name.toLowerCase() === first) : undefined;
+  const exchange = rest.length ? MARKETS.find((name) => name.toLowerCase() === first) : undefined;
   const query = exchange ? rest.join(" ") : typed;
   return instruments
-    .filter(({ symbol }) => !exchange || exchangeOf(symbol) === exchange)
+    .filter(({ symbol }) => !exchange || marketOf(symbol) === exchange)
     .flatMap((instrument) => {
       const score = rank(instrument, query);
       return score === null ? [] : [{ instrument, score }];

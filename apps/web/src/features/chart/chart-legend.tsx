@@ -46,10 +46,13 @@ const NEWS_SHOWN = 3;
 export function ChartLegend({
   store,
   notes,
+  hasVolume,
 }: {
   store: StoreApi<LegendState>;
   /** What the paper account has in this stock. */
   notes: readonly string[];
+  /** False for an index, which nobody trades. */
+  hasVolume: boolean;
 }) {
   const reading = useStore(store, (state) => state.reading);
   const indicators = useChartSettings((state) => state.indicators);
@@ -73,7 +76,7 @@ export function ChartLegend({
         <span className={toneClass(change)}>
           {formatSignedPrice(change)} ({formatPercent(percent)})
         </span>
-        {indicators.volume && <Value label="Vol" value={formatCompact(bar.volume)} />}
+        {indicators.volume && hasVolume && <Value label="Vol" value={formatCompact(bar.volume)} />}
       </div>
       <div className="flex w-fit flex-wrap gap-x-2.5 bg-card/80">
         {ENTRIES.filter((entry) => indicators[entry.indicator]).map(({ key, label, color }) => (

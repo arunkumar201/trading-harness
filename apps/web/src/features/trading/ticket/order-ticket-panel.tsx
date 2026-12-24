@@ -4,9 +4,10 @@ import { useAccount, useAccountIsSample } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { AccountSnapshot } from "@/api/types";
 import { CloseNote, LiveChangePct, LivePrice, PriceMarks } from "@/components/live-price";
-import { ErrorState, LoadingState } from "@/components/panel-states";
+import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { SymbolName } from "@/components/symbol-name";
+import { isIndex, tickerOf } from "@/lib/instrument";
 import { useWatchSymbols } from "@/live/hooks";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
@@ -102,7 +103,12 @@ export function OrderTicketPanel() {
           onClose={placement.clear}
         />
       )}
-      {account.data ? (
+      {isIndex(session.symbol) ? (
+        <EmptyState title="An index can't be bought or sold">
+          {tickerOf(session.symbol)} is a number that sums up many stocks. Pick a stock to place a
+          paper order.
+        </EmptyState>
+      ) : account.data ? (
         <TicketForm
           key={session.id}
           symbol={session.symbol}

@@ -215,6 +215,17 @@ async def test_plain_words_start_research(client: Client) -> None:
     assert "Research on ZELQORA has started" in said(events)
 
 
+@pytest.mark.parametrize(
+    "message", ["/buy INDEX:SAMPLE 10", "buy 10 SAMPLE INDEX", "sell 5 of sample market index"]
+)
+async def test_an_order_for_an_index_is_refused_with_the_reason(
+    client: Client, message: str
+) -> None:
+    answer = said(await client.ask(message))
+    assert "is a market index" in answer and "can't be bought or sold" in answer
+    assert (await client.get("/api/v1/paper/orders")).json()["orders"] == []
+
+
 async def test_a_plain_order_becomes_a_draft_and_nothing_more(client: Client) -> None:
     events = await client.ask("Please buy 10 ZELQORA and sell 5 NIMBRASK")
     (refused, made) = sorted(ended(events), key=lambda end: end["ok"])

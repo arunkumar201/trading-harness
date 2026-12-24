@@ -212,3 +212,22 @@ it("keeps several watchlists by name", async () => {
     { name: "Metals", symbols: ["TATASTEEL"] },
   ]);
 });
+
+it("finds an index and watches it, with no way to buy it", async () => {
+  const index = {
+    symbol: "INDEX:SAMPLE",
+    name: "Sample Market Index",
+    sector: "",
+    exchange: "INDEX",
+    isin: null,
+  };
+  const { user } = renderPanel(<WatchlistPanel />, {
+    listInstruments: () => Promise.resolve({ instruments, indices: [index], meta: SAMPLE_META }),
+  });
+  await screen.findByText("Infosys");
+  await user.type(screen.getByRole("combobox"), "index sam{Enter}");
+  expect(watched()).toContain("INDEX:SAMPLE");
+  await user.click(screen.getByRole("button", { name: "Actions for SAMPLE INDEX" }));
+  expect(await screen.findByRole("menuitem", { name: "Remove" })).toBeVisible();
+  expect(screen.queryByRole("menuitem", { name: "Buy" })).toBeNull();
+});

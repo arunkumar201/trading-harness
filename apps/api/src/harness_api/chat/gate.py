@@ -19,6 +19,7 @@ from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
+from harness.market import INDEX
 from harness.tools import Effect, Tool, ToolError
 from harness_research.asked import read_permission
 from pydantic import ValidationError
@@ -80,6 +81,8 @@ class Symbols:
             symbol = f"BSE:{symbol.removesuffix(' BSE')}"
         if symbol in self._names:
             return symbol
+        if symbol.endswith(" INDEX"):  # the paper account then says why not
+            return f"{INDEX}{symbol.removesuffix(' INDEX')}"
         hits = [
             s
             for s, n in self._companies.items()

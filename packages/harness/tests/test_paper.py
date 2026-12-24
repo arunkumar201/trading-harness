@@ -9,7 +9,7 @@ from decimal import Decimal
 import harness.paper
 import pytest
 from harness.market import UnknownSymbol
-from harness.paper import OrderTicket, OrderView, PaperAccount, RiskLimits
+from harness.paper import OrderRefused, OrderTicket, OrderView, PaperAccount, RiskLimits
 from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
@@ -273,6 +273,17 @@ def test_symbol_problems() -> None:
         acc.place_order(buy("ZZZ"))
     refused = acc.place_order(buy("B"))
     assert (refused.status, refused.reason_code) == ("REJECTED", "NOT_TRADABLE")
+
+
+@pytest.mark.parametrize("ticket", [buy("INDEX:A"), sell(" index:a ")])
+def test_an_index_takes_no_order_and_changes_nothing(ticket: OrderTicket) -> None:
+    acc = account({"A": [100, 100], "INDEX:A": [100, 100]})  # even with a price
+    before = acc.to_state()
+    for ask in (acc.place_order, acc.preview):
+        with pytest.raises(OrderRefused, match="A is a market index") as refused:
+            ask(ticket)
+        assert refused.value.code == "NOT_TRADABLE"
+    assert acc.to_state() == before
 
 
 @pytest.mark.parametrize(

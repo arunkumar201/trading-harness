@@ -5,11 +5,10 @@ import { useInstruments } from "@/api/queries";
 import type { Instrument } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
+import { withCharts } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 
 import { searchInstruments } from "./search";
-
-const NO_INSTRUMENTS: Instrument[] = [];
 
 interface Props {
   watchlist: readonly string[];
@@ -25,7 +24,7 @@ export function AddSymbol({ watchlist, inputRef, onPick }: Props) {
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState(0);
 
-  const instruments = data?.instruments ?? NO_INSTRUMENTS;
+  const instruments = useMemo(() => withCharts(data), [data]);
   const matches = useMemo(() => searchInstruments(instruments, text), [instruments, text]);
   const showing = open && text.trim() !== "";
   const current = showing ? matches[cursor] : undefined;

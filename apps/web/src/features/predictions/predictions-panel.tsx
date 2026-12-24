@@ -1,5 +1,7 @@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { EmptyState } from "@/components/panel-states";
 import { sessionsText } from "@/lib/forecast-words";
+import { isIndex } from "@/lib/instrument";
 import { usePreferences } from "@/workspace/preferences";
 
 import { RankingsView } from "./rankings-view";
@@ -19,7 +21,15 @@ export function PredictionsPanel() {
     <div className="@container flex h-full min-h-0 flex-col">
       <Controls />
       {/* Another stock starts at the top, with nothing of the last one open. */}
-      {view === "stock" ? <StockView key={symbol} symbol={symbol} /> : <RankingsView />}
+      {view === "rankings" ? (
+        <RankingsView />
+      ) : isIndex(symbol) ? (
+        <EmptyState title="Nothing here for an index">
+          The models and the technical reading are about stocks. Pick one to see them.
+        </EmptyState>
+      ) : (
+        <StockView key={symbol} symbol={symbol} />
+      )}
     </div>
   );
 }
