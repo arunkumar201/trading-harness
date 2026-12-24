@@ -93,6 +93,7 @@ class Agent:
         self._graph = graph.compile()
 
     async def run(self, turn: Turn, history: list[tuple[str, str]]) -> None:
+        turn.check_chances(history)
         messages: list[AnyMessage] = [
             SystemMessage(SYSTEM_PROMPT.format(today=datetime.now(UTC).date().isoformat()))
         ]
@@ -105,6 +106,7 @@ class Agent:
             context=Context(turn),
             config={"recursion_limit": 2 * self._max_steps + 4},
         )
+        turn.stop_checking()  # what follows is the app's own words
         if not turn.text.strip():
             turn.say(EMPTY_REPLY)
         if turn.used_synthetic and not _MENTIONS_DEMO.search(turn.text):

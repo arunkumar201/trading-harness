@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 from harness.tools import ToolError, ToolResult
 
 from harness_api.auth.roles import role_for
+from harness_api.chat.chances import ChanceGate
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.plain import tidy
 from harness_api.context import caller
@@ -35,14 +36,32 @@ class Turn:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     used_synthetic: bool = False
     results: list[ToolResult] = field(default_factory=list)
+    chances: ChanceGate | None = None
+
+    def check_chances(self, history: Sequence[tuple[str, str]]) -> None:
+        """From now on a model writes the text, so hold each sentence until it is checked."""
+        self.chances = ChanceGate(self.message, history, self.results)
+
+    def stop_checking(self) -> None:
+        self.say_rest()
+        self.chances = None
 
     def say(self, text: str) -> None:
+        self._send(self.chances.take(text) if self.chances else text)
+
+    def say_rest(self) -> None:
+        """Send what is still being held for the check, now that the model has paused."""
+        if self.chances:
+            self._send(self.chances.rest())
+
+    def _send(self, text: str) -> None:
         if text:
             self.text += text
             self.emit("token", {"text": text})
 
     async def run_all(self, calls: list[Call]) -> list[ToolResult | ToolError]:
         """Run the calls of one step side by side. The answers keep the order of the calls."""
+        self.say_rest()
         for call in calls:
             self.emit(
                 "tool_start",
