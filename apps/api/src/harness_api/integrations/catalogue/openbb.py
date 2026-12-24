@@ -74,11 +74,12 @@ def _need_terms(chosen: OpenBBSettings) -> None:
 async def _connect(services: Services, chosen: OpenBBSettings) -> MacroConnector:
     from harness_api.openbb.connector import MacroConnector
     from harness_api.openbb.store import MacroStore
+    from harness_api.worker.queue import JobQueue
 
     _need_terms(chosen)
-    store = MacroStore(services.sessions)
+    store, queue = MacroStore(services.sessions), JobQueue(services.sessions)
     client = _client(services, chosen)
-    return MacroConnector(client, store, chosen.groups(), chat=chosen.chat_may_read)
+    return MacroConnector(client, store, queue, chosen.groups(), chat=chosen.chat_may_read)
 
 
 async def _check(services: Services, chosen: OpenBBSettings) -> tuple[Health, str]:

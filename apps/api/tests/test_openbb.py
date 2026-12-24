@@ -107,6 +107,16 @@ async def test_from_the_switch_to_the_screen(connect: Connect, monkeypatch: Any)
         progress = await collect(client)
         assert [text.split(":")[0] for text in progress["failed"]] == ["DHHNGSP"]
         assert not any(name.startswith("IND") for name in fake.asked)  # off until chosen
+        # It answers, yet not everything came, and the operator is told which and why.
+        await client.services.integrations.check()
+        (view,) = [
+            one
+            for one in (await client.get("/api/v1/integrations")).json()["integrations"]
+            if one["id"] == "openbb"
+        ]
+        state = next(one for one in view["processes"] if one["process"] == "api")
+        assert state["state"] == "degraded"
+        assert state["detail"].startswith("1 series could not be read last time. DHHNGSP: OpenBB")
 
         rows = {row["id"]: row for row in (await client.get(SERIES)).json()["series"]}
         assert (rows["DCOILBRENTEU"]["value"], rows["DCOILBRENTEU"]["previous"]) == (4.01, 4.02)

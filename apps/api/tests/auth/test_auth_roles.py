@@ -448,6 +448,11 @@ async def test_a_viewer_runs_the_tools_that_only_read(connect: Connect) -> None:
             for name in ("start_research", "draft_paper_order"):
                 assert (await run(role, name, WRITES[name])).status_code == 200, (role, name)
         assert code(await run("viewer", "nosuch", {})) == (403, "forbidden")
+        # One that is turned off is off for everyone, and more rights would not help.
+        client.services.registry.switch_off("worldmonitor")
+        for role in ("viewer", "trader"):
+            reply = await run(role, "get_world_market_data", {})
+            assert code(reply) == (400, "tool_error") and "isn't connected" in reply.text
         assert code(await run("trader", "nosuch", {})) == (404, "not_found")
 
         # The chat can run any tool and costs model money, so it stays with traders.
