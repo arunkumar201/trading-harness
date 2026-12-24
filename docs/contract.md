@@ -127,7 +127,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // StatusView {"overall":"ok|limited|problems|down","checked_at","parts":[{"key","title","state":"ok|limited|down|off","detail"}],
 //   "data":[{"key":"daily|live|forecasts|news","title","state":"ok|late|sample|none","as_of":"date"|null,"at":"ISO"|null,"detail"}]}
 //   "off" is what nobody switched on, and is no fault. "down" overall means that nothing can be saved. "limited" background work
-//   means that a job has waited longer than 10 minutes. With the database down, "data" has no forecasts and news.
+//   means that a job has waited longer than 10 minutes. The part `account_check` is the daily check of the paper account
+//   against its trades: "down" when a difference is not explained, "off" when no worker has made a check yet. With the
+//   database down, "data" has no forecasts and news.
 // GuideView {"hidden":bool,"workspace":[{"key","done"}],"you":[{"key","done"}]}. "workspace" is empty unless the caller is an admin,
 //   and "you" has only what the caller's role may do. "done" comes from what is stored, never from a tick.
 
@@ -755,6 +757,11 @@ bars made from the prices heard. Nothing queues, so a price can be skipped. Orde
 
 `worker` asks WorldMonitor for news every five minutes, as the job `collect_events:<time>`, and stores what is new with
 the stocks it bears on. The API stores new events too when someone opens the news, so it also works without a worker.
+
+From 16:00 IST on each trading day it compares the paper account of every active organisation with its trades, as the job
+`account_check:<day>:<organisation>`, and changes nothing in it. The job's `progress` is the report: `{"account","checked_at",
+"fills","ok","difference_count","differences":[..50 at most]}`. `fills` counts what `core` has booked, so it is 0 where the
+API trades by itself. A difference ends the job as `failed`. `GET /api/v1/status` shows the newest check. A day on which no worker ran has none.
 
 | Method and path | Returns |
 |---|---|

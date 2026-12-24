@@ -5,6 +5,16 @@
 When `core` started, it worked out the paper account again from its trades, and stored values differ. `core` stays
 stopped, so no order can be placed. Its log has them as `reconciliation_differences`.
 
+The worker looks too, after each trading day. It stops nothing: its job `account_check` fails, which raises
+[JobsFailing](jobs-failing.md), and the status page shows the first difference. All of them are in the job's report:
+
+```bash
+docker compose exec -T postgres psql -U harness -d harness -c \
+  "SELECT id, jsonb_pretty(progress::jsonb) FROM jobs WHERE kind = 'account_check' AND status = 'failed' ORDER BY id DESC LIMIT 5"
+```
+
+If only the worker found it, trading goes on: stop it in the app before you go on. The next daily check clears the status page.
+
 ## First check
 
 ```bash
