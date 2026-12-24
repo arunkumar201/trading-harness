@@ -419,6 +419,21 @@ class LayoutRow(Tenant, Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class SharedLayoutRow(Tenant, Base):
+    """A copy of a layout for everyone in the organisation. It stays when its maker leaves."""
+
+    __tablename__ = "shared_layouts"
+    __table_args__ = (UniqueConstraint("organisation_id", "owner", "name_key"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner: Mapped[str] = mapped_column(String(32))  # as in ``LayoutRow``
+    made_by: Mapped[str | None] = mapped_column(String(64))  # null for the owner's own login
+    name_key: Mapped[str] = mapped_column(String(200))
+    layout: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # harness_api.schemas.Layout
+    is_start: Mapped[bool] = mapped_column()  # what new people start with; at most one
+    shared_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class WatchlistRow(Tenant, Base):
     """The stocks a person watches, in their order. ``owner`` is as in ``LayoutRow``."""
 

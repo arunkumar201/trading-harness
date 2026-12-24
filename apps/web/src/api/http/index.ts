@@ -20,7 +20,14 @@ import { conversation, conversationList, conversationSummary, toolResult } from 
 import { DailyQuotes } from "./daily-quotes";
 import { dailySources } from "./data-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
-import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
+import {
+  layout,
+  layoutList,
+  savedWatchlist,
+  sharedLayout,
+  sharedLayoutList,
+  workspaceState,
+} from "./layout-shapes";
 import {
   announcementFeed,
   announcementsData,
@@ -256,6 +263,17 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/preferences/layouts", layout, { method: "POST", body }),
     deleteLayout: (name) =>
       http.send(`/api/v1/preferences/layouts?name=${id(name)}`, { method: "DELETE" }),
+    listSharedLayouts: async ({ signal } = {}) =>
+      (await http.json("/api/v1/preferences/layouts/shared", sharedLayoutList, { signal })).layouts,
+    shareLayout: (name) =>
+      http.json("/api/v1/preferences/layouts/shared", sharedLayout, {
+        method: "POST",
+        body: { name },
+      }),
+    stopSharingLayout: (shared) =>
+      http.send(`/api/v1/preferences/layouts/shared/${id(shared)}`, { method: "DELETE" }),
+    setStartLayout: (shared) =>
+      http.send("/api/v1/preferences/layouts/start", { method: "PUT", body: { id: shared } }),
     getWatchlist: ({ signal } = {}) =>
       http.json("/api/v1/preferences/watchlist", savedWatchlist, { signal }),
     saveWatchlist: (symbols, version) =>

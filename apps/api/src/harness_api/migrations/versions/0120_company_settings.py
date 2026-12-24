@@ -3,7 +3,7 @@
 Only adds, so the version before this one keeps working next to it.
 
 Revision ID: 0120
-Revises: 0070
+Revises: 0110
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0120"
-down_revision = "0070"
+down_revision = "0110"
 branch_labels = None
 depends_on = None
 

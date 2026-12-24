@@ -197,6 +197,47 @@ async def remove_layout(
 
 
 @api.get(
+    "/preferences/layouts/shared",
+    response_model=schemas.SharedLayoutList,
+    tags=["preferences"],
+    dependencies=[VIEWER],
+)
+async def shared_layouts(app: App, who: Who) -> Response:
+    """Those of everyone in the caller's organisation."""
+    return json_response({"layouts": await app.shared_layouts.all(who.user)})
+
+
+@api.post(
+    "/preferences/layouts/shared",
+    response_model=schemas.SharedLayout,
+    responses=CONFLICT,
+    tags=["preferences"],
+    dependencies=[TRADER],
+)
+async def share_layout(app: App, who: Who, body: schemas.ShareLayoutRequest) -> Response:
+    """Shares a copy of one of the caller's own."""
+    return json_response(await app.shared_layouts.share(who.user, body.name))
+
+
+@api.delete(
+    "/preferences/layouts/shared/{shared_id}",
+    status_code=204,
+    tags=["preferences"],
+    dependencies=[TRADER],
+)
+async def stop_sharing_layout(app: App, who: Who, shared_id: str) -> Response:
+    """The caller's own, or for an admin anyone's."""
+    await app.shared_layouts.remove(who.user, who.role, shared_id)
+    return Response(status_code=204)
+
+
+@api.put("/preferences/layouts/start", status_code=204, tags=["preferences"], dependencies=[ADMIN])
+async def choose_start_layout(app: App, body: schemas.StartLayoutRequest) -> Response:
+    await app.shared_layouts.start_with(body.id)
+    return Response(status_code=204)
+
+
+@api.get(
     "/preferences/watchlist",
     response_model=schemas.WatchlistView,
     tags=["preferences"],

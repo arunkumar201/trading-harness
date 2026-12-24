@@ -1,4 +1,4 @@
-import { cleanName, LAYOUT_VERSION } from "@/api/layout";
+import { cleanName, LAYOUT_VERSION, LONGEST_NAME, sameName } from "@/api/layout";
 import type { Layout } from "@/api/types";
 import { INDICATORS, useChartSettings, type IndicatorSettings } from "@/features/chart/settings";
 
@@ -23,6 +23,15 @@ const byPlace =
   (order: readonly string[]) =>
   (a: string, b: string): number =>
     order.indexOf(a) - order.indexOf(b);
+
+/** For a copy: the name, or the first of "Morning 2", "Morning 3" that is still free. */
+export function freeName(name: string, taken: readonly string[]): string {
+  for (let number = 1; ; number += 1) {
+    const end = number === 1 ? "" : ` ${number}`;
+    const free = `${cleanName([...name].slice(0, LONGEST_NAME - end.length).join(""))}${end}`;
+    if (!taken.some((other) => sameName(other, free))) return free;
+  }
+}
 
 /** Which tabs of the dock stand in the row, in which order. */
 export const readTabs = (names: readonly string[] = []) =>

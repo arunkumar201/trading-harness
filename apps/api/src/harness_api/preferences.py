@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 from typing import Any
 
@@ -9,11 +10,20 @@ from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from harness_api.db import LayoutRow, Sessions, UserRow, WatchlistRow, WorkspaceRow
+from harness_api.context import Role
+from harness_api.db import (
+    LayoutRow,
+    Sessions,
+    SharedLayoutRow,
+    UserRow,
+    WatchlistRow,
+    WorkspaceRow,
+)
 from harness_api.http import ApiError
-from harness_api.schemas import Layout, WatchlistView, Workspace, WorkspaceView
+from harness_api.schemas import Layout, SharedLayout, WatchlistView, Workspace, WorkspaceView
 
 MOST_LAYOUTS = 30
+MOST_SHARED = 100  # in one organisation
 _THE_OWNER = ""  # whoever signs in with the password from the settings; no user has this id
 
 
@@ -75,7 +85,98 @@ class LayoutStore:
                 .returning(LayoutRow.name_key)
             )
         if gone is None:
-            raise ApiError(404, "not_found", "There is no layout with that name.")
+            raise _no_layout()
+
+
+class SharedLayoutStore:
+    """Copies that everyone in the organisation can open. ``tenancy`` keeps out all others."""
+
+    def __init__(self, sessions: Sessions) -> None:
+        self._sessions = sessions
+
+    async def all(self, user: str) -> list[SharedLayout]:
+        async with self._sessions() as session:
+            owner = await _owner_id(session, user)
+            rows = await session.scalars(
+                select(SharedLayoutRow).order_by(SharedLayoutRow.name_key, SharedLayoutRow.id)
+            )
+            return [_shared(row, owner) for row in rows]
+
+    async def share(self, user: str, name: str) -> SharedLayout:
+        """Sharing the same one again replaces the copy, which stays the start if it was."""
+        key = _key(name)
+        try:
+            async with self._sessions.begin() as session:
+                owner = await _owner_id(session, user)
+                layout = await session.scalar(
+                    select(LayoutRow.layout).where(
+                        LayoutRow.owner == owner, LayoutRow.name_key == key
+                    )
+                )
+                if layout is None:
+                    raise _no_layout()
+                row = await session.scalar(
+                    select(SharedLayoutRow).where(
+                        SharedLayoutRow.owner == owner, SharedLayoutRow.name_key == key
+                    )
+                )
+                if row is None:
+                    count = await session.scalar(select(func.count()).select_from(SharedLayoutRow))
+                    if (count or 0) >= MOST_SHARED:
+                        raise ApiError(
+                            409,
+                            "conflict",
+                            f"Your company has shared {MOST_SHARED} layouts, which is the most.",
+                        )
+                    row = SharedLayoutRow(
+                        id=uuid.uuid4().hex, owner=owner, name_key=key, is_start=False
+                    )
+                    session.add(row)
+                row.made_by, row.layout, row.shared_at = user or None, layout, datetime.now(UTC)
+                await session.flush()
+                return _shared(row, owner)
+        except IntegrityError:  # shared from two computers at one moment
+            raise ApiError(409, "conflict", "That layout was just shared elsewhere.") from None
+
+    async def remove(self, user: str, role: Role | None, shared_id: str) -> None:
+        """Its maker or an admin. The layout it was copied from stays."""
+        async with self._sessions.begin() as session:
+            row = await session.get(SharedLayoutRow, shared_id)
+            if row is None:
+                raise _not_shared()
+            if role is not Role.ADMIN and row.owner != await _owner_id(session, user):
+                raise ApiError(403, "forbidden", "Only its maker or an admin can remove this.")
+            await session.execute(delete(SharedLayoutRow).where(SharedLayoutRow.id == shared_id))
+
+    async def start_with(self, shared_id: str | None) -> None:
+        """What new people see first. None is the usual screen."""
+        async with self._sessions.begin() as session:
+            ids = await session.scalars(
+                update(SharedLayoutRow)
+                .values(is_start=SharedLayoutRow.id == (shared_id or ""))
+                .returning(SharedLayoutRow.id)
+            )
+            if shared_id is not None and shared_id not in ids.all():
+                raise _not_shared()
+
+
+def _shared(row: SharedLayoutRow, owner: str) -> SharedLayout:
+    return SharedLayout(
+        id=row.id,
+        made_by=row.made_by,
+        is_mine=row.owner == owner,
+        is_start=row.is_start,
+        shared_at=row.shared_at,
+        layout=Layout.model_validate(row.layout),
+    )
+
+
+def _no_layout() -> ApiError:
+    return ApiError(404, "not_found", "There is no layout with that name.")
+
+
+def _not_shared() -> ApiError:
+    return ApiError(404, "not_found", "That layout is not shared any more.")
 
 
 class WatchlistStore:

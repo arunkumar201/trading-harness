@@ -219,6 +219,29 @@ async def test_nobody_reaches_the_records_of_another_organisation(connect: Conne
         assert (await first.get(run)).json()["state"] == "queued"
 
 
+async def test_a_shared_layout_stays_inside_its_organisation(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        layouts = "/api/v1/preferences/layouts"
+        shared, start = f"{layouts}/shared", f"{layouts}/start"
+        ids = []
+        for client in (first, other):  # both have one of the same name, made by an "asha"
+            await make_records(client)
+            made = await client.post(shared, json={"name": "Mine"})
+            ids.append(made.json()["id"])
+            assert (await client.put(start, json={"id": ids[-1]})).status_code == 204
+
+        async def seen() -> list[list[tuple[str, bool]]]:
+            answers = [(await client.get(shared)).json() for client in (first, other)]
+            return [[(one["id"], one["is_start"]) for one in a["layouts"]] for a in answers]
+
+        assert await seen() == [[(ids[0], True)], [(ids[1], True)]]
+        # Also with the right id, neither admin removes or chooses the other's.
+        assert (await other.delete(f"{shared}/{ids[0]}")).status_code == 404
+        assert (await other.put(start, json={"id": ids[0]})).status_code == 404
+        assert (await other.put(start, json={"id": None})).status_code == 204
+        assert await seen() == [[(ids[0], True)], [(ids[1], False)]]
+
+
 async def test_the_same_backtest_in_two_organisations_is_two_runs(connect: Connect) -> None:
     async with two(connect) as (first, other):
         ids = {(await make_records(client))["backtest"] for client in (first, other)}

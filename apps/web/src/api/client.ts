@@ -35,6 +35,7 @@ import type {
   InstrumentList,
   Invitation,
   Layout,
+  SharedLayout,
   LimitSet,
   MarketOverview,
   MarketRegime,
@@ -187,6 +188,14 @@ export interface HarnessApi {
   /** Replaces the layout of the same name. Rejects with status 409 when there is no room. */
   saveLayout(layout: Layout): Promise<Layout>;
   deleteLayout(name: string): Promise<void>;
+  /** What people in the same company shared, by name. */
+  listSharedLayouts(options?: CallOptions): Promise<SharedLayout[]>;
+  /** Shares a copy of one's own layout, in place of an earlier copy of it. */
+  shareLayout(name: string): Promise<SharedLayout>;
+  /** One's own, or for an admin anyone's. */
+  stopSharingLayout(id: string): Promise<void>;
+  /** For an admin: what new people start with. Null is the usual screen. */
+  setStartLayout(id: string | null): Promise<void>;
   /** The watchlist of the person who is signed in, as kept for every computer they use. */
   getWatchlist(options?: CallOptions): Promise<SavedWatchlist>;
   /** Rejects with status 409 when another computer saved one after `version`. */

@@ -655,6 +655,30 @@ describe("saved layouts", () => {
     expect(calls[0]?.path).toBe("/api/v1/preferences/layouts");
   });
 
+  it("shares by name, and reads who shared what", async () => {
+    const item = {
+      id: "a1",
+      made_by: null,
+      is_mine: false,
+      is_start: true,
+      shared_at: "2026-12-24T06:00:00Z",
+      layout,
+    };
+    const newer = { ...item, layout: { ...layout, version: 2 } };
+    const list = apiFor({ layouts: [newer, item] });
+    expect(await list.api.listSharedLayouts()).toEqual([item]);
+    const { api, calls } = apiFor(item);
+    expect(await api.shareLayout(layout.name)).toEqual(item);
+    await api.stopSharingLayout("a1");
+    await api.setStartLayout(null);
+    const path = "/api/v1/preferences/layouts";
+    expect(calls).toMatchObject([
+      { method: "POST", path: `${path}/shared`, body: { name: layout.name } },
+      { method: "DELETE", path: `${path}/shared/a1` },
+      { method: "PUT", path: `${path}/start`, body: { id: null } },
+    ]);
+  });
+
   it("sends a whole layout and deletes one by name", async () => {
     const { api, calls } = apiFor(layout);
     expect(await api.saveLayout(layout)).toEqual(layout);

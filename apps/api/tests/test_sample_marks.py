@@ -50,6 +50,10 @@ NO_PRICES = {
     "GET /api/v1/preferences/layouts",  # panels and chart settings, never a stock
     "POST /api/v1/preferences/layouts",
     "DELETE /api/v1/preferences/layouts",
+    "GET /api/v1/preferences/layouts/shared",
+    "POST /api/v1/preferences/layouts/shared",
+    "DELETE /api/v1/preferences/layouts/shared/{shared_id}",
+    "PUT /api/v1/preferences/layouts/start",
     "GET /api/v1/preferences/watchlist",  # names of stocks, without a price
     "POST /api/v1/preferences/watchlist",
     "GET /api/v1/preferences/workspace",  # an arrangement, names of stocks and saved filters

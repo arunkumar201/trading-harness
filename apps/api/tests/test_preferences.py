@@ -263,3 +263,116 @@ async def test_refuses_what_is_not_a_workspace(client: Client, changes: dict[str
     reply = await client.post(WORKSPACE, json={"workspace": workspace(**changes), "version": 0})
     assert (reply.status_code, reply.json()["error"]["code"]) == (422, "invalid_request")
     assert (await client.get(WORKSPACE)).json()["workspace"] is None
+
+
+SHARED = f"{LAYOUTS}/shared"
+START = f"{LAYOUTS}/start"
+
+
+async def shared(client: Client) -> list[tuple[str, str | None]]:
+    found = (await client.get(SHARED)).json()["layouts"]
+    return [(item["layout"]["name"], item["made_by"]) for item in found]
+
+
+async def test_a_colleague_opens_a_shared_layout_and_keeps_their_own(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await sign_in(client)
+        await add_user(owner, "asha", "admin")
+        await add_user(owner, "ravi", "trader")
+        await add_user(owner, "vera", "viewer")
+        asha, ravi = await sign_in(client, "asha"), await sign_in(client, "ravi")
+        vera = await sign_in(client, "vera")
+        await asha.post(LAYOUTS, json=layout())
+        await ravi.post(LAYOUTS, json=layout(panels=["news"]))
+        made = await asha.post(SHARED, json={"name": "morning"})
+        assert made.status_code == 200, made.text
+        # Nothing but the screen and who made it goes to the others.
+        assert made.json() == {
+            "id": made.json()["id"],
+            "made_by": "asha",
+            "is_mine": True,
+            "is_start": False,
+            "shared_at": made.json()["shared_at"],
+            "layout": layout(),
+        }
+        for person in (ravi, vera):
+            assert (await person.get(SHARED)).json() == {
+                "layouts": [made.json() | {"is_mine": False}]
+            }
+        assert (await ravi.get(LAYOUTS)).json()["layouts"] == [layout(panels=["news"])]
+
+        # The copy changes when its maker shares again, and not before.
+        await asha.post(LAYOUTS, json=layout(panels=["orders"]))
+        assert (await ravi.get(SHARED)).json()["layouts"][0]["layout"] == layout()
+        again = (await asha.post(SHARED, json={"name": "Morning"})).json()
+        assert (again["id"], again["layout"]["panels"]) == (made.json()["id"], ["orders"])
+        assert len(await shared(ravi)) == 1
+
+        one = f"{SHARED}/{again['id']}"
+        assert (await ravi.delete(one)).status_code == 403
+        assert (await vera.post(SHARED, json={"name": "Morning"})).status_code == 403
+        assert (await ravi.post(SHARED, json={"name": "Evening"})).status_code == 404
+        extra = {"name": "Morning", "note": "ZELQORA"}
+        assert (await ravi.post(SHARED, json=extra)).status_code == 422
+        assert (await asha.delete(one)).status_code == 204
+        assert (await asha.delete(one)).status_code == 404
+        assert await shared(ravi) == [] and await names(asha) == ["Morning"]
+
+
+async def test_a_shared_layout_stays_when_its_maker_leaves(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await sign_in(client)
+        await add_user(owner, "asha", "admin")
+        await add_user(owner, "ravi", "trader")
+        ravi = await sign_in(client, "ravi")
+        await ravi.post(LAYOUTS, json=layout())
+        await ravi.post(SHARED, json={"name": "Morning"})
+        assert (await owner.delete("/api/v1/users/ravi")).status_code == 204
+        await add_user(owner, "ravi", "trader")
+        asha, new = await sign_in(client, "asha"), await sign_in(client, "ravi")
+        left = (await new.get(SHARED)).json()["layouts"][0]
+        # Someone else who gets the name doesn't get the layout.
+        assert (left["made_by"], left["is_mine"]) == ("ravi", False)
+        assert (await new.delete(f"{SHARED}/{left['id']}")).status_code == 403
+        assert (await asha.delete(f"{SHARED}/{left['id']}")).status_code == 204
+        assert await shared(new) == []
+
+
+async def test_an_admin_chooses_one_layout_for_new_people(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await sign_in(client)
+        await add_user(owner, "asha", "admin")
+        await add_user(owner, "ravi", "trader")
+        ravi = await sign_in(client, "ravi")
+        ids = {}
+        for name in ("Evening", "Morning"):
+            await ravi.post(LAYOUTS, json=layout(name))
+            ids[name] = (await ravi.post(SHARED, json={"name": name})).json()["id"]
+
+        async def starts() -> list[str]:
+            found = (await ravi.get(SHARED)).json()["layouts"]
+            return [item["layout"]["name"] for item in found if item["is_start"]]
+
+        assert (await ravi.put(START, json={"id": ids["Morning"]})).status_code == 403
+        for name in ("Morning", "Evening"):
+            assert (await owner.put(START, json={"id": ids[name]})).status_code == 204
+            assert await starts() == [name]
+        # Neither a wrong id nor sharing it again changes which one it is.
+        assert (await owner.put(START, json={"id": "gone"})).status_code == 404
+        await ravi.post(SHARED, json={"name": "Evening"})
+        assert await starts() == ["Evening"]
+        assert (await owner.put(START, json={"id": None})).status_code == 204
+        assert await starts() == []
+
+
+async def test_a_company_shares_a_hundred_layouts_at_most(
+    client: Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("harness_api.preferences.MOST_SHARED", 1)
+    for name in ("Morning", "Evening"):
+        await client.post(LAYOUTS, json=layout(name))
+    replies = [
+        (await client.post(SHARED, json={"name": name})).status_code
+        for name in ("Morning", "Evening", "Morning")
+    ]
+    assert replies == [200, 409, 200]

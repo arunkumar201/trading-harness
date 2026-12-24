@@ -109,6 +109,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/preferences/layouts` | `{"layouts":[Layout]}`, by name: the caller's own |
 | `POST /api/v1/preferences/layouts` body `Layout` | `Layout`. Replaces the one of the same name, whatever its capitals; 409 with 30 already |
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
+| `GET /api/v1/preferences/layouts/shared` | `{"layouts":[SharedLayout]}`, by name: what people in the caller's organisation shared |
+| `POST /api/v1/preferences/layouts/shared` body `{"name":str}` | `SharedLayout`: a copy of the caller's own layout of that name, in place of an earlier one. Later changes don't reach the copy until it is shared again. 404 unknown; 409 with 100 in the organisation. To copy one, save its `layout` as your own under a free name |
+| `DELETE /api/v1/preferences/layouts/shared/{id}` | 204; 404 unknown; 403 someone else's, unless for an admin |
+| `PUT /api/v1/preferences/layouts/start` body `{"id":str\|null}` | 204; 404 unknown. For an admin: which shared layout people start with who have no workspace saved yet. Null is the usual screen |
 | `GET /api/v1/preferences/watchlist` | `{"symbols":["RELIANCE"]\|null,"version":0}`: the caller's own, in their order. Null until one was saved |
 | `POST /api/v1/preferences/watchlist` body `{"symbols":[..500 at most],"version":int}` | the saved list with its new `version`. Send the `version` you changed, 0 for the first; 409 when it isn't the newest: read it again and put your change on top. Any role may |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one |
@@ -171,6 +175,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "sections":null|{"left":["markets","movers"],"dock":["positions","orders"]}}
 // "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
 // this field has none, or null: the places stay as they are.
+
+// SharedLayout. "made_by" is null for the owner's own login. It stays when its maker leaves, until an admin removes it
+{"id":"...","made_by":"asha"|null,"is_mine":false,"is_start":false,"shared_at":"ISO","layout":Layout}
 
 // Workspace: how one person arranged the app. Other people of the organisation never see it
 {"arrangement":null|{"sections":{"left":["markets"],"dock":["orders"]},"sizes":{"columns":{"left":19,"centre":58,"right":23}}},
@@ -630,12 +637,12 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
-- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, research, order drafts and what the activity log says about you.
-- The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
+- Your own: login, sessions, watchlist, workspace, layouts, shared layouts, chats, backtests, research, order drafts and what the activity log says about you.
+- The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, shared layouts, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
-- Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
-  stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
+- Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, research and drafts at once. Paper orders, alerts
+  and shared layouts stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
 
 Both hold only the caller's organisation, and the public news, models and forecasts. `tenancy` picks the rows, as for every other query.

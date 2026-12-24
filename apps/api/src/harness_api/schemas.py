@@ -1116,6 +1116,31 @@ class LayoutList(BaseModel):
     layouts: list[Layout]
 
 
+class SharedLayout(BaseModel):
+    """A copy, as it was when it was shared. Its maker's later changes don't reach it."""
+
+    id: str
+    made_by: str | None = Field(description="Null for the owner's own login.")
+    is_mine: bool
+    is_start: bool = Field(description="What people start with who never arranged a screen.")
+    shared_at: datetime
+    layout: Layout
+
+
+class SharedLayoutList(BaseModel):
+    layouts: list[SharedLayout]
+
+
+class ShareLayoutRequest(_Body):
+    """One of the caller's own saved layouts."""
+
+    name: GivenName
+
+
+class StartLayoutRequest(_Body):
+    id: str | None = Field(max_length=32, description="Null for the usual screen.")
+
+
 WatchedSymbol = Annotated[str, Field(pattern=r"^([A-Z]{2,8}:)?[A-Z0-9&._-]{1,32}$")]
 
 

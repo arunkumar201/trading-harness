@@ -39,7 +39,7 @@ export function OwnDataPage() {
           title="In the file"
           items={[
             "Your name, e-mail address, role and sign-ins",
-            "Your watchlist and saved layouts",
+            "Your watchlist, and the layouts you saved or shared",
             "Your chats, every message",
             "Your backtests, research and order drafts",
             "What the activity log says about you",
@@ -180,7 +180,7 @@ function CloseAccount({ account }: { account: OwnAccount }) {
           title="Kept"
           items={[
             "The activity log, with your name in it. It is tamper-evident, so the app takes no entry out, for an admin either",
-            "Paper orders and alerts, because the workspace shares them",
+            "Paper orders, alerts and layouts you shared, because the workspace shares them",
             "Copies in backups, until whoever runs the server deletes those",
           ]}
         />

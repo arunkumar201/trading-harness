@@ -4,10 +4,10 @@ import { useShallow } from "zustand/react/shallow";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { useApi } from "@/api/context";
-import { keys } from "@/api/queries";
+import { keys, useSharedLayouts } from "@/api/queries";
 import type { SavedWorkspace } from "@/api/types";
 
-import { readTabs } from "./layouts/layout";
+import { applyLayout, readTabs } from "./layouts/layout";
 import { applySizes } from "./layouts/sizes";
 import { PINNED_TABS, usePreferences } from "./preferences";
 import { DEFAULT_ARRANGEMENT, readArrangement } from "./sections";
@@ -70,6 +70,12 @@ export function useWorkspaceSync(): void {
   );
   // A link that names the hidden sections wins, like everything else in the address.
   const [isLinked] = useState(() => new URLSearchParams(window.location.search).has("hide"));
+  // A link to a view shows that view, also to someone who opens the app for the first time.
+  const [isView] = useState(() =>
+    ["interval", "left", "dock", "right", "panel", "hide"].some((name) =>
+      new URLSearchParams(window.location.search).has(name),
+    ),
+  );
   const isFirst = useRef(true);
   const isSaving = useRef(false);
 
@@ -97,12 +103,24 @@ export function useWorkspaceSync(): void {
     },
   });
 
+  // Someone who never arranged a screen starts with the layout that an admin chose, once.
+  const isUsual = JSON.stringify({ ...arranged.sections, dock: arranged.dockPinned }) === USUAL;
+  const isNewPerson = account?.workspace === null && isUsual && !arranged.isArranged && !isView;
+  const { data: shared } = useSharedLayouts(isNewPerson);
+  const hasStarted = useRef(false);
+  useEffect(() => {
+    if (!isNewPerson || !shared || hasStarted.current) return;
+    hasStarted.current = true;
+    const start = shared.find((item) => item.is_start);
+    if (start) applyLayout(start.layout);
+  }, [isNewPerson, shared]);
+
   useEffect(() => {
     // Every look at the account runs this again: the last save may have failed.
     if (!account || dataUpdatedAt === 0 || isSaving.current || document.hidden) return;
     const theirs = account.workspace;
     const { settingsSaved } = usePreferences.getState();
-    const { sections, dockPinned, isArranged } = arranged;
+    const { isArranged } = arranged;
     const show = theirs ? mergeSettings(settingsSaved ?? NO_SETTINGS, mine, theirs) : mine;
     const base = theirs
       ? { columns: theirs.columns, watchlists: theirs.watchlists, screens: theirs.screens }
@@ -116,7 +134,7 @@ export function useWorkspaceSync(): void {
     if (isFirst.current && kept && !isArranged && !isLinked) showArrangement(kept);
     isFirst.current = false;
     // Someone who arranged this browser before accounts kept it.
-    const isNew = !kept && JSON.stringify({ ...sections, dock: dockPinned }) !== USUAL;
+    const isNew = !kept && !isUsual;
     const isMine = isArranged || (isNew && !isLinked);
     if (!isMine && sameSettings(show, base)) return;
     const save = setTimeout(() => {
@@ -125,7 +143,7 @@ export function useWorkspaceSync(): void {
       mutate({ to: { ...show, arrangement }, version: account.version });
     }, SETTLE_MS);
     return () => clearTimeout(save);
-  }, [account, dataUpdatedAt, mine, arranged, isLinked, mutate]);
+  }, [account, dataUpdatedAt, mine, arranged, isUsual, isLinked, mutate]);
 }
 
 type Kept = NonNullable<SavedWorkspace["arrangement"]>;

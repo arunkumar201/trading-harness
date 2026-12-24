@@ -44,6 +44,11 @@ const noAccount = () =>
 const noAdmin = () =>
   Promise.reject(new ApiError("unsupported", "The sample has no users and its limits are fixed."));
 
+const noCompany = () =>
+  Promise.reject(
+    new ApiError("unsupported", "The sample runs in this browser and has no one to share with."),
+  );
+
 const noPlans = () =>
   Promise.reject(
     new ApiError("unsupported", "The sample runs in this browser and has no plans or limits."),
@@ -177,6 +182,11 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     listLayouts: read(({ layouts }) => layouts.list()),
     saveLayout: (layout) => respond(({ layouts }) => layouts.save(layout)),
     deleteLayout: (name) => respond(({ layouts }) => layouts.remove(name)),
+    // One person uses the sample, so there is nobody to share with and the screen offers no sharing.
+    listSharedLayouts: async () => [],
+    shareLayout: noCompany,
+    stopSharingLayout: noCompany,
+    setStartLayout: noCompany,
     // The browser that holds the sample keeps the watchlist too, so there is no other place for it.
     getWatchlist: async () => ({ symbols: null, version: 0 }),
     saveWatchlist: async (symbols, version) => ({ symbols: [...symbols], version: version + 1 }),

@@ -1,10 +1,16 @@
-import { DownloadIcon, Trash2Icon, UploadIcon } from "lucide-react";
+import { DownloadIcon, Share2Icon, Trash2Icon, UploadIcon } from "lucide-react";
 import { useId, useRef, useState, type FormEvent } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { cleanName, LayoutError, LONGEST_NAME, readLayout, sameName } from "@/api/layout";
-import { useDeleteLayout, useLayouts, useSaveLayout } from "@/api/queries";
+import {
+  useChangeSharedLayouts,
+  useDeleteLayout,
+  useLayouts,
+  useSaveLayout,
+  useSharedLayouts,
+} from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { Layout } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
@@ -25,6 +31,7 @@ import { currentLayout } from "./layout";
 import { returnFocus } from "../focus-return";
 import { openLayout } from "./open-layout";
 import { closeLayouts, useLayoutsDialog } from "./dialog-store";
+import { SharedLayouts } from "./shared-layouts";
 
 const LARGEST_FILE = 100_000;
 
@@ -35,7 +42,10 @@ export function LayoutsDialog() {
   const refusal = useRefusal("trader", "Saving a layout");
   return (
     <Dialog open={open} onOpenChange={(next) => useLayoutsDialog.setState({ open: next })}>
-      <DialogContent onCloseAutoFocus={returnFocus}>
+      <DialogContent
+        className="max-h-[calc(100dvh-2rem)] overflow-y-auto"
+        onCloseAutoFocus={returnFocus}
+      >
         <DialogHeader>
           <DialogTitle>Layouts</DialogTitle>
           <DialogDescription>
@@ -53,8 +63,9 @@ export function LayoutsDialog() {
         ) : (
           <SaveForm />
         )}
-        <SavedLayouts mayDelete={refusal === null} />
+        <SavedLayouts mayChange={refusal === null} />
         {!refusal && <AddFile />}
+        <SharedLayouts />
       </DialogContent>
     </Dialog>
   );
@@ -108,9 +119,16 @@ function SaveForm() {
   );
 }
 
-function SavedLayouts({ mayDelete }: { mayDelete: boolean }) {
+function SavedLayouts({ mayChange }: { mayChange: boolean }) {
   const { data: saved, error, refetch } = useLayouts();
   const remove = useDeleteLayout();
+  const canShare = useApi().kind === "api";
+  const shared = useSharedLayouts().data;
+  const share = useChangeSharedLayouts();
+  const problem = share.error ?? remove.error;
+  const [message, setMessage] = useState("");
+  const isShared = ({ name }: Layout) =>
+    shared?.some((item) => item.is_mine && sameName(item.layout.name, name));
   const list = useRef<HTMLDivElement>(null);
 
   if (!saved) {
@@ -119,9 +137,9 @@ function SavedLayouts({ mayDelete }: { mayDelete: boolean }) {
   }
   return (
     <div ref={list} tabIndex={-1} className="outline-none">
-      {remove.error && (
+      {problem && (
         <p role="alert" className="pb-1 text-xs text-destructive">
-          {errorMessage(remove.error)}
+          {errorMessage(problem)}
         </p>
       )}
       {saved.length ? (
@@ -148,7 +166,27 @@ function SavedLayouts({ mayDelete }: { mayDelete: boolean }) {
               >
                 <DownloadIcon aria-hidden />
               </Button>
-              {mayDelete && (
+              {mayChange && canShare && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={
+                    isShared(layout)
+                      ? `Share ${layout.name} again, as it is now`
+                      : `Share ${layout.name} with your company`
+                  }
+                  onClick={() => {
+                    setMessage("");
+                    share.mutate((api) => api.shareLayout(layout.name), {
+                      onSuccess: () =>
+                        setMessage(`Everyone in your company can open ${layout.name}.`),
+                    });
+                  }}
+                >
+                  <Share2Icon aria-hidden />
+                </Button>
+              )}
+              {mayChange && (
                 <Button
                   variant="ghost"
                   size="icon-sm"
@@ -167,6 +205,11 @@ function SavedLayouts({ mayDelete }: { mayDelete: boolean }) {
         </ul>
       ) : (
         <p className="text-sm text-muted-foreground">No layouts are saved yet.</p>
+      )}
+      {canShare && (
+        <p role="status" className="min-h-4 pt-1.5 text-xs text-muted-foreground">
+          {message}
+        </p>
       )}
     </div>
   );

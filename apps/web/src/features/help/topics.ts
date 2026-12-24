@@ -61,6 +61,7 @@ export const TOPICS: readonly Topic[] = [
       "Drag the line between two sections to resize them.",
       "Press Customize at the top for ready-made layouts, the tabs under the chart, the density and the theme.",
       "Press Layouts to save the screen as it is now under a name, and to open one that you saved.",
+      "In the same window, share a layout with your company, or open and copy one that a colleague shared.",
     ],
     good: [
       "How you arranged it is kept with your account, and shows the next time you open the app elsewhere.",

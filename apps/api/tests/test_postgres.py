@@ -358,6 +358,7 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
         for table in (
             *("users", "login_sessions", "login_attempts", "login_steps", "recovery_codes"),
             "layouts",
+            "shared_layouts",
             "watchlists",
             "workspaces",
             "guides",
