@@ -64,6 +64,7 @@ export const keys = {
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   layouts: ["layouts"],
+  watchlist: ["watchlist"],
   conversations: ["conversations"],
   conversation: (id: string) => ["conversations", id],
 } as const;

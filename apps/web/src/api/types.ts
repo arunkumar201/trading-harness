@@ -838,6 +838,9 @@ export type AuditEntry = From<
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
+/** `symbols` is null, and `version` 0, until this person saved a list. */
+export type SavedWatchlist = From<"WatchlistView", "symbols" | "version">;
+
 // Layouts ----------------------------------------------------------------------------------------
 
 /**

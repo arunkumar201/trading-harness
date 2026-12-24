@@ -697,6 +697,26 @@ class LayoutList(BaseModel):
     layouts: list[Layout]
 
 
+WatchedSymbol = Annotated[str, Field(pattern=r"^([A-Z]{2,8}:)?[A-Z0-9&._-]{1,32}$")]
+
+
+class WatchlistView(BaseModel):
+    """The caller's own. ``symbols`` is null, and ``version`` 0, until one was saved."""
+
+    symbols: list[str] | None
+    version: int
+
+
+class WatchlistRequest(_Body):
+    symbols: list[WatchedSymbol] = Field(max_length=500)
+    version: int = Field(ge=0, description="The version that was changed. 0 when none was saved.")
+
+    @field_validator("symbols")
+    @classmethod
+    def _once_each(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)

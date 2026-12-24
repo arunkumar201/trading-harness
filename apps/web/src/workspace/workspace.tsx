@@ -16,11 +16,13 @@ import { TopBar } from "./top-bar";
 import { followOtherTabs } from "./preferences";
 import { useMediaQuery } from "./use-media-query";
 import { useUrlSync } from "./use-url-sync";
+import { useWatchlistSync } from "./use-watchlist-sync";
 
 export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const wide = useMediaQuery("(min-width: 1024px)");
   const isReady = useUrlSync(wide);
   useEffect(followOtherTabs, []);
+  useWatchlistSync();
   useDensity();
   useShortcuts();
   const assistant = useAssistantView();
