@@ -18,6 +18,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from functools import lru_cache
 from typing import Any, Literal
 
 from sqlalchemy import ColumnElement, String, event, text
@@ -116,8 +117,7 @@ class TenantSession(Session):
     """A session that only finds the rows of the caller's organisation."""
 
 
-def _opened(cls: Any) -> bool:
-    purpose = _across.get()
+def _opened(cls: Any, purpose: Purpose | Literal[""]) -> bool:
     return purpose != "" and cls.__tablename__ in OPENS[purpose]
 
 
@@ -125,13 +125,23 @@ def _opened(cls: Any) -> bool:
 def _only_ours(state: ORMExecuteState) -> None:
     if not (state.is_select or state.is_update or state.is_delete):
         return
-    organisation = current_organisation()
     state.statement = state.statement.options(
-        *(
-            with_loader_criteria(cls, cls.of(organisation), include_aliases=True)
-            for cls in _tenants(Tenant)
-            if not _opened(cls)
-        )
+        *_criteria(current_organisation(), _across.get(), tuple(_tenants(Tenant)))
+    )
+
+
+@lru_cache(maxsize=1024)
+def _criteria(
+    organisation: str, purpose: Purpose | Literal[""], tables: tuple[Any, ...]
+) -> tuple[Any, ...]:
+    """The same for each query of an organisation, and slower to make than to run most queries.
+
+    Everything that decides it is in what it is called with, so one can't get another's.
+    """
+    return tuple(
+        with_loader_criteria(cls, cls.of(organisation), include_aliases=True)
+        for cls in tables
+        if not _opened(cls, purpose)
     )
 
 

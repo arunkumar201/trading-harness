@@ -41,7 +41,13 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError, SQLAlchemyError
+from sqlalchemy.exc import (
+    DBAPIError,
+    DisconnectionError,
+    InterfaceError,
+    OperationalError,
+    SQLAlchemyError,
+)
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -58,6 +64,7 @@ Sessions = async_sessionmaker[AsyncSession]
 
 _MIGRATION_LOCK = 7_203_114
 _BUSY_MS = 5000  # how long SQLite waits for another writer
+_IDLE_SECONDS = 5.0  # a pooled connection that waited for longer is tested before its next use
 NEWS = "outbox"
 """The PostgreSQL channel that says that the outbox has new rows."""
 SWITCHED = "integrations"
@@ -1086,6 +1093,34 @@ def _use_wal(cursor: Any) -> None:
             time.sleep(0.02)
 
 
+def _test_idle(engine: AsyncEngine) -> None:
+    """Ask a pooled connection whether it still works only when it has waited for a while.
+
+    SQLAlchemy's own test asks before every use, which costs each query a trip to the database. The
+    driver already knows of a connection that the database closed, so a restart is seen without it.
+    """
+    pool, dialect = engine.sync_engine, engine.dialect
+
+    @event.listens_for(pool, "checkin")
+    def _note(_: Any, record: Any) -> None:
+        record.info["used"] = time.monotonic()
+
+    @event.listens_for(pool, "checkout")
+    def _test(connection: Any, record: Any, _: Any) -> None:
+        used = record.info.get("used")
+        if used is None:  # it was opened just now
+            return
+        if not connection.driver_connection.is_closed():
+            if time.monotonic() - used < _IDLE_SECONDS:
+                return
+            try:
+                dialect.do_ping(connection)
+                return
+            except dialect.loaded_dbapi.Error:
+                pass
+        raise DisconnectionError("The database closed this connection.")  # the pool opens another
+
+
 def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
     parsed = make_url(url)
     if parsed.get_backend_name() != "sqlite":
@@ -1094,7 +1129,6 @@ def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
             hide_parameters=True,  # an error in the log must not show what a query held
             pool_size=pool_size,
             max_overflow=pool_size,
-            pool_pre_ping=True,
             pool_recycle=1800,
             pool_timeout=10,
             json_serializer=_dumps,
@@ -1110,6 +1144,7 @@ def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
             except (OSError, asyncpg.PostgresError, asyncpg.InterfaceError) as error:
                 raise OperationalError("connect", None, error) from error
 
+        _test_idle(engine)
         return engine
     if parsed.database and parsed.database != ":memory:":
         Path(parsed.database).parent.mkdir(parents=True, exist_ok=True)

@@ -6,8 +6,10 @@ import asyncio
 import re
 from collections.abc import AsyncGenerator
 from datetime import date, timedelta
+from functools import lru_cache
 from typing import Annotated, Any, Literal
 
+import orjson
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
@@ -18,7 +20,7 @@ from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
 from harness.screener import ScreenerData, screener
-from harness.tools import ToolError, ToolResult, ToolUnavailable
+from harness.tools import ToolError, ToolInput, ToolResult, ToolUnavailable
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
@@ -265,6 +267,12 @@ async def services(app: App, who: Who) -> Response:
     )
 
 
+@lru_cache(maxsize=1024)
+def _schema_of(model: type[ToolInput]) -> bytes:
+    """Pydantic works it out again on every call, which took most of the time of the list."""
+    return orjson.dumps(model.model_json_schema())
+
+
 @api.get("/tools", response_model=schemas.ToolList, tags=["services"], dependencies=[VIEWER])
 async def tools(app: App) -> Response:
     owner = {name: s.name for s in await app.registry.statuses() for name in s.tools}
@@ -276,7 +284,7 @@ async def tools(app: App) -> Response:
                     "description": tool.description,
                     "effect": tool.effect,
                     "connector": owner[tool.name],
-                    "input_schema": tool.input_model.model_json_schema(),
+                    "input_schema": orjson.Fragment(_schema_of(tool.input_model)),
                 }
                 for tool in app.registry.tools()
             ]
