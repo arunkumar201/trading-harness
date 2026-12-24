@@ -7,13 +7,16 @@ from collections.abc import Awaitable, Callable
 from typing import Annotated, Any, Literal
 
 import httpx
-from harness.paper import OrderTicket, TradingState
+import structlog
+from harness.paper import OrderTicket, OrderView, TradingState
 from harness.risk import RiskLimits
 from pydantic import BaseModel, ConfigDict, Field
 
-from harness_api.context import FIRST_ORGANISATION, Caller, Kind, Role, caller
+from harness_api.context import FIRST_ORGANISATION, Caller, Kind, Role, acting_as, caller
 from harness_api.core.lease import LeaseLost
 from harness_api.http import ApiError
+
+log = structlog.get_logger("harness_api.core")
 
 QUEUE_SIZE = 100
 """How many commands may wait. A stop is taken above it."""
@@ -136,14 +139,35 @@ class CommandLoop:
                     raise self._refusal()
                 result = await self._handle(request)
             except LeaseLost:
+                _log(request, not_writer())
                 _fail(done, not_writer())
                 self.stop()
                 raise
             except Exception as error:
+                _log(request, error)
                 _fail(done, error)
             else:
+                _log(request, result)
                 if not done.done():
                     done.set_result(result)
+
+
+def _log(request: Any, outcome: Any) -> None:
+    """One line for each command, in the trace of whoever sent it.
+
+    Prices and core's own refresh every few seconds would bury the rest, so they have none.
+    """
+    if not isinstance(request, Request) or isinstance(request.command, Refresh):
+        return
+    with acting_as(request.sender.caller()):
+        name = request.command.type
+        if isinstance(outcome, Exception):
+            error = outcome.code if isinstance(outcome, ApiError) else type(outcome).__name__
+            log.info("command_refused", command=name, error=error)
+        elif isinstance(outcome, OrderView):
+            log.info("command_done", command=name, order=outcome.id, status=outcome.status)
+        else:
+            log.info("command_done", command=name)
 
 
 def _fail(done: asyncio.Future[Any], error: Exception) -> None:

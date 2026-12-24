@@ -5,6 +5,8 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -16,8 +18,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
 from harness_api.context import caller
-from harness_api.db import OrderDraftRow, Sessions
+from harness_api.db import AuditRow, OrderDraftRow, Sessions
 from harness_api.http import ApiError
+from harness_api.telemetry import trace_id, traced
 
 log = structlog.get_logger("harness_api.drafts")
 
@@ -101,6 +104,32 @@ class Drafts:
         if row is None:
             raise ApiError(404, "not_found", "There is no order draft with that id.")
         return row
+
+    async def _trace(self, draft_id: str) -> str | None:
+        """The trace that made the caller's draft. Its audit row, saved with the draft, has it."""
+        async with self._sessions() as session:
+            found: str | None = await session.scalar(
+                select(AuditRow.trace_id)
+                .join(OrderDraftRow, OrderDraftRow.id == AuditRow.target)
+                .where(
+                    OrderDraftRow.id == draft_id,
+                    OrderDraftRow.account_id == self._account_id,
+                    OrderDraftRow.owner_id == caller().owner,
+                    AuditRow.action == "draft.create",
+                    AuditRow.at >= OrderDraftRow.created_at,  # this column has an index
+                )
+            )
+        return found
+
+    @asynccontextmanager
+    async def confirming(self, draft_id: str) -> AsyncIterator[None]:
+        """Confirm the draft inside this, so that the order has the trace of the chat message."""
+        made_in = await self._trace(draft_id) or trace_id()
+        log.info("draft_confirm", draft=draft_id, continues=made_in)
+        # No span: the viewer would put it in the trace of the confirm's own request.
+        with traced("confirm", made_in, record=False):
+            yield
+            log.info("draft_confirmed", draft=draft_id)
 
     async def look(self, draft_id: str, seen_hash: str) -> tuple[OrderTicket, OrderView | None]:
         """The ticket the person saw, and the order if the draft was already confirmed."""

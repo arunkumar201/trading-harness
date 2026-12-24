@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Iterator
@@ -15,23 +16,28 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import httpx
 import pytest
 import structlog
-from api_support import Client, Connect, until
+from api_support import Client, Connect, read_events, until
+from core_support import SECRET
 from harness.events import EventEnvelope
 from harness.events.examples import EXAMPLES
 from harness_api.bus import Consumer, MemoryBus, RedisBus
 from harness_api.context import caller
-from harness_api.db import create_engine, migrate
-from harness_api.drafts import Drafts
+from harness_api.core.commands import CancelOrder, CommandLoop, Refresh, Request, Sender
+from harness_api.db import AuditRow, DomainEventRow, create_engine, migrate
+from harness_api.http import ApiError
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing, trace_id, traced
 from harness_api.telemetry.trace import otel_trace_id, use_processor
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from sqlalchemy import select
 
 SCRIPT = Path(__file__).parents[3] / "scripts/trace.sh"
 CHAT = "/api/v1/chat"
+DRAFTS = "/api/v1/paper/drafts"
 
 
 def make(trace: str) -> EventEnvelope[Any]:
@@ -40,6 +46,12 @@ def make(trace: str) -> EventEnvelope[Any]:
 
 def lines(output: str) -> list[dict[str, Any]]:
     return [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+
+
+def draft_in(reply: httpx.Response) -> dict[str, Any]:
+    ended = [data["result"]["data"] for name, data in read_events(reply.text) if name == "tool_end"]
+    assert ended, reply.text
+    return dict(ended[0]["draft"])
 
 
 def print_trace(*arguments: str | Path) -> subprocess.CompletedProcess[str]:
@@ -124,81 +136,160 @@ async def test_a_consumer_works_in_the_trace_of_each_event(
     }
 
 
-CORE = """
-import sys
-from harness_api.bus import Consumer, RedisBus
-from harness_api.db import create_engine
-from harness_api.runtime import run
-from harness_api.settings import Settings
-
-async def book(event, session):
-    pass
-
-async def work(process):
-    bus = RedisBus.from_url(sys.argv[1])
-    engine = create_engine(process.settings.database_url.get_secret_value())
-    process.ready()
-    await Consumer(bus, engine, topic="orders", name="core", handler=book).run(process.stop)
-
-run("core", work, Settings(), int(sys.argv[2]))
-"""
+@pytest.fixture
+def on_postgres(postgres_server: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Name it before ``connect``: core needs PostgreSQL, and the API has to use the same one."""
+    monkeypatch.setenv("TEST_DATABASE_URL", postgres_server)
 
 
 @pytest.mark.integration
-async def test_a_chat_message_shows_one_trace_id_in_two_processes(
+async def test_a_chat_message_and_its_order_show_one_trace_id_in_two_processes(
+    on_postgres: None,
     connect: Connect,
     redis_server: Any,
     database_url: str,
     tmp_path: Path,
     unused_tcp_port: int,
-    monkeypatch: pytest.MonkeyPatch,
     capfd: pytest.CaptureFixture[str],
 ) -> None:
-    """The bus is real and so is the second process. The API doesn't publish yet (issue #51)."""
-    bus = RedisBus.from_url(redis_server.url)
-    create = Drafts.create
+    """The real core, as its own process, with a real database and bus."""
+    seen: list[str] = []
 
-    async def create_and_publish(self: Drafts, draft: dict[str, Any]) -> dict[str, Any]:
-        made = await create(self, draft)
-        await bus.publish("orders", make(trace_id()))
-        return made
+    async def handler(event: EventEnvelope[Any], _: Any) -> None:
+        seen.append(event.trace_id)
 
-    monkeypatch.setattr(Drafts, "create", create_and_publish)
     core_log, api_log = tmp_path / "core.log", tmp_path / "api.log"
-    async with connect() as client:
+    core_url, stop = f"http://127.0.0.1:{unused_tcp_port}", asyncio.Event()
+    async with connect(core_url=core_url, core_secret=SECRET) as client:
         with core_log.open("w") as output:
-            core = subprocess.Popen(  # noqa: S603, ASYNC220 - our own command
-                [sys.executable, "-c", CORE, redis_server.url, str(unused_tcp_port)],
-                env={"DATABASE_URL": database_url},
+            core = subprocess.Popen(  # noqa: S603, ASYNC220 - our own file
+                [sys.executable, Path(__file__).with_name("sample_core.py")],
+                env=os.environ
+                | {
+                    "DATABASE_URL": database_url,
+                    "REDIS_URL": redis_server.url,
+                    "CORE_SECRET": SECRET,
+                    "CORE_PORT": str(unused_tcp_port),
+                },
+                cwd=tmp_path,
                 stdout=output,
                 stderr=output,
             )
+        bus = RedisBus.from_url(redis_server.url)
+        reading = Consumer(
+            bus, client.services.engine, topic="orders", name="test", handler=handler
+        )
+        task = asyncio.create_task(reading.run(stop))
         try:
-            reply = await client.post(CHAT, json={"message": "/buy ZELQORA 2"})
-            assert '"draft"' in reply.text, reply.text
-            trace = reply.headers["x-request-id"]
+            async with httpx.AsyncClient(base_url=core_url) as port:
 
-            async def handled() -> bool:
-                assert core.poll() is None, core_log.read_text()
-                return "bus_event_handled" in core_log.read_text()
+                async def ready() -> bool:
+                    assert core.poll() is None, core_log.read_text()
+                    try:
+                        return (await port.get("/readyz")).status_code == 200
+                    except httpx.TransportError:
+                        return False
 
-            await until(handled, 60)
+                await until(ready, 60)
+            asked = await client.post(CHAT, json={"message": "/buy ZELQORA 2"})
+            trace = asked.headers["x-request-id"]
+            draft = draft_in(asked)
+            confirmed = await client.post(
+                f"{DRAFTS}/{draft['id']}/confirm", json={"draft_hash": draft["draft_hash"]}
+            )
+            assert confirmed.status_code == 200, confirmed.text
+            assert confirmed.headers["x-request-id"] != trace  # a request keeps its own id
+
+            async def published() -> bool:
+                return bool(seen)
+
+            await until(published, 30)
         finally:
+            stop.set()
             core.terminate()
             await asyncio.to_thread(core.wait, 30)
+            await task
             await bus.close()
     api_log.write_text(capfd.readouterr().out)
 
+    assert set(seen) == {trace}
     printed = print_trace(trace, core_log, api_log)
     assert printed.returncode == 0, printed.stderr
     found = lines(printed.stdout)
     assert {line["trace_id"] for line in found} == {trace}
-    assert {(line["process"], line["event"]) for line in found} >= {
-        ("api", "order_drafted"),
-        ("api", "request"),
-        ("core", "bus_event_handled"),
+    assert [(line["process"], line["event"]) for line in found if line["process"] == "core"] == [
+        ("core", "command_done")
+    ]
+    order = next(line for line in found if line["process"] == "core")
+    assert (order["command"], order["order"]) == ("ConfirmDraft", confirmed.json()["id"])
+    assert {line["event"] for line in found if line["process"] == "api"} >= {
+        "order_drafted",
+        "request",
+        "draft_confirmed",
     }
     assert [line["ts"] for line in found] == sorted(line["ts"] for line in found)
+
+
+async def test_a_confirm_goes_on_with_the_trace_of_its_draft(
+    client: Client, capfd: pytest.CaptureFixture[str]
+) -> None:
+    asked = await client.post(
+        CHAT, json={"message": "/buy ZELQORA 2"}, headers={"X-Request-ID": "trace-chat"}
+    )
+    draft = draft_in(asked)
+    address, body = f"{DRAFTS}/{draft['id']}/confirm", {"draft_hash": draft["draft_hash"]}
+    ours = {"X-Request-ID": "trace-press"}
+    confirmed = await client.post(address, json=body, headers=ours)
+    assert confirmed.headers["x-request-id"] == "trace-press"
+    async with client.services.sessions() as session:
+        saved = (
+            await session.execute(
+                select(AuditRow.trace_id).where(AuditRow.action == "draft.confirm")
+            )
+        ).scalars()
+        assert list(saved) == ["trace-chat"]
+        placed = select(DomainEventRow.trace_id).where(DomainEventRow.type.startswith("Order"))
+        assert set((await session.scalars(placed)).all()) == {"trace-chat"}
+    # From the press to the chat message, for whoever has only the id of the press.
+    logged = [line for line in lines(capfd.readouterr().out) if line.get("draft") == draft["id"]]
+    assert [(line["event"], line["trace_id"], line.get("continues")) for line in logged] == [
+        ("order_drafted", "trace-chat", None),
+        ("draft_confirm", "trace-press", "trace-chat"),
+        ("draft_confirmed", "trace-chat", None),
+    ]
+    missing = await client.post(f"{DRAFTS}/{'0' * 32}/confirm", json=body, headers=ours)
+    assert (missing.status_code, missing.headers["x-request-id"]) == (404, "trace-press")
+
+
+async def test_core_logs_one_line_for_each_command_in_the_senders_trace(
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO", [], "core")
+
+    async def handle(given: Any) -> None:
+        if isinstance(given, Request) and given.command == CancelOrder(order_id="gone"):
+            raise ApiError(404, "not_found", "There is no paper order with that id.")
+
+    loop = CommandLoop(handle, lambda: True)
+    working = asyncio.create_task(loop.run())
+
+    async def send(command: Any, trace: str) -> None:
+        await loop.submit(Request(command=command, sender=Sender(kind="local", trace_id=trace)))
+
+    await send(CancelOrder(order_id="here"), "trace-0001")
+    with pytest.raises(ApiError):
+        await send(CancelOrder(order_id="gone"), "trace-0002")
+    await send(Refresh(), "trace-0003")  # core's own, every few seconds
+    await loop.submit("a price")
+    loop.stop()
+    await working
+    assert [
+        (line["trace_id"], line["event"], line["command"], line.get("error"))
+        for line in lines(capfd.readouterr().out)
+    ] == [
+        ("trace-0001", "command_done", "CancelOrder", None),
+        ("trace-0002", "command_refused", "CancelOrder", "not_found"),
+    ]
 
 
 async def test_a_research_run_keeps_the_trace_of_its_request(

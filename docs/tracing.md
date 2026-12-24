@@ -11,6 +11,10 @@ scripts/dev.sh 2>&1 | tee data/dev.log                           # without Docke
 scripts/trace.sh 4bf92f3577b34da6a3ce929d0e0e4736 data/dev.log
 ```
 
+The order of a chat message has the trace id of that message, although Confirm is another request with an id of its own. So the id of the message gives its draft, the confirm and the line that `core` logs for the command. If you only have the id of the confirm, its `draft_confirm` line has the other one, as `continues`.
+
+`core` logs one line for each command it runs, `command_done` or `command_refused`, except for its own refresh every few seconds.
+
 A log line is one JSON object: `ts`, `level`, `event`, `process`, `trace_id`, then the details. Values of keys such as `authorization`, `cookie`, `api_key`, `password` and `token` show as `***`, and so do the secrets from `.env`.
 
 ## See where the time went

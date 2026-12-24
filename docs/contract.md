@@ -652,7 +652,8 @@ shows a card with Confirm and Dismiss. No tool can confirm.
 
 `POST /api/v1/paper/drafts/{id}/confirm` with `{"draft_hash":str}` places the order once and returns `OrderView`;
 confirming again returns the same order. `draft_hash` is the one from the draft that the person saw. It covers the
-account, symbol, side, quantity, order type and prices.
+account, symbol, side, quantity, order type and prices. The order, its events and its audit row have the
+trace id of the request that made the draft; `X-Request-ID` stays the confirm's own.
 
 - Only a person can confirm: a login with trader rights, or this machine while no login is set up. The token gets 403.
 - 409 `draft_changed` when the saved order is not the one that was shown. This press placed nothing.

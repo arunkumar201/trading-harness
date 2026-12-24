@@ -766,7 +766,8 @@ async def _set_state(app: Services, state: TradingState, reason: str) -> Respons
 )
 async def confirm_draft(app: App, draft_id: Id, body: schemas.ConfirmDraftRequest) -> Response:
     try:
-        return json_response(await app.paper.confirm(draft_id, body.draft_hash))
+        async with app.paper.drafts.confirming(draft_id):
+            return json_response(await app.paper.confirm(draft_id, body.draft_hash))
     except UnknownSymbol as error:
         raise ApiError(404, "unknown_symbol", str(error)) from error
 
