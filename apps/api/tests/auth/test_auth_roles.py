@@ -400,6 +400,8 @@ WRITES: dict[str, dict[str, Any]] = {
     "propose_alert": {},
     "propose_watchlist_change": {},
     "screen_stocks": {},
+    "load_skill": {"name": "none"},
+    "propose_memory": {"fact": "I am patient."},
 }
 
 

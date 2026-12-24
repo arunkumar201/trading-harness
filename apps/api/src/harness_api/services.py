@@ -36,7 +36,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness_api.alert_targets import AlertTargets
 from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
+from harness_api.assistant_memory import AssistantMemory
 from harness_api.assistant_settings import AssistantSettingsStore
+from harness_api.assistant_skills import LOAD_SKILL, AssistantSkills
 from harness_api.audit import Audit
 from harness_api.auth import Device, Logins, Notice
 from harness_api.auth.account import OwnAccount
@@ -168,6 +170,8 @@ class Services:
     watchlists: WatchlistStore
     workspaces: WorkspaceStore
     assistant_settings: AssistantSettingsStore
+    assistant_skills: AssistantSkills
+    assistant_memory: AssistantMemory
     guide: Guide
     exports: DataExport
     chat: ChatService
@@ -390,6 +394,8 @@ async def build_services(
         clock=overrides.clock,
     )
     registry.register(BrokerTools(brokers))
+    assistant_skills = AssistantSkills(sessions, audit)
+    registry.register(assistant_skills)
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -423,7 +429,9 @@ async def build_services(
         "max_tokens": settings.chat_max_tokens,
         "result_chars": settings.chat_tool_result_chars,
     }
-    agent = Agent(model, registry.tools(), **agent_options) if model is not None else None
+    # load_skill is only for someone who has a skill: ``own_agent`` adds it then.
+    usual = [tool for tool in registry.tools() if tool.name != LOAD_SKILL]
+    agent = Agent(model, usual, **agent_options) if model is not None else None
     goal_tools = GoalTools(registry)
     conversations = ConversationStore(sessions)
 
@@ -442,18 +450,24 @@ async def build_services(
         tools=registry.tools,
     )
 
+    assistant_memory = AssistantMemory(sessions, audit)
+
     async def tools_off() -> frozenset[str]:
         return await assistant_settings.tools_off(caller().user)
 
     async def own_agent(off: frozenset[str]) -> Agent | None:
-        """The person's own, with their instructions, lower limits and tools."""
+        """The person's own, with their instructions, lower limits, tools, skills and facts."""
         if model is None:
             return None
         own = await assistant_settings.tailored(caller().user)
-        if own is None and not off:
+        skills = "" if LOAD_SKILL in off else await assistant_skills.index(caller().user)
+        facts = await assistant_memory.rules(caller().user)
+        if own is None and not off and not skills and not facts:
             return agent
         steps, tokens, rules = own or (settings.chat_max_steps, settings.chat_max_tokens, "")
-        tools = [tool for tool in registry.tools() if tool.name not in off]
+        rules += facts + skills
+        hidden = off if skills else off | {LOAD_SKILL}
+        tools = [tool for tool in registry.tools() if tool.name not in hidden]
         options = {**agent_options, "max_steps": steps, "max_tokens": tokens}
         return Agent(model, tools, **options, more_rules=rules)
 
@@ -554,6 +568,8 @@ async def build_services(
         watchlists=WatchlistStore(sessions),
         workspaces=WorkspaceStore(sessions),
         assistant_settings=assistant_settings,
+        assistant_skills=assistant_skills,
+        assistant_memory=assistant_memory,
         guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),
         exports=DataExport(sessions, audit, runner),
         chat=chat,

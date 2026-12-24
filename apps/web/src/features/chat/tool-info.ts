@@ -40,6 +40,8 @@ const NAMES: Record<string, string> = {
   screen_stocks: "Screener",
   get_analysis_events: "Live analysis changes",
   get_service_status: "Services",
+  load_skill: "Open a skill",
+  propose_memory: "Suggested memory",
   propose_alert: "Suggested alert",
   propose_watchlist_change: "Suggested watchlist change",
   create_alert: "New alert",

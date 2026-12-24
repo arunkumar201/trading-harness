@@ -151,7 +151,7 @@ export function readColors(root: HTMLElement = document.documentElement): ChartC
 
 /** `alpha` is 0 to 1. The variables are resolved to #rrggbb before adding alpha. */
 export function fade(color: string, alpha: number): string {
-  const hex = resolveCssColor(color);
+  const hex = resolveCssColor(color, color);
   if (!/^#[\da-f]{6}$/i.test(hex)) return color;
   return `${hex}${Math.round(alpha * 255)
     .toString(16)
