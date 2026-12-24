@@ -1,7 +1,11 @@
-"""The other ways in: a link for a forgotten password, and the company's own sign-in provider."""
+"""What a company sets for itself: its own sign-in provider, its country and its home market.
+
+The link for a forgotten password is here too, as the other way in without a password.
+"""
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Query, Request
@@ -24,7 +28,16 @@ from harness_api.auth.company import STEP_MINUTES, Wanted
 from harness_api.context import Role
 from harness_api.db import CompanyLoginRow
 from harness_api.http import json_response
-from harness_api.routes import ADMIN, CONFLICT, FRESH, App, api_dependencies, api_errors
+from harness_api.organisations import CURRENCY_LOCKED, CompanySettings, home_markets
+from harness_api.routes import (
+    ADMIN,
+    CONFLICT,
+    FRESH,
+    VIEWER,
+    App,
+    api_dependencies,
+    api_errors,
+)
 from harness_api.tenancy import current_organisation
 
 api = APIRouter(prefix="/api/v1", responses=api_errors, dependencies=api_dependencies)
@@ -147,4 +160,48 @@ async def _view(app: App, row: CompanyLoginRow | None) -> schemas.CompanyLoginVi
         )
         if row is not None
         else None,
+    )
+
+
+# --- where the company is -------------------------------------------------------------------------
+
+
+@api.get(
+    "/company-settings",
+    response_model=schemas.CompanySettingsView,
+    tags=["users"],
+    dependencies=[VIEWER],
+)
+async def company_settings(app: App) -> Response:
+    """The country, home market, currency and time zone of the caller's organisation."""
+    return json_response(await _settings(app))
+
+
+@api.post(
+    "/company-settings",
+    response_model=schemas.CompanySettingsView,
+    responses=CONFLICT,
+    tags=["users"],
+    dependencies=[ADMIN, FRESH],
+)
+async def set_company_settings(app: App, body: schemas.CompanySettingsRequest) -> Response:
+    await app.organisations.set_settings(CompanySettings(**body.model_dump()))
+    return json_response(await _settings(app))
+
+
+async def _settings(app: App) -> schemas.CompanySettingsView:
+    settings, has_traded = await app.organisations.settings()
+    return schemas.CompanySettingsView(
+        **asdict(settings),
+        currency_locked=CURRENCY_LOCKED if has_traded else None,
+        markets=[
+            schemas.MarketChoice(
+                code=market.code,
+                name=market.name,
+                country=market.country,
+                currency=market.currency,
+                time_zone=market.time_zone.key,
+            )
+            for market in home_markets()
+        ],
     )

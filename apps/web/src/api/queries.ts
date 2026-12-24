@@ -68,6 +68,7 @@ export const keys = {
   organisations: ["organisations"],
   platformActivity: ["organisations", "activity"],
   companyLogin: ["company-login"],
+  companySettings: ["company-settings"],
   signInWays: ["sign-in-ways"],
   billing: ["billing"],
   customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
@@ -184,6 +185,16 @@ export const useCompanyLogin = () => {
     queryFn: ({ signal }) => api.getCompanyLogin({ signal }),
     // A form is filled in from this, and must not change under somebody's hands.
     refetchOnWindowFocus: false,
+  });
+};
+
+/** Where the company is and what it trades. */
+export const useCompanySettings = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.companySettings,
+    queryFn: ({ signal }) => api.getCompanySettings({ signal }),
+    refetchOnWindowFocus: false, // as above
   });
 };
 

@@ -82,6 +82,7 @@ async def test_out_away_and_back(
     engine: AsyncEngine, customers: CustomerFile, tmp_path: Path
 ) -> None:
     before = {name: await rows(engine, name) for name in ("aaa", "bbb")}
+    await run_for("bbb", engine, "UPDATE organisations SET home_market = 'BSE' WHERE slug = 'bbb'")
     file = tmp_path / "bbb.zip"
     counts = await customers.export("bbb", file)
     assert counts["ledger_lines"] == counts["messages"] == counts["research_runs"] == 1
@@ -98,6 +99,8 @@ async def test_out_away_and_back(
     assert {name: await rows(engine, name) for name in ("aaa", "bbb")} == before
     suspended = "SELECT suspended_at IS NOT NULL FROM organisations WHERE slug = 'bbb'"
     assert await run_for("bbb", engine, suspended)
+    market = "SELECT home_market FROM organisations WHERE slug = 'bbb'"
+    assert await run_for("bbb", engine, market) == "BSE"
     assert (await verify(create_sessions(engine))).ok
     with pytest.raises(Refused, match="already"):
         await customers.restore(file)

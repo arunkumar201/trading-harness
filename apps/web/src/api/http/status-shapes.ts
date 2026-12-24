@@ -28,6 +28,7 @@ const steps = list(
   object<GuideStep>({
     key: oneOf([
       "admin",
+      "company",
       "admins_two_step",
       "people",
       "limits",

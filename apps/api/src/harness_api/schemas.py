@@ -113,6 +113,7 @@ class StatusView(BaseModel):
 
 GuideKey = Literal[
     "admin",
+    "company",
     "admins_two_step",
     "people",
     "limits",
@@ -869,6 +870,32 @@ class CompanyLoginView(BaseModel):
     available: bool = Field(description="Whether whoever runs the server allows it.")
     redirect_uri: str | None = Field(description="To enter at the provider, exactly like this.")
     settings: CompanyLoginSettings | None
+
+
+class CompanySettingsRequest(_Body):
+    country: str = Field(max_length=2, description="ISO 3166 code of two letters.")
+    home_market: str = Field(max_length=16, description="The code of a market, such as NSE.")
+    currency: str = Field(max_length=3, description="ISO 4217 code of three letters.")
+    time_zone: str = Field(max_length=64, description="Such as Asia/Kolkata.")
+
+
+class MarketChoice(BaseModel):
+    code: str
+    name: str
+    country: str
+    currency: str
+    time_zone: str
+
+
+class CompanySettingsView(BaseModel):
+    """The defaults of everyone in the caller's organisation."""
+
+    country: str
+    home_market: str
+    currency: str
+    time_zone: str
+    currency_locked: str | None = Field(description="Why the currency can't change, if it can't.")
+    markets: list[MarketChoice] = Field(description="Those that are open. Nothing else is taken.")
 
 
 class CodeRequest(_Body):

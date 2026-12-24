@@ -293,6 +293,10 @@ class OrganisationRow(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # nobody there can sign in
     closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # suspended for good
+    country: Mapped[str] = mapped_column(String(2), server_default="IN")
+    home_market: Mapped[str] = mapped_column(String(16), server_default="NSE")
+    currency: Mapped[str] = mapped_column(String(3), server_default="INR")
+    time_zone: Mapped[str] = mapped_column(String(64), server_default="Asia/Kolkata")
 
 
 class UserRow(Tenant, Base):

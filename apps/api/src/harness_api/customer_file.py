@@ -57,6 +57,7 @@ from harness_api.tenancy import ELSEWHERE, Tenant
 
 FORMAT = 1
 _AUDIT = "audit_log"
+_SETTINGS = ("country", "home_market", "currency", "time_zone")
 # These end with the customer's use of this server, and mean nothing on another.
 _LEFT_OUT = frozenset(
     {
@@ -174,7 +175,9 @@ class CustomerFile:
             "format": FORMAT,
             "version": version,
             "made_at": datetime.now(UTC).isoformat(),
-            "organisation": {c: getattr(row, c) for c in ("id", "slug", "name", "created_at")},
+            "organisation": {
+                c: getattr(row, c) for c in ("id", "slug", "name", "created_at", *_SETTINGS)
+            },
             "rows": counts,
         }
         file.writestr("about.json", json.dumps(about, default=_plain, indent=2))
@@ -256,6 +259,7 @@ class CustomerFile:
                             created_at=datetime.fromisoformat(whose["created_at"]),
                             suspended_at=now,
                             closed_at=None,
+                            **{c: whose[c] for c in _SETTINGS},
                         )
                     )
                     for table in customer_tables():
