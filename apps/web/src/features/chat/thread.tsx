@@ -33,7 +33,7 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
   const runtime = useChatRuntime(send);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
+      <ThreadPrimitive.Root className="@container flex min-h-0 flex-1 flex-col">
         {openError && (
           <p role="alert" className="border-b px-3 py-1.5 text-destructive">
             {openError}
@@ -54,7 +54,7 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
             className="relative h-full overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <div
-              className={cn("flex min-h-full flex-col gap-4 p-3", wide && "gap-6 sm:p-6", column)}
+              className={cn("flex min-h-full flex-col gap-4 p-3", wide && "gap-6 @xl:p-6", column)}
             >
               {messages.length ? (
                 <ThreadPrimitive.Messages>
@@ -81,11 +81,11 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
         <p role="status" className="sr-only">
           {announcement}
         </p>
-        <div className={cn("border-t bg-card", wide && "sm:px-6 sm:pb-3")}>
+        <div className={cn("border-t bg-card", wide && "@xl:px-6 @xl:pb-3")}>
           <div className={cn(column)}>
             <Composer onSend={send} />
             {wide && (
-              <p className="px-3 pb-2 text-xs text-muted-foreground sm:px-2">
+              <p className="px-3 pb-2 text-xs text-muted-foreground @xl:px-2">
                 Paper trading only. An order, an alert or a watchlist change is made only when you
                 confirm it on its card.
               </p>

@@ -8,6 +8,7 @@ import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { fillCommand, matchCommands, type Command } from "./commands";
 import { MessageQueue } from "./message-queue";
+import { ModeName } from "./mode-note";
 import { queueMessage, stopAnswer } from "./run";
 import { optionId, SlashMenu } from "./slash-menu";
 import { useChatStore } from "./store";
@@ -109,7 +110,7 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
         }}
       >
         {open && <SlashMenu id={menuId} commands={matches} active={index} onPick={pick} />}
-        <div className="flex flex-col gap-1 rounded-2xl border border-input bg-background p-1.5 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 @max-md:flex-row @max-md:items-end">
+        <div className="flex flex-col gap-1 rounded-2xl border border-input bg-background p-1.5 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
           <textarea
             ref={box}
             rows={1}
@@ -123,8 +124,9 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
             onKeyDown={onKeyDown}
             className="field-sizing-content max-h-48 min-h-8 w-full min-w-0 resize-none bg-transparent px-2 py-1.5 outline-none"
           />
-          <div className="flex items-center justify-between gap-2 @max-md:shrink-0">
-            <span className="px-2 text-2xs text-muted-foreground @max-md:hidden">
+          <div className="flex items-center gap-2">
+            <ModeName className="max-w-48 pl-2" />
+            <span className="ml-auto truncate text-2xs text-muted-foreground @max-md:hidden">
               {running ? "Enter sends it after this answer" : "Shift+Enter for a new line"}
             </span>
             {running ? (
@@ -134,7 +136,7 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="rounded-full"
+                className="ml-auto rounded-full @md:ml-0"
                 onClick={() => {
                   stopAnswer();
                   focus();
@@ -148,7 +150,7 @@ export function Composer({ onSend }: { onSend: (text: string) => boolean }) {
                 key="send"
                 type="submit"
                 size="icon-sm"
-                className="rounded-full"
+                className="ml-auto rounded-full active:scale-95 @md:ml-0"
                 aria-label="Send"
                 disabled={!text.trim()}
               >
