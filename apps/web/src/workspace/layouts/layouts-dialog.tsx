@@ -5,6 +5,7 @@ import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { cleanName, LayoutError, LONGEST_NAME, readLayout, sameName } from "@/api/layout";
 import { useDeleteLayout, useLayouts, useSaveLayout } from "@/api/queries";
+import { useRefusal } from "@/api/roles";
 import type { Layout } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ const LARGEST_FILE = 100_000;
 export function LayoutsDialog() {
   const open = useLayoutsDialog((state) => state.open);
   const sample = useApi().kind === "sample";
+  const refusal = useRefusal("trader", "Saving a layout");
   return (
     <Dialog open={open} onOpenChange={(next) => useLayoutsDialog.setState({ open: next })}>
       <DialogContent onCloseAutoFocus={returnFocus}>
@@ -43,9 +45,15 @@ export function LayoutsDialog() {
               : "Your layouts are on every computer where you sign in."}
           </DialogDescription>
         </DialogHeader>
-        <SaveForm />
-        <SavedLayouts />
-        <AddFile />
+        {refusal ? (
+          <p className="text-muted-foreground">
+            {refusal} How you arrange the screen is kept in this browser all the same.
+          </p>
+        ) : (
+          <SaveForm />
+        )}
+        <SavedLayouts mayDelete={refusal === null} />
+        {!refusal && <AddFile />}
       </DialogContent>
     </Dialog>
   );
@@ -99,7 +107,7 @@ function SaveForm() {
   );
 }
 
-function SavedLayouts() {
+function SavedLayouts({ mayDelete }: { mayDelete: boolean }) {
   const { data: saved, error, refetch } = useLayouts();
   const remove = useDeleteLayout();
   const list = useRef<HTMLDivElement>(null);
@@ -139,18 +147,20 @@ function SavedLayouts() {
               >
                 <DownloadIcon aria-hidden />
               </Button>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Delete ${layout.name}`}
-                onClick={() => {
-                  // The row goes once the backend has answered, and takes this button with it.
-                  list.current?.focus();
-                  remove.mutate(layout.name);
-                }}
-              >
-                <Trash2Icon aria-hidden />
-              </Button>
+              {mayDelete && (
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label={`Delete ${layout.name}`}
+                  onClick={() => {
+                    // The row goes once the backend has answered, and takes this button with it.
+                    list.current?.focus();
+                    remove.mutate(layout.name);
+                  }}
+                >
+                  <Trash2Icon aria-hidden />
+                </Button>
+              )}
             </li>
           ))}
         </ul>

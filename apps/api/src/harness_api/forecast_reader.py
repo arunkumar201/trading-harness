@@ -10,14 +10,14 @@ import asyncio
 from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import orjson
 from harness.market import MarketDataProvider, UnknownSymbol
 from sqlalchemy import ColumnElement, and_, func, select
 
-from harness_api.db import ForecastRow, ModelRow, Sessions
+from harness_api.db import ForecastRow, JobRow, ModelRow, Sessions
 from harness_api.schemas import (
     ForecastHistory,
     ForecastModel,
@@ -135,6 +135,7 @@ class ForecastReader:
                 bearish_tested=False,
                 bullish=[],
                 bearish=[],
+                nearest=[],
                 considered=0,
                 left_out={},
                 without_forecast=0,
@@ -164,6 +165,15 @@ class ForecastReader:
                     row = passed[stock.forecast.forecast_id]
                     view = await self._view(row, orjson.loads(row.payload), models)
                     side.append(RankedForecast(rank=stock.rank, score=stock.score, forecast=view))
+        nearest: list[ForecastView] = []
+        if not held_back:
+            removed = [
+                (row, orjson.loads(row.payload)) for row in rows if row.decision == "rejected"
+            ]
+            removed.sort(
+                key=lambda one: one[1]["expected_return"] - one[1]["round_trip_cost"], reverse=True
+            )
+            nearest = [await self._view(row, said, models) for row, said in removed[:most]]
         without = sum(row.decision == "none" for row in rows)
         return ForecastRankings(
             horizon=horizon,
@@ -173,6 +183,7 @@ class ForecastReader:
             bearish_tested=tested,
             bullish=bullish,
             bearish=bearish,
+            nearest=nearest,
             considered=len(rows) - without,
             left_out=Counter(row.reason or "" for row in rows if row.decision == "rejected"),
             without_forecast=without,
@@ -188,6 +199,28 @@ class ForecastReader:
                 .group_by(ModelRow.stage)
             )
             return Counter({stage: count for stage, count in found})
+
+    async def why_none(self) -> str:
+        """Why no forecast can show yet, for a person. With sample prices the worker trains models."""
+        if not self._provider.synthetic:
+            return "No forecast model is in use yet. An admin has to train one and approve it."
+        async with self._sessions() as session:
+            found = await session.execute(
+                select(JobRow.status, JobRow.lease_until).where(JobRow.kind == "sample_model")
+            )
+            jobs = [(status, lease) for status, lease in found]
+        now = datetime.now(UTC)
+        if any(status == "running" and lease and lease > now for status, lease in jobs):
+            return (
+                "Two sample models are being trained on the sample prices. That takes about three "
+                "minutes after the first start, and then the forecasts show here."
+            )
+        if any(status == "failed" for status, _ in jobs):
+            return "Training the sample models failed. An admin can see why in the worker's log."
+        return (
+            "No sample model is trained yet. The background worker does that, and it isn't running "
+            "or hasn't begun. An admin can start it."
+        )
 
     def _of(self, symbol: str, horizon: int | None) -> Any:
         found = select(ForecastRow).where(

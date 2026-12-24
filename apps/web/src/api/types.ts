@@ -438,7 +438,12 @@ export type ForecastRankings = From<
   | "left_out"
   | "without_forecast"
   | "synthetic",
-  { model: ForecastModel | null; bullish: RankedForecast[]; bearish: RankedForecast[] }
+  {
+    model: ForecastModel | null;
+    bullish: RankedForecast[];
+    bearish: RankedForecast[];
+    nearest: ForecastView[];
+  }
 >;
 
 // Alerts kept by the backend ---------------------------------------------------------------------
@@ -837,6 +842,9 @@ export type AuditEntry = From<
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
+
+/** `symbols` is null, and `version` 0, until this person saved a list. */
+export type SavedWatchlist = From<"WatchlistView", "symbols" | "version">;
 
 // Layouts ----------------------------------------------------------------------------------------
 

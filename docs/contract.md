@@ -101,6 +101,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/preferences/layouts` | `{"layouts":[Layout]}`, by name: the caller's own |
 | `POST /api/v1/preferences/layouts` body `Layout` | `Layout`. Replaces the one of the same name, whatever its capitals; 409 with 30 already |
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
+| `GET /api/v1/preferences/watchlist` | `{"symbols":["RELIANCE"]\|null,"version":0}`: the caller's own, in their order. Null until one was saved |
+| `POST /api/v1/preferences/watchlist` body `{"symbols":[..500 at most],"version":int}` | the saved list with its new `version`. Send the `version` you changed, 0 for the first; 409 when it isn't the newest: read it again and put your change on top. Any role may |
 | `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own. The list has the newest 100; `?search=` looks in the titles and in what was written |
 | `PATCH /api/v1/chat/conversations/{id}` body `{"title":str}` | the conversation, as in the list |
@@ -199,7 +201,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // StockForecasts {"symbol","forecasts":[ForecastView],"without":[{"model_id","horizon","as_of","made_at","reason"}],"models":[ForecastModel],"synthetic"}
 // ForecastHistory {"symbol","horizon","forecasts":[ForecastView],"models":[ForecastModel],"synthetic"}
 // ForecastRankings {"horizon","as_of":null,"model":ForecastModel|null,"held_back":bool,"bearish_tested":bool,"bullish":[{"rank","score",
-//   "forecast":ForecastView}],"bearish":[..],"considered":40,"left_out":{"direction_unclear":3},"without_forecast":0,"synthetic"}
+//   "forecast":ForecastView}],"bearish":[..],"nearest":[ForecastView],"considered":40,"left_out":{"direction_unclear":3},"without_forecast":0,"synthetic"}
 // ForecastView {"id","symbol","model_id","model_retired":bool,"horizon":5,"as_of":"date","target_day":"date","made_at","late":bool,
 //   "probability":0.57,"probability_target","probability_loss","target":0.03,"loss":0.03,"expected_return","round_trip_cost",
 //   "net_expected_return","left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
@@ -273,7 +275,7 @@ stream and in a saved chat has plain dates and rupees and no ids. The model gets
 
 With no Gemini key the chat runs in `commands` mode. Plain questions work there: fixed rules
 (`harness_api/chat/understand.py`) pick the tools, and the answer is worded from their data (`chat/script.py`). What the
-rules can't place gets an answer that says so and names `GEMINI_API_KEY`. Text from outside is never repeated in such an
+rules can't place gets an answer that says so. It names no setting, since customers read it too. Text from outside is never repeated in such an
 answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.

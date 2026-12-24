@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from api_support import Client, Connect, client_for
-from harness_api.db import LayoutRow
+from harness_api.db import LayoutRow, WatchlistRow
 from sqlalchemy import select
 
 PASSWORD = "correct horse battery"
@@ -143,3 +143,54 @@ async def test_refuses_what_is_not_a_layout(client: Client, changes: dict[str, A
     reply = await client.post(LAYOUTS, json=layout(**changes))
     assert (reply.status_code, reply.json()["error"]["code"]) == (422, "invalid_request")
     assert await names(client) == []
+
+
+WATCHLIST = "/api/v1/preferences/watchlist"
+
+
+async def test_a_watchlist_follows_its_person_to_another_computer(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await sign_in(client)
+        await add_user(owner, "asha", "admin")
+        await add_user(owner, "ravi", "viewer")
+        first, second = await sign_in(client, "ravi"), await sign_in(client, "ravi")
+        assert (await first.get(WATCHLIST)).json() == {"symbols": None, "version": 0}
+        mine = {"symbols": ["TCS", "BSE:INFY", "TCS"], "version": 0}
+        saved = {"symbols": ["TCS", "BSE:INFY"], "version": 1}
+        assert (await first.post(WATCHLIST, json=mine)).json() == saved
+        assert (await second.get(WATCHLIST)).json() == saved
+        for other in (owner, await sign_in(client, "asha")):
+            assert (await other.get(WATCHLIST)).json()["symbols"] is None
+
+
+async def test_a_computer_cannot_undo_what_another_changed(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        person = await sign_in(client)
+        for version in (0, 1):
+            body = {"symbols": ["TCS"], "version": version}
+            assert (await person.post(WATCHLIST, json=body)).status_code == 200
+        for old in (0, 1, 9):
+            body = {"symbols": ["INFY"], "version": old}
+            assert (await person.post(WATCHLIST, json=body)).status_code == 409
+        assert (await person.get(WATCHLIST)).json() == {"symbols": ["TCS"], "version": 2}
+        # An empty list is a list too, and not the same as none.
+        body = {"symbols": [], "version": 2}
+        assert (await person.post(WATCHLIST, json=body)).json() == {"symbols": [], "version": 3}
+
+
+@pytest.mark.parametrize("symbols", [["=1+1"], ["tcs"], [""], ["A"] * 501])
+async def test_a_watchlist_holds_only_symbols(client: Client, symbols: list[str]) -> None:
+    reply = await client.post(WATCHLIST, json={"symbols": symbols, "version": 0})
+    assert reply.status_code == 422
+
+
+async def test_a_removed_user_leaves_no_watchlist(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await sign_in(client)
+        await add_user(owner, "asha", "admin")
+        await add_user(owner, "ravi", "viewer")
+        ravi = await sign_in(client, "ravi")
+        await ravi.post(WATCHLIST, json={"symbols": ["TCS"], "version": 0})
+        assert (await owner.delete("/api/v1/users/ravi")).status_code == 204
+        async with client.services.sessions() as session:
+            assert (await session.scalars(select(WatchlistRow))).all() == []

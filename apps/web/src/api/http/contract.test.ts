@@ -524,6 +524,7 @@ describe("answers from the backend", () => {
       as_of: "2026-12-21",
       model,
       held_back: false,
+      nearest: [],
       bearish_tested: true,
       bullish: [{ rank: 1, score: 0.4, forecast }],
       bearish: [],
@@ -569,6 +570,17 @@ describe("answers from the backend", () => {
       live_trading: false,
     };
     expect(await apiFor(services).api.getServices()).toEqual(services);
+  });
+});
+
+it("reads the saved watchlist, and sends the version that was changed", async () => {
+  const { api, calls } = apiFor({ symbols: ["NSE:TCS", "BSE:INFY"], version: 3 });
+  expect(await api.getWatchlist()).toEqual({ symbols: ["TCS", "BSE:INFY"], version: 3 });
+  await api.saveWatchlist(["TCS"], 3);
+  expect(calls[1]).toMatchObject({
+    method: "POST",
+    path: "/api/v1/preferences/watchlist",
+    body: { symbols: ["TCS"], version: 3 },
   });
 });
 

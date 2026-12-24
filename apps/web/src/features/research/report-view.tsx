@@ -10,7 +10,7 @@ import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 
 import { STATUS_WORDS } from "./status-words";
@@ -44,7 +44,7 @@ export function ReportView({ id }: { id: string }) {
           <p className="font-medium">{STATUS_WORDS[status]}</p>
           {/* The reason of a failed run is only in here. */}
           <p className="max-w-prose break-words text-muted-foreground">
-            <bdi>{data.summary}</bdi>
+            <bdi>{withPlainDates(data.summary)}</bdi>
           </p>
           {isActive(status) && <StopButton id={id} />}
         </div>
@@ -217,7 +217,7 @@ function Claim({ claim, sources, sourceId }: ClaimProps) {
   return (
     <li className="border-l-2 pl-2">
       <p className="break-words">
-        <bdi>{claim.text}</bdi>
+        <bdi>{withPlainDates(claim.text)}</bdi>
       </p>
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <Badge variant="outline">{claim.opinion ? "Opinion" : "Shown by its sources"}</Badge>

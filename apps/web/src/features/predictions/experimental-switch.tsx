@@ -19,8 +19,7 @@ export function ExperimentalSwitch() {
         size="sm"
         className="mt-px"
         checked={allowed}
-        // Off is the default, and an address need not say it.
-        onCheckedChange={(next) => void setAllowed(next || null)}
+        onCheckedChange={setAllowed}
         aria-describedby={`${id}-help`}
       />
       <div>

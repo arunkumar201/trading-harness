@@ -13,20 +13,22 @@ from typing import Any
 from harness.tools import ToolResult
 
 from harness_api.chat.gate import OrderRequest
-from harness_api.chat.plain import READING, day, moment, percent, rupees, tidy
+from harness_api.chat.glossary import meaning
+from harness_api.chat.plain import READING, check, day, moment, percent, rupees, spell, tidy
 from harness_api.chat.turn import Call, Turn
 from harness_api.chat.understand import Request, read_request
 
 NO_MODEL = (
     "No AI model is connected, so I answer with fixed rules over this app's own data. "
-    "To get free conversation, an administrator sets `GEMINI_API_KEY` in the `.env` file."
+    "An admin can connect one for free conversation."
 )
 CAN_ASK = """Things you can ask in plain words:
 
 - **Market**: "How is the market today?", "Which stocks look strongest?"
 - **One stock**: "What speaks for and against SYMBOL?", "Is there a forecast for SYMBOL?"
-- **Compare**: "Compare SYMBOL and SYMBOL"
+- **Compare**: "Compare SYMBOL and OTHER"
 - **Your account**: "How is my portfolio doing?"
+- **A term**: "What is RSI?"
 - **Work for you**: "Research SYMBOL", "Backtest momentum and mean reversion"
 - **Changes you confirm on a card**: "Buy 10 SYMBOL", "Alert me when SYMBOL goes above 120", \
 "Add SYMBOL to my watchlist"
@@ -48,7 +50,7 @@ async def answer(turn: Turn, earlier: Sequence[str]) -> None:
         await _draft_orders(turn, list(turn.gate.orders))
         return
     if (words := _WORDS_ONLY.get(request.topic)) is not None:
-        turn.say(words(request))
+        turn.say(_with_stocks(words(request), turn))
         return
     outcomes = await turn.run_all(
         [Call(uuid.uuid4().hex, name, arguments) for name, arguments in request.calls]
@@ -68,7 +70,13 @@ async def answer(turn: Turn, earlier: Sequence[str]) -> None:
     parts = [said, *(f"One step didn't work: {problem}" for problem in problems)]
     if request.topic not in _NO_FIGURES:
         parts.append(footer(found))
-    turn.say("\n\n".join(part for part in parts if part))
+    turn.say(_with_stocks("\n\n".join(part for part in parts if part), turn))
+
+
+def _with_stocks(text: str, turn: Turn) -> str:
+    """Examples name stocks that are here, so they work as they stand."""
+    first, second = [*list(turn.gate.names)[:2], "SYMBOL", "OTHER"][:2]
+    return text.replace("SYMBOL", first).replace("OTHER", second)
 
 
 def footer(results: Sequence[ToolResult]) -> str:
@@ -159,33 +167,31 @@ def _stock(request: Request, results: Results) -> str:
                 f" The technical score is {technicals['score']} of 100, "
                 f"{_signal(technicals)}, with the trend {technicals['trend'].replace('_', ' ')}."
             )
-            up += technicals["reasons"]
-            against += technicals["risks"]
+            up += [spell(reason) for reason in technicals["reasons"]]
+            against += [spell(risk) for risk in technicals["risks"]]
             for item in technicals["checklist"]:
                 if item["passed"] is None:
                     unknown.append(f"{item['check']}: can't be judged from this data.")
                 else:
-                    (up if item["passed"] else against).append(
-                        f"{item['check']}: {'yes' if item['passed'] else 'no'}."
-                    )
+                    (up if item["passed"] else against).append(check(item["check"], item["passed"]))
     if history := results.get("get_price_history"):
         bars = history[0].data["bars"]
         change = (bars[-1]["close"] / bars[0]["close"] - 1) * 100 if bars[0]["close"] else 0.0
-        words = f"The price moved {percent(change)} since {day(bars[0]['date'])}."
+        way = "rose" if change > 0 else "fell"
+        words = f"The price {way} {percent(change, signed=False)} since {day(bars[0]['date'])}."
         (up if change > 0 else against).append(words)
     if forecast := results.get("get_stock_forecast"):
         if forecast[0].data["forecasts"]:
-            parts.append(tidy(forecast[0].summary))
+            parts.append(_forecast_words(forecast[0]))
         else:
-            unknown.append("What it may do next: no tested model has saved a forecast for it.")
+            unknown.append("What it may do next: no model has saved a forecast for it.")
     if news := results.get("get_stock_news"):
         count = len(news[0].data["news"])
         close = sum(item["level"] == "company" for item in news[0].data["news"])
         if count:
-            unknown.append(
-                f"What the news means: {count} headlines may matter, {close} of them about the "
-                "company itself. Read them on the card."
-            )
+            may = "1 headline may matter" if count == 1 else f"{count} headlines may matter"
+            about = f"{close or 'none'} of them about the company itself"
+            unknown.append(f"What the news means: {may}, {about}. Read the news on the card.")
     for heading, lines in (
         ("For it", up),
         ("Against it", against),
@@ -230,10 +236,10 @@ def _forecast(request: Request, results: Results) -> str:
     parts = []
     if found := results.get("get_stock_forecast"):
         parts.append(
-            tidy(found[0].summary)
+            _forecast_words(found[0])
             if found[0].data["forecasts"]
-            else f"No forecast is saved for {symbol}. This app shows a chance only when a tested "
-            "model gave one, so I won't guess."
+            else f"No forecast is saved for {symbol}. {found[0].data.get('why_none') or ''} "
+            "This app shows a chance only when a model gave one, so I won't guess."
         )
     if live := results.get("get_live_analysis"):
         analysis = live[0].data["analysis"]
@@ -244,18 +250,37 @@ def _forecast(request: Request, results: Results) -> str:
     return "\n\n".join(parts)
 
 
+def _forecast_words(result: ToolResult) -> str:
+    """Each chance with the state and the record of its model, and without the model's id."""
+    symbol = result.data["symbol"]
+    lines = [
+        f"- **Next {found['horizon']} sessions**: {found['probability']:.0%} chance of a gain, and "
+        f"{percent(found['net_expected_return'] * 100)} expected after costs."
+        for found in result.data["forecasts"]
+    ]
+    newest = result.data["forecasts"][0]
+    stage = {
+        "active": "The model is in use.",
+        "shadow": "The model is on trial and not proven, so don't rely on it.",
+        "candidate": "The model is not in use, so don't rely on it.",
+        "retired": "The model is retired, so don't rely on it.",
+    }[newest["model_stage"]]
+    head = f"What the forecast model says about {symbol}, from prices up to {day(newest['as_of'])}:"
+    return "\n".join([head, "", *lines, "", f"{stage} {newest['track_record']}"])
+
+
 def _stock_news(request: Request, results: Results) -> str:
     symbol = request.stocks[0]
     counts = [
-        (len(found[0].data[key]), what)
-        for name, key, what in (
-            ("get_stock_news", "news", "headlines that may matter"),
-            ("get_company_announcements", "announcements", "company announcements"),
-            ("get_event_impacts", "events", "headlines that a rule links to it"),
+        _count(len(found[0].data[key]), what) + rest
+        for name, key, what, rest in (
+            ("get_stock_news", "news", "headline", " that may matter"),
+            ("get_company_announcements", "announcements", "company announcement", ""),
+            ("get_event_impacts", "events", "headline", " that a rule links to it"),
         )
         if (found := results.get(name))
     ]
-    listed = ", ".join(f"{count} {what}" for count, what in counts)
+    listed = ", ".join(counts)
     return (
         f"I found this for {symbol}: {listed}. Other people wrote these texts, so I list them as "
         "they are and don't judge them."
@@ -414,9 +439,28 @@ def _unclear_alert(request: Request) -> str:
 
 
 _WORDS_ONLY: dict[str, Callable[[Request], str]] = {
+    "meaning": lambda request: meaning(request.text) or "",
+    "thanks": lambda _: "You're welcome. Ask about a stock, the market or your account any time.",
+    "forecasts": lambda _: (
+        'I look up one stock at a time, for example "Is there a forecast for SYMBOL?". The AI view '
+        "ranks all stocks under Rankings, and shows how often the model was right before."
+    ),
+    "stop": lambda _: (
+        "I can't stop or start trading from the chat. Press **Stop trading** at the top of the "
+        "window: it takes one press and refuses every new order until someone allows them again."
+    ),
+    "sell_all": lambda _: (
+        "I drafted nothing. I draft one order at a time, so that you can check each one. Name the "
+        'stock and the number of shares, for example "sell 10 SYMBOL". Your holdings are under '
+        "Positions."
+    ),
+    "limits": lambda _: (
+        "Your risk limits, and how much of each is used, are under **Positions**, then **Limits**. "
+        "Every order is checked against them, also one that I draft. An admin can change them."
+    ),
     "help": lambda _: f"{NO_MODEL}\n\n{CAN_ASK}",
     "model": lambda _: f"I am the assistant of this app, not a person. {NO_MODEL}",
-    "unknown": lambda _: f"I can't answer that. {NO_MODEL}\n\n{CAN_ASK}",
+    "unknown": lambda _: f"I can't answer that one. {NO_MODEL}\n\n{CAN_ASK}",
     "unknown_stock": lambda request: (
         f"I have no prices for {request.stocks[0]}, so I can't say anything about it. "
         "Search for a stock with Ctrl K to see which ones are here."

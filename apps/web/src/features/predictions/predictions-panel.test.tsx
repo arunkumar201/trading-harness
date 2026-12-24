@@ -115,6 +115,7 @@ const withModel = (model: ForecastModel, view: Partial<ForecastView> = {}): Part
       as_of: "2026-12-21",
       model,
       held_back: model.stage !== "active" && !allowExperimental,
+      nearest: [],
       bearish_tested: false,
       bullish: [{ rank: 1, score: 1, forecast }],
       bearish: [],
@@ -139,6 +140,7 @@ const NO_FORECAST: Partial<HarnessApi> = {
     as_of: null,
     model: null,
     held_back: false,
+    nearest: [],
     bearish_tested: false,
     bullish: [],
     bearish: [],
@@ -508,7 +510,7 @@ describe("for and against", () => {
     const { user } = show();
     const part = await section("For and against");
     expect(await within(part).findByText("Nobody has researched TCS yet.")).toBeVisible();
-    expect(part).toHaveTextContent("Costs money when an AI model is connected.");
+    expect(part).not.toHaveTextContent(/costs money/i);
     await user.click(within(part).getByRole("button", { name: "Start research" }));
     expect(await within(part).findByText(/Research on TCS is (waiting|running)/)).toBeVisible();
     expect(within(part).queryByRole("button", { name: /research/i })).toBeNull();
@@ -600,7 +602,7 @@ describe("the next steps", () => {
 
   it("is off for a viewer, who can still read everything", async () => {
     show({ ...signedInAs("viewer"), ...NO_FORECAST });
-    expect(await screen.findByText(/Trading and asking in the chat needs a trader/)).toBeVisible();
+    expect(await screen.findByText(/Doing any of these needs a trader/)).toBeVisible();
     expect(screen.getByRole("button", { name: /^Buy ticket/ })).toBeDisabled();
     expect(await screen.findByRole("button", { name: "Start research" })).toBeDisabled();
     expect(await screen.findByRole("list", { name: "Checklist" })).toBeVisible();

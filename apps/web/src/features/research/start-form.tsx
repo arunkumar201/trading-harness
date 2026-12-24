@@ -2,6 +2,7 @@ import { useId, useState } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useStartResearch } from "@/api/research-queries";
+import { useServices } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,6 +17,7 @@ export function StartForm({ onStarted }: { onStarted: (id: string) => void }) {
   const id = useId();
   const symbol = usePreferences((state) => state.symbol);
   const refusal = useRefusal("trader", "Starting research");
+  const mode = useServices().data?.chat.mode;
   const [question, setQuestion] = useState("");
   const { mutate, isPending, error } = useStartResearch();
   return (
@@ -62,7 +64,10 @@ export function StartForm({ onStarted }: { onStarted: (id: string) => void }) {
         {isPending ? "Starting…" : `Research ${labelOf(symbol)}`}
       </Button>
       <p id={`${id}-help`} className="text-xs text-muted-foreground">
-        {refusal ?? "Takes a minute or so. With an AI model connected, each run costs money."}
+        {refusal ??
+          (mode === "gemini"
+            ? "Takes a minute or so. Each run uses the AI model, which costs money."
+            : "Takes a few seconds. With no AI model connected it lists facts from prices, the market and news.")}
       </p>
     </form>
   );
