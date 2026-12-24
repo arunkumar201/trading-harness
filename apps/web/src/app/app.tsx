@@ -105,9 +105,12 @@ function Screen() {
   const queries = useQueryClient();
   const path = usePath();
   const signedOut = useSignedOut();
-  const { data, isFetched, refetch } = useSession();
+  const { data, isFetched, refetch } = useSession({ watch: true });
   const [skipped, setSkipped] = useState(readSkipped);
-  const gate = gateOf(data, !skipped || path === "/setup");
+  // The session says that two-step sign-in is on while its recovery codes, which show only once, are
+  // still being saved.
+  const [savingCodes, setSavingCodes] = useState(false);
+  const gate = savingCodes ? "two-step" : gateOf(data, !skipped || path === "/setup");
   const wasIn = useRef(false);
 
   // The address follows the screen, so that a reload and the back button do what they say.
@@ -153,7 +156,17 @@ function Screen() {
     );
   }
   if (gate === "password") return <ChoosePassword onDone={enter} />;
-  if (gate === "two-step") return <RequireTwoStep onDone={enter} />;
+  if (gate === "two-step") {
+    return (
+      <RequireTwoStep
+        onTurnedOn={() => setSavingCodes(true)}
+        onDone={async () => {
+          await enter();
+          setSavingCodes(false);
+        }}
+      />
+    );
+  }
   if (gate === "closed") return <NotSetUp onRetry={() => void refetch()} />;
   if (gate === "setup") {
     return (

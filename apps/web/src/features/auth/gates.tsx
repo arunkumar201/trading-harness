@@ -34,14 +34,28 @@ export function ChoosePassword({ onDone }: { onDone: () => Promise<void> }) {
   );
 }
 
-export function RequireTwoStep({ onDone }: { onDone: () => Promise<void> }) {
+export function RequireTwoStep({
+  onTurnedOn,
+  onDone,
+}: {
+  onTurnedOn: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const [on, setOn] = useState(false);
   return (
     <AuthFrame
       title="Set up two-step sign-in"
       lead="Your workspace asks for a code from your phone on top of the password. It takes a minute, and you need an authenticator app."
-      footer={<LeaveForNow />}
+      // Not beside the recovery codes: whoever leaves then has lost them.
+      footer={on ? undefined : <LeaveForNow />}
     >
-      <TwoStepSetupFlow onDone={onDone} />
+      <TwoStepSetupFlow
+        onTurnedOn={() => {
+          setOn(true);
+          onTurnedOn();
+        }}
+        onDone={onDone}
+      />
     </AuthFrame>
   );
 }

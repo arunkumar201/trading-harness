@@ -181,6 +181,12 @@ test("an admin signs someone out, turns their account off and on, and gives a ne
     await admin.getByRole("alertdialog").getByRole("button", { name: confirm }).click();
     await expect(admin.getByRole("alertdialog")).toHaveCount(0);
   };
+  // A new role shows on a screen that is open already.
+  await row.getByRole("button", { name: "Change ravi" }).click();
+  await admin.getByRole("combobox", { name: "Role" }).click();
+  await admin.getByRole("option", { name: "viewer" }).click();
+  await admin.getByRole("button", { name: "Save" }).click();
+  await expect(banner(ravi)).toContainText("ravi, viewer", { timeout: 15_000 });
   await pick("Sign out everywhere", "Sign out");
   await expect(ravi.getByText(/Your session ended/)).toBeVisible();
   await pick("Turn account off", "Turn off");
@@ -189,7 +195,7 @@ test("an admin signs someone out, turns their account off and on, and gives a ne
   await expect(ravi.getByRole("alert")).toContainText("turned off. Ask an admin");
   await pick("Turn account on", "Turn on");
   await signIn(ravi, "ravi", OWN);
-  await expect(banner(ravi)).toContainText("ravi, trader");
+  await expect(banner(ravi)).toContainText("ravi, viewer");
   await checkAccessibility(admin);
 
   // The last admin can't be removed.
@@ -261,7 +267,12 @@ test.describe("when the workspace asks for two-step sign-in", () => {
     await page.getByRole("button", { name: "Set up two-step sign-in" }).click();
     const secret = ((await page.locator("code").textContent()) ?? "").replaceAll(" ", "");
     await page.getByLabel("Code from the app").fill(codeFor(secret));
-    await page.getByRole("button", { name: "I saved them" }).click();
+    const codes = page.getByRole("region", { name: "Recovery codes" });
+    await expect(codes.getByRole("listitem")).toHaveCount(10);
+    // The app asks who is signed in every ten seconds, and the codes must outlast the answer.
+    await page.waitForTimeout(12_000);
+    await expect(codes.getByRole("listitem")).toHaveCount(10);
+    await codes.getByRole("button", { name: "I saved them" }).click();
     await expect(banner(page)).toContainText("asha, admin");
   });
 });

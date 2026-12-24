@@ -82,14 +82,17 @@ export const barsQuery = (api: HarnessApi, symbol: string, timeframe: Timeframe)
     staleTime: MINUTE,
   });
 
-/** Asked once. The app asks again when the backend refuses a call for lack of a sign-in. */
-export const useSession = () => {
+/** Kept until the backend refuses a call for lack of a sign-in. The app itself also watches it. */
+export const useSession = ({ watch = false }: { watch?: boolean } = {}) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.session,
     queryFn: ({ signal }) => api.getSession({ signal }),
     staleTime: Infinity,
     retry: false,
+    // An admin can change the role of someone at work, or end their session.
+    refetchInterval: ({ state: { data } }) =>
+      watch && data?.required && data.authenticated ? 10 * SECOND : false,
   });
 };
 
@@ -113,17 +116,10 @@ export const usePermissions = () => {
   });
 };
 
-/**
- * Your own login. Every account page asks for it again and again, since nothing else there would
- * notice that the session was ended from somewhere else.
- */
+/** Your own login. */
 export const useOwnAccount = () => {
   const api = useApi();
-  return useQuery({
-    queryKey: keys.me,
-    queryFn: ({ signal }) => api.getOwnAccount({ signal }),
-    refetchInterval: 10 * SECOND,
-  });
+  return useQuery({ queryKey: keys.me, queryFn: ({ signal }) => api.getOwnAccount({ signal }) });
 };
 
 export const useOwnSessions = () => {
