@@ -29,7 +29,7 @@ async def sign_in(client: Client, name: str, password: str = PASSWORD) -> int:
 
 
 async def add(client: Client, name: str, role: str) -> Any:
-    person = {"name": name, "role": role, "password": PASSWORD}
+    person = {"name": name, "role": role, "password": PASSWORD, "temporary": False}
     return await client.post(USERS, json=person, headers=OWN)
 
 
@@ -108,7 +108,9 @@ async def test_changes_count_at_once(connect: Connect) -> None:
         assert (await ravi.post(path, json=halt, headers=OWN)).status_code == 403
         assert (await ravi.get(ACCOUNT)).status_code == 200
 
-        await client.patch(f"{USERS}/ravi", json={"password": OTHER}, headers=OWN)
+        await client.patch(
+            f"{USERS}/ravi", json={"password": OTHER, "temporary": False}, headers=OWN
+        )
         assert (await ravi.get(ACCOUNT)).status_code == 401  # signed out
         assert await sign_in(ravi, "ravi") == 401
         assert await sign_in(ravi, "ravi", OTHER) == 204

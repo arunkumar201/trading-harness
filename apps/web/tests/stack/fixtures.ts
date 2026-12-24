@@ -6,7 +6,7 @@ import { mkdir } from "node:fs/promises";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 
-const PASSWORD = "browser-test-password";
+export const PASSWORD = "browser-test-password";
 
 // Playwright runs from apps/web, and uv keeps one environment at the root.
 const PYTHON = resolve("../../.venv/bin/python");
@@ -14,7 +14,7 @@ const PYTHON = resolve("../../.venv/bin/python");
 export interface Stack {
   url: string;
   /** See server.py for the commands. */
-  command: (name: "next-session" | "expire") => Promise<void>;
+  command: (name: "next-session" | "expire" | "idle") => Promise<void>;
   stop: () => Promise<void>;
 }
 
@@ -27,10 +27,21 @@ const freePort = () =>
   });
 
 /** A backend of its own for each test: its own port, database and so paper account. */
-export const test = base.extend<{ stack: Stack; liveTicks: number }>({
+export const test = base.extend<{
+  stack: Stack;
+  liveTicks: number;
+  /** More environment variables for the backend. */
+  settings: Record<string, string>;
+}>({
   /** Simulated live prices, in ticks a second over all stocks. Without them this is a closed market. */
   liveTicks: [0, { option: true }],
-  stack: async ({ liveTicks }, provide, testInfo) => {
+  settings: [{}, { option: true }],
+  // The question to make the first admin has tests of its own, in auth.spec.ts.
+  page: async ({ page }, provide) => {
+    await page.addInitScript(() => localStorage.setItem("harness.setup-skipped", "yes"));
+    await provide(page);
+  },
+  stack: async ({ liveTicks, settings }, provide, testInfo) => {
     if (!existsSync(PYTHON)) throw new Error("No Python environment. Run scripts/setup.sh first.");
     const folder = testInfo.outputPath();
     await mkdir(folder, { recursive: true });
@@ -52,6 +63,7 @@ export const test = base.extend<{ stack: Stack; liveTicks: number }>({
           // Each test would pay to start it, so only those that need live prices ask for it.
           LIVE_SAMPLE_TICKS_PER_SECOND: String(liveTicks),
           BACKTEST_WORKERS: "1",
+          ...settings,
         },
       },
     );
@@ -100,8 +112,10 @@ export const test = base.extend<{ stack: Stack; liveTicks: number }>({
 
 export const banner = (page: Page) => page.getByRole("banner");
 
-export async function signIn(page: Page) {
-  await page.getByLabel("Password").fill(PASSWORD);
+/** As the owner, or as someone with an account. */
+export async function signIn(page: Page, name = "", password = PASSWORD) {
+  await page.getByLabel("Name").fill(name);
+  await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 

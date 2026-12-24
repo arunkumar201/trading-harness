@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from harness.tools import Effect, Tool
 from starlette.requests import HTTPConnection
 
-from harness_api.context import Caller, Role
+from harness_api.context import Caller, Role, Step
 from harness_api.http import ApiError
 
 # The tools a viewer may run: they only look something up. Any other tool needs a trader, a new one
@@ -45,6 +45,13 @@ VIEWER_TOOLS = frozenset(
 )
 
 
+_STEPS: dict[Step, str] = {
+    "code": "Enter the code from your authenticator app first.",
+    "change_password": "Choose a password of your own first.",  # pragma: allowlist secret
+    "set_up_two_step": "Set up two-step sign-in first. This server asks for it.",
+}
+
+
 def role_for(tool: Tool | None) -> Role:
     """Who may run ``tool`` by name. A tool that isn't there needs a trader too."""
     if tool is not None and tool.effect is Effect.READ and tool.name in VIEWER_TOOLS:
@@ -61,6 +68,8 @@ def caller_of(connection: HTTPConnection) -> Caller:
 
 
 def check_role(who: Caller, needed: Role) -> None:
+    if who.step is not None:
+        raise ApiError(403, "step_required", _STEPS[who.step])
     if who.role is None or not who.role.covers(needed):
         raise ApiError(403, "forbidden", f"Your login can't do this. It needs {needed} rights.")
 
@@ -72,6 +81,12 @@ def check_fresh_login(who: Caller) -> None:
         raise ApiError(
             403, "fresh_login_required", "Log in again first. This needs a recent login."
         )
+
+
+def require_person(connection: HTTPConnection) -> None:
+    """Someone at the screen, about their own login. Also before the last step of a sign-in."""
+    if not caller_of(connection).is_person:
+        raise ApiError(403, "forbidden", "Only a person who is logged in can do this.")
 
 
 @dataclass(frozen=True, slots=True)

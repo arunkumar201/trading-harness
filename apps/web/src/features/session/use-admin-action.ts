@@ -15,7 +15,7 @@ export interface AdminAction {
   setRenewed: () => void;
 }
 
-/** Changing users or limits asks for a sign-in from the last few minutes. */
+/** Changing users, limits or two-step sign-in asks for a sign-in from the last few minutes. */
 export const needsNewLogin = (error: unknown): boolean =>
   error instanceof ApiError && error.code === "fresh_login_required";
 
@@ -45,7 +45,14 @@ export function useAdminAction(): AdminAction {
       setBusy(false);
       // Also after a failure: a call that timed out may have gone through. The session is among
       // them, since a person can change their own role or password.
-      for (const queryKey of [keys.session, keys.users, keys.account, keys.risk, keys.audit]) {
+      for (const queryKey of [
+        keys.session,
+        keys.users,
+        keys.me,
+        keys.account,
+        keys.risk,
+        keys.audit,
+      ]) {
         void queries.invalidateQueries({ queryKey });
       }
     }

@@ -6,6 +6,7 @@ import { ApiError, type HarnessApi } from "@/api/client";
 import type { Session } from "@/api/types";
 import { useChatStore } from "@/features/chat/store";
 import { fakeApi, makeAccount, SAMPLE_META } from "@/test/render";
+import { nextPlace } from "@/lib/route";
 import { closePalette } from "@/workspace/palette-store";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -16,6 +17,7 @@ vi.mock("@/features/chart", () => ({ ChartPanel: () => <p>Chart</p> }));
 afterEach(() => {
   vi.useRealTimers();
   closePalette();
+  history.replaceState(null, "", "/");
 });
 
 const OPEN: Session = { required: false, authenticated: false };
@@ -88,7 +90,9 @@ it("goes back to the sign-in when the session has run out", async () => {
     .mockResolvedValueOnce({ required: true, authenticated: true, role: "admin", name: null })
     .mockResolvedValue(LOCKED);
   open({ getSession, getAccount: refused });
-  expect(await password()).toHaveFocus();
+  await password();
+  expect(screen.getByLabelText("Name")).toHaveFocus();
+  expect(screen.getByText(/Your session ended/)).toBeVisible();
 });
 
 it("clears the last person's chat from the screen when someone signs in after a session ran out", async () => {
@@ -182,6 +186,87 @@ it("loads what failed during an outage once the backend answers again", async ()
   expect(listInstruments).toHaveBeenCalledTimes(tries + 1);
 });
 
+it("goes to the page that was asked for after a sign-in, and never to another site", async () => {
+  for (const [from, to] of [
+    ["/sign-in?next=%2Faccount%2Froles", "/account/roles"],
+    ["/sign-in?next=%2F%2Fevil.example", "/"],
+    ["/sign-in?next=https%3A%2F%2Fevil.example", "/"],
+    ["/sign-in?next=%2F%5Cevil.example", "/"],
+    ["/sign-in?next=%2Fsign-in", "/"],
+  ]) {
+    history.replaceState(null, "", from);
+    expect(nextPlace()).toBe(to);
+  }
+  history.replaceState(null, "", "/account/roles");
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce(LOCKED)
+    .mockResolvedValue({ required: true, authenticated: true, role: "trader", name: "asha" });
+  const user = open({ getSession, signIn: async () => {}, listPermissions: async () => [] });
+  await user.type(await password(), "secret{Enter}");
+  expect(await screen.findByRole("heading", { name: "What each role can do" })).toHaveFocus();
+  expect(location.pathname).toBe("/account/roles");
+});
+
+it("opens nothing until a temporary password is changed", async () => {
+  const getAccount = vi.fn(async () => makeAccount());
+  const changePassword = vi.fn(async () => {});
+  const getSession = vi
+    .fn<HarnessApi["getSession"]>()
+    .mockResolvedValueOnce({
+      required: true,
+      authenticated: true,
+      role: null,
+      name: "asha",
+      next: "change_password",
+    })
+    .mockResolvedValue({ required: true, authenticated: true, role: "trader", name: "asha" });
+  const user = open({ getSession, getAccount, changePassword });
+  expect(await screen.findByRole("heading", { name: "Choose your own password" })).toBeVisible();
+  expect(getAccount).not.toHaveBeenCalled();
+  await user.type(screen.getByLabelText("Temporary password"), "given to me");
+  await user.type(screen.getByLabelText("New password"), "four quiet green lamps");
+  await user.type(screen.getByLabelText("New password again"), "four quiet green lamp{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("differ");
+  await user.type(screen.getByLabelText("New password again"), "s{Enter}");
+  expect(changePassword).toHaveBeenCalledExactlyOnceWith("given to me", "four quiet green lamps");
+  expect(await workspace()).toBeVisible();
+});
+
+it("asks to make the first admin once, and signs them in", async () => {
+  const session: Session = { required: false, authenticated: true, role: "admin", setup: "open" };
+  const getSession = vi.fn<HarnessApi["getSession"]>().mockResolvedValue(session);
+  const addUser = vi.fn<HarnessApi["addUser"]>().mockResolvedValue({
+    name: "asha",
+    role: "admin",
+    created_at: "2026-12-01T00:00:00Z",
+  });
+  const signIn = vi.fn<HarnessApi["signIn"]>().mockImplementation(async () => {
+    getSession.mockResolvedValue({
+      required: true,
+      authenticated: true,
+      role: "admin",
+      name: "asha",
+    });
+  });
+  const user = open({ getSession, addUser, signIn });
+  await user.type(await screen.findByLabelText("Name"), "Asha");
+  await user.type(screen.getByLabelText("Password"), "four quiet green lamps");
+  await user.type(screen.getByLabelText("Password again"), "four quiet green lamps{Enter}");
+  expect(addUser).toHaveBeenCalledExactlyOnceWith({
+    name: "asha",
+    role: "admin",
+    password: "four quiet green lamps",
+    temporary: false,
+  });
+  expect(await workspace()).toHaveTextContent("Signed in as asha, admin");
+});
+
+it("says what to do on a computer that can't set it up", async () => {
+  open({ getSession: async () => ({ required: false, authenticated: false, setup: "closed" }) });
+  expect(await screen.findByRole("heading", { name: /isn’t set up yet/ })).toBeVisible();
+});
+
 it("opens the address that was asked for after the sign-in, and never puts the password in it", async () => {
   usePreferences.setState(usePreferences.getInitialState(), true);
   const asked = "/?symbol=TCS&dock=news&news=announcements&screen_text=tata";
@@ -203,7 +288,8 @@ it("opens the address that was asked for after the sign-in, and never puts the p
     listInstruments: async () => ({ instruments: [instrument], meta: SAMPLE_META }),
   });
   const field = await password();
-  expect(window.location.search).toBe(asked.slice(1));
+  expect(window.location.pathname).toBe("/sign-in");
+  expect(nextPlace()).toBe(asked);
   await user.type(field, "secret{Enter}");
   expect(await workspace()).toBeVisible();
   await waitFor(() => expect(usePreferences.getState().symbol).toBe("TCS"));

@@ -37,6 +37,7 @@ export const keys = {
   bars: (symbol: string, timeframe: Timeframe) => ["market", "bars", symbol, timeframe],
   events: ["events"],
   announcements: (ticker: string) => ["announcements", ticker],
+  announcementFeed: (tickers: readonly string[] | null) => ["announcement-feed", tickers],
   impacts: (ticker: string | null) => ["impacts", ticker],
   forecastRankings: (horizon: number, allowExperimental: boolean) => [
     "forecasts",
@@ -52,6 +53,9 @@ export const keys = {
   performance: ["paper", "performance"],
   limits: ["paper", "limits"],
   users: ["users"],
+  permissions: ["permissions"],
+  me: ["me"],
+  mySessions: ["me", "sessions"],
   audit: ["audit"],
   backtests: ["backtests"],
   backtestJobs: ["backtest-jobs"],
@@ -93,6 +97,30 @@ export const useSession = () => {
 export const useUsers = () => {
   const api = useApi();
   return useQuery({ queryKey: keys.users, queryFn: ({ signal }) => api.listUsers({ signal }) });
+};
+
+/** What each role may do. It only changes with a new version of the backend. */
+export const usePermissions = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.permissions,
+    queryFn: ({ signal }) => api.listPermissions({ signal }),
+    staleTime: Infinity,
+  });
+};
+
+/** Your own login. */
+export const useOwnAccount = () => {
+  const api = useApi();
+  return useQuery({ queryKey: keys.me, queryFn: ({ signal }) => api.getOwnAccount({ signal }) });
+};
+
+export const useOwnSessions = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.mySessions,
+    queryFn: ({ signal }) => api.listOwnSessions({ signal }),
+  });
 };
 
 /** Every limit, to edit. Not refreshed by itself, so that nothing moves under the person's hands. */
@@ -174,6 +202,17 @@ export const useAnnouncements = (ticker: string) => {
   return useQuery({
     queryKey: keys.announcements(ticker),
     queryFn: ({ signal }) => api.getAnnouncements(ticker, { signal }),
+    staleTime: 5 * MINUTE,
+  });
+};
+
+/** Several companies in one list. Every company when `tickers` is null. */
+export const useAnnouncementFeed = (tickers: readonly string[] | null, enabled: boolean) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.announcementFeed(tickers),
+    queryFn: ({ signal }) => api.getAnnouncementFeed(tickers, { signal }),
+    enabled,
     staleTime: 5 * MINUTE,
   });
 };

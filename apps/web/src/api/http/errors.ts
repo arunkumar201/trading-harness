@@ -7,7 +7,7 @@ export const abortError = (): DOMException =>
 export const unreachable = (status = 0): ApiError =>
   new ApiError(
     "unreachable",
-    "The backend isn't answering. Check that it is running, then try again.",
+    "The server isn't answering. Check your connection, then try again.",
     status,
   );
 
@@ -15,8 +15,8 @@ export const badResponse = (status: number, field?: string): ApiError =>
   new ApiError(
     "bad_response",
     field
-      ? `The backend sent an answer this app can't read (field ${field}).`
-      : "The backend sent an answer this app can't read.",
+      ? `The server sent an answer this app can't read (field ${field}).`
+      : "The server sent an answer this app can't read.",
     status,
   );
 
@@ -25,8 +25,8 @@ export const timedOut = (isWrite: boolean): ApiError =>
   new ApiError(
     "timeout",
     isWrite
-      ? "The backend took too long to answer. This may still have gone through, so check before you try again."
-      : "The backend took too long to answer. Try again.",
+      ? "The server took too long to answer. This may still have gone through, so check before you try again."
+      : "The server took too long to answer. Try again.",
   );
 
 export const isStatus = (error: unknown, status: number): boolean =>
@@ -65,6 +65,10 @@ function envelope(body: string): { code: string; message: string } | null {
 /** The ApiError for an answer with an error status. */
 export function fromFailure(status: number, body: string): ApiError {
   const sent = envelope(body);
+  // What was typed is wrong, which says nothing about the session.
+  if (status === 401 && sent && (sent.code === "wrong_password" || sent.code === "wrong_code")) {
+    return new ApiError(sent.code, sent.message, status);
+  }
   if (status === 401) {
     return new ApiError("unauthorized", sent?.message ?? "Sign in to continue.", status);
   }
@@ -74,13 +78,13 @@ export function fromFailure(status: number, body: string): ApiError {
     return unreachable(status);
   }
   if (status === 404) {
-    return new ApiError("not_found", "The backend doesn't have what was asked for.", status);
+    return new ApiError("not_found", "The server doesn't have what was asked for.", status);
   }
   if (status === 429) {
     return new ApiError("rate_limited", "Too many requests. Wait a moment and try again.", status);
   }
   if (status < 500) {
-    return new ApiError("rejected", `The backend refused this request (${status}).`, status);
+    return new ApiError("rejected", `The server refused this request (${status}).`, status);
   }
-  return new ApiError("server_error", `The backend ran into a problem (${status}).`, status);
+  return new ApiError("server_error", `The server ran into a problem (${status}).`, status);
 }

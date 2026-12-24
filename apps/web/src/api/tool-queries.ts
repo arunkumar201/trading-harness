@@ -1,11 +1,11 @@
-import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import type { CallOptions, HarnessApi } from "./client";
 import { useApi } from "./context";
 import type { Decode } from "./http/decode";
 import { decoded } from "./http/errors";
 import { type AlertDraft, alertNotifications, serverAlerts } from "./http/tool-shapes";
-import { keys as queryKeys, useServices } from "./queries";
+import { useServices } from "./queries";
 import type { ToolResult } from "./types";
 
 /** Alerts have no endpoints of their own. They are tools, run by name. */
@@ -80,28 +80,6 @@ export const useUnreadAlerts = (): number | null => {
   const onServer = useHasServerAlerts().data === true;
   const { data } = useAlertNotifications(onServer);
   return onServer ? (data?.data.unread ?? null) : null;
-};
-
-/** What several companies told NSE. The backend answers for one company at a time. */
-export const useAnnouncementsOf = (tickers: readonly string[]) => {
-  const api = useApi();
-  const answers = useQueries({
-    queries: tickers.map((ticker) => ({
-      queryKey: queryKeys.announcements(ticker),
-      queryFn: ({ signal }: CallOptions) => api.getAnnouncements(ticker, { signal }),
-      staleTime: 5 * 60 * SECOND,
-    })),
-  });
-  const failed = answers.filter(({ error }) => error);
-  return {
-    answers,
-    isLoading: answers.some(({ isPending }) => isPending),
-    /** Set only when no company at all could be read. */
-    error: answers.length && failed.length === answers.length ? (failed[0]?.error ?? null) : null,
-    /** Some of what is shown may be missing or from before. */
-    isOld: failed.length > 0,
-    retry: () => failed.forEach(({ refetch }) => void refetch()),
-  };
 };
 
 /** A tool that changes alerts or notifications. Both lists are read again after it. */

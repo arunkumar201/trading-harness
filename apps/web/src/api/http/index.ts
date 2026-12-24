@@ -1,6 +1,16 @@
 import type { HarnessApi } from "../client";
 import type { OrderTicket, RequestBody } from "../types";
-import { limitsOf, user, userList } from "./admin-shapes";
+import {
+  endedSessions,
+  limitsOf,
+  ownAccount,
+  ownSessions,
+  permissionList,
+  recoveryCodes,
+  twoStepSetup,
+  user,
+  userList,
+} from "./admin-shapes";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
@@ -8,6 +18,7 @@ import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { layout, layoutList } from "./layout-shapes";
 import {
+  announcementFeed,
   announcementsData,
   eventsData,
   impactsData,
@@ -39,6 +50,7 @@ import { Transport } from "./transport";
 const BACKTEST_TIMEOUT_MS = 120_000;
 const MAX_EVENTS = 100;
 const ANNOUNCEMENTS = 30;
+const ANNOUNCEMENT_FEED = 100;
 const IMPACTS = 30;
 /** As many as the account carries, so the second page starts with orders that are new here. */
 const ORDERS = 100;
@@ -110,6 +122,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         announcementsData,
         { signal },
       ),
+    getAnnouncementFeed: (tickers, { signal } = {}) => {
+      const query = new URLSearchParams({ limit: `${ANNOUNCEMENT_FEED}` });
+      if (tickers) query.set("symbols", tickers.join(","));
+      return http.json(`/api/v1/market/announcements?${query}`, announcementFeed, { signal });
+    },
     getImpacts: (ticker, { signal } = {}) =>
       http.json(
         `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,
@@ -216,15 +233,45 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     getSession: (call) => getSession(http, call),
     signIn: (password, name) => signIn(http, password, name),
+    signInWithCode: (code) => http.send("/api/v1/session/code", { method: "POST", body: { code } }),
     signOut: () => signOut(http),
+
+    getOwnAccount: ({ signal } = {}) => http.json("/api/v1/account", ownAccount, { signal }),
+    changePassword: (current, next) =>
+      http.send("/api/v1/account/password", { method: "POST", body: { current, new: next } }),
+    listOwnSessions: async ({ signal } = {}) =>
+      (await http.json("/api/v1/account/sessions", ownSessions, { signal })).sessions,
+    endSession: (session) =>
+      http.send(`/api/v1/account/sessions/${id(session)}`, { method: "DELETE" }),
+    endOtherSessions: async () =>
+      (await http.json("/api/v1/account/sessions", endedSessions, { method: "DELETE" })).ended,
+    beginTwoStep: () => http.json("/api/v1/account/two-step", twoStepSetup, { method: "POST" }),
+    confirmTwoStep: async (code) =>
+      (
+        await http.json("/api/v1/account/two-step/confirm", recoveryCodes, {
+          method: "POST",
+          body: { code },
+        })
+      ).recovery_codes,
+    endTwoStep: () => http.send("/api/v1/account/two-step", { method: "DELETE" }),
+    newRecoveryCodes: async () =>
+      (await http.json("/api/v1/account/recovery-codes", recoveryCodes, { method: "POST" }))
+        .recovery_codes,
+    listPermissions: async ({ signal } = {}) =>
+      (await http.json("/api/v1/permissions", permissionList, { signal })).permissions,
 
     listUsers: async ({ signal } = {}) =>
       (await http.json("/api/v1/users", userList, { signal })).users,
-    addUser: ({ name, role, password }) =>
-      http.json("/api/v1/users", user, { method: "POST", body: { name, role, password } }),
+    addUser: ({ name, role, password, temporary = true }) =>
+      http.json("/api/v1/users", user, {
+        method: "POST",
+        body: { name, role, password, temporary } satisfies RequestBody<"NewUserRequest">,
+      }),
     changeUser: (name, change) =>
       http.json(`/api/v1/users/${id(name)}`, user, { method: "PATCH", body: change }),
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
+    signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
+    resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
     getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
     setLimits: (limits, reason) =>
       http.json("/api/v1/paper/limits", limitsOf, { method: "POST", body: { limits, reason } }),

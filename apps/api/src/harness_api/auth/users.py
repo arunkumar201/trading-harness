@@ -3,65 +3,70 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
 
-from cryptography.exceptions import InvalidKey
-from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
+from harness_api.auth import two_step
+from harness_api.auth.passwords import hash_password, matches, weakness
 from harness_api.context import Role
-from harness_api.db import LayoutRow, LoginSessionRow, Sessions, UserRow
+from harness_api.db import (
+    LayoutRow,
+    LoginAttemptRow,
+    LoginSessionRow,
+    LoginStepRow,
+    Sessions,
+    UserRow,
+)
 from harness_api.http import ApiError
 
 _LOOK_EVERY = 5.0
-
-
-def _hash(password: str) -> str:
-    # The second choice of RFC 9106: 64 MB for each check.
-    kdf = Argon2id(salt=os.urandom(16), length=32, iterations=3, lanes=4, memory_cost=64 * 1024)
-    return kdf.derive_phc_encoded(password.encode())
-
-
-def _matches(password: str, password_hash: str) -> bool:
-    try:
-        Argon2id.verify_phc_encoded(password.encode(), password_hash)
-    except InvalidKey:
-        return False
-    return True
+_LAST_ADMIN = "This is the last admin who can sign in. Make another one first."
 
 
 class Users:
     """Once there are users, one of them is always an admin. Else nobody could manage them."""
 
     def __init__(
-        self, sessions: Sessions, audit: Audit, *, on_change: Callable[[], None] = lambda: None
+        self,
+        sessions: Sessions,
+        audit: Audit,
+        *,
+        on_change: Callable[[], None] = lambda: None,
+        name_hash: Callable[[str], str] = lambda name: name,
     ) -> None:
         self._sessions = sessions
         self._audit = audit
         self._on_change = on_change
+        self._name_hash = name_hash
         self._exist: bool | None = None
         self._looked = float("-inf")
         self._hashing = asyncio.Semaphore(2)  # each one takes 64 MB
 
-    async def _hashed(self, password: str) -> str:
+    async def hashed(self, password: str) -> str:
         async with self._hashing:
-            return await asyncio.to_thread(_hash, password)
+            return await asyncio.to_thread(hash_password, password)
+
+    async def new_hash(self, name: str, password: str) -> str:
+        """The hash of a password that someone chose, unless it is among the first guesses."""
+        if (problem := weakness(password, name)) is not None:
+            raise ApiError(422, "invalid_request", problem)
+        return await self.hashed(password)
 
     async def right_password(self, user: UserRow | None, password: str) -> bool:
         """With no user it does the same work, so the time doesn't tell which names exist."""
         if user is None:
-            await self._hashed(password)
+            await self.hashed(password)
             return False
         async with self._hashing:
-            return await asyncio.to_thread(_matches, password, user.password_hash)
+            return await asyncio.to_thread(matches, password, user.password_hash)
 
     async def exist(self) -> bool | None:
         """Whether there are any. None until the database has answered once.
@@ -90,17 +95,35 @@ class Users:
         async with self._sessions() as session:
             return list(await session.scalars(select(UserRow).order_by(UserRow.name)))
 
-    async def add(self, name: str, role: Role, password: str) -> UserRow:
+    async def session_counts(self, idle_after: datetime) -> dict[str, int]:
+        """How many open sessions each user has, by id."""
+        now = datetime.now(UTC)
+        query = (
+            select(LoginSessionRow.user_id, func.count())
+            .where(LoginSessionRow.expires_at > now, LoginSessionRow.last_seen_at > idle_after)
+            .group_by(LoginSessionRow.user_id)
+        )
+        async with self._sessions() as session:
+            return {str(user): count for user, count in (await session.execute(query)).all()}
+
+    async def add(
+        self, name: str, role: Role, password: str, *, temporary: bool = False
+    ) -> UserRow:
+        """``temporary``: someone else chose the password, so the user must change it first."""
+        now = datetime.now(UTC)
         user = UserRow(
             id=uuid.uuid4().hex,
             name=name,
             role=role.value,
-            password_hash=await self._hashed(password),
-            created_at=datetime.now(UTC),
+            password_hash=await self.new_hash(name, password),
+            created_at=now,
+            password_set_at=now,
+            must_change_password=temporary,
         )
         try:
             async with self._sessions.begin() as session:
-                await self._audit.add(session, "user.add", after=_shown(user))
+                after = _shown(user) | ({"temporary_password": True} if temporary else {})
+                await self._audit.add(session, "user.add", target=name, after=after)
                 values = {c.name: getattr(user, c.name) for c in UserRow.__table__.columns}
                 await session.execute(insert(UserRow).values(values))
                 await self._keep_an_admin(session, "The first user must be an admin.")
@@ -109,42 +132,88 @@ class Users:
         self._exist = True
         return user
 
-    async def change(self, name: str, *, role: Role | None, password: str | None) -> UserRow:
-        """A new role counts from the next request. A new password ends the user's sessions."""
-        new_hash = await self._hashed(password) if password is not None else None
+    async def change(
+        self,
+        name: str,
+        *,
+        role: Role | None = None,
+        password: str | None = None,
+        temporary: bool = False,
+        disabled: bool | None = None,
+    ) -> UserRow:
+        """A new role counts from the next request.
+
+        A new password ends the user's sessions, and so does turning the account off.
+        """
+        new_hash = await self.new_hash(name, password) if password is not None else None
         async with self._sessions.begin() as session:
             before = await self._must_get(session, name)
+            shown = _shown(before)
+            after: dict[str, Any] = dict(shown)
             values: dict[str, Any] = {}
             if role is not None:
-                values["role"] = role.value
+                values["role"] = after["role"] = role.value
+            if disabled is not None and disabled != (before.disabled_at is not None):
+                values["disabled_at"] = datetime.now(UTC) if disabled else None
+                after["disabled"] = disabled
             if new_hash is not None:
                 values["password_hash"] = new_hash
-                await self._end_sessions(session, before.id)
-            shown = _shown(before)
-            after = {**shown, "role": values.get("role", shown["role"])}
+                values["password_set_at"] = datetime.now(UTC)
+                values["must_change_password"] = temporary
+                # Whoever asked for this may have used up their tries.
+                await session.execute(
+                    delete(LoginAttemptRow).where(
+                        LoginAttemptRow.name_hash == self._name_hash(before.name)
+                    )
+                )
+            if new_hash is not None or disabled:
+                await self.end_sessions(session, before.id)
             await self._audit.add(
                 session,
                 "user.change",
+                target=before.name,
                 before=shown,
                 after={**after, "password_changed": new_hash is not None},
             )
-            await session.execute(update(UserRow).where(UserRow.id == before.id).values(values))
-            await self._keep_an_admin(session, "This is the last admin. Make another one first.")
+            if values:
+                await session.execute(update(UserRow).where(UserRow.id == before.id).values(values))
+            await self._keep_an_admin(session, _LAST_ADMIN)
+        return await self._changed(name)
+
+    async def sign_out(self, name: str) -> None:
+        """End every session of this user."""
+        async with self._sessions.begin() as session:
+            user = await self._must_get(session, name)
+            await self._audit.add(session, "user.sign_out", target=user.name)
+            await self.end_sessions(session, user.id)
+        self._on_change()
+
+    async def reset_two_step(self, name: str) -> UserRow:
+        """For someone who lost both the phone and the recovery codes."""
+        async with self._sessions.begin() as session:
+            user = await self._must_get(session, name)
+            await self._audit.add(session, "user.two_step_reset", target=user.name)
+            await two_step.turn_off(session, user.id)
+            await self.end_sessions(session, user.id)
+        return await self._changed(name)
+
+    async def remove(self, name: str) -> None:
+        async with self._sessions.begin() as session:
+            user = await self._must_get(session, name)
+            await self._audit.add(session, "user.remove", target=user.name, before=_shown(user))
+            await self.end_sessions(session, user.id)
+            await two_step.turn_off(session, user.id)
+            await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
+            await session.execute(delete(UserRow).where(UserRow.id == user.id))
+            await self._keep_an_admin(session, _LAST_ADMIN)
+        self._on_change()
+
+    async def _changed(self, name: str) -> UserRow:
         self._on_change()
         changed = await self.find(name)
         if changed is None:
             raise _unknown()
         return changed
-
-    async def remove(self, name: str) -> None:
-        async with self._sessions.begin() as session:
-            user = await self._must_get(session, name)
-            await self._audit.add(session, "user.remove", before=_shown(user))
-            await self._end_sessions(session, user.id)
-            await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
-            await session.execute(delete(UserRow).where(UserRow.id == user.id))
-            await self._keep_an_admin(session, "This is the last admin. Make another one first.")
-        self._on_change()
 
     async def unchanged(self, session: AsyncSession, user: UserRow) -> bool:
         """Whether the password that was just checked still counts. Holds the row until commit."""
@@ -162,8 +231,10 @@ class Users:
             raise _unknown()
         return user
 
-    async def _end_sessions(self, session: AsyncSession, user_id: str) -> None:
+    async def end_sessions(self, session: AsyncSession, user_id: str) -> None:
+        """Also a sign-in that waits for its second step."""
         await session.execute(delete(LoginSessionRow).where(LoginSessionRow.user_id == user_id))
+        await session.execute(delete(LoginStepRow).where(LoginStepRow.user_id == user_id))
 
     async def _keep_an_admin(self, session: AsyncSession, problem: str) -> None:
         """Undo a change that leaves no admin.
@@ -172,14 +243,16 @@ class Users:
         can't each take the other's role at the same moment.
         """
         admins = await session.scalar(
-            select(func.count()).select_from(UserRow).where(UserRow.role == Role.ADMIN.value)
+            select(func.count())
+            .select_from(UserRow)
+            .where(UserRow.role == Role.ADMIN.value, UserRow.disabled_at.is_(None))
         )
         if not admins:
             raise ApiError(409, "conflict", problem)
 
 
-def _shown(user: UserRow) -> dict[str, str]:
-    return {"name": user.name, "role": user.role}
+def _shown(user: UserRow) -> dict[str, Any]:
+    return {"name": user.name, "role": user.role, "disabled": user.disabled_at is not None}
 
 
 def _unknown() -> ApiError:

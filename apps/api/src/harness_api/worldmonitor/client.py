@@ -215,7 +215,7 @@ def _parse(raw: bytes) -> dict[str, Any]:
 
 def _refusal(status: int) -> str:
     if status in (401, 403):
-        return "WorldMonitor refused the key. Check WORLDMONITOR_API_KEY."
+        return "WorldMonitor refused the key. An admin needs to check it."
     if status == 429:
         return "WorldMonitor's request limit is used up for now."
     return "WorldMonitor could not answer the request."

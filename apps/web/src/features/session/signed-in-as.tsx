@@ -1,16 +1,97 @@
+import {
+  ChevronDownIcon,
+  KeyRoundIcon,
+  LogOutIcon,
+  MonitorSmartphoneIcon,
+  TableIcon,
+  UserRoundPlusIcon,
+  UsersIcon,
+} from "lucide-react";
+import { toast } from "sonner";
+
+import { errorMessage } from "@/api/client";
 import { useSession } from "@/api/queries";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { navigate, setupAddress } from "@/lib/route";
 import { cn } from "@/lib/utils";
 
-/** The role decides which buttons work, so the person can see which one they have. */
+import { useSignOut } from "./use-sign-out";
+
+/** Who is signed in, and the way to their account. The role decides which buttons work. */
 export function SignedInAs({ className }: { className?: string }) {
   const session = useSession().data;
-  if (!session?.role) return null;
+  const signOut = useSignOut();
+  // The sample has a role, so that its buttons work, and nobody who could sign in.
+  if (!session?.role || (!session.authenticated && !session.required)) return null;
   const { name, role, required } = session;
   const who = name ?? (required && role === "admin" ? "Owner" : null);
+  const places = [
+    ["/account", "Password and sign-in", KeyRoundIcon],
+    ["/account/sessions", "Where you’re signed in", MonitorSmartphoneIcon],
+    ["/account/roles", "What each role can do", TableIcon],
+    ...(role === "admin" ? [["/account/users", "Users", UsersIcon] as const] : []),
+  ] as const;
   return (
-    <p className={cn("text-xs text-muted-foreground", className)}>
-      <span className="sr-only">Signed in as </span>
-      {who ? `${who}, ${role}` : role}
-    </p>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger
+        title="Your account"
+        className={cn(
+          "h-8 min-w-0 rounded-md px-1.5 text-xs text-muted-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+          className,
+        )}
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <span
+            aria-hidden
+            className="grid size-6 shrink-0 place-items-center rounded-full bg-secondary font-medium text-secondary-foreground uppercase"
+          >
+            {(who ?? role).slice(0, 1)}
+          </span>
+          <span className="truncate">
+            <span className="sr-only">Signed in as </span>
+            {who ? `${who}, ${role}` : role}
+          </span>
+          <ChevronDownIcon aria-hidden className="size-3.5 shrink-0" />
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-60">
+        <DropdownMenuLabel className="font-normal">
+          <span className="block font-medium break-all">{who ?? "No sign-in is set up"}</span>
+          <span className="block text-muted-foreground">
+            {who ? `Signed in as ${role}` : "Anyone at this computer is an admin."}
+          </span>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {session.setup === "open" && (
+          <DropdownMenuItem onSelect={() => navigate(setupAddress())}>
+            <UserRoundPlusIcon aria-hidden /> Make the first admin
+          </DropdownMenuItem>
+        )}
+        {places.map(([to, title, Icon]) => (
+          <DropdownMenuItem key={to} onSelect={() => navigate(to)}>
+            <Icon aria-hidden /> {title}
+          </DropdownMenuItem>
+        ))}
+        {required && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                signOut().catch((error: unknown) => toast.error(errorMessage(error)));
+              }}
+            >
+              <LogOutIcon aria-hidden /> Sign out
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

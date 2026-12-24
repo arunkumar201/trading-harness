@@ -133,6 +133,22 @@ def actor_of(row: AuditRow) -> str:
     return ":".join(filter(None, (kind, known.get("user"), known.get("session"))))
 
 
+def orders_of(row: AuditRow) -> list[dict[str, Any]]:
+    """The paper orders that the change made or changed, as they were after it.
+
+    For an order that was only drafted, the draft without an id. Rows from before drafts kept
+    their order when they were thrown away have none.
+    """
+    if row.after is None:
+        return []
+    known = orjson.loads(row.after)
+    ticket = known.get("ticket")
+    found = [{**ticket, "id": None}] if ticket else known.get("orders", [])
+    return [
+        {name: order[name] for name in ("id", "symbol", "side", "quantity")} for order in found
+    ]
+
+
 async def read_page(
     sessions: Sessions, *, before: int | None, limit: int
 ) -> tuple[list[AuditRow], int | None]:

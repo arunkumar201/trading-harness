@@ -34,6 +34,19 @@ NO_PRICES = {
     "POST /api/v1/users",
     "PATCH /api/v1/users/{name}",
     "DELETE /api/v1/users/{name}",
+    "POST /api/v1/session/code",
+    "GET /api/v1/account",
+    "POST /api/v1/account/password",
+    "GET /api/v1/account/sessions",
+    "DELETE /api/v1/account/sessions",
+    "DELETE /api/v1/account/sessions/{session_id}",
+    "POST /api/v1/account/two-step",
+    "POST /api/v1/account/two-step/confirm",
+    "DELETE /api/v1/account/two-step",
+    "POST /api/v1/account/recovery-codes",
+    "GET /api/v1/permissions",
+    "DELETE /api/v1/users/{name}/sessions",
+    "DELETE /api/v1/users/{name}/two-step",
     "GET /api/v1/preferences/layouts",  # panels and chart settings, never a stock
     "POST /api/v1/preferences/layouts",
     "DELETE /api/v1/preferences/layouts",
@@ -108,6 +121,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "regime": (await ask("GET", "/api/v1/market/regime"))["meta"],
         "screener": (await ask("GET", "/api/v1/market/screener"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
+        "all announcements": (await ask("GET", "/api/v1/market/announcements"))["meta"],
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
             "meta"
         ],

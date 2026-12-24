@@ -1,6 +1,5 @@
 import { useApi } from "@/api/context";
-import { useEvents, useImpacts, useInstruments } from "@/api/queries";
-import { useAnnouncementsOf } from "@/api/tool-queries";
+import { useAnnouncementFeed, useEvents, useImpacts, useInstruments } from "@/api/queries";
 import { tickerOf } from "@/lib/instrument";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -13,8 +12,8 @@ import {
   type StockFilter,
 } from "./url-params";
 
-/** Announcements are asked for one company at a time, so a very long watchlist is cut. */
-export const MAX_COMPANIES = 20;
+/** One request names every company it asks for, and an address has a longest length. */
+export const MAX_COMPANIES = 400;
 
 /** One of the three sources behind the list. Each fails, waits and ages on its own. */
 export interface NewsPart {
@@ -37,8 +36,8 @@ export interface News {
   entries: NewsEntry[];
   /** Only the sources that this view shows. */
   parts: NewsPart[];
-  /** Why there are no world headlines, when nothing gives them. */
-  notConnected: string | null;
+  /** Nothing gives world headlines. */
+  isNotConnected: boolean;
   /** How the headlines' service is, when it works only in part or not at all. */
   trouble: string | null;
   /** What the impacts are and how many headlines were read. */
@@ -48,6 +47,8 @@ export interface News {
   hasLinks: boolean;
   /** Companies whose announcements were not asked for. */
   leftOut: number;
+  /** There are older announcements than the ones here. */
+  hasOlderAnnouncements: boolean;
   /** The list is narrowed to a watchlist that has nothing in it. */
   isWatchlistEmpty: boolean;
 }
@@ -82,7 +83,8 @@ export function useNews({ view, stocks, category, severity }: Options): News {
     sector: [...new Set(inSector.map(({ symbol }) => tickerOf(symbol)))],
   });
   const isWatchlistEmpty = stocks === "watchlist" && !watched.length;
-  const asked = companies.slice(0, MAX_COMPANIES);
+  // Sorted for the same reason. Null asks for every company, also those on no list of this person.
+  const asked = stocks === "all" ? null : companies.slice(0, MAX_COMPANIES).toSorted();
   const tickers: Tickers = stocks === "all" ? null : new Set(companies);
 
   const wants = (part: NewsPart["id"]) => view === "all" || view === part;
@@ -94,7 +96,8 @@ export function useNews({ view, stocks, category, severity }: Options): News {
     severity: (filtersKinds && severity) || undefined,
   });
   const impacts = useImpacts(stocks === "one" ? ticker : null);
-  const filings = useAnnouncementsOf(wants("announcements") ? asked : []);
+  const filings = useAnnouncementFeed(asked, wants("announcements") && asked?.length !== 0);
+  const filed = wants("announcements") ? filings.data : undefined;
 
   // A rule about the whole market fits any watchlist and any sector, but not one with no stock in it.
   const linked = impacts.data && companies.length ? impactsOn(impacts.data.events, tickers) : [];
@@ -113,13 +116,11 @@ export function useNews({ view, stocks, category, severity }: Options): News {
   }
   if (wants("impacts"))
     entries.push(...linked.map((event) => ({ kind: "impact", event }) as const));
-  for (const { data } of filings.answers) {
-    entries.push(
-      ...(data?.announcements ?? []).map(
-        (item) => ({ kind: "announcement", ticker: data?.symbol ?? "", item }) as const,
-      ),
-    );
-  }
+  entries.push(
+    ...(filed?.announcements ?? []).map(
+      (item) => ({ kind: "announcement", ticker: item.symbol, item }) as const,
+    ),
+  );
 
   const parts: NewsPart[] = [];
   if (wants("headlines")) {
@@ -155,21 +156,20 @@ export function useNews({ view, stocks, category, severity }: Options): News {
       ],
     });
   }
-  const filed = filings.answers.flatMap(({ data }) => data ?? []);
   if (wants("announcements")) {
     parts.push({
       id: "announcements",
       label: "Announcements",
       isLoading: filings.isLoading || waitsForSector,
-      error: sectorError ?? filings.error,
-      isOld: filings.isOld,
+      error: sectorError ?? (filings.data ? null : filings.error),
+      isOld: filings.isRefetchError,
       retry: () => {
         retrySector();
-        filings.retry();
+        void filings.refetch();
       },
-      source: filed[0]?.meta.source ?? null,
-      asOf: filed[0]?.meta.as_of ?? null,
-      samples: filed.some(({ meta }) => meta.synthetic) ? ["Sample announcements"] : [],
+      source: filed?.meta.source ?? null,
+      asOf: filed?.meta.as_of ?? null,
+      samples: filed?.meta.synthetic ? ["Sample announcements"] : [],
     });
   }
 
@@ -178,16 +178,17 @@ export function useNews({ view, stocks, category, severity }: Options): News {
     ticker,
     entries: newestFirst(entries),
     parts,
-    notConnected: wants("headlines") && !isConnected ? (events.data?.meta.detail ?? "") : null,
+    isNotConnected: wants("headlines") && !isConnected,
     trouble:
       wants("headlines") && (health === "down" || health === "degraded")
         ? (events.data?.meta.detail ?? "")
         : null,
     impactNotes:
       wants("impacts") && impacts.data ? [impacts.data.meta.detail, impacts.data.note] : [],
-    announcementNotes: [...new Set(filed.flatMap(({ meta }) => meta.issues))],
+    announcementNotes: filed?.meta.issues ?? [],
     hasLinks: entries.some((entry) => entry.kind === "headline" && entry.event.impacts.length > 0),
-    leftOut: wants("announcements") ? companies.length - asked.length : 0,
+    leftOut: wants("announcements") && asked ? companies.length - asked.length : 0,
+    hasOlderAnnouncements: filed?.more ?? false,
     isWatchlistEmpty,
   };
 }

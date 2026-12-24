@@ -1,4 +1,4 @@
-import type { AnnouncementsData } from "../types";
+import type { AnnouncementFeed, AnnouncementsData, FeedAnnouncement } from "../types";
 import type { SampleMarket } from "./market/market";
 import { isoDate } from "./market/session";
 
@@ -16,21 +16,36 @@ const ROWS: readonly Row[] = [
   [9, "RELIANCE", "General Updates", "Sample: Change of the address for investors"],
 ];
 
-export function sampleAnnouncements(market: SampleMarket, ticker: string): AnnouncementsData {
-  return {
-    symbol: ticker,
-    announcements: ROWS.filter(([, name]) => name === ticker).map(([ago, , category, subject]) => ({
+const metaOf = (market: SampleMarket): AnnouncementsData["meta"] => ({
+  source: "Sample announcements",
+  as_of: isoDate(market.session),
+  synthetic: true,
+  rejected: 0,
+  issues: ["Invented announcements for trying the app. No company made them."],
+});
+
+const rowsOf = (market: SampleMarket, tickers: readonly string[] | null): FeedAnnouncement[] =>
+  ROWS.filter(([, name]) => tickers === null || tickers.includes(name)).map(
+    ([ago, symbol, category, subject]) => ({
+      symbol,
       date: isoDate(market.days.at(-ago) ?? market.session),
       category,
       subject,
       attachment: null,
-    })),
-    meta: {
-      source: "Sample announcements",
-      as_of: isoDate(market.session),
-      synthetic: true,
-      rejected: 0,
-      issues: ["Invented announcements for trying the app. No company made them."],
-    },
-  };
-}
+    }),
+  );
+
+export const sampleAnnouncements = (market: SampleMarket, ticker: string): AnnouncementsData => ({
+  symbol: ticker,
+  announcements: rowsOf(market, [ticker]).map(({ symbol: _, ...item }) => item),
+  meta: metaOf(market),
+});
+
+export const sampleAnnouncementFeed = (
+  market: SampleMarket,
+  tickers: readonly string[] | null,
+): AnnouncementFeed => ({
+  announcements: rowsOf(market, tickers),
+  more: false,
+  meta: metaOf(market),
+});

@@ -3,13 +3,14 @@ import { useId, useMemo } from "react";
 
 import { useApi } from "@/api/context";
 import { useAudit } from "@/api/queries";
-import type { AuditEntry } from "@/api/types";
+import type { AuditEntry, AuditOrder } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { SpacerRow } from "@/components/spacer-row";
 import { Button } from "@/components/ui/button";
 import { useRowWindow } from "@/components/use-row-window";
-import { formatDateTime } from "@/lib/format";
+import { formatDateTime, formatQuantity } from "@/lib/format";
+import { labelOf } from "@/lib/instrument";
 
 import { actionWords, actorWords, type Group, GROUPS, isInGroup } from "./action-words";
 import { DETAILS_PARAM, GROUP_PARAM } from "./url-params";
@@ -185,6 +186,7 @@ function AuditTable({ entries, details }: { entries: AuditEntry[]; details: bool
                   </td>
                   <td className="py-1 whitespace-normal!">
                     <span className="font-medium">{actionWords(entry.action)}</span>
+                    <Orders orders={entry.orders} />
                     {entry.reason && (
                       <span className="block text-xs wrap-anywhere text-muted-foreground">
                         Reason: <bdi>{entry.reason}</bdi>
@@ -221,4 +223,25 @@ function AuditTable({ entries, details }: { entries: AuditEntry[]; details: bool
   );
 }
 
-const logWords = ({ seq, action, actor }: AuditEntry): string => `${seq}, ${action}, ${actor}`;
+const MOST_ORDERS = 3;
+
+/** Which stock and order it is about: "Buy 10 ZELQORA NSE". */
+function Orders({ orders }: { orders: readonly AuditOrder[] }) {
+  if (!orders.length) return null;
+  const words = orders
+    .slice(0, MOST_ORDERS)
+    .map(
+      ({ side, quantity, symbol }) =>
+        `${side === "BUY" ? "Buy" : "Sell"} ${formatQuantity(quantity)} ${labelOf(symbol)}`,
+    );
+  const more = orders.length - words.length;
+  return (
+    <span className="block text-xs wrap-anywhere">
+      {words.join(", ")}
+      {more > 0 && `, and ${more} more`}
+    </span>
+  );
+}
+
+const logWords = ({ seq, action, actor, orders }: AuditEntry): string =>
+  [`${seq}`, action, actor, ...orders.flatMap(({ id }) => (id ? [`order ${id}`] : []))].join(", ");

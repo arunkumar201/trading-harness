@@ -42,7 +42,7 @@ it("shows a stop in the risk view and in the log, with the reason", async () => 
   const refused = await api.placeOrder(ticket());
   const { entries } = await api.getAudit(null);
   expect(entries.slice(0, 2)).toMatchObject([
-    { seq: 2, action: "order.place", reason: refused.reason, actor: "local" },
+    { seq: 2, action: "order.place", reason: refused.reason, orders: [{ id: refused.id }] },
     { seq: 1, action: "trading.halted", reason: "Lunch", actor: "local" },
   ]);
   await api.setKillSwitch(false, "Back");

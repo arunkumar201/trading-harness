@@ -43,7 +43,7 @@ export function NewsPanel() {
   const hasKinds = category !== null || severity !== null;
   // With no headlines at all there is nothing to filter, but a filter that is on can always go off.
   const showsKinds =
-    view === "headlines" && (news.notConnected === null || news.entries.length > 0 || hasKinds);
+    view === "headlines" && (!news.isNotConnected || news.entries.length > 0 || hasKinds);
   const showAllKinds = () => {
     void setCategory(null);
     void setSeverity(null);
@@ -108,11 +108,11 @@ interface BodyProps {
 }
 
 function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: BodyProps) {
-  const { entries, parts, notConnected } = news;
+  const { entries, parts, isNotConnected } = news;
   const failed = parts.filter(({ error }) => error);
   const [first] = failed;
 
-  if (view === "headlines" && notConnected !== null && !entries.length) {
+  if (view === "headlines" && isNotConnected && !entries.length) {
     return (
       <Fill>
         <EmptyState
@@ -123,8 +123,7 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
             </Button>
           }
         >
-          <p className="break-words">{notConnected}</p>
-          <p>Whoever runs the server can do that. Announcements don&apos;t need it.</p>
+          An admin can turn it on. Announcements don&apos;t need it.
         </EmptyState>
       </Fill>
     );
@@ -164,10 +163,10 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
           {news.hasLinks && <span>Links to stocks are rules, not forecasts</span>}
         </SourceLine>
       </div>
-      {notConnected !== null && (
+      {isNotConnected && (
         <Notice>
           <strong className="font-medium text-foreground">World news is not connected.</strong>{" "}
-          {notConnected}
+          An admin can turn it on.
         </Notice>
       )}
       {news.trouble !== null && (
@@ -217,7 +216,7 @@ const whoseNews = (stocks: StockFilter, ticker: string): string =>
   sectorOf(stocks) ?? (stocks === "one" ? ticker : "your watchlist");
 
 function listLabel(view: NewsView, stocks: StockFilter, ticker: string): string {
-  const whose = stocks === "all" ? `${ticker} and your watchlist` : whoseNews(stocks, ticker);
+  const whose = stocks === "all" ? "all companies" : whoseNews(stocks, ticker);
   if (view === "announcements") return `Announcements by ${whose}`;
   return view === "all" ? "All news" : VIEW_LABELS[view];
 }
@@ -288,10 +287,10 @@ function NothingHere(props: NothingProps) {
   if (view === "announcements") {
     return (
       <EmptyState
-        title={`No announcements by ${stocks === "all" ? `${news.ticker} or your watchlist` : whose}`}
+        title={`No announcements by ${stocks === "all" ? "any company" : whose}`}
         action={stocks !== "all" && button("Show all stocks", onShowAllStocks)}
       >
-        The file of announcements has nothing from {stocks === "one" ? "this company" : "them"}.
+        Nothing they told the exchange has been loaded.
       </EmptyState>
     );
   }
@@ -328,8 +327,8 @@ function Notes({ news, view, stocks }: { news: News; view: NewsView; stocks: Sto
           Announcements are the company&apos;s own words to the exchange. Nobody has checked them.
         </p>
       )}
-      {showsFilings && stocks === "all" && (
-        <p>They are read one company at a time: {news.ticker} and the stocks of your watchlist.</p>
+      {news.hasOlderAnnouncements && (
+        <p>Only the newest announcements are here. Pick one stock to see more of its own.</p>
       )}
       {news.leftOut > 0 && (
         <p>

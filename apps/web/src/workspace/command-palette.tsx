@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/command";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat, useAssistantView } from "@/features/chat";
+import { navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
 import { focusPanel } from "./focus-panel";
@@ -142,6 +143,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       `Open the layout ${layout.name}`,
       () => openLayout(layout),
     ]),
+    ["Open Account", () => navigate("/account")],
     ["Theme: light", () => setTheme("light")],
     ["Theme: dark", () => setTheme("dark")],
     ["Theme: same as this device", () => setTheme("system")],

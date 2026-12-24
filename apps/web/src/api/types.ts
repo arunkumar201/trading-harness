@@ -35,16 +35,35 @@ export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synth
 /** Whether this backend asks for a password, and whether this browser has given it. */
 export type Session = From<"SessionView", "required" | "authenticated"> &
   /** Backends from before the roles send neither. */
-  Partial<From<"SessionView", "role" | "name">>;
+  Partial<From<"SessionView", "role" | "name">> &
+  /** Backends from before two-step sign-in send none of these. */
+  Partial<From<"SessionView", "next" | "setup" | "seconds_left" | "idle_seconds_left">>;
 
 /** Each role may also do what the ones before it may. */
 export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Role[];
 export type Role = Api["Role"];
 
-export type User = From<"UserView", "name" | "role" | "created_at">;
+export type User = From<"UserView", "name" | "role" | "created_at"> &
+  Partial<
+    From<
+      "UserView",
+      "disabled" | "must_change_password" | "two_step" | "last_login_at" | "sessions"
+    >
+  >;
 /** The password is sent and never comes back. Never keep one in state, a cache or storage. */
-export type NewUser = From<"NewUserRequest", "name" | "role" | "password">;
-export type UserChange = Partial<{ role: Role; password: string }>;
+export type NewUser = From<"NewUserRequest", "name" | "role" | "password"> & {
+  /** Left out, it is: they choose their own at the first sign-in. */
+  temporary?: boolean;
+};
+export type UserChange = Partial<{ role: Role; password: string; disabled: boolean }>;
+
+/** Your own login. */
+export type OwnAccount = Required<Api["AccountView"]>;
+/** One of the places where you are signed in. */
+export type OwnSession = Required<Api["OwnSession"]>;
+/** For the authenticator app. Never keep it in a cache or storage. */
+export type TwoStepSetup = Required<Api["TwoStepSetup"]>;
+export type Permission = Required<Api["PermissionView"]>;
 
 // Market -----------------------------------------------------------------------------------------
 
@@ -198,6 +217,15 @@ export type AnnouncementsData = From<
   }
 >;
 
+export type FeedAnnouncement = Announcement & From<"FeedAnnouncement", "symbol">;
+
+/** What several companies told NSE, newest first. `more` says that older ones are left out. */
+export type AnnouncementFeed = From<
+  "AnnouncementFeed",
+  "more",
+  { announcements: FeedAnnouncement[]; meta: AnnouncementsData["meta"] }
+>;
+
 /** One rule, written by hand, that ties a headline to stocks. `direction` 0 is unclear. */
 export type EventLink = From<
   "EventLink",
@@ -234,9 +262,11 @@ export type ImpactsData = From<
 
 // Services and tools -----------------------------------------------------------------------------
 
+/** `setup` names settings and commands. The backend sends it to an admin only. */
 export type ConnectorStatus = From<
-  "ConnectorStatus",
-  "name" | "title" | "health" | "detail" | "tools"
+  "ServiceView",
+  "name" | "title" | "health" | "detail" | "tools",
+  { setup?: string | null }
 >;
 
 /** `live_trading` is always false today. It stays a boolean, so that a true one would be seen. */
@@ -796,9 +826,13 @@ export type PaperPerformance = From<
   }
 >;
 
+/** `id` is null while the order is only a draft. */
+export type AuditOrder = From<"AuditOrder", "id" | "symbol" | "side" | "quantity">;
+
 export type AuditEntry = From<
   "AuditEntry",
-  "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id"
+  "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id",
+  { orders: AuditOrder[] }
 >;
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */

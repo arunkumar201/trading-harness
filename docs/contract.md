@@ -27,7 +27,7 @@ class MarketDataProvider(Protocol):
     def last_session(self) -> date
 class ShareAction(BaseModel): symbol, ex_date, ratio   # one share held before is `ratio` shares
 class SyntheticProvider    # seeded, repeatable, labelled synthetic
-class BhavcopyProvider     # reads the oq_data Parquet store; empty store -> ToolError that says how to load it
+class BhavcopyProvider     # reads the oq_data Parquet store; empty store -> ToolError that says so
 class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
@@ -64,7 +64,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /healthz` | `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}`. No login, so `detail` is a fixed sentence about the books. The reason of a stop is in `/services` |
 | `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total` and the `monitoring_*` numbers of the alerts. No login; nginx hides it |
-| `GET /api/v1/services` | `{"services":[ConnectorStatus], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}` |
+| `GET /api/v1/services` | `{"services":[ConnectorStatus and "setup":str\|null], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}`. `setup` names the settings and commands that switch a service on, for an admin only; `detail` never does |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
@@ -74,6 +74,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
+| `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
 | `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
 | `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
@@ -179,6 +180,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // of the files. They hold a day and no time, so a row counts as public from the end of its day in India, or from when its
 // file was written if that was earlier.
 
+// AnnouncementFeed {"announcements":[as above, and "symbol"],"more":bool,"meta":as above}. "more" says that older ones are left out.
+
 // BacktestSpec
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,
  "rebalance_days":21,"initial_capital":1000000,"costs":"zerodha","slippage_bps":5}
@@ -230,7 +233,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   from 100. `excess_return` is `total_return` less the benchmark's.
 // "actor" of a sign-in or sign-out is the session it began or ended, "session:asha:1a2b3c4d". A refused one is "anonymous", or
 // "anonymous:asha" when that name exists.
-// AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null}
+// AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null,"orders":[AuditOrder]}
+// AuditOrder {"id":str|null,"symbol","side","quantity"}: what the entry is about, as it was after the change. `id` is null for
+//   a draft, whose order only an admin sees. A sign-in, a stop and a change of limits have none.
 // Books = "ok|pending|differences|unreadable|unknown"
 ```
 
@@ -391,28 +396,64 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 
 | Method and path | Body | Returns |
 |---|---|---|
-| `GET /api/v1/session` | | `{"required":bool,"authenticated":bool,"role":Role\|null,"name":str\|null}`, always open |
-| `POST /api/v1/session` | `{"name":str\|null,"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 401 when wrong; 429 after too many tries; 409 `login_off` with no password set |
-| `DELETE /api/v1/session` | | 204, cookie cleared |
+| `GET /api/v1/session` | | `SessionView`, always open |
+| `POST /api/v1/session` | `{"name":str\|null,"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 202 `{"next":"code"}` and a cookie `harness_login_step` when a code is needed; 401 `wrong_password`; 403 `account_off`; 429 after too many tries, with `Retry-After`; 409 `login_off` with no password set |
+| `POST /api/v1/session/code` | `{"code":str}` | 204 and `harness_session`; 401 `wrong_code`, or 401 `unauthorized` when the five minutes after the password are over. The code is six digits from the authenticator app, or a recovery code |
+| `DELETE /api/v1/session` | | 204, cookies cleared |
+| `GET /api/v1/account` | | `AccountView`: your own login |
+| `POST /api/v1/account/password` | `{"current","new"}` | 204 and a new `harness_session`. Every other session of yours ends; 401 `wrong_password` |
+| `GET /api/v1/account/sessions` | | `{"sessions":[OwnSession]}`: where you are signed in |
+| `DELETE /api/v1/account/sessions` | | `{"ended":int}`: all but the one that asks |
+| `DELETE /api/v1/account/sessions/{session_id}` | | 204; 404 when it isn't yours or has ended |
+| `POST /api/v1/account/two-step` | | `{"secret","uri"}` for the authenticator app. It counts after the next call |
+| `POST /api/v1/account/two-step/confirm` | `{"code"}` | `{"recovery_codes":[str]}`, ten, shown this once. Your other sessions end |
+| `DELETE /api/v1/account/two-step` | | 204, off |
+| `POST /api/v1/account/recovery-codes` | | `{"recovery_codes":[str]}` in place of the old ones |
+| `GET /api/v1/permissions` | | `{"permissions":[{"key","area","label","roles":[Role],"recent_login":bool}]}`: what each role may do |
 | `GET /api/v1/users` | | `{"users":[User]}` |
-| `POST /api/v1/users` | `{"name","role":Role,"password"}` | 201 `User`; 409 when the name is taken |
-| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?}` | `User`. A new password signs them out |
+| `POST /api/v1/users` | `{"name","role":Role,"password","temporary"?:true}` | 201 `User`; 409 when the name is taken |
+| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?,"temporary"?:true,"disabled"?}` | `User`. A new password or `disabled: true` signs them out |
 | `DELETE /api/v1/users/{name}` | | 204, and they are signed out |
+| `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
+| `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
 
-`Role = "viewer"|"trader"|"admin"`, `User = {"name","role","created_at"}`. Each role may also do what the ones before
-it may, and a role that is too low gets 403 `forbidden`:
+`SessionView = {"required","authenticated","role":Role|null,"name":str|null,"next","setup","seconds_left","idle_seconds_left"}`:
+
+- `next` is what this person does first: `"code"` (not authenticated yet), `"change_password"` or `"set_up_two_step"`. While it is
+  one of the last two, `role` is null and every call but `/session` and `/account` gets 403 `step_required`.
+- `setup` is `"open"` when there is no user yet and the caller may make the first admin with `POST /users`, and `"closed"` when nobody
+  can get in from there until someone sets up a login on the server.
+- `seconds_left` is the time until the session ends, and `idle_seconds_left` until it ends if nobody uses it before then.
+
+`Role = "viewer"|"trader"|"admin"`,
+`User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
+the ones before it may, and a role that is too low gets 403 `forbidden`:
 
 - **viewer** reads: every GET but `/users`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
 - **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
 
+A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
+
 Who is who:
 
-- With a name it is a user. The first one is made with `python -m harness_api.auth create-admin`, which asks for the
-  password. There is always at least one admin: a change that would leave none is a 409.
-- Without a name it is the owner, an admin, with the password in `HARNESS_PASSWORD`.
+- With a name it is a user. The first one is made on the setup screen, or with `python -m harness_api.auth create-admin`, which asks for
+  the password. There is always at least one admin who can sign in: a change that would leave none is a 409.
+- Without a name it is the owner, an admin, with the password in `HARNESS_PASSWORD`. That password can't be changed in the app and has
+  no second step, so keep it for emergencies once there are users.
 - A caller on this machine is an admin while there is no password, no token and no user.
+
+Passwords and codes:
+
+- A password has 12 characters or more, and the most common patterns are refused. One that somebody else chose is temporary: it only
+  opens the change to one of your own, and runs out after 7 days.
+- Tries count for 15 minutes, right ones aside: 5 from one address (`LOGIN_ATTEMPTS_PER_CLIENT`), 10 for one name from everywhere
+  (`LOGIN_ATTEMPTS_PER_NAME`, whether or not the name exists) and 100 in all (`LOGIN_ATTEMPTS_TOTAL`). Wrong codes count too.
+- `TWO_STEP_REQUIRED` (`nobody`, `admins` or `everyone`) says who must use an authenticator app. A code works once.
+- A session ends `SESSION_IDLE_MINUTES` (60) after the last use and `SESSION_HOURS` (12) after the sign-in. A call with the header
+  `X-User-Idle` is not use: the web app sends it while nobody touches the screen.
+- With no admin who can get in, `python -m harness_api.auth reset` on the server gives someone a temporary password.
 
 Chats, backtests, order drafts and research runs belong to whoever made them:
 

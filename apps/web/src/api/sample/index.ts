@@ -10,7 +10,7 @@ import { BacktestRuns } from "./backtest/runs";
 import { SAMPLE_RULES } from "./backtest/spec";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
-import { sampleAnnouncements } from "./announcements";
+import { sampleAnnouncementFeed, sampleAnnouncements } from "./announcements";
 import { sampleEvents } from "./events";
 import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
@@ -37,6 +37,10 @@ export interface SampleApiOptions {
   latencyMs?: number;
 }
 
+const noAccount = () =>
+  Promise.reject(
+    new ApiError("unsupported", "The sample runs in this browser and has no accounts."),
+  );
 const noAdmin = () =>
   Promise.reject(new ApiError("unsupported", "The sample has no users and its limits are fixed."));
 
@@ -112,6 +116,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
 
     getAnnouncements: (ticker, { signal } = {}) =>
       respond(({ market }) => sampleAnnouncements(market, ticker), signal),
+    getAnnouncementFeed: (tickers, { signal } = {}) =>
+      respond(({ market }) => sampleAnnouncementFeed(market, tickers), signal),
     getImpacts: (ticker, { signal } = {}) =>
       respond(({ market }) => {
         if (ticker !== null && !market.has(ticker)) {
@@ -186,11 +192,24 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       name: null,
     }),
     signIn: () => respond(() => undefined),
+    signInWithCode: () => respond(() => undefined),
     signOut: () => respond(() => undefined),
+    getOwnAccount: noAccount,
+    changePassword: noAccount,
+    listOwnSessions: noAccount,
+    endSession: noAccount,
+    endOtherSessions: noAccount,
+    beginTwoStep: noAccount,
+    confirmTwoStep: noAccount,
+    endTwoStep: noAccount,
+    newRecoveryCodes: noAccount,
+    listPermissions: noAccount,
     listUsers: noAdmin,
     addUser: noAdmin,
     changeUser: noAdmin,
     removeUser: noAdmin,
+    signOutUser: noAdmin,
+    resetTwoStep: noAdmin,
     getLimits: noAdmin,
     setLimits: noAdmin,
   };

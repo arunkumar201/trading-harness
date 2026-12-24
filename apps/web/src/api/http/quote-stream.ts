@@ -15,8 +15,8 @@ const DAILY_EVERY_MS = 60_000;
 const SILENCE_LIMIT_MS = 60_000;
 
 const LOST = "Lost the live price stream. Trying again.";
-const POLLED = "Prices refresh every 5 seconds. The backend has no live stream yet.";
-const LAST_CLOSE = "Prices are the last daily close. The backend has no live stream yet.";
+const POLLED = "Prices refresh every 5 seconds. There are no live prices yet.";
+const LAST_CLOSE = "Prices are the last daily close. There are no live prices yet.";
 
 /** Doubles each time. Half of it is random, so many tabs don't come back at the same moment. */
 export function retryDelay(failures: number, random = Math.random): number {

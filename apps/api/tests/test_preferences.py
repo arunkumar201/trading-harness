@@ -35,7 +35,7 @@ async def sign_in(client: Client, name: str | None = None) -> Client:
 
 
 async def add_user(owner: Client, name: str, role: str) -> None:
-    person = {"name": name, "role": role, "password": PASSWORD}
+    person = {"name": name, "role": role, "password": PASSWORD, "temporary": False}
     assert (await owner.post("/api/v1/users", json=person)).status_code == 201
 
 

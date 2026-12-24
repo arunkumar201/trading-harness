@@ -38,7 +38,7 @@ interface Props {
 
 /**
  * Asks before a change that allows more trading, or less. When the sign-in is not a recent one, it
- * takes the password here and goes on.
+ * takes the password here, and the code of someone with two-step sign-in, and goes on.
  */
 export function ConfirmChange({
   title,
@@ -57,7 +57,7 @@ export function ConfirmChange({
   const session = useSession().data;
   const [open, setOpen] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
-  const [needsPassword, setNeedsPassword] = useState(false);
+  const [asks, setAsks] = useState<"password" | "code" | null>(null);
   const [error, setError] = useState<unknown>(null);
   const busy = isPending || signingIn;
   // Trying again can't help: this caller may not do it.
@@ -70,7 +70,7 @@ export function ConfirmChange({
       setOpen(false);
     } catch (failure) {
       const stale = failure instanceof ApiError && failure.code === "fresh_login_required";
-      setNeedsPassword(stale);
+      setAsks(stale ? "password" : null);
       setError(stale ? null : failure);
     }
   };
@@ -78,19 +78,26 @@ export function ConfirmChange({
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (busy || barred) return;
-    if (!needsPassword) return change();
-    // Read once and cleared, so the password is kept nowhere.
-    const field = event.currentTarget.elements.namedItem("password") as HTMLInputElement;
-    const password = field.value;
+    if (!asks) return change();
+    // Read once and cleared, so neither a password nor a code is kept anywhere.
+    const field = event.currentTarget.elements.namedItem(asks) as HTMLInputElement;
+    const typed = field.value;
     field.value = "";
-    if (!password) return field.focus();
+    if (!typed) return field.focus();
     setError(null);
     setSigningIn(true);
     try {
-      // The same person again: without the name it would be the owner's password.
-      await (session?.name ? api.signIn(password, session.name) : api.signIn(password));
+      if (asks === "code") {
+        await api.signInWithCode(typed);
+      } else {
+        // The same person again: without the name it would be the owner's password.
+        const answer = await (session?.name ? api.signIn(typed, session.name) : api.signIn(typed));
+        if (answer === "code") return setAsks("code");
+      }
     } catch (failure) {
       setError(failure);
+      // The five minutes for the code are over.
+      if (failure instanceof ApiError && failure.code === "unauthorized") setAsks("password");
       field.focus();
       return;
     } finally {
@@ -105,7 +112,7 @@ export function ConfirmChange({
       onOpenChange={(next) => {
         if (busy) return;
         setError(null);
-        setNeedsPassword(false);
+        setAsks(null);
         // The role may have changed since the page was opened.
         if (next) void queries.invalidateQueries({ queryKey: keys.session });
         setOpen(next);
@@ -118,21 +125,25 @@ export function ConfirmChange({
             <AlertDialogTitle>{title}</AlertDialogTitle>
             <AlertDialogDescription>{description}</AlertDialogDescription>
           </AlertDialogHeader>
-          {needsPassword && !barred && (
+          {asks && !barred && (
             <div className="grid gap-2">
               <p id={`${id}-hint`}>
-                Your sign-in is not a recent one, and this needs one. Type{" "}
-                {session?.name ? `the password of ${session.name}` : "your password"} to go on.
+                {asks === "code"
+                  ? "Enter the code from your authenticator app, or a recovery code."
+                  : `Your sign-in is not a recent one, and this needs one. Type ${
+                      session?.name ? `the password of ${session.name}` : "your password"
+                    } to go on.`}
               </p>
-              <Label htmlFor={id}>Password</Label>
+              <Label htmlFor={id}>{asks === "code" ? "Code" : "Password"}</Label>
               <Input
+                key={asks}
                 // The person has just pressed the button that asks for it.
                 // oxlint-disable-next-line jsx-a11y/no-autofocus
                 autoFocus
                 id={id}
-                name="password"
-                type="password"
-                autoComplete="current-password"
+                name={asks}
+                type={asks === "code" ? "text" : "password"}
+                autoComplete={asks === "code" ? "one-time-code" : "current-password"}
                 spellCheck={false}
                 readOnly={busy}
                 aria-describedby={`${id}-hint`}
@@ -156,7 +167,7 @@ export function ConfirmChange({
             </AlertDialogCancel>
             {!barred && (
               <Button type="submit" disabled={busy}>
-                {busy ? words.busy : needsPassword ? words.signIn : words.confirm}
+                {busy ? words.busy : asks ? words.signIn : words.confirm}
               </Button>
             )}
           </AlertDialogFooter>

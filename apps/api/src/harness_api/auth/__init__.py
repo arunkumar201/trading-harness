@@ -7,7 +7,8 @@ There are three ways in:
 * a bearer token: a script, which is a trader.
 * a request from this very machine, as an admin, while there is no password, no token and no user.
 
-Everything else is refused. ``roles`` says what each caller may do, and ``users`` keeps the people.
+Everything else is refused. ``roles`` says what each caller may do, ``users`` keeps the people, and
+``account`` is what each of them may change about their own login.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import ipaddress
+import math
 import secrets
 import time
 from collections import OrderedDict
@@ -23,26 +25,42 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
 import structlog
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import ColumnElement, delete, insert, select, update
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.datastructures import Headers
 from starlette.requests import HTTPConnection, cookie_parser
 from starlette.types import Scope
 
 from harness_api.audit import Audit
+from harness_api.auth import two_step
 from harness_api.auth.users import Users
-from harness_api.context import Caller, Role
-from harness_api.db import LoginAttemptRow, LoginSessionRow, Sessions, UserRow, is_database_down
+from harness_api.context import Caller, Role, Step
+from harness_api.db import (
+    LoginAttemptRow,
+    LoginSessionRow,
+    LoginStepRow,
+    Sessions,
+    UserRow,
+    is_database_down,
+)
 from harness_api.http import DATABASE_DOWN, ApiError, route_path
 from harness_api.settings import Settings
 
 log = structlog.get_logger("harness_api.auth")
 
 COOKIE = "harness_session"
+STEP_COOKIE = "harness_login_step"
 SESSION_PATH = "/api/v1/session"
+CODE_PATH = f"{SESSION_PATH}/code"
+STEP_MINUTES = 5
+"""How long the second step may take after the password."""
+IDLE_HEADER = "x-user-idle"
+"""The web app sends it with calls that it makes while nobody touches the screen."""
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _WINDOW = timedelta(minutes=15)
 _TOUCH_EVERY = timedelta(seconds=60)
+_TEMPORARY_FOR = timedelta(days=7)
 _LOCAL_NAMES = frozenset({"localhost", "127.0.0.1", "::1"})
 _NO_ANSWER_YET = (
     "The database hasn't answered since the start, so your access is still being checked. "
@@ -60,6 +78,23 @@ class Login:
     role: Role
     user: str
     user_id: str
+    step: Step | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Opened:
+    """What a right password gives: a session, or the ticket for the second step."""
+
+    session: str | None = None
+    step: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Device:
+    """Where a sign-in comes from, for the person's own list of sessions."""
+
+    client: str
+    agent: str = ""
 
 
 def _digest(value: str) -> bytes:
@@ -86,27 +121,53 @@ class Logins:
         # session goes on as the owner's.
         self._key = _digest(f"harness-role-session:{self._password}")
         self.lifetime = timedelta(hours=settings.session_hours)
-        self._idle = timedelta(minutes=settings.session_idle_minutes)
+        self.idle = timedelta(minutes=settings.session_idle_minutes)
+        self._touch_every = min(_TOUCH_EVERY, self.idle / 10)
+        self.seal = two_step.Seal(settings.two_step_secret)
+        self._two_step_required = settings.two_step_required
+        self._per_name = settings.login_attempts_per_name
         self._per_client = settings.login_attempts_per_client
         self._in_total = settings.login_attempts_total
         self._known: OrderedDict[str, tuple[float, Login]] = OrderedDict()
-        self.users = Users(sessions, audit, on_change=self._known.clear)
+        self.users = Users(sessions, audit, on_change=self.forget, name_hash=self._name_hash)
 
     def _hash(self, session_id: str) -> str:
         return hmac.new(self._key, session_id.encode(), hashlib.sha256).hexdigest()
 
-    async def login(
-        self, password: str, client: str, old_id: str | None, name: str | None = None
-    ) -> str:
-        """Check the password and return a new session id. A session sent along is ended.
+    def _name_hash(self, name: str) -> str:
+        return self._hash(f"name:{name}")
 
-        Without a name it is the owner, with the password from the settings.
+    def forget(self) -> None:
+        """Someone's access changed, so ask the database about everyone again."""
+        self._known.clear()
+
+    @property
+    def has_owner(self) -> bool:
+        """Whether the settings have a password that signs in the owner."""
+        return self._password is not None
+
+    def known(self, session_id: str) -> Login | None:
+        """A login that ``find`` returned just now."""
+        return self._known.get(self._hash(session_id), (0.0, None))[1]
+
+    def needs_two_step(self, role: Role) -> bool:
+        """Whether the settings ask people with this role for an authenticator app."""
+        asked = self._two_step_required
+        return asked == "everyone" or (asked == "admins" and role is Role.ADMIN)
+
+    async def login(
+        self, password: str, device: Device, old_id: str | None, name: str | None = None
+    ) -> Opened:
+        """Check the password and open a session. A session sent along is ended.
+
+        Without a name it is the owner, with the password from the settings. Someone with two-step
+        sign-in gets no session yet, only a ticket for ``second_step``.
         """
         if name is None and self._password is None:
             if await self.users.exist():
                 raise ApiError(409, "login_off", "Enter your name too. No owner password is set.")
             raise ApiError(409, "login_off", "Login is off. Set HARNESS_PASSWORD to turn it on.")
-        attempt = await self._count_attempt(client)
+        attempt, last = await self.count_attempt(device.client, name)
         user = await self.users.find(name) if name is not None else None
         if name is not None:
             right = await self.users.right_password(user, password)
@@ -114,80 +175,191 @@ class Logins:
             right = same_secret(password, self._password or "")
         if not right:
             # The name is only noted when it exists: people type a password there by mistake.
-            tried = {"client": client} | ({"user": user.name} if user else {})
-            async with self._sessions.begin() as session:
-                await self._audit.add(session, "session.refused", after=tried)
+            await self.note_refusal("session.refused", device.client, user, last)
             what = "password" if name is None else "name or password"
             raise ApiError(401, "wrong_password", f"That {what} isn't right.")
-        now = datetime.now(UTC)
-        session_id = secrets.token_urlsafe(32)
-        id_hash = self._hash(session_id)
+        _check_open(user)
         async with self._sessions.begin() as session:
             if user is not None and not await self.users.unchanged(session, user):
                 raise ApiError(401, "wrong_password", "That name or password isn't right.")
-            gone = [self._hash(old_id)] if old_id else []
-            await session.execute(
-                delete(LoginSessionRow).where(
-                    LoginSessionRow.id_hash.in_(gone)
-                    | (LoginSessionRow.expires_at <= now)
-                    | (LoginSessionRow.last_seen_at <= now - self._idle)
-                )
-            )
-            await session.execute(
-                insert(LoginSessionRow).values(
-                    id_hash=id_hash,
-                    user_id=user.id if user else None,
-                    created_at=now,
-                    last_seen_at=now,
-                    expires_at=now + self.lifetime,
-                )
-            )
             # Only this try, or signing in would give any user new guesses at another's password.
             await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
-            who = {"session": id_hash[:8], "client": client}
-            await self._audit.add(
-                session,
-                "session.login",
-                target=id_hash[:8],
-                after=who | ({"user": user.name} if user else {}),
+            if user is not None and two_step.enabled_now(user):
+                return Opened(step=await self._open_step(session, user))
+            return Opened(session=await self.open_session(session, user, device, old_id))
+
+    async def second_step(
+        self, code: str, step_id: str | None, device: Device, old_id: str | None
+    ) -> str:
+        """The code from the authenticator app, or a recovery code. Returns a new session id."""
+        user = await self.waiting_user(step_id) if step_id else None
+        if user is None or step_id is None:
+            raise ApiError(
+                401, "unauthorized", "The sign-in took too long. Enter your password again."
             )
+        attempt, last = await self.count_attempt(device.client, user.name)
+        _check_open(user)
+        async with self._sessions.begin() as session:
+            right = await self.use_code(session, user, code)
+            if right:
+                gone = delete(LoginStepRow).where(LoginStepRow.id_hash == self._hash(step_id))
+                # Deleted once, so two answers to one password can't open two sessions.
+                right = await session.scalar(gone.returning(LoginStepRow.id_hash)) is not None
+            if right:
+                await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
+                return await self.open_session(session, user, device, old_id)
+        await self.note_refusal("session.code_refused", device.client, user, last)
+        raise ApiError(
+            401, "wrong_code", "That code isn't right. Wait for the next one and try again."
+        )
+
+    async def use_code(self, session: AsyncSession, user: UserRow, code: str) -> bool:
+        if user.totp_secret is None:
+            return False
+        secret = self.seal.open(user.totp_secret, user.id)
+        if await two_step.use_app_code(session, user, secret, code):
+            return True
+        if not await two_step.use_recovery_code(session, user.id, code):
+            return False
+        left = await two_step.codes_left(session, user.id)
+        await self._audit.add(
+            session,
+            "session.recovery_code",
+            target=user.name,
+            after={"user": user.name, "left": left},
+        )
+        return True
+
+    async def _open_step(self, session: AsyncSession, user: UserRow) -> str:
+        now, step_id = datetime.now(UTC), secrets.token_urlsafe(32)
+        await session.execute(delete(LoginStepRow).where(LoginStepRow.expires_at <= now))
+        await session.execute(
+            insert(LoginStepRow).values(
+                id_hash=self._hash(step_id),
+                user_id=user.id,
+                expires_at=now + timedelta(minutes=STEP_MINUTES),
+            )
+        )
+        return step_id
+
+    async def waiting_user(self, step_id: str) -> UserRow | None:
+        """Whose password was right a moment ago, by the ticket in the browser."""
+        async with self._sessions() as session:
+            user: UserRow | None = await session.scalar(
+                select(UserRow)
+                .join(LoginStepRow, LoginStepRow.user_id == UserRow.id)
+                .where(
+                    LoginStepRow.id_hash == self._hash(step_id),
+                    LoginStepRow.expires_at > datetime.now(UTC),
+                )
+            )
+        return user
+
+    async def open_session(
+        self, session: AsyncSession, user: UserRow | None, device: Device, old_id: str | None
+    ) -> str:
+        now, session_id = datetime.now(UTC), secrets.token_urlsafe(32)
+        id_hash = self._hash(session_id)
+        gone = [self._hash(old_id)] if old_id else []
+        await session.execute(
+            delete(LoginSessionRow).where(
+                LoginSessionRow.id_hash.in_(gone)
+                | (LoginSessionRow.expires_at <= now)
+                | (LoginSessionRow.last_seen_at <= now - self.idle)
+            )
+        )
+        await session.execute(
+            insert(LoginSessionRow).values(
+                id_hash=id_hash,
+                user_id=user.id if user else None,
+                created_at=now,
+                last_seen_at=now,
+                expires_at=now + self.lifetime,
+                client=device.client[:64],
+                agent=device.agent[:200],
+            )
+        )
+        if user is not None:
+            await session.execute(
+                update(UserRow).where(UserRow.id == user.id).values(last_login_at=now)
+            )
+        who = {"session": id_hash[:8], "client": device.client}
+        await self._audit.add(
+            session,
+            "session.login",
+            target=id_hash[:8],
+            after=who | ({"user": user.name} if user else {}),
+        )
         for old in gone:
             self._known.pop(old, None)
         return session_id
 
-    async def _count_attempt(self, client: str) -> int | None:
+    async def note_refusal(
+        self, action: str, client: str, user: UserRow | None, last: bool
+    ) -> None:
+        tried = {"client": client} | ({"user": user.name} if user else {})
+        async with self._sessions.begin() as session:
+            await self._audit.add(session, action, after=tried)
+            if last:  # once, and not for each try after it
+                await self._audit.add(session, "session.locked", after=tried)
+
+    async def forgive(self, attempt: int | None) -> None:
+        """This try was right, so it doesn't count."""
+        async with self._sessions.begin() as session:
+            await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
+
+    async def count_attempt(self, client: str, name: str | None) -> tuple[int | None, bool]:
         """Counted in the database, so it holds across processes, restarts and without Redis.
 
         The try is saved before the password is looked at, so parallel tries can't slip through.
+        Returns its id, and whether it is the last one before the wait. Counted for the address, and
+        for the name from everywhere, whether or not there is such a user.
         """
         now = datetime.now(UTC)
+        name_hash = self._name_hash(name) if name is not None else None
         async with self._sessions.begin() as session:
             await session.execute(
                 delete(LoginAttemptRow).where(LoginAttemptRow.at <= now - _WINDOW)
             )
             attempt = await session.scalar(
-                insert(LoginAttemptRow).values(client=client, at=now).returning(LoginAttemptRow.id)
+                insert(LoginAttemptRow)
+                .values(client=client, at=now, name_hash=name_hash)
+                .returning(LoginAttemptRow.id)
             )
+        limits: list[tuple[int, ColumnElement[bool]]] = [
+            (self._per_client, LoginAttemptRow.client == client),
+            (self._in_total, LoginAttemptRow.id.is_not(None)),
+        ]
+        if name_hash is not None:
+            limits.append((self._per_name, LoginAttemptRow.name_hash == name_hash))
+        waits: list[timedelta] = []
+        last = False
         async with self._sessions.begin() as session:
-            total = await session.scalar(select(func.count()).select_from(LoginAttemptRow)) or 0
-            mine = (
-                await session.scalar(
-                    select(func.count())
-                    .select_from(LoginAttemptRow)
-                    .where(LoginAttemptRow.client == client)
-                )
-                or 0
-            )
-            if mine <= self._per_client and total <= self._in_total:
-                return attempt
+            for limit, which in limits:
+                tries = (
+                    await session.scalars(
+                        select(LoginAttemptRow.at)
+                        .where(which, LoginAttemptRow.id != attempt)
+                        .order_by(LoginAttemptRow.at.desc())
+                        .limit(limit)
+                    )
+                ).all()
+                if len(tries) >= limit:  # until the oldest of them is out of the window
+                    waits.append(tries[-1] + _WINDOW - now)
+                last = last or len(tries) == limit - 1
+            if not waits:
+                return attempt, last
             # A refused try doesn't count, or a waiting person would never get back in.
             await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
         log.warning("login_limited", client=client)
+        seconds = max(1, math.ceil(max(waits).total_seconds()))
+        minutes = math.ceil(seconds / 60)
         raise ApiError(
             429,
             "too_many_requests",
-            "Too many login tries. Wait 15 minutes and try again.",
-            headers={"Retry-After": str(int(_WINDOW.total_seconds()))},
+            f"Too many login tries. Wait {minutes} {'minute' if minutes == 1 else 'minutes'} and "
+            "try again.",
+            headers={"Retry-After": str(seconds)},
         )
 
     async def find(self, session_id: str, *, reading: bool, touch: bool = True) -> Login | None:
@@ -226,32 +398,51 @@ class Logins:
             row, user = found
             if (
                 (row.user_id is not None and user is None)
+                or (user is not None and user.disabled_at is not None)
                 or not hmac.compare_digest(row.id_hash, id_hash)
                 or row.expires_at <= now
-                or row.last_seen_at <= now - self._idle
+                or row.last_seen_at <= now - self.idle
             ):
                 return None
-            if touch and now - row.last_seen_at > _TOUCH_EVERY:
+            if touch and now - row.last_seen_at > self._touch_every:
                 await session.execute(
                     update(LoginSessionRow)
                     .where(LoginSessionRow.id_hash == id_hash)
                     .values(last_seen_at=now)
                 )
                 await session.commit()
+                row_seen = now
+            else:
+                row_seen = row.last_seen_at
             return Login(
                 row.id_hash,
                 row.created_at,
-                row.last_seen_at,
+                row_seen,
                 row.expires_at,
                 role=Role(user.role) if user else Role.ADMIN,
                 user=user.name if user else "",
                 user_id=user.id if user else "",
+                step=self._step_of(user) if user else None,
             )
+
+    def _step_of(self, user: UserRow) -> Step | None:
+        """What this person has to do before anything else."""
+        if user.must_change_password:
+            return "change_password"
+        if self.needs_two_step(Role(user.role)) and not two_step.enabled_now(user):
+            return "set_up_two_step"
+        return None
 
     def _remembered(self, id_hash: str) -> Login | None:
         """While the database is down, a session seen here lately may still read prices."""
         seen, login = self._known.get(id_hash, (0.0, None))
-        return login if time.monotonic() - seen < self._idle.total_seconds() else None
+        return login if time.monotonic() - seen < self.idle.total_seconds() else None
+
+    async def drop_step(self, step_id: str) -> None:
+        async with self._sessions.begin() as session:
+            await session.execute(
+                delete(LoginStepRow).where(LoginStepRow.id_hash == self._hash(step_id))
+            )
 
     async def logout(self, session_id: str) -> None:
         id_hash = self._hash(session_id)
@@ -274,6 +465,19 @@ class Logins:
                     target=id_hash[:8],
                     after={"session": id_hash[:8]} | ({"user": name} if name else {}),
                 )
+
+
+def _check_open(user: UserRow | None) -> None:
+    """After the right password only, so that a stranger learns nothing about an account."""
+    if user is None:
+        return
+    if user.disabled_at is not None:
+        raise ApiError(403, "account_off", "This account is turned off. Ask an admin.")
+    chosen = user.password_set_at
+    if user.must_change_password and chosen and datetime.now(UTC) - chosen > _TEMPORARY_FOR:
+        raise ApiError(
+            403, "account_off", "This temporary password has run out. Ask an admin for a new one."
+        )
 
 
 def _host(value: str) -> str:
@@ -321,6 +525,15 @@ def session_cookie(headers: Headers) -> str | None:
     return value or None
 
 
+def step_cookie(headers: Headers) -> str | None:
+    return cookie_parser(headers.get("cookie", "")).get(STEP_COOKIE) or None
+
+
+def device_of(scope: Scope, headers: Headers) -> Device:
+    agent = "".join(c for c in headers.get("user-agent", "") if c.isprintable())
+    return Device(client_key(scope), agent[:200])
+
+
 def wants_secure_cookie(headers: Headers) -> bool:
     return _host(headers.get("host", "")) not in _LOCAL_NAMES
 
@@ -351,9 +564,11 @@ class Access:
         reading = not socket and scope["method"] in SAFE_METHODS
         if not reading:
             self._check_origin(scope, headers, needed=socket or cookie is not None)
-        if route_path(scope) == SESSION_PATH:
+        if route_path(scope) in (SESSION_PATH, CODE_PATH):
             return Caller("anonymous", client)
-        return await self.identify(scope, headers, logins, reading=reading)
+        # Screens ask for news all the time. Only a person at the screen puts off the idle end.
+        touch = IDLE_HEADER not in headers
+        return await self.identify(scope, headers, logins, reading=reading, touch=touch)
 
     async def still_allows(self, connection: HTTPConnection, logins: Logins, needed: Role) -> bool:
         """Whether someone who was let in may go on, such as with a stream that is still open."""
@@ -394,11 +609,12 @@ class Access:
         return Caller(
             "session",
             client,
-            role=login.role,
+            role=None if login.step else login.role,
             user=login.user,
             session=login.id_hash[:8],
             fresh=fresh,
             user_id=login.user_id,
+            step=login.step,
         )
 
     def _check_origin(self, scope: Scope, headers: Headers, *, needed: bool) -> None:
