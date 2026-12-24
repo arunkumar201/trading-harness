@@ -400,6 +400,7 @@ READS: dict[str, dict[str, Any]] = {
     "scan_live_analysis": {},
     "get_analysis_events": {},
     "get_company_announcements": {"symbol": "ZELQORA"},
+    "get_stock_timeline": {"symbol": "ZELQORA"},
     "get_world_events": {},
     "get_world_market_data": {},
     "get_stock_news": {"symbol": "ZELQORA"},

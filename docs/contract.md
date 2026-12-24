@@ -46,6 +46,7 @@ connector lives in the API and adds `get_world_events`, `get_world_market_data`.
 `get_stock_forecast`, which reads the saved forecasts (with real prices only those of a model in use; the others stand in `held_back`
 without figures), `get_forecast_rankings`, which ranks them, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
+The API adds `get_stock_timeline {symbol, limit}`, which only reads, so a viewer and an MCP key may use it: its data is `StockTimeline` below.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -83,6 +84,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
+| `GET /api/v1/market/timeline/{symbol}?limit=30` | `StockTimeline` below, newest first: announcements, linked news and large price moves of one stock. `limit` is at most 100. Unknown symbol 404 |
 | `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source that is collected or was, and `announcements` when `ANNOUNCEMENTS_SYNC` is on or was |
 | `GET /api/v1/data/backfills` | `{"backfills":[Backfill]}`: past days being loaded, the newest 20 requests first |
 | `POST /api/v1/data/backfills` body `{"source":"sample\|nse\|bse","start":"2026-01-01","end":"2026-12-18"}` | `Backfill`, for an operator. Complete days are left alone, so asking again is safe, and one day as both dates retries it. 409 `integration_off` while the source is off, 422 for days without a holiday list or file |
@@ -234,6 +236,16 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // file was written if that was earlier.
 
 // AnnouncementFeed {"announcements":[as above, and "symbol"],"more":bool,"meta":as above}. "more" says that older ones are left out.
+
+// StockTimeline: what happened to one stock in the last 90 days. "title", "detail", "source" and "url" are untrusted text.
+{"symbol":"INFY","items":[{"id":"announcement:9f...","kind":"announcement|news|price_move","date":"2026-12-21","time":"ISO"|null,
+  "title":"...","detail":"..."|null,"source":"...","url":null|"https://...","synthetic":false}],
+ "more":false,"meta":{"as_of":"ISO","days":90,"large_move_pct":5.0,"synthetic":false,"issues":[str]}}
+// It is joined at each read from what is stored already, so an item is there once and keeps its "id". "date" is the day in
+// India. An announcement and a close have no time, so "time" is null. A price move is a close at least `large_move_pct` away
+// from the one before, or the live price of a day without a close yet. News is there when a rule links it to the stock, with
+// the strongest reason in "detail". Each made-up item has its own `synthetic:true`, and there is none beside real prices. A
+// source that can't be read is named in "issues", and the others still show.
 
 // BacktestSpec
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,

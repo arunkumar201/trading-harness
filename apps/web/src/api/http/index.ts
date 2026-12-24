@@ -55,6 +55,7 @@ import {
   marketOverview,
   marketRegime,
   servicesData,
+  stockTimeline,
 } from "./market-shapes";
 import {
   accountSnapshot,
@@ -230,6 +231,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       if (tickers) query.set("symbols", tickers.join(","));
       return http.json(`/api/v1/market/announcements?${query}`, announcementFeed, { signal });
     },
+    getTimeline: (symbol, { signal } = {}) =>
+      http.json(`/api/v1/market/timeline/${id(symbol)}`, stockTimeline, { signal }),
     getImpacts: (ticker, { signal } = {}) =>
       http.json(
         `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,

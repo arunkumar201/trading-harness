@@ -1055,6 +1055,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/market/timeline/{symbol}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock Timeline
+         * @description Announcements, linked news and large price moves of one stock, newest first.
+         */
+        get: operations["stock_timeline_api_v1_market_timeline__symbol__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/intelligence/events": {
         parameters: {
             query?: never;
@@ -7451,6 +7471,22 @@ export interface components {
             synthetic: boolean;
         };
         /**
+         * StockTimeline
+         * @description Announcements, linked news and large price moves of one stock, newest first.
+         */
+        StockTimeline: {
+            /** Symbol */
+            symbol: string;
+            /** Items */
+            items: components["schemas"]["TimelineItem"][];
+            /**
+             * More
+             * @description Older ones were left out.
+             */
+            more: boolean;
+            meta: components["schemas"]["TimelineMeta"];
+        };
+        /**
          * StoredEvent
          * @description An event with the stocks it bears on. An explanation, not a forecast.
          */
@@ -7521,6 +7557,73 @@ export interface components {
             low: number | null;
             /** High */
             high: number | null;
+        };
+        /**
+         * TimelineItem
+         * @description One thing that happened to a stock. All but a price move is untrusted text.
+         */
+        TimelineItem: {
+            /**
+             * Id
+             * @description The same at every read, so an item can be told from a new one.
+             */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "announcement" | "news" | "price_move";
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /**
+             * Time
+             * @description In UTC. Null when the source gives only the day.
+             */
+            time: string | null;
+            /** Title */
+            title: string;
+            /**
+             * Detail
+             * @description The company's category, or why a rule links the headline to the stock.
+             */
+            detail: string | null;
+            /** Source */
+            source: string;
+            /**
+             * Url
+             * @description Only where the source gave one.
+             */
+            url: string | null;
+            /**
+             * Synthetic
+             * @description This item is made up.
+             */
+            synthetic: boolean;
+        };
+        /** TimelineMeta */
+        TimelineMeta: {
+            /**
+             * As Of
+             * Format: date-time
+             */
+            as_of: string;
+            /**
+             * Days
+             * @description How far back it goes.
+             */
+            days: number;
+            /**
+             * Large Move Pct
+             * @description From one close to the next, up or down.
+             */
+            large_move_pct: number;
+            /** Synthetic */
+            synthetic: boolean;
+            /** Issues */
+            issues: string[];
         };
         /** ToolList */
         ToolList: {
@@ -16898,6 +17001,132 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnnouncementList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    stock_timeline_api_v1_market_timeline__symbol__get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                symbol: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StockTimeline"];
                 };
             };
             /**

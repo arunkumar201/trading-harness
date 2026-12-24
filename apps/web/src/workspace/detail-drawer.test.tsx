@@ -33,6 +33,12 @@ it.each([
   else expect(row).not.toHaveTextContent(/trial|use/);
 });
 
+it("shows what happened to the stock", async () => {
+  open("symbol", "RELIANCE");
+  const list = await screen.findByRole("list", { name: "What happened" });
+  expect(list).toHaveTextContent("Sample: New storage site opens ahead of plan");
+});
+
 async function runWith(change: (run: BacktestRun) => void): Promise<BacktestRun> {
   const { run } = await sample.startBacktest({
     strategy: "momentum",

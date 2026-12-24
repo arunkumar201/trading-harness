@@ -100,6 +100,7 @@ from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
 from harness_api.telemetry import trace_id, traced
 from harness_api.tenancy import across, current_organisation, enter
+from harness_api.timeline import StockTimeline
 from harness_api.worker.queue import JobQueue
 from harness_api.world_events import EventStore
 from harness_api.worldmonitor.connector import WorldMonitorConnector
@@ -368,6 +369,12 @@ async def build_services(
     registry.register(AnnouncementsConnector(announcements))
     analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(QuoteConnector(analysis))
+    world_events = EventStore(sessions, provider)
+    registry.register(
+        StockTimeline(
+            provider, announcements, worldmonitor, world_events, live=live, clock=overrides.clock
+        )
+    )
     # Off until its switch says otherwise. ``get_quote`` above stays.
     registry.register(AnalysisConnector(analysis))
     registry.switch_off(AnalysisConnector.name)
@@ -591,7 +598,7 @@ async def build_services(
         mcp=mcp_sessions(runner, limits, result_chars=settings.chat_tool_result_chars),
         announcements=announcements,
         worldmonitor=worldmonitor,
-        world_events=EventStore(sessions, provider),
+        world_events=world_events,
         papers=papers,
         other_accounts=OtherAccounts(papers, organisations),
         backtests=backtests,

@@ -349,6 +349,40 @@ class AnnouncementFeed(BaseModel):
     meta: AnnouncementsMeta
 
 
+class TimelineItem(BaseModel):
+    """One thing that happened to a stock. All but a price move is untrusted text."""
+
+    id: str = Field(description="The same at every read, so an item can be told from a new one.")
+    kind: Literal["announcement", "news", "price_move"]
+    date: date
+    """The day in India."""
+    time: datetime | None = Field(description="In UTC. Null when the source gives only the day.")
+    title: str
+    detail: str | None = Field(
+        description="The company's category, or why a rule links the headline to the stock."
+    )
+    source: str
+    url: str | None = Field(description="Only where the source gave one.")
+    synthetic: bool = Field(description="This item is made up.")
+
+
+class TimelineMeta(BaseModel):
+    as_of: datetime
+    days: int = Field(description="How far back it goes.")
+    large_move_pct: float = Field(description="From one close to the next, up or down.")
+    synthetic: bool
+    issues: list[str]
+
+
+class StockTimeline(BaseModel):
+    """Announcements, linked news and large price moves of one stock, newest first."""
+
+    symbol: str
+    items: list[TimelineItem]
+    more: bool = Field(description="Older ones were left out.")
+    meta: TimelineMeta
+
+
 class EventsMeta(BaseModel):
     source: str
     as_of: str | None
