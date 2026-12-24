@@ -251,8 +251,11 @@ describe("a narrow window", () => {
   it("opens the panel of the address, and steps back through panels", async () => {
     const { user } = await openAt("?panel=news", {}, false);
     expect(tab("News")).toHaveAttribute("aria-selected", "true");
+    // Presses within 50 ms count as one step, and only a test is that fast.
     await user.click(tab("Research"));
+    await waitFor(() => expect(params()["panel"]).toBe("research"));
     await user.click(place("Portfolio"));
+    await waitFor(() => expect(params()["panel"]).toBe("positions"));
     await user.click(tab("Orders"));
     await waitFor(() => expect(params()).toMatchObject({ panel: "orders", dock: "orders" }));
     // One press, one step: the stock and the chart in front of it.

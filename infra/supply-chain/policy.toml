@@ -58,6 +58,26 @@ id = "sqlparse@0.6.1"
 reason = "BSD license (PyPI classifier)"
 until = 2027-06-30
 
+[[exception]]
+id = "opentelemetry-exporter-http-transport@0.67b2"
+reason = "Apache-2.0 (package metadata and LICENSE file, read on 2026-12-24)"
+until = 2027-06-30
+
+[[exception]]
+id = "opentelemetry-exporter-otlp-common@0.67b2"
+reason = "Apache-2.0 (package metadata and LICENSE file, read on 2026-12-24)"
+until = 2027-06-30
+
+[[exception]]
+id = "opentelemetry-exporter-otlp-proto-common@1.46.2"
+reason = "Apache-2.0 (package metadata and LICENSE file, read on 2026-12-24)"
+until = 2027-06-30
+
+[[exception]]
+id = "opentelemetry-exporter-otlp-proto-http@1.46.2"
+reason = "Apache-2.0 (package metadata and LICENSE file, read on 2026-12-24)"
+until = 2027-06-30
+
 # Permissive, but not on the allowed list. The owner decides whether to add these licenses.
 [[exception]]
 id = "numpy@2.5.5"
