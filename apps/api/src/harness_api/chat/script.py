@@ -124,8 +124,8 @@ def draft_words(result: ToolResult) -> str:
     return (
         f"I drafted a paper order to {ticket['side'].lower()} {ticket['quantity']} "
         f"{ticket['symbol']}{price}, about {rupees(draft['estimated_value'])} plus "
-        f"{rupees(draft['estimated_charges'])} in charges. It is not placed. Check the card and "
-        "confirm it there to place it. It then waits for the next session's close."
+        f"{rupees(draft['estimated_charges'])} in charges. Nothing is placed unless you "
+        "confirm it on the card. A confirmed order waits for the next session's close."
     )
 
 
@@ -369,7 +369,9 @@ def _cancel(request: Request, results: Results) -> str:
         f"type `/cancel {order['id']}`"
         for order in waiting[:10]
     ]
-    return "\n".join(["I cancel an order only when you name it:", "", *lines])
+    return "\n".join(
+        ["Press Cancel beside the order under **Orders**, or name it here:", "", *lines]
+    )
 
 
 def _backtest(request: Request, results: Results) -> str:
@@ -408,8 +410,8 @@ def _alerts(request: Request, results: Results) -> str:
 def _proposal(request: Request, results: Results) -> str:
     kind = next(iter(results.values()))[0].data["proposal"]["kind"]
     if kind == "alert":
-        return "Nothing is set yet. Check the alert on the card and press Set alert."
-    return "Nothing is changed yet. Check the card and press the button to change your watchlist."
+        return "Nothing is set until you press Set alert on the card."
+    return "Nothing is changed until you press the button on the card."
 
 
 def _services(request: Request, results: Results) -> str:
