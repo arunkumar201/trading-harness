@@ -28,6 +28,7 @@ docker compose exec -T prometheus promtool query instant http://localhost:9090 '
 | [BackupArchiveFailing](backup-archive-failing.md) | PostgreSQL can't archive its changes |
 | [BackupCopyLate](backup-copy-late.md) | No copy to the other place for 6 hours |
 | [BooksDiffer](books-differ.md) | The paper account doesn't match its trades |
+| [DailyLossNearLimit](daily-loss-near-limit.md) | An account has used 80% of its daily loss limit |
 | [AccountsNotReady](accounts-not-ready.md) | Accounts of later organisations take no orders |
 | [OutboxLate](outbox-late.md) | Order events wait over 30 seconds |
 
@@ -37,6 +38,5 @@ These have no metric, so there is no alert. Until then, look yourself:
 
 | What | Where to look |
 |---|---|
-| 80% of the daily loss limit is used | Nowhere yet. The app acts only at the full limit |
 | The disk is nearly full | `df -h`, and `docker system df` |
 | The whole server is down | Only something outside it can tell. See [operations](operations.md) |

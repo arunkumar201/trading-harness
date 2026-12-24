@@ -126,6 +126,14 @@ groups:
         annotations:
           summary: "{{ $value }} stored values of the paper account don't match its trades"
           runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
+      # Of the account nearest to its limit. At 100% core stops trading by itself. The number starts
+      # again with the next session, so an alert late in a day stays until then.
+      - alert: DailyLossNearLimit
+        expr: core_daily_loss_used_ratio >= 0.8
+        labels: { severity: warning }
+        annotations:
+          summary: "A paper account has used {{ $value | humanizePercentage }} of its daily loss limit"
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/daily-loss-near-limit.md
       # Of customers after the first one. /readyz of the API says "degraded" too.
       - alert: AccountsNotReady
         expr: core_accounts_not_ready > 0

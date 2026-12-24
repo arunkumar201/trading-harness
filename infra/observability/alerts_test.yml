@@ -373,6 +373,38 @@ tests:
       - alertname: BooksDiffer
         eval_time: 5m
         exp_alerts: []
+  - name: an account has lost 80% of what it may lose in a day
+    interval: 1m
+    input_series:
+      - { series: 'core_daily_loss_used_ratio{job="core"}', values: 0.8x20 }
+    alert_rule_test:
+      - alertname: DailyLossNearLimit
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: { job: core, severity: warning }
+            exp_annotations:
+              summary: "A paper account has used 80% of its daily loss limit"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/daily-loss-near-limit.md
+  - name: an account lost its whole limit, so core stopped it
+    interval: 1m
+    input_series:
+      - { series: 'core_daily_loss_used_ratio{job="core"}', values: 1.05x20 }
+    alert_rule_test:
+      - alertname: DailyLossNearLimit
+        eval_time: 5m
+        exp_alerts:
+          - exp_labels: { job: core, severity: warning }
+            exp_annotations:
+              summary: "A paper account has used 105% of its daily loss limit"
+              runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/daily-loss-near-limit.md
+  - name: an account has lost just under 80% of what it may lose in a day
+    interval: 1m
+    input_series:
+      - { series: 'core_daily_loss_used_ratio{job="core"}', values: 0.79x20 }
+    alert_rule_test:
+      - alertname: DailyLossNearLimit
+        eval_time: 5m
+        exp_alerts: []
   - name: the account of a later organisation takes no orders
     interval: 1m
     input_series:

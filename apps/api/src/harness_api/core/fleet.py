@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
+from decimal import Decimal
+from typing import Any
 
 import structlog
 from prometheus_client import Gauge
@@ -25,6 +27,10 @@ log = structlog.get_logger("harness_api.core")
 NOT_READY = Gauge(
     "core_accounts_not_ready", "Accounts of other organisations that take no orders and should"
 )
+DAILY_LOSS = Gauge(
+    "core_daily_loss_used_ratio",
+    "Share of the daily loss limit used by the account nearest to it. 1 is the whole limit",
+)
 
 _LOOK_SECONDS = 2.0
 _TRY_AGAIN_SECONDS = 15.0
@@ -35,6 +41,14 @@ class _Running:
     core: Core
     stop: asyncio.Event
     task: asyncio.Task[None]
+
+
+def daily_loss_used(state: Mapping[str, Any]) -> Decimal:
+    """From a saved account. This only reports: ``harness.risk`` stops trading at the limit."""
+    held = state["positions"].values()
+    equity = Decimal(state["cash"]) + sum(Decimal(p["last_price"]) * p["quantity"] for p in held)
+    loss = Decimal(state["day_start_equity"]) - equity
+    return max(loss, Decimal(0)) / Decimal(str(state["limits"]["max_daily_loss"]))
 
 
 class Fleet:
@@ -73,6 +87,12 @@ class Fleet:
                 count += 1
         return count
 
+    def worst_daily_loss(self) -> Decimal:
+        """The largest ``daily_loss_used`` of the open accounts. A label can't say whose it is."""
+        cores = [self.first, *(running.core for running in self._others.values())]
+        saved = [core.paper.saved for core in cores if core.ready()]
+        return max((daily_loss_used(s[1]) for s in saved if s is not None), default=Decimal(0))
+
     async def run(self, stop: asyncio.Event) -> None:
         """Until ``stop``. Raises ``LeaseLost`` when the first account's lease is lost."""
         leading = asyncio.create_task(self.first.run(stop))
@@ -95,6 +115,7 @@ class Fleet:
             await asyncio.sleep(self._look_every)
             if self.first.phase != "ready":
                 continue
+            DAILY_LOSS.set(float(self.worst_daily_loss()))
             try:
                 wanted = set(await self._organisations()) - {self.first.organisation_id}
             except (SQLAlchemyError, OSError) as error:
