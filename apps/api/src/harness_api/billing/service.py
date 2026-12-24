@@ -1,4 +1,4 @@
-"""Which plan the customer has, what is used of it, and the refusal of what goes past it.
+"""Which plan the caller's organisation has, what is used of it, and the refusal of the rest.
 
 Without a billing provider there are no limits: that is one company on its own server. Its use is
 counted all the same, so that the screen can show it.
@@ -23,13 +23,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from harness_api.audit import Audit
 from harness_api.billing.plans import OFFERED, PLANS, TRIAL, UNLIMITED, Meter, Plan
 from harness_api.billing.provider import BillingProvider
+from harness_api.context import FIRST_ORGANISATION
 from harness_api.db import Sessions, SubscriptionRow, UsageRow, UserRow, is_database_down
 from harness_api.http import ApiError
+from harness_api.tenancy import current_organisation
 
 log = structlog.get_logger("harness_api.billing")
-
-INSTALLATION = "installation"
-"""The one customer of this server. With organisations it becomes the caller's organisation id."""
 
 _WORDS = {
     Meter.SEATS: ("seat", "seats"),
@@ -42,10 +41,6 @@ _MAKE_ROOM = {
     Meter.SEATS: "Turn off or remove an account that nobody needs, or choose a larger plan.",
     Meter.ALERTS: "Pause or delete one, or ask an admin to choose a larger plan.",
 }
-
-
-def _account_id() -> str:
-    return INSTALLATION
 
 
 @dataclass(slots=True)
@@ -76,6 +71,13 @@ class Billing:
         # Set once the alerts are open. They have a file of their own.
         self.active_alerts: Callable[[], Awaitable[int]] | None = None
 
+    async def _alerts(self) -> int | None:
+        """None when they aren't counted here. The file is still one for the whole server, so only
+        the first organisation sees its number."""
+        if self.active_alerts is None or current_organisation() != FIRST_ORGANISATION:
+            return None
+        return await self.active_alerts()
+
     # --- limits -------------------------------------------------------------------------------
 
     @asynccontextmanager
@@ -102,7 +104,12 @@ class Billing:
                 await _add_missing(
                     session,
                     UsageRow,
-                    {"account_id": _account_id(), "meter": meter.value, "month": month, "used": 0},
+                    {
+                        "organisation_id": current_organisation(),
+                        "meter": meter.value,
+                        "month": month,
+                        "used": 0,
+                    },
                 )
                 # One statement looks and counts, so that two at once can't share the last place.
                 changed = update(UsageRow).where(*_is(meter, month)).values(used=UsageRow.used + 1)
@@ -149,13 +156,13 @@ class Billing:
 
     async def check_alerts(self) -> None:
         """Before one more alert is active."""
-        if self._provider is None or self.active_alerts is None:
+        if self._provider is None:
             return
         async with self._sessions.begin() as session:
             subscription = await self._subscription(session)
         self._check_trial(subscription)
         limit = subscription.plan.limits[Meter.ALERTS]
-        if limit is not None and await self.active_alerts() >= limit:
+        if limit is not None and (await self._alerts() or 0) >= limit:
             raise self._full(Meter.ALERTS, limit)
 
     def _full(self, meter: Meter, limit: int) -> ApiError:
@@ -185,20 +192,20 @@ class Billing:
         """A customer without one starts the trial now."""
         if self._provider is None:
             return Subscription(UNLIMITED)
-        row = await session.get(SubscriptionRow, _account_id())
+        row = await session.get(SubscriptionRow, current_organisation())
         if row is None:
             now = self._clock()
             await _add_missing(
                 session,
                 SubscriptionRow,
                 {
-                    "account_id": _account_id(),
+                    "organisation_id": current_organisation(),
                     "plan": TRIAL.key,
                     "started_at": now,
                     "trial_ends_at": now + timedelta(days=TRIAL.trial_days or 0),
                 },
             )
-            row = await session.get_one(SubscriptionRow, _account_id())
+            row = await session.get_one(SubscriptionRow, current_organisation())
         return Subscription(PLANS[row.plan], row.trial_ends_at)
 
     async def change_plan(self, key: str) -> None:
@@ -224,7 +231,7 @@ class Billing:
                 "conflict",
                 f"{plan.name} is too small now: {', and '.join(over)}. Make room first.",
             )
-        if await self._provider.change_plan(_account_id(), plan):
+        if await self._provider.change_plan(current_organisation(), plan):
             await self.put_in_force(plan)
 
     async def put_in_force(self, plan: Plan) -> None:
@@ -233,13 +240,13 @@ class Billing:
             await self._audit.add(
                 session,
                 "plan.change",
-                target=_account_id(),
+                target=current_organisation(),
                 before={"plan": before.key},
                 after={"plan": plan.key},
             )
             await session.execute(
                 update(SubscriptionRow)
-                .where(SubscriptionRow.account_id == _account_id())
+                .where(SubscriptionRow.organisation_id == current_organisation())
                 .values(plan=plan.key, started_at=self._clock(), trial_ends_at=None)
             )
 
@@ -277,13 +284,13 @@ class Billing:
     async def _used(self, session: AsyncSession) -> dict[Meter, int | None]:
         rows = await session.execute(
             select(UsageRow.meter, UsageRow.used).where(
-                UsageRow.account_id == _account_id(), UsageRow.month == self._month()
+                UsageRow.organisation_id == current_organisation(), UsageRow.month == self._month()
             )
         )
         found = {str(meter): used for meter, used in rows.all()}
         return {
             Meter.SEATS: await _seats(session),
-            Meter.ALERTS: await self.active_alerts() if self.active_alerts else None,
+            Meter.ALERTS: await self._alerts(),
             **{meter: found.get(meter.value, 0) for meter in Meter if meter.monthly},
         }
 
@@ -306,7 +313,7 @@ async def _seats(session: AsyncSession) -> int:
 
 def _is(meter: Meter, month: date) -> tuple[Any, ...]:
     return (
-        UsageRow.account_id == _account_id(),
+        UsageRow.organisation_id == current_organisation(),
         UsageRow.meter == meter.value,
         UsageRow.month == month,
     )

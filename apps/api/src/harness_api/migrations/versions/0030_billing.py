@@ -1,13 +1,13 @@
-"""The customer's plan, and how much of it each month used.
+"""Each organisation's plan, and how much of it each month used.
 
-Only adds, so the version before this one keeps working next to it. ``account_id`` is
-``installation`` for the one customer of a server, and an organisation's id once there are some.
+Only adds, so the version before this one keeps working next to it. Both tables hold a customer's
+rows (``harness_api.tenancy``), so the migration that turns row security on has to name them too.
 
-This month's counts start from what is there: questions in the chat, research runs and backtests.
-Chats that were deleted before are not in them.
+The first organisation's counts of this month start from what is there: questions in the chat,
+research runs and backtests. Chats that were deleted before are not in them.
 
 Revision ID: 0030
-Revises: 0018
+Revises: 0020
 """
 
 from __future__ import annotations
@@ -19,10 +19,11 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0030"
-down_revision = "0018"
+down_revision = "0020"
 branch_labels = None
 depends_on = None
 
+_FIRST = "default"
 _COUNTED = {
     "assistant_messages": ("messages", "role = 'user'"),
     "research_runs": ("research_runs", "true"),
@@ -30,17 +31,21 @@ _COUNTED = {
 }
 
 
+def _organisation() -> sa.Column[str]:
+    return sa.Column("organisation_id", sa.String(32), primary_key=True, server_default=_FIRST)
+
+
 def upgrade() -> None:
     op.create_table(
         "subscriptions",
-        sa.Column("account_id", sa.String(64), primary_key=True),
+        _organisation(),
         sa.Column("plan", sa.String(32), nullable=False),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("trial_ends_at", sa.DateTime(timezone=True)),
     )
     usage = op.create_table(
         "usage_counts",
-        sa.Column("account_id", sa.String(64), primary_key=True),
+        _organisation(),
         sa.Column("meter", sa.String(32), primary_key=True),
         sa.Column("month", sa.Date(), primary_key=True),
         sa.Column("used", sa.BigInteger(), nullable=False),
@@ -58,7 +63,7 @@ def upgrade() -> None:
         )
         bind.execute(
             sa.insert(usage).values(
-                account_id="installation", meter=meter, month=first.date(), used=used or 0
+                organisation_id=_FIRST, meter=meter, month=first.date(), used=used or 0
             )
         )
     if bind.dialect.name == "postgresql":

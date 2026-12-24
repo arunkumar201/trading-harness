@@ -20,6 +20,9 @@ Step = Literal["code", "change_password", "set_up_two_step"]
 OWNER = "owner"
 """Whoever runs this app: the login with the password from the settings, or this machine."""
 
+FIRST_ORGANISATION = "default"
+"""The id of the organisation that every installation starts with. Most never have another."""
+
 
 class Role(StrEnum):
     """What a caller may do. Each role may also do what the ones before it may."""
@@ -48,6 +51,10 @@ class Caller:
     conversation: str = ""  # set while the chat, and not a button, is acting
     user_id: str = ""  # of the same person. A name can go to someone else later, an id can't
     step: Step | None = None  # with one of these there is no role, so every other route refuses
+    # Whose data this caller works with. The app's own work is for the first one, unless it says
+    # otherwise; a login always brings its own.
+    organisation_id: str = FIRST_ORGANISATION
+    operator: bool = False  # runs the platform: organisations, and nothing inside them
 
     @property
     def actor(self) -> str:

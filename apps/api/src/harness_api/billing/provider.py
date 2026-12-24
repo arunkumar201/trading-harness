@@ -15,11 +15,11 @@ class BillingProvider(Protocol):
     name: str
     sample: bool  # true: nothing is charged, and the screen says so
 
-    async def change_plan(self, account_id: str, plan: Plan) -> bool:
-        """The customer asked for ``plan``. True when it counts from now on.
+    async def change_plan(self, organisation_id: str, plan: Plan) -> bool:
+        """The organisation asked for ``plan``. True when it counts from now on.
 
         False when the provider still has to confirm it, such as after a payment. The code that
-        hears from the provider then calls ``Billing.put_in_force``.
+        hears from the provider then calls ``Billing.put_in_force``, acting as that organisation.
         """
         ...
 
@@ -30,5 +30,5 @@ class SampleBilling:
     name = "Sample billing"
     sample = True
 
-    async def change_plan(self, account_id: str, plan: Plan) -> bool:
+    async def change_plan(self, organisation_id: str, plan: Plan) -> bool:
         return True
