@@ -17,6 +17,7 @@ import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
+import { dailySources } from "./data-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { layout, layoutList, savedWatchlist } from "./layout-shapes";
 import {
@@ -44,6 +45,7 @@ import {
   invitationList,
   newLink,
   offer,
+  platformPage,
 } from "./organisation-shapes";
 import { guideData, statusData } from "./status-shapes";
 import { QuoteSubscription } from "./quote-stream";
@@ -116,6 +118,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     getServices: ({ signal } = {}) => http.json("/api/v1/services", servicesData, { signal }),
     getStatus: ({ signal } = {}) => http.json("/api/v1/status", statusData, { signal }),
+    getDailySources: async ({ signal } = {}) =>
+      (await http.json("/api/v1/data/status", dailySources, { signal })).sources,
     getGuide: ({ signal } = {}) => http.json("/api/v1/guide", guideData, { signal }),
     hideGuide: (hidden) =>
       http.json("/api/v1/guide", guideData, {
@@ -378,6 +382,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(`/api/v1/platform/organisations/${id(slug)}/invitation`, newLink, {
         method: "POST",
       }),
+    listPlatformActivity: (before, { signal } = {}) =>
+      http.json(
+        `/api/v1/platform/activity${before === null ? "" : `?before=${before}`}`,
+        platformPage,
+        { signal },
+      ),
     getCustomerPlan: (slug, { signal } = {}) =>
       http.json(`/api/v1/platform/organisations/${id(slug)}/plan`, billing, { signal }),
     setCustomerPlan: (slug, change) =>

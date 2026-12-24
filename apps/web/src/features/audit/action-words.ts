@@ -59,6 +59,12 @@ const ACTIONS: Record<string, string> = {
   "alert_target.confirm": "Confirmed the e-mail address for alerts",
   "alert_target.switch": "Turned a place where alerts go on or off",
   "alert_target.remove": "Removed a place where alerts go",
+  "organisation.add": "Added an organisation",
+  "organisation.change": "Changed an organisation",
+  "organisation.plan": "Set the plan or its limits of an organisation",
+  "organisation.export": "Took a copy of an organisation’s data",
+  "organisation.delete": "Deleted an organisation’s data",
+  "organisation.restore": "Brought back an organisation’s data",
   "model.added": "Added a forecast model",
   "model.stage": "Changed the stage of a forecast model",
 };

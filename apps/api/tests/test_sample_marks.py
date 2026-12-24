@@ -111,10 +111,6 @@ NO_PRICE_TOOLS = {
     "delete_alert",
     "list_notifications",
     "mark_notifications_read",
-    "list_forecasts",
-    "get_forecast",
-    "get_forecast_scorecard",
-    "list_model_states",
     "list_audit_log",
     # The level is the person's own.
     "propose_alert",

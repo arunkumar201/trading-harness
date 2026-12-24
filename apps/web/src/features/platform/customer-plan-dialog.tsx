@@ -123,6 +123,7 @@ function PlanForm({ slug, billing }: { slug: string; billing: Billing }) {
       queries.setQueryData(keys.customerPlan(slug), now);
       // It may be the operator's own organisation.
       void queries.invalidateQueries({ queryKey: keys.billing });
+      void queries.invalidateQueries({ queryKey: keys.platformActivity });
     });
     setSaved(done);
   };

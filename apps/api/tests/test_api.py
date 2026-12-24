@@ -93,10 +93,6 @@ async def test_services_and_tools(client: Client) -> None:
         "delete_alert",
         "list_notifications",
         "mark_notifications_read",
-        "list_forecasts",
-        "get_forecast",
-        "get_forecast_scorecard",
-        "list_model_states",
         "list_audit_log",
     }
     assert tools["draft_paper_order"]["effect"] == "simulate"
