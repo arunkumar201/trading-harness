@@ -13,6 +13,7 @@ import httpx
 import pytest
 from api_support import PROVIDER
 from harness.paper import OrderTicket
+from harness.testing import SessionClock
 from harness_api.audit import Audit
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as
 from harness_api.core.commands import CoreClient, PlaceOrder, SetTradingState
@@ -83,7 +84,13 @@ async def running(url: str, folder: Path) -> AsyncIterator[Setup]:
         )
 
     def open_account(organisation: str) -> Core:
-        paper = PaperService(sessions, PROVIDER, Audit("test"), organisation=organisation)
+        paper = PaperService(
+            sessions,
+            PROVIDER,
+            Audit("test"),
+            clock=SessionClock(PROVIDER),  # by the real one, its prices are too old for an order
+            organisation=organisation,
+        )
         lease = Lease(sessions, paper.account_id, "test")
         return Core(paper, lease, folder, listens=organisation == FIRST_ORGANISATION)
 
@@ -108,16 +115,15 @@ def folder(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def url(database_url: str) -> str:
-    if not database_url.startswith("postgresql"):
-        pytest.skip("set TEST_DATABASE_URL to a PostgreSQL database")
-    return database_url
+def url(empty_postgres: str) -> str:
+    return empty_postgres
 
 
 async def test_two_organisations_trade_at_once(url: str, folder: Path) -> None:
     async with running(url, folder) as core:
         orders = await asyncio.gather(*(core.order(o) for o in (FIRST_ORGANISATION, BETA) * 3))
         assert len({order["id"] for order in orders}) == 6
+        assert {order["status"] for order in orders} == {"OPEN"}
         for organisation in (FIRST_ORGANISATION, BETA):
             one = core.fleet.find(organisation)
             assert one is not None
