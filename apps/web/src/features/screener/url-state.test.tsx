@@ -15,6 +15,8 @@ const make = (symbol: string, change_pct: number, sector: string): ScreenerRow =
   last: 100,
   change_pct,
   volume: 250_000,
+  volume_ratio: 1,
+  delivery_pct: 50,
   rsi_14: 50,
   sma_50: 80,
   high_52w: 200,
@@ -30,7 +32,7 @@ const rows = [
 async function openAt(search: string) {
   window.history.replaceState(null, "", `/${search}`);
   const result = renderPanel(<ScreenerPanel />, {
-    getScreener: async () => ({ rows, meta: SAMPLE_META }),
+    getScreener: async () => ({ rows, flows: null, meta: SAMPLE_META }),
   });
   await screen.findByRole("status");
   await screen.findByText(/ match$/);

@@ -55,6 +55,7 @@ async def test_services_and_tools(client: Client) -> None:
         "forecasts",
         "models",
         "proposals",
+        "screener",
         "brokers",
         "skills",
     }
@@ -95,6 +96,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_analysis_events",
         "propose_alert",
         "propose_watchlist_change",
+        "screen_stocks",
         "load_skill",
         "propose_schedule",
         "propose_memory",
@@ -171,7 +173,7 @@ async def test_market_screener(client: Client) -> None:
     row = found["rows"][0]
     assert set(row) == {
         *("symbol", "name", "sector", "last", "change_pct", "volume"),
-        *("rsi_14", "sma_50", "high_52w", "low_52w"),
+        *("volume_ratio", "delivery_pct", "rsi_14", "sma_50", "high_52w", "low_52w"),
     }
     bars = (await client.get(f"/api/v1/market/bars/{row['symbol']}?days=30")).json()["bars"]
     assert (row["last"], row["volume"]) == (bars[-1]["close"], bars[-1]["volume"])
@@ -545,6 +547,12 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/preferences/layouts",
         "DELETE /api/v1/preferences/layouts",
         "GET /api/v1/preferences/watchlist",
+        "GET /api/v1/leads",
+        "GET /api/v1/leads/record",
+        "POST /api/v1/leads/rule-tests",
+        "GET /api/v1/leads/rule-tests/{test_id}",
+        "GET /api/v1/lead-messages",
+        "PUT /api/v1/lead-messages",
         "POST /api/v1/preferences/watchlist",
         "GET /api/v1/preferences/workspace",
         "POST /api/v1/preferences/workspace",

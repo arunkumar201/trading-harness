@@ -7,7 +7,7 @@ from starlette.responses import Response
 
 from harness_api import schemas
 from harness_api.daily_prices import backfills
-from harness_api.data_status import SOURCES, daily_status, sources_with_days
+from harness_api.data_status import ANNOUNCEMENTS, SOURCES, daily_status, sources_with_days
 from harness_api.http import json_response
 from harness_api.routes import CONFLICT, OPERATOR, VIEWER, App, Id, api_dependencies, api_errors
 from harness_api.worker.queue import utc_now
@@ -19,14 +19,22 @@ api = APIRouter(
 
 @api.get("/status", response_model=schemas.DataStatus, dependencies=[VIEWER])
 async def data_status(app: App) -> Response:
-    """Every source that is collected, and those that were and still have days in the store."""
+    """Every source that is collected, and those that were and still have days in the store.
+
+    Company announcements are listed too, though they are not prices and have no backfills.
+    """
     stored = await sources_with_days(app.sessions)
     names = [name for name in SOURCES if name in stored or backfills.collected(app, name)]
+    news = app.settings.announcements_sync
+    if news or ANNOUNCEMENTS in stored:
+        names.append(ANNOUNCEMENTS)
     shown = {"bhavcopy": "nse"}.get(app.settings.market_provider)
     found = [
         status
         | {
-            "collecting": backfills.collected(app, status["source"]),
+            "collecting": news
+            if status["source"] == ANNOUNCEMENTS
+            else backfills.collected(app, status["source"]),
             "on_screen": status["source"] == shown,
         }
         for status in await daily_status(app.sessions, names, utc_now())

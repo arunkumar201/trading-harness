@@ -151,6 +151,8 @@ class Settings(BaseSettings):
     market_data_dir: Path = Path("data/market")
     # With MARKET_PROVIDER=bhavcopy, the integration nse_prices is on until an operator changes it.
     market_sync: bool = True
+    # Load what companies told NSE each session evening. Off until someone has read NSE's terms.
+    announcements_sync: bool = False
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"

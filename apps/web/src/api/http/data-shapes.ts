@@ -6,7 +6,7 @@ const source = oneOf(["sample", "nse", "bse"] as const satisfies readonly DailyS
 export const dailySources = object({
   sources: list(
     object<DailySource>({
-      source,
+      source: oneOf(["sample", "nse", "bse", "announcements"]),
       synthetic: flag,
       collecting: flag,
       on_screen: flag,

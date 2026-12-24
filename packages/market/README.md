@@ -39,6 +39,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `asof.py` | Prices, instruments, actions and index members as known at one moment |
 | `list_files.py` | NSE and BSE list files into the master, every row checked |
 | `providers/exchange_files.py` | NSE and BSE end-of-day files, every row checked |
+| `real_data.py` | `names` beside the collected prices, and `check` (with `price_check.py`): see `docs/real-data.md` |
 | `testing.py` | The checks every daily source must pass |
 | `history.py` | `MarketDataProvider` over the store, with corporate actions applied |
 | `providers/` | Sample, replay, exchange files and Vibe-Trading loaders |

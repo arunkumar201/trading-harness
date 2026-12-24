@@ -22,6 +22,8 @@ from sqlalchemy.dialects import postgresql, sqlite
 from harness_api.db import DailyPriceDayRow, Sessions
 
 SAMPLE = "sample"
+ANNOUNCEMENTS = "announcements"
+"""What companies told NSE. Not prices, but it comes each session evening in the same way."""
 SOURCES = (SAMPLE, "nse", "bse")
 FILE_FROM = time(18, 0)
 """IST. The exchanges publish a day's file in the evening."""
@@ -44,7 +46,8 @@ def trading_days(source: str, start: date, end: date) -> list[date]:
     """Raises ``CalendarGap`` for a year without a holiday list."""
     if source == SAMPLE:
         return list(_SAMPLE_DAYS.sessions(start, end))
-    return list(_calendar(source).sessions(start, end))
+    exchange = "nse" if source == ANNOUNCEMENTS else source
+    return list(_calendar(exchange).sessions(start, end))
 
 
 def due_at(day: date) -> datetime:
@@ -77,8 +80,27 @@ class PriceDays:
             }
             for file in files
         ]
-        if not rows:
-            return
+        if rows:
+            await self._write(rows)
+
+    async def mark(
+        self, day: date, status: str, *, rows: int = 0, error: str | None = None
+    ) -> None:
+        """For a source whose files hold no prices."""
+        row = {
+            "source": self._source,
+            "day": day,
+            "status": status,
+            "rows": rows,
+            "rejected_rows": 0,
+            "rejected": [],
+            "sha256": None,
+            "error": error,
+            "updated_at": datetime.now(UTC),
+        }
+        await self._write([row])
+
+    async def _write(self, rows: list[dict[str, Any]]) -> None:
         async with self._sessions.begin() as session:
             on_postgres = session.get_bind().dialect.name == "postgresql"
             new = (postgresql.insert if on_postgres else sqlite.insert)(DailyPriceDayRow)

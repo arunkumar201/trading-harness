@@ -11,6 +11,7 @@ from typing import Any
 
 from api_support import Client, Connect, backtest_in, backtest_worker
 from harness_api.analysis_stream import events
+from lead_test_support import lead_test_in, lead_test_worker
 
 SYMBOL = "ZELQORA"
 
@@ -152,6 +153,8 @@ NO_PRICES = {
     "DELETE /api/v1/goals/{goal_id}",
     "POST /api/v1/goals/{goal_id}/runs",
     "GET /api/v1/goals/{goal_id}/runs",
+    "GET /api/v1/lead-messages",  # what the mail itself says: test_lead_messages.py
+    "PUT /api/v1/lead-messages",
 }
 # ZIP files. An account made with sample prices says so in its id, a backtest and a forecast in a
 # field, and the README explains it.
@@ -210,6 +213,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_company_announcements": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
     "get_forecast_rankings": {},
+    "screen_stocks": {"presets": ["near_high"]},
 }
 
 
@@ -238,6 +242,15 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     }
 
     (found["daily prices"],) = (await ask("GET", "/api/v1/data/status"))["sources"]
+    found["leads"] = await ask("GET", "/api/v1/leads")
+    found["lead record"] = await ask("GET", "/api/v1/leads/record")
+    tests = "/api/v1/leads/rule-tests"
+    started = (await client.post(tests, json={"rule": "breakout"})).json()
+    async with lead_test_worker(client):
+        await lead_test_in(client, started["id"], "done")
+    found["rule test"] = await ask("POST", tests, {"rule": "breakout"})
+    found["saved rule test"] = await ask("GET", tests + "/{test_id}", test_id=started["id"])
+    found["rule test's report"] = found["saved rule test"]["report"]
 
     runs = "/api/v1/research/backtests"
     run = (await client.post(runs, json={})).json()

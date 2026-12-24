@@ -44,12 +44,20 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "backtest.run",
         "Markets and research",
-        "Run and stop backtests and research, and manage alerts",
+        "Run and stop backtests, research and lead rule tests, and manage alerts",
         _T,
         (
             "POST /research/backtests",
             "POST /research/backtests/{run_id}/cancel",
+            "POST /leads/rule-tests",
         ),
+    ),
+    Permission(
+        "lead_messages.change",
+        "Markets and research",
+        "Get the evening's stock leads by e-mail",
+        _T,
+        ("PUT /lead-messages",),
     ),
     Permission(
         "chat.use",

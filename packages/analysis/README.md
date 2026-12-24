@@ -51,6 +51,18 @@ The signal is the score's band, held back when the trend disagrees. The bands ke
 data (`strong_buy`), and people read neutral words (`SIGNAL_WORDS`), such as "strong up reading". It describes past prices.
 It is not a forecast or advice, and nobody has tested whether acting on it makes money.
 
+## Daily leads
+
+`harness_analysis.leads` picks up to 10 stocks worth a look after a session, with reasons and what speaks against each.
+Two rules: a close over the 20-day high with twice the usual volume, and a company announcement with twice the usual
+volume and a rising price. Thin stocks and unexplained jumps are left out. Test the rules on past prices with:
+
+```bash
+uv run --all-packages python -m harness_analysis.leads --data synthetic   # or bhavcopy, --start, --end
+```
+
+On sample prices the report proves nothing. The API saves the list each evening (`worker/jobs/leads.py`).
+
 ## Honest limits
 
 - There is no real live price provider yet. With made-up data the app runs a sample feed; with

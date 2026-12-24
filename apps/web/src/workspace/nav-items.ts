@@ -22,6 +22,7 @@ import {
   LayoutDashboardIcon,
   LayoutGridIcon,
   LifeBuoyIcon,
+  LightbulbIcon,
   ListChecksIcon,
   type LucideIcon,
   MicroscopeIcon,
@@ -110,6 +111,7 @@ export const NAV_GROUPS: readonly NavGroup[] = [
     items: [
       panel("watchlist", "Watchlist", BookmarkIcon),
       panel("screener", "Screener", SlidersHorizontalIcon),
+      panel("leads", "Daily Leads", LightbulbIcon),
       panel("movers", "Movers", TrendingUpIcon),
       panel("chart", "Chart", CandlestickChartIcon),
       panel("trade", "Trade Ticket", ArrowLeftRightIcon),
