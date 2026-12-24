@@ -123,7 +123,13 @@ PERMISSIONS: tuple[Permission, ...] = (
     ),
     Permission("status.read", "Workspace", "See the status page", _V, ("GET /status",)),
     Permission("audit.read", "Administration", "Read the audit log", _V, ("GET /audit",)),
-    Permission("users.read", "Administration", "See who has an account", _A, ("GET /users",)),
+    Permission(
+        "users.read",
+        "Administration",
+        "See who has an account, and who must use two-step sign-in",
+        _A,
+        ("GET /users", "GET /two-step-rule"),
+    ),
     Permission(
         "users.manage",
         "Administration",
@@ -136,6 +142,14 @@ PERMISSIONS: tuple[Permission, ...] = (
             "DELETE /users/{name}/sessions",
             "DELETE /users/{name}/two-step",
         ),
+        recent_login=True,
+    ),
+    Permission(
+        "two_step.require",
+        "Administration",
+        "Choose who must use two-step sign-in",
+        _A,
+        ("PUT /two-step-rule",),
         recent_login=True,
     ),
     Permission(

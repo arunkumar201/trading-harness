@@ -17,6 +17,9 @@ Kind = Literal["session", "token", "local", "anonymous", "system"]
 # What a person still has to do before their login may do anything else.
 Step = Literal["code", "change_password", "set_up_two_step"]
 
+TwoStepRule = Literal["nobody", "admins", "everyone"]
+"""Who must use two-step sign-in, from the loosest to the strictest."""
+
 OWNER = "owner"
 """Whoever runs this app: the login with the password from the settings, or this machine."""
 

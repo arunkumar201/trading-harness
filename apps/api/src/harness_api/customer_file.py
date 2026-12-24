@@ -57,7 +57,7 @@ from harness_api.tenancy import ELSEWHERE, Tenant
 
 FORMAT = 1
 _AUDIT = "audit_log"
-_SETTINGS = ("country", "home_market", "currency", "time_zone")
+_SETTINGS = ("country", "home_market", "currency", "time_zone", "two_step_required")
 # These end with the customer's use of this server, and mean nothing on another.
 _LEFT_OUT = frozenset(
     {

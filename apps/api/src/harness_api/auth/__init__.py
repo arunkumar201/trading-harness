@@ -36,6 +36,7 @@ from starlette.types import Scope
 
 from harness_api.audit import Audit
 from harness_api.auth import two_step
+from harness_api.auth.two_step_rule import asks, stricter
 from harness_api.auth.users import Users
 from harness_api.context import FIRST_ORGANISATION, PLATFORM, Caller, Role, Step, acting_as, caller
 from harness_api.db import (
@@ -173,7 +174,7 @@ class Logins:
         self.idle = timedelta(minutes=settings.session_idle_minutes)
         self._touch_every = min(_TOUCH_EVERY, self.idle / 10)
         self.seal = two_step.Seal(settings.two_step_secret)
-        self._two_step_required = settings.two_step_required
+        self.two_step_required = settings.two_step_required
         self._per_name = settings.login_attempts_per_name
         self._per_client = settings.login_attempts_per_client
         self._in_total = settings.login_attempts_total
@@ -214,14 +215,10 @@ class Logins:
         """A login that ``find`` returned just now."""
         return self._known.get(self._hash(session_id), (0.0, None))[1]
 
-    def needs_two_step(self, role: Role) -> bool:
-        """Whether the settings ask people with this role for an authenticator app."""
-        asked = self._two_step_required
-        return asked == "everyone" or (asked == "admins" and role is Role.ADMIN)
-
-    def must_have_two_step(self, user: UserRow) -> bool:
-        """An operator always does, whatever the settings say."""
-        return user.operator or self.needs_two_step(Role(user.role))
+    def must_have_two_step(self, user: UserRow, organisation: OrganisationRow) -> bool:
+        """The stricter of the server's rule and their organisation's. An operator always must."""
+        rule = stricter(self.two_step_required, organisation.two_step_required)
+        return user.operator or asks(rule, Role(user.role))
 
     async def login(
         self,
@@ -583,17 +580,17 @@ class Logins:
                 slug=organisation.slug,
                 # The password from the settings is the way in when nobody else can manage things.
                 operator=organisation.id == FIRST_ORGANISATION and (user is None or user.operator),
-                step=self._step_of(user, row.company) if user else None,
+                step=self._step_of(user, organisation, row.company) if user else None,
                 company=row.company,
                 # For a company's provider it is when that says so. Its own session may be older.
                 proved_at=row.proved_at if row.company else row.created_at,
             )
 
-    def _step_of(self, user: UserRow, company: bool) -> Step | None:
+    def _step_of(self, user: UserRow, organisation: OrganisationRow, company: bool) -> Step | None:
         """What this person has to do before anything else."""
         if user.must_change_password and not company:  # they didn't use the temporary one
             return "change_password"
-        if self.must_have_two_step(user) and not two_step.enabled_now(user):
+        if self.must_have_two_step(user, organisation) and not two_step.enabled_now(user):
             return "set_up_two_step"
         return None
 

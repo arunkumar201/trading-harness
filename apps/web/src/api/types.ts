@@ -81,6 +81,9 @@ export type OwnAccount = Required<Api["AccountView"]>;
 export type OwnSession = Required<Api["OwnSession"]>;
 /** For the authenticator app. Never keep it in a cache or storage. */
 export type TwoStepSetup = Required<Api["TwoStepSetup"]>;
+/** Who must use two-step sign-in, by the server and by this organisation. The stricter counts. */
+export type TwoStepRules = Required<Api["TwoStepRuleView"]>;
+export type TwoStepRule = TwoStepRules["company"];
 export type Permission = Required<Api["PermissionView"]>;
 
 /** One part of the app on the status page. "off" is what nobody switched on, which is no fault. */

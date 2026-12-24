@@ -278,6 +278,8 @@ class OrganisationRow(Base):
     home_market: Mapped[str] = mapped_column(String(16), server_default="NSE")
     currency: Mapped[str] = mapped_column(String(3), server_default="INR")
     time_zone: Mapped[str] = mapped_column(String(64), server_default="Asia/Kolkata")
+    two_step_required: Mapped[str] = mapped_column(String(16), server_default="nobody")
+    """Its own ``TwoStepRule``, see ``harness_api.auth.two_step_rule``."""
 
 
 class UserRow(Tenant, Base):

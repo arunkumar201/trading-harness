@@ -4,6 +4,7 @@ import {
   type OwnAccount,
   type OwnSession,
   type Permission,
+  type TwoStepRules,
   type TwoStepSetup,
   type User,
 } from "../types";
@@ -64,6 +65,8 @@ export const ownSessions = object({
 });
 export const endedSessions = object({ ended: number });
 export const twoStepSetup = object<TwoStepSetup>({ secret: text, uri: text });
+const twoStepRule = oneOf(["nobody", "admins", "everyone"] as const);
+export const twoStepRules = object<TwoStepRules>({ server: twoStepRule, company: twoStepRule });
 export const recoveryCodes = object({ recovery_codes: list(text) });
 export const permissionList = object({
   permissions: list(

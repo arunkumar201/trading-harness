@@ -33,6 +33,7 @@ const ACTIONS: Record<string, string> = {
   "organisation.settings": "Set the company’s country, market, currency and time zone",
   "company.change": "Changed the company sign-in",
   "company.remove": "Removed the company sign-in",
+  "company.two_step": "Changed who must use two-step sign-in",
   "company.connect": "Signed in with the company for the first time",
   "session.company_refused": "Came from the company sign-in and was refused",
   "session.login": "Signed in",
