@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from api_support import Client, Connect, client_for
-from harness_api.db import LayoutRow, WatchlistRow
+from harness_api.db import LayoutRow, WatchlistRow, WorkspaceRow
 from sqlalchemy import select
 
 PASSWORD = "correct horse battery"
@@ -194,3 +194,72 @@ async def test_a_removed_user_leaves_no_watchlist(connect: Connect) -> None:
         assert (await owner.delete("/api/v1/users/ravi")).status_code == 204
         async with client.services.sessions() as session:
             assert (await session.scalars(select(WatchlistRow))).all() == []
+
+
+WORKSPACE = "/api/v1/preferences/workspace"
+
+
+def workspace(**changes: Any) -> dict[str, Any]:
+    return {
+        "arrangement": {
+            "sections": {"left": ["movers"], "centre": ["chart"], "dock": ["orders"]},
+            "sizes": {"columns": {"left": 30, "centre": 70}},
+        },
+        "columns": {"screener": ["last", "sector"]},
+        "watchlists": [{"name": "Banks", "symbols": ["HDFCBANK", "BSE:SBIN"]}],
+        "screens": [
+            {
+                "name": "Cheap banks",
+                "exchange": "NSE",
+                "text": "",
+                "sector": "Banks",
+                "presets": ["oversold"],
+                "sort": "rsi_14",
+                "descending": False,
+            }
+        ],
+    } | changes
+
+
+async def test_a_workspace_follows_its_person_and_nobody_else(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await sign_in(client)
+        await add_user(owner, "asha", "admin")
+        await add_user(owner, "ravi", "viewer")
+        first, second = await sign_in(client, "ravi"), await sign_in(client, "ravi")
+        assert (await first.get(WORKSPACE)).json() == {"workspace": None, "version": 0}
+        saved = await first.post(WORKSPACE, json={"workspace": workspace(), "version": 0})
+        assert saved.json() == {"workspace": workspace(), "version": 1}
+        assert (await second.get(WORKSPACE)).json() == saved.json()
+        for other in (owner, await sign_in(client, "asha")):
+            assert (await other.get(WORKSPACE)).json()["workspace"] is None
+        # The second computer changes what the first has not seen.
+        newer = {"workspace": workspace(screens=[]), "version": 1}
+        assert (await second.post(WORKSPACE, json=newer)).json()["version"] == 2
+        for version in (0, 1):
+            late = await first.post(WORKSPACE, json={"workspace": workspace(), "version": version})
+            assert (late.status_code, late.json()["error"]["code"]) == (409, "conflict")
+        assert (await owner.delete("/api/v1/users/ravi")).status_code == 204
+        async with client.services.sessions() as session:
+            assert (await session.scalars(select(WorkspaceRow))).all() == []
+
+
+LIST = {"name": "Banks", "symbols": []}
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"watchlists": [LIST, LIST | {"name": "BANKS"}]},
+        {"watchlists": [LIST | {"name": str(number)} for number in range(21)]},
+        {"watchlists": [LIST | {"symbols": ["not a stock"]}]},
+        {"watchlists": [LIST | {"name": " "}]},
+        {"columns": {"screener": ["last"] * 51}},
+        {"arrangement": {"sections": {}, "sizes": {"columns": {"left": 101}}}},
+        {"password": "hunter2"},
+    ],
+)
+async def test_refuses_what_is_not_a_workspace(client: Client, changes: dict[str, Any]) -> None:
+    reply = await client.post(WORKSPACE, json={"workspace": workspace(**changes), "version": 0})
+    assert (reply.status_code, reply.json()["error"]["code"]) == (422, "invalid_request")
+    assert (await client.get(WORKSPACE)).json()["workspace"] is None

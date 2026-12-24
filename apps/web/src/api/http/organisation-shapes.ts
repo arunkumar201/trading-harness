@@ -40,6 +40,7 @@ export const invitationList = object({
       id: text,
       role: nullable(oneOf(ROLES)),
       user: nullable(text),
+      created_at: text,
       expires_at: text,
       email: nullable(text),
     }),

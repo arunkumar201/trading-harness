@@ -150,6 +150,10 @@ async def test_without_a_model_rises_and_falls_take_their_side(store: SqlRunStor
     assert by_text["ZELQORA changed +0.7% over the past month, since 2026-11-18."].side == "for"
     peers = next(c for c in report.claims if c.text.startswith("The median change"))
     assert peers.side == "neutral"
+    beside = next(c for c in report.claims if " than that median by " in c.text)
+    assert beside.side == ("for" if " better than " in beside.text else "against")
+    # The same rise or fall never counts twice.
+    assert all(c.side == "neutral" for c in report.claims if c.agent == "company" and c != beside)
     assert {c.side for c in report.claims if c.agent == "risk"} == {"against"}
     assert {c.confidence for c in report.claims if c.agent == "news"} == {"low"}
     assert report.prompts == []

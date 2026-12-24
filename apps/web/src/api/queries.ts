@@ -75,6 +75,7 @@ export const keys = {
   runBacktest: ["run-backtest"],
   layouts: ["layouts"],
   watchlist: ["watchlist"],
+  workspace: ["workspace"],
   conversations: ["conversations"],
   conversation: (id: string) => ["conversations", id],
 } as const;

@@ -2,7 +2,7 @@
 # Runs the tests. They need no keys and no internet.
 #
 #   scripts/test.sh          everything
-#   scripts/test.sh python   the API and the packages
+#   scripts/test.sh python   the API and the packages, or only one of them: api, packages
 #   scripts/test.sh web      the web app
 #   scripts/test.sh vendor   the copied projects, with their own tests
 #   scripts/test.sh e2e      the web app in a real browser
@@ -13,8 +13,14 @@
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 
 python() {
-  each apps/api packages/*
+  api
+  packages
 }
+
+# TESTS_PART=1/3 runs a third of them. CI runs the three parts side by side.
+api() { each apps/api; }
+
+packages() { each packages/*; }
 
 vendor() {
   each vendor/* vendor/*/*
@@ -103,6 +109,8 @@ parity() {
 
 case "${1:-all}" in
   python) python ;;
+  api) api ;;
+  packages) packages ;;
   web) web ;;
   vendor) vendor ;;
   e2e) e2e ;;

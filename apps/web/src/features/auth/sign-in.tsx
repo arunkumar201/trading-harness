@@ -155,6 +155,12 @@ function PasswordStep({ why, organisation, onSignedIn, onCode }: PasswordStepPro
           </summary>
           <ul className="mt-2 grid list-disc gap-1 pl-4">
             <li>An admin of your workspace can send you a link for a new password, or to join.</li>
+            {!organisation && (
+              <li>
+                Your organisation may have a sign-in address of its own, which ends in /o/ and its
+                name. A name from there doesn’t work here. Your admin knows the address.
+              </li>
+            )}
             {organisation && (
               <li>
                 You are signing in to the organisation “{organisation}”. Check the address with your
