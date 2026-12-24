@@ -2053,6 +2053,11 @@ export interface components {
             name?: string | null;
             /** Suspended */
             suspended?: boolean | null;
+            /**
+             * Closed
+             * @description The customer left. Suspended too, and may be deleted later.
+             */
+            closed?: boolean | null;
         };
         /** CustomerList */
         CustomerList: {
@@ -2077,6 +2082,8 @@ export interface components {
             created_at: string;
             /** Suspended */
             suspended: boolean;
+            /** Closed At */
+            closed_at?: string | null;
             /**
              * People
              * @description How many have an account. Null after a change.

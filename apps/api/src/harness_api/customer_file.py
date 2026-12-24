@@ -243,9 +243,19 @@ class CustomerFile:
                             closed_at=None,
                         )
                     )
-                    for table in [*customer_tables(), RecoveryCodeRow.__table__]:
+                    for table in customer_tables():
                         if table.name not in _LEFT_OUT | {_AUDIT}:
                             await _load(session, file, table, organisation)
+                    # These rows don't name a customer, so ask whose people they are for.
+                    codes = RecoveryCodeRow.__table__
+                    ours = select(UserRow.id).where(UserRow.organisation_id == organisation)
+                    named = {
+                        json.loads(line)["user_id"]
+                        for line in file.read("tables/recovery_codes.jsonl").splitlines()
+                    }
+                    if named - set(await session.scalars(ours)):
+                        raise Refused("The file has a recovery code of another customer.")
+                    await _load(session, file, codes, organisation)
             if "alerts.db" in file.namelist():
                 alerts.parent.mkdir(parents=True, exist_ok=True)
                 alerts.write_bytes(file.read("alerts.db"))
