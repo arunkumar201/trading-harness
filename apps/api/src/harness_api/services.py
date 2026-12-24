@@ -58,7 +58,7 @@ from harness_api.chat.status_tool import ServiceStatusConnector
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.india import indian_rules
-from harness_api.core.paper import CorePaperService
+from harness_api.core.paper import CorePaperService, ReadPaperService
 from harness_api.core.relay import OutboxRelay
 from harness_api.data_export import DataExport
 from harness_api.db import (
@@ -70,6 +70,8 @@ from harness_api.db import (
     migrate,
 )
 from harness_api.forecast_reader import ForecastReader
+from harness_api.goal_runs import RULES, GoalRuns, GoalTools
+from harness_api.goals import Goals
 from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
@@ -142,6 +144,8 @@ class Services:
     registry: ToolRegistry
     runner: ToolRunner
     brokers: BrokerConnections
+    goals: Goals
+    goal_runs: GoalRuns
     mcp_keys: McpKeys
     mcp: StreamableHTTPSessionManager
     announcements: AnnouncementStore
@@ -236,7 +240,7 @@ async def build_services(
     settings: Settings, overrides: Overrides, *, trading: bool = True
 ) -> Services:
     """``trading`` is False in the worker: only the API checks the books, relays events and
-    runs the alerts."""
+    runs the alerts. The worker reads the paper account and never writes it."""
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
@@ -295,12 +299,14 @@ async def build_services(
 
     def open_account(organisation: str, *, check_on_use: bool = True) -> PaperService:
         options = {**paper_options, "organisation": organisation, "check_on_use": check_on_use}
+        if not trading:
+            return ReadPaperService(sessions, provider, audit, **options)
         if core is not None:
             return CorePaperService(sessions, provider, audit, core=core, **options)
         return PaperService(sessions, provider, audit, **options)
 
-    # The first one is checked at the start, before anything is served.
-    papers = PaperAccounts(open_account(FIRST_ORGANISATION, check_on_use=False), open_account)
+    # Where there is trading, the first one is checked at the start, before anything is served.
+    papers = PaperAccounts(open_account(FIRST_ORGANISATION, check_on_use=not trading), open_account)
     factory = overrides.provider_factory or partial(_provider, settings.market_provider)
     pool = BacktestPool(
         factory,
@@ -398,17 +404,13 @@ async def build_services(
         use=partial(billing.use, Meter.RESEARCH_RUNS),
     )
     registry.register(research.connector)  # before the agent reads the tool list
-    agent = (
-        Agent(
-            model,
-            registry.tools(),
-            max_steps=settings.chat_max_steps,
-            max_tokens=settings.chat_max_tokens,
-            result_chars=settings.chat_tool_result_chars,
-        )
-        if model is not None
-        else None
-    )
+    agent_options: dict[str, Any] = {
+        "max_steps": settings.chat_max_steps,
+        "max_tokens": settings.chat_max_tokens,
+        "result_chars": settings.chat_tool_result_chars,
+    }
+    agent = Agent(model, registry.tools(), **agent_options) if model is not None else None
+    goal_tools = GoalTools(registry)
     conversations = ConversationStore(sessions)
 
     async def names() -> Mapping[str, str]:
@@ -459,6 +461,19 @@ async def build_services(
         registry=registry,
         runner=runner,
         brokers=brokers,
+        goals=Goals(sessions, audit, clock=overrides.clock),
+        goal_runs=GoalRuns(
+            sessions,
+            audit,
+            billing,
+            goal_tools,
+            (lambda: Agent(model, goal_tools.tools(), **agent_options, more_rules=RULES))
+            if model is not None
+            else None,
+            seconds=settings.chat_total_timeout_seconds,
+            needs_two_step=logins.needs_two_step,
+            clock=overrides.clock,
+        ),
         mcp_keys=McpKeys(sessions, audit, logins, clock=overrides.clock),
         mcp=mcp_sessions(runner, limits, result_chars=settings.chat_tool_result_chars),
         announcements=announcements,

@@ -32,6 +32,9 @@ import type {
   ForecastHistory,
   ForecastRankings,
   FeedState,
+  GoalList,
+  GoalReport,
+  GoalRun,
   GuideData,
   ImpactsData,
   InstrumentList,
@@ -39,6 +42,7 @@ import type {
   LimitSet,
   MarketOverview,
   MarketRegime,
+  NewGoal,
   NewUser,
   OrderPage,
   OrderTicket,
@@ -189,6 +193,20 @@ export interface HarnessApi {
   /** For good. Orders, alerts and runs that came from it stay. */
   deleteConversation(id: string): Promise<void>;
   getConversation(id: string, options?: CallOptions): Promise<Conversation>;
+
+  /** What the assistant looks at by itself for this person. Every run of one only reads. */
+  listGoals(options?: CallOptions): Promise<GoalList>;
+  /** Rejects with status 409 when as many run as one person may have. */
+  createGoal(goal: NewGoal): Promise<GoalList>;
+  /** Pauses it, or takes it up again. */
+  pauseGoal(id: string, paused: boolean): Promise<GoalList>;
+  /** For good, with its reports. */
+  deleteGoal(id: string): Promise<GoalList>;
+  /** One more run now. Resolves to the runs, with the new one waiting. */
+  runGoal(id: string): Promise<GoalRun[]>;
+  /** Newest first. */
+  listGoalRuns(id: string, options?: CallOptions): Promise<GoalRun[]>;
+  getGoalReport(id: string, run: string, options?: CallOptions): Promise<GoalReport>;
 
   getSession(options?: CallOptions): Promise<Session>;
   /**

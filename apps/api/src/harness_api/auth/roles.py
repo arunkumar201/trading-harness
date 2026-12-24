@@ -46,6 +46,11 @@ VIEWER_TOOLS = frozenset(
 )
 
 
+# What a person's goal may use while nobody is there: the same, and two that only suggest. Those
+# change nothing until the person presses the card in the report.
+GOAL_TOOLS = VIEWER_TOOLS | {"propose_alert", "propose_watchlist_change"}
+
+
 _STEPS: dict[Step, str] = {
     "code": "Enter the code from your authenticator app first.",
     "change_password": "Choose a password of your own first.",  # pragma: allowlist secret
@@ -58,6 +63,17 @@ def role_for(tool: Tool | None) -> Role:
     if tool is not None and tool.effect is Effect.READ and tool.name in VIEWER_TOOLS:
         return Role.VIEWER
     return Role.TRADER
+
+
+def refusal(who: Caller, tool: Tool) -> str | None:
+    """Why ``who`` may not run ``tool`` in a chat turn or for a goal. None: they may."""
+    if who.kind == "goal":
+        if tool.effect is Effect.READ and tool.name in GOAL_TOOLS:
+            return None
+        return f"A goal only reads and suggests, so it can't use {tool.name}."
+    if who.role is None or who.role.covers(role_for(tool)):
+        return None
+    return f"Your login can't do this. It needs {role_for(tool)} rights."
 
 
 def caller_of(connection: HTTPConnection) -> Caller:

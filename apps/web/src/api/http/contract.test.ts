@@ -598,6 +598,58 @@ it("reads the saved watchlist, and sends the version that was changed", async ()
   });
 });
 
+describe("goals", () => {
+  const goalRun = {
+    id: "r1",
+    scheduled: true,
+    status: "failed",
+    error: "It took too long.",
+    created_at: "2026-12-22T12:30:00Z",
+    finished_at: "2026-12-22T12:32:00Z",
+  };
+  const goals = {
+    goals: [
+      {
+        id: "g/1",
+        text: "Check my watchlist",
+        at: "18:00",
+        weekday: 4,
+        ends_on: "2027-01-31",
+        created_at: "2026-12-21T09:00:00Z",
+        state: "active",
+        next_run_at: "2026-12-25T12:30:00Z",
+        newest_run: goalRun,
+      },
+    ],
+    most_active: 5,
+  };
+
+  it("keeps every field", async () => {
+    expect(await apiFor(goals).api.listGoals()).toEqual(goals);
+    expect(await apiFor({ runs: [goalRun] }).api.listGoalRuns("g1")).toEqual([goalRun]);
+    const steps = conversation.messages.flatMap(({ tool_calls }) => tool_calls);
+    const report = { ...goalRun, report: "Quiet.", tool_calls: steps };
+    expect(steps.length).toBeGreaterThan(0);
+    expect(await apiFor(report).api.getGoalReport("g1", "r1")).toEqual(report);
+  });
+
+  it("asks at the right addresses", async () => {
+    const { api, calls } = apiFor(goals);
+    const goal = { text: "Check it", at: "18:00", weekday: null, ends_on: "2027-01-31" };
+    await api.createGoal(goal);
+    await api.pauseGoal("g/1", true);
+    await api.deleteGoal("g/1");
+    expect(calls).toMatchObject([
+      { method: "POST", path: "/api/v1/goals", body: goal },
+      { method: "PATCH", path: "/api/v1/goals/g%2F1", body: { paused: true } },
+      { method: "DELETE", path: "/api/v1/goals/g%2F1" },
+    ]);
+    const started = apiFor({ runs: [goalRun] });
+    await started.api.runGoal("g1");
+    expect(started.calls[0]).toMatchObject({ method: "POST", path: "/api/v1/goals/g1/runs" });
+  });
+});
+
 describe("saved layouts", () => {
   const layout: Layout = {
     version: 1,

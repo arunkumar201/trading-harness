@@ -67,6 +67,18 @@ PERMISSIONS: tuple[Permission, ...] = (
         ),
     ),
     Permission(
+        "goal.manage",
+        "Markets and research",
+        "Give the assistant goals that it reports on by itself, and stop them",
+        _T,
+        (
+            "POST /goals",
+            "PATCH /goals/{goal_id}",
+            "DELETE /goals/{goal_id}",
+            "POST /goals/{goal_id}/runs",
+        ),
+    ),
+    Permission(
         "account.read",
         "Paper trading",
         "See the paper account, its orders, performance and risk",

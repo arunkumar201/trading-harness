@@ -18,6 +18,7 @@ import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
+import { goalList, goalReport, goalRuns } from "./goal-shapes";
 import { layout, layoutList, savedWatchlist } from "./layout-shapes";
 import {
   announcementFeed,
@@ -276,6 +277,25 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.send(`/api/v1/chat/conversations/${id(chat)}`, { method: "DELETE" }),
     getConversation: (chat, { signal } = {}) =>
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
+
+    listGoals: ({ signal } = {}) => http.json("/api/v1/goals", goalList, { signal }),
+    createGoal: (goal) =>
+      http.json("/api/v1/goals", goalList, {
+        method: "POST",
+        body: goal satisfies RequestBody<"GoalRequest">,
+      }),
+    pauseGoal: (goal, paused) =>
+      http.json(`/api/v1/goals/${id(goal)}`, goalList, {
+        method: "PATCH",
+        body: { paused } satisfies RequestBody<"PauseGoalRequest">,
+      }),
+    deleteGoal: (goal) => http.json(`/api/v1/goals/${id(goal)}`, goalList, { method: "DELETE" }),
+    runGoal: async (goal) =>
+      (await http.json(`/api/v1/goals/${id(goal)}/runs`, goalRuns, { method: "POST" })).runs,
+    listGoalRuns: async (goal, { signal } = {}) =>
+      (await http.json(`/api/v1/goals/${id(goal)}/runs`, goalRuns, { signal })).runs,
+    getGoalReport: (goal, run, { signal } = {}) =>
+      http.json(`/api/v1/goals/${id(goal)}/runs/${id(run)}`, goalReport, { signal }),
 
     getSession: (call) => getSession(http, call),
     signIn: (password, name, organisation) => signIn(http, password, name, organisation),

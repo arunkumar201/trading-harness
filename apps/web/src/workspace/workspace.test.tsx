@@ -224,3 +224,19 @@ it("fills the ticket from a phrase and sends nothing", async () => {
   expect(usePreferences.getState().symbol).toBe("TCS");
   expect(placeOrder).not.toHaveBeenCalled();
 });
+
+it("gives the window to the goals, from a new one to its first report", async () => {
+  wide(true);
+  const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());
+  await user.click(await screen.findByRole("button", { name: "Goals" }));
+  await user.type(
+    await screen.findByLabelText("What should it look at?"),
+    "Alert me when RELIANCE is above 5000",
+  );
+  await user.click(screen.getByRole("button", { name: "Save goal" }));
+  await user.click(await screen.findByRole("button", { name: "Run now" }));
+  expect(await screen.findByText(/^No AI model is connected to this sample/)).toBeVisible();
+  expect(screen.getByRole("group", { name: "Alert for RELIANCE" })).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Workspace" }));
+  expect(await screen.findByText("Chart")).toBeVisible();
+});

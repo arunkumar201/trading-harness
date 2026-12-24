@@ -1272,3 +1272,49 @@ class NewMcpKey(McpKeyView):
 
 class McpKeyRequest(_Body):
     name: str = Field(min_length=1, max_length=60, description="Which assistant it is for.")
+
+
+class GoalRunView(BaseModel):
+    id: str
+    scheduled: bool = Field(description="By the clock, and not because someone asked for it now.")
+    status: Literal["waiting", "running", "done", "failed"]
+    error: str | None = Field(description="Why it failed.")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class GoalRunList(BaseModel):
+    runs: list[GoalRunView]
+
+
+class GoalReport(GoalRunView):
+    report: str = Field(description="Markdown. Of a failed run, what it had written until then.")
+    tool_calls: list[ChatToolCall]
+
+
+class GoalView(BaseModel):
+    id: str
+    text: str
+    at: str = Field(description="India time, such as `18:00`.")
+    weekday: int | None = Field(description="0 is Monday. Null: every day.")
+    ends_on: date = Field(description="The last day it runs.")
+    created_at: datetime
+    state: Literal["active", "paused", "ended"]
+    next_run_at: datetime | None
+    newest_run: GoalRunView | None
+
+
+class GoalList(BaseModel):
+    goals: list[GoalView]
+    most_active: int = Field(description="How many one person can have running at once.")
+
+
+class GoalRequest(_Body):
+    text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
+    at: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="India time.")
+    weekday: int | None = Field(ge=0, le=6, description="0 is Monday. Null: every day.")
+    ends_on: date = Field(description="At most 90 days from today.")
+
+
+class PauseGoalRequest(_Body):
+    paused: bool
