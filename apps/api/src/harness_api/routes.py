@@ -18,7 +18,7 @@ from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
 from harness.screener import ScreenerData, screener
-from harness.tools import ToolError, ToolResult
+from harness.tools import ToolError, ToolResult, ToolUnavailable
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
@@ -263,7 +263,13 @@ async def tools(app: App) -> Response:
 
 def may_run_tool(app: App, name: Id, who: Who) -> None:
     """The role depends on the tool, so the name in the path decides it."""
-    check_role(who, role_for({tool.name: tool for tool in app.registry.tools()}.get(name)))
+    try:
+        tool = app.registry.get(name)
+    except ToolUnavailable:  # it is turned off, whoever asks. Every role may know that
+        raise
+    except ToolError:
+        tool = None
+    check_role(who, role_for(tool))
 
 
 @api.post(

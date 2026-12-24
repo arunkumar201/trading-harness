@@ -10,6 +10,7 @@ import {
 import { useQueryState } from "nuqs";
 import { useCallback, useEffect } from "react";
 
+import { INTEGRATION_TABS } from "@/features/integrations/panels";
 import { MarketStrip } from "@/features/market";
 import { cn } from "@/lib/utils";
 
@@ -35,7 +36,16 @@ const PLACES: readonly Place[] = [
   {
     name: "More",
     icon: EllipsisIcon,
-    panels: ["alerts", "news", "research", "backtests", "audit", "data", "integrations", "admin"],
+    panels: [
+      "alerts",
+      "news",
+      "research",
+      "backtests",
+      "audit",
+      "data",
+      ...INTEGRATION_TABS,
+      "admin",
+    ],
   },
 ];
 

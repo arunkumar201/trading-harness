@@ -11,8 +11,10 @@ from harness.tools import Health, Tool, ToolError, ToolInput, ToolResult
 from pydantic import Field
 
 from harness_api.openbb.client import NoAnswer, OpenBBClient, OpenBBError
+from harness_api.openbb.job import KIND
 from harness_api.openbb.series import SERIES, Series
 from harness_api.openbb.store import MacroStore, Stored
+from harness_api.worker.queue import JobQueue
 
 SOURCE = "FRED, through OpenBB"
 _ASK_AGAIN = 300.0
@@ -58,10 +60,17 @@ class MacroConnector:
     title = "OpenBB macro data"
 
     def __init__(
-        self, client: OpenBBClient, store: MacroStore, groups: Collection[str], *, chat: bool
+        self,
+        client: OpenBBClient,
+        store: MacroStore,
+        queue: JobQueue,
+        groups: Collection[str],
+        *,
+        chat: bool,
     ) -> None:
         self.client = client
         self._store = store
+        self._queue = queue
         self._series = {series.id: series for series in chosen_series(groups)}
         self._chat = chat
         self._answered = False
@@ -91,7 +100,18 @@ class MacroConnector:
         now = time.monotonic()
         if self._said is None or now - self._said[0] > _ASK_AGAIN or self._said[1][0] != Health.OK:
             self._said = (now, await self._ask())
-        return self._said[1]
+        health, detail = self._said[1]
+        if health is Health.OK and (problem := await self._collected()):
+            return Health.DEGRADED, problem
+        return health, detail
+
+    async def _collected(self) -> str | None:
+        """What the newest collection could not read. The service answers without a FRED key too."""
+        found = await self._queue.newest([KIND], 1)
+        failed = found[0].progress.get("failed") if found else None
+        if not failed:
+            return None
+        return f"{len(failed)} series could not be read last time. {failed[0]}"
 
     async def _ask(self) -> tuple[Health, str]:
         try:

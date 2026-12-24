@@ -4,6 +4,7 @@ import { persist } from "zustand/middleware";
 import { belongsToPerson, keptForPerson, personalKey } from "@/lib/belongings";
 
 import type { Side, Timeframe } from "@/api/types";
+import { INTEGRATION_TABS, type IntegrationTab } from "@/features/integrations/panels";
 import type { PortfolioView } from "@/features/trading/url-params";
 
 import {
@@ -19,7 +20,7 @@ export type Theme = "system" | "dark" | "light";
 export type Density = "auto" | "compact" | "comfortable";
 export const LEFT_TABS = ["watchlist", "screener"] as const;
 export type LeftTab = (typeof LEFT_TABS)[number];
-export const DOCK_TABS = [
+const OWN_DOCK_TABS = [
   "positions",
   "orders",
   "news",
@@ -28,10 +29,11 @@ export const DOCK_TABS = [
   "alerts",
   "audit",
   "data",
-  "integrations",
   "admin",
 ] as const;
-export type DockTab = (typeof DOCK_TABS)[number];
+export type DockTab = (typeof OWN_DOCK_TABS)[number] | IntegrationTab;
+/** Those of the app, then one for each integration that has a screen. */
+export const DOCK_TABS: readonly DockTab[] = [...OWN_DOCK_TABS, ...INTEGRATION_TABS];
 /** The tabs for every day. The rest stand under More until someone pins them. */
 export const PINNED_TABS: readonly DockTab[] = DOCK_TABS.slice(0, 6);
 export const RIGHT_TABS = ["predictions", "chat"] as const;

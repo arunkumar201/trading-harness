@@ -90,4 +90,5 @@ it("sends an operator to the switch while nothing is collected", async () => {
     backend({ getDailySources: async () => [], listBackfills: async () => [] }),
   );
   expect(await screen.findByRole("button", { name: "Collect NSE prices" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Collect BSE prices" })).toBeVisible();
 });

@@ -17,6 +17,7 @@ import {
 import { INTEGRATION_PANELS } from "@/features/integrations/panels";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat, useAssistantView } from "@/features/chat";
+import { INTEGRATION_PANELS } from "@/features/integrations/panels";
 import { navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
@@ -56,7 +57,7 @@ const PANELS: [AnyPanel | OldPanel, string][] = [
   ["news", "News"],
   ["audit", "Activity"],
   ["data", "Data"],
-  ["integrations", "Integrations"],
+  ...INTEGRATION_PANELS.map(({ tab, title }): [AnyPanel, string] => [tab, title]),
   ["admin", "Admin"],
 ];
 

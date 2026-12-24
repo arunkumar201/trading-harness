@@ -25,7 +25,7 @@ SPEC = IntegrationSpec(
     "assume that you need a licence or a licensed vendor.",
     adds=(
         "Each day's BSE prices from 18:00, with a check for missing days",
-        "Loading of past days since 8 July 2024, from the Data panel",
+        "Loading of past days since January 2025, from the Data panel",
     ),
     settings=source.PriceSettings,
     processes=("api", "worker"),

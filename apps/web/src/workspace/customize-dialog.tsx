@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
+import { OffMark } from "@/features/integrations";
 
 import { closeDialog, useDialogs } from "./dialogs";
 import { returnFocus } from "./focus-return";
@@ -248,7 +249,10 @@ function DockTabs() {
                   keepFocus(`${id} show`);
                 }}
               />
-              <span className="min-w-0 flex-1 truncate">{panelTitle(id)}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {panelTitle(id)}
+                <OffMark panel={id} />
+              </span>
               {isPinned ? (
                 <Movers
                   id={id}

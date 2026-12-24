@@ -86,11 +86,15 @@ export function CollectedPrices() {
                 />
               )}
               <ActionResult action={action} button={button} />
-              {!collected.some(({ source }) => source === "nse") && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <OpenIntegration id="nse_prices">Collect NSE prices</OpenIntegration>
-                </div>
-              )}
+              <div className="flex flex-wrap items-center gap-2 empty:hidden">
+                {(["nse", "bse"] as const)
+                  .filter((one) => !collected.some(({ source }) => source === one))
+                  .map((one) => (
+                    <OpenIntegration key={one} id={`${one}_prices`}>
+                      Collect {NAMES[one]} prices
+                    </OpenIntegration>
+                  ))}
+              </div>
             </div>
           )}
           <Backfills action={action} onCancel={isOperator ? cancel : null} />
