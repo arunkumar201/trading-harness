@@ -21,6 +21,7 @@ import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
 import { SampleGoals } from "./goals";
 import { SampleLayouts } from "./layouts";
+import { sampleMacroDetail, sampleMacroList } from "./macro";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
 import { MarketViews } from "./market/views";
@@ -28,6 +29,7 @@ import { sampleMeta } from "./meta";
 import { SAMPLE_SERVICES, sampleStatus } from "./services";
 import { browserStorage, JsonStore } from "./storage";
 import { sampleTools } from "./tools";
+import { SampleAnalysis } from "./tools/analysis";
 import { SampleMonitoring } from "./tools/monitoring";
 import { SampleResearch } from "./tools/research";
 
@@ -94,12 +96,13 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     kind: "sample",
     getServices: read(() => structuredClone(SAMPLE_SERVICES)),
     getStatus: read(({ market }) => sampleStatus(market.session, now())),
-    // Nothing is collected: the browser makes the prices itself.
-    getDailySources: async () => [],
     // One person tries the sample, in one browser, and nothing has to be set up for it.
     getGuide: async () => ({ hidden: true, workspace: [], you: [] }),
     hideGuide: async (hidden) => ({ hidden, workspace: [], you: [] }),
     runTool: (name, args, { signal } = {}) => respond(({ runTool }) => runTool(name, args), signal),
+
+    getResearchOptions: read(({ research }) => research.options()),
+    streamResearch: (id, { signal } = {}) => world().research.follow(id, signal),
 
     listInstruments: read(({ market }) => ({
       instruments: market.instruments.map(({ symbol, name, sector, exchange, isin }) => ({
@@ -114,6 +117,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getOverview: read(({ views }) => views.overview()),
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
+    scanReadings: (query, { signal } = {}) =>
+      respond(({ market }) => new SampleAnalysis(market).scan(query), signal),
     getBars: (symbol, timeframe, { signal } = {}) =>
       respond(({ market }) => {
         if (!market.has(symbol)) {
@@ -263,6 +268,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     removeUser: noAdmin,
     signOutUser: noAdmin,
     resetTwoStep: noAdmin,
+    getPlatformHealth: noAdmin,
+    listJobs: noAdmin,
+    retryJob: noAdmin,
+    cancelJob: noAdmin,
+    getPlatformEvents: noAdmin,
+    getBackups: noAdmin,
     listInvitations: noAdmin,
     invite: noAdmin,
     makePasswordLink: noAdmin,
@@ -310,6 +321,41 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     changePlan: noPlans,
     getLimits: noAdmin,
     setLimits: noAdmin,
+    getMacroSeries: read(() => sampleMacroList(now())),
+    getMacroDetail: (id, days, { signal } = {}) =>
+      respond(() => {
+        const found = sampleMacroDetail(id, days, now());
+        if (!found) throw new ApiError("not_found", "There is no such macro series.", 404);
+        return found;
+      }, signal),
+    getDailySources: read(() => []),
+    listBackfills: read(() => []),
+    startBackfill: noAdmin,
+    cancelBackfill: noAdmin,
+    // Its headlines are among the samples. Add an integration here once the sample has data for it.
+    getIntegrations: read(() => [
+      { id: "live_analysis", title: "Live analysis", on: true, state: "live" },
+      { id: "worldmonitor", title: "WorldMonitor", on: true, state: "live" },
+      { id: "openbb", title: "OpenBB macro data", on: true, state: "live" },
+      { id: "ai_research", title: "AI research", on: true, state: "degraded" },
+    ]),
+    getAiUsage: noAdmin,
+    // The factor lab is off here: it needs the backend's worker.
+    getFactors: noAdmin,
+    listFactorRuns: noAdmin,
+    getFactorRun: noAdmin,
+    startFactorRun: noAdmin,
+    cancelFactorRun: noAdmin,
+    listIntegrations: noAdmin,
+    changeIntegration: noAdmin,
+    testIntegration: noAdmin,
+    listModels: noAdmin,
+    getModel: noAdmin,
+    trainModel: noAdmin,
+    cancelTraining: noAdmin,
+    moveModel: noAdmin,
+    listExperiments: noAdmin,
+    getExperiment: noAdmin,
   };
   return api;
 }
@@ -337,14 +383,16 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
   market.onMove(() => account.onPrices());
   const monitoring = new SampleMonitoring(market, storage, now);
   market.onMove(() => monitoring.onPrices());
+  const research = new SampleResearch(market, storage, now);
   return {
     market,
+    research,
     account,
     audit,
     drafts: new OrderDrafts(account, storage, now),
     views: new MarketViews(market, now),
     forecasts: sampleForecasts(market, seed),
-    runTool: sampleTools(monitoring, new SampleResearch(market, storage, now)),
+    runTool: sampleTools(monitoring, research),
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
     layouts: new SampleLayouts(storage),

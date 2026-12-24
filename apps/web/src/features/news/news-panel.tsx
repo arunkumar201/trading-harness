@@ -6,6 +6,8 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states"
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
+import { OpenIntegration } from "@/features/integrations";
+
 import type { NewsEntry } from "./entries";
 import { HeadlineFilters, StocksFilter } from "./news-filters";
 import { NewsList } from "./news-list";
@@ -13,6 +15,7 @@ import { useStockFilter } from "./settings";
 import { SourceLine } from "./source-line";
 import {
   CATEGORY_PARAM,
+  COUNTRY_PARAM,
   NEWS_VIEWS,
   sectorOf,
   SEVERITY_PARAM,
@@ -38,15 +41,17 @@ export function NewsPanel() {
   const [stocks, setStocks] = useStockFilter();
   const [category, setCategory] = useQueryState("news_category", CATEGORY_PARAM);
   const [severity, setSeverity] = useQueryState("news_severity", SEVERITY_PARAM);
-  const news = useNews({ view, stocks, category, severity });
+  const [country, setCountry] = useQueryState("news_country", COUNTRY_PARAM);
+  const news = useNews({ view, stocks, category, severity, country });
   const { ticker } = news;
-  const hasKinds = category !== null || severity !== null;
+  const hasKinds = category !== null || severity !== null || country !== null;
   // With no headlines at all there is nothing to filter, but a filter that is on can always go off.
   const showsKinds =
     view === "headlines" && (!news.isNotConnected || news.entries.length > 0 || hasKinds);
   const showAllKinds = () => {
     void setCategory(null);
     void setSeverity(null);
+    void setCountry(null);
   };
 
   return (
@@ -81,6 +86,8 @@ export function NewsPanel() {
               onCategory={(next) => void setCategory(next)}
               severity={severity}
               onSeverity={(next) => void setSeverity(next)}
+              country={country}
+              onCountry={(next) => void setCountry(next)}
             />
           )}
           <StocksFilter value={stocks} ticker={ticker} onChange={setStocks} />
@@ -118,9 +125,12 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
         <EmptyState
           title="World news is not connected"
           action={
-            <Button size="sm" variant="outline" onClick={() => onShow("announcements")}>
-              Show announcements
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <OpenIntegration id="worldmonitor">Connect it</OpenIntegration>
+              <Button size="sm" variant="outline" onClick={() => onShow("announcements")}>
+                Show announcements
+              </Button>
+            </div>
           }
         >
           Whoever runs this server can turn it on. Announcements don&apos;t need it.

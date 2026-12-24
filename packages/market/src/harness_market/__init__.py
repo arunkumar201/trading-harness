@@ -25,6 +25,7 @@ from harness_market.manifest import DamagedStore, UnknownVersion
 from harness_market.quality import TickGate
 from harness_market.reference import InstrumentMaster, InstrumentVersion
 from harness_market.session import MarketCalendar, Phase, Session
+from harness_market.share_actions import ShareActionFile
 from harness_market.store import BarStore
 from harness_market.types import FeedEvent, Flag, Quality, Quote, Tick, TimeBar
 
@@ -60,6 +61,7 @@ __all__ = [
     "Quality",
     "Quote",
     "Session",
+    "ShareActionFile",
     "StoredHistory",
     "Tick",
     "TickGate",

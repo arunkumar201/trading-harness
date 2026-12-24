@@ -40,7 +40,7 @@ from harness_api.http import ApiError
 from harness_api.tenancy import across, current_organisation
 
 _LOOK_EVERY = 5.0
-_KEEP: Any = object()
+KEEP: Any = object()
 _LAST_ADMIN = "This is the last admin who can sign in. Make another one first."
 
 
@@ -174,7 +174,7 @@ class Users:
         password: str | None = None,
         temporary: bool = False,
         disabled: bool | None = None,
-        email: str | None = _KEEP,
+        email: str | None = KEEP,
         by_link: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> UserRow:
         """A new role counts from the next request.
@@ -209,7 +209,7 @@ class Users:
             if disabled is not None and disabled != (before.disabled_at is not None):
                 values["disabled_at"] = datetime.now(UTC) if disabled else None
                 after["disabled"] = disabled
-            if email is not _KEEP and email != before.email:
+            if email is not KEEP and email != before.email:
                 values["email"] = email
                 after["email_changed"] = True  # not the address: every viewer reads the log
                 # What was sent to the old address must not open the account any more.

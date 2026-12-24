@@ -145,11 +145,14 @@ export const auditPage = object<AuditPage>({
           object({
             role_before: nullable(text),
             role_after: nullable(text),
-            done: list(oneOf(["turned_off", "turned_on", "new_password", "temporary_password"])),
+            done: list(
+              oneOf(["turned_off", "turned_on", "new_password", "temporary_password", "new_email"]),
+            ),
           }),
         ),
         null,
       ),
+      integration: withDefault(nullable(text), null),
     }),
   ),
   next: nullable(number),

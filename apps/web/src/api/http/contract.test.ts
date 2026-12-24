@@ -411,7 +411,12 @@ describe("answers from the backend", () => {
           trace_id: "t",
           orders: [{ id: "o", symbol: "TCS", side: "BUY", quantity: 2 }],
           user: "ravi",
-          user_change: { role_before: "viewer", role_after: "trader", done: ["new_password"] },
+          user_change: {
+            role_before: "viewer",
+            role_after: "trader",
+            done: ["new_email", "new_password"],
+          },
+          integration: "Factor lab",
         },
       ],
       next: 9,
@@ -431,6 +436,8 @@ describe("answers from the backend", () => {
     const source: DailySource = {
       source: "bse",
       synthetic: false,
+      collecting: true,
+      on_screen: false,
       last_complete_session: null,
       expected_session: "2026-12-23",
       late: true,
@@ -438,6 +445,8 @@ describe("answers from the backend", () => {
       gaps: [{ day: "2026-12-23", status: "failed", detail: "No answer." }],
       rows: 0,
       rejected_rows: 3,
+      rejected: [{ line: 4, symbol: "TCS", reason: "No price." }],
+      updated_at: null,
       problem: null,
     };
     expect(await apiFor({ sources: [source] }).api.getDailySources()).toEqual([source]);

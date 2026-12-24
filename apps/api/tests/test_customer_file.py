@@ -52,6 +52,11 @@ def customers(engine: AsyncEngine, tmp_path: Path) -> CustomerFile:
     )
 
 
+def _number(table: str) -> str:
+    """The column whose value is new after a restore."""
+    return "id" if table == "research_events" else "seq"
+
+
 async def rows(engine: AsyncEngine, organisation: str) -> dict[str, list[str]]:
     """Everything of one customer but the activity log, waiting jobs and number of a message."""
     return {
@@ -59,7 +64,8 @@ async def rows(engine: AsyncEngine, organisation: str) -> dict[str, list[str]]:
             await run_for(
                 organisation,
                 engine,
-                f"SELECT coalesce(json_agg(to_jsonb(t) - 'seq' ORDER BY t::text)::text, '') "
+                f"SELECT coalesce(json_agg(to_jsonb(t) - '{_number(table.name)}' "
+                "ORDER BY t::text)::text, '') "
                 f"FROM {table.name} t WHERE organisation_id = '{organisation}'",
             )
         ]

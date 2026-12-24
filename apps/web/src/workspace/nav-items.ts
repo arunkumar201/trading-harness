@@ -40,8 +40,8 @@ import {
 } from "lucide-react";
 
 import { useSession } from "@/api/queries";
-import { useIsAdmin } from "@/api/roles";
 
+import { useIsAllowed } from "./allowed";
 import type { AnyPanel } from "./preferences";
 
 /** A view of the workspace, a panel of the desk, or a page with an address of its own. */
@@ -169,14 +169,14 @@ export const NAV_GROUPS: readonly NavGroup[] = [
 /** The groups with what this person may see. */
 export function useNavGroups(): readonly NavGroup[] {
   const session = useSession().data;
-  const isAdmin = useIsAdmin();
+  const isAllowed = useIsAllowed();
   const isOperator = Boolean(session?.operator && session.required);
   return NAV_GROUPS.map((group) => ({
     ...group,
     items: group.items.filter(
       (item) =>
         (!item.operatorOnly || isOperator) &&
-        (!item.adminOnly || isAdmin || !("panel" in item.place)),
+        (!("panel" in item.place) || isAllowed(item.place.panel)),
     ),
   }));
 }

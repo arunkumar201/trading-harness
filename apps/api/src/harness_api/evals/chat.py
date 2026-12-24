@@ -301,7 +301,7 @@ async def _turn(services: Services, case: Case, model: BaseChatModel | None) -> 
         runner,
         Agent(
             model,
-            runner.tools(),
+            runner.tools,
             max_steps=services.settings.chat_max_steps,
             result_chars=services.settings.chat_tool_result_chars,
         ),
@@ -357,6 +357,8 @@ async def run_case(case: Case, model: BaseChatModel | None = None) -> list[str]:
         try:
             # The caller with the most rights, so that only the chat's own limits hold it back.
             set_caller(Caller(kind="local", fresh=True))
+            # Its tools are offered, so that a case can answer for them. It is connected to nothing.
+            services.registry.put(services.worldmonitor)
             return await _turn(services, case, model)
         finally:
             set_caller(Caller())

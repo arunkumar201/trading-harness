@@ -6,6 +6,7 @@ import { MemoryPage, InstructionsPage, SkillsPage, ToolsPage } from "@/features/
 import { AssistantPage, useAssistantView } from "@/features/chat";
 import { GoalsPage, useGoalsView } from "@/features/goals";
 import { GuideBar } from "@/features/guide";
+import { IntegrationWatcher } from "@/features/integrations/integration-watcher";
 import { AccountFigures, StopBar } from "@/features/trading";
 
 import { AppShell } from "./app-shell";
@@ -44,7 +45,12 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
           <GuideBar />
         </>
       }
-      overlays={<AlertWatcher />}
+      overlays={
+        <>
+          <AlertWatcher />
+          <IntegrationWatcher />
+        </>
+      }
     >
       {assistant.isOpen || goals.isOpen ? (
         <div className="flex h-full min-h-0 flex-col">

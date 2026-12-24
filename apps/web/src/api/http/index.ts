@@ -11,6 +11,8 @@ import {
   user,
   userList,
 } from "./admin-shapes";
+import { scan } from "./analysis-shapes";
+import { aiUsage, researchOptions } from "./analyst-shapes";
 import { fetchBars } from "./bars";
 import { alertTargets, newSigningKey } from "./alert-target-shapes";
 import {
@@ -30,10 +32,25 @@ import {
   toolResult,
 } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
-import { dailySources } from "./data-shapes";
+import { factorList, factorRun, factorRuns } from "./factor-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
+import { backfill, backfillList, dailySources } from "./data-shapes";
+import {
+  integration,
+  integrationList,
+  integrationSummaries,
+  testResult,
+} from "./integration-shapes";
 import { goalList, goalReport, goalRuns } from "./goal-shapes";
 import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
+import { macroDetail, macroList } from "./macro-shapes";
+import {
+  experimentDetail,
+  experimentsView,
+  modelDetail,
+  modelsView,
+  training,
+} from "./model-shapes";
 import {
   announcementFeed,
   announcementsData,
@@ -62,6 +79,13 @@ import {
   offer,
   platformPage,
 } from "./organisation-shapes";
+import {
+  platformBackups,
+  platformEvents,
+  platformJob,
+  platformJobs,
+  platformOverview,
+} from "./platform-shapes";
 import { guideData, statusData } from "./status-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
@@ -71,6 +95,7 @@ import {
   backtestRuns,
   backtestStarted,
 } from "./research-shapes";
+import { streamResearch } from "./research-stream";
 import { fetchScreener } from "./screener";
 import {
   finishCompanySignIn,
@@ -83,6 +108,8 @@ import {
 import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
+/** The backend asks the service, which may take its time. */
+const INTEGRATION_TIMEOUT_MS = 30_000;
 /** A download is made while the browser waits, and a long history takes a while. */
 const DOWNLOAD_TIMEOUT_MS = 300_000;
 const MAX_EVENTS = 100;
@@ -140,8 +167,6 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     getServices: ({ signal } = {}) => http.json("/api/v1/services", servicesData, { signal }),
     getStatus: ({ signal } = {}) => http.json("/api/v1/status", statusData, { signal }),
-    getDailySources: async ({ signal } = {}) =>
-      (await http.json("/api/v1/data/status", dailySources, { signal })).sources,
     getGuide: ({ signal } = {}) => http.json("/api/v1/guide", guideData, { signal }),
     hideGuide: (hidden) =>
       http.json("/api/v1/guide", guideData, {
@@ -155,6 +180,22 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         signal,
       }),
 
+    getResearchOptions: ({ signal } = {}) =>
+      http.json("/api/v1/research/options", researchOptions, { signal }),
+    streamResearch: (run, { signal } = {}) => streamResearch(http, run, signal),
+
+    getFactors: ({ signal } = {}) => http.json("/api/v1/factors", factorList, { signal }),
+    listFactorRuns: ({ signal } = {}) => http.json("/api/v1/factor-runs", factorRuns, { signal }),
+    getFactorRun: (run, { signal } = {}) =>
+      http.json(`/api/v1/factor-runs/${id(run)}`, factorRun, { signal }),
+    startFactorRun: (spec) =>
+      http.json("/api/v1/factor-runs", factorRun, {
+        method: "POST",
+        body: spec satisfies RequestBody<"FactorSpec">,
+      }),
+    cancelFactorRun: (run) =>
+      http.json(`/api/v1/factor-runs/${id(run)}/cancel`, factorRun, { method: "POST" }),
+
     listInstruments: ({ signal } = {}) =>
       http.json("/api/v1/market/instruments", instrumentList, { signal }),
     getOverview: ({ signal } = {}) =>
@@ -162,6 +203,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),
     getBars: (symbol, timeframe, call) => fetchBars(http, symbol, timeframe, call),
     getScreener: (call) => fetchScreener(http, call),
+    scanReadings: (query, { signal } = {}) => {
+      const params = new URLSearchParams();
+      for (const [name, value] of Object.entries(query)) {
+        if (value !== null && value !== "") params.set(name, `${value}`);
+      }
+      return http.json(`/api/v1/analysis/scan?${params}`, scan, { signal });
+    },
     streamQuotes: (symbols, handlers) => {
       if (!symbols.length) return () => {};
       const subscription = new QuoteSubscription(http, daily, symbols, handlers);
@@ -169,10 +217,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       return subscription.stop;
     },
 
-    getEvents: (limit, { signal, symbols, sector, category, severity } = {}) => {
+    getEvents: (limit, { signal, symbols, sector, category, severity, country } = {}) => {
       const count = Math.min(MAX_EVENTS, Math.max(1, Math.round(limit)));
       const query = new URLSearchParams({ limit: `${count}` });
-      for (const [name, value] of Object.entries({ sector, category, severity })) {
+      for (const [name, value] of Object.entries({ sector, category, severity, country })) {
         if (value !== undefined) query.set(name, value);
       }
       if (symbols) query.set("symbols", symbols.join(","));
@@ -401,6 +449,79 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+    getMacroSeries: ({ signal } = {}) => http.json("/api/v1/macro/series", macroList, { signal }),
+    getMacroDetail: (name, days, { signal } = {}) =>
+      http.json(`/api/v1/macro/series/${id(name)}?days=${days}`, macroDetail, { signal }),
+
+    getDailySources: async ({ signal } = {}) =>
+      (await http.json("/api/v1/data/status", dailySources, { signal })).sources,
+    listBackfills: async ({ signal } = {}) =>
+      (await http.json("/api/v1/data/backfills", backfillList, { signal })).backfills,
+    startBackfill: (days) =>
+      http.json("/api/v1/data/backfills", backfill, {
+        method: "POST",
+        body: days satisfies RequestBody<"BackfillRequest">,
+      }),
+    cancelBackfill: (name) =>
+      http.json(`/api/v1/data/backfills/${id(name)}/cancel`, backfill, { method: "POST" }),
+
+    getIntegrations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/integrations/summary", integrationSummaries, { signal }))
+        .integrations,
+    getAiUsage: (days, { signal } = {}) =>
+      http.json(`/api/v1/admin/ai-usage?days=${days}`, aiUsage, { signal }),
+    listIntegrations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/integrations", integrationList, { signal })).integrations,
+    changeIntegration: (name, change) =>
+      http.json(`/api/v1/integrations/${id(name)}`, integration, {
+        method: "PATCH",
+        body: change satisfies RequestBody<"IntegrationChange">,
+        timeoutMs: INTEGRATION_TIMEOUT_MS,
+      }),
+    testIntegration: (name, settings) =>
+      http.json(`/api/v1/integrations/${id(name)}/test`, testResult, {
+        method: "POST",
+        body: { settings } satisfies RequestBody<"IntegrationTest">,
+        timeoutMs: INTEGRATION_TIMEOUT_MS,
+      }),
+
+    listModels: ({ signal } = {}) => http.json("/api/v1/admin/models", modelsView, { signal }),
+    getModel: (name, { signal } = {}) =>
+      http.json(`/api/v1/admin/models/${id(name)}`, modelDetail, { signal }),
+    trainModel: (request) =>
+      http.json("/api/v1/admin/models/trainings", training, {
+        method: "POST",
+        body: request satisfies RequestBody<"TrainRequest">,
+      }),
+    cancelTraining: (name) =>
+      http.json(`/api/v1/admin/models/trainings/${id(name)}/cancel`, training, { method: "POST" }),
+    moveModel: (name, request) =>
+      http.json(`/api/v1/admin/models/${id(name)}/stage`, modelDetail, {
+        method: "POST",
+        body: request satisfies RequestBody<"StageRequest">,
+      }),
+    listExperiments: ({ signal } = {}) =>
+      http.json("/api/v1/admin/experiments", experimentsView, { signal }),
+    getExperiment: (name, { signal } = {}) =>
+      http.json(`/api/v1/admin/experiments/${id(name)}`, experimentDetail, { signal }),
+
+    getPlatformHealth: ({ signal } = {}) =>
+      http.json("/api/v1/platform/health", platformOverview, { signal }),
+    listJobs: ({ status, kind, offset, limit }, { signal } = {}) => {
+      const query = new URLSearchParams({ offset: `${offset}`, limit: `${limit}` });
+      if (status) query.set("status", status);
+      if (kind) query.set("kind", kind);
+      return http.json(`/api/v1/platform/jobs?${query}`, platformJobs, { signal });
+    },
+    retryJob: (key) =>
+      http.json(`/api/v1/platform/jobs/${id(key)}/retry`, platformJob, { method: "POST" }),
+    cancelJob: (key) =>
+      http.json(`/api/v1/platform/jobs/${id(key)}/cancel`, platformJob, { method: "POST" }),
+    getPlatformEvents: (onlyWaiting, { signal } = {}) =>
+      http.json(`/api/v1/platform/events?waiting=${onlyWaiting}`, platformEvents, { signal }),
+    getBackups: ({ signal } = {}) =>
+      http.json("/api/v1/platform/backups", platformBackups, { signal }),
+
     listInvitations: async ({ signal } = {}) =>
       (await http.json("/api/v1/invitations", invitationList, { signal })).invitations,
     invite: (role, email) =>

@@ -11,26 +11,37 @@ from __future__ import annotations
 
 import re
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 from api_support import Client, Connect
 from harness_api.context import Caller, Role, acting_as
+from harness_api.db import IntegrationRow
 from test_organisations import BETA, ORDER, OTHER_PASSWORD, two
 
 MARK = "zzmark"
 PERSON = f"{MARK}-person"
 V1 = "/api/v1"
 
-# Streams never end, and the rest would end this session or belongs to whoever runs the server.
-NOT_HERE = re.compile(r"/stream$|/session$|/platform/|/tools/\{name\}$|/account/(sessions|close)$")
+# Streams never end, and the rest would end this session or belongs to whoever runs the server:
+# ``test_auth_roles.OPERATORS`` lists those, which no customer's admin may call.
+NOT_HERE = re.compile(
+    r"/stream$|/session$|/platform/|/tools/\{name\}$|/account/(sessions|close)$"
+    r"|/integrations/\{id\}|/data/backfills/\{id\}|/admin/(models|experiments)/"
+)
+# Several kinds of things are called ``run_id``. Any other path means a backtest.
+RUNS = {"/research/runs/": "research_run", "/factor-runs/": "factor_run"}
+# Off by default, and off they would refuse everything.
+SWITCHED_ON = ("vibe_factors", "live_analysis", "ai_research")
 BODIES: dict[str, dict[str, Any]] = {
     "PATCH /users/{name}": {"role": "viewer"},
     "PATCH /chat/conversations/{conversation_id}": {"title": "Mine now"},
     "POST /paper/drafts/{draft_id}/confirm": {"draft_hash": "0" * 64},
     "POST /users/{name}/link": {},
     "POST /research/backtests/{run_id}/cancel": {},
+    "POST /factor-runs/{run_id}/cancel": {},
     "PATCH /alert-targets/{channel}": {"enabled": False},
     "POST /alert-targets/{channel}/test": {},
     "POST /brokers/{broker}/connect": {},
@@ -54,6 +65,23 @@ def database_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
     return f"sqlite+aiosqlite:///{tmp_path / 'data' / 'test.db'}"
 
 
+async def turn_on(client: Client) -> None:
+    async with client.services.sessions.begin() as session:
+        for integration in SWITCHED_ON:
+            session.add(
+                IntegrationRow(
+                    id=integration,
+                    enabled=True,
+                    settings={},
+                    revision=1,
+                    updated_by="test",
+                    updated_at=datetime.now(UTC),
+                )
+            )
+    await client.services.integrations.apply()
+    assert all(client.services.integrations.is_on(one) for one in SWITCHED_ON)
+
+
 async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     """One of everything of the other customer: ids for addresses, and ids for tools."""
 
@@ -67,6 +95,7 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
 
     with acting_as(Caller(organisation_id=BETA)):
         await client.services.logins.users.add(PERSON, Role.TRADER, OTHER_PASSWORD)
+        await client.services.ledger.reserve("chat", f"{MARK}-ai", 10, 10)
     chat = dict(await client.ask(f"{MARK} show the market overview"))
     layout = {
         "version": 1,
@@ -81,6 +110,8 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     alert = await tool("create_alert", name=MARK, instrument_id="NSE:ZELQORA", trigger=level)
     draft = await tool("draft_paper_order", **ORDER)
     link = await post("/invitations", {"role": "viewer"})
+    factor = (await client.get(f"{V1}/factors")).json()["factors"][0]["id"]
+    research = (await tool("start_research", symbol="ZELQORA", question=MARK))["run_id"]
     bot = {"bot_token": f"99999:{MARK}{'x' * 30}", "chat_id": f"@{MARK}"}
     assert (await client.put(f"{V1}/alert-targets/telegram", json=bot)).is_success
     key = await post("/mcp-keys", {"name": MARK})
@@ -98,6 +129,8 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     addresses = {
         "conversation_id": chat["conversation"]["id"],
         "run_id": (await post("/research/backtests", {"strategy": "momentum"}))["id"],
+        "research_run": research,
+        "factor_run": (await post("/factor-runs", {"factor": factor}))["id"],
         "order_id": (await post("/paper/orders", order))["id"],
         "draft_id": draft["draft"]["id"],
         "invitation_id": link["id"],
@@ -113,7 +146,7 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     }
     tools = {
         "alert_id": alert["alert"]["id"],
-        "run_id": (await tool("start_research", symbol="ZELQORA"))["run_id"],
+        "run_id": research,
         "secret": link["secret"],
     }
     return addresses, tools
@@ -121,10 +154,12 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
 
 async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect) -> None:
     secret = "k" * 40
+    # Without live prices an alert can't be made.
     async with two(connect, alert_targets_secret=secret, live_sample_ticks_per_second=1) as (
         first,
         other,
     ):
+        await turn_on(first)
         first.services.limits._message = 1000  # each route is called, one after the other
         addresses, for_tools = await their_ids(other)
         # The names of a channel and of a broker are the same for everyone.
@@ -133,15 +168,9 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
 
         async def seen_by_them() -> list[Any]:
             paths = (
-                "paper/orders",
-                "users",
-                "invitations",
-                "chat/conversations",
-                "audit",
-                "alert-targets",
-                "goals",
-                "brokers",
-                "mcp-keys",
+                *("paper/orders", "users", "invitations", "chat/conversations", "audit"),
+                *("alert-targets", "factor-runs", "admin/ai-usage"),
+                *("goals", "brokers", "mcp-keys"),
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 
@@ -157,9 +186,13 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
         for path, methods in app.openapi()["paths"].items():
             if NOT_HERE.search(path):
                 continue
-            names = set(re.findall(r"\{(\w+)\}", path)) - {"symbol"}
+            # A stock and a macro series (``id``) are the same for everyone.
+            names = set(re.findall(r"\{(\w+)\}", path)) - {"symbol", "id"}
             assert names <= addresses.keys(), f"{path} needs an id in their_ids"
-            address = path.format(**addresses, symbol="ZELQORA")
+            run = next((kind for part, kind in RUNS.items() if part in path), "run_id")
+            address = path.format(
+                **addresses | {"run_id": addresses[run]}, symbol="ZELQORA", id="brent"
+            )
             for method in map(str.upper, methods):
                 key = f"{method} {path.removeprefix(V1)}"
                 if names and method in {"POST", "PATCH", "PUT"}:

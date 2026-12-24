@@ -1,5 +1,7 @@
 import { PanelRightOpenIcon } from "lucide-react";
-import { type ReactNode, useId } from "react";
+import { useQueryState } from "nuqs";
+import { useId, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { errorMessage } from "@/api/client";
 import { isActive, isHeadline, useCancelResearch, useResearchReport } from "@/api/research-queries";
@@ -11,11 +13,19 @@ import { SampleBadge } from "@/components/sample-badge";
 import { SymbolName } from "@/components/symbol-name";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 import { openDrawer } from "@/workspace/drawer-store";
 
+import { labelOf } from "@/lib/instrument";
+import { useIntents } from "@/workspace/preferences";
+
+import { CommitteeView } from "./committee-view";
+import { RunTimeline } from "./run-timeline";
+import { Section } from "./section";
 import { STATUS_WORDS } from "./status-words";
+import { REPORT_VIEW_PARAM, REPORT_VIEWS, type ReportView as View } from "./url-params";
 
 /** What the backend and the sample write in place of a model's name. */
 const NO_MODEL = /^facts only\b/;
@@ -40,7 +50,10 @@ export function ReportView({ id }: { id: string }) {
         </p>
       )}
       {report ? (
-        <Report runId={id} report={report} />
+        <>
+          <Report runId={id} report={report} />
+          <PastSteps id={id} />
+        </>
       ) : (
         <div className="flex flex-col items-start gap-1.5 px-3 py-3">
           <p className="font-medium">{STATUS_WORDS[status]}</p>
@@ -49,9 +62,23 @@ export function ReportView({ id }: { id: string }) {
             <bdi>{withPlainDates(data.summary)}</bdi>
           </p>
           {isActive(status) && <StopButton id={id} />}
+          <RunTimeline id={id} />
         </div>
       )}
     </>
+  );
+}
+
+/** Read only when someone opens it. */
+function PastSteps({ id }: { id: string }) {
+  const [isOpen, setIsOpen] = useState(false);
+  return (
+    <details className="px-3 pb-3" onToggle={(event) => setIsOpen(event.currentTarget.open)}>
+      <summary className="cursor-pointer text-xs text-muted-foreground">
+        The steps of this run
+      </summary>
+      {isOpen && <RunTimeline id={id} />}
+    </details>
   );
 }
 
@@ -98,7 +125,16 @@ function Report({ runId, report }: { runId: string; report: ResearchReport }) {
   const claimsOn = (side: ResearchSide) =>
     report.claims.filter((claim) => claim.side === side && !isHeadline(claim));
   const other = claimsOn("neutral");
-  const shared = { sources: report.sources, sourceId };
+  const claimId = (claim: ResearchClaim) => `${id}-claim-${report.claims.indexOf(claim) + 1}`;
+  const shared = { sources: report.sources, sourceId, claimId };
+  const { debate } = report;
+  const [view, setView] = useQueryState("research_view", REPORT_VIEW_PARAM);
+  const showsCommittee = debate !== null && view === "committee";
+  const openClaim = (place: number) => {
+    // Drawn at once, so that the claim is there to go to.
+    flushSync(() => void setView("evidence"));
+    document.getElementById(`${id}-claim-${place}`)?.focus();
+  };
   return (
     <article className="flex flex-col gap-3 px-3 py-2">
       <header className="flex flex-wrap items-start justify-between gap-2">
@@ -137,49 +173,56 @@ function Report({ runId, report }: { runId: string; report: ResearchReport }) {
           {noModelWarning ?? "It lists what was found, without analysing it."}
         </p>
       )}
+      {debate && <ViewChoice view={view} onChange={(next) => void setView(next)} />}
+      {showsCommittee && <CommitteeView debate={debate} onClaim={openClaim} />}
       {limits.length > 0 && (
         <Section title="Limits of this report">
           <TextList label="Limits" items={limits} />
         </Section>
       )}
-      {/* Side by side where there is room, and both always there, so neither stands alone. */}
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-3">
-        <Section title="For the stock">
-          <Claims label="Claims for the stock" claims={claimsOn("for")} {...shared} />
-        </Section>
-        <Section title="Against the stock">
-          <Claims label="Claims against the stock" claims={claimsOn("against")} {...shared} />
-        </Section>
-      </div>
-      {other.length > 0 && (
-        <Section title="Neither for nor against">
-          <Claims label="Other claims" claims={other} {...shared} />
-        </Section>
+      {!showsCommittee && (
+        <>
+          {/* Side by side where there is room, and both always there, so neither stands alone. */}
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(14rem,100%),1fr))] gap-3">
+            <Section title="For the stock">
+              <Claims label="Claims for the stock" claims={claimsOn("for")} {...shared} />
+            </Section>
+            <Section title="Against the stock">
+              <Claims label="Claims against the stock" claims={claimsOn("against")} {...shared} />
+            </Section>
+          </div>
+          {other.length > 0 && (
+            <Section title="Neither for nor against">
+              <Claims label="Other claims" claims={other} {...shared} />
+            </Section>
+          )}
+          {report.points_to_weigh.length > 0 && (
+            <Section title="Points to weigh">
+              <TextList label="Points to weigh" items={report.points_to_weigh} />
+            </Section>
+          )}
+          <Section title="Taken out by the reviewer and the checks">
+            {report.removed.length ? (
+              <TextList label="Taken out" items={report.removed} />
+            ) : (
+              <p className="text-muted-foreground">Nothing was taken out.</p>
+            )}
+          </Section>
+          <Section title="Sources">
+            <ol aria-label="Sources" className="flex flex-col gap-2">
+              {report.sources.map((source, i) => (
+                <Source key={source.id} source={source} number={i + 1} id={sourceId(i)} />
+              ))}
+            </ol>
+          </Section>
+        </>
       )}
-      {headlines.length > 0 && (
+      {!showsCommittee && headlines.length > 0 && (
         <Section title="Related headlines, not checked">
           <Claims label="Related headlines" claims={headlines} {...shared} />
         </Section>
       )}
-      {report.points_to_weigh.length > 0 && (
-        <Section title="Points to weigh">
-          <TextList label="Points to weigh" items={report.points_to_weigh} />
-        </Section>
-      )}
-      <Section title="Taken out by the reviewer and the checks">
-        {report.removed.length ? (
-          <TextList label="Taken out" items={report.removed} />
-        ) : (
-          <p className="text-muted-foreground">Nothing was taken out.</p>
-        )}
-      </Section>
-      <Section title="Sources">
-        <ol aria-label="Sources" className="flex flex-col gap-2">
-          {report.sources.map((source, i) => (
-            <Source key={source.id} source={source} number={i + 1} id={sourceId(i)} />
-          ))}
-        </ol>
-      </Section>
+      <NextSteps symbol={report.symbol} />
       <p className="text-xs text-muted-foreground">
         Research is information, not advice. Check the sources before you rely on it.
       </p>
@@ -187,12 +230,55 @@ function Report({ runId, report }: { runId: string; report: ResearchReport }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+const VIEW_NAMES: Record<View, string> = {
+  committee: "Committee",
+  evidence: "Claims and sources",
+};
+
+function ViewChoice({ view, onChange }: { view: View; onChange: (view: View) => void }) {
   return (
-    <section>
-      <h4 className="mb-1 border-b pb-0.5 text-xs font-medium text-muted-foreground">{title}</h4>
-      {children}
-    </section>
+    <ToggleGroup
+      type="single"
+      size="sm"
+      aria-label="Part of the report"
+      value={view}
+      onValueChange={(value) => {
+        const next = REPORT_VIEWS.find((item) => item === value);
+        if (next) onChange(next);
+      }}
+      className="justify-start"
+    >
+      {REPORT_VIEWS.map((item) => (
+        <ToggleGroupItem key={item} value={item} className="h-7 px-1.5 text-xs">
+          {VIEW_NAMES[item]}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** The report never fills in an order: the person picks the side, the quantity and confirms. */
+function NextSteps({ symbol }: { symbol: string }) {
+  const refusal = useRefusal("trader", "Trading on paper");
+  const askInChat = useIntents((state) => state.askInChat);
+  const openTicket = useIntents((state) => state.openTicket);
+  if (refusal) return null;
+  const name = labelOf(symbol);
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button
+        size="sm"
+        variant="outline"
+        onClick={() => askInChat(`What weighs most in the latest research on ${name}?`)}
+      >
+        Ask about this
+      </Button>
+      {(["BUY", "SELL"] as const).map((side) => (
+        <Button key={side} size="sm" variant="outline" onClick={() => openTicket({ symbol, side })}>
+          Paper {side.toLowerCase()} ticket
+        </Button>
+      ))}
+    </div>
   );
 }
 
@@ -231,11 +317,16 @@ interface ClaimProps {
   claim: ResearchClaim;
   sources: readonly ResearchSource[];
   sourceId: (index: number) => string;
+  claimId: (claim: ResearchClaim) => string;
 }
 
-function Claim({ claim, sources, sourceId }: ClaimProps) {
+function Claim({ claim, sources, sourceId, claimId }: ClaimProps) {
   return (
-    <li className="border-l-2 pl-2">
+    <li
+      id={claimId(claim)}
+      tabIndex={-1}
+      className="rounded-xs border-l-2 pl-2 outline-none focus:ring-2 focus:ring-ring"
+    >
       <p className="break-words">
         <bdi>{withPlainDates(claim.text)}</bdi>
       </p>

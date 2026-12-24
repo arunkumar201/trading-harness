@@ -59,10 +59,54 @@ NO_PRICES = {
     "GET /api/v1/assistant/memory",
     "POST /api/v1/assistant/memory",
     "DELETE /api/v1/assistant/memory/{fact_id}",
+    # Accounts, links, the plan and the organisations.
+    "GET /api/v1/invitations",
+    "POST /api/v1/invitations",
+    "DELETE /api/v1/invitations/{invitation_id}",
+    "POST /api/v1/users/{name}/link",
+    "POST /api/v1/join",
+    "POST /api/v1/join/look",
+    "GET /api/v1/billing",
+    "POST /api/v1/billing/plan",
+    "GET /api/v1/platform/organisations",
+    "POST /api/v1/platform/organisations",
+    "PATCH /api/v1/platform/organisations/{slug}",
+    "POST /api/v1/platform/organisations/{slug}/invitation",
+    "GET /api/v1/platform/activity",
+    "GET /api/v1/platform/organisations/{slug}/plan",
+    "PUT /api/v1/platform/organisations/{slug}/plan",
+    # The ways to sign in, and where alerts are sent.
+    "GET /api/v1/session/ways",
+    "POST /api/v1/session/forgot",
+    "POST /api/v1/session/company",
+    "POST /api/v1/session/company/finish",
+    "GET /api/v1/company-sign-in",
+    "POST /api/v1/company-sign-in",
+    "DELETE /api/v1/company-sign-in",
+    "GET /api/v1/alert-targets",
+    "PUT /api/v1/alert-targets/email",
+    "POST /api/v1/alert-targets/email/confirm",
+    "PUT /api/v1/alert-targets/webhook",
+    "PUT /api/v1/alert-targets/telegram",
+    "PATCH /api/v1/alert-targets/{channel}",
+    "DELETE /api/v1/alert-targets/{channel}",
+    "POST /api/v1/alert-targets/{channel}/test",  # its words are its own, without a price
+    "GET /api/v1/guide",
+    "POST /api/v1/guide",
+    "GET /api/v1/status",  # says itself that daily prices are the sample's: test_trust.py
+    "POST /api/v1/account/close",
+    "GET /api/v1/platform/health",
+    "GET /api/v1/platform/jobs",
+    "POST /api/v1/platform/jobs/{key}/retry",
+    "POST /api/v1/platform/jobs/{key}/cancel",
+    "GET /api/v1/platform/events",
+    "GET /api/v1/platform/backups",
+    "GET /api/v1/integrations",
+    "GET /api/v1/integrations/summary",
+    "PATCH /api/v1/integrations/{id}",
+    "POST /api/v1/integrations/{id}/test",
     "DELETE /api/v1/users/{name}/sessions",
     "DELETE /api/v1/users/{name}/two-step",
-    # the person's own words and limits
-    # names of tools
     "GET /api/v1/preferences/layouts",  # panels and chart settings, never a stock
     "POST /api/v1/preferences/layouts",
     "DELETE /api/v1/preferences/layouts",
@@ -71,37 +115,28 @@ NO_PRICES = {
     "GET /api/v1/preferences/workspace",  # an arrangement, names of stocks and saved filters
     "POST /api/v1/preferences/workspace",
     "POST /api/v1/research/backtests/{run_id}/cancel",  # a run that ends has no report
-    "GET /api/v1/session/ways",
-    "POST /api/v1/session/forgot",
-    "POST /api/v1/session/company",
-    "POST /api/v1/session/company/finish",
-    "GET /api/v1/company-sign-in",
-    "POST /api/v1/company-sign-in",
-    "DELETE /api/v1/company-sign-in",
-    "POST /api/v1/account/close",
-    "GET /api/v1/invitations",
-    "POST /api/v1/invitations",
-    "DELETE /api/v1/invitations/{invitation_id}",
-    "POST /api/v1/users/{name}/link",
-    "POST /api/v1/join/look",
-    "POST /api/v1/join",
-    "GET /api/v1/billing",  # what the plan allows and how much is used
-    "POST /api/v1/billing/plan",
-    "GET /api/v1/platform/organisations",
-    "POST /api/v1/platform/organisations",
-    "PATCH /api/v1/platform/organisations/{slug}",
-    "POST /api/v1/platform/organisations/{slug}/invitation",
-    "GET /api/v1/platform/organisations/{slug}/plan",
-    "PUT /api/v1/platform/organisations/{slug}/plan",
-    "GET /api/v1/platform/activity",
-    "GET /api/v1/alert-targets",
-    "PUT /api/v1/alert-targets/email",
-    "POST /api/v1/alert-targets/email/confirm",
-    "PUT /api/v1/alert-targets/webhook",
-    "PUT /api/v1/alert-targets/telegram",
-    "PATCH /api/v1/alert-targets/{channel}",
-    "DELETE /api/v1/alert-targets/{channel}",
-    "POST /api/v1/alert-targets/{channel}/test",
+    "GET /api/v1/data/backfills",  # days that are loaded, and no price of them
+    "POST /api/v1/data/backfills",
+    "POST /api/v1/data/backfills/{id}/cancel",
+    "GET /api/v1/macro/series",  # real ones or none: the server has no sample of them
+    "GET /api/v1/macro/series/{id}",
+    "GET /api/v1/research/options",  # what a run costs, and no price
+    "GET /api/v1/research/runs/{run_id}/events",  # which step it is at
+    "GET /api/v1/admin/ai-usage",
+    "GET /api/v1/factors",
+    # The report of a factor run says so itself: test_vibe_factors.py
+    "GET /api/v1/factor-runs",
+    "POST /api/v1/factor-runs",
+    "GET /api/v1/factor-runs/{run_id}",
+    "POST /api/v1/factor-runs/{run_id}/cancel",
+    # Scores of models, each with ``is_sample``: test_training.py and test_experiments.py
+    "GET /api/v1/admin/models",
+    "GET /api/v1/admin/models/{model_id}",
+    "POST /api/v1/admin/models/trainings",
+    "POST /api/v1/admin/models/trainings/{training_id}/cancel",
+    "POST /api/v1/admin/models/{model_id}/stage",
+    "GET /api/v1/admin/experiments",
+    "GET /api/v1/admin/experiments/{run_id}",
     "GET /api/v1/brokers",  # says of each broker whether it is a sample: test_brokers.py
     "POST /api/v1/brokers/{broker}/connect",
     "POST /api/v1/brokers/{broker}/callback",
@@ -117,9 +152,6 @@ NO_PRICES = {
     "DELETE /api/v1/goals/{goal_id}",
     "POST /api/v1/goals/{goal_id}/runs",
     "GET /api/v1/goals/{goal_id}/runs",
-    "GET /api/v1/status",  # says of each kind of data whether it is a sample: test_trust.py
-    "GET /api/v1/guide",
-    "POST /api/v1/guide",
 }
 # ZIP files. An account made with sample prices says so in its id, a backtest and a forecast in a
 # field, and the README explains it.
@@ -134,12 +166,11 @@ CHAT = {
 # These need a live feed, which this app runs without. test_quotes.py checks that they are marked.
 LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
+# Those of an integration are there only while it is on, and it is off here.
 NO_PRICE_TOOLS = {
     "load_skill",
     "propose_schedule",
     "propose_memory",
-    "get_world_events",
-    "get_world_market_data",
     "get_service_status",
     "plan_research",  # prices nothing; it names the researchers and the cost
     "start_research",
@@ -200,6 +231,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "screener": (await ask("GET", "/api/v1/market/screener"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
         "all announcements": (await ask("GET", "/api/v1/market/announcements"))["meta"],
+        "scan": await ask("GET", "/api/v1/analysis/scan"),
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
             "meta"
         ],

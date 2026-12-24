@@ -2,7 +2,15 @@ import { macd, rsi, sma } from "@/lib/indicators";
 import { labelOf, toInstrumentId, toKey } from "@/lib/instrument";
 
 import { ApiError } from "../../client";
-import type { LiveAnalysis, Signal, Technicals, Trend } from "../../http/analysis-shapes";
+import type {
+  LiveAnalysis,
+  Scan,
+  ScanQuery,
+  ScanRow,
+  Signal,
+  Technicals,
+  Trend,
+} from "../../http/analysis-shapes";
 import type { ToolResult } from "../../types";
 import type { SampleMarket } from "../market/market";
 import { isoDate } from "../market/session";
@@ -78,7 +86,7 @@ function biasPart(bias: number, trend: Trend): { points: number; reason?: string
   if (trend === "strong_up" && bias <= 7.5) {
     return { points: 10, reason: `Price is ${under}% above MA5 in a strong trend.` };
   }
-  return { points: 4, risk: `Price is ${under}% above MA5. Don't chase it.` };
+  return { points: 4, risk: `Price is ${under}% above MA5. That is stretched.` };
 }
 
 const round = (value: number, digits = 2) => Number(value.toFixed(digits));
@@ -100,7 +108,7 @@ function read(closes: readonly number[], high20: number): Technicals {
   if (trend === "up" || trend === "strong_up") {
     reasons.push("Averages are stacked upward (MA5 above MA10 above MA20).");
   } else if (trend === "down" || trend === "strong_down") {
-    risks.push("Averages are stacked downward. Buying goes against the trend.");
+    risks.push("Averages are stacked downward.");
   }
 
   const bias = (price / ma5 - 1) * 100;
@@ -188,6 +196,61 @@ export class SampleAnalysis {
       { analysis },
       analysis.price_time,
     );
+  }
+
+  /** One page of every reading, filtered and sorted as `harness_analysis/scan.py` does it. */
+  scan({ trend, pattern, sector, text, sort, descending, offset, limit }: ScanQuery): Scan {
+    const rows = this.market.instruments.flatMap(({ symbol, name, sector }): ScanRow[] => {
+      const { instrument, price, technicals } = this.analyse(symbol);
+      if (!technicals) return [];
+      const { prev_close } = this.market.quote(symbol);
+      const { score, signal, trend, rsi } = technicals;
+      return [
+        {
+          instrument,
+          name,
+          sector,
+          price,
+          change_pct: round((price / prev_close - 1) * 100),
+          score,
+          signal,
+          trend,
+          rsi: rsi.rsi12,
+          volume_ratio: null,
+          pattern: null,
+          pattern_direction: null,
+        },
+      ];
+    });
+    const words = text.trim().toLowerCase();
+    const fits = rows
+      .filter(
+        (row) =>
+          (trend === null || row.trend === trend) &&
+          (pattern === null || row.pattern_direction === pattern) &&
+          (sector === null || row.sector === sector) &&
+          `${row.instrument} ${row.name}`.toLowerCase().includes(words),
+      )
+      .sort((a, b) => a.instrument.localeCompare(b.instrument));
+    const way = descending ? -1 : 1;
+    if (sort === "symbol") {
+      if (descending) fits.reverse();
+    } else fits.sort((a, b) => way * ((a[sort] ?? 0) - (b[sort] ?? 0)));
+    return {
+      rows: fits.slice(offset, offset + limit),
+      total: fits.length,
+      read: rows.length,
+      stocks: rows.length,
+      loading: false,
+      sectors: [...new Set(rows.map(({ sector }) => sector))].sort(),
+      session: isoDate(this.market.session),
+      price_time: null,
+      live: true,
+      synthetic: true,
+      source: SOURCE,
+      score_version: "1",
+      score_tested: false,
+    };
   }
 
   /** The sample keeps no record of past readings, so it has no changes to tell of. */

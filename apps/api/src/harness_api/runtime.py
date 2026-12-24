@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import gc
 import os
 import signal
 import sys
@@ -33,6 +34,13 @@ _STOP_SECONDS = 20.0
 _EXIT_SECONDS = 28.0
 
 
+def settle() -> None:
+    """Call it once what stays for good is loaded. Python then no longer walks through all of it to
+    look for garbage, which stopped the API for a third of a second with 500 stocks and for over a
+    second with 5,000. ``gc.unfreeze`` undoes it."""
+    gc.freeze()
+
+
 async def _always() -> bool:
     return True
 
@@ -48,6 +56,7 @@ class Process:
     def ready(self, check: Callable[[], Awaitable[bool]] = _always) -> None:
         """Call this once the process can do its job. ``check`` is asked on every ``/readyz``."""
         self._check = check
+        settle()
 
     async def is_ready(self) -> bool:
         return self._check is not None and not self.stop.is_set() and await self._check()

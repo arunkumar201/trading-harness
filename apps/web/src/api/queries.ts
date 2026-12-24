@@ -34,7 +34,6 @@ export const keys = {
   session: ["session"],
   services: ["services"],
   status: ["status"],
-  dailySources: ["daily-sources"],
   guide: ["guide"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
@@ -88,6 +87,8 @@ export const keys = {
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   layouts: ["layouts"],
+  integrations: ["integrations"],
+  integrationList: ["integrations", "all"],
   watchlist: ["watchlist"],
   workspace: ["workspace"],
   conversations: ["conversations"],
@@ -381,22 +382,32 @@ export const useServices = () => {
   });
 };
 
+/** Which integrations are on. Often enough that a screen follows an operator's switch in seconds. */
+export const useIntegrations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.integrations,
+    queryFn: ({ signal }) => api.getIntegrations({ signal }),
+    refetchInterval: 15 * SECOND,
+  });
+};
+
+/** All about each. Only an operator may ask. */
+export const useIntegrationList = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.integrationList,
+    queryFn: ({ signal }) => api.listIntegrations({ signal }),
+    refetchInterval: 15 * SECOND,
+  });
+};
+
 export const useStatus = () => {
   const api = useApi();
   return useQuery({
     queryKey: keys.status,
     queryFn: ({ signal }) => api.getStatus({ signal }),
     refetchInterval: 30 * SECOND,
-  });
-};
-
-/** The worker looks for new prices every 15 minutes. */
-export const useDailySources = () => {
-  const api = useApi();
-  return useQuery({
-    queryKey: keys.dailySources,
-    queryFn: ({ signal }) => api.getDailySources({ signal }),
-    refetchInterval: 5 * MINUTE,
   });
 };
 

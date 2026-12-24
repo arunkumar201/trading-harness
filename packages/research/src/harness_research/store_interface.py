@@ -9,7 +9,15 @@ from typing import Any, Protocol
 from harness.tools import ToolError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from harness_research.types import Heartbeat, Report, RunRecord, RunRequest, RunStatus
+from harness_research.types import (
+    Heartbeat,
+    Report,
+    RunRecord,
+    RunRequest,
+    RunStatus,
+    StepEvent,
+    StepState,
+)
 
 
 class QueueFull(ToolError):
@@ -49,6 +57,7 @@ class RunStore(Protocol):
         *,
         max_active: int,
         max_per_day: int,
+        max_active_all: int | None = None,
         trace_id: str = "",
         requested_by: str = "",
         skip: Sequence[str] = (),
@@ -56,6 +65,8 @@ class RunStore(Protocol):
         """Queue a run. ``(record, False)`` when this person's same request is already queued or
         running.
 
+        The first two limits are for this person, and ``max_active_all`` is for the whole
+        organisation.
         A new run starts with ``trace_id`` and ``skip`` saved. Raises :class:`QueueFull`.
         """
         ...
@@ -84,6 +95,16 @@ class RunStore(Protocol):
 
     async def save_state(self, run_id: str, owner: str, state: dict[str, Any]) -> bool:
         """Store the checkpoint. False, and nothing written, if ``owner`` no longer holds it."""
+        ...
+
+    async def add_step(
+        self, run_id: str, owner: str, step: str, state: StepState, detail: str = ""
+    ) -> bool:
+        """Add to the run's timeline. False, and nothing written, if ``owner`` lost the run."""
+        ...
+
+    async def steps(self, run_id: str, *, after: int = 0) -> list[StepEvent]:
+        """The timeline, oldest first, from the event behind the one with the id ``after``."""
         ...
 
     async def finish(

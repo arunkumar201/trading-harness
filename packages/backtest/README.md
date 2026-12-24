@@ -151,6 +151,6 @@ the last two dates in `bars.panel(...)`.
 - `check_lookahead` runs without a `universe`.
 - NSE charge rates start at April 2023 and BSE's at December 2022.
 - How a contract note rounds, and the depository (DP) charge, are not confirmed from an official
-  source. `harness_backtest.charges.SOURCES` marks them.
+  source. `harness.charges.SOURCES` marks them.
 
 Run the tests with `uv run pytest packages/backtest`.

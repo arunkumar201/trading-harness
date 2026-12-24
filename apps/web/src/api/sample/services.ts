@@ -1,5 +1,5 @@
-import type { ServicesData, StatusData, StatusPart } from "../types";
 import { isoDate } from "./market/session";
+import type { ServicesData, StatusData, StatusPart } from "../types";
 
 export const SAMPLE_SERVICES: ServicesData = {
   services: [

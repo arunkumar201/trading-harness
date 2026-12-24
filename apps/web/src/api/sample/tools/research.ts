@@ -4,11 +4,14 @@ import { labelOf } from "@/lib/instrument";
 import { ApiError } from "../../client";
 import type {
   ResearchPlan,
+  ResearchEvent,
+  ResearchOptions,
   ResearchReport,
   ResearchSide,
   ResearchStatus,
   ToolResult,
 } from "../../types";
+import { wait } from "../async";
 import { sampleEvents } from "../events";
 import { newId } from "../ids";
 import type { SampleMarket } from "../market/market";
@@ -35,6 +38,7 @@ const QUEUED_MS = 1000;
 const DONE_MS = 5000;
 const MAX_RUNS = 20;
 const SOURCE = "Research agents";
+const STEPS = ["price", "market", "company", "news", "risk", "review"];
 
 const areRuns = (value: unknown): value is SavedRun[] =>
   Array.isArray(value) && value.every((run) => isRecord(run) && typeof run["run_id"] === "string");
@@ -100,11 +104,58 @@ export class SampleResearch {
     return this.answer(`Research on ${labelOf(symbol)} started. Run id ${run.run_id}.`, run);
   }
 
+  /** No model, so there is no committee and nothing costs money. */
+  options(): ResearchOptions {
+    const terms = { max_cost_usd: 0, rounds: 1, runs_per_day: MAX_RUNS };
+    return {
+      model: null,
+      depths: [
+        { ...terms, depth: "standard", open: true, reason: null },
+        {
+          ...terms,
+          depth: "committee",
+          open: false,
+          reason: "The committee needs an AI model, and the sample has none.",
+        },
+      ],
+    };
+  }
+
+  /** The same steps as the backend's, by the clock. */
+  async *follow(run_id: string, signal?: AbortSignal): AsyncGenerator<ResearchEvent> {
+    const { created_at, skip = [] } = this.require(run_id);
+    const started = Date.parse(created_at) + QUEUED_MS;
+    const steps = STEPS.filter((name) => !skip.includes(name));
+    let id = 0;
+    const step = (name: string, state: "working" | "done", at: number): ResearchEvent => ({
+      type: "step",
+      step: { id: ++id, step: name, state, detail: "", at: new Date(at).toISOString() },
+    });
+    yield { type: "run", status: this.status(run_id), steps };
+    const each = (DONE_MS - QUEUED_MS) / steps.length;
+    for (const [i, name] of steps.entries()) {
+      for (const [state, at] of [
+        ["working", started + i * each],
+        ["done", started + (i + 1) * each],
+      ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- one step after the other is the point
+        await wait(at - this.now(), signal);
+        if (this.status(run_id) === "cancelled") {
+          yield { type: "run", status: "cancelled", steps };
+          return;
+        }
+        yield step(name, state, at);
+      }
+    }
+    yield { type: "run", status: this.status(run_id), steps };
+  }
+
   list({ limit = 10 }: { limit?: number }): ToolResult {
     const runs = this.runs.slice(0, limit).map((run) => ({
       run_id: run.run_id,
       symbol: run.symbol,
       question: run.question,
+      depth: "standard",
       status: this.status(run.run_id),
       created_at: run.created_at,
     }));
@@ -217,6 +268,7 @@ export class SampleResearch {
       ],
       points_to_weigh: points,
       synthetic: true,
+      debate: null,
     };
   }
 

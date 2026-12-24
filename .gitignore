@@ -3,6 +3,7 @@
 !.env.example
 
 .worldmonitor/
+.openbb/
 backups/
 .restore-test.*/
 data/

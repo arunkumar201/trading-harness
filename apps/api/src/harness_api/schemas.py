@@ -627,6 +627,9 @@ class AuditEntry(BaseModel):
     user_change: AuditUserChange | None = Field(
         description="Only for an admin, and only when a user was added, changed or removed."
     )
+    integration: str | None = Field(
+        description="The title of the integration that was turned on or off or got new settings."
+    )
 
 
 class AuditPage(BaseModel):
@@ -1326,6 +1329,8 @@ class DailySourceStatus(BaseModel):
 
     source: Literal["sample", "nse", "bse"]
     synthetic: bool
+    collecting: bool = Field(description="The worker asks for each new day")
+    on_screen: bool = Field(description="The app's prices are these")
     last_complete_session: date | None
     expected_session: date | None
     late: bool

@@ -3,7 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
+from collections.abc import (
+    AsyncGenerator,
+    Awaitable,
+    Callable,
+    Coroutine,
+    Mapping,
+    Sequence,
+)
 from typing import Any
 
 import orjson
@@ -27,6 +34,8 @@ _HISTORY_CHARS = 4000
 FAILED = "The assistant ran into a problem. Try again in a moment."
 
 STOPPED = "This answer was stopped before it was finished."
+SWITCHED_OFF = "AI chat was switched off, so this answer was stopped before it was finished."
+_LOOK_SECONDS = 0.5
 NOT_READ = "Your files are saved with this chat, but I did not read them: no AI model is connected."
 NOT_READ_BY_COMMANDS = "Your files are saved with this chat, but a command does not read them."
 ONLY_FILES = "See the attached files."
@@ -35,6 +44,10 @@ _ORDER_TOOLS = frozenset({"draft_paper_order", "place_paper_order", "cancel_pape
 
 Item = tuple[str, dict[str, Any]]
 Facts = Callable[[], Awaitable[Mapping[str, str]]]
+
+
+class _SwitchedOff(Exception):
+    """AI chat was turned off while it was answering."""
 
 
 async def _nothing() -> Mapping[str, str]:
@@ -56,6 +69,7 @@ class ChatService:
         runner: ToolRunner,
         agent: Agent | None,
         *,
+        agent_on: Callable[[], bool] = lambda: True,
         total_timeout: float,
         history_messages: int,
         names: Facts = _nothing,
@@ -69,6 +83,7 @@ class ChatService:
         self._store = store
         self._runner = runner
         self._agent = agent
+        self._agent_on = agent_on
         self._timeout = total_timeout
         self._history = history_messages
         self._names = names
@@ -142,6 +157,8 @@ class ChatService:
                 await self._answer(turn, history)
         except TimeoutError:
             failure = f"This took longer than {self._timeout:g} seconds, so I stopped."
+        except _SwitchedOff:
+            failure = SWITCHED_OFF
         except asyncio.CancelledError:
             if turn is not None:  # said in the saved chat, so half an answer can't pass for a whole
                 failure = STOPPED
@@ -197,7 +214,7 @@ class ChatService:
         return any(name in _ORDER_TOOLS or name.startswith("propose_") for name in last[1])
 
     def asks_the_model(self, message: str) -> bool:
-        return self._agent is not None and not is_command(message)
+        return self._agent is not None and self._agent_on() and not is_command(message)
 
     async def _answer(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         # Commands also work next to the agent: they are quicker and need no model call.
@@ -211,7 +228,19 @@ class ChatService:
         else:
             agent = await self._own_agent(turn.off) if self._own_agent else None
             said = [(role, text[:_HISTORY_CHARS]) for role, text in history]
-            await (agent or self._agent).run(turn, said)
+            await self._while_on((agent or self._agent).run(turn, said))
+
+    async def _while_on(self, answering: Coroutine[Any, Any, None]) -> None:
+        """An answer may take minutes and many calls, so turning AI chat off ends it at once."""
+        task = asyncio.create_task(answering)
+        try:
+            while not (await asyncio.wait({task}, timeout=_LOOK_SECONDS))[0]:
+                if not self._agent_on():
+                    raise _SwitchedOff
+            await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def _gate(self, message: str) -> TurnGate:
         return TurnGate(message, await self._names())
