@@ -50,7 +50,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from fractions import Fraction
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 
 from pydantic import BaseModel
 
@@ -153,6 +153,13 @@ class PositionView(BaseModel):
 class KillSwitchView(BaseModel):
     engaged: bool
     reason: str | None
+
+
+class DayResult(NamedTuple):
+    session: date
+    loss: Decimal
+    """Equity at the start of the session less equity now. Negative on a day in profit."""
+    limit: Decimal
 
 
 class AccountSnapshot(BaseModel):
@@ -866,6 +873,16 @@ class PaperAccount:
             trading_state_reason=self._state_reason,
             synthetic=self._synthetic,
             as_of=book.session,
+        )
+
+    def day_result(self) -> DayResult:
+        """What the account lost in its newest session, beside the limit that stops trading."""
+        self.refresh()
+        book = self._book
+        return DayResult(
+            session=book.opened or book.session,
+            loss=book.day_start_equity - self._equity(),
+            limit=self._limits.max_daily_loss,
         )
 
     def snapshot(self) -> AccountSnapshot:
@@ -1891,6 +1908,7 @@ __all__ = [
     "Actor",
     "ActorKind",
     "Clock",
+    "DayResult",
     "Difference",
     "DomainEvent",
     "IllegalTransition",

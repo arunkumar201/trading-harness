@@ -329,6 +329,7 @@ class AnnouncementsMeta(BaseModel):
     synthetic: bool
     rejected: int
     issues: list[str]
+    loaded: bool = Field(description="False when nothing is loaded, so the list is empty.")
 
 
 class AnnouncementList(BaseModel):

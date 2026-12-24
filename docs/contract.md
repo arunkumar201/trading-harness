@@ -88,7 +88,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/data/backfills` body `{"source":"sample\|nse\|bse","start":"2026-01-01","end":"2026-12-18"}` | `Backfill`, for an operator. Complete days are left alone, so asking again is safe, and one day as both dates retries it. 409 `integration_off` while the source is off, 422 for days without a holiday list or file |
 | `POST /api/v1/data/backfills/{id}/cancel` | `Backfill`, for an operator. A running one stops within seconds and keeps the days it has |
 | `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&country=IN&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail","synthetic"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"`. Off with nothing stored -> made-up headlines with `synthetic:true`, never stored, and none beside real prices (`MARKET_PROVIDER=bhavcopy`): then the list is empty and `detail` says so |
-| `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
+| `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`, or beside real prices no events and a `detail` that says the news is not loaded; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `GET /api/v1/macro/series` | `{"series":[MacroSeries],"meta":{"source","notice","terms_url","synthetic":bool}}`: the macro series that an operator chose. Show the notice and the link with them. `meta.synthetic` says that all of them are made up, see [Integrations](#integrations). 409 `integration_off` while OpenBB is off |
 | `GET /api/v1/macro/series/{id}?days=365` | `{"series":MacroSeries,"points":[{"date","value"}],"corrected":0,"links":[{"symbol"\|"sector","when_up":"up\|down\|unclear","strength","reason","source_url"}],"meta"}`. `links` are hand-written rules about a rise of the series, not forecasts. `days` is 30 to 3650 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
@@ -230,8 +230,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 
 // AnnouncementList: what a company told NSE. "category", "subject" and "attachment" are untrusted text.
 {"symbol":"INFY","announcements":[{"date":"2026-12-21","category":"Board Meeting","subject":"...","attachment":null|"https://..."}],
- "meta":{"source":"...","as_of":"ISO","synthetic":false,"rejected":0,"issues":[str]}}
-// It comes from the files of `oq sync-announcements`; with none, it is a made-up sample. "rejected" counts the invalid rows
+ "meta":{"source":"...","as_of":"ISO","synthetic":false,"rejected":0,"issues":[str],"loaded":true}}
+// It comes from the files of `oq sync-announcements`. With none, it is a made-up sample beside sample prices. Beside real
+// prices the list is then empty, with "loaded":false and the reason in "issues", and the service says `not_configured`. "rejected" counts the invalid rows
 // of the files. They hold a day and no time, so a row counts as public from the end of its day in India, or from when its
 // file was written if that was earlier.
 
@@ -475,10 +476,18 @@ with the routes below. Alerts are tools, run with
 - E-mail leaves through the server's own mail server, so nobody names a host. A webhook must be https and on the public internet. That is
   looked at when it is saved and again at every send, which goes to the address that was checked, and redirects are not followed.
 - The first organisation's own target takes the place of the one in the settings.
-- `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. On sample prices without the live feed, all are, and the `monitoring` service says `not_configured`, so the web app keeps price alerts in the browser.
+- `event` alerts hear of each newly loaded announcement (`"kinds":["announcement"]`, with its category as a tag) and each newly stored story
+  (`"kinds":["news"]`, with its category as a tag, for the stocks in its `impacts`), within about 30 seconds and once each, also after a
+  restart. What was there before the alert never fires it, nor does a story older than 6 hours or an announcement older than 5 days. They are
+  linked to NSE shares only, so another exchange's `instrument_id` is refused (400). What comes from sample announcements has `is_sample`
+  true and `[SAMPLE]` in the title, and never ends an alert that waits for real ones. Sample headlines fire nothing.
+- `daily_loss` alerts look at the organisation's own paper account every 30 seconds and fire once a session. The loss of a session counts until
+  the next one opens, because with daily prices it is known only after the close.
+- On sample prices without the live feed, alerts that need a price are refused (400), and the `monitoring` service says `not_configured`, so
+  the web app keeps price alerts in the browser.
 - With real daily prices and no live ones, the worker checks alerts once each evening, after the day's prices load, and never on the prices
   of an earlier session. It takes `price_level`, `percent_move` without `window_seconds`, and `volume_jump` with `"interval":"1d"`, which is
-  the day's volume beside the average of the last `lookback_bars` sessions. Others are refused (400), and so is `1d` for volume on live prices.
+  the day's volume beside the average of the last `lookback_bars` sessions. Others that need a price are refused (400), and so is `1d` for volume on live prices.
   A rule fires at most once for each session. The title and body name the day of the close, and the body has what the company told NSE that
   day. An alert whose `expires_at` is before the evening check misses that day's close.
 - One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.

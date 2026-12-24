@@ -639,7 +639,7 @@ describe("what could change this", () => {
         announcements: [
           { subject: "Board meets", date: "2026-12-17", category: "", attachment: null },
         ],
-        meta: { ...SAMPLE_META, as_of: "2026-12-17", rejected: 0, synthetic: false },
+        meta: { ...SAMPLE_META, as_of: "2026-12-17", rejected: 0, loaded: true, synthetic: false },
       }),
       ...withTools(reading()),
     });

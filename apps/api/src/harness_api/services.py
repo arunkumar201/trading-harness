@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from harness_api.ai.ledger import Ledger, Prices, paid_by
 from harness_api.ai.research import ResearchPolicy, feature_of
 from harness_api.ai.tracing import keep_in_house
+from harness_api.alert_events import AlertEvents
 from harness_api.alert_targets import AlertTargets
 from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
 from harness_api.assistant_memory import AssistantMemory
@@ -364,7 +365,7 @@ async def build_services(
     registry.register(StoredPaperConnector(papers.ours, provider))
     registry.register(worldmonitor)
     registry.switch_off(worldmonitor.name)
-    announcements = AnnouncementStore(clock=overrides.clock)
+    announcements = AnnouncementStore(clock=overrides.clock, samples=provider.synthetic)
     registry.register(AnnouncementsConnector(announcements))
     analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(QuoteConnector(analysis))
@@ -428,6 +429,7 @@ async def build_services(
         chat_model=model,
         model_name=settings.gemini_model,
         live_news=lambda: integrations.is_on("worldmonitor") and not worldmonitor.on_sample,
+        sample_news=provider.synthetic,
         trace_id=trace_id,
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,
@@ -622,6 +624,15 @@ async def build_services(
         await alerts.start()
         watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)
         _in_background(services, watch.run())
+        events = AlertEvents(
+            alerts,
+            sessions,
+            announcements=announcements,
+            papers=papers,
+            synthetic=provider.synthetic,
+            clock=overrides.clock,
+        )
+        _in_background(services, events.run())
     if trading and mail.on:
         _in_background(services, services.lead_messages.run())
     return services

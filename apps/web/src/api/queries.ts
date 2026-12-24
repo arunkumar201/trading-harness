@@ -496,6 +496,7 @@ export const useAnnouncements = (ticker: string) => {
     queryKey: keys.announcements(ticker),
     queryFn: ({ signal }) => api.getAnnouncements(ticker, { signal }),
     staleTime: 5 * MINUTE,
+    refetchInterval: 2 * MINUTE,
   });
 };
 
@@ -507,6 +508,7 @@ export const useAnnouncementFeed = (tickers: readonly string[] | null, enabled: 
     queryFn: ({ signal }) => api.getAnnouncementFeed(tickers, { signal }),
     enabled,
     staleTime: 5 * MINUTE,
+    refetchInterval: 2 * MINUTE,
   });
 };
 
