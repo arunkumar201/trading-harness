@@ -1019,8 +1019,8 @@ export type AuditEntry = From<
   "seq" | "at" | "actor" | "action" | "reason" | "limits_version" | "trace_id",
   { orders: AuditOrder[] }
 > &
-  /** Whose account or sign-in it is about, and for an admin what was done to that user. */
-  Partial<From<"AuditEntry", "user", { user_change: AuditUserChange | null }>>;
+  /** Whose account or sign-in it is about, for an admin what was done to that user, and which integration. */
+  Partial<From<"AuditEntry", "user" | "integration", { user_change: AuditUserChange | null }>>;
 
 export type AuditKind = "orders" | "safety" | "people" | "system";
 

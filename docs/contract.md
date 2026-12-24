@@ -183,6 +183,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 {"version":1,"name":"Morning","panels":["watchlist","orders"],"sizes":{"columns":{"left":19,"centre":58,"right":23}},
  "chart":{"timeframe":"1d"|null,"style":"candles|line"|null,"indicators":{"rsi":true}},
  "sections":null|{"left":["markets","movers"],"dock":["positions","orders"]}}
+// "sections" may hold "integration": ["vibe_factors"], the screen that the Integrations panel opens on.
 // "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
 // this field has none, or null: the places stay as they are.
 
@@ -272,9 +273,11 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // "actor" of a sign-in or sign-out is the session it began or ended, "session:asha:1a2b3c4d". A refused one is "anonymous", or
 // "anonymous:asha" when that name exists.
 // AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null,"orders":[AuditOrder],
-//   "user":"ravi"|null,"user_change":{"role_before":"viewer"|null,"role_after":"trader"|null,"done":["turned_off|turned_on|new_password|temporary_password"]}|null}
+//   "user":"ravi"|null,"user_change":{"role_before":"viewer"|null,"role_after":"trader"|null,"done":["turned_off|turned_on|new_password|temporary_password|new_email"]}|null,
+//   "integration":"Factor lab"|null}
 // "user" is whose account or sign-in it is about. "user_change" is there when an admin asks and a user was added, changed or
 //   removed: a role is null on the side that has none, and on both when it stayed the same.
+// "integration" is the title of the one that was turned on or off or got new settings.
 // AuditOrder {"id":str|null,"symbol","side","quantity"}: what the entry is about, as it was after the change. `id` is null for
 //   a draft, whose order only an admin sees. A sign-in, a stop and a change of limits have none.
 // Books = "ok|pending|differences|unreadable|unknown"

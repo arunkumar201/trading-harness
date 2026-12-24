@@ -2,9 +2,23 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from harness.tools import Health
+
 from harness_api.ai.caps import DATA_TERMS, gemini_key
 from harness_api.ai.settings import CommitteeSettings
 from harness_api.integrations.spec import IntegrationSpec
+
+if TYPE_CHECKING:
+    from harness_api.services import Services
+
+
+async def _check(services: Services, chosen: CommitteeSettings) -> tuple[Health, str]:
+    from harness_api.ai.probe import ask_model
+
+    return await ask_model(services, "committee")
+
 
 SPEC = IntegrationSpec(
     id="research_committee",
@@ -21,4 +35,5 @@ SPEC = IntegrationSpec(
     settings=CommitteeSettings,
     env=(gemini_key(),),
     setup="Put the key in .env as GEMINI_API_KEY and restart this app.",
+    check=_check,
 )

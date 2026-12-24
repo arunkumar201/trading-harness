@@ -404,7 +404,12 @@ describe("answers from the backend", () => {
           trace_id: "t",
           orders: [{ id: "o", symbol: "TCS", side: "BUY", quantity: 2 }],
           user: "ravi",
-          user_change: { role_before: "viewer", role_after: "trader", done: ["new_password"] },
+          user_change: {
+            role_before: "viewer",
+            role_after: "trader",
+            done: ["new_password", "new_email"],
+          },
+          integration: "Factor lab",
         },
       ],
       next: 9,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Coroutine, Mapping
 from typing import Any
 
 import orjson
@@ -26,9 +26,15 @@ _HISTORY_CHARS = 4000
 FAILED = "The assistant ran into a problem. Try again in a moment."
 
 STOPPED = "This answer was stopped before it was finished."
+SWITCHED_OFF = "AI chat was switched off, so this answer was stopped before it was finished."
+_LOOK_SECONDS = 0.5
 
 Item = tuple[str, dict[str, Any]]
 Facts = Callable[[], Awaitable[Mapping[str, str]]]
+
+
+class _SwitchedOff(Exception):
+    """AI chat was turned off while it was answering."""
 
 
 async def _nothing() -> Mapping[str, str]:
@@ -108,6 +114,8 @@ class ChatService:
                 await self._answer(turn, history)
         except TimeoutError:
             failure = f"This took longer than {self._timeout:g} seconds, so I stopped."
+        except _SwitchedOff:
+            failure = SWITCHED_OFF
         except asyncio.CancelledError:
             if turn is not None:  # said in the saved chat, so half an answer can't pass for a whole
                 failure = STOPPED
@@ -162,7 +170,20 @@ class ChatService:
         if self._agent is None or not self.asks_the_model(turn.message):
             await run_command(turn, [text for _, text in history])
         else:
-            await self._agent.run(turn, [(role, text[:_HISTORY_CHARS]) for role, text in history])
+            said = [(role, text[:_HISTORY_CHARS]) for role, text in history]
+            await self._while_on(self._agent.run(turn, said))
+
+    async def _while_on(self, answering: Coroutine[Any, Any, None]) -> None:
+        """An answer may take minutes and many calls, so turning AI chat off ends it at once."""
+        task = asyncio.create_task(answering)
+        try:
+            while not (await asyncio.wait({task}, timeout=_LOOK_SECONDS))[0]:
+                if not self._agent_on():
+                    raise _SwitchedOff
+            await task
+        finally:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
 
     async def _gate(self, message: str) -> TurnGate:
         return TurnGate(message, await self._names())

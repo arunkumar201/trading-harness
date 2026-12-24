@@ -171,6 +171,7 @@ async def test_every_change_is_audited_and_no_key_gets_out(
         log = (await client.get("/api/v1/audit")).json()["entries"]
         actions = [row["action"] for row in log if row["action"].startswith("integration.")]
         assert actions == ["integration.settings", "integration.on", "integration.off"]
+        assert {row["integration"] for row in log} == {"WorldMonitor"}
         assert fake.headers[-1]["x-worldmonitor-key"] == KEY  # so it is in use
         key = next(v for v in (await one(client))["env"] if v["name"] == "WORLDMONITOR_API_KEY")
         assert key["set"] is True and set(key) == {"name", "label", "required", "set"}

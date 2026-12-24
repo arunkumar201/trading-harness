@@ -70,6 +70,24 @@ async def test_chat_goes_to_commands_and_back_without_a_restart(connect: Connect
         assert "And again" in said(await client.ask("hello"))
 
 
+async def test_chat_off_ends_an_answer_that_is_being_written(connect: Connect) -> None:
+    quote = ("get_quote", {"symbol": "ZELQORA"})
+    model = ScriptedModel(steps=[Step("Let me look.", quote), Step("Too late.", wait=30)])
+    async with connect(model) as client:
+        asking = asyncio.create_task(client.ask("hello"))
+        async with asyncio.timeout(10):
+            while len(model.seen) < 2:  # noqa: ASYNC110 - the model has no event to wait on
+                await asyncio.sleep(0.02)
+            await change(client, "ai_chat", enabled=False)
+            events = await asking
+        assert events[-1][0] == "error" and "AI chat was switched off" in events[-1][1]["message"]
+        assert "Let me look" in said(events)
+        # The kept chat says so too, and the next question goes to the commands.
+        chat = await client.get(f"/api/v1/chat/conversations/{events[0][1]['id']}")
+        assert "AI chat was switched off" in chat.json()["messages"][-1]["content"]
+        assert "No AI model" in said(await client.ask("hello"))
+
+
 async def test_research_off_refuses_a_start_and_keeps_reports(connect: Connect) -> None:
     async with connect() as client:
         started = (await tool(client, "start_research", symbol="ZELQORA")).json()["data"]
@@ -103,10 +121,13 @@ async def test_the_committee_needs_its_own_switch_and_a_key(connect: Connect) ->
     async with connect() as client:
         refused = await tool(client, "start_research", symbol="ZELQORA", depth="committee")
         assert refused.status_code == 400 and "committee is switched off" in refused.text
+        test = (await client.post(f"{URL}/research_committee/test", json={})).json()
+        assert test["ok"] is False and "GEMINI_API_KEY" in test["detail"]
         view = await change(client, "research_committee", enabled=True)
         assert view["state"] == "needs_setup"
         options = (await client.get(OPTIONS)).json()["depths"][1]
-        assert options["open"] is False
+        # It is on, so telling them to turn it on would send them the wrong way.
+        assert options["open"] is False and "needs an AI model" in options["reason"]
     async with connect(gemini_api_key="not-a-real-key", research_in_api=False) as client:
         await change(client, "research_committee", settings={"rounds": 2, "max_cost_usd": 0.4})
         options = (await client.get(OPTIONS)).json()["depths"][1]
@@ -151,6 +172,13 @@ async def test_the_test_button_asks_the_model_and_counts_it(connect: Connect) ->
         reply = (await client.post(f"{URL}/ai_chat/test", json={})).json()
         assert reply["ok"] is True and "fraction of a cent" in reply["detail"]
         assert (await client.get(USAGE)).json()["rows"][0]["calls"] == 1
+        reply = (await client.post(f"{URL}/research_committee/test", json={})).json()
+        assert reply["ok"] is True
+        rows = (await client.get(USAGE)).json()["rows"]
+        assert {row["feature"]: row["calls"] for row in rows} == {"chat": 1, "committee": 1}
+        await change(client, "research_committee", settings={"monthly_usd": 0})
+        reply = (await client.post(f"{URL}/research_committee/test", json={})).json()
+        assert reply["ok"] is False and "spending limit" in reply["detail"]
 
 
 @pytest.fixture

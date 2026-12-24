@@ -27,7 +27,7 @@ _LEAD = re.compile(
 )
 _START = re.compile(
     r"(?:(?:start|run|do|begin|launch|kick off)\s+(?:(?:a|an|the|some|new|fresh|another|deep|"
-    r"full)\s+){0,3}(?:research|analysis|deep[- ]?dive)\b"
+    r"full|committee)\s+){0,3}(?:research|analysis|deep[- ]?dive)\b"
     r"|(?:start|begin)\s+(?:researching|analy[sz]ing)\b"
     r"|(?:research|analy[sz]e|investigate|deep[- ]?dive)\b(?!\s+(?:report|result|status|run)))"
 )

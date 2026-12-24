@@ -37,7 +37,8 @@ export function ResultView({ id, tried }: { id: string; tried: number }) {
           {run.result?.report.synthetic && <SampleBadge />}
         </h3>
         <p className="text-xs text-muted-foreground">
-          Return over the next {run.horizon} sessions, {run.stocks} stocks
+          Return over the next {run.horizon} {run.horizon === 1 ? "session" : "sessions"},{" "}
+          {run.stocks} stocks
           {run.sector && ` in ${run.sector}`}, {run.years} {run.years === 1 ? "year" : "years"} of
           prices
         </p>

@@ -21,7 +21,7 @@ async def _check(services: Services, chosen: ChatSettings) -> tuple[Health, str]
     """One tiny question to the model. It costs a fraction of a cent, and the ledger counts it."""
     from harness_api.ai.probe import ask_model
 
-    return await ask_model(services)
+    return await ask_model(services, "chat")
 
 
 SPEC = IntegrationSpec(
