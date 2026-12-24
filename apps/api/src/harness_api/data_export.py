@@ -43,11 +43,14 @@ from harness_api.db import (
     OrderDraftRow,
     OrderEventRow,
     OrderRow,
+    OrganisationRow,
     PaperAccountRow,
     PaperOrderRow,
     PositionRow,
     RiskLimitsRow,
     Sessions,
+    SubscriptionRow,
+    UsageRow,
     UserRow,
     WatchlistRow,
     WorldEventImpactRow,
@@ -55,6 +58,7 @@ from harness_api.db import (
 )
 from harness_api.http import ApiError
 from harness_api.runner import ToolRunner
+from harness_api.tenancy import SHARED, Tenant
 
 Kind = Literal["user", "owner", "local"]
 
@@ -71,6 +75,8 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("paper/risk_limits.json", RiskLimitsRow),
     ("paper/order_history.json", PaperOrderRow),
     ("paper/account_events.json", DomainEventRow),
+    ("plan/plan.json", SubscriptionRow),
+    ("plan/usage.json", UsageRow),
     ("research/models.json", ModelRow),
     ("research/forecasts.json", ForecastRow),
     ("research/news.json", WorldEventRow),
@@ -107,6 +113,7 @@ activity_head.json  the newest number and hash of that log
 paper/              the paper account. account_now.json has all of it: cash, holdings, orders, fills
                     and limits. The other files list the same as tables, and some are empty where
                     the app runs without a separate order process
+plan/               the plan of the workspace and what was used of it each month
 research/           forecast models, forecasts, news with the stocks it bears on, and price days
 alerts.json         price and indicator alerts, at most the newest 200
 private.json        how many private items each person has, not what is in them
@@ -114,7 +121,9 @@ private.json        how many private items each person has, not what is in them
 Times are in UTC. Amounts are text, so that no digit is lost. Each file is JSON.
 
 The activity log is a copy. Making this file changed nothing in the log but added one entry that
-says so. Each entry holds the hash of the one before it, so a change to an older entry shows.
+says so. Each entry holds the hash of the one before it, so a change to an older entry shows. On a
+server with several customers the numbers have gaps, and alerts.json is left out: those entries and
+alerts can be another customer's.
 
 Not in here:
 - passwords, two-step sign-in secrets and sessions
@@ -133,11 +142,32 @@ class DataExport:
         self._runner = runner
         self._busy = asyncio.Lock()
 
+    async def _check_apart(self, *tables: type[Base]) -> bool:
+        """Whether there are several customers. Refuses while a table can't tell them apart.
+
+        ``tenancy`` adds "of the caller's organisation" to every query on a ``Tenant``. On a table
+        that isn't one yet, with a second customer on board, a download would hold both.
+        """
+        async with self._sessions() as session:
+            customers = await session.scalar(select(func.count()).select_from(OrganisationRow))
+        if (customers or 0) <= 1:
+            return False
+        if any(not issubclass(t, Tenant) and t.__tablename__ not in SHARED for t in tables):
+            raise ApiError(
+                409,
+                "conflict",
+                "Downloads are off for now, because this server has more than one customer and "
+                "can't yet keep all of their records apart. Nothing was made.",
+            )
+        return True
+
     async def own(self, who: Caller) -> StreamingResponse:
+        await self._check_apart(AuditRow)  # the rest is found by the id of a person
         archive = await self._make("account.export", who, self._write_own)
         return archive.response("my-trading-data", datetime.now(UTC))
 
     async def everything(self, who: Caller) -> StreamingResponse:
+        await self._check_apart(AuditRow, *(table for _, table in _SHARED))
         archive = await self._make("data.export", who, self._write_all)
         return archive.response("trading-installation", datetime.now(UTC))
 
@@ -270,7 +300,8 @@ class DataExport:
         for name, table in _SHARED:
             query = select(table).order_by(*table.__table__.primary_key.columns)
             await archive.rows(name, self._read(query, _all_columns))
-        await archive.rows("alerts.json", self._alerts())
+        if not await self._check_apart():  # they are in a file without customers
+            await archive.rows("alerts.json", self._alerts())
         await archive.rows("private.json", self._private())
 
     async def _alerts(self) -> AsyncIterator[dict[str, Any]]:
@@ -300,7 +331,8 @@ class DataExport:
                     counts.setdefault(who, {})[what] = count
         known = {OWNER: "the owner", "token": "scripts", **names}
         for who, found in counts.items():
-            yield {"person": known.get(who, "someone who was removed"), **found}
+            if who in known:  # another may be of another customer, or was removed
+                yield {"person": known[who], **found}
 
     # --- reading ----------------------------------------------------------------------------------
 

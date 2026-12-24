@@ -1,6 +1,7 @@
 import {
   DatabaseIcon,
   DownloadIcon,
+  GaugeIcon,
   KeyRoundIcon,
   type LucideIcon,
   MonitorSmartphoneIcon,
@@ -14,6 +15,7 @@ import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
 import { UsersSection } from "@/features/admin";
+import { PlanPage } from "@/features/billing";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { backToWorkspace } from "@/lib/route";
 
@@ -76,6 +78,14 @@ const EVERYONES: Place[] = [
     lead: "Take a copy of what this workspace shares.",
     icon: DownloadIcon,
     page: ExportPage,
+    admin: true,
+  },
+  {
+    path: "/account/plan",
+    title: "Plan and usage",
+    lead: "What your plan has room for, and how much of it is in use.",
+    icon: GaugeIcon,
+    page: PlanPage,
     admin: true,
   },
 ];

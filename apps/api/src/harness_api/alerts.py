@@ -75,6 +75,10 @@ class Alerts:
         self._stop = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
 
+    async def active(self) -> int:
+        """How many alerts are on."""
+        return len(await asyncio.to_thread(self.service.alerts.active_revisions))
+
     def start(self) -> None:
         self._task = asyncio.create_task(self._run())
 

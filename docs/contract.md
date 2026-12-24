@@ -416,7 +416,7 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | Method and path | Body | Returns |
 |---|---|---|
 | `GET /api/v1/session` | | `SessionView`, always open |
-| `POST /api/v1/session` | `{"name":str\|null,"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 202 `{"next":"code"}` and a cookie `harness_login_step` when a code is needed; 401 `wrong_password`; 403 `account_off`; 429 after too many tries, with `Retry-After`; 409 `login_off` with no password set |
+| `POST /api/v1/session` | `{"name":str\|null,"password":str,"organisation"?:str\|null}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 202 `{"next":"code"}` and a cookie `harness_login_step` when a code is needed; 401 `wrong_password`; 403 `account_off`; 429 after too many tries, with `Retry-After`; 409 `login_off` with no password set |
 | `POST /api/v1/session/code` | `{"code":str}` | 204 and `harness_session`; 401 `wrong_code`, or 401 `unauthorized` when the five minutes after the password are over. The code is six digits from the authenticator app, or a recovery code |
 | `DELETE /api/v1/session` | | 204, cookies cleared |
 | `GET /api/v1/account` | | `AccountView`: your own login |
@@ -438,7 +438,8 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
 | `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
 
-`SessionView = {"required","authenticated","role":Role|null,"name":str|null,"next","setup","seconds_left","idle_seconds_left"}`:
+`SessionView = {"required","authenticated","role":Role|null,"name":str|null,"organisation":{"slug","name"}|null,"operator":bool,"next","setup",
+"seconds_left","idle_seconds_left"}`:
 
 - `next` is what this person does first: `"code"` (not authenticated yet), `"change_password"` or `"set_up_two_step"`. While it is
   one of the last two, `role` is null and every call but `/session` and `/account` gets 403 `step_required`.
@@ -450,10 +451,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users` and `/billing`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
-- **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
+- **admin** also changes limits, sets trading back to `ACTIVE`, manages users and chooses the plan.
 
 A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
 
@@ -464,6 +465,17 @@ Who is who:
 - Without a name it is the owner, an admin, with the password in `HARNESS_PASSWORD`. That password can't be changed in the app and has
   no second step, so keep it for emergencies once there are users.
 - A caller on this machine is an admin while there is no password, no token and no user.
+
+Organisations keep customers apart on one installation. Every installation starts with one, `default`, and most never have another:
+
+- `organisation` in the sign-in is the end of the organisation's sign-in address, `/o/<slug>`. Without it, it is the first one. An
+  unknown one gets the same 401 as a wrong password; a suspended one gets 403 `account_off`, after the right password only.
+- A user belongs to one organisation, and names are only taken within it. Whose data a call works with comes from the session and
+  from nothing in the request. Another organisation's id, name or key gets the 404 of one that doesn't exist.
+- The last admin, the user list and `LOGIN_ATTEMPTS_TOTAL` count within an organisation.
+- The nameless login, the token and this machine without a login belong to the first organisation.
+- `operator` says that this person runs the platform. It gives no access to any other organisation's data.
+- In code: every table is a `Tenant` or in `SHARED` (`harness_api/tenancy.py`), which adds the filter to every query.
 
 Passwords and codes:
 
@@ -504,14 +516,44 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
 - Your own: login, sessions, watchlist, layouts, chats, backtests, research, order drafts and what the activity log says about you.
-- The installation: users, the paper account, the activity log with every hash and its newest number, forecasts, models, news and
+- The installation (of an admin's own organisation): users, the paper account, the activity log with every hash and its newest number, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
 - Closing deletes the login, sessions, watchlist, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
   stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
 
-`/admin/export` covers the whole installation. Once an installation holds several customers, it must be cut to the caller's own.
+Both hold only the caller's organisation. While the server has a second organisation and a table that they read is neither a `Tenant` nor
+`SHARED`, they answer 409 and make nothing, so that no customer gets another's records.
+
+## Plans and usage
+
+For an admin, about their own organisation: each has a plan and counts of its own. No price is set and nothing is ever charged: `price` is null until the owner of the product chooses one, and the
+screen says "Price not set". No call takes a card.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /api/v1/billing` | | `BillingView` |
+| `POST /api/v1/billing/plan` | `{"plan":"team"}` | `BillingView`. Needs a login under 5 minutes old. 409 `conflict` when it can't be chosen, is the one in force, or has fewer seats or alerts than are in use |
+
+```jsonc
+// BillingView {"plan":Plan,"status":"active|trial|trial_ended","trial_ends_at":"ISO"|null,"month":"2026-12-01","resets_on":"2027-01-01",
+//   "usage":[{"meter":Meter,"used":int|null,"limit":int|null,"monthly":bool}],"plans":[Plan],"provider":{"name","sample":bool}|null}
+// Plan {"key":"unlimited|trial|team|business","name","about","limits":{Meter:int|null},"price":null,"trial_days":int|null}
+// Meter = "seats|alerts|assistant_messages|research_runs|backtests". A null `limit` is no limit.
+```
+
+- `BILLING_PROVIDER` is `none` by default: the plan is `unlimited`, `plans` is empty, `provider` is null and nothing is refused.
+  With `sample` a customer without a plan starts a trial, and a chosen plan counts at once. A real provider is another class behind
+  `harness_api/billing/provider.py`. While it still has to confirm a change, the answer to the call above has the old plan.
+- What goes past the plan is 403 `plan_limit` with a sentence that says what is used up and what to do. In a chat it is the error of
+  the tool. After the end of a trial, everything that is counted is refused so. The rest goes on: reading, paper orders, stops.
+- `seats` are the accounts that are turned on; the login without a name takes none. `alerts` are those that are active on the server,
+  not those a browser keeps when there are no live prices; it is null when this process has no alerts, and for every
+  organisation but the first, because the alerts are still one file for the whole server.
+- The other three count from the first of the month in India, for everyone in the organisation together. A message counts when it is sent, commands and
+  retries too, and deleting a chat gives nothing back. A backtest that was done before, a request for research that is already
+  waiting and work that doesn't start are not counted.
 
 ## Orders from chat: a draft, then a person confirms
 

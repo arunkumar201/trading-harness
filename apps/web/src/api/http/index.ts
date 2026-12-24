@@ -12,6 +12,7 @@ import {
   userList,
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
+import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
@@ -307,6 +308,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+    getBilling: ({ signal } = {}) => http.json("/api/v1/billing", billing, { signal }),
+    changePlan: (plan) =>
+      http.json("/api/v1/billing/plan", billing, {
+        method: "POST",
+        body: { plan } satisfies RequestBody<"PlanRequest">,
+      }),
     getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
     setLimits: (limits, reason) =>
       http.json("/api/v1/paper/limits", limitsOf, { method: "POST", body: { limits, reason } }),

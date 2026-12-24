@@ -44,6 +44,11 @@ const noAccount = () =>
 const noAdmin = () =>
   Promise.reject(new ApiError("unsupported", "The sample has no users and its limits are fixed."));
 
+const noPlans = () =>
+  Promise.reject(
+    new ApiError("unsupported", "The sample runs in this browser and has no plans or limits."),
+  );
+
 const DEFAULT_SEED = 2026;
 const MAX_PIECE_MS = 25;
 
@@ -221,6 +226,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     removeUser: noAdmin,
     signOutUser: noAdmin,
     resetTwoStep: noAdmin,
+    getBilling: noPlans,
+    changePlan: noPlans,
     getLimits: noAdmin,
     setLimits: noAdmin,
   };

@@ -57,6 +57,7 @@ export const keys = {
   limits: ["paper", "limits"],
   users: ["users"],
   permissions: ["permissions"],
+  billing: ["billing"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -117,6 +118,16 @@ export const usePermissions = () => {
     queryKey: keys.permissions,
     queryFn: ({ signal }) => api.listPermissions({ signal }),
     staleTime: Infinity,
+  });
+};
+
+/** The customer's plan and what is used of it. */
+export const useBilling = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.billing,
+    queryFn: ({ signal }) => api.getBilling({ signal }),
+    refetchInterval: 30 * SECOND,
   });
 };
 

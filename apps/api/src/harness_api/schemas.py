@@ -23,6 +23,7 @@ from pydantic import (
     model_validator,
 )
 
+from harness_api.billing.plans import Meter, PlanKey
 from harness_api.context import Role, Step
 from harness_api.errors import ErrorCode
 from harness_api.worldmonitor.normalise import Event
@@ -126,11 +127,22 @@ class GuideView(BaseModel):
     you: list[GuideStep] = Field(description="Only what this person's role may do.")
 
 
+class OrganisationView(BaseModel):
+    """The organisation of whoever asks."""
+
+    slug: str = Field(description="The end of its sign-in address, `/o/<slug>`.")
+    name: str
+
+
 class SessionView(BaseModel):
     required: bool
     authenticated: bool = Field(description="Also true while `next` still has to be done.")
     role: Role | None = Field(description="Null while `next` still has to be done.")
     name: str | None = Field(description="Null for the owner and for scripts.")
+    organisation: OrganisationView | None = Field(
+        default=None, description="Where this person belongs. Null for scripts."
+    )
+    operator: bool = Field(default=False, description="May manage the organisations.")
     next: Step | None = Field(
         default=None,
         description="What this person does first. Until then every other call is refused.",
@@ -635,6 +647,11 @@ class LoginRequest(_Body):
     # Any text, so that a wrong name gets the same answer as a wrong password.
     name: Annotated[str, BeforeValidator(_user_name)] | None = Field(default=None, max_length=200)
     password: SecretStr = Field(min_length=1, max_length=1024)
+    organisation: str | None = Field(
+        default=None,
+        max_length=64,
+        description="From its sign-in address, `/o/<organisation>`. Without one, the first.",
+    )
 
 
 class CodeRequest(_Body):
@@ -883,3 +900,49 @@ class ExportRequest(_Body):
 
 class CloseAccountRequest(_Body):
     name: str = Field(max_length=32, description="Your own name, typed to be sure.")
+
+
+class PlanLimits(BaseModel):
+    """The most of each. Null: no limit."""
+
+    seats: int | None
+    alerts: int | None
+    assistant_messages: int | None
+    research_runs: int | None
+    backtests: int | None
+
+
+class PlanView(BaseModel):
+    key: PlanKey
+    name: str
+    about: str
+    limits: PlanLimits
+    price: str | None = Field(description="Null until the owner of the product sets one.")
+    trial_days: int | None
+
+
+class UsageView(BaseModel):
+    meter: Meter
+    used: int | None = Field(description="Null when it can't be counted here.")
+    limit: int | None = Field(description="Null: no limit.")
+    monthly: bool = Field(description="Starts again each month. The others are what is in use now.")
+
+
+class BillingProviderView(BaseModel):
+    name: str
+    sample: bool = Field(description="Nothing is charged.")
+
+
+class BillingView(BaseModel):
+    plan: PlanView
+    status: Literal["active", "trial", "trial_ended"]
+    trial_ends_at: datetime | None
+    month: date = Field(description="Its first day. Months are those of India.")
+    resets_on: date
+    usage: list[UsageView]
+    plans: list[PlanView] = Field(description="Empty when this server sells none.")
+    provider: BillingProviderView | None
+
+
+class PlanRequest(_Body):
+    plan: PlanKey

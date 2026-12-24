@@ -34,6 +34,7 @@ from harness_api.auth.roles import (
     role_for,
 )
 from harness_api.auth.streams import while_allowed
+from harness_api.billing import Meter
 from harness_api.context import Caller, Role
 from harness_api.data_status import daily_status
 from harness_api.db import is_database_down, is_up
@@ -261,7 +262,12 @@ def may_run_tool(app: App, name: Id, who: Who) -> None:
 async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response:
     if name not in {tool.name for tool in app.registry.tools()}:
         raise ApiError(404, "not_found", "There is no tool with that name.")
-    return json_response(await app.runner.run(name, body.arguments))
+    try:
+        return json_response(await app.runner.run(name, body.arguments))
+    except ToolError as error:
+        if isinstance(why := error.__cause__, ApiError) and why.code == "plan_limit":
+            raise why from None  # so that the screen can tell it from a failure
+        raise
 
 
 @api.get(
@@ -780,6 +786,8 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         body.conversation_id
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
+    async with app.billing.use(Meter.ASSISTANT_MESSAGES):
+        pass  # counted when it is sent, whatever becomes of the answer
     return _event_stream(
         app,
         request,

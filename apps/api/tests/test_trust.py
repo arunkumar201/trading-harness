@@ -11,7 +11,17 @@ from typing import Any
 import httpx
 from api_support import Client, Connect, client_for
 from harness_api.audit import verify
-from harness_api.db import AuditRow, ConversationRow, JobRow, MessageRow, UserRow, WatchlistRow
+from harness_api.data_export import _SHARED as EXPORTED
+from harness_api.db import (
+    AuditRow,
+    ConversationRow,
+    JobRow,
+    MessageRow,
+    OrganisationRow,
+    UserRow,
+    WatchlistRow,
+)
+from harness_api.tenancy import SHARED, Tenant
 from sqlalchemy import func, select, update
 
 PASSWORD = "correct horse battery"
@@ -124,6 +134,20 @@ async def test_the_installation_without_anyones_private_work(connect: Connect) -
         log, head = found["activity_log.json"], found["activity_head.json"]
         assert (log[-1]["seq"], log[-1]["hash"]) == (head["number"], head["hash"])
         assert log[-1]["action"] == "data.export"
+
+
+async def test_no_download_mixes_two_customers(connect: Connect) -> None:
+    """It works again by itself once every table that it reads knows whose its rows are."""
+    async with connect(harness_password=PASSWORD) as client:
+        owner = await sign_in(client, None)
+        await person(owner, "asha", "admin")
+        async with client.services.sessions.begin() as session:
+            other = OrganisationRow(id="b", slug="b", name="B", created_at=datetime.now(UTC))
+            session.add(other)
+        tables = [AuditRow, *(table for _, table in EXPORTED)]
+        apart = all(issubclass(t, Tenant) or t.__tablename__ in SHARED for t in tables)
+        reply = await owner.post(f"{API}/admin/export", json={})
+        assert reply.status_code == (200 if apart else 409)
 
 
 async def test_closing_an_account(connect: Connect) -> None:

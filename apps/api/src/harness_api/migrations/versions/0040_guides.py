@@ -1,10 +1,10 @@
 """Who closed the first-steps guide, and the right to erase what a person leaves behind.
 
 Only adds, so the version before this one keeps working next to it. The numbers up to 0039 are kept
-for branches that are written at the same time.
+for other branches.
 
 Revision ID: 0040
-Revises: 0018
+Revises: 0030
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0040"
-down_revision = "0018"
+down_revision = "0030"
 branch_labels = None
 depends_on = None
 
@@ -26,6 +26,7 @@ def upgrade() -> None:
         "guides",
         sa.Column("owner", sa.String(32), primary_key=True),
         sa.Column("hidden_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("organisation_id", sa.String(32), nullable=False, server_default="default"),
     )
     if op.get_bind().dialect.name == "postgresql":
         op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON guides TO harness_api")

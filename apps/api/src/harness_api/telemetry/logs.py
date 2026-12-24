@@ -11,7 +11,7 @@ import orjson
 import structlog
 from structlog.typing import EventDict, Processor, WrappedLogger
 
-from harness_api.context import caller
+from harness_api.context import FIRST_ORGANISATION, caller
 
 # scripts/trace.sh sorts the lines as text, so the time comes first.
 _FIRST = ("ts", "level", "event", "process", "trace_id")
@@ -48,6 +48,9 @@ def _add_where(process: str) -> Processor:
         event.setdefault("process", process)
         if trace_id := caller().trace_id:
             event.setdefault("trace_id", trace_id)
+        # Without one it is the first organisation, which most installations never add to.
+        if (organisation := caller().organisation_id) != FIRST_ORGANISATION:
+            event.setdefault("organisation", organisation)
         first = {key: event.pop(key) for key in _FIRST if key in event}
         return {**first, **event}
 
