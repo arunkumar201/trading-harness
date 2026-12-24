@@ -272,13 +272,17 @@ export const useOrderHistory = () => {
   });
 };
 
-/** Grows by one point for each session, so there is no need to ask often. */
-export const usePerformance = () => {
+/**
+ * Grows by one point for each session, so there is no need to ask often. Only when the account is
+ * already in another session than this answer, `session`, is it asked again right away.
+ */
+export const usePerformance = (session?: string) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.performance,
     queryFn: ({ signal }) => api.getPerformance({ signal }),
-    refetchInterval: MINUTE,
+    refetchInterval: ({ state: { data } }) =>
+      data && session && data.as_of !== session ? 2 * SECOND : MINUTE,
   });
 };
 
