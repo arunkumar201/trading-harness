@@ -4,12 +4,12 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from harness.charges import BROKERAGE, broker_charges
 from harness.market import SyntheticProvider
 from harness.research import BacktestReport, BacktestSpec
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.tools import ToolError
 from harness_backtest import RankedStrategy, plan_run, run_spec
-from harness_backtest.charges import BROKERAGE, broker_charges
 from oq_backtest.costs import resolve_config
 
 SPEC = BacktestSpec(lookback=60)

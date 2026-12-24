@@ -46,10 +46,10 @@ from decimal import Decimal
 from fractions import Fraction
 from typing import Any, Literal
 
-from oq_backtest.costs import compute_costs, resolve_config
 from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, CLOSE_PRICE_WINDOW, IST, SessionCalendar
+from harness.charges import BROKERAGE, broker_charges
 from harness.domain import ChargeableTrade, Price, Quantity
 from harness.events import DomainEvent, EventType, stable_id
 from harness.exchange import ExchangeRules, with_rule
@@ -234,8 +234,9 @@ class PaperAccount:
         self._provider = provider
         self._synthetic = provider.synthetic
         self._limits = limits or RiskLimits()
+        if costs != "zero" and costs not in BROKERAGE:
+            raise ValueError(f"costs must be zero or one of {', '.join(BROKERAGE)}, not {costs!r}")
         self._cost_name = costs
-        self._costs = resolve_config(costs)
         self._slippage_bps = exact(slippage_bps)
         self._clock = clock
         # Counting every weekday can only make prices look older than they are, never newer.
@@ -900,14 +901,12 @@ class PaperAccount:
         band, tick = limits.band(order.symbol), limits.tick(order.symbol)
         return band_block(order.side, last, *band_limits(previous, band, tick))
 
-    def _charges(self, side: Side, value: Decimal) -> Decimal:
-        buy, sell = (float(value), 0.0) if side == "BUY" else (0.0, float(value))
-        return money(compute_costs(buy, sell, self._costs).total)
-
     def _cost(self, order: Order, quantity: int, price: Decimal) -> Decimal:
         """The charges on a fill of ``order``: the exchange's rates of the day, when there are."""
         if self._rules is None:
-            return self._charges(order.side, price * quantity)
+            dp = order.side == "BUY" or not self._sold_on_day(order.symbol)
+            value = money(price) * quantity
+            return broker_charges(self._day, order.side, value, self._cost_name, dp=dp).total
         price = money(price)
         if price <= 0:  # no price yet, and the checks refuse the order for that
             return ZERO

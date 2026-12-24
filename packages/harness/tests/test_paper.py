@@ -78,9 +78,9 @@ def test_buy_pays_slippage_and_charges() -> None:
     order = filled(acc, buy(quantity=100))
     assert order.status == "COMPLETE"
     assert order.average_price == Decimal("100.05")
-    # STT 10.005 + exchange 0.2971 + SEBI 0.01 + GST 0.0553 + stamp 1.5008
-    assert order.charges == Decimal("11.87")
-    assert acc.snapshot().cash == 1_000_000 - 10_005 - Decimal("11.87")
+    # On 2 January 2024: STT 10.01 + exchange 0.34 + SEBI 0.01 + GST 0.06 + stamp 1.50
+    assert order.charges == Decimal("11.92")
+    assert acc.snapshot().cash == 1_000_000 - 10_005 - Decimal("11.92")
     reconcile(acc)
 
 
@@ -367,9 +367,9 @@ def test_money_is_exact_text_in_json() -> None:
     shown = json.loads(acc.snapshot().model_dump_json())
     # A JSON number would arrive as 9007199254729...: a float has no room for these paise.
     assert shown["starting_cash"] == "9007199254740993.01"
-    assert shown["cash"] == "9007199254730976.14"
+    assert shown["cash"] == "9007199254730976.09"
     (order,), (position,) = shown["orders"], shown["positions"]
-    assert (order["average_price"], order["charges"], order["price"]) == ("100.05", "11.87", None)
+    assert (order["average_price"], order["charges"], order["price"]) == ("100.05", "11.92", None)
     assert (position["market_value"], position["unrealised_pnl"]) == ("10000.00", "-5.00")
     assert (shown["limits"]["max_order_value"], shown["limits"]["tick_size"]) == (
         "1000000000.00",

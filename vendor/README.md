@@ -40,5 +40,7 @@ the others has a GitHub issue.
 - \* `oq_broker.paper` takes no charges, never checks for enough cash, fills stop orders without waiting
   for the trigger, never fills a resting limit order later, lets you sell delivery shares you don't
   hold, and doesn't lower holdings when you sell.
-- `oq_data.bhavcopy` switches to the newer NSE file format in July 2020. Check that date against real files.
+- \* `oq_data.bhavcopy` switches to the newer NSE file format in July 2020, four years early, so its
+  addresses for July 2020 to July 2024 are wrong. `harness_market` downloads the files itself, with the
+  date from NSE circular 62424 (8 July 2024). Don't use `oq sync` for those years.
 - `oq_backtest.costs.TaxConfig` holds capital gains rates from before the July 2024 budget.
