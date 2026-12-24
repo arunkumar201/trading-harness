@@ -141,6 +141,12 @@
       "title": "Trace Id",
       "type": "string"
     },
+    "organisation_id": {
+      "default": "default",
+      "minLength": 1,
+      "title": "Organisation Id",
+      "type": "string"
+    },
     "payload": {
       "$ref": "#/$defs/OrderInitialized"
     }

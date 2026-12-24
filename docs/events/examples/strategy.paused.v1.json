@@ -6,6 +6,7 @@
   "stream_key": "paper-main",
   "sequence": 18,
   "trace_id": "example-trace",
+  "organisation_id": "default",
   "payload": {
     "strategy_id": "momentum",
     "fills": 20

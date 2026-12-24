@@ -23,6 +23,10 @@ OWNER = "owner"
 FIRST_ORGANISATION = "default"
 """The id of the organisation that every installation starts with. Most never have another."""
 
+PLATFORM = "platform"
+"""Whose audit rows are about the installation itself, such as a new organisation. It is no
+organisation: nobody belongs to it, and only an operator reads them."""
+
 
 class Role(StrEnum):
     """What a caller may do. Each role may also do what the ones before it may."""

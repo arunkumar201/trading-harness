@@ -34,6 +34,7 @@ from sqlalchemy import (
     UniqueConstraint,
     event,
     false,
+    func,
     make_url,
     or_,
     text,
@@ -224,7 +225,7 @@ class OutboxRow(Tenant, Base):
     published_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
-class AuditRow(Base):
+class AuditRow(Tenant, Base):
     """See ``harness_api.audit``. The database refuses UPDATE and DELETE here."""
 
     __tablename__ = "audit_log"
@@ -242,6 +243,12 @@ class AuditRow(Base):
     previous_hash: Mapped[str] = mapped_column(String(64))
     hash: Mapped[str] = mapped_column(String(64))
     target: Mapped[str | None] = mapped_column(String(64))  # an account, draft or session id
+    # None is from before the organisations, and then the first one's.
+    organisation_id: Mapped[str | None] = mapped_column(String(32))  # type: ignore[assignment]
+
+    @classmethod
+    def of(cls, organisation: str) -> ColumnElement[bool]:
+        return func.coalesce(cls.organisation_id, FIRST_ORGANISATION) == organisation
 
 
 class AuditHeadRow(Base):

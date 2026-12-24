@@ -37,6 +37,9 @@ class EventEnvelope[P: Payload](BaseModel):
     sequence: int = Field(ge=1)
     """Rises by one with each event of the same ``stream_key``, so a gap shows a lost event."""
     trace_id: str = Field(min_length=1)
+    organisation_id: str = Field(default="default", min_length=1)
+    """Whose event it is. A consumer works for that customer and shows it to no other. What is about
+    a price or a feed, and an event from before there were several customers, has the default."""
     payload: P
 
     @model_validator(mode="after")

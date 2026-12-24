@@ -37,7 +37,7 @@ from starlette.types import Scope
 from harness_api.audit import Audit
 from harness_api.auth import two_step
 from harness_api.auth.users import Users
-from harness_api.context import FIRST_ORGANISATION, Caller, Role, Step, acting_as, caller
+from harness_api.context import FIRST_ORGANISATION, PLATFORM, Caller, Role, Step, acting_as, caller
 from harness_api.db import (
     LoginAttemptRow,
     LoginSessionRow,
@@ -237,7 +237,7 @@ class Logins:
             right = same_secret(password, self._password or "")
         if not right:
             # The name is only noted when it exists: people type a password there by mistake.
-            with _within(FIRST_ORGANISATION if organisation is None else organisation.id):
+            with _within(PLATFORM if organisation is None else organisation.id):
                 await self.note_refusal("session.refused", device.client, user, last)
             what = "password" if name is None else "name or password"
             raise ApiError(401, "wrong_password", f"That {what} isn't right.")

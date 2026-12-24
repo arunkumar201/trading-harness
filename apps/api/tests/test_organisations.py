@@ -15,13 +15,14 @@ from typing import Any
 
 import pytest
 from api_support import Client, Connect, client_for
+from harness_api.audit import verify
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as, caller
 from harness_api.db import Base, OrganisationRow
 from harness_api.tenancy import ELSEWHERE, OPENS, SHARED, Tenant
 from harness_api.worker.queue import JobQueue, NewJob
 from harness_api.worker.runner import JobRunner, Run
 from harness_research import metadata as research_metadata
-from sqlalchemy import insert, update
+from sqlalchemy import insert, text, update
 
 PASSWORD = "correct horse battery"
 OTHER_PASSWORD = "another horse battery"
@@ -296,3 +297,35 @@ async def test_an_account_refuses_to_work_for_another_organisation(connect: Conn
             assert first.services.paper is not paper
             with pytest.raises(RuntimeError, match="another organisation"):
                 await paper.snapshot()
+
+
+async def test_the_activity_log_is_each_organisations_own(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        order = (await first.post(ORDERS, json=ORDER)).json()["id"]
+        await other.post("/api/v1/paper/trading-state", json={"state": "HALTED", "reason": "Lunch"})
+        await sign_in(client_for(first), "asha", "wrong password", "gamma")
+        logs = [(await client.get("/api/v1/audit")).json()["entries"] for client in (first, other)]
+        actions = [{entry["action"] for entry in log} for log in logs]
+        assert "order.place" in actions[0] and "order.place" not in actions[1]
+        assert "trading.halted" in actions[1] and "trading.halted" not in actions[0]
+        assert order not in str(logs[1])
+        assert {e["seq"] for e in logs[0]}.isdisjoint(e["seq"] for e in logs[1])
+        # The stranger at an address that is nobody's is in neither.
+        assert all("session.refused" not in seen for seen in actions)
+        assert (await verify(first.services.sessions)).ok  # one chain through all of them
+
+
+async def test_a_row_can_not_be_moved_to_another_organisation(connect: Connect) -> None:
+    async with two(connect) as (first, _):
+        async with first.services.sessions.begin() as session:
+            for trigger in await session.scalars(
+                text(
+                    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_log'"
+                )
+            ):
+                await session.execute(text(f"DROP TRIGGER {trigger}"))
+            await session.execute(
+                text("UPDATE audit_log SET organisation_id = 'default' WHERE organisation_id = :b"),
+                {"b": BETA},
+            )
+        assert not (await verify(first.services.sessions)).ok

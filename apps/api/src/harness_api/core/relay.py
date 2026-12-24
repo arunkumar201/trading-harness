@@ -154,7 +154,7 @@ class OutboxRelay:
             reach("before_publish")
             for row in rows:
                 try:
-                    event = to_envelope(row.payload)
+                    event = to_envelope(row.payload, row.organisation_id)
                 except (LookupError, ValueError):
                     # It would fail for ever and hold up all that follow. It stays in domain_events.
                     log.exception("outbox_event_unreadable", id=row.event_id, type=row.type)

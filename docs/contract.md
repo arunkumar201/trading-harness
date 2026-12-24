@@ -247,6 +247,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   never worked out again from later prices. `max_drawdown` is 0 or below. `volatility` and `sharpe` are for 252 sessions,
 //   with a risk-free rate of 0. The benchmark holds every stock listed today in equal weight, rebalanced daily, without charges,
 //   from 100. `excess_return` is `total_return` less the benchmark's.
+// Only the entries of your own organisation. The numbers run through all of them, so they have gaps where another organisation has some.
 // "actor" of a sign-in or sign-out is the session it began or ended, "session:asha:1a2b3c4d". A refused one is "anonymous", or
 // "anonymous:asha" when that name exists.
 // AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null,"orders":[AuditOrder],

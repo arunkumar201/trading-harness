@@ -6,6 +6,7 @@
   "stream_key": "sample",
   "sequence": 1,
   "trace_id": "example-trace",
+  "organisation_id": "default",
   "payload": {
     "provider": "sample",
     "stale_instruments": 31,

@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.context import OWNER, caller
 from harness_api.db import AuditHeadRow, AuditRow, Sessions
+from harness_api.tenancy import across
 
 GENESIS = "0" * 64
 _FIELDS = (
@@ -37,7 +38,8 @@ _FIELDS = (
     "limits_version",
     "code_version",
     "trace_id",
-    "target",  # the last one, see _hash
+    "target",
+    "organisation_id",  # the last two, see _hash
 )
 
 
@@ -61,8 +63,11 @@ def _hash(previous: str, values: dict[str, Any]) -> str:
         else value
         for name in _FIELDS
     ]
-    if values["target"] is None:
-        fields.pop()  # as it was before migration 0007, so older rows still fit
+    # As it was before migrations 0024 and 0007, so older rows still fit.
+    if values["organisation_id"] is None:
+        fields.pop()
+        if values["target"] is None:
+            fields.pop()
     return hashlib.sha256(previous.encode() + orjson.dumps(fields)).hexdigest()
 
 
@@ -114,6 +119,7 @@ class Audit:
             "limits_version": limits_version,
             "code_version": self._code,
             "trace_id": who.trace_id or None,
+            "organisation_id": who.organisation_id,
         }
         digest = _hash(head.hash, values)
         await session.execute(
@@ -286,6 +292,7 @@ async def read_page(
     kind: Kind | None = None,
 ) -> tuple[list[AuditRow], int | None]:
     """Up to ``limit`` rows older than ``before``, newest first, and where the next page starts.
+    Only those of the caller's organisation. The numbers have gaps where others have rows.
 
     ``since`` and ``until`` are days in India, both included.
     """
@@ -309,8 +316,14 @@ async def verify(sessions: Sessions) -> AuditCheck:
     """Walk the whole chain and report the first row that was changed, removed or added.
 
     The head is read first and only rows up to it are compared with it, so rows that other
-    processes write in the meantime are not mistaken for damage.
+    processes write in the meantime are not mistaken for damage. This reads the rows of every
+    organisation, so it is for whoever runs the server.
     """
+    with across("audit"):
+        return await _verify(sessions)
+
+
+async def _verify(sessions: Sessions) -> AuditCheck:
     async with sessions() as session:
         head = (await session.execute(select(AuditHeadRow.seq, AuditHeadRow.hash))).one_or_none()
         if head is None:
