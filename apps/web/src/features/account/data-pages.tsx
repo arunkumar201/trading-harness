@@ -38,7 +38,7 @@ export function OwnDataPage() {
         <Holds
           title="In the file"
           items={[
-            "Your name, role and sign-ins",
+            "Your name, e-mail address, role and sign-ins",
             "Your watchlist and saved layouts",
             "Your chats, every message",
             "Your backtests, research and order drafts",
@@ -69,7 +69,7 @@ export function ExportPage() {
         <Holds
           title="In the file"
           items={[
-            "Everyone with an account, and their role",
+            "Everyone with an account, their e-mail address and role",
             "The paper account: cash, holdings, orders, fills and limits",
             "The whole activity log, with the hash of each entry",
             "Forecasts, their models, news and alerts",

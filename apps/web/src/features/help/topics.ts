@@ -117,7 +117,7 @@ export const TOPICS: readonly Topic[] = [
     ],
     good: [
       "Alerts are shared: everyone in the workspace sees them.",
-      "Messages by Telegram, e-mail or webhook go to one place for the whole workspace, set up by whoever runs the server.",
+      "Messages by Telegram, e-mail or webhook go to one place for the whole workspace, which an admin sets under Account, Where alerts go.",
     ],
     open: { title: "Open alerts", to: "/?panel=alerts" },
     role: "trader",

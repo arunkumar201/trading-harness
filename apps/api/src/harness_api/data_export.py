@@ -1,7 +1,9 @@
 """Downloads of what the app holds: your own data, or what your organisation shares.
 
 Whose rows a query finds is decided in ``tenancy``, so each download holds one organisation, and
-the public prices, news and forecasts that every organisation sees. Two more rules decide what goes in. A secret never does: no password hash, authenticator secret,
+the public prices, news and forecasts that every organisation sees.
+
+Two more rules decide what goes in. A secret never does: no password hash, authenticator secret,
 recovery code or session key. And nobody gets another person's private work: chats, backtests,
 research and order drafts are only in the download of whoever made them, for an admin too.
 """
@@ -87,7 +89,7 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
 _OWN_README = """Your data from Trading harness
 Made {at} IST for {who}.
 
-profile.json        your login: name, role and dates
+profile.json        your login: name, e-mail address, role and dates
 sessions.json       where you are signed in now
 watchlist.json      the stocks you watch
 layouts.json        the screens you saved
@@ -107,7 +109,7 @@ listed as yours. Settings that only this browser keeps, such as colours, never r
 _ALL_README = """Data of your organisation in Trading harness
 Made {at} IST for {who}.
 
-users.json          everyone with an account, their role and dates
+users.json          everyone with an account, their e-mail address, role and dates
 activity_log.json   the whole activity log, each entry with its hash
 activity_head.json  the number and hash of the newest entry in it
 paper/              the paper account. account_now.json has all of it: cash, holdings, orders, fills
