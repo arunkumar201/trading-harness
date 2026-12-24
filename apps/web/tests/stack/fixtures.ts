@@ -112,11 +112,16 @@ export const test = base.extend<{
 
 export const banner = (page: Page) => page.getByRole("banner");
 
-/** As the owner, or as someone with an account. */
+/** As the owner, or as someone with an account. Navigates from the landing page if needed. */
 export async function signIn(page: Page, name = "", password = PASSWORD) {
+  const passwordField = page.getByLabel("Password");
+  const signInLink = page.getByRole("link", { name: "Sign in", exact: true }).first();
+  if ((await passwordField.count()) === 0 && (await signInLink.count()) > 0) {
+    await signInLink.click();
+  }
   await page.getByLabel("Name").fill(name);
-  await page.getByLabel("Password").fill(password);
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await passwordField.fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
 /** Signs in and waits for the prices and the chart. */

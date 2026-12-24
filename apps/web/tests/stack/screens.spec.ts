@@ -9,8 +9,10 @@ test.beforeEach(async ({ page }) => {
 test("sign-in: refuses a wrong password and opens with the right one", async ({ page }) => {
   await page.goto("/");
   await checkAccessibility(page);
+  await page.getByRole("link", { name: "Sign in", exact: true }).first().click();
+  await checkAccessibility(page);
   await page.getByLabel("Password").fill("not the password");
-  await page.getByRole("button", { name: "Sign in" }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("wasn't accepted");
   await signIn(page);
   await expect(page.getByRole("region", { name: "Account figures" })).toContainText("Sample");
