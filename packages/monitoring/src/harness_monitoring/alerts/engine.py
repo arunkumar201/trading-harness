@@ -682,6 +682,7 @@ class AlertEngine:
             body=f"{'Checked' if isinstance(runtime.check, StaleCheck) else 'Price time'}: "
             f"{_ist(market_at)}. Source: {source}.",
             detail={**figures, "source": source, "trigger": rule.spec.trigger.kind},
+            revision=rule.revision,
             occurrence=str(state.episode),
             instrument_id=rule.spec.instrument_id,
             now=now,
@@ -698,6 +699,7 @@ class AlertEngine:
         title: str,
         body: str,
         detail: dict[str, Any],
+        revision: int,
         occurrence: str,
         instrument_id: str | None,
         now: datetime,
@@ -718,7 +720,7 @@ class AlertEngine:
             detail=canonical_json(detail),
         )
         kind = "sample" if is_sample else "real"
-        key = json.dumps([rule.rule_id, rule.revision, kind, occurrence])
+        key = json.dumps([rule.rule_id, revision, kind, occurrence])
         if not self._store.add_firing(firing, key):
             return None
         channels, quiet = rule.spec.channels, rule.spec.quiet
@@ -816,6 +818,8 @@ class AlertEngine:
                     title=title,
                     body=body,
                     detail={"trigger": rule.spec.trigger.kind, **detail},
+                    # The same story, day or forecast is never news again to a rule set again.
+                    revision=1,
                     occurrence=occurrence,
                     instrument_id=rule.spec.instrument_id or instrument_id,
                     now=now,
@@ -954,9 +958,9 @@ class AlertEngine:
 
 
 def _before(received: datetime, rule: StoredRule, now: datetime) -> bool:
-    """Whether something came before the rule was made. A rule from later than now was saved before
-    a restart that took the sample clock back, so it is the older one."""
-    return received < rule.created_at <= now
+    """Whether something came before the rule was made or last switched on. A rule from later than
+    now was saved before a restart that took the sample clock back, so it is the older one."""
+    return received < rule.updated_at <= now
 
 
 def _ist(at: datetime) -> str:

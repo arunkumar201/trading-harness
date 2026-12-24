@@ -150,6 +150,30 @@ async def test_a_look_at_the_account_saves_nothing(client: Client) -> None:
     assert risk == await paper.risk()
 
 
+@pytest.mark.usefixtures("after_the_close")
+async def test_the_first_look_after_a_restart_saves_nothing(connect: Connect) -> None:
+    """The first use of another organisation's account also compares its books."""
+    order = {"symbol": "ZELQORA", "side": "BUY", "quantity": 10}
+    async with two(connect) as (first, other):
+        assert (await other.post(ORDERS, json=order)).json()["status"] != "REJECTED"
+        PROVIDER.next_session()
+        services = first.services
+        rows = select(PaperAccountRow.id, PaperAccountRow.version, PaperAccountRow.updated_at)
+        with acting_as(Caller(organisation_id=BETA)):
+            async with services.sessions() as session:
+                before = (await session.execute(rows)).all()
+            restarted = PaperService(
+                services.sessions, PROVIDER, services.audit, organisation=BETA, check_on_use=True
+            )
+            risk = await restarted.peek()
+            async with services.sessions() as session:
+                after = (await session.execute(rows)).all()
+        assert risk is not None
+        assert risk.as_of == NEXT_SESSION
+        assert len(before) == 1
+        assert after == before
+
+
 # --- news
 
 

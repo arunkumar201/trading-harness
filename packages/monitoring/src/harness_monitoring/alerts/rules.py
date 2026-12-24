@@ -207,6 +207,9 @@ class AlertSpec(_Model):
             t = self.trigger
             if not (t.kinds or t.tags or t.keywords or t.min_severity):
                 raise ValueError("an event rule for any instrument needs at least one filter")
-        elif isinstance(self.trigger, ForecastChange) and not self.instrument_id.startswith("NSE:"):
-            raise ValueError("forecasts are made for NSE listings only")
+        elif not self.instrument_id.startswith("NSE:") and self.trigger.kind in (
+            "event",
+            "forecast_change",
+        ):
+            raise ValueError("news and forecasts are for NSE listings only")
         return self

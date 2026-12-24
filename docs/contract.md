@@ -413,7 +413,7 @@ with the routes below. Alerts are tools, run with
 - `daily_loss` has no `instrument_id`. It looks at the paper account of the organisation, and fires once a day when the loss reaches `pct_of_limit`
   percent of `max_daily_loss`. The account moves on daily closes, so a loss shows when the day's prices are in. One that comes in after midnight raises nothing.
 - `event` looks at the stored news and fires once for each story. `kinds` are the categories of a `StoredEvent`, `tags` its country, such as `IN`, and
-  `min_severity` counts low as 0.3, medium 0.6 and high 1. With an `instrument_id` the story must be linked to that stock. It is refused (400) without
+  `min_severity` counts low as 0.3, medium 0.6 and high 1. With an `instrument_id`, NSE only, the story must be linked to that stock. It is refused (400) without
   `WORLDMONITOR_URL`, and with `verified_only`, because no second source confirms news yet.
 - `forecast_change` needs an NSE `instrument_id`. It fires once for each horizon and session, when the chance of a rise in the forecast that the app shows
   moved by `points` percentage points or more from the same model's forecast before. A slow drift over many sessions raises nothing.
