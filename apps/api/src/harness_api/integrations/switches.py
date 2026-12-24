@@ -95,8 +95,10 @@ def switch_of(spec: AnySpec, row: IntegrationRow | None, env: Settings) -> Switc
     return Switch(row.enabled, settings, row.revision, row.updated_by, row.updated_at, problem)
 
 
-def missing_env(spec: AnySpec, env: Settings) -> list[str]:
-    return [value.name for value in spec.env if value.required and not env.env_value(value.name)]
+def missing_env(spec: AnySpec, env: Settings) -> str | None:
+    """What `.env` lacks, in a sentence for whoever runs this server."""
+    names = [value.name for value in spec.env if value.required and not env.env_value(value.name)]
+    return f"Missing in .env: {', '.join(names)}. {spec.setup}".strip() if names else None
 
 
 @dataclass(slots=True)
@@ -207,8 +209,7 @@ class Switches:
         if not switch.on:
             return Now(switch, False, "off", "Turned off.")
         if missing := missing_env(spec, self.env):
-            detail = f"Missing in .env: {', '.join(missing)}. {spec.setup}".strip()
-            return Now(switch, False, "needs_setup", detail)
+            return Now(switch, False, "needs_setup", missing)
         if switch.problem:
             return Now(switch, False, "error", switch.problem)
         if self.process not in spec.processes:

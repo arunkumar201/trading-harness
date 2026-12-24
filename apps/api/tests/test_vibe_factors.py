@@ -11,6 +11,7 @@ from api_support import Client, Connect, until
 from harness.market import SyntheticProvider
 from harness.research import factor_ic, factor_test
 from harness_api.context import Caller, Role, acting_as
+from harness_api.integrations.catalogue import catalogue
 from harness_api.vibe_factors.runs import KIND, FactorLab, factor_job
 from harness_api.worker.queue import JobQueue
 from harness_api.worker.runner import JobRunner
@@ -55,7 +56,8 @@ async def test_a_test_from_the_switch_to_the_result(connect: Connect) -> None:
         reply = await client.patch(SWITCH, json={"revision": 0, "enabled": True})
         assert reply.status_code == 200, reply.text
         choices = (await client.get("/api/v1/factors")).json()
-        assert len(choices["factors"]) > 100 and choices["sectors"]
+        assert f"one of {len(choices['factors'])} " in catalogue()["vibe_factors"].summary
+        assert choices["sectors"]
         assert next(f for f in choices["factors"] if f["id"] == "roc20")["themes"]
 
         started = await client.post(RUNS, json={"factor": "roc20", "horizon": 5, "years": 1})

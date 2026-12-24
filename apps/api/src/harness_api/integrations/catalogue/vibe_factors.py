@@ -31,7 +31,7 @@ def _jobs(services: Services) -> Mapping[str, IntegrationJob]:
 SPEC = IntegrationSpec(
     id=ID,
     title="Factor lab",
-    summary="Tests whether one of 158 price and volume factors ranked stocks by what came next.",
+    summary="Tests whether one of 154 price and volume factors ranked stocks by what came next.",
     category="research",
     licence="Vibe-Trading and Microsoft Qlib's Alpha158, both MIT. The files are copied into "
     "vendor/vibe-factors with their notices. It uses this app's own prices.",

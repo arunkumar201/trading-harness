@@ -35,6 +35,11 @@ class ResearchPolicy:
     def closed(self, depth: Depth) -> str | None:
         if not self._switches.is_on(RESEARCH):
             return "AI research is switched off. Whoever runs this server can turn it on."
+        if depth == "committee" and self._switches.state(COMMITTEE) == "needs_setup":
+            return (
+                "The research committee needs an AI model, and none is connected. Whoever runs "
+                "this server can connect one."
+            )
         if depth == "committee" and not self._switches.is_on(COMMITTEE):
             return (
                 "The research committee is switched off. Whoever runs this server can turn it on."

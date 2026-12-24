@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from harness.tools import Connector, Health
 
 from harness_api.integrations.spec import AnySpec, IntegrationSettings
-from harness_api.integrations.switches import Parts, health_within
+from harness_api.integrations.switches import Parts, health_within, missing_env
 
 if TYPE_CHECKING:
     from harness_api.services import Services
@@ -47,6 +47,8 @@ async def ask_service(
 async def _ask(
     services: Services, spec: AnySpec, settings: IntegrationSettings
 ) -> tuple[Health, str]:
+    if missing := missing_env(spec, services.settings):
+        return Health.NOT_CONFIGURED, missing
     if spec.check is not None:
         return await spec.check(services, settings)
     if spec.connect is None:
