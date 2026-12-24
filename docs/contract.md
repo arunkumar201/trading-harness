@@ -110,7 +110,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
 | `GET /api/v1/preferences/watchlist` | `{"symbols":["RELIANCE"]\|null,"version":0}`: the caller's own, in their order. Null until one was saved |
 | `POST /api/v1/preferences/watchlist` body `{"symbols":[..500 at most],"version":int}` | the saved list with its new `version`. Send the `version` you changed, 0 for the first; 409 when it isn't the newest: read it again and put your change on top. Any role may |
-| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one |
+| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false,"replaces":null,"attachment_ids":[]}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one. `replaces` is the text of the last question, to edit it: the new one and its answer take their place; 409 when that answer made a draft or a suggestion, or ran an order tool |
+| `POST /api/v1/chat/attachments?name=chart.png`, the file itself as the body | `{"id","name","media_type","size"}`. PNG, JPEG, WebP or PDF up to 5 MB; TXT, CSV or MD up to 200 KB; 100 MB for each person. 422 another kind or content that doesn't fit its name, 413 too large. Send the ids as `attachment_ids`: 5 files and 10 MB a message. A file that no message took is removed after 24 hours |
+| `GET /api/v1/chat/attachments/{id}` | the file. Only your own, 404 otherwise. A file goes with its chat; a retry or an edit keeps it. Without an AI model files are saved and not read, and the answer says so. With one they go to the model provider, as data and never as instructions |
+| `DELETE /api/v1/chat/attachments/{id}` | 204. Only your own, 404 otherwise |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own. The list has the newest 100; `?search=` looks in the titles and in what was written |
 | `PATCH /api/v1/chat/conversations/{id}` body `{"title":str}` | the conversation, as in the list |
 | `DELETE /api/v1/chat/conversations/{id}` | 204. Its messages go with it; orders, alerts and runs that came from it stay |
@@ -329,7 +332,7 @@ invented (for example `ZELQORA`), so real tickers are unknown until a real provi
 sends a `: still working` comment line every 15 seconds.
 
 ```jsonc
-// ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at"}
+// ChatMessage {"id","role":"user|assistant","content","tool_calls":[{"call_id","name","arguments","ok","result"|"error"}],"created_at","attachments":[{"id","name","media_type","size"}]}
 // Conversations list {"conversations":[{"id","title","created_at","updated_at"}]}
 // OrderTicket also takes "client_order_id". It is required when you place an order. OrderView also has "price","trigger_price".
 // OrderView "synthetic" is null only on an order confirmed from a draft before the field existed.

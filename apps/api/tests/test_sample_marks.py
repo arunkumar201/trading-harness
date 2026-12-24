@@ -28,6 +28,9 @@ NO_PRICES = {
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
     "PATCH /api/v1/chat/conversations/{conversation_id}",
+    "POST /api/v1/chat/attachments",
+    "GET /api/v1/chat/attachments/{attachment_id}",
+    "DELETE /api/v1/chat/attachments/{attachment_id}",
     "DELETE /api/v1/chat/conversations/{conversation_id}",
     "GET /api/v1/audit",  # who did what; a price in it is one a person typed, not a market price
     "GET /api/v1/users",

@@ -104,6 +104,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
         RequestMiddleware,
         check=check,
         max_body_bytes=settings.max_body_bytes,
+        max_file_bytes=settings.chat_file_max_bytes,
     )
     app.add_middleware(
         CORSMiddleware,

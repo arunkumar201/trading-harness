@@ -7,6 +7,7 @@ import re
 from collections.abc import AsyncGenerator
 from datetime import date, timedelta
 from typing import Annotated, Any, Literal
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
@@ -819,7 +820,10 @@ async def dismiss_draft(app: App, draft_id: Id) -> Response:
     "/chat",
     tags=["chat"],
     response_class=StreamingResponse,
-    responses={200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"}},
+    responses={
+        200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"},
+        **CONFLICT,
+    },
     dependencies=[TRADER],
 )
 async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Response:
@@ -828,6 +832,16 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         body.conversation_id
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
+    if (
+        body.conversation_id is not None
+        and body.replaces is not None
+        and await app.chat.keeps(body.conversation_id, body.replaces)
+    ):
+        raise ApiError(
+            409, "conflict", "That answer made a draft or ran an order tool, so it stays."
+        )
+    again = body.retry or body.replaces is not None
+    await app.chat.files.check(body.attachment_ids, body.conversation_id if again else None)
     if app.chat.asks_the_model(body.message):
         await app.billing.check_ai()
     async with app.billing.use(Meter.ASSISTANT_MESSAGES):
@@ -836,8 +850,66 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         app,
         request,
         Role.TRADER,
-        app.chat.stream(body.conversation_id, body.message, retry=body.retry),
+        app.chat.stream(
+            body.conversation_id,
+            body.message,
+            retry=body.retry,
+            replaces=body.replaces,
+            attachment_ids=body.attachment_ids,
+        ),
     )
+
+
+@api.post(
+    "/chat/attachments",
+    response_model=schemas.ChatAttachment,
+    tags=["chat"],
+    dependencies=[TRADER],
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                "application/octet-stream": {"schema": {"type": "string", "format": "binary"}}
+            },
+        }
+    },
+)
+async def add_attachment(
+    app: App, request: Request, name: Annotated[str, Query(min_length=1, max_length=255)]
+) -> Response:
+    """The body is the file itself. Its kind comes from the end of its name and its first bytes."""
+    return json_response(await app.chat.files.add(name, await request.body()))
+
+
+@api.get(
+    "/chat/attachments/{attachment_id}",
+    tags=["chat"],
+    response_class=Response,
+    responses={200: {"content": {"application/octet-stream": {}}, "description": "The file"}},
+    dependencies=[VIEWER],
+)
+async def attachment(app: App, attachment_id: Id) -> Response:
+    found = await app.chat.files.get(attachment_id)
+    if found is None:
+        raise ApiError(404, "not_found", "There is no file with that id.")
+    shown = "inline" if found.media_type.startswith("image/") else "attachment"
+    return Response(
+        found.data,
+        media_type=found.media_type,
+        headers={"Content-Disposition": f"{shown}; filename*=UTF-8''{quote(found.name)}"},
+    )
+
+
+@api.delete(
+    "/chat/attachments/{attachment_id}",
+    status_code=204,
+    tags=["chat"],
+    dependencies=[TRADER],
+)
+async def remove_attachment(app: App, attachment_id: Id) -> Response:
+    if not await app.chat.files.remove(attachment_id):
+        raise ApiError(404, "not_found", "There is no file with that id.")
+    return Response(status_code=204)
 
 
 @api.get(

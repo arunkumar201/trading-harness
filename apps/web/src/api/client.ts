@@ -23,6 +23,7 @@ import type {
   BrokerLogin,
   BrokerPortfolio,
   Billing,
+  ChatAttachment,
   ChatEvent,
   CompanyAnswer,
   CompanyLogin,
@@ -211,6 +212,11 @@ export interface HarnessApi {
   saveWorkspace(workspace: SavedWorkspace, version: number): Promise<WorkspaceState>;
 
   streamChat(request: ChatQuestion, options?: CallOptions): AsyncIterable<ChatEvent>;
+  /** A file for a question. It waits until a message takes it. */
+  uploadAttachment(file: File, options?: CallOptions): Promise<ChatAttachment>;
+  removeAttachment(id: string): Promise<void>;
+  /** Where the file can be shown from. Null when this backend can't show it. */
+  attachmentUrl(id: string): string | null;
   /** Newest first. `search` looks in the names and in what was written. */
   listConversations(options?: CallOptions & { search?: string }): Promise<ConversationSummary[]>;
   renameConversation(id: string, title: string): Promise<ConversationSummary>;
@@ -374,6 +380,10 @@ export interface ChatQuestion {
   message: string;
   /** Answers the last question of the chat again, in place of its first answer. */
   retry?: boolean;
+  /** The text of the last question, when this message is that question edited. */
+  replaces?: string;
+  /** Uploaded files that go with the message. */
+  attachment_ids?: string[];
 }
 
 export class ApiError extends Error {
