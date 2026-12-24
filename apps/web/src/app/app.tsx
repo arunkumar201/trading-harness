@@ -6,7 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { NuqsAdapter } from "nuqs/adapters/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import { ApiContext, useApi } from "@/api/context";
@@ -21,10 +21,14 @@ import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features
 import { SignIn } from "@/features/auth/sign-in";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
+import { handOver, isTheirs, personOf } from "@/lib/belongings";
 import {
   isOnTheWayIn,
+  isSignIn,
   navigate,
   nextPlace,
+  organisationIn,
+  rememberOrganisation,
   setupAddress,
   signInAddress,
   usePath,
@@ -112,12 +116,21 @@ function Screen() {
   const [savingCodes, setSavingCodes] = useState(false);
   const gate = savingCodes ? "two-step" : gateOf(data, !skipped || path === "/setup");
   const wasIn = useRef(false);
+  // What this browser keeps changes hands before any screen of the new person shows.
+  const person = personOf(data);
+  const [, setHandedOver] = useState("");
+  const slug = data?.authenticated ? data.organisation?.slug : undefined;
+  useLayoutEffect(() => {
+    handOver(person);
+    setHandedOver(person);
+    if (slug) rememberOrganisation(slug);
+  }, [person, slug]);
 
   // The address follows the screen, so that a reload and the back button do what they say.
   useEffect(() => {
     if (!isFetched) return;
     if (gate === "sign-in") {
-      if (path !== "/sign-in") {
+      if (!isSignIn(path)) {
         navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
       }
     } else if (gate === "setup") {
@@ -139,13 +152,14 @@ function Screen() {
     }
   };
 
-  if (!isFetched) return <LoadingState label="Opening the workspace" />;
+  if (!isFetched || !isTheirs(person)) return <LoadingState label="Opening the workspace" />;
   if (gate === "sign-in") {
     const reason = new URLSearchParams(location.search).get("reason");
     return (
       <SignIn
         // The address, and with it the reason, is only right after the effect above.
-        key={path === "/sign-in" ? "ready" : "early"}
+        key={isSignIn(path) ? path : "early"}
+        organisation={organisationIn(path)}
         startAtCode={data?.next === "code"}
         reason={reason === "ended" || reason === "signed-out" ? reason : null}
         onSignedIn={async () => {

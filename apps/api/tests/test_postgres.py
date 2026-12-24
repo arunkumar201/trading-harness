@@ -18,9 +18,11 @@ from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.audit import Audit, verify
 from harness_api.auth.two_step import code_at
+from harness_api.context import FIRST_ORGANISATION
 from harness_api.db import create_engine, create_sessions, downgrade, migrate
 from harness_api.services import Overrides
 from harness_api.settings import Settings
+from harness_api.tenancy import SHARED
 from harness_api.world_events import EventStore, Wanted
 from harness_api.worldmonitor.normalise import Event
 from sqlalchemy import text
@@ -45,6 +47,24 @@ SAMPLE = f"""
     INSERT INTO ledger_lines VALUES ('l', 'cash', -41.41);
 """
 BAR = "INSERT INTO bars VALUES ('NSE:ZELQORA', '1d', 'test', '{}', 1, 2, 0.5, 1.5, 100)"
+
+# One of each for the organisation called ORG.
+RECORDS = f"""
+    INSERT INTO users (id, name, role, password_hash, created_at, organisation_id)
+        VALUES ('user-ORG', 'asha', 'admin', 'x', {NOW}, 'ORG');
+    INSERT INTO conversations (id, title, created_at, updated_at, organisation_id)
+        VALUES ('chat-ORG', 'A chat', {NOW}, {NOW}, 'ORG');
+    INSERT INTO messages
+        (id, conversation_id, role, content, tool_calls, created_at, organisation_id)
+        VALUES ('m-ORG', 'chat-ORG', 'user', 'hi', '[]', {NOW}, 'ORG');
+    INSERT INTO watchlists (owner, symbols, version, updated_at, organisation_id)
+        VALUES ('user-ORG', '[]', 1, {NOW}, 'ORG');
+    INSERT INTO jobs (id, kind, payload, status, attempts, run_after, created_at, updated_at,
+        organisation_id) VALUES ('j-ORG', 'k', '{{}}', 'queued', 0, {NOW}, {NOW}, {NOW}, 'ORG');
+    INSERT INTO research_runs (id, symbol, question, status, state, attempts, cancel_requested,
+        created_at, updated_at, organisation_id)
+        VALUES ('r-ORG', 'S', '', 'done', '{{}}', 0, false, {NOW}, {NOW}, 'ORG');
+"""
 
 Run = Callable[..., Awaitable[Any]]
 
@@ -83,8 +103,18 @@ async def as_role(sign_in: Callable[[str], str]) -> AsyncIterator[dict[str, Asyn
 
 
 async def run(engine: AsyncEngine, sql: str) -> Any:
-    """Run statements in one transaction. Returns the first value of the last one, if it has any."""
+    """Run statements in one transaction. Returns the first value of the last one, if it has any.
+
+    It works for the first organisation, as the app does unless it is told otherwise.
+    """
+    return await run_for(FIRST_ORGANISATION, engine, sql)
+
+
+async def run_for(organisation: str, engine: AsyncEngine, sql: str) -> Any:
     async with engine.begin() as connection:
+        await connection.execute(
+            text("SELECT set_config('app.organisation_id', :id, true)"), {"id": organisation}
+        )
         value = None
         for statement in filter(str.strip, sql.split(";")):
             result = await connection.execute(text(statement))
@@ -389,3 +419,51 @@ async def test_todays_app_works_with_the_rights_of_its_role(
         assert (await client.delete("/api/v1/account/sessions")).json() == {"ended": 0}
         assert (await client.delete("/api/v1/session")).status_code == 204
     assert await run(owner, "SELECT count(*) FROM audit_log")
+
+
+async def test_every_customers_table_is_locked(owner: AsyncEngine) -> None:
+    """A table is on the list of the shared ones, or PostgreSQL keeps its rows apart."""
+    async with owner.connect() as connection:
+        open_ones = await connection.scalars(
+            text(
+                "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
+                "AND relkind IN ('r', 'p') AND NOT relispartition "
+                "AND NOT (relrowsecurity AND relforcerowsecurity)"
+            )
+        )
+    assert set(open_ones) - {"alembic_version"} == SHARED
+
+
+@pytest.mark.parametrize(
+    "table", ["users", "conversations", "messages", "watchlists", "research_runs", "jobs"]
+)
+async def test_a_forgotten_filter_finds_nothing(
+    owner: AsyncEngine, as_role: dict[str, AsyncEngine], table: str
+) -> None:
+    await run(owner, RECORDS.replace("ORG", "aaa") + RECORDS.replace("ORG", "bbb"))
+    api = as_role["harness_api"]
+    count = f"SELECT count(*) FROM {table}"
+    async with api.begin() as connection:  # nobody said whose work this is
+        assert await connection.scalar(text(count)) == 0
+    for organisation in ("aaa", "bbb"):
+        assert await run_for(organisation, api, count) == 1
+        found = await run_for(organisation, api, f"SELECT organisation_id FROM {table}")
+        assert found == organisation
+    # Nor does it change, remove or add anything of the other.
+    await run_for("aaa", api, f"UPDATE {table} SET organisation_id = organisation_id")
+    move = f"UPDATE {table} SET organisation_id = 'bbb'"
+    async with api.begin() as connection:
+        await connection.execute(text("SELECT set_config('app.organisation_id', 'aaa', true)"))
+        with pytest.raises(DBAPIError, match="row-level security"):
+            await connection.execute(text(move))
+    assert await run(owner, count) == 2
+
+
+async def test_a_message_can_not_name_a_chat_of_another_organisation(owner: AsyncEngine) -> None:
+    await run(owner, RECORDS.replace("ORG", "aaa") + RECORDS.replace("ORG", "bbb"))
+    stray = (
+        "INSERT INTO messages (id, conversation_id, role, content, tool_calls, created_at, "
+        f"organisation_id) VALUES ('x', 'chat-aaa', 'user', 'hi', '[]', {NOW}, 'bbb')"
+    )
+    with pytest.raises(IntegrityError):
+        await run(owner, stray)

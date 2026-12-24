@@ -20,7 +20,9 @@ import math
 import secrets
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from collections.abc import Awaitable, Callable
+from contextlib import AbstractContextManager
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 
@@ -35,17 +37,20 @@ from starlette.types import Scope
 from harness_api.audit import Audit
 from harness_api.auth import two_step
 from harness_api.auth.users import Users
-from harness_api.context import Caller, Role, Step
+from harness_api.context import FIRST_ORGANISATION, Caller, Role, Step, acting_as, caller
 from harness_api.db import (
     LoginAttemptRow,
     LoginSessionRow,
     LoginStepRow,
+    OrganisationRow,
     Sessions,
     UserRow,
     is_database_down,
 )
 from harness_api.http import DATABASE_DOWN, ApiError, route_path
+from harness_api.organisations import Organisations
 from harness_api.settings import Settings
+from harness_api.tenancy import across, current_organisation
 
 log = structlog.get_logger("harness_api.auth")
 
@@ -78,6 +83,10 @@ class Login:
     role: Role
     user: str
     user_id: str
+    organisation_id: str
+    organisation: str  # its name, for the screen
+    slug: str
+    operator: bool = False
     step: Step | None = None
 
 
@@ -97,6 +106,15 @@ class Device:
     agent: str = ""
 
 
+NO_ORGANISATION = "?"
+"""Stands for a sign-in address that is nobody's, so that it answers like a wrong password."""
+
+
+def _within(organisation: str) -> AbstractContextManager[None]:
+    """Work on this organisation's rows. Only for one that a login, a cookie or a link gave."""
+    return acting_as(replace(caller(), organisation_id=organisation))
+
+
 def _digest(value: str) -> bytes:
     return hashlib.sha256(value.encode()).digest()
 
@@ -112,7 +130,13 @@ class Logins:
     The password is part of the key, so changing it ends every session.
     """
 
-    def __init__(self, sessions: Sessions, audit: Audit, settings: Settings) -> None:
+    def __init__(
+        self,
+        sessions: Sessions,
+        audit: Audit,
+        settings: Settings,
+        check_seats: Callable[[AsyncSession], Awaitable[None]] | None = None,
+    ) -> None:
         self._sessions = sessions
         self._audit = audit
         password = settings.harness_password
@@ -128,14 +152,23 @@ class Logins:
         self._per_name = settings.login_attempts_per_name
         self._per_client = settings.login_attempts_per_client
         self._in_total = settings.login_attempts_total
+        self.organisations = Organisations(sessions)
         self._known: OrderedDict[str, tuple[float, Login]] = OrderedDict()
-        self.users = Users(sessions, audit, on_change=self.forget, name_hash=self._name_hash)
+        self.users = Users(
+            sessions,
+            audit,
+            on_change=self.forget,
+            name_hash=self._name_hash,
+            check_seats=check_seats,
+        )
 
     def _hash(self, session_id: str) -> str:
         return hmac.new(self._key, session_id.encode(), hashlib.sha256).hexdigest()
 
     def _name_hash(self, name: str) -> str:
-        return self._hash(f"name:{name}")
+        """Of the name in its organisation: another customer may have someone of that name."""
+        where = current_organisation()
+        return self._hash(f"name:{name}" if where == FIRST_ORGANISATION else f"name:{where}/{name}")
 
     def forget(self) -> None:
         """Someone's access changed, so ask the database about everyone again."""
@@ -155,14 +188,41 @@ class Logins:
         asked = self._two_step_required
         return asked == "everyone" or (asked == "admins" and role is Role.ADMIN)
 
+    def must_have_two_step(self, user: UserRow) -> bool:
+        """An operator always does, whatever the settings say."""
+        return user.operator or self.needs_two_step(Role(user.role))
+
     async def login(
-        self, password: str, device: Device, old_id: str | None, name: str | None = None
+        self,
+        password: str,
+        device: Device,
+        old_id: str | None,
+        name: str | None = None,
+        slug: str | None = None,
     ) -> Opened:
         """Check the password and open a session. A session sent along is ended.
 
         Without a name it is the owner, with the password from the settings. Someone with two-step
-        sign-in gets no session yet, only a ticket for ``second_step``.
+        sign-in gets no session yet, only a ticket for ``second_step``. ``slug`` is from the sign-in
+        address of an organisation. An unknown one gets the answer of a wrong password.
         """
+        if name is None and slug is not None:
+            raise ApiError(422, "invalid_request", "Enter your name too.")
+        organisation = await self.organisations.by_slug(slug)
+        with _within(organisation.id if organisation is not None else NO_ORGANISATION):
+            opened = await self._login(password, device, old_id, name, organisation)
+        if opened.session is not None and old_id:
+            await self.logout(old_id)  # one of another organisation is still there
+        return opened
+
+    async def _login(
+        self,
+        password: str,
+        device: Device,
+        old_id: str | None,
+        name: str | None,
+        organisation: OrganisationRow | None,
+    ) -> Opened:
         if name is None and self._password is None:
             if await self.users.exist():
                 raise ApiError(409, "login_off", "Enter your name too. No owner password is set.")
@@ -177,10 +237,13 @@ class Logins:
             right = same_secret(password, self._password or "")
         if not right:
             # The name is only noted when it exists: people type a password there by mistake.
-            await self.note_refusal("session.refused", device.client, user, last)
+            with _within(FIRST_ORGANISATION if organisation is None else organisation.id):
+                await self.note_refusal("session.refused", device.client, user, last)
             what = "password" if name is None else "name or password"
             raise ApiError(401, "wrong_password", f"That {what} isn't right.")
         _check_open(user)
+        if organisation is None or organisation.suspended_at is not None:
+            raise _suspended()
         async with self._sessions.begin() as session:
             if user is not None and not await self.users.unchanged(session, user):
                 raise ApiError(401, "wrong_password", "That name or password isn't right.")
@@ -199,6 +262,15 @@ class Logins:
             raise ApiError(
                 401, "unauthorized", "The sign-in took too long. Enter your password again."
             )
+        with _within(user.organisation_id):
+            opened = await self._second_step(code, step_id, user, device, old_id)
+        if old_id:
+            await self.logout(old_id)
+        return opened
+
+    async def _second_step(
+        self, code: str, step_id: str, user: UserRow, device: Device, old_id: str | None
+    ) -> str:
         attempt, last = await self.count_attempt(device.client, user.name)
         _check_open(user)
         async with self._sessions.begin() as session:
@@ -250,6 +322,10 @@ class Logins:
 
     async def waiting_user(self, step_id: str) -> UserRow | None:
         """Whose password was right a moment ago, by the ticket in the browser."""
+        with across("sign_in"):
+            return await self._waiting_user(step_id)
+
+    async def _waiting_user(self, step_id: str) -> UserRow | None:
         async with self._sessions() as session:
             user: UserRow | None = await session.scalar(
                 select(UserRow)
@@ -329,12 +405,17 @@ class Logins:
             )
             attempt = await session.scalar(
                 insert(LoginAttemptRow)
-                .values(client=client, at=now, name_hash=name_hash)
+                .values(
+                    client=client,
+                    at=now,
+                    name_hash=name_hash,
+                    organisation_id=current_organisation(),
+                )
                 .returning(LoginAttemptRow.id)
             )
         limits: list[tuple[int, ColumnElement[bool]]] = [
             (self._per_client, LoginAttemptRow.client == client),
-            (self._in_total, LoginAttemptRow.id.is_not(None)),
+            (self._in_total, LoginAttemptRow.organisation_id == current_organisation()),
         ]
         if name_hash is not None:
             limits.append((self._per_name, LoginAttemptRow.name_hash == name_hash))
@@ -373,7 +454,8 @@ class Logins:
         id_hash = self._hash(session_id)
         now = datetime.now(UTC)
         try:
-            login = await self._load(id_hash, now, touch)
+            with across("sign_in"):
+                login = await self._load(id_hash, now, touch)
         except SQLAlchemyError as error:
             if not is_database_down(error):
                 raise
@@ -394,16 +476,19 @@ class Logins:
         async with self._sessions() as session:
             found = (
                 await session.execute(
-                    select(LoginSessionRow, UserRow)
+                    select(LoginSessionRow, UserRow, OrganisationRow)
                     .outerjoin(UserRow, UserRow.id == LoginSessionRow.user_id)
+                    .join(OrganisationRow, OrganisationRow.id == LoginSessionRow.organisation_id)
                     .where(LoginSessionRow.id_hash == id_hash)
                 )
             ).first()
             if found is None:
                 return None
-            row, user = found
+            row, user, organisation = found
             if (
-                (row.user_id is not None and user is None)
+                organisation.suspended_at is not None
+                or (user is not None and user.organisation_id != row.organisation_id)
+                or (row.user_id is not None and user is None)
                 or (user is not None and user.disabled_at is not None)
                 or not hmac.compare_digest(row.id_hash, id_hash)
                 or row.expires_at <= now
@@ -428,6 +513,11 @@ class Logins:
                 role=Role(user.role) if user else Role.ADMIN,
                 user=user.name if user else "",
                 user_id=user.id if user else "",
+                organisation_id=organisation.id,
+                organisation=organisation.name,
+                slug=organisation.slug,
+                # The password from the settings is the way in when nobody else can manage things.
+                operator=user.operator if user else True,
                 step=self._step_of(user) if user else None,
             )
 
@@ -435,7 +525,7 @@ class Logins:
         """What this person has to do before anything else."""
         if user.must_change_password:
             return "change_password"
-        if self.needs_two_step(Role(user.role)) and not two_step.enabled_now(user):
+        if self.must_have_two_step(user) and not two_step.enabled_now(user):
             return "set_up_two_step"
         return None
 
@@ -453,6 +543,18 @@ class Logins:
     async def logout(self, session_id: str) -> None:
         id_hash = self._hash(session_id)
         self._known.pop(id_hash, None)
+        with across("sign_in"):
+            async with self._sessions() as session:
+                where = await session.scalar(
+                    select(LoginSessionRow.organisation_id).where(
+                        LoginSessionRow.id_hash == id_hash
+                    )
+                )
+        if where is not None:
+            with _within(where):
+                await self._logout(id_hash)
+
+    async def _logout(self, id_hash: str) -> None:
         async with self._sessions.begin() as session:
             name = await session.scalar(
                 select(UserRow.name)
@@ -471,6 +573,10 @@ class Logins:
                     target=id_hash[:8],
                     after={"session": id_hash[:8]} | ({"user": name} if name else {}),
                 )
+
+
+def _suspended() -> ApiError:
+    return ApiError(403, "account_off", "This organisation is suspended. Ask who runs this app.")
 
 
 def _check_open(user: UserRow | None) -> None:
@@ -603,7 +709,7 @@ class Access:
             if (problem := self._open_problem(scope, headers)) is not None:
                 raise ApiError(403, "forbidden", problem)
             if users is False:
-                return Caller("local", client, role=Role.ADMIN, fresh=True)
+                return Caller("local", client, role=Role.ADMIN, fresh=True, operator=True)
             # The database never answered, so there may be users. Prices can still be read.
             if not reading:
                 raise ApiError(503, "unavailable", _NO_ANSWER_YET)
@@ -621,6 +727,8 @@ class Access:
             fresh=fresh,
             user_id=login.user_id,
             step=login.step,
+            organisation_id=login.organisation_id,
+            operator=login.operator and login.step is None,
         )
 
     def _check_origin(self, scope: Scope, headers: Headers, *, needed: bool) -> None:

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Awaitable, Callable, Iterable
+from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -19,7 +20,8 @@ from harness.tools import Tool, ToolError, ToolInput, ToolResult
 from pydantic import Field
 
 from harness_api.backtests import BacktestPool
-from harness_api.context import caller
+from harness_api.billing import Use
+from harness_api.context import FIRST_ORGANISATION, caller
 from harness_api.http import ApiError
 from harness_api.store import BacktestStore, new_id
 from harness_api.worker.queue import Job, JobQueue, JobStatus, NewJob
@@ -38,8 +40,18 @@ def run_id_of(key: str) -> str:
 
 
 def _id_for(owner: str, fingerprint: str) -> str:
-    """Two people with the same settings get a run each, or one would find the other's."""
+    """Two people with the same settings get a run each, or one would find the other's.
+
+    A job's key is taken for the whole installation, so another organisation is part of it too.
+    """
+    where = caller().organisation_id
+    if where != FIRST_ORGANISATION:
+        owner = f"{where}/{owner}"
     return hashlib.sha256(f"{owner}:{fingerprint}".encode()).hexdigest()[:32]
+
+
+def _uncounted() -> AbstractAsyncContextManager[Use]:
+    return nullcontext(Use())
 
 
 class BacktestRuns:
@@ -51,12 +63,15 @@ class BacktestRuns:
         *,
         before_run: Callable[[], Awaitable[None]],
         most_waiting: int,
+        use: Callable[[], AbstractAsyncContextManager[Use]] = _uncounted,
     ) -> None:
+        """``use`` counts a run against the plan, or refuses it."""
         self._queue = queue
         self._store = store
         self._pool = pool
         self._before_run = before_run
         self._most_waiting = most_waiting
+        self._use = use
 
     async def start(
         self, spec: BacktestSpec, *, version: int | None = None, force: bool = False
@@ -68,7 +83,7 @@ class BacktestRuns:
         known = await self.get(run_id)
         if known is not None and known["state"] not in ("failed", "canceled"):
             return known
-        # The workers are shared, so this counts everyone's.
+        # Everyone's in the organisation. One customer doesn't use up the room of another.
         active = [job for job in await self._recent() if not _ended(job)]
         if len(active) >= self._most_waiting:
             raise ApiError(
@@ -84,8 +99,10 @@ class BacktestRuns:
             "owner": caller().owner,
             "sessions": plan.sessions,
         }
-        if not await self._queue.add(NewJob(job_key(run_id), KIND, payload)):
-            await self._queue.restart(job_key(run_id))
+        async with self._use() as use:
+            use.counts = await self._queue.add(NewJob(job_key(run_id), KIND, payload))
+            if not use.counts:
+                use.counts = await self._queue.restart(job_key(run_id))
         run = await self.get(run_id)
         assert run is not None  # noqa: S101 - it was just added, and jobs are never deleted
         return run

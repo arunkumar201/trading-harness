@@ -19,6 +19,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     CheckConstraint,
+    ColumnElement,
     Connection,
     Date,
     DateTime,
@@ -34,6 +35,7 @@ from sqlalchemy import (
     event,
     false,
     make_url,
+    or_,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -47,7 +49,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from harness_api.context import OWNER
+from harness_api.context import FIRST_ORGANISATION, OWNER
+from harness_api.tenancy import Tenant, TenantSession
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -92,7 +95,7 @@ def _owner() -> Mapped[str]:
     return mapped_column(String(32), server_default=OWNER)
 
 
-class ConversationRow(Base):
+class ConversationRow(Tenant, Base):
     __tablename__ = "conversations"
     __table_args__ = (Index("ix_conversations_owner_updated", "owner_id", "updated_at"),)
 
@@ -103,7 +106,7 @@ class ConversationRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class MessageRow(Base):
+class MessageRow(Tenant, Base):
     __tablename__ = "messages"
     __table_args__ = (Index("ix_messages_conversation_seq", "conversation_id", "seq"),)
 
@@ -116,7 +119,7 @@ class MessageRow(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class BacktestRow(Base):
+class BacktestRow(Tenant, Base):
     __tablename__ = "backtest_runs"
     __table_args__ = (Index("ix_backtest_runs_owner_created", "owner_id", "created_at"),)
 
@@ -173,7 +176,7 @@ class PaperOrderRow(Base):
     detail: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
 
 
-class OrderDraftRow(Base):
+class OrderDraftRow(Tenant, Base):
     """An order the chat prepared. Only a person's confirm turns it into an order, and only once."""
 
     __tablename__ = "order_drafts"
@@ -251,16 +254,29 @@ class AuditHeadRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
-class UserRow(Base):
+class OrganisationRow(Base):
+    """A customer: the people, the paper account and the records that belong together."""
+
+    __tablename__ = "organisations"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(32), unique=True)  # in its sign-in address, /o/<slug>
+    name: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # nobody there can sign in
+
+
+class UserRow(Tenant, Base):
     """A person with a login of their own. Only the Argon2id hash of the password is kept."""
 
     __tablename__ = "users"
     __table_args__ = (
+        UniqueConstraint("organisation_id", "name", name="uq_users_organisation_name"),
         CheckConstraint("role IN ('viewer', 'trader', 'admin')", name="ck_users_role"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    name: Mapped[str] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(32))
     role: Mapped[str] = mapped_column(String(16))
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
@@ -272,6 +288,8 @@ class UserRow(Base):
     totp_secret: Mapped[str | None] = mapped_column(String(255))  # see auth.two_step.Seal
     totp_enabled_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # none: not yet proved
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # a code works once
+    operator: Mapped[bool] = mapped_column(server_default=false())
+    """Runs the platform. Only someone in the first organisation can be one."""
 
 
 class RecoveryCodeRow(Base):
@@ -293,7 +311,7 @@ class LoginStepRow(Base):
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LayoutRow(Base):
+class LayoutRow(Tenant, Base):
     """A saved screen layout. ``owner`` is a user's id, or empty for the owner's own login."""
 
     __tablename__ = "layouts"
@@ -304,7 +322,7 @@ class LayoutRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class WatchlistRow(Base):
+class WatchlistRow(Tenant, Base):
     """The stocks a person watches, in their order. ``owner`` is as in ``LayoutRow``."""
 
     __tablename__ = "watchlists"
@@ -315,7 +333,34 @@ class WatchlistRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LoginSessionRow(Base):
+def _organisation_key() -> Mapped[str]:
+    """``Tenant``'s column, for a table with a row for each organisation."""
+    return mapped_column(String(32), primary_key=True, server_default=FIRST_ORGANISATION)
+
+
+class SubscriptionRow(Tenant, Base):
+    """Which plan a customer has. See ``harness_api.billing``."""
+
+    __tablename__ = "subscriptions"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    plan: Mapped[str] = mapped_column(String(32))
+    started_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    trial_ends_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class UsageRow(Tenant, Base):
+    """What a customer used in a month. A count of its own, so that deleting a chat frees nothing."""
+
+    __tablename__ = "usage_counts"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    meter: Mapped[str] = mapped_column(String(32), primary_key=True)
+    month: Mapped[date] = mapped_column(Date, primary_key=True)  # its first day, in India
+    used: Mapped[int] = mapped_column(BigInteger)
+
+
+class LoginSessionRow(Tenant, Base):
     __tablename__ = "login_sessions"
 
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -340,6 +385,8 @@ class LoginAttemptRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
     # Which name was tried, whether or not it exists. A hash, since people type a password there.
     name_hash: Mapped[str | None] = mapped_column(String(64))
+    # Where it was tried, so that an attack on one customer doesn't lock out the others.
+    organisation_id: Mapped[str] = mapped_column(String(32), server_default=FIRST_ORGANISATION)
 
 
 # The order core. ``harness_core`` writes these and the other roles only read them (migration 0006).
@@ -479,7 +526,7 @@ class ProcessedEventRow(Base):
     processed_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class JobRow(Base):
+class JobRow(Tenant, Base):
     """Background work, see ``harness_api.worker.queue``.
 
     The id comes from who asks, so asking twice makes one job.
@@ -487,6 +534,11 @@ class JobRow(Base):
 
     __tablename__ = "jobs"
     __table_args__ = (Index("ix_jobs_status_run_after", "status", "run_after"),)
+
+    # None is the platform's own work, on data that everyone sees.
+    organisation_id: Mapped[str | None] = mapped_column(  # type: ignore[assignment]  # wider
+        String(32), server_default=FIRST_ORGANISATION
+    )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     kind: Mapped[str] = mapped_column(String(64))
@@ -501,6 +553,10 @@ class JobRow(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+    @classmethod
+    def of(cls, organisation: str) -> ColumnElement[bool]:
+        return or_(cls.organisation_id == organisation, cls.organisation_id.is_(None))
 
 
 class DailyPriceDayRow(Base):
@@ -647,6 +703,17 @@ class BarRow(Base):
     volume: Mapped[int] = mapped_column(BigInteger)
 
 
+def in_the_models(name: str | None, kind: str, _: Any = None) -> bool:
+    """For Alembic's comparison: what only PostgreSQL has is made by hand in the migrations.
+
+    That is each month of ``bars``, and the keys that hold a row to its own organisation.
+    """
+    given = name or ""
+    if kind == "table":
+        return not given.startswith("bars_")
+    return not given.startswith(("uq_organisation_", "fk_organisation_"))
+
+
 def is_database_down(error: BaseException) -> bool:
     """True when the database can't be reached, as opposed to a mistake in a query."""
     if isinstance(error, DBAPIError) and error.connection_invalidated:
@@ -720,7 +787,8 @@ def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
 
 
 def create_sessions(engine: AsyncEngine) -> Sessions:
-    return async_sessionmaker(engine, expire_on_commit=False)
+    """Its sessions only find the rows of the caller's organisation, see ``tenancy``."""
+    return async_sessionmaker(engine, expire_on_commit=False, sync_session_class=TenantSession)
 
 
 def alembic_config(connection: Connection | None = None) -> Config:

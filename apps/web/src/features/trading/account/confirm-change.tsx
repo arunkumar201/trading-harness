@@ -18,6 +18,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { signInAgain } from "@/features/session/sign-in-again";
 
 interface Props {
   title: string;
@@ -90,8 +91,7 @@ export function ConfirmChange({
       if (asks === "code") {
         await api.signInWithCode(typed);
       } else {
-        // The same person again: without the name it would be the owner's password.
-        const answer = await (session?.name ? api.signIn(typed, session.name) : api.signIn(typed));
+        const answer = await signInAgain(api, typed, session);
         if (answer === "code") return setAsks("code");
       }
     } catch (failure) {

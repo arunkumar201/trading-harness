@@ -5,6 +5,7 @@ import { usePlaceOrder } from "@/api/queries";
 import type { Money, OrderTicket, OrderView } from "@/api/types";
 import { toNumber } from "@/lib/money";
 import { newUuid } from "@/lib/uuid";
+import { personalKey } from "@/lib/belongings";
 
 import type { OrderFields } from "./draft";
 
@@ -40,7 +41,7 @@ const KEY = "harness.unanswered-orders";
 
 function unanswered(): OrderTicket[] {
   try {
-    const saved: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "[]");
+    const saved: unknown = JSON.parse(sessionStorage.getItem(personalKey(KEY)) ?? "[]");
     return Array.isArray(saved) ? (saved as OrderTicket[]) : [];
   } catch {
     return [];
@@ -51,7 +52,10 @@ function unanswered(): OrderTicket[] {
 function remember(ticket: OrderTicket, waiting: boolean): void {
   const others = unanswered().filter((item) => item.client_order_id !== ticket.client_order_id);
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(waiting ? [...others, ticket] : others));
+    sessionStorage.setItem(
+      personalKey(KEY),
+      JSON.stringify(waiting ? [...others, ticket] : others),
+    );
   } catch {
     // Storage is full or blocked. The order still goes, without this protection across a reload.
   }

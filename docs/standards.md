@@ -66,6 +66,16 @@ Copying a good open source project and building on it is the normal way to work 
 - News, web pages and model output are untrusted text. They never decide what code runs or which order is placed.
 - Pin Docker images and GitHub Actions to an exact version.
 
+## Customers
+
+One installation can hold several organisations, and none may see another's rows.
+
+- Every new table says whose rows it has. A customer's: its class takes the `Tenant` mixin and its migration calls `isolate`
+  (`harness_api/migrations/isolation.py`). The same for everyone: its name goes in `SHARED` (`harness_api/tenancy.py`). A test fails on neither.
+- Never filter by an organisation from a request. The session gives it, and `tenancy` adds it to every query.
+- Work without a caller, such as a job, runs inside `acting_as(Caller(organisation_id=...))` of whoever it is for.
+- An answer with a customer's data goes in no shared cache, unless the key has the organisation in it.
+
 ## Logs and metrics
 
 - Write logs as one JSON object per line to stdout: `event` is a fixed name such as `order_rejected`, and details are separate fields.

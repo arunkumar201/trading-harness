@@ -5,6 +5,7 @@ import type {
   AuditFilter,
   AuditPage,
   BacktestJob,
+  Billing,
   BacktestRun,
   BacktestRunSummary,
   BacktestRules,
@@ -37,6 +38,7 @@ import type {
   OwnAccount,
   OwnSession,
   Permission,
+  Plan,
   SavedWatchlist,
   Session,
   StockForecasts,
@@ -171,9 +173,10 @@ export interface HarnessApi {
   getSession(options?: CallOptions): Promise<Session>;
   /**
    * Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it.
-   * Without a name it is the owner, whose password is in the backend's settings.
+   * Without a name it is the owner, whose password is in the backend's settings. `organisation` is the
+   * end of its sign-in address; without one it is the first.
    */
-  signIn(password: string, name?: string): Promise<SignInAnswer>;
+  signIn(password: string, name?: string, organisation?: string): Promise<SignInAnswer>;
   /** The second step: a code from the authenticator app, or a recovery code. */
   signInWithCode(code: string): Promise<void>;
   signOut(): Promise<void>;
@@ -204,6 +207,10 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
+  /** The customer's plan and what is used of it. */
+  getBilling(options?: CallOptions): Promise<Billing>;
+  /** The answer still has the old plan while the billing provider has to confirm the change. */
+  changePlan(plan: Plan["key"]): Promise<Billing>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;

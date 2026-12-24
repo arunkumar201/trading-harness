@@ -36,8 +36,13 @@ export type DataMeta = From<"DataMeta", "source" | "as_of" | "adjusted" | "synth
 export type Session = From<"SessionView", "required" | "authenticated"> &
   /** Backends from before the roles send neither. */
   Partial<From<"SessionView", "role" | "name">> &
-  /** Backends from before two-step sign-in send none of these. */
-  Partial<From<"SessionView", "next" | "setup" | "seconds_left" | "idle_seconds_left">>;
+  /** Backends from before two-step sign-in or the organisations send none of these. */
+  Partial<
+    From<
+      "SessionView",
+      "next" | "setup" | "seconds_left" | "idle_seconds_left" | "organisation" | "operator"
+    >
+  >;
 
 /** Each role may also do what the ones before it may. */
 export const ROLES = ["viewer", "trader", "admin"] as const satisfies readonly Role[];
@@ -64,6 +69,20 @@ export type OwnSession = Required<Api["OwnSession"]>;
 /** For the authenticator app. Never keep it in a cache or storage. */
 export type TwoStepSetup = Required<Api["TwoStepSetup"]>;
 export type Permission = Required<Api["PermissionView"]>;
+
+/** What a plan limits. */
+export type Meter = Api["Meter"];
+export type Plan = From<
+  "PlanView",
+  "key" | "name" | "about" | "limits" | "price" | "trial_days",
+  { limits: Record<Meter, number | null> }
+>;
+/** The customer's plan and what is used of it. */
+export type Billing = From<
+  "BillingView",
+  "plan" | "status" | "trial_ends_at" | "resets_on" | "usage" | "plans" | "provider",
+  { plan: Plan; plans: Plan[] }
+>;
 
 // Market -----------------------------------------------------------------------------------------
 
