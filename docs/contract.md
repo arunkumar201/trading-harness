@@ -147,7 +147,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // Layout: a saved screen, without stocks or orders. "panels" may name one that this version lacks: skip it and say so.
 // Null in "chart" keeps what is on the screen. A share is a percent of its group.
 {"version":1,"name":"Morning","panels":["watchlist","orders"],"sizes":{"columns":{"left":19,"centre":58,"right":23}},
- "chart":{"timeframe":"1d"|null,"style":"candles|line"|null,"indicators":{"rsi":true}}}
+ "chart":{"timeframe":"1d"|null,"style":"candles|line"|null,"indicators":{"rsi":true}},
+ "sections":null|{"left":["markets","movers"],"dock":["positions","orders"]}}
+// "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
+// this field has none, or null: the places stay as they are.
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},

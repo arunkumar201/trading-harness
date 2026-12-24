@@ -846,7 +846,7 @@ export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
  */
 export type Layout = From<
   "Layout",
-  "version" | "name" | "panels" | "sizes",
+  "version" | "name" | "panels" | "sizes" | "sections",
   { chart: From<"LayoutChart", "timeframe" | "style" | "indicators"> }
 >;
 

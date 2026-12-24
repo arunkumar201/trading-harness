@@ -5,10 +5,13 @@ import { AssistantPage, useAssistantView } from "@/features/chat";
 import { AccountFigures, StopBar } from "@/features/trading";
 
 import { CommandPalette } from "./command-palette";
+import { CustomizeDialog } from "./customize-dialog";
 import { useDensity } from "./density";
 import { DesktopLayout } from "./desktop-layout";
 import { LayoutsDialog } from "./layouts/layouts-dialog";
 import { NarrowLayout } from "./narrow-layout";
+import { ShortcutsDialog } from "./shortcuts-dialog";
+import { useShortcuts } from "./shortcuts";
 import { TopBar } from "./top-bar";
 import { followOtherTabs } from "./preferences";
 import { useMediaQuery } from "./use-media-query";
@@ -19,6 +22,7 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const isReady = useUrlSync(wide);
   useEffect(followOtherTabs, []);
   useDensity();
+  useShortcuts();
   const assistant = useAssistantView();
   if (!isReady) return null;
   return (
@@ -32,6 +36,8 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
       </main>
       <CommandPalette onSignedOut={onSignedOut} />
       <LayoutsDialog />
+      <CustomizeDialog />
+      <ShortcutsDialog />
       <AlertWatcher />
     </div>
   );

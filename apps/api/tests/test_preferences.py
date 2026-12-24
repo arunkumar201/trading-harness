@@ -21,6 +21,7 @@ def layout(name: str = "Morning", **changes: Any) -> dict[str, Any]:
         "panels": ["watchlist", "orders"],
         "sizes": {"columns": {"left": 19.5, "centre": 57.5, "right": 23}},
         "chart": {"timeframe": "15m", "style": "line", "indicators": {"rsi": False}},
+        "sections": {"left": ["movers", "markets"], "dock": ["orders"]},
     } | changes
 
 

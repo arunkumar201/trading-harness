@@ -1,4 +1,5 @@
-import { useEffect } from "react";
+import { defaultFilter } from "cmdk";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
@@ -9,7 +10,6 @@ import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
   CommandDialog,
-  CommandEmpty,
   CommandGroup,
   CommandInput,
   CommandItem,
@@ -20,11 +20,14 @@ import { resetChat, useAssistantView } from "@/features/chat";
 import { navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
+import { openDialog } from "./dialogs";
 import { focusPanel } from "./focus-panel";
 import { openLayout } from "./layouts/open-layout";
 import { openLayouts } from "./layouts/dialog-store";
+import { PRESETS } from "./layouts/presets";
 import { returnFocus } from "./focus-return";
 import { closePalette, openPalette, usePalette } from "./palette-store";
+import { phraseTitle, readPhrase, type Phrase } from "./phrases";
 import {
   useIntents,
   usePreferences,
@@ -54,6 +57,10 @@ const PANELS: [AnyPanel | OldPanel, string][] = [
   ["data", "Data"],
 ];
 
+/** The values of the two entries that follow what is typed. */
+const PHRASE = "phrase";
+const ASK = "ask";
+
 const DRAW: [DrawingKind, string][] = [
   ["trend", "Draw a trend line"],
   ["level", "Draw a level"],
@@ -77,22 +84,97 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
     };
   }, []);
   useEffect(() => (open ? returnFocus : undefined), [open]);
+  const [search, setSearch] = useState("");
+  const symbols = useInstruments().data?.instruments;
+  const read = useCallback(
+    (text: string) => readPhrase(text, symbols?.map(({ symbol }) => symbol) ?? []),
+    [symbols],
+  );
+  const phrase = read(search);
 
   return (
     <CommandDialog
       open={open}
       onOpenChange={(next) => usePalette.setState({ open: next })}
+      filter={(value, text, keywords) => {
+        // A phrase that is understood comes first, and the question for the assistant last.
+        if (value === PHRASE) return read(text) ? 2 : 0;
+        return value === ASK ? 1e-6 : defaultFilter(value, text, keywords);
+      }}
       title="Search or run"
       description="Find a stock, open a panel or change the chart."
       showCloseButton={false}
     >
-      <CommandInput placeholder="Stock, panel or action" />
+      <Search onChange={setSearch} />
       <CommandList>
-        <CommandEmpty>Nothing matches. Try a symbol, such as TCS.</CommandEmpty>
+        {search.trim() && <PhraseItem phrase={phrase} />}
         <Actions onSignedOut={onSignedOut} />
         <Stocks />
+        {search.trim() && <AskItem text={search.trim()} />}
       </CommandList>
     </CommandDialog>
+  );
+}
+
+/** What was typed, passed on for the phrases. It starts empty each time the box opens. */
+function Search({ onChange }: { onChange: (text: string) => void }) {
+  const [text, setText] = useState("");
+  useEffect(() => () => onChange(""), [onChange]);
+  return (
+    <CommandInput
+      placeholder="Stock, panel or action, or buy TCS 10"
+      value={text}
+      onValueChange={(next) => {
+        setText(next);
+        onChange(next);
+      }}
+    />
+  );
+}
+
+/** Opens a filled-in form. It sends nothing. */
+function PhraseItem({ phrase }: { phrase: Phrase | null }) {
+  const { openTicket, openAlert, openPanel } = useIntents();
+  const run = () => {
+    if (!phrase) return;
+    closePalette();
+    if (phrase.kind === "ticket") {
+      const { symbol, side, quantity, price } = phrase;
+      openTicket({ symbol, side, quantity, price });
+    } else if (phrase.kind === "alert") {
+      openAlert({ symbol: phrase.symbol, side: phrase.side, level: phrase.level });
+      focusPanel("alerts");
+    } else {
+      const panel = phrase.kind === "research" ? "research" : "predictions";
+      usePreferences.setState({ symbol: phrase.symbol });
+      openPanel(panel);
+      focusPanel(panel);
+    }
+  };
+  return (
+    <CommandGroup heading="Fill in">
+      <CommandItem value={PHRASE} onSelect={run}>
+        {phrase && phraseTitle(phrase)}
+      </CommandItem>
+    </CommandGroup>
+  );
+}
+
+/** Puts the words in the chat box. The person still presses send. */
+function AskItem({ text }: { text: string }) {
+  const askInChat = useIntents((state) => state.askInChat);
+  return (
+    <CommandGroup heading="Assistant">
+      <CommandItem
+        value={ASK}
+        onSelect={() => {
+          closePalette();
+          askInChat(text);
+        }}
+      >
+        <span className="truncate">Ask the assistant: {text}</span>
+      </CommandItem>
+    </CommandGroup>
   );
 }
 
@@ -101,6 +183,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const symbol = usePreferences((state) => state.symbol);
   const setTimeframe = usePreferences((state) => state.setTimeframe);
   const setTheme = usePreferences((state) => state.setTheme);
+  const setDensity = usePreferences((state) => state.setDensity);
   const watched = usePreferences((state) => state.watchlist.includes(symbol));
   const addToWatchlist = usePreferences((state) => state.addToWatchlist);
   const removeFromWatchlist = usePreferences((state) => state.removeFromWatchlist);
@@ -138,12 +221,20 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       `${indicators[id] ? "Hide" : "Show"} ${label} on the chart`,
       () => setIndicator(id, !indicators[id]),
     ]),
+    ["Customize the workspace", () => openDialog("customize")],
+    ["Keyboard shortcuts", () => openDialog("shortcuts")],
+    ...PRESETS.map(({ layout }): [string, () => void] => [
+      `Start from the ${layout.name} layout`,
+      () => openLayout(layout),
+    ]),
     ["Save or manage layouts", openLayouts],
     ...layouts.map((layout): [string, () => void] => [
       `Open the layout ${layout.name}`,
       () => openLayout(layout),
     ]),
     ["Open Account", () => navigate("/account")],
+    ["Density: compact", () => setDensity("compact")],
+    ["Density: comfortable", () => setDensity("comfortable")],
     ["Theme: light", () => setTheme("light")],
     ["Theme: dark", () => setTheme("dark")],
     ["Theme: same as this device", () => setTheme("system")],

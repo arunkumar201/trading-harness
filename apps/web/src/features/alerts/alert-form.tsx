@@ -57,6 +57,8 @@ interface Props<Id extends string> {
   startLevel: (id: Id, quote: Quote | undefined) => string;
   /** Adds the alert, or says why it can't. */
   onAdd: (id: Id, input: AlertInput, quote: Quote | undefined) => AlertProblem | null;
+  /** What to start with instead, when someone asked for this alert elsewhere. */
+  seed?: { choice: Id; level: number } | null;
   adding?: boolean;
   /** Why the last one was not added, when that came later. */
   failure?: string | null;
@@ -66,11 +68,15 @@ const selectHasPrice = (quote: Quote | undefined) => (quote ? 1 : 0);
 
 /** Starts from the price when it opens, or from the first one to come. Later ticks don't change what is typed. */
 export function AlertForm<Id extends string>(props: Props<Id>) {
-  const { symbol, choices, startLevel, onAdd, adding = false, failure = null } = props;
+  const { symbol, choices, startLevel, onAdd, seed = null, adding = false, failure = null } = props;
   const { quotes } = useFeed();
-  const [choice, setChoice] = useState(choices[0]);
-  const [level, setLevel] = useState(() => startLevel(choices[0].id, quotes.get(symbol)));
-  const [period, setPeriod] = useState(choices[0].period ?? "");
+  const [choice, setChoice] = useState(
+    () => choices.find(({ id }) => id === seed?.choice) ?? choices[0],
+  );
+  const [level, setLevel] = useState(() =>
+    seed ? seed.level.toFixed(2) : startLevel(choice.id, quotes.get(symbol)),
+  );
+  const [period, setPeriod] = useState(choice.period ?? "");
   const [picked, setPicked] = useState<AlertInterval | null>(null);
   const [problem, setProblem] = useState<AlertProblem | null>(null);
   const usual = choice.intervals?.[0] ?? "5m";

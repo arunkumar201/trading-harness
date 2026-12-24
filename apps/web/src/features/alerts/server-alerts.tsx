@@ -12,19 +12,21 @@ import { NotifyToggle } from "./notify-toggle";
 import { ServerAlertList } from "./server-alert-list";
 import { NotificationList } from "./server-notifications";
 import { PRICE_CHOICES, readAlert, SERVER_CHOICES, startLevel } from "./server-rules";
+import { useAlertSeed } from "./use-alert-seed";
 
 /** Alerts that the backend keeps and checks. */
 export function ServerAlerts() {
   const isSample = useApi().kind === "sample";
   const symbol = usePreferences((state) => state.symbol);
+  const { key } = useAlertSeed(symbol);
   const inBrowser = useAlerts((state) => state.alerts);
   useWatchSymbols([symbol]);
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {/* A new key fills the form in again for another symbol. */}
-        <NewAlertForm key={symbol} symbol={symbol} />
+        {/* A new key fills the form in again for another symbol or a new request. */}
+        <NewAlertForm key={key} symbol={symbol} />
         <div className="@2xl:grid @2xl:grid-cols-2 @2xl:divide-x">
           <section aria-label="Your alerts">
             <ServerAlertList />
@@ -63,11 +65,13 @@ export function ServerAlerts() {
 function NewAlertForm({ symbol }: { symbol: string }) {
   const isSample = useApi().kind === "sample";
   const { mutate, isPending, error, reset } = useCreateAlert();
+  const { seed } = useAlertSeed(symbol);
   return (
     <AlertForm
       symbol={symbol}
       choices={isSample ? PRICE_CHOICES : SERVER_CHOICES}
       startLevel={startLevel}
+      seed={seed}
       adding={isPending}
       failure={error && errorMessage(error)}
       onAdd={(condition, input, quote) => {

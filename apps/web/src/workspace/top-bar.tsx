@@ -1,10 +1,18 @@
-import { LayoutDashboardIcon, MoonIcon, SearchIcon, SparklesIcon, SunIcon } from "lucide-react";
+import {
+  LayoutDashboardIcon,
+  MoonIcon,
+  SearchIcon,
+  SlidersHorizontalIcon,
+  SparklesIcon,
+  SunIcon,
+} from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useAssistantView } from "@/features/chat";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { TradingControls } from "@/features/trading";
 
+import { openDialog } from "./dialogs";
 import { openLayouts } from "./layouts/dialog-store";
 import { openPalette } from "./palette-store";
 import { usePreferences } from "./preferences";
@@ -48,6 +56,15 @@ export function TopBar() {
       <div className="ml-auto min-w-0">
         <TradingControls />
       </div>
+      <Button
+        variant="ghost"
+        size="sm"
+        className="hidden sm:inline-flex"
+        onClick={() => openDialog("customize")}
+      >
+        <SlidersHorizontalIcon aria-hidden />
+        <span className="sr-only min-[1440px]:not-sr-only">Customize</span>
+      </Button>
       <Button
         variant="ghost"
         size="icon-sm"

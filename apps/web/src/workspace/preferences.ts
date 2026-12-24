@@ -218,6 +218,8 @@ interface Intents {
   researchId: string | null;
   /** The panel to bring to the front. A new object each time, so asking twice still counts. */
   panel: { id: AnyPanel } | null;
+  /** Fills in the form for a new alert. The person still presses Add. */
+  alertDraft: { id: number; symbol: string; side: "above" | "below"; level: number } | null;
   /** The view of Positions to open. It lives in the address, so `use-url-sync.ts` puts it there. */
   portfolio: { view: PortfolioView } | null;
   /** The drawing tool in hand. The next press on the chart places a point with it. */
@@ -226,6 +228,7 @@ interface Intents {
   startDrawing: (kind: DrawingKind) => void;
   openTicket: (ticket: { symbol: string; side: Side; quantity?: number; price?: number }) => void;
   askInChat: (text: string) => void;
+  openAlert: (alert: { symbol: string; side: "above" | "below"; level: number }) => void;
   openBacktest: (id: string) => void;
   openResearch: (id: string) => void;
 }
@@ -238,6 +241,7 @@ export const useIntents = create<Intents>()((set) => ({
   backtestId: null,
   researchId: null,
   panel: null,
+  alertDraft: null,
   portfolio: null,
   drawTool: null,
   openPanel: (asked) => {
@@ -257,6 +261,11 @@ export const useIntents = create<Intents>()((set) => ({
   askInChat: (text) => {
     set({ chatDraft: { id: nextId++, text } });
     reveal("chat");
+  },
+  openAlert: (alert) => {
+    set({ alertDraft: { id: nextId++, ...alert }, panel: { id: "alerts" } });
+    usePreferences.setState({ symbol: alert.symbol });
+    reveal("alerts");
   },
   openBacktest: (backtestId) => {
     set({ backtestId, panel: { id: "backtests" } });

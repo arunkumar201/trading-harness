@@ -673,6 +673,18 @@ class Layout(_Body):
         max_length=20, description="Percent of a group that each of its parts takes."
     )
     chart: LayoutChart
+    sections: dict[PlainName, list[PlainName]] | None = Field(
+        default=None,
+        max_length=20,
+        description="What stands in each place, in order. Null keeps the places as they are.",
+    )
+
+    @field_validator("sections")
+    @classmethod
+    def _few_places(cls, value: dict[str, list[str]] | None) -> dict[str, list[str]] | None:
+        if any(len(items) > 50 for items in (value or {}).values()):
+            raise ValueError("a place has at most 50 items")
+        return value
 
     @field_validator("sizes")
     @classmethod

@@ -15,6 +15,7 @@ import {
   type Condition,
 } from "./conditions";
 import { NotifyToggle } from "./notify-toggle";
+import { useAlertSeed } from "./use-alert-seed";
 
 const choice = (id: Condition) => ({
   id,
@@ -34,14 +35,16 @@ const wrong = (message: string) => ({ field: "level", message }) as const;
 export function BrowserAlerts() {
   const symbol = usePreferences((state) => state.symbol);
   const { alerts, add } = useAlerts();
+  const { seed, key } = useAlertSeed(symbol);
   useWatchSymbols([symbol]);
 
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <AlertForm
-        // A new key fills the form in again for another symbol.
-        key={symbol}
+        // A new key fills the form in again for another symbol or a new request.
+        key={key}
         symbol={symbol}
+        seed={seed}
         choices={CHOICES}
         startLevel={(condition, quote) => measure(condition, quote)?.toFixed(2) ?? ""}
         onAdd={(condition, { level: text }, quote) => {

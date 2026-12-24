@@ -579,6 +579,7 @@ describe("saved layouts", () => {
     panels: ["news"],
     sizes: { centre: { chart: 60, dock: 40 } },
     chart: { timeframe: "1d", style: null, indicators: { rsi: true } },
+    sections: { left: ["movers"] },
   };
 
   it("leaves out one from a newer version and keeps the rest", async () => {

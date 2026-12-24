@@ -4,6 +4,7 @@ import { INDICATORS, useChartSettings, type IndicatorSettings } from "@/features
 
 import { isPanelId } from "../panels";
 import {
+  DOCK_TABS,
   OLD_PANELS,
   placeOf,
   tabFor,
@@ -12,14 +13,20 @@ import {
   type AnyPanel,
   type OldPanel,
 } from "../preferences";
+import { readArrangement } from "../sections";
 import { applySizes, readSizes } from "./sizes";
 
 const isKnown = (id: string): id is AnyPanel | OldPanel =>
   isPanelId(id) || OLD_PANELS.some((old) => old === id);
 
+const byPlace =
+  (order: readonly string[]) =>
+  (a: string, b: string): number =>
+    order.indexOf(a) - order.indexOf(b);
+
 /** The screen as it is now. */
 export function currentLayout(name: string): Layout {
-  const { leftTab, dockTab, rightTab, timeframe } = usePreferences.getState();
+  const { leftTab, dockTab, rightTab, dockPinned, sections, timeframe } = usePreferences.getState();
   const { style, indicators } = useChartSettings.getState();
   return {
     version: LAYOUT_VERSION,
@@ -27,11 +34,13 @@ export function currentLayout(name: string): Layout {
     panels: [leftTab, dockTab, rightTab],
     sizes: readSizes(),
     chart: { timeframe, style, indicators },
+    // The tabs of the dock are a place too: which ones stand in the row, and in which order.
+    sections: { ...sections, dock: dockPinned },
   };
 }
 
 /** Puts a layout on the screen. Answers with the panels it had to skip. */
-export function applyLayout({ panels, sizes, chart }: Layout): string[] {
+export function applyLayout({ panels, sizes, chart, sections }: Layout): string[] {
   // An old layout names Performance and Risk, which are views of Positions now.
   for (const id of panels.filter(isKnown)) {
     const { panel, portfolio } = placeOf(id);
@@ -48,6 +57,16 @@ export function applyLayout({ panels, sizes, chart }: Layout): string[] {
     style: chart.style ?? style,
     indicators: { ...indicators, ...wanted },
   }));
+  const arrangement = readArrangement(sections);
+  const pinned = sections?.["dock"];
+  usePreferences.setState({
+    ...(arrangement && { sections: arrangement }),
+    ...(pinned && {
+      dockPinned: DOCK_TABS.filter((id) => pinned.includes(id)).sort(byPlace(pinned)),
+    }),
+  });
   applySizes(sizes);
+  // Sections that were moved or shown are drawn first, and take their sizes after that.
+  if (arrangement) requestAnimationFrame(() => applySizes(sizes));
   return [...new Set(panels.filter((id) => !isKnown(id)))];
 }

@@ -2174,6 +2174,13 @@ export interface components {
                 };
             };
             chart: components["schemas"]["LayoutChart"];
+            /**
+             * Sections
+             * @description What stands in each place, in order. Null keeps the places as they are.
+             */
+            sections?: {
+                [key: string]: string[];
+            } | null;
         };
         /**
          * LayoutChart

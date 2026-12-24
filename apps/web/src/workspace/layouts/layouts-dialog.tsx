@@ -35,7 +35,8 @@ export function LayoutsDialog() {
         <DialogHeader>
           <DialogTitle>Layouts</DialogTitle>
           <DialogDescription>
-            A layout holds the open tabs, the sizes of the panels and how the chart looks.{" "}
+            A layout holds which sections show, where they stand and how large they are, the open
+            tabs and how the chart looks.{" "}
             {sample
               ? "With the sample market, layouts stay in this browser."
               : "Your layouts are on every computer where you sign in."}

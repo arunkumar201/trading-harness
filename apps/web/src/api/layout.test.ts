@@ -21,6 +21,7 @@ it("leaves out values that make no sense", () => {
         style: "bars",
         indicators: { rsi: false, macd: "yes", moon: true },
       },
+      sections: { left: ["movers", 3, "two words"], right: "ai" },
     }),
   );
   expect(layout).toEqual({
@@ -29,6 +30,7 @@ it("leaves out values that make no sense", () => {
     panels: ["news"],
     sizes: { columns: { left: 20, centre: 80 } },
     chart: { timeframe: null, style: null, indicators: { rsi: false, moon: true } },
+    sections: { left: ["movers"], right: [] },
   });
 });
 
