@@ -131,20 +131,27 @@ def start_postgres(servers: Servers) -> int:
     return database
 
 
-def _start(servers: Servers, setup: dict[str, Any]) -> None:
-    folder, python = servers.folder, sys.executable
-    redis, market, core = (free_port() for _ in range(3))
+def start_stores(servers: Servers) -> dict[str, str]:
+    """An empty PostgreSQL and Redis. Returns the settings that point the app at them."""
+    redis = free_port()
     servers.start(
         "redis",
         [find("redis-server"), "--port", str(redis), "--bind", "127.0.0.1", "--save", ""],
     )
     database = start_postgres(servers)
     servers.wait("redis", lambda: _connects(redis))
-
-    env = {
-        "SETUP": json.dumps(setup),
+    return {
         "DATABASE_URL": f"postgresql://load@127.0.0.1:{database}/postgres",
         "REDIS_URL": f"redis://127.0.0.1:{redis}/0",
+    }
+
+
+def _start(servers: Servers, setup: dict[str, Any]) -> None:
+    folder, python = servers.folder, sys.executable
+    market, core = free_port(), free_port()
+    env = {
+        "SETUP": json.dumps(setup),
+        **start_stores(servers),
         "CORE_SECRET": secrets.token_hex(32),
         "HARNESS_API_TOKEN": secrets.token_hex(24),
         "MARKET_PORT": str(market),
