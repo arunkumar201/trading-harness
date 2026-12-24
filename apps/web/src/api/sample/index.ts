@@ -11,6 +11,7 @@ import { SAMPLE_RULES } from "./backtest/spec";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
 import { sampleAnnouncementFeed, sampleAnnouncements } from "./announcements";
+import { sampleCompanyAccounts } from "./company-accounts";
 import { sampleEvents } from "./events";
 import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
@@ -127,6 +128,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ market }) => sampleAnnouncements(market, ticker), signal),
     getAnnouncementFeed: (tickers, { signal } = {}) =>
       respond(({ market }) => sampleAnnouncementFeed(market, tickers), signal),
+    getCompanyAccounts: (ticker, { signal } = {}) =>
+      respond(({ market }) => sampleCompanyAccounts(market, ticker), signal),
     getImpacts: (ticker, { signal } = {}) =>
       respond(({ market }) => {
         if (ticker !== null && !market.has(ticker)) {

@@ -49,6 +49,7 @@ def read(message: str, *earlier: str) -> tuple[str, list[str], list[str]]:
         ("Will INFY go up next week?", "forecast", "get_stock_forecast"),
         ("Which stocks does the model expect to rise?", "rankings", "get_forecast_rankings"),
         ("Any news on ITC?", "stock_news", "get_stock_news"),
+        ("What are the sales and debt of ITC?", "accounts", "get_company_accounts"),
         ("Compare INFY and TCS", "compare", "get_live_analysis"),
         ("How is my paper portfolio doing?", "portfolio", "get_paper_account"),
         ("Backtest mean reversion", "backtest", "run_backtest"),

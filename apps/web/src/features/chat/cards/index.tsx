@@ -6,6 +6,7 @@ import type { Decode } from "@/api/http/decode";
 import { forecastRankings, stockForecasts } from "@/api/http/forecast-shapes";
 import {
   announcementsData,
+  companyAccounts,
   impactsData,
   marketOverview,
   marketRegime,
@@ -14,6 +15,7 @@ import { accountSnapshot } from "@/api/http/paper-shapes";
 import { backtestMetrics, backtestRun } from "@/api/http/research-shapes";
 import { serverAlerts } from "@/api/http/tool-shapes";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { AccountsCard } from "@/features/company";
 import { sessionsText } from "@/lib/forecast-words";
 import { labelOf, toKey } from "@/lib/instrument";
 import { useIntents } from "@/workspace/preferences";
@@ -192,6 +194,12 @@ function draw(tool: ToolCallView): Drawn | null {
             title: `Announcements of ${labelOf(data.symbol)}`,
             body: <AnnouncementsView data={data.announcements} />,
           }
+        : null;
+    }
+    case "get_company_accounts": {
+      const data = read(tool, companyAccounts);
+      return data?.quarters.length || data?.years.length
+        ? { title: `Accounts of ${labelOf(data.symbol)}`, body: <AccountsCard data={data} /> }
         : null;
     }
     case "get_event_impacts": {

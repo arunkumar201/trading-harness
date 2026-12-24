@@ -1,6 +1,8 @@
 import type {
+  AccountsPeriod,
   AnnouncementFeed,
   AnnouncementsData,
+  CompanyAccounts,
   DataMeta,
   EventLink,
   EventsData,
@@ -19,6 +21,7 @@ import {
   flag,
   isoInstant,
   list,
+  money,
   nullable,
   number,
   object,
@@ -185,6 +188,38 @@ export const announcementFeed = object<AnnouncementFeed>({
   announcements: list(object({ ...announcement, symbol: text })),
   more: flag,
   meta: announcementsMeta,
+});
+
+const published = { published_at: text, first_published_at: text };
+const accountsPeriod = object<AccountsPeriod>({
+  period_end: text,
+  results: nullable(
+    object({
+      ...published,
+      sales: nullable(money),
+      sales_growth: nullable(money),
+      net_profit: nullable(money),
+      net_margin: nullable(money),
+    }),
+  ),
+  balance: nullable(
+    object({
+      ...published,
+      debt: nullable(money),
+      debt_to_equity: nullable(money),
+      cash: nullable(money),
+    }),
+  ),
+});
+
+export const companyAccounts = object<CompanyAccounts>({
+  symbol: text,
+  basis: nullable(oneOf(["consolidated", "standalone"])),
+  currency: nullable(text),
+  unit: nullable(text),
+  quarters: list(accountsPeriod),
+  years: list(accountsPeriod),
+  meta: object({ source: text, as_of: nullable(text), synthetic: flag, issues: list(text) }),
 });
 
 const direction: Decode<EventLink["direction"]> = (value, path) => {

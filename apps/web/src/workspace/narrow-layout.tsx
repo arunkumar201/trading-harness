@@ -35,7 +35,7 @@ const PLACES: readonly Place[] = [
   {
     name: "More",
     icon: EllipsisIcon,
-    panels: ["alerts", "news", "research", "backtests", "audit", "data", "admin"],
+    panels: ["alerts", "news", "company", "research", "backtests", "audit", "data", "admin"],
   },
 ];
 

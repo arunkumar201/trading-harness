@@ -28,6 +28,7 @@ export const DOCK_TABS = [
   "research",
   "backtests",
   "alerts",
+  "company",
   "audit",
   "data",
   "admin",

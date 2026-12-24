@@ -14,6 +14,7 @@ import type {
   BarSeries,
   Billing,
   ChatEvent,
+  CompanyAccounts,
   CompanyAnswer,
   CompanyLogin,
   CompanyLoginChange,
@@ -113,6 +114,8 @@ export interface HarnessApi {
     tickers: readonly string[] | null,
     options?: CallOptions,
   ): Promise<AnnouncementFeed>;
+  /** Sales, profit, debt and cash. Empty lists for a company whose accounts nobody gave. */
+  getCompanyAccounts(ticker: string, options?: CallOptions): Promise<CompanyAccounts>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
   getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 

@@ -28,6 +28,7 @@ CAN_ASK = """Things you can ask in plain words:
 - **Forecasts**: "Which stocks does the model expect to rise?"
 - **One sector**: "Show me bank stocks"
 - **One stock**: "What speaks for and against SYMBOL?", "Is there a forecast for SYMBOL?"
+- **A company**: "What are the sales and debt of SYMBOL?"
 - **Compare**: "Compare SYMBOL and OTHER"
 - **Your account**: "How is my portfolio doing?"
 - **A term**: "What is RSI?"

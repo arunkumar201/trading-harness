@@ -358,6 +358,7 @@ READS: dict[str, dict[str, Any]] = {
     "scan_live_analysis": {},
     "get_analysis_events": {},
     "get_company_announcements": {"symbol": "ZELQORA"},
+    "get_company_accounts": {"symbol": "ZELQORA"},
     "get_world_events": {},
     "get_world_market_data": {},
     "get_stock_news": {"symbol": "ZELQORA"},
@@ -375,6 +376,7 @@ READS: dict[str, dict[str, Any]] = {
     "get_forecast_scorecard": {},
     "list_model_states": {},
     "get_stock_forecast": {"symbol": "ZELQORA"},
+    "get_forecast_rankings": {},
 }
 WRITES: dict[str, dict[str, Any]] = {
     "run_backtest": {},

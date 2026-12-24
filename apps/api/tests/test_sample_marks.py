@@ -52,6 +52,8 @@ NO_PRICES = {
     "DELETE /api/v1/preferences/layouts",
     "GET /api/v1/preferences/watchlist",  # names of stocks, without a price
     "POST /api/v1/preferences/watchlist",
+    "GET /api/v1/preferences/workspace",  # names of stocks, without a price
+    "POST /api/v1/preferences/workspace",
     "POST /api/v1/research/backtests/{run_id}/cancel",  # a run that ends has no report
     "GET /api/v1/session/ways",
     "POST /api/v1/session/forgot",
@@ -139,7 +141,9 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": SYMBOL},
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
+    "get_company_accounts": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
+    "get_forecast_rankings": {},
 }
 
 
@@ -162,6 +166,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
         "all announcements": (await ask("GET", "/api/v1/market/announcements"))["meta"],
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
+            "meta"
+        ],
+        "accounts": (await ask("GET", "/api/v1/market/company-accounts/{symbol}", symbol=SYMBOL))[
             "meta"
         ],
     }
