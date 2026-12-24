@@ -96,6 +96,9 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
   }, [open]);
   const opened = usePalette((state) => state.opened);
   const [search, setSearch] = useState("");
+  // Asked for before the box opens. An entry that comes later is not chosen, so Enter would go to the
+  // assistant instead of the layout that was typed.
+  useLayouts();
   const symbols = useInstruments().data?.instruments;
   const read = useCallback(
     (text: string) => readPhrase(text, symbols?.map(({ symbol }) => symbol) ?? []),
