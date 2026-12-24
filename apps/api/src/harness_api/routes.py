@@ -446,6 +446,7 @@ async def announcement_feed(
                 "synthetic": found.synthetic,
                 "rejected": found.rejected,
                 "issues": found.issues,
+                "loaded": found.loaded,
             },
         }
     )
@@ -469,6 +470,26 @@ async def announcements(
     found = await app.runner.run(
         "get_company_announcements", {"symbol": symbol, "limit": limit, "as_of": as_of}
     )
+    return json_response(found.data)
+
+
+@api.get(
+    "/market/timeline/{symbol}",
+    response_model=schemas.StockTimeline,
+    tags=["market"],
+    dependencies=[VIEWER],
+)
+async def stock_timeline(
+    app: App, symbol: Id, limit: Annotated[int, Query(ge=1, le=100)] = 30
+) -> Response:
+    """Announcements, linked news and large price moves of one stock, newest first."""
+    symbol = symbol.strip().upper().removeprefix("NSE:")
+    if not _LISTING.fullmatch(symbol):
+        raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
+    try:
+        found = await app.runner.run("get_stock_timeline", {"symbol": symbol, "limit": limit})
+    except UnknownSymbol as error:
+        raise ApiError(404, "unknown_symbol", str(error)) from error
     return json_response(found.data)
 
 
@@ -766,6 +787,40 @@ async def cancel_order(app: App, order_id: Id) -> Response:
         raise ApiError(404, "not_found", "There is no paper order with that id.")
     try:
         return json_response(await app.paper.cancel(order_id))
+    except ToolError as error:
+        raise ApiError(409, "conflict", str(error)) from error
+
+
+@api.patch(
+    "/paper/orders/{order_id}",
+    response_model=OrderView,
+    responses=CONFLICT,
+    tags=["paper"],
+    dependencies=[TRADER],
+)
+async def modify_order(app: App, order_id: Id, body: schemas.ModifyOrderRequest) -> Response:
+    if not await app.paper.has_order(order_id):
+        raise ApiError(404, "not_found", "There is no paper order with that id.")
+    try:
+        changed = await app.paper.modify(
+            order_id, quantity=body.quantity, price=body.price, trigger_price=body.trigger_price
+        )
+    except ToolError as error:
+        raise ApiError(409, "conflict", str(error)) from error
+    return json_response(changed)
+
+
+@api.post(
+    "/paper/reset",
+    response_model=AccountSnapshot,
+    responses=CONFLICT,
+    tags=["paper"],
+    dependencies=[ADMIN, FRESH],
+)
+async def reset_account(app: App, body: schemas.ResetAccountRequest) -> Response:
+    """Start the practice account again. Its history stays, for the audit log."""
+    try:
+        return json_response(await app.paper.reset(body.starting_cash, body.reason))
     except ToolError as error:
         raise ApiError(409, "conflict", str(error)) from error
 

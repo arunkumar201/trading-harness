@@ -165,6 +165,7 @@ const account: AccountSnapshot = {
   trading_state_reason: "Stop",
   kill_switch: { engaged: true, reason: "Stop" },
   fills_in: "PRACTICE",
+  reset_at: "2026-12-20T05:00:00Z",
   synthetic: true,
   as_of: "2026-12-21",
 };
@@ -532,7 +533,14 @@ describe("answers from the backend", () => {
       announcements: [
         { date: "2026-12-21", category: "Board Meeting", subject: "Results", attachment: null },
       ],
-      meta: { source: "NSE", as_of: "x", synthetic: false, rejected: 2, issues: ["Old"] },
+      meta: {
+        source: "NSE",
+        as_of: "x",
+        synthetic: false,
+        rejected: 2,
+        issues: ["Old"],
+        loaded: true,
+      },
     };
     const first = apiFor(said);
     expect(await first.api.getAnnouncements("M&M")).toEqual(said);

@@ -11,9 +11,10 @@ const dayMove = ({ last, prev_close }: Quote): number | null =>
 
 /** What an alert is called when nobody gave it a name. */
 export const alertName = (
-  instrumentId: string,
+  instrumentId: string | null,
   trigger: AlertTrigger | NewAlert["trigger"],
-): string => `${toKey(instrumentId)}, ${triggerText(trigger)}`.slice(0, MAX_NAME);
+): string =>
+  `${instrumentId ? toKey(instrumentId) : "Account"}, ${triggerText(trigger)}`.slice(0, MAX_NAME);
 
 /** Whether a price alert is true at this quote, by the rules of packages/monitoring. */
 export function isTriggerMet(trigger: NewAlert["trigger"], quote: Quote): boolean {
@@ -54,6 +55,10 @@ export function triggerText(trigger: AlertTrigger | NewAlert["trigger"]): string
         : `${name} on ${interval} bars is ${side} ${formatPrice(level)}`;
     }
     case "event": {
+      const { kinds } = trigger;
+      const rest = trigger.keywords.length + trigger.tags.length;
+      if (!rest && kinds.length === 1 && kinds[0] === "announcement") return "New announcement";
+      if (!rest && kinds.length === 1 && kinds[0] === "news") return "News that bears on it";
       const words = [...trigger.keywords, ...trigger.tags, ...trigger.kinds];
       const about = words.length ? ` about ${words.join(", ")}` : "";
       return `${trigger.verified_only ? "Confirmed news" : "News"}${about}`;

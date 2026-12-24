@@ -302,6 +302,7 @@ async def test_without_a_model_it_is_a_fixed_summary(connect: Connect) -> None:
         assert "made-up practice data" in report["report"]
         assert set(calls(report)) == {
             "get_market_overview",
+            "get_daily_leads",
             "get_quote",
             "get_broker_holdings",
             "get_paper_account",

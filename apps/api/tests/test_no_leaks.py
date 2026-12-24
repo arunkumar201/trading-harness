@@ -54,6 +54,7 @@ BODIES: dict[str, dict[str, Any]] = {
         "ends_on": "2099-01-01",
     },
     "PATCH /goals/{goal_id}": {"paused": True},
+    "PATCH /paper/orders/{order_id}": {"quantity": 1},
     "PUT /assistant/skills/{skill_id}": {"name": "x", "description": "x", "body": "x"},
     "POST /goals/{goal_id}/runs": {},
 }

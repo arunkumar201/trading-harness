@@ -12,6 +12,7 @@ export type Group = keyof typeof GROUPS;
 
 const ACTIONS: Record<string, string> = {
   "order.place": "Sent a paper order",
+  "order.modify": "Changed a waiting paper order",
   "order.cancel": "Cancelled a paper order",
   "order.report": "Recorded what became of a paper order",
   "order.fill": "Filled a paper order at a sample price",
@@ -22,6 +23,7 @@ const ACTIONS: Record<string, string> = {
   "trading.halted": "Stopped trading",
   "trading.reducing": "Allowed only sells",
   "trading.active": "Allowed trading again",
+  "trading.reset": "Reset the practice account",
   "limits.change": "Changed the risk limits",
   "limits.load": "Loaded the risk limits",
   "user.add": "Added a user",

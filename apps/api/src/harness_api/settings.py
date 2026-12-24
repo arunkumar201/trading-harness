@@ -156,6 +156,9 @@ class Settings(BaseSettings):
     market_sync: bool = True
     # Load what companies told NSE each session evening. Off until someone has read NSE's terms.
     announcements_sync: bool = False
+    # How many of the evening's leads are researched for each organisation. 0 turns it off.
+    # Not set: 3, and 0 where plans are sold, because each run counts in the customer's plan.
+    idea_desk_stocks: int | None = Field(default=None, ge=0, le=10)
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
@@ -346,6 +349,12 @@ class Settings(BaseSettings):
         if isinstance(value, SecretStr):
             value = value.get_secret_value()
         return str(value) if value else None
+
+    @property
+    def idea_desk_runs(self) -> int:
+        if self.idea_desk_stocks is not None:
+            return self.idea_desk_stocks
+        return 3 if self.billing_provider == "none" else 0
 
     @property
     def alert_mail(self) -> EmailSettings:

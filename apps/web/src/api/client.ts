@@ -49,6 +49,7 @@ import type {
   ForecastHistory,
   ForecastRankings,
   GoalList,
+  IdeaBriefs,
   LeadRecord,
   LeadMessages,
   LeadMessagesChoice,
@@ -81,6 +82,8 @@ import type {
   NewLink,
   NewUser,
   Offer,
+  Money,
+  OrderChange,
   OrderPage,
   OrderTicket,
   OrderView,
@@ -110,6 +113,7 @@ import type {
   StageRequest,
   StatusData,
   StockForecasts,
+  StockTimeline,
   Timeframe,
   ToolResult,
   TradingState,
@@ -171,6 +175,8 @@ export interface HarnessApi {
     tickers: readonly string[] | null,
     options?: CallOptions,
   ): Promise<AnnouncementFeed>;
+  /** What happened to one stock, newest first. A BSE listing is written `BSE:TCS`. */
+  getTimeline(symbol: string, options?: CallOptions): Promise<StockTimeline>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
   getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 
@@ -241,10 +247,17 @@ export interface HarnessApi {
   getDrafts(options?: CallOptions): Promise<DraftList>;
   /** Throws a draft away, so it can't be confirmed from anywhere. */
   dismissDraft(id: string): Promise<void>;
+  /**
+   * Changes a waiting order in one step. What is left out stays. Rejects with status 409 and the reason
+   * when a limit refuses it, and then the order waits on as it was, or when it no longer waits.
+   */
+  modifyOrder(id: string, change: OrderChange): Promise<OrderView>;
   cancelOrder(id: string): Promise<OrderView>;
   setKillSwitch(engaged: boolean, reason: string): Promise<AccountSnapshot>;
   /** "REDUCING" takes only sells and cancels the waiting buys. Allowing more needs a recent sign-in. */
   setTradingState(state: TradingState, reason: string): Promise<AccountSnapshot>;
+  /** Starts the practice account again. The old orders stay in `getOrders`. For an admin. */
+  resetAccount(startingCash: Money, reason: string): Promise<AccountSnapshot>;
 
   /** The saved layouts of the person who is signed in, by name. */
   listLayouts(options?: CallOptions): Promise<Layout[]>;
@@ -275,6 +288,8 @@ export interface HarnessApi {
 
   /** The newest saved list of daily leads. */
   getLeads(options?: CallOptions): Promise<Leads>;
+  /** The newest evening brief: the top leads, researched and ranked. */
+  getIdeas(options?: CallOptions): Promise<IdeaBriefs>;
   /** Every past lead, newest first, and totals over all of them. */
   getLeadRecord(options?: CallOptions): Promise<LeadRecord>;
   /** Resolves at once. The same prices are tested once, so asking again gives the same test. */

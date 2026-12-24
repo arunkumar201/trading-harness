@@ -6,6 +6,7 @@ const css = readFileSync("src/styles/index.css", "utf8");
 const TEXT_LIGHT = [
   "foreground",
   "muted-foreground",
+  "link",
   "up",
   "down",
   "destructive",

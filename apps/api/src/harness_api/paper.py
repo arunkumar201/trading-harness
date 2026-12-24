@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any, Literal, Protocol, cast
 
 import structlog
@@ -28,8 +29,10 @@ from harness.orders import WORKING, Order, OrderState
 from harness.paper import (
     AccountSnapshot,
     Clock,
+    DayResult,
     DomainEvent,
     FinishedOrders,
+    OrderChange,
     OrderIdReused,
     OrderTicket,
     OrderView,
@@ -40,6 +43,7 @@ from harness.paper import (
 from harness.performance import PaperPerformance, paper_performance
 from harness.risk import RiskLimits
 from harness.tools import Health, Tool, ToolError, ToolResult
+from pydantic import ValidationError
 from sqlalchemy import func, insert, select, tuple_, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -240,11 +244,15 @@ class PaperService:
     async def snapshot(self) -> AccountSnapshot:
         return await self.apply(lambda account: account.snapshot(), "account.refresh")
 
+    async def day_result(self) -> DayResult:
+        return await self.apply(lambda account: account.day_result(), "account.refresh")
+
     async def risk(self) -> RiskView:
         return await self.apply(lambda account: account.risk(), "account.refresh")
 
     async def performance(self) -> PaperPerformance:
-        """The equity curve and what follows from it, from the sessions in the saved events."""
+        """The equity curve and what follows from it, from the sessions that were saved since the
+        last reset."""
 
         def look(account: PaperAccount) -> tuple[AccountSnapshot, list[State]]:
             return account.snapshot(), _sessions_started(account.pending_events)
@@ -252,9 +260,18 @@ class PaperService:
         shown, new = await self.apply(look, "account.refresh")
         row = DomainEventRow
         async with self._sessions() as session:
+            reset = await session.scalar(
+                select(func.max(row.seq)).where(
+                    row.account_id == self.account_id, row.type == "AccountReset"
+                )
+            )
             saved = await session.scalars(
                 select(row.payload)
-                .where(row.account_id == self.account_id, row.type == "SessionStarted")
+                .where(
+                    row.account_id == self.account_id,
+                    row.type == "SessionStarted",
+                    row.seq > (reset or 0),
+                )
                 .order_by(row.seq)
             )
             # When ``core`` writes, sessions it hasn't saved yet are only in ``new``.
@@ -345,6 +362,44 @@ class PaperService:
 
     async def cancel(self, order_id: str) -> OrderView:
         return await self.apply(lambda account: account.cancel_order(order_id), "order.cancel")
+
+    async def modify(
+        self,
+        order_id: str,
+        *,
+        quantity: int | None = None,
+        price: Decimal | None = None,
+        trigger_price: Decimal | None = None,
+    ) -> OrderView:
+        """Change a waiting order in one step, after every check that a new order passes."""
+
+        def change(account: PaperAccount) -> OrderChange:
+            return account.modify_order(
+                order_id, quantity=quantity, price=price, trigger_price=trigger_price
+            )
+
+        try:
+            done = await self.apply(change, "order.modify")
+        except ValidationError as error:
+            why = error.errors()[0]["msg"].removeprefix("Value error, ")
+            raise ApiError(422, "invalid_request", f"The order can't be changed: {why}.") from error
+        if done.refused is None:
+            return done.order
+        # Raised here and not in ``change``, because a refusal for a loss also stops trading.
+        waits = done.order.status in ("OPEN", "PARTIAL")
+        rest = "The order waits as it was." if waits else "The order was cancelled."
+        raise ApiError(409, "conflict", f"{done.refused.reason} {rest}")
+
+    async def reset(self, starting_cash: Decimal, reason: str) -> AccountSnapshot:
+        """Start again with this much cash. Only an admin who just logged in, never a script."""
+        who = caller()
+        check_role(who, Role.ADMIN)
+        check_fresh_login(who)
+        return await self.apply(
+            lambda account: account.reset(starting_cash, operator=who.actor, reason=reason),
+            "trading.reset",
+            reason,
+        )
 
     async def set_trading_state(self, state: TradingState, reason: str) -> AccountSnapshot:
         """Any trader but the chat can stop. Allowing more needs a person who just logged in, and
@@ -470,6 +525,7 @@ class PaperService:
                             if changed:
                                 _only_a_person_loosens(before, after)
                                 _only_an_admin_changes_limits(before, after)
+                                _only_an_admin_resets(before, after)
                                 await self._record(session, version + 1, before, after, events)
                                 await self._write_audit(session, action, reason, before, after)
                             if last is not None:
@@ -668,7 +724,7 @@ class PaperService:
                         PaperOrderRow.account_id == self.account_id,
                         PaperOrderRow.id == order["id"],
                     )
-                    .values(status=order["status"], detail=order)
+                    .values(quantity=order["quantity"], status=order["status"], detail=order)
                 )
         if added:
             await session.execute(insert(PaperOrderRow), added)
@@ -725,6 +781,12 @@ def _only_a_person_loosens(before: State | None, after: State) -> None:
 def _only_an_admin_changes_limits(before: State | None, after: State) -> None:
     """The same for the limits, whatever code ran."""
     if _limits_changed(before, after):
+        check_role(caller(), Role.ADMIN)
+        check_fresh_login(caller())
+
+
+def _only_an_admin_resets(before: State | None, after: State) -> None:
+    if after.get("reset_at") != (before or {}).get("reset_at"):
         check_role(caller(), Role.ADMIN)
         check_fresh_login(caller())
 

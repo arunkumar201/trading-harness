@@ -94,6 +94,18 @@ class OrderTriggered(_OrderEvent):
     event_type: ClassVar[str] = "order.triggered.v1"
 
 
+class OrderModified(_OrderEvent):
+    """A person changed a waiting order. It has the values of the order as it is now."""
+
+    event_type: ClassVar[str] = "order.modified.v1"
+
+    quantity: Quantity
+    """Shares in all, with those already filled."""
+    price: Price | None = None
+    trigger_price: Price | None = None
+    limits_version: int = Field(ge=1)
+
+
 class OrderPartiallyFilled(_Fill):
     event_type: ClassVar[str] = "order.partially_filled.v1"
 
@@ -261,6 +273,15 @@ class BooksRebuilt(_ByActor):
     differences: tuple[str, ...]
 
 
+class AccountReset(_ByActor):
+    """A person started the practice account again. What came before stays on the stream."""
+
+    event_type: ClassVar[str] = "account.reset.v1"
+
+    starting_cash: Money
+    equity_before: Money
+
+
 # --- the market: the stream is the instrument, or the provider for the whole feed -------------
 
 
@@ -363,6 +384,7 @@ EVENTS: Mapping[str, type[Payload]] = {
         OrderSubmitted,
         OrderAccepted,
         OrderTriggered,
+        OrderModified,
         OrderPartiallyFilled,
         OrderFilled,
         OrderCancelPending,
@@ -379,6 +401,7 @@ EVENTS: Mapping[str, type[Payload]] = {
         StrategyResumed,
         SharesSplit,
         BooksRebuilt,
+        AccountReset,
         QuoteUpdated,
         BarClosed,
         BarCorrected,
@@ -417,6 +440,7 @@ def parse(data: str | bytes | Mapping[str, Any]) -> EventEnvelope[Any]:
 
 __all__ = [
     "EVENTS",
+    "AccountReset",
     "AlertRaised",
     "BarClosed",
     "BarCorrected",
@@ -437,6 +461,7 @@ __all__ = [
     "OrderExpired",
     "OrderFilled",
     "OrderInitialized",
+    "OrderModified",
     "OrderPartiallyFilled",
     "OrderRejected",
     "OrderSubmitted",

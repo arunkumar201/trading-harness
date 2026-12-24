@@ -1034,6 +1034,18 @@ class LeadDayRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
+class IdeaBriefRow(Tenant, Base):
+    """The ranked brief of one session. See ``harness_api.ideas``. Rows are only added."""
+
+    __tablename__ = "idea_briefs"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    is_sample: Mapped[bool] = mapped_column(primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    made_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    payload: Mapped[str] = mapped_column(Text)
+
+
 class LeadMessageChoiceRow(Tenant, Base):
     """Whether a person gets the evening's leads by e-mail. See ``harness_api.lead_messages``."""
 

@@ -232,6 +232,8 @@ class Order:
     fills_in: FillsIn | None = None
     fills_on: date | None = None
     """The session it is tried in next, or the one it last filled in."""
+    changed_at: datetime | None = None
+    """When a person last changed it. It fills only at a price from after that."""
     reason: str | None = None
     reason_code: str | None = None
     events: tuple[DomainEvent, ...] = field(default=(), compare=False, repr=False)
@@ -297,6 +299,7 @@ class Order:
             charges=ZERO,
             last_fill=None,
             filled_at=None,
+            changed_at=None,
             reason=None,
             reason_code=None,
         )
@@ -346,6 +349,13 @@ class Order:
             if not self.working:
                 raise IllegalTransition(f"order {self.id} is {self.state} and can't trigger")
             order.triggered = True
+        elif event.type == "OrderModified":
+            if not self.working:
+                raise IllegalTransition(f"order {self.id} is {self.state} and can't be changed")
+            new = self.from_state(facts)
+            order.quantity, order.price = new.quantity, new.price
+            order.trigger_price, order.changed_at = new.trigger_price, new.changed_at
+            order.limits_version = new.limits_version
         elif (to := _EVENT_STATES.get(event.type)) is None:
             raise ValueError(f"{event.type} doesn't change an order")
         else:
@@ -404,6 +414,11 @@ class Order:
         ) and [self.price, self.trigger_price] == prices
 
     @property
+    def asked_at(self) -> datetime:
+        """When a person last decided on it as it is now."""
+        return self.changed_at or self.placed_at
+
+    @property
     def working(self) -> bool:
         return self.state in WORKING
 
@@ -447,6 +462,8 @@ class Order:
         extra = {} if self.filled_at is None else {"filled_at": self.filled_at.isoformat()}
         if self.fills_in is not None and self.fills_on is not None:
             extra |= {"fills_in": self.fills_in, "fills_on": self.fills_on.isoformat()}
+        if self.changed_at is not None:
+            extra["changed_at"] = self.changed_at.isoformat()
         return {
             **extra,
             "id": self.id,
@@ -476,6 +493,7 @@ class Order:
     @classmethod
     def from_state(cls, saved: dict[str, Any]) -> Order:
         filled_at, fills_on = saved.get("filled_at"), saved.get("fills_on")
+        changed_at = saved.get("changed_at")
         return cls(
             **{
                 **{k: v for k, v in saved.items() if k != "status"},
@@ -487,6 +505,7 @@ class Order:
                 "placed_at": datetime.fromisoformat(saved["placed_at"]),
                 "filled_at": None if filled_at is None else datetime.fromisoformat(filled_at),
                 "fills_on": None if fills_on is None else date.fromisoformat(fills_on),
+                "changed_at": None if changed_at is None else datetime.fromisoformat(changed_at),
                 "state": OrderState(saved["state"]),
             }
         )

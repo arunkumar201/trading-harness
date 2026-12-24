@@ -28,6 +28,8 @@ Topic = Literal[
     "market",
     "scan",
     "ideas",
+    "leads",
+    "lead_record",
     "sector",
     "news",
     "portfolio",
@@ -70,7 +72,9 @@ _TOKEN = re.compile(r"(?:(?:NSE|BSE):)?[A-Za-z0-9&-]+", re.IGNORECASE)
 _NOT_STOCKS = frozenset("NIFTY SENSEX BANKNIFTY EBITDA MACD VWAP SEBI".split())  # noqa: SIM905
 _NOISE = re.compile(r"\(demo\)|\b(?:ltd|limited)\b\.?", re.IGNORECASE)
 _TICKER = re.compile(r"\b(?:(?:NSE|BSE):)?[A-Z][A-Z0-9&-]{3,19}\b")
-_SAME_STOCK = re.compile(r"\b(it|its|this stock|that stock|the stock|same stock)\b", re.IGNORECASE)
+_SAME_STOCK = re.compile(
+    r"\b(it|its|this stock|that stock|the stock(?! leads?\b)|same stock)\b", re.IGNORECASE
+)
 # "Which stocks could it touch" asks about all of them, whatever the chat was about before.
 _NO_SINGLE_STOCK = re.compile(
     r"\b(?:which|what) (?:stocks?|shares?|companies)\b|\bthe (?:market|news)\b"
@@ -137,6 +141,29 @@ _IDEAS = _any(
     "(?:stock|share|trad(?:e|ing)|investment) (?:ideas?|picks?|tips?|suggestions?)",
     "what to buy",
 )
+# "Which sector leads today" is no question about them, so the word needs one that makes it a noun.
+_LEADS = re.compile(
+    r"^(?:(?:show|list|give|get|read)\b(?: me)?(?: \w+)? )?leads\b"
+    r"|\b(?:stocks?|shares?|daily|evening'?s|today'?s?|yesterday'?s|the|a|any|new(?:est)?|latest"
+    r"|top|my|your|our|these|those|all|old(?:er)?|past|earlier|previous) (?:stock )?leads?\b"
+    r"(?! (?:the|in|by|to|over)\b)"
+)
+_HOW_LEADS_DID = _any(
+    "records?",
+    "past",
+    "earlier",
+    "previous",
+    "old(?:er)?",
+    "did",
+    "done",
+    "do(?:ing)?",
+    "perform(?:ed|ance)?",
+    "results?",
+    "any good",
+    "right",
+    "work(?:ed|s)?",
+)
+_ISO_DAY = re.compile(r"\b\d{4}-\d\d-\d\d\b")
 _MARKET = _any(
     "market", "markets", "sectors?", "nifty", "sensex", "index", "gainers?", "losers?", "movers?",
     "breadth", "regime", "today", "volatil(?:e|ity)",
@@ -167,7 +194,9 @@ _BEGINS = (
     r"|add|remove|cancel|(?:buy|sell) \d+|how|what|which|why|is (?:it|there)|should i|will it)\b"
 )
 _NEXT_ASK = re.compile(
-    rf"(?:[.?!;:,\n]\s+(?:(?:and|then|also)\s+)*|\s+(?:and|then|also|but|plus)\s+)(?={_LEAD}{_BEGINS})",
+    rf"(?:[.?!;:,\n]\s+(?:(?:and|then|also)\s+)*|\s+(?:and|then|also|but|plus)\s+)(?={_LEAD}{_BEGINS})"
+    # "... and why?" asks for the reasons of what stands before it.
+    r"(?!(?:and\s+)?why\s*(?:[?.!]|$))",
     re.IGNORECASE,
 )
 _IS_ASK = re.compile(_LEAD + _BEGINS)
@@ -340,6 +369,11 @@ def _read(
             [("run_backtest", {"strategy": name, **on}) for name in asked or ["momentum"]],
             stocks,
         )
+    if _LEADS.search(text):
+        if not stocks and _HOW_LEADS_DID.search(text):
+            return Request("lead_record", [("get_lead_record", {})])
+        day = _ISO_DAY.search(text)
+        return Request("leads", [("get_daily_leads", {"day": day[0]} if day else {})], stocks)
     if stocks:
         return _about_stocks(text, stocks[:_MOST_STOCKS])
     return _about_everything(part, text, names)

@@ -131,6 +131,20 @@ describe("requests", () => {
     expect(await failure(api.confirmDraft("d", "h1"))).toMatchObject({ status: 404 });
   });
 
+  it("changes an order and resets the account with only what was asked", async () => {
+    const { api, calls } = apiWith(() => json(order));
+    await api.modifyOrder("a/b", { price: "101.5" });
+    await failure(api.resetAccount("250000", "A new plan"));
+    expect(calls).toMatchObject([
+      { method: "PATCH", path: "/api/v1/paper/orders/a%2Fb", body: { price: "101.5" } },
+      {
+        method: "POST",
+        path: "/api/v1/paper/reset",
+        body: { starting_cash: "250000", reason: "A new plan" },
+      },
+    ]);
+  });
+
   it("escapes ids and keeps the event limit in range", async () => {
     const events = {
       events: [],

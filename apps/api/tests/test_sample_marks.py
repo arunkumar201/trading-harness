@@ -211,9 +211,12 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": SYMBOL},
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
+    "get_stock_timeline": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
     "get_forecast_rankings": {},
     "screen_stocks": {"presets": ["near_high"]},
+    "get_daily_leads": {},
+    "get_lead_record": {},
 }
 
 
@@ -239,10 +242,12 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
             "meta"
         ],
+        "timeline": (await ask("GET", "/api/v1/market/timeline/{symbol}", symbol=SYMBOL))["meta"],
     }
 
     (found["daily prices"],) = (await ask("GET", "/api/v1/data/status"))["sources"]
     found["leads"] = await ask("GET", "/api/v1/leads")
+    found["ideas"] = await ask("GET", "/api/v1/ideas")
     found["lead record"] = await ask("GET", "/api/v1/leads/record")
     tests = "/api/v1/leads/rule-tests"
     started = (await client.post(tests, json={"rule": "breakout"})).json()
@@ -263,6 +268,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     (found["backtest list"],) = (await ask("GET", runs))["runs"]
 
     found["order"] = placed = await ask("POST", paper + "/orders", order)
+    found["changed"] = await ask(
+        "PATCH", paper + "/orders/{order_id}", {"quantity": 2}, order_id=placed["id"]
+    )
     found["cancelled"] = await ask("DELETE", paper + "/orders/{order_id}", order_id=placed["id"])
     forecasts = "/api/v1/forecasts"
     found["ranked forecasts"] = await ask("GET", forecasts + "/rankings")
@@ -296,6 +304,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     found["kill switch"] = await ask("POST", paper + "/kill-switch", stop)
     state = {"state": "HALTED", "reason": "test"}
     found["trading state"] = await ask("POST", paper + "/trading-state", state)
+
+    again = {"starting_cash": 500_000, "reason": "test"}
+    found["reset"] = await ask("POST", paper + "/reset", again)
 
     refused = await client.post(paper + "/orders", json=order)
     found["refused order"] = refused.json()

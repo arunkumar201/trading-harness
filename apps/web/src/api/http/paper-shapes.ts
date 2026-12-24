@@ -87,6 +87,7 @@ export const accountSnapshot = object<AccountSnapshot>({
   trading_state_reason: nullable(text),
   kill_switch: object({ engaged: flag, reason: nullable(text) }),
   fills_in: withDefault(fillsIn, "CLOSE"),
+  reset_at: withDefault(nullable(text), null),
   synthetic: flag,
   as_of: text,
 });

@@ -312,7 +312,6 @@ async def test_the_server_takes_what_a_close_can_answer(start: Start) -> None:
         for trigger, why in (
             ({"kind": "stale_feed"}, "live prices"),
             ({"kind": "volume_jump", "multiple": 3}, "interval 1d"),
-            ({"kind": "event", "keywords": ["merger"]}, "news"),
         ):
             made = {"name": "x", "instrument_id": STOCK, "trigger": trigger}
             reply = await client.post("/api/v1/tools/create_alert", json={"arguments": made})

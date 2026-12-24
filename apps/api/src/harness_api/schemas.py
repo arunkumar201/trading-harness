@@ -13,7 +13,7 @@ from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
-from harness_analysis.leads import Lead
+from harness_analysis.leads import Lead, Source
 from harness_research.mapping import LinkedEvent
 from pydantic import (
     AfterValidator,
@@ -329,6 +329,7 @@ class AnnouncementsMeta(BaseModel):
     synthetic: bool
     rejected: int
     issues: list[str]
+    loaded: bool = Field(description="False when nothing is loaded, so the list is empty.")
 
 
 class AnnouncementList(BaseModel):
@@ -347,6 +348,40 @@ class AnnouncementFeed(BaseModel):
     announcements: list[FeedAnnouncement]
     more: bool
     meta: AnnouncementsMeta
+
+
+class TimelineItem(BaseModel):
+    """One thing that happened to a stock. All but a price move is untrusted text."""
+
+    id: str = Field(description="The same at every read, so an item can be told from a new one.")
+    kind: Literal["announcement", "news", "price_move"]
+    date: date
+    """The day in India."""
+    time: datetime | None = Field(description="In UTC. Null when the source gives only the day.")
+    title: str
+    detail: str | None = Field(
+        description="The company's category, or why a rule links the headline to the stock."
+    )
+    source: str
+    url: str | None = Field(description="Only where the source gave one.")
+    synthetic: bool = Field(description="This item is made up.")
+
+
+class TimelineMeta(BaseModel):
+    as_of: datetime
+    days: int = Field(description="How far back it goes.")
+    large_move_pct: float = Field(description="From one close to the next, up or down.")
+    synthetic: bool
+    issues: list[str]
+
+
+class StockTimeline(BaseModel):
+    """Announcements, linked news and large price moves of one stock, newest first."""
+
+    symbol: str
+    items: list[TimelineItem]
+    more: bool = Field(description="Older ones were left out.")
+    meta: TimelineMeta
 
 
 class EventsMeta(BaseModel):
@@ -1001,6 +1036,50 @@ class PlaceOrderRequest(OrderTicket):
         if value.startswith("draft-"):
             raise ValueError("it can't start with draft-")
         return value
+
+
+class ModifyOrderRequest(_Body):
+    """What to change of a waiting order. What is left out stays as it is."""
+
+    quantity: int | None = Field(
+        default=None, ge=1, le=10_000_000, description="Shares in all, with those already filled."
+    )
+    price: Rupees | None = Field(default=None, gt=0, le=10_000_000, max_digits=24)
+    trigger_price: Rupees | None = Field(default=None, gt=0, le=10_000_000, max_digits=24)
+
+    @field_validator("quantity", "price", "trigger_price", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("must be a number")
+        return value
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.quantity is None and self.price is None and self.trigger_price is None:
+            raise ValueError("give a quantity, a price or a trigger price")
+        return self
+
+
+class ResetAccountRequest(_Body):
+    starting_cash: Rupees = Field(
+        ge=10_000, le=100_000_000, decimal_places=2, description="INR, from ₹10,000 to ₹10 crore."
+    )
+    reason: str = Field(min_length=1, max_length=200)
+
+    @field_validator("starting_cash", mode="before")
+    @classmethod
+    def _not_a_bool(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("must be a number")
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("give a reason")
+        return value.strip()
 
 
 class OrderList(BaseModel):
@@ -1678,3 +1757,60 @@ class LeadRecordView(BaseModel):
     rows: list[LeadRecordRow]
     count: int
     """Leads in all, of which ``rows`` is one page."""
+
+
+class IdeaPoint(BaseModel):
+    """One claim of the research. An AI model may have written it, so it is only text to show."""
+
+    text: str
+    opinion: bool
+    """The sources don't prove it."""
+    synthetic: bool
+    """It rests on made-up sample data."""
+    sources: list[Source]
+
+
+class Idea(BaseModel):
+    """One of the top leads with what its research found. It is not an order or advice."""
+
+    rank: int
+    lead_rank: int
+    """Its place in the list of leads."""
+    instrument_id: str
+    symbol: str
+    name: str
+    close: Decimal
+    invalid_below: Decimal
+    reasons: list[str]
+    """Of the rule that picked it, as are those in ``against``."""
+    against: list[str]
+    why_not: str | None = None
+    """Why it was not researched. Null: it was."""
+    proven_for: int
+    proven_against: int
+    speaks_for: list[IdeaPoint]
+    speaks_against: list[IdeaPoint]
+    facts: list[IdeaPoint]
+    """What speaks for neither side, or was not judged because there is no AI model."""
+    unknown: list[str]
+    notes: list[str]
+    synthetic: bool
+
+
+class IdeaBrief(BaseModel):
+    day: date
+    """The session whose leads these are."""
+    synthetic: bool
+    made_at: datetime
+    analysed: bool
+    """An AI model weighed the facts. If not, they are only listed."""
+    ideas: list[Idea]
+
+
+class IdeaBriefView(BaseModel):
+    synthetic: bool
+    stocks: int
+    """How many leads are researched each evening. 0: this server doesn't do it."""
+    brief: IdeaBrief | None
+    waiting_day: date | None = None
+    """A newer list of leads that has no brief, or not yet."""

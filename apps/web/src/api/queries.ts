@@ -21,6 +21,8 @@ import type {
   BacktestSpec,
   EventFilter,
   Layout,
+  Money,
+  OrderChange,
   OrderTicket,
   Timeframe,
   TradingState,
@@ -43,6 +45,7 @@ export const keys = {
   events: ["events"],
   announcements: (ticker: string) => ["announcements", ticker],
   announcementFeed: (tickers: readonly string[] | null) => ["announcement-feed", tickers],
+  timeline: (symbol: string) => ["timeline", symbol],
   impacts: (ticker: string | null) => ["impacts", ticker],
   forecastRankings: (horizon: number, allowExperimental: boolean) => [
     "forecasts",
@@ -494,6 +497,7 @@ export const useAnnouncements = (ticker: string) => {
     queryKey: keys.announcements(ticker),
     queryFn: ({ signal }) => api.getAnnouncements(ticker, { signal }),
     staleTime: 5 * MINUTE,
+    refetchInterval: 2 * MINUTE,
   });
 };
 
@@ -505,6 +509,17 @@ export const useAnnouncementFeed = (tickers: readonly string[] | null, enabled: 
     queryFn: ({ signal }) => api.getAnnouncementFeed(tickers, { signal }),
     enabled,
     staleTime: 5 * MINUTE,
+    refetchInterval: 2 * MINUTE,
+  });
+};
+
+/** What happened to one stock. Read again while it is open, so that new items appear. */
+export const useTimeline = (symbol: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.timeline(symbol),
+    queryFn: ({ signal }) => api.getTimeline(symbol, { signal }),
+    refetchInterval: MINUTE,
   });
 };
 
@@ -641,6 +656,16 @@ export const usePlaceOrder = () => {
   });
 };
 
+export const useModifyOrder = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, change }: { id: string; change: OrderChange }) =>
+      api.modifyOrder(id, change),
+    onSettled: (_, error) => refreshAccount(client, error),
+  });
+};
+
 export const useCancelOrder = () => {
   const api = useApi();
   const client = useQueryClient();
@@ -673,6 +698,20 @@ export const useKillSwitch = () => {
   return useStateChange(({ engaged, reason }: { engaged: boolean; reason: string }) =>
     api.setKillSwitch(engaged, reason),
   );
+};
+
+export const useResetAccount = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  const change = useStateChange(({ cash, reason }: { cash: Money; reason: string }) =>
+    api.resetAccount(cash, reason),
+  );
+  const mutateAsync: typeof change.mutateAsync = async (...request) => {
+    const account = await change.mutateAsync(...request);
+    void client.invalidateQueries({ queryKey: keys.performance });
+    return account;
+  };
+  return { ...change, mutateAsync };
 };
 
 export const useTradingState = () => {

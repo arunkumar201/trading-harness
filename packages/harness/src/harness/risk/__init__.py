@@ -57,6 +57,7 @@ class ReasonCode(StrEnum):
     CORPORATE_ACTION = "CORPORATE_ACTION"
     NOT_SENT = "NOT_SENT"
     NO_SESSION = "NO_SESSION"
+    ACCOUNT_RESET = "ACCOUNT_RESET"
 
 
 def _whole_paise(tick: Decimal) -> Decimal:

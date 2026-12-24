@@ -286,6 +286,43 @@ it("sets an alert on a jump in volume and on an average", async () => {
   );
 });
 
+it("sets an alert on announcements, on news and on the day's loss", async () => {
+  const runTool = vi.fn(inbox());
+  const { user } = setup({ runTool });
+  const when = await screen.findByRole("combobox", { name: "When TCS" });
+  const all = { tags: [], keywords: [], min_severity: 0, verified_only: false };
+  for (const [option, kind, name] of [
+    ["Company announces something", "announcement", "TCS, New announcement"],
+    ["News bears on it", "news", "TCS, News that bears on it"],
+  ] as const) {
+    await user.click(when);
+    await user.click(await screen.findByRole("option", { name: option }));
+    expect(screen.queryAllByRole("textbox")).toEqual([]);
+    await user.click(screen.getByRole("button", { name: "Add alert" }));
+    expect(runTool).toHaveBeenCalledWith("create_alert", {
+      name,
+      instrument_id: "NSE:TCS",
+      trigger: { kind: "event", kinds: [kind], ...all },
+      repeat: "every",
+    });
+  }
+  await user.click(when);
+  await user.click(await screen.findByRole("option", { name: "The account loses in a day" }));
+  const share = screen.getByRole("textbox", { name: "% of the limit" });
+  expect(share).toHaveValue("80");
+  await user.clear(share);
+  await user.type(share, "101{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("above 0, up to 100");
+  await user.clear(share);
+  await user.type(share, "50{Enter}");
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    name: "Account, Today's loss reaches 50.00% of the daily limit",
+    instrument_id: null,
+    trigger: { kind: "daily_loss", pct_of_limit: 50 },
+    repeat: "every",
+  });
+});
+
 const Count = () => <output>{String(useUnreadAlerts())}</output>;
 
 it("counts unread messages for the tab, and none while this browser keeps the alerts", async () => {

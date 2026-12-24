@@ -380,7 +380,10 @@ export type AnnouncementsData = From<
   "symbol",
   {
     announcements: Announcement[];
-    meta: From<"AnnouncementsMeta", "source" | "as_of" | "synthetic" | "rejected" | "issues">;
+    meta: From<
+      "AnnouncementsMeta",
+      "source" | "as_of" | "synthetic" | "rejected" | "issues" | "loaded"
+    >;
   }
 >;
 
@@ -391,6 +394,22 @@ export type AnnouncementFeed = From<
   "AnnouncementFeed",
   "more",
   { announcements: FeedAnnouncement[]; meta: AnnouncementsData["meta"] }
+>;
+
+/** `title`, `detail`, `source` and `url` are outside text: show them as plain text only. */
+export type TimelineItem = From<
+  "TimelineItem",
+  "id" | "kind" | "date" | "time" | "title" | "detail" | "source" | "url" | "synthetic"
+>;
+
+/** Announcements, linked news and large price moves of one stock, newest first. */
+export type StockTimeline = From<
+  "StockTimeline",
+  "symbol" | "more",
+  {
+    items: TimelineItem[];
+    meta: From<"TimelineMeta", "as_of" | "days" | "large_move_pct" | "synthetic" | "issues">;
+  }
 >;
 
 /** One rule, written by hand, that ties a headline to stocks. `direction` 0 is unclear. */
@@ -1059,6 +1078,13 @@ export interface DraftList {
   synthetic: boolean;
 }
 
+/** What to change of a waiting order. */
+export interface OrderChange {
+  quantity?: number;
+  price?: Money;
+  trigger_price?: Money;
+}
+
 /** Shares bought today can't be sold until the next session (T+1): see `sellable_quantity`. */
 export type Position = From<
   "PositionView",
@@ -1096,6 +1122,8 @@ export type AccountSnapshot = From<
   {
     /** Where an order placed now is tried first. */
     fills_in?: FillsIn;
+    /** When the account last started again. Null when it never did. */
+    reset_at?: string | null;
     positions: Position[];
     orders: OrderView[];
     limits: RiskLimits;
@@ -1588,6 +1616,46 @@ export type LeadRecord = From<
   "LeadRecordView",
   "synthetic" | "needed" | "count",
   { totals: LeadTotal[]; rows: LeadRecordRow[] }
+>;
+
+export type IdeaPoint = From<
+  "IdeaPoint",
+  "text" | "opinion" | "synthetic",
+  { sources: LeadSource[] }
+>;
+
+/** One of the top leads with what its research found. `why_not` says why there is none. */
+export type Idea = From<
+  "Idea",
+  | "rank"
+  | "lead_rank"
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "close"
+  | "invalid_below"
+  | "reasons"
+  | "against"
+  | "why_not"
+  | "proven_for"
+  | "proven_against"
+  | "unknown"
+  | "notes"
+  | "synthetic",
+  { speaks_for: IdeaPoint[]; speaks_against: IdeaPoint[]; facts: IdeaPoint[] }
+>;
+
+/** The evening brief. `stocks` is how many leads are researched, and 0 means that none are. */
+export type IdeaBriefs = From<
+  "IdeaBriefView",
+  "synthetic" | "stocks" | "waiting_day",
+  {
+    brief: From<
+      "IdeaBrief",
+      "day" | "synthetic" | "made_at" | "analysed",
+      { ideas: Idea[] }
+    > | null;
+  }
 >;
 
 /** Whether this person gets the evening's leads by e-mail. */
