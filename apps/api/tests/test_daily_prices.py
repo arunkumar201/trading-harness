@@ -105,7 +105,7 @@ async def test_nothing_is_fetched_before_the_terms_are_checked(
 ) -> None:
     async with connect(market_data_dir=tmp_path / "prices") as client:
         view = (await client.patch(NSE, json={"revision": 0, "enabled": True})).json()
-        assert view["state"] == "error"
+        assert view["enabled"] and not client.services.integrations.is_on("nse_prices")
         tried = (await client.post(f"{NSE}/test", json={})).json()
         assert not tried["ok"] and "terms" in tried["detail"]
         assert exchange.asked == []

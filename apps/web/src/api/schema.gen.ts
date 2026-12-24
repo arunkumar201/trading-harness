@@ -8253,6 +8253,8 @@ export interface operations {
                 sector?: string | null;
                 category?: ("news" | "conflict" | "economic" | "disaster" | "cyber" | "other") | null;
                 severity?: ("low" | "medium" | "high" | "unknown") | null;
+                /** @description Such as IN */
+                country?: string | null;
                 limit?: number;
             };
             header?: never;

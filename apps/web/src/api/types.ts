@@ -193,6 +193,8 @@ export interface EventFilter {
   sector?: string | undefined;
   category?: WorldEvent["category"] | undefined;
   severity?: WorldEvent["severity"] | undefined;
+  /** Two letters, such as "IN". */
+  country?: string | undefined;
 }
 
 export type EventsData = From<

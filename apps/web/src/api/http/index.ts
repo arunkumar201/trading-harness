@@ -115,10 +115,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       return subscription.stop;
     },
 
-    getEvents: (limit, { signal, symbols, sector, category, severity } = {}) => {
+    getEvents: (limit, { signal, symbols, sector, category, severity, country } = {}) => {
       const count = Math.min(MAX_EVENTS, Math.max(1, Math.round(limit)));
       const query = new URLSearchParams({ limit: `${count}` });
-      for (const [name, value] of Object.entries({ sector, category, severity })) {
+      for (const [name, value] of Object.entries({ sector, category, severity, country })) {
         if (value !== undefined) query.set(name, value);
       }
       if (symbols) query.set("symbols", symbols.join(","));

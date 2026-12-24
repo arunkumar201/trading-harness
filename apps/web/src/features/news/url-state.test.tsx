@@ -56,6 +56,19 @@ it("falls back for values it doesn't know", async () => {
   expect(screen.getByRole("combobox", { name: "Stocks" })).toHaveTextContent("All stocks");
 });
 
+it("opens the country of the address, and changes it there", async () => {
+  const { user } = openAt("?news=headlines&news_country=IN");
+  const country = await screen.findByRole("combobox", { name: "Country" });
+  expect(country).toHaveTextContent("India");
+  expect(await screen.findByText(/Cyclone watch issued/)).toBeVisible();
+  expect(screen.queryByText(/Crude oil slips/)).toBeNull();
+  await user.click(country);
+  await user.click(await screen.findByRole("option", { name: "United States" }));
+  await waitFor(() => expect(params()).toEqual({ news: "headlines", news_country: "US" }));
+  await user.click(await screen.findByRole("button", { name: "Show all news" }));
+  await waitFor(() => expect(params()).toEqual({ news: "headlines" }));
+});
+
 it("opens the severity and the sector of the address", async () => {
   openAt("?news=headlines&news_severity=high&news_stocks=sector:Banks");
   expect(await screen.findByRole("combobox", { name: "Severity" })).toHaveTextContent("High");

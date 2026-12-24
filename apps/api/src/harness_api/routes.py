@@ -409,6 +409,7 @@ async def events(
     sector: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
     category: Category | None = None,
     severity: Severity | None = None,
+    country: Annotated[str | None, Query(pattern="^[A-Z]{2}$", description="Such as IN")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> Response:
     reading = await app.worldmonitor.events()
@@ -420,6 +421,7 @@ async def events(
         sector=sector,
         category=category,
         severity=severity,
+        country=country,
     )
     return json_response(
         {
