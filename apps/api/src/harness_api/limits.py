@@ -7,6 +7,7 @@ from harness_api.context import caller
 from harness_api.http import ApiError
 
 _WINDOW = 60.0
+_STARTS = 30  # of a company sign-in, from one address, where a whole office may be
 
 
 class RateLimits:
@@ -20,6 +21,16 @@ class RateLimits:
 
     async def backtest(self) -> None:
         await self._spend("backtest", self._backtests, "backtests")
+
+    async def company_sign_in(self, client: str) -> None:
+        """Each start may ask the provider something, and nobody has to be signed in for it."""
+        if await self._cache.hit(f"rate:company-sign-in:{client}", _WINDOW) > _STARTS:
+            raise ApiError(
+                429,
+                "too_many_requests",
+                "Too many sign-ins were started from here. Wait a minute and try again.",
+                headers={"Retry-After": "60"},
+            )
 
     async def _spend(self, kind: str, allowed: int, what: str) -> None:
         if await self._cache.hit(f"rate:{kind}:{caller().rate_key}", _WINDOW) > allowed:

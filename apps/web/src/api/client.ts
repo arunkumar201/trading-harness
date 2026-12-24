@@ -9,6 +9,10 @@ import type {
   Role,
   Offer,
   NewLink,
+  CompanyAnswer,
+  CompanyLogin,
+  CompanyLoginChange,
+  SignInWays,
   Invitation,
   Customer,
   BacktestRun,
@@ -193,6 +197,12 @@ export interface HarnessApi {
   signIn(password: string, name?: string, organisation?: string): Promise<SignInAnswer>;
   /** The second step: a code from the authenticator app, or a recovery code. */
   signInWithCode(code: string): Promise<void>;
+  getSignInWays(organisation: string | null, options?: CallOptions): Promise<SignInWays>;
+  /** Resolves the same whether or not there is such an account. */
+  forgotPassword(who: string, organisation: string | null): Promise<void>;
+  /** The address of the company's sign-in. `again` asks there who they are, even if they are in. */
+  startCompanySignIn(organisation: string | null, again?: boolean): Promise<string>;
+  finishCompanySignIn(answer: CompanyAnswer): Promise<SignInAnswer>;
   signOut(): Promise<void>;
 
   // Your own login. "fresh_login_required" as below, for everything about two-step sign-in.
@@ -230,12 +240,18 @@ export interface HarnessApi {
   /** The customer's plan and what is used of it. */
   // Links that let one person in. The first four are for an admin.
   listInvitations(options?: CallOptions): Promise<Invitation[]>;
-  invite(role: Role): Promise<NewLink>;
+  /** With an address, on a server that sends e-mail, the link goes there and isn't in the answer. */
+  invite(role: Role, email?: string): Promise<NewLink>;
   makePasswordLink(name: string): Promise<NewLink>;
   withdrawInvitation(id: string): Promise<void>;
   /** Nobody has to be signed in for these two. The secret is what stands after `#` in the link. */
   lookAtLink(secret: string): Promise<Offer>;
   acceptLink(answer: { secret: string; password: string; name?: string }): Promise<Offer>;
+
+  /** Null settings: the admin hasn't set one up. */
+  getCompanyLogin(options?: CallOptions): Promise<CompanyLogin>;
+  setCompanyLogin(settings: CompanyLoginChange): Promise<CompanyLogin>;
+  removeCompanyLogin(): Promise<void>;
 
   // For an operator of the server.
   listOrganisations(

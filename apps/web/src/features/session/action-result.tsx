@@ -6,6 +6,7 @@ import { useSession } from "@/api/queries";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { leaveFor } from "@/lib/route";
 
 import { signInAgain } from "./sign-in-again";
 import { type AdminAction, needsNewLogin } from "./use-admin-action";
@@ -81,6 +82,17 @@ function SignInAgain({ onSignedIn }: { onSignedIn: () => void }) {
     onSignedIn();
   };
 
+  const withCompany = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      leaveFor(await api.startCompanySignIn(session?.organisation?.slug ?? null, true));
+    } catch (reason) {
+      setBusy(false);
+      setError(errorMessage(reason));
+    }
+  };
+
   return (
     <form
       noValidate
@@ -121,6 +133,23 @@ function SignInAgain({ onSignedIn }: { onSignedIn: () => void }) {
         <p id={`${id}-error`} role="alert" className="text-destructive">
           {error}
         </p>
+      )}
+      {session?.company && step === "password" && (
+        <div className="grid gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="w-fit"
+            disabled={busy}
+            onClick={() => void withCompany()}
+          >
+            Use your company’s sign-in
+          </Button>
+          <p className="text-muted-foreground">
+            It leaves this page, so what you typed here has to be entered again.
+          </p>
+        </div>
       )}
     </form>
   );

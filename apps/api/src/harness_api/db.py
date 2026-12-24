@@ -51,7 +51,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from harness_api.context import FIRST_ORGANISATION, OWNER
-from harness_api.tenancy import Tenant, TenantSession
+from harness_api.tenancy import Tenant, TenantSession, current_organisation
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -280,6 +280,7 @@ class UserRow(Tenant, Base):
     __tablename__ = "users"
     __table_args__ = (
         UniqueConstraint("organisation_id", "name", name="uq_users_organisation_name"),
+        Index("uq_users_organisation_email", "organisation_id", "email", unique=True),
         CheckConstraint("role IN ('viewer', 'trader', 'admin')", name="ck_users_role"),
     )
 
@@ -298,6 +299,8 @@ class UserRow(Tenant, Base):
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # a code works once
     operator: Mapped[bool] = mapped_column(server_default=false())
     """Runs the platform. Only someone in the first organisation can be one."""
+    email: Mapped[str | None] = mapped_column(String(254))
+    """In lower case. An admin vouches for it, or the company's provider or a link sent to it."""
 
 
 class InvitationRow(Tenant, Base):
@@ -312,6 +315,7 @@ class InvitationRow(Tenant, Base):
     secret_hash: Mapped[str] = mapped_column(String(64), unique=True)
     role: Mapped[str | None] = mapped_column(String(16))  # of the new person
     user_id: Mapped[str | None] = mapped_column(String(32))  # or who gets a new password
+    email: Mapped[str | None] = mapped_column(String(254))  # of the new person
     made_by: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
@@ -335,6 +339,64 @@ class LoginStepRow(Base):
 
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[str] = mapped_column(String(32), index=True)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    company: Mapped[bool] = mapped_column(server_default=false())  # as in LoginSessionRow
+    proved_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class CompanyLoginRow(Tenant, Base):
+    """An organisation's own sign-in provider, see ``harness_api.auth.company``."""
+
+    __tablename__ = "company_login"
+    __table_args__ = (
+        CheckConstraint("new_role IN ('viewer', 'trader')", name="ck_company_login_new_role"),
+    )
+
+    organisation_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=current_organisation,
+        server_default=FIRST_ORGANISATION,
+    )
+    issuer: Mapped[str] = mapped_column(String(255))
+    client_id: Mapped[str] = mapped_column(String(255))
+    sealed_secret: Mapped[str | None] = mapped_column(Text)  # encrypted with TWO_STEP_SECRET
+    label: Mapped[str] = mapped_column(String(40))  # on the button, "Sign in with <label>"
+    domains: Mapped[list[str]] = mapped_column(JSON)  # of the addresses that may sign in; [] is any
+    new_role: Mapped[str | None] = mapped_column(String(16))  # none: only who has an account here
+    enabled: Mapped[bool] = mapped_column()
+    changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class CompanyIdentityRow(Tenant, Base):
+    """Who a person is at the provider. Addresses can go to somebody else there, a subject can't."""
+
+    __tablename__ = "company_identities"
+
+    organisation_id: Mapped[str] = mapped_column(
+        String(32),
+        primary_key=True,
+        default=current_organisation,
+        server_default=FIRST_ORGANISATION,
+    )
+    issuer: Mapped[str] = mapped_column(String(255), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("users.id", ondelete="CASCADE"), unique=True
+    )
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class CompanyLoginStepRow(Tenant, Base):
+    """Somebody is at the provider now. Only a hash of the ticket in their browser is kept."""
+
+    __tablename__ = "company_login_steps"
+
+    id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    issuer: Mapped[str] = mapped_column(String(255))  # as they were at the start
+    client_id: Mapped[str] = mapped_column(String(255))
+    again: Mapped[bool] = mapped_column()  # to prove who they are, for what needs a recent sign-in
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
@@ -407,6 +469,10 @@ class LoginSessionRow(Tenant, Base):
     # Shown to the person in the list of their own sessions, and used for nothing else.
     client: Mapped[str | None] = mapped_column(String(64))
     agent: Mapped[str | None] = mapped_column(String(200))
+    company: Mapped[bool] = mapped_column(server_default=false())
+    """Opened by the company's provider, and not with a password here."""
+    proved_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """For such a session: when the provider says they proved who they are, if it says so."""
 
 
 class LoginAttemptRow(Base):

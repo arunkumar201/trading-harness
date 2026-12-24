@@ -1,4 +1,5 @@
 import {
+  BriefcaseBusinessIcon,
   Building2Icon,
   DatabaseIcon,
   DownloadIcon,
@@ -22,6 +23,7 @@ import { OrganisationsPage } from "@/features/platform";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { backToWorkspace } from "@/lib/route";
 
+import { CompanyPage } from "./company-page";
 import { ExportPage, OwnDataPage } from "./data-pages";
 import { RolesPage } from "./roles-page";
 import { SecurityPage } from "./security-page";
@@ -67,6 +69,14 @@ const EVERYONES: Place[] = [
     lead: "Who may sign in, and what they may do.",
     icon: UsersIcon,
     page: UsersPage,
+    admin: true,
+  },
+  {
+    path: "/account/company",
+    title: "Company sign-in",
+    lead: "Let people sign in with the account that they have at your company.",
+    icon: BriefcaseBusinessIcon,
+    page: CompanyPage,
     admin: true,
   },
   {

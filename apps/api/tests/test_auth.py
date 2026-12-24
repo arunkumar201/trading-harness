@@ -23,6 +23,7 @@ NOTHING_MORE = {
     "idle_seconds_left": None,
     "organisation": None,
     "operator": False,
+    "company": False,
 }
 # Whoever signs in with the password from the settings also runs the platform.
 AS_OWNER = {

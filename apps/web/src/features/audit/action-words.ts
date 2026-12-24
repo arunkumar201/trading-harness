@@ -30,6 +30,10 @@ const ACTIONS: Record<string, string> = {
   "invitation.make": "Made a link to join or for a new password",
   "invitation.use": "Used a link to join or for a new password",
   "invitation.withdraw": "Withdrew a link",
+  "company.change": "Changed the company sign-in",
+  "company.remove": "Removed the company sign-in",
+  "company.connect": "Signed in with the company for the first time",
+  "session.company_refused": "Came from the company sign-in and was refused",
   "session.login": "Signed in",
   "session.logout": "Signed out",
   "session.refused": "Tried to sign in and was refused",
@@ -61,6 +65,7 @@ export const actionWords = (action: string): string =>
 const DONE_WORDS: Record<AuditUserChange["done"][number], string> = {
   turned_off: "account turned off",
   turned_on: "account turned on again",
+  new_email: "new e-mail address",
   new_password: "new password", // pragma: allowlist secret
   temporary_password: "temporary password", // pragma: allowlist secret
 };

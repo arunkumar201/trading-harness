@@ -40,7 +40,14 @@ OPERATOR = [VIEWER, Depends(require_operator)]
 def _link(made: Made) -> Response:
     """The only answer that ever holds the secret."""
     return json_response(
-        schemas.NewLink(id=made.id, secret=made.secret, expires_at=made.expires_at), 201
+        schemas.NewLink(
+            id=made.id,
+            secret=made.secret,
+            expires_at=made.expires_at,
+            sent_to=made.sent_to,
+            mail_failed=made.mail_failed,
+        ),
+        201,
     )
 
 
@@ -59,6 +66,7 @@ async def invitations(app: App) -> Response:
             user=name,
             created_at=row.created_at,
             expires_at=row.expires_at,
+            email=row.email,
         )
         for row, name in await app.invitations.waiting()
     ]
@@ -73,8 +81,10 @@ async def invitations(app: App) -> Response:
     dependencies=[ADMIN, FRESH],
 )
 async def invite(app: App, body: schemas.InviteRequest) -> Response:
-    """A link for one new person of this role. It works once, for 72 hours."""
-    return _link(await app.invitations.invite(body.role))
+    """A link for one new person of this role. It works once, for 72 hours.
+
+    With an address, on a server that sends e-mail, it goes there and isn't shown here."""
+    return _link(await app.invitations.invite(body.role, body.email))
 
 
 @api.delete(
@@ -93,7 +103,9 @@ async def withdraw_invitation(app: App, invitation_id: Id) -> Response:
     dependencies=[ADMIN, FRESH],
 )
 async def password_link(app: App, name: Id) -> Response:
-    """A link with which this person chooses a new password. The old one works until then."""
+    """A link with which this person chooses a new password. The old one works until then.
+
+    It goes to their address if they have one and the server sends e-mail, else it is shown."""
     return _link(await app.invitations.reset(name))
 
 

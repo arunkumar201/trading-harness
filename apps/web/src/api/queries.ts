@@ -59,6 +59,8 @@ export const keys = {
   permissions: ["permissions"],
   invitations: ["invitations"],
   organisations: ["organisations"],
+  companyLogin: ["company-login"],
+  signInWays: ["sign-in-ways"],
   billing: ["billing"],
   me: ["me"],
   mySessions: ["me", "sessions"],
@@ -130,6 +132,27 @@ export const useInvitations = () => {
     queryKey: keys.invitations,
     queryFn: ({ signal }) => api.listInvitations({ signal }),
     refetchInterval: 30 * SECOND,
+  });
+};
+
+/** The company's own sign-in. Only an admin may ask. */
+export const useCompanyLogin = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.companyLogin,
+    queryFn: ({ signal }) => api.getCompanyLogin({ signal }),
+    // A form is filled in from this, and must not change under somebody's hands.
+    refetchOnWindowFocus: false,
+  });
+};
+
+/** Before anyone is signed in. Without an answer the page offers a name and a password alone. */
+export const useSignInWays = (organisation: string | null) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: [...keys.signInWays, organisation],
+    queryFn: ({ signal }) => api.getSignInWays(organisation, { signal }),
+    staleTime: 60 * SECOND,
   });
 };
 

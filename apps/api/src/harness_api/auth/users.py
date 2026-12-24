@@ -18,7 +18,9 @@ from harness_api.auth import two_step
 from harness_api.auth.passwords import hash_password, matches, weakness
 from harness_api.context import Role, caller
 from harness_api.db import (
+    CompanyIdentityRow,
     GuideRow,
+    InvitationRow,
     LayoutRow,
     LoginAttemptRow,
     LoginSessionRow,
@@ -31,6 +33,7 @@ from harness_api.http import ApiError
 from harness_api.tenancy import across, current_organisation
 
 _LOOK_EVERY = 5.0
+_KEEP: Any = object()
 _LAST_ADMIN = "This is the last admin who can sign in. Make another one first."
 
 
@@ -120,6 +123,7 @@ class Users:
         password: str,
         *,
         temporary: bool = False,
+        email: str | None = None,
         by_link: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> UserRow:
         """``temporary``: someone else chose the password, so the user must change it first.
@@ -137,6 +141,7 @@ class Users:
             must_change_password=temporary,
             organisation_id=current_organisation(),
             operator=False,
+            email=email,
         )
         try:
             async with self._sessions.begin() as session:
@@ -149,8 +154,8 @@ class Users:
                 await self._keep_an_admin(session, "The first user must be an admin.")
                 if self._check_seats is not None:
                     await self._check_seats(session)
-        except IntegrityError:
-            raise ApiError(409, "conflict", "There is already a user with that name.") from None
+        except IntegrityError as error:
+            raise _taken(error) from None
         self._exist = True
         return user
 
@@ -162,12 +167,28 @@ class Users:
         password: str | None = None,
         temporary: bool = False,
         disabled: bool | None = None,
+        email: str | None = _KEEP,
         by_link: Callable[[AsyncSession], Awaitable[None]] | None = None,
     ) -> UserRow:
         """A new role counts from the next request.
 
         A new password ends the user's sessions, and so does turning the account off.
         """
+        try:
+            return await self._change(name, role, password, temporary, disabled, email, by_link)
+        except IntegrityError as error:
+            raise _taken(error) from None
+
+    async def _change(
+        self,
+        name: str,
+        role: Role | None,
+        password: str | None,
+        temporary: bool,
+        disabled: bool | None,
+        email: str | None,
+        by_link: Callable[[AsyncSession], Awaitable[None]] | None,
+    ) -> UserRow:
         new_hash = await self.new_hash(name, password) if password is not None else None
         async with self._sessions.begin() as session:
             if by_link is not None:
@@ -181,6 +202,11 @@ class Users:
             if disabled is not None and disabled != (before.disabled_at is not None):
                 values["disabled_at"] = datetime.now(UTC) if disabled else None
                 after["disabled"] = disabled
+            if email is not _KEEP and email != before.email:
+                values["email"] = email
+                after["email_changed"] = True  # not the address: every viewer reads the log
+                # What was sent to the old address must not open the account any more.
+                await self._drop_links(session, before.id)
             if new_hash is not None:
                 values["password_hash"] = new_hash
                 values["password_set_at"] = datetime.now(UTC)
@@ -206,6 +232,24 @@ class Users:
             if self._check_seats is not None and after["disabled"] < shown["disabled"]:
                 await self._check_seats(session)
         return await self._changed(name)
+
+    async def _drop_links(self, session: AsyncSession, user_id: str) -> None:
+        await session.execute(
+            update(InvitationRow)
+            .where(
+                InvitationRow.user_id == user_id,
+                InvitationRow.used_at.is_(None),
+                InvitationRow.withdrawn_at.is_(None),
+            )
+            .values(withdrawn_at=datetime.now(UTC))
+        )
+
+    async def by_email(self, email: str) -> UserRow | None:
+        async with self._sessions() as session:
+            found: UserRow | None = await session.scalar(
+                select(UserRow).where(UserRow.email == email)
+            )
+        return found
 
     async def sign_out(self, name: str) -> None:
         """End every session of this user."""
@@ -242,6 +286,9 @@ class Users:
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
+            await session.execute(
+                delete(CompanyIdentityRow).where(CompanyIdentityRow.user_id == user.id)
+            )
             await session.execute(delete(UserRow).where(UserRow.id == user.id))
             await self._keep_an_admin(session, _LAST_ADMIN)
         self._on_change()
@@ -319,6 +366,11 @@ class Users:
 
 def _shown(user: UserRow) -> dict[str, Any]:
     return {"name": user.name, "role": user.role, "disabled": user.disabled_at is not None}
+
+
+def _taken(error: IntegrityError) -> ApiError:
+    what = "e-mail address" if "email" in str(error.orig) else "name"
+    return ApiError(409, "conflict", f"There is already a user with that {what}.")
 
 
 def _unknown() -> ApiError:

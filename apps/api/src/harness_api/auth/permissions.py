@@ -166,6 +166,21 @@ PERMISSIONS: tuple[Permission, ...] = (
         ("GET /invitations",),
     ),
     Permission(
+        "company.read",
+        "Administration",
+        "See how your company's own sign-in is set up",
+        _A,
+        ("GET /company-sign-in",),
+    ),
+    Permission(
+        "company.change",
+        "Administration",
+        "Set up or remove your company's own sign-in",
+        _A,
+        ("POST /company-sign-in", "DELETE /company-sign-in"),
+        recent_login=True,
+    ),
+    Permission(
         "billing.read",
         "Administration",
         "See the plan and what is used of it",

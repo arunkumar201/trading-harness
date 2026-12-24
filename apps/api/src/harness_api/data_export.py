@@ -360,7 +360,7 @@ def _all_columns(row: Base, without: Sequence[str] = ()) -> dict[str, Any]:
 def _profile(user: UserRow) -> dict[str, Any]:
     """Named one by one, so that a new column stays out until someone decides about it."""
     return {
-        **_columns(user, "name", "role", "created_at", "last_login_at", "password_set_at"),
+        **_columns(user, "name", "role", "email", "created_at", "last_login_at", "password_set_at"),
         "disabled": user.disabled_at is not None,
         "two_step_sign_in": two_step.enabled_now(user),
     }

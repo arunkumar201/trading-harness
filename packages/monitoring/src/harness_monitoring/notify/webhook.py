@@ -138,7 +138,7 @@ class WebhookChannel:
     async def _open(self, host: str, port: int) -> Streams:
         loop = asyncio.get_running_loop()
         addresses = await loop.run_in_executor(self._pool, self._resolve, host, port)
-        if not addresses or not all(map(_is_public, addresses)):
+        if not addresses or not all(map(is_public, addresses)):
             raise ChannelError(
                 "refused: the webhook address leads into a private network", retryable=False
             )
@@ -150,7 +150,7 @@ class WebhookChannel:
         return await self._connect(addresses[-1], port, host)
 
 
-def _is_public(address: str) -> bool:
+def is_public(address: str) -> bool:
     ip = ipaddress.ip_address(address)
     if isinstance(ip, ipaddress.IPv6Address):
         # Outside 2000::/3 are local addresses and the forms that carry an IPv4 address inside.

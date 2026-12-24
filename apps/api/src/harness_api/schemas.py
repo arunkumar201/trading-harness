@@ -144,6 +144,7 @@ class SessionView(BaseModel):
         default=None, description="Where this person belongs. Null for scripts."
     )
     operator: bool = Field(default=False, description="May manage the organisations.")
+    company: bool = Field(default=False, description="Signed in with the company's provider.")
     next: Step | None = Field(
         default=None,
         description="What this person does first. Until then every other call is refused.",
@@ -171,10 +172,22 @@ class UserView(BaseModel):
     two_step: bool
     last_login_at: datetime | None
     sessions: int = Field(description="Open sessions now.")
+    email: str | None = Field(default=None, description="For links, notices and company sign-in.")
 
 
 class UserList(BaseModel):
     users: list[UserView]
+
+
+class SignInWays(BaseModel):
+    """What a sign-in address offers besides a name and a password."""
+
+    forgot_password: bool = Field(description="The server sends e-mail, so it can send a link.")
+    company: str | None = Field(description="The button is `Sign in with <this>`. Null: none.")
+
+
+class CompanyAddress(BaseModel):
+    url: str = Field(description="Send the browser there. It comes back to `/o/<slug>/company`.")
 
 
 class SecondStep(BaseModel):
@@ -195,6 +208,7 @@ class AccountView(BaseModel):
     two_step: bool
     two_step_required: bool = Field(description="The server's settings ask for it.")
     recovery_codes_left: int
+    email: str | None = Field(default=None, description="An admin can change it.")
 
 
 class OwnSession(BaseModel):
@@ -553,7 +567,9 @@ class AuditUserChange(BaseModel):
 
     role_before: str | None
     role_after: str | None
-    done: list[Literal["turned_off", "turned_on", "new_password", "temporary_password"]]
+    done: list[
+        Literal["turned_off", "turned_on", "new_password", "temporary_password", "new_email"]
+    ]
 
 
 class AuditEntry(BaseModel):
@@ -641,6 +657,9 @@ def _long_enough(value: SecretStr) -> SecretStr:
     return value
 
 
+EMAIL = r"^[a-z0-9._%+'-]{1,64}@[a-z0-9-]+(\.[a-z0-9-]+)+$"
+Email = Annotated[str, BeforeValidator(_user_name), Field(pattern=EMAIL, max_length=254)]
+
 NewPassword = Annotated[SecretStr, Field(max_length=1024), AfterValidator(_long_enough)]
 
 
@@ -653,6 +672,77 @@ class LoginRequest(_Body):
         max_length=64,
         description="From its sign-in address, `/o/<organisation>`. Without one, the first.",
     )
+
+
+class ForgotRequest(_Body):
+    who: Annotated[str, BeforeValidator(_user_name), Field(min_length=1, max_length=254)] = Field(
+        description="A name or an e-mail address. The answer never says whether there is one."
+    )
+    organisation: str | None = Field(default=None, max_length=64)
+
+
+class CompanyStartRequest(_Body):
+    organisation: str | None = Field(default=None, max_length=64)
+    again: bool = Field(
+        default=False, description="Prove who you are now, for what needs a recent sign-in."
+    )
+
+
+class CompanyFinishRequest(_Body):
+    """What the provider added to the address, as it is."""
+
+    organisation: str = Field(max_length=64, description="From `/o/<slug>/company`.")
+    code: SecretStr = Field(min_length=1, max_length=4096)
+    state: SecretStr = Field(min_length=1, max_length=200)
+    iss: str | None = Field(default=None, max_length=255)
+
+
+Domain = Annotated[
+    str,
+    BeforeValidator(_user_name),
+    Field(pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$", max_length=190),
+]
+ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class CompanyLoginRequest(_Body):
+    issuer: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+    ] = Field(description="Its address, `https://...`, as its own settings give it.")
+    client_id: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=255)
+    ]
+    client_secret: SecretStr | None = Field(
+        default=None,
+        min_length=1,
+        max_length=1024,
+        description="Left out, the saved one stays. It never comes back.",
+    )
+    label: ShortText = "your company"
+    domains: list[Domain] = Field(
+        default_factory=list, max_length=20, description="Of the e-mail addresses. Empty: any."
+    )
+    new_role: Literal["viewer", "trader"] | None = Field(
+        default=None, description="Of someone without an account. Null: they can't get in."
+    )
+    enabled: bool = True
+
+
+class CompanyLoginSettings(BaseModel):
+    issuer: str
+    client_id: str
+    has_secret: bool
+    label: str
+    domains: list[str]
+    new_role: Role | None
+    enabled: bool
+    changed_at: datetime
+
+
+class CompanyLoginView(BaseModel):
+    available: bool = Field(description="Whether whoever runs the server allows it.")
+    redirect_uri: str | None = Field(description="To enter at the provider, exactly like this.")
+    settings: CompanyLoginSettings | None
 
 
 class CodeRequest(_Body):
@@ -671,10 +761,14 @@ class NewUserRequest(_Body):
     temporary: bool = Field(
         default=True, description="They must choose a password of their own at the first sign-in."
     )
+    email: Email | None = None
 
 
 class InviteRequest(_Body):
     role: Role
+    email: Email | None = Field(
+        default=None, description="Of the new person. The link goes there if the server sends mail."
+    )
 
 
 Secret = Annotated[SecretStr, Field(min_length=20, max_length=100)]
@@ -693,14 +787,21 @@ class NewLink(BaseModel):
     """Shown once. The app keeps only a hash of `secret`."""
 
     id: str
-    secret: str = Field(description="The web app puts it after `#` in `/join`.")
+    secret: str | None = Field(
+        description="The web app puts it after `#` in `/join`. Null when it went by e-mail."
+    )
     expires_at: datetime
+    sent_to: str | None = Field(default=None, description="Where it went by e-mail.")
+    mail_failed: bool = Field(
+        default=False, description="The e-mail couldn't be sent, so pass the link on yourself."
+    )
 
 
 class InvitationView(BaseModel):
     id: str
     role: Role | None = Field(description="Of the new person. Null for a new password.")
     user: str | None = Field(description="Whose new password it is for. Null for a new person.")
+    email: str | None = Field(default=None, description="Of the new person, if it was given.")
     created_at: datetime
     expires_at: datetime
 
@@ -780,11 +881,13 @@ class UserChangeRequest(_Body):
     password: NewPassword | None = None
     temporary: bool = Field(default=True, description="About the password, if there is one.")
     disabled: bool | None = None
+    email: Email | None = Field(default=None, description="Null takes it away. Left out, it stays.")
 
     @model_validator(mode="after")
     def _something(self) -> Self:
-        if self.role is None and self.password is None and self.disabled is None:
-            raise ValueError("give a role, a password or disabled")
+        nothing = self.role is None and self.password is None and self.disabled is None
+        if nothing and "email" not in self.model_fields_set:
+            raise ValueError("give a role, a password, an e-mail address or disabled")
         return self
 
 

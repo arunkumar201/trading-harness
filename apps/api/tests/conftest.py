@@ -28,6 +28,7 @@ from harness_api.db import create_engine, create_sessions, migrate
 from harness_api.services import Overrides
 from harness_api.settings import Settings
 from harness_api.worker.queue import JobQueue
+from harness_monitoring.notify.email import SmtpSend
 from job_support import MakeQueue
 
 
@@ -244,6 +245,10 @@ async def make_queue(jobs_url: str) -> AsyncIterator[MakeQueue]:
         await engine.dispose()
 
 
+def no_mail(*_: Any) -> None:
+    raise AssertionError("this test sends no e-mail")
+
+
 @pytest.fixture
 def connect(database_url: str) -> Connect:
     """Starts the app with its lifespan. Call it twice to restart on the same database."""
@@ -253,6 +258,8 @@ def connect(database_url: str) -> Connect:
         model: BaseChatModel | None = None,
         worldmonitor: httpx.AsyncBaseTransport | None = None,
         core: httpx.AsyncBaseTransport | None = None,
+        company: httpx.AsyncBaseTransport | None = None,
+        mail: SmtpSend = no_mail,
         **settings: Any,
     ) -> AsyncIterator[Client]:
         if worldmonitor is not None:
@@ -267,6 +274,8 @@ def connect(database_url: str) -> Connect:
                 chat_model=model,
                 worldmonitor_transport=worldmonitor,
                 core_transport=core,
+                company_transport=company,
+                send_mail=mail,
                 warm_up=False,
             ),
         )

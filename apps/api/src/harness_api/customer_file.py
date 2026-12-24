@@ -55,7 +55,7 @@ from harness_api.tenancy import ELSEWHERE, Tenant
 FORMAT = 1
 _AUDIT = "audit_log"
 # These end with the customer's use of this server, and mean nothing on another.
-_LEFT_OUT = frozenset({"login_sessions", "invitations", "jobs", "outbox"})
+_LEFT_OUT = frozenset({"login_sessions", "invitations", "company_login_steps", "jobs", "outbox"})
 # A number over the rows of all customers. The order is kept and the numbers are new.
 _NUMBERED = frozenset({"messages", "domain_events"})
 # Nobody may change a row of these. Deleting a customer is the one exception, by the tables' owner.

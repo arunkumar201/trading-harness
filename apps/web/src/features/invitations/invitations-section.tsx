@@ -2,10 +2,11 @@ import { LinkIcon } from "lucide-react";
 import { type SubmitEvent, useId, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
-import { useInvitations, useUsers } from "@/api/queries";
+import { useInvitations, useSignInWays, useUsers } from "@/api/queries";
 import type { NewLink, Role } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
@@ -20,7 +21,7 @@ const NEW: Record<Role, string> = {
 };
 const ROLE_NAMES = Object.keys(NEW) as Role[];
 
-/** Links that let one person in. There is no e-mail here, so the admin sends them. */
+/** Links that let one person in. Without a mail server the admin sends them. */
 export function InvitationsSection() {
   const api = useApi();
   const id = useId();
@@ -28,6 +29,8 @@ export function InvitationsSection() {
   const users = useUsers().data;
   const action = useAdminAction();
   const button = useRef<HTMLButtonElement>(null);
+  const email = useRef<HTMLInputElement>(null);
+  const mails = useSignInWays(null).data?.forgot_password ?? false;
   const [whom, setWhom] = useState("new:viewer");
   const [made, setMade] = useState<{ link: NewLink; title: string } | null>(null);
 
@@ -37,7 +40,11 @@ export function InvitationsSection() {
     setMade(null);
     await action.run(async () => {
       if (kind === "new:") {
-        setMade({ link: await api.invite(value as Role), title: "Link to join" });
+        const address = email.current?.value.trim() ?? "";
+        setMade({
+          link: await (address ? api.invite(value as Role, address) : api.invite(value as Role)),
+          title: "Link to join",
+        });
       } else {
         setMade({ link: await api.makePasswordLink(value), title: `New password for ${value}` });
       }
@@ -54,8 +61,10 @@ export function InvitationsSection() {
       <div className="grid gap-1">
         <h2 className="font-medium">Links to join, or to choose a new password</h2>
         <p className="max-w-prose text-muted-foreground">
-          The app sends no e-mail. Make a link here and send it to the person yourself. They choose
-          their own password, so nobody else ever knows it.
+          {mails
+            ? "With an e-mail address the app sends the link itself. Without one, it shows the link here and you pass it on."
+            : "The app sends no e-mail. Make a link here and send it to the person yourself."}{" "}
+          They choose their own password, so nobody else ever knows it.
         </p>
       </div>
       <form onSubmit={(event) => void make(event)} className="flex flex-wrap items-end gap-2">
@@ -85,6 +94,20 @@ export function InvitationsSection() {
             )}
           </select>
         </div>
+        {whom.startsWith("new:") && (
+          <div className="grid min-w-0 gap-1.5">
+            <Label htmlFor={`${id}-email`}>E-mail address (optional)</Label>
+            <Input
+              ref={email}
+              id={`${id}-email`}
+              type="email"
+              autoComplete="off"
+              maxLength={254}
+              readOnly={action.busy}
+              className="h-8 w-64 max-w-full"
+            />
+          </div>
+        )}
         <Button ref={button} type="submit" size="sm" disabled={action.busy}>
           <LinkIcon aria-hidden /> {action.busy ? "Making the link" : "Make a link"}
         </Button>
@@ -108,6 +131,7 @@ export function InvitationsSection() {
                   {link.user ? `New password for ${link.user}` : `To join as ${link.role}`}
                 </span>
                 <span className="block text-muted-foreground">
+                  {link.email && <span className="break-all">For {link.email}. </span>}
                   Works until {formatDateTime(link.expires_at)}
                 </span>
               </span>

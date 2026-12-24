@@ -46,6 +46,7 @@ NOTHING_MORE = {
     "idle_seconds_left": None,
     "organisation": {"slug": "default", "name": "My organisation"},
     "operator": False,
+    "company": False,
 }
 # These answer before anyone has signed in.
 PUBLIC = {
@@ -58,6 +59,10 @@ PUBLIC = {
     "POST /api/v1/session/code",
     "POST /api/v1/join/look",
     "POST /api/v1/join",
+    "GET /api/v1/session/ways",
+    "POST /api/v1/session/forgot",
+    "POST /api/v1/session/company",
+    "POST /api/v1/session/company/finish",
 }
 # About the caller's own login. Everyone who is signed in may use them, whatever their role.
 OWN_ACCOUNT = {
@@ -195,6 +200,8 @@ def test_what_needs_a_recent_login() -> None:
         "POST /api/v1/account/close",
         "POST /api/v1/admin/export",
         "POST /api/v1/billing/plan",
+        "POST /api/v1/company-sign-in",
+        "DELETE /api/v1/company-sign-in",
         "POST /api/v1/invitations",
         "DELETE /api/v1/invitations/{invitation_id}",
         "POST /api/v1/users/{name}/link",

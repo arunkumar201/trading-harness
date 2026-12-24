@@ -421,6 +421,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `POST /api/v1/session` | `{"name":str\|null,"password":str,"organisation"?:str\|null}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 202 `{"next":"code"}` and a cookie `harness_login_step` when a code is needed; 401 `wrong_password`; 403 `account_off`; 429 after too many tries, with `Retry-After`; 409 `login_off` with no password set |
 | `POST /api/v1/session/code` | `{"code":str}` | 204 and `harness_session`; 401 `wrong_code`, or 401 `unauthorized` when the five minutes after the password are over. The code is six digits from the authenticator app, or a recovery code |
 | `DELETE /api/v1/session` | | 204, cookies cleared |
+| `GET /api/v1/session/ways?organisation=beta` | | `{"forgot_password":bool,"company":str\|null}`: what that sign-in address offers besides a password. Always open. An unknown organisation has no `company` |
+| `POST /api/v1/session/forgot` | `{"who":str,"organisation"?:str\|null}` | 204, whether or not there is such an account. `who` is a name or an e-mail address. 409 when the server sends no e-mail; 429 after too many |
+| `POST /api/v1/session/company` | `{"organisation"?:str\|null,"again"?:false}` | `{"url"}` of the company's sign-in, and a cookie `harness_company_step`. `again` asks there who they are, for what needs a recent sign-in. 404 when none is set up; 503 when it doesn't answer |
+| `POST /api/v1/session/company/finish` | `{"organisation":str,"code","state","iss"?}` | 204 or 202 as `POST /session`. 401 when it took too long or was started in another browser; 403 `forbidden` or `account_off` when it lets nobody in, and the message says why |
 | `GET /api/v1/account` | | `AccountView`: your own login |
 | `POST /api/v1/account/password` | `{"current","new"}` | 204 and a new `harness_session`. Every other session of yours ends; 401 `wrong_password` |
 | `GET /api/v1/account/sessions` | | `{"sessions":[OwnSession]}`: where you are signed in |
@@ -434,17 +438,20 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `POST /api/v1/account/close` | `{"name"}` | 204, cookie cleared. `name` is your own, typed to be sure. Needs a recent login. 409 for the last admin, for the owner, and while a backtest or research run of yours is at work |
 | `GET /api/v1/permissions` | | `{"permissions":[{"key","area","label","roles":[Role],"recent_login":bool}]}`: what each role may do |
 | `GET /api/v1/users` | | `{"users":[User]}` |
-| `POST /api/v1/users` | `{"name","role":Role,"password","temporary"?:true}` | 201 `User`; 409 when the name is taken |
-| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?,"temporary"?:true,"disabled"?}` | `User`. A new password or `disabled: true` signs them out |
+| `POST /api/v1/users` | `{"name","role":Role,"password","temporary"?:true,"email"?}` | 201 `User`; 409 when the name is taken |
+| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?,"temporary"?:true,"disabled"?,"email"?:str\|null}` | `User`. A new password or `disabled: true` signs them out |
 | `DELETE /api/v1/users/{name}` | | 204, and they are signed out |
 | `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
 | `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
-| `GET /api/v1/invitations` | | `{"invitations":[{"id","role":Role\|null,"user":str\|null,"created_at","expires_at"}]}`: the links that still work. `user` is set on one for a new password |
-| `POST /api/v1/invitations` | `{"role":Role}` | 201 `{"id","secret","expires_at"}`: a link for one new person. The secret is shown this once |
+| `GET /api/v1/invitations` | | `{"invitations":[{"id","role":Role\|null,"user":str\|null,"email":str\|null,"created_at","expires_at"}]}`: the links that still work. `user` is set on one for a new password |
+| `POST /api/v1/invitations` | `{"role":Role,"email"?}` | 201 `{"id","secret":str\|null,"expires_at","sent_to":str\|null,"mail_failed":bool}`: a link for one new person. The secret is shown this once, and is null when the link went to `sent_to` by e-mail |
 | `DELETE /api/v1/invitations/{id}` | | 204: the link stops working |
 | `POST /api/v1/users/{name}/link` | | 201 as above: a link with which they choose a new password. An earlier one stops working |
 | `POST /api/v1/join/look` | `{"secret"}` | `Offer = {"organisation":{"slug","name"},"role":Role\|null,"user":str\|null}`; 404 when the link doesn't work any more. No sign-in needed |
 | `POST /api/v1/join` | `{"secret","name"?,"password"}` | `Offer`. Makes the account, or sets the new password of `user`. Then sign in. 409 when the name is taken, and the link still works |
+| `GET /api/v1/company-sign-in` | | admin: `{"available":bool,"redirect_uri":str\|null,"settings":CompanyLogin\|null}` |
+| `POST /api/v1/company-sign-in` | `{"issuer","client_id","client_secret"?,"label"?,"domains"?:[str],"new_role"?:"viewer"\|"trader"\|null,"enabled"?:true}` | admin with a recent login: as above. Asks the provider first; 422 when it doesn't fit. Without `client_secret` the saved one stays, unless the issuer or the client id changed |
+| `DELETE /api/v1/company-sign-in` | | admin with a recent login: 204 |
 | `GET /api/v1/platform/organisations` | | operator: `{"organisations":[Customer],"why_no_more":str\|null}` |
 | `POST /api/v1/platform/organisations` | `{"slug","name"}` | operator: 201 `Customer`; 409 when there may be no more, with the reason, or the slug is taken |
 | `PATCH /api/v1/platform/organisations/{slug}` | `{"name"?,"suspended"?,"closed"?}` | operator: `Customer`. A suspended one can't sign in or trade, and nothing of it is deleted. A closed one is suspended too, and may be deleted after `CLOSED_DATA_DAYS` |
@@ -453,7 +460,7 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 
 `Customer = {"slug","name","created_at","suspended":bool,"closed_at":str|null,"people":int|null}`.
 
-`SessionView = {"required","authenticated","role":Role|null,"name":str|null,"organisation":{"slug","name"}|null,"operator":bool,"next","setup",
+`SessionView = {"required","authenticated","role":Role|null,"name":str|null,"organisation":{"slug","name"}|null,"operator":bool,"company":bool,"next","setup",
 "seconds_left","idle_seconds_left"}`:
 
 - `next` is what this person does first: `"code"` (not authenticated yet), `"change_password"` or `"set_up_two_step"`. While it is
@@ -463,7 +470,7 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 - `seconds_left` is the time until the session ends, and `idle_seconds_left` until it ends if nobody uses it before then.
 
 `Role = "viewer"|"trader"|"admin"`,
-`User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
+`User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions","email":str|null}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
 - **viewer** reads: every GET but `/users` and `/billing`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
@@ -505,6 +512,29 @@ Organisations keep customers apart on one installation. Every installation start
 - Chat messages and backtests a minute are counted for each person. The next backtest or research run is that of the organisation with
   the fewest running.
 - In code: every table is a `Tenant` or in `SHARED` (`harness_api/tenancy.py`), which adds the filter to every query.
+
+E-mail and company sign-in, both off unless the server's settings turn them on:
+
+- An address belongs to one user of an organisation. Only an admin sets it, or an invitation that had it, because whoever reads its
+  mail can choose a new password. A change ends the links that were sent before, and the old address is told.
+- With `SMTP_HOST`, links go by e-mail and are shown to nobody. When one can't be sent, `mail_failed` is true and the secret is shown.
+  An organisation may make 100 links an hour. Addresses are in no log and not in the activity log.
+- A link for a forgotten password works for one hour, and three are sent an hour. None goes to an account that is off, or to an operator.
+  Asking counts apart from the sign-in tries, with the same limits.
+- A sign-in from an address and browser where the person has no session is told to them by e-mail, and so is a new password by link.
+- Links in e-mails start with `PUBLIC_URL`, never with anything from a request.
+- `CompanyLogin = {"issuer","client_id","has_secret":bool,"label","domains":[str],"new_role","enabled","changed_at"}`. The secret is kept
+  encrypted and never comes back.
+- It is OpenID Connect: the authorization code flow with PKCE. The provider returns to `/o/<slug>/company`, a page of the web app, which
+  sends `code`, `state` and `iss` on with `POST /session/company/finish`. An answer works once, for ten minutes, in the browser that
+  asked. Signature (RSA or EC keys of the provider only), issuer, audience, `azp`, nonce, times and `auth_time` are checked.
+- Whom it signs in: whoever came with that `sub` before, else the user with that address if the provider says it is checked
+  (`email_verified`, or `xms_edov` of Microsoft Entra) and `domains` has it, else, with `new_role`, a new viewer or trader. `new_role`
+  needs `domains` and is never an admin. An operator can't sign in this way.
+- It stands in for the password alone: two-step sign-in is still asked for, and passwords keep working. It counts as a recent login from
+  `auth_time` on, and never when the provider doesn't send that.
+- The provider's addresses must be `https` on port 443 and on the public internet. Each is looked up once and checked, and redirects and
+  proxies from the environment aren't used.
 
 Passwords and codes:
 

@@ -1,8 +1,10 @@
 """Links that let one person in: to join an organisation, or to choose a new password.
 
-There is no e-mail here. The app shows the link once, and whoever made it sends it on. It works once
-and for 72 hours. The secret is in the part of the address after ``#``, which a browser never sends,
-and only its hash is saved, so neither a log nor a copy of the database opens anything.
+With a mail server the app sends the link and shows it to nobody else. Without one, or when the
+e-mail couldn't be sent, it shows the link once to whoever made it, who sends it on. A link works
+once and for 72 hours, or for one if somebody who forgot their password asked for it. The secret is
+in the part of the address after ``#``, which a browser never sends, and only its hash is saved, so
+neither a log nor a copy of the database opens anything.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ import uuid
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
@@ -21,18 +23,25 @@ from harness_api.auth import Logins
 from harness_api.context import PLATFORM, Role, acting_as, caller
 from harness_api.db import InvitationRow, OrganisationRow, Sessions, UserRow
 from harness_api.http import ApiError
+from harness_api.mail import Mail
 from harness_api.tenancy import across
 
 LIFE = timedelta(hours=72)
+FORGOT_LIFE = timedelta(hours=1)
+_FORGOT_AN_HOUR = 3
+_MAILS_AN_HOUR = 100
 _KEEP = timedelta(days=30)
+_FORGOT = "forgot"
 
 
 @dataclass(frozen=True, slots=True)
 class Made:
     id: str
-    secret: str
-    """Shown once and kept nowhere."""
+    secret: str | None
+    """Shown once and kept nowhere. None when it went by e-mail, so that only its reader has it."""
     expires_at: datetime
+    sent_to: str | None = None
+    mail_failed: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,26 +54,111 @@ class Offer:
     slug: str
     role: Role | None
     user: str | None
+    email: str | None = None
 
 
 class Invitations:
-    def __init__(self, sessions: Sessions, audit: Audit, logins: Logins) -> None:
+    def __init__(self, sessions: Sessions, audit: Audit, logins: Logins, mail: Mail) -> None:
         self._sessions = sessions
         self._audit = audit
         self._logins = logins
+        self._mail = mail
 
-    async def invite(self, role: Role) -> Made:
-        """For someone new in the caller's organisation."""
-        return await self._make({"role": role.value}, {"role": role.value})
+    async def invite(self, role: Role, email: str | None = None) -> Made:
+        """For someone new in the caller's organisation. The account gets the address."""
+        if email is not None and await self._logins.users.by_email(email) is not None:
+            raise ApiError(409, "conflict", "There is already a user with that e-mail address.")
+        mailed = await self._may_mail(email)
+        shown = {"role": role.value} | ({"mailed": True} if mailed else {})
+        made = await self._make({"role": role.value, "email": email}, shown)
+        if email is None or not mailed:
+            return made
+        name = await self._organisation_name()
+        return _sent(
+            made,
+            email,
+            await self._mail.invitation(email, name, str(made.secret), made.expires_at),
+        )
 
     async def reset(self, name: str) -> Made:
         """For someone who can't get in. Their password stays until they choose another."""
         user = await self._logins.users.may_change(name)
-        return await self._make({"user_id": user.id}, {"user": user.name})
+        mailed = await self._may_mail(user.email)
+        shown = {"user": user.name} | ({"mailed": True} if mailed else {})
+        made = await self._make({"user_id": user.id}, shown)
+        if user.email is None or not mailed:
+            return made
+        return _sent(made, user.email, await self._send_reset(user, user.email, made))
 
-    async def _make(self, what: dict[str, str], shown: dict[str, str]) -> Made:
+    async def _may_mail(self, email: str | None) -> bool:
+        """An admin's account must not turn our mail server into a source of junk."""
+        if email is None or not self._mail.on:
+            return False
+        lately = datetime.now(UTC) - timedelta(hours=1)
+        made = select(func.count()).select_from(InvitationRow)
+        async with self._sessions() as session:
+            count = await session.scalar(made.where(InvitationRow.created_at > lately)) or 0
+        if count >= _MAILS_AN_HOUR:
+            raise ApiError(
+                429,
+                "too_many_requests",
+                "Too many links were made in the last hour. Try again later.",
+                headers={"Retry-After": "3600"},
+            )
+        return True
+
+    async def _send_reset(self, user: UserRow, email: str, made: Made) -> bool:
+        return await self._mail.new_password(
+            email, user.name, await self._organisation_name(), str(made.secret), made.expires_at
+        )
+
+    async def _organisation_name(self) -> str:
+        found = await self._logins.organisations.by_id(caller().organisation_id)
+        return found.name if found is not None else ""
+
+    # --- somebody who forgot their password ---------------------------------------------------
+
+    async def forgot(self, who: str, slug: str | None, client: str) -> None:
+        """Counts the try and leaves the rest for later. So neither the answer nor the time it
+        takes says whether there is such an account, or such an organisation."""
+        if not self._mail.on:
+            raise ApiError(
+                409, "conflict", "This server sends no e-mail. Ask an admin for a new password."
+            )
+        # Counted apart from the sign-ins, so that nobody can lock those with it.
+        with acting_as(replace(caller(), organisation_id=_FORGOT)):
+            name = f"{_FORGOT}:{slug or ''}/{who}"
+            await self._logins.count_attempt(f"{_FORGOT}:{client}"[:64], name)
+        self._mail.later(self._forgot(who, slug))
+
+    async def _forgot(self, who: str, slug: str | None) -> None:
+        organisation = await self._logins.organisations.by_slug(slug)
+        if organisation is None or organisation.suspended_at is not None:
+            return
+        with acting_as(replace(caller(), organisation_id=organisation.id)):
+            users = self._logins.users
+            user = await (users.by_email(who) if "@" in who else users.find(who))
+            # An operator runs the server, and gets a new password there. See ``auth.__main__``.
+            if user is None or user.email is None or user.disabled_at is not None or user.operator:
+                return
+            lately = datetime.now(UTC) - timedelta(hours=1)
+            asked = (
+                select(func.count())
+                .select_from(InvitationRow)
+                .where(InvitationRow.user_id == user.id, InvitationRow.created_at > lately)
+            )
+            async with self._sessions() as session:
+                if (await session.scalar(asked) or 0) >= _FORGOT_AN_HOUR:
+                    return
+            shown = {"user": user.name, "mailed": True}
+            made = await self._make({"user_id": user.id}, shown, FORGOT_LIFE)
+            await self._send_reset(user, user.email, made)
+
+    async def _make(
+        self, what: dict[str, str | None], shown: dict[str, object], life: timedelta = LIFE
+    ) -> Made:
         now, secret = datetime.now(UTC), secrets.token_urlsafe(32)
-        made = Made(uuid.uuid4().hex, secret, now + LIFE)
+        made = Made(uuid.uuid4().hex, secret, now + life)
         async with self._sessions.begin() as session:
             await self._audit.add(session, "invitation.make", target=made.id, after=shown)
             await session.execute(
@@ -124,8 +218,8 @@ class Invitations:
             raise ApiError(
                 404,
                 "not_found",
-                "This link doesn't work. It may have been used or withdrawn, or be older than 72 "
-                "hours. Ask for a new one.",
+                "This link doesn't work. It may have been used or withdrawn, or have run "
+                "out. Ask for a new one.",
             )
         await self._logins.forgive(attempt)
         return offer
@@ -161,6 +255,7 @@ class Invitations:
             organisation.slug,
             Role(row.role) if row.role else None,
             user,
+            row.email,
         )
 
     async def accept(self, secret: str, name: str | None, password: str, client: str) -> Offer:
@@ -183,11 +278,19 @@ class Invitations:
 
         with acting_as(replace(caller(), organisation_id=offer.organisation_id)):
             if offer.user is not None:
-                await self._logins.users.change(offer.user, password=password, by_link=use)
+                user = await self._logins.users.change(offer.user, password=password, by_link=use)
+                if user.email is not None:
+                    self._mail.later(
+                        self._mail.password_changed(
+                            user.email, user.name, offer.organisation, offer.slug
+                        )
+                    )
             elif name is None or offer.role is None:
                 raise ApiError(422, "invalid_request", "Choose a name.")
             else:
-                await self._logins.users.add(name, offer.role, password, by_link=use)
+                await self._logins.users.add(
+                    name, offer.role, password, email=offer.email, by_link=use
+                )
         return offer
 
 
@@ -197,6 +300,11 @@ def _open(now: datetime) -> tuple[object, ...]:
         InvitationRow.withdrawn_at.is_(None),
         InvitationRow.expires_at > now,
     )
+
+
+def _sent(made: Made, email: str, sent: bool) -> Made:
+    """Shown to the admin only when nobody else has it."""
+    return replace(made, secret=None, sent_to=email) if sent else replace(made, mail_failed=True)
 
 
 def _hash(secret: str) -> str:

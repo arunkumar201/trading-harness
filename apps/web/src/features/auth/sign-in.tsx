@@ -1,14 +1,22 @@
-import { ArrowLeftIcon, ClockAlertIcon, LoaderCircle, LockKeyholeIcon } from "lucide-react";
+import {
+  ArrowLeftIcon,
+  Building2Icon,
+  ClockAlertIcon,
+  LoaderCircle,
+  LockKeyholeIcon,
+} from "lucide-react";
 import { type ReactNode, type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
 import { ApiError, errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
+import { useSignInWays } from "@/api/queries";
 import { CodeField } from "@/components/code-field";
 import { PasswordField } from "@/components/password-field";
+import { PlaceLink } from "@/components/place-link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import type { SignInReason } from "@/lib/route";
+import { forgotPath, leaveFor, type SignInReason } from "@/lib/route";
 
 import { AuthFrame } from "./auth-frame";
 
@@ -82,8 +90,23 @@ function PasswordStep({ why, organisation, onSignedIn, onCode }: PasswordStepPro
   const [error, setError] = useState<string | null>(null);
   const [locked, setLocked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const ways = useSignInWays(organisation).data;
 
   useEffect(() => nameField.current?.focus(), []);
+
+  const goToCompany = async () => {
+    if (busy) return;
+    setError(null);
+    setLocked(null);
+    setBusy(true);
+    try {
+      leaveFor(await api.startCompanySignIn(organisation));
+      // Still busy: the browser is on its way to another site.
+    } catch (reason) {
+      setLocked(errorMessage(reason));
+      setBusy(false);
+    }
+  };
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -131,7 +154,7 @@ function PasswordStep({ why, organisation, onSignedIn, onCode }: PasswordStepPro
             Can’t sign in?
           </summary>
           <ul className="mt-2 grid list-disc gap-1 pl-4">
-            <li>An admin of your workspace can give you a temporary password, or an account.</li>
+            <li>An admin of your workspace can send you a link for a new password, or to join.</li>
             {organisation && (
               <li>
                 You are signing in to the organisation “{organisation}”. Check the address with your
@@ -189,7 +212,27 @@ function PasswordStep({ why, organisation, onSignedIn, onCode }: PasswordStepPro
           {busy && <LoaderCircle className="animate-spin" aria-hidden />}
           {busy ? "Signing in" : "Sign in"}
         </Button>
+        {ways?.forgot_password && (
+          <PlaceLink to={forgotPath(organisation)} className="w-fit">
+            Forgot your password?
+          </PlaceLink>
+        )}
       </form>
+      {ways?.company && (
+        <div className="grid gap-4">
+          <p className="flex items-center gap-3 text-muted-foreground before:h-px before:flex-1 before:bg-border after:h-px after:flex-1 after:bg-border">
+            or
+          </p>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => void goToCompany()}
+            className="h-auto min-h-9 whitespace-normal"
+          >
+            <Building2Icon aria-hidden /> Sign in with {ways.company}
+          </Button>
+        </div>
+      )}
     </AuthFrame>
   );
 }

@@ -24,6 +24,7 @@ from harness.paper import Clock, utc_now
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
 from harness_market import AnnouncementsConnector, AnnouncementStore
+from harness_monitoring.notify.email import SmtpSend, smtp_send
 from harness_monitoring.notify.settings import NotifySettings
 from harness_research import Isolation, Research, build_research
 from harness_research.india import NSE_LARGE_CAPS
@@ -33,8 +34,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
 from harness_api.audit import Audit
-from harness_api.auth import Logins
+from harness_api.auth import Device, Logins, Notice
 from harness_api.auth.account import OwnAccount
+from harness_api.auth.company import CompanyLogin
 from harness_api.auth.invitations import Invitations
 from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
@@ -54,13 +56,22 @@ from harness_api.core.india import indian_rules
 from harness_api.core.paper import CorePaperService
 from harness_api.core.relay import OutboxRelay
 from harness_api.data_export import DataExport
-from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
+from harness_api.db import (
+    Sessions,
+    UserRow,
+    create_engine,
+    create_sessions,
+    is_database_down,
+    migrate,
+)
 from harness_api.forecast_reader import ForecastReader
 from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
+from harness_api.mail import Mail
 from harness_api.organisations import NotKeptApart, Organisations
+from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
 from harness_api.preferences import LayoutStore, WatchlistStore
 from harness_api.quotes import LivePrices
@@ -89,6 +100,8 @@ class Overrides:
     warm_up: bool = True
     chat_model: BaseChatModel | None = None
     worldmonitor_transport: httpx.AsyncBaseTransport | None = None
+    company_transport: httpx.AsyncBaseTransport | None = None  # the internet, for company sign-in
+    send_mail: SmtpSend = smtp_send
     core_transport: httpx.AsyncBaseTransport | None = None
 
 
@@ -102,6 +115,9 @@ class Services:
     account: OwnAccount
     organisations: Organisations
     invitations: Invitations
+    mail: Mail
+    company: CompanyLogin
+    web: PublicWeb
     billing: Billing
     limits: RateLimits
     relay: OutboxRelay | None
@@ -142,6 +158,12 @@ class Services:
         every = self.alerts_by_organisation
         return None if every is None else every.first
 
+    async def tell_old_address(self, email: str, name: str) -> None:
+        """So that nobody loses their account to another address without a word."""
+        organisation = await self.organisations.by_id(current_organisation())
+        if organisation is not None and self.mail.on:
+            self.mail.later(self.mail.address_changed(email, name, organisation.name))
+
     def overview_json(self) -> bytes:
         return dumps(market_overview(self.provider))
 
@@ -155,6 +177,8 @@ class Services:
         if self.relay is not None:
             await self.relay.close()
         await self.worldmonitor.close()
+        await self.mail.close()
+        await self.web.close()
         await self.papers.close()
         await self.cache.close()
         await self.engine.dispose()
@@ -367,6 +391,9 @@ async def build_services(
         names=names,
     )
     logins = Logins(sessions, audit, settings, billing.check_seats)
+    mail, web = Mail(settings, overrides.send_mail), PublicWeb(overrides.company_transport)
+    if mail.on:
+        logins.on_new_device = _sign_in_notice(mail, organisations)
     services = Services(
         settings=settings,
         engine=engine,
@@ -375,7 +402,10 @@ async def build_services(
         logins=logins,
         account=OwnAccount(sessions, audit, logins),
         organisations=organisations,
-        invitations=Invitations(sessions, audit, logins),
+        invitations=Invitations(sessions, audit, logins, mail),
+        mail=mail,
+        company=CompanyLogin(sessions, audit, logins, settings, web),
+        web=web,
         billing=billing,
         limits=limits,
         relay=relay,
@@ -412,6 +442,21 @@ async def build_services(
     if alerts is not None:
         alerts.start()
     return services
+
+
+def _sign_in_notice(mail: Mail, organisations: Organisations) -> Notice:
+    def notice(user: UserRow, device: Device) -> None:
+        if user.email is not None:
+            mail.later(send(user, user.email, device))
+
+    async def send(user: UserRow, email: str, device: Device) -> None:
+        organisation = await organisations.by_id(user.organisation_id)
+        if organisation is not None:
+            await mail.signed_in(
+                email, user.name, organisation.name, organisation.slug, device.client, device.agent
+            )
+
+    return notice
 
 
 async def _start(services: Services, trading: bool) -> None:

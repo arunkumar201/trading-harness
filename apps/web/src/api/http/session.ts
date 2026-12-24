@@ -1,7 +1,13 @@
 import { ApiError, type CallOptions, type SignInAnswer } from "../client";
-import { ROLES, type RequestBody, type Session } from "../types";
+import {
+  type CompanyAnswer,
+  ROLES,
+  type RequestBody,
+  type Session,
+  type SignInWays,
+} from "../types";
 import { flag, nullable, number, object, oneOf, text } from "./decode";
-import { isStatus } from "./errors";
+import { badResponse, isStatus } from "./errors";
 import type { Transport } from "./transport";
 
 const PATH = "/api/v1/session";
@@ -17,7 +23,10 @@ const session = object<Session>({
   idle_seconds_left: nullable(number),
   organisation: nullable(object({ slug: text, name: text })),
   operator: (value) => value === true,
+  company: (value) => value === true,
 });
+const ways = object<SignInWays>({ forgot_password: flag, company: nullable(text) });
+const companyAddress = object({ url: text });
 const secondStep = object({ next: oneOf(["code"] as const) });
 
 export async function getSession(
@@ -61,6 +70,40 @@ export async function signIn(
     }
     throw error;
   }
+}
+
+export async function getSignInWays(
+  transport: Transport,
+  organisation: string | null,
+  { signal }: CallOptions = {},
+): Promise<SignInWays> {
+  const of = organisation ? `?organisation=${encodeURIComponent(organisation)}` : "";
+  return transport.json(`${PATH}/ways${of}`, ways, { signal });
+}
+
+export async function startCompanySignIn(
+  transport: Transport,
+  organisation: string | null,
+  again = false,
+): Promise<string> {
+  const { url } = await transport.json(`${PATH}/company`, companyAddress, {
+    method: "POST",
+    body: { organisation, again } satisfies RequestBody<"CompanyStartRequest">,
+  });
+  // The browser goes there next, so it must be a web page and nothing that runs here.
+  if (!url.startsWith("https://")) throw badResponse(200, "url");
+  return url;
+}
+
+export async function finishCompanySignIn(
+  transport: Transport,
+  answer: CompanyAnswer,
+): Promise<SignInAnswer> {
+  const next = await transport.jsonOrNothing(`${PATH}/company/finish`, secondStep, {
+    method: "POST",
+    body: answer satisfies RequestBody<"CompanyFinishRequest">,
+  });
+  return next?.next;
 }
 
 export async function signOut(transport: Transport): Promise<void> {

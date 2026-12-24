@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Annotated, Literal, Self
+from urllib.parse import urlsplit
 
+from harness_monitoring.notify.settings import Address as EmailAddress
 from harness_monitoring.notify.settings import NotifySettings
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic.fields import FieldInfo
@@ -68,6 +70,19 @@ class Settings(BaseSettings):
     billing_provider: Literal["none", "sample"] = "none"
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None
+    # Where people open the app, such as https://trade.example.com. It goes in e-mails and to a
+    # company's sign-in provider, so it is never taken from a request, which anyone can write.
+    public_url: str | None = None
+    # E-mail about people's own logins: links to join or for a new password, and notices. The alerts
+    # have settings of their own (HARNESS_NOTIFY_EMAIL_*). Always encrypted.
+    smtp_host: str | None = None
+    smtp_port: int = Field(default=587, ge=1, le=65535)
+    smtp_security: Literal["starttls", "tls"] = "starttls"
+    smtp_username: str | None = None
+    smtp_password: SecretStr | None = None
+    smtp_from: EmailAddress | None = None
+    # Whether an organisation's admin may connect its own sign-in provider (OpenID Connect).
+    company_sign_in: bool = False
     cors_origins: Annotated[list[str], NoDecode] = [
         "http://localhost:3100",
         "http://127.0.0.1:3100",
@@ -235,6 +250,36 @@ class Settings(BaseSettings):
             raise ValueError("CORE_URL needs CORE_SECRET")
         return self
 
+    @field_validator("public_url")
+    @classmethod
+    def _whole_origin(cls, value: str | None) -> str | None:
+        """Links with a secret go there, so nobody on the way may read them."""
+        if value is None:
+            return None
+        parts = urlsplit(value.rstrip("/"))
+        near = parts.hostname in ("localhost", "127.0.0.1", "::1")
+        if parts.scheme != "https" and not (near and parts.scheme == "http"):
+            raise ValueError("PUBLIC_URL must start with https://")
+        if not parts.hostname or "@" in parts.netloc or parts.path or parts.query or parts.fragment:
+            raise ValueError("PUBLIC_URL is only the start of the address, without a path")
+        return f"{parts.scheme}://{parts.netloc}"
+
+    @model_validator(mode="after")
+    def _mail_is_complete(self) -> Self:
+        needed = ("smtp_username", "smtp_password", "smtp_from", "public_url")
+        missing = [name.upper() for name in needed if getattr(self, name) is None]
+        if self.smtp_host is not None and missing:
+            raise ValueError(f"SMTP_HOST also needs {', '.join(missing)}")
+        return self
+
+    @model_validator(mode="after")
+    def _company_sign_in_is_complete(self) -> Self:
+        needed = ("public_url", "two_step_secret")  # the second encrypts the client secrets
+        missing = [name.upper() for name in needed if getattr(self, name) is None]
+        if self.company_sign_in and missing:
+            raise ValueError(f"COMPANY_SIGN_IN also needs {', '.join(missing)}")
+        return self
+
     @model_validator(mode="after")
     def _no_wildcard(self) -> Self:
         if "*" in self.cors_origins:
@@ -248,6 +293,7 @@ class Settings(BaseSettings):
             self.harness_api_token,
             self.core_secret,
             self.two_step_secret,
+            self.smtp_password,
             self.gemini_api_key,
             self.worldmonitor_api_key,
             self.redis_url,

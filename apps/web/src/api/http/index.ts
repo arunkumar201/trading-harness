@@ -36,7 +36,14 @@ import {
   paperPerformance,
   riskData,
 } from "./paper-shapes";
-import { customer, customerList, invitationList, newLink, offer } from "./organisation-shapes";
+import {
+  companyLogin,
+  customer,
+  customerList,
+  invitationList,
+  newLink,
+  offer,
+} from "./organisation-shapes";
 import { guideData, statusData } from "./status-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
@@ -47,7 +54,14 @@ import {
   backtestStarted,
 } from "./research-shapes";
 import { fetchScreener } from "./screener";
-import { getSession, signIn, signOut } from "./session";
+import {
+  finishCompanySignIn,
+  getSession,
+  getSignInWays,
+  signIn,
+  signOut,
+  startCompanySignIn,
+} from "./session";
 import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
@@ -264,6 +278,14 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getSession: (call) => getSession(http, call),
     signIn: (password, name, organisation) => signIn(http, password, name, organisation),
     signInWithCode: (code) => http.send("/api/v1/session/code", { method: "POST", body: { code } }),
+    getSignInWays: (organisation, call) => getSignInWays(http, organisation, call),
+    forgotPassword: (who, organisation) =>
+      http.send("/api/v1/session/forgot", {
+        method: "POST",
+        body: { who, organisation } satisfies RequestBody<"ForgotRequest">,
+      }),
+    startCompanySignIn: (organisation, again) => startCompanySignIn(http, organisation, again),
+    finishCompanySignIn: (answer) => finishCompanySignIn(http, answer),
     signOut: () => signOut(http),
 
     getOwnAccount: ({ signal } = {}) => http.json("/api/v1/account", ownAccount, { signal }),
@@ -299,10 +321,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     listUsers: async ({ signal } = {}) =>
       (await http.json("/api/v1/users", userList, { signal })).users,
-    addUser: ({ name, role, password, temporary = true }) =>
+    addUser: ({ name, role, password, temporary = true, email = null }) =>
       http.json("/api/v1/users", user, {
         method: "POST",
-        body: { name, role, password, temporary } satisfies RequestBody<"NewUserRequest">,
+        body: { name, role, password, temporary, email } satisfies RequestBody<"NewUserRequest">,
       }),
     changeUser: (name, change) =>
       http.json(`/api/v1/users/${id(name)}`, user, { method: "PATCH", body: change }),
@@ -311,10 +333,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
     listInvitations: async ({ signal } = {}) =>
       (await http.json("/api/v1/invitations", invitationList, { signal })).invitations,
-    invite: (role) =>
+    invite: (role, email) =>
       http.json("/api/v1/invitations", newLink, {
         method: "POST",
-        body: { role } satisfies RequestBody<"InviteRequest">,
+        body: { role, ...(email && { email }) } satisfies RequestBody<"InviteRequest">,
       }),
     makePasswordLink: (name) =>
       http.json(`/api/v1/users/${id(name)}/link`, newLink, { method: "POST" }),
@@ -330,6 +352,14 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: answer satisfies RequestBody<"JoinRequest">,
       }),
+    getCompanyLogin: ({ signal } = {}) =>
+      http.json("/api/v1/company-sign-in", companyLogin, { signal }),
+    setCompanyLogin: (settings) =>
+      http.json("/api/v1/company-sign-in", companyLogin, {
+        method: "POST",
+        body: settings satisfies RequestBody<"CompanyLoginRequest">,
+      }),
+    removeCompanyLogin: () => http.send("/api/v1/company-sign-in", { method: "DELETE" }),
     listOrganisations: ({ signal } = {}) =>
       http.json("/api/v1/platform/organisations", customerList, { signal }),
     addOrganisation: (organisation) =>
