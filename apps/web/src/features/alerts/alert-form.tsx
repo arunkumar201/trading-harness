@@ -62,6 +62,8 @@ interface Props<Id extends string> {
   adding?: boolean;
   /** Why the last one was not added, when that came later. */
   failure?: string | null;
+  /** Why this person may not add one. */
+  refusal?: string | null;
 }
 
 const selectHasPrice = (quote: Quote | undefined) => (quote ? 1 : 0);
@@ -69,6 +71,7 @@ const selectHasPrice = (quote: Quote | undefined) => (quote ? 1 : 0);
 /** Starts from the price when it opens, or from the first one to come. Later ticks don't change what is typed. */
 export function AlertForm<Id extends string>(props: Props<Id>) {
   const { symbol, choices, startLevel, onAdd, seed = null, adding = false, failure = null } = props;
+  const { refusal = null } = props;
   const { quotes } = useFeed();
   const [choice, setChoice] = useState(
     () => choices.find(({ id }) => id === seed?.choice) ?? choices[0],
@@ -102,7 +105,7 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
       className="flex flex-col gap-1.5 border-b px-2.5 py-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!adding) {
+        if (!adding && !refusal) {
           setProblem(onAdd(choice.id, { level, period, interval }, quotes.get(symbol)));
         }
       }}
@@ -199,10 +202,20 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
             </select>
           </div>
         )}
-        <Button type="submit" size="sm" disabled={adding}>
+        <Button
+          type="submit"
+          size="sm"
+          disabled={adding || refusal !== null}
+          aria-describedby={refusal ? `${id}-refusal` : undefined}
+        >
           Add alert
         </Button>
       </div>
+      {refusal && (
+        <p id={`${id}-refusal`} className="text-xs text-muted-foreground">
+          {refusal}
+        </p>
+      )}
       {choice.help && <p className="text-xs text-muted-foreground">{choice.help}</p>}
       {error && (
         <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
