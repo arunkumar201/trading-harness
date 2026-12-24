@@ -47,6 +47,9 @@ class ReadyChecks(BaseModel):
     database: Literal["ok", "down"]
     redis: Literal["ok", "down", "not_configured"]
     books: Literal["ok", "pending", "differences", "unreadable", "unknown"]
+    accounts: Literal["ok", "pending", "differences", "unreadable", "unknown"] = Field(
+        description="The worst of the books of every other organisation. Ok when there is none."
+    )
 
 
 class Ready(BaseModel):
@@ -680,6 +683,47 @@ class InviteRequest(_Body):
 Secret = Annotated[SecretStr, Field(min_length=20, max_length=100)]
 
 
+ChannelName = Literal["email", "webhook", "telegram"]
+
+
+class AlertTargetView(BaseModel):
+    channel: ChannelName
+    available: bool = Field(description="Whether this server can send there at all.")
+    set: bool
+    enabled: bool
+    confirmed: bool = Field(description="An e-mail address counts once its code came back.")
+    shown: str | None = Field(description="The address, host or chat. Never a secret.")
+
+
+class AlertTargetList(BaseModel):
+    targets: list[AlertTargetView]
+
+
+class NewSigningKey(AlertTargetList):
+    signing_key: str = Field(description="Signs each message. It can't be shown again.")
+
+
+class EmailTargetRequest(_Body):
+    address: str = Field(min_length=3, max_length=254)
+
+
+class EmailCodeRequest(_Body):
+    code: str = Field(min_length=1, max_length=40)
+
+
+class WebhookTargetRequest(_Body):
+    url: SecretStr = Field(max_length=2000, description="https:// and on the public internet.")
+
+
+class TelegramTargetRequest(_Body):
+    bot_token: SecretStr = Field(max_length=200)
+    chat_id: str = Field(max_length=70)
+
+
+class TargetSwitchRequest(_Body):
+    enabled: bool
+
+
 class LinkRequest(_Body):
     secret: Secret = Field(description="What stands after `#` in the link.")
 
@@ -1013,6 +1057,7 @@ class PlanLimits(BaseModel):
     assistant_messages: int | None
     research_runs: int | None
     backtests: int | None
+    ai_cost: int | None = Field(description="By month, in millionths of a US dollar.")
 
 
 class PlanView(BaseModel):
@@ -1028,6 +1073,9 @@ class UsageView(BaseModel):
     meter: Meter
     used: int | None = Field(description="Null when it can't be counted here.")
     limit: int | None = Field(description="Null: no limit.")
+    own_limit: bool = Field(
+        description="An operator set this limit for the customer, in place of the plan's."
+    )
     monthly: bool = Field(description="Starts again each month. The others are what is in use now.")
 
 
@@ -1045,6 +1093,22 @@ class BillingView(BaseModel):
     usage: list[UsageView]
     plans: list[PlanView] = Field(description="Empty when this server sells none.")
     provider: BillingProviderView | None
+
+
+class CustomerPlanRequest(_Body):
+    plan: PlanKey | None = Field(default=None, description="Left out: the plan stays.")
+    limits: dict[Meter, Annotated[int, Field(ge=0, le=10**12)] | None] | None = Field(
+        default=None,
+        description="Every limit of this customer's own: it replaces all that were set. Null for one "
+        "is no limit, and one that isn't here is the plan's. `ai_cost` is in millionths of a US "
+        "dollar.",
+    )
+
+    @model_validator(mode="after")
+    def _something(self) -> Self:
+        if self.plan is None and self.limits is None:
+            raise ValueError("give a plan or limits")
+        return self
 
 
 class PlanRequest(_Body):

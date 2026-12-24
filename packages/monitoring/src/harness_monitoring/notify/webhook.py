@@ -82,6 +82,20 @@ class WebhookChannel:
     def disabled_reason(self) -> str | None:
         return self._settings.disabled_reason()
 
+    async def refusal(self) -> str | None:
+        """Why nothing could be sent to this address, before it is saved. It sends nothing. The
+        same check runs at every send, because what is behind a name can change."""
+        url = self._settings.url
+        parts = urlsplit(url.get_secret_value() if url is not None else "")
+        try:
+            async with asyncio.timeout(self._timeout):
+                await self._addresses(parts.hostname or "", parts.port or 443)
+        except ChannelError as error:
+            return f"{str(error)[0].upper()}{str(error)[1:]}."
+        except (OSError, TimeoutError, ValueError):
+            return "There is nothing at that address."
+        return None
+
     async def send(self, notification: Notification) -> None:
         url, key = self._settings.url, self._settings.signing_key
         if url is None or key is None or not self.enabled:
@@ -135,13 +149,18 @@ class WebhookChannel:
         finally:
             writer.transport.abort()
 
-    async def _open(self, host: str, port: int) -> Streams:
+    async def _addresses(self, host: str, port: int) -> list[str]:
+        """Those behind the name. Raises when one of them is not on the public internet."""
         loop = asyncio.get_running_loop()
         addresses = await loop.run_in_executor(self._pool, self._resolve, host, port)
         if not addresses or not all(map(_is_public, addresses)):
             raise ChannelError(
                 "refused: the webhook address leads into a private network", retryable=False
             )
+        return addresses
+
+    async def _open(self, host: str, port: int) -> Streams:
+        addresses = await self._addresses(host, port)
         for address in addresses[:-1]:
             try:
                 return await self._connect(address, port, host)

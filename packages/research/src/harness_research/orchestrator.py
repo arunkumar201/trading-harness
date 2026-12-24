@@ -159,6 +159,8 @@ class Orchestrator:
         await desk.journal.save()
         try:
             reply = await self._model.complete(system, prompt)
+        except LimitReached:  # the app's own budget, which refused the call before it was made
+            raise
         except Exception as error:  # whatever the provider raises
             log.exception("research_model_failed")
             raise _ModelFailed from error

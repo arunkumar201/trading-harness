@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     # Who sells the plans. none: this server belongs to one company and nothing is limited.
     # sample: a new organisation starts on a trial, plans can be chosen, and nothing is charged.
     billing_provider: Literal["none", "sample"] = "none"
+    # Encrypts where the alerts of each organisation go: webhooks and bot tokens. Without it none can
+    # be set up in the app.
+    alert_targets_secret: SecretStr | None = None
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None
     cors_origins: Annotated[list[str], NoDecode] = [
@@ -103,7 +106,8 @@ class Settings(BaseSettings):
 
     # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
     monitoring_db: Path = Path("data/monitoring.db")
-    # From HARNESS_NOTIFY_*. Every channel outside the app is off until it is switched on.
+    # From HARNESS_NOTIFY_*. Every channel outside the app is off until it is switched on. They are
+    # for the first organisation and the server. An admin sets the others' on the Alerts page.
     notify: NotifySettings = NotifySettings()
     # The models, and the input of each forecast. The worker reads and writes here.
     forecast_dir: Path = Path("data/forecasts")
@@ -121,6 +125,12 @@ class Settings(BaseSettings):
     chat_max_steps: int = Field(default=6, ge=1, le=20)
     # Counted over every model call of one answer. This is what bounds its cost.
     chat_max_tokens: int = Field(default=200_000, ge=1)
+    # The longest single reply. With it, a call can be charged before it is made.
+    chat_max_output_tokens: int = Field(default=8192, ge=256)
+    # What the model costs, in US dollars for a million tokens. The budget of each organisation
+    # counts with these. They are assumed ceilings: set the real ones of GEMINI_MODEL.
+    ai_input_usd_per_million: float = Field(default=2.0, ge=0)
+    ai_output_usd_per_million: float = Field(default=12.0, ge=0)
     chat_tool_timeout_seconds: float = Field(default=30.0, gt=0)
     chat_total_timeout_seconds: float = Field(default=120.0, gt=0)
     chat_history_messages: int = Field(default=20, ge=0, le=200)
@@ -199,7 +209,7 @@ class Settings(BaseSettings):
             raise ValueError("HARNESS_PASSWORD must have at least 12 characters")
         return value
 
-    @field_validator("core_secret", "two_step_secret")
+    @field_validator("core_secret", "two_step_secret", "alert_targets_secret")
     @classmethod
     def _hard_to_guess(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
         if value is not None and len(value.get_secret_value()) < 32:
@@ -248,6 +258,7 @@ class Settings(BaseSettings):
             self.harness_api_token,
             self.core_secret,
             self.two_step_secret,
+            self.alert_targets_secret,
             self.gemini_api_key,
             self.worldmonitor_api_key,
             self.redis_url,
