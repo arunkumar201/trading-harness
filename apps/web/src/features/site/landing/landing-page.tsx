@@ -6,6 +6,7 @@ import { Faq } from "./faq";
 import { FeaturePreviews } from "./feature-previews";
 import { Hero } from "./hero";
 import { HowItWorks } from "./how-it-works";
+import { Leads } from "./leads";
 import { Markets } from "./markets";
 import { Today } from "./today";
 
@@ -15,6 +16,7 @@ export function LandingPage() {
       <Hero />
       <ProductDemo />
       <HowItWorks />
+      <Leads />
       <FeaturePreviews />
       <Markets />
       <Controls />

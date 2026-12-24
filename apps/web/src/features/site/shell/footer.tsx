@@ -12,7 +12,7 @@ const LIVE_NOTES = [
   {
     icon: CheckIcon,
     title: "Works today.",
-    text: "Paper trading, risk limits, research, backtests, alerts and team controls.",
+    text: "Paper trading, daily leads, stock timelines, risk limits, research, backtests and alerts.",
   },
   {
     icon: FlaskConicalIcon,

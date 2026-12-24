@@ -5,7 +5,7 @@ import { Progress } from "@/components/ui/progress";
 
 import { Choice } from "./bits";
 
-const RESEARCHERS = ["Price", "Company", "Market", "News", "Risk"] as const;
+const RESEARCHERS = ["Price", "Market", "Company", "News", "Risk", "Strategy", "Forecast"] as const;
 const SIDES = ["For", "Against"] as const;
 const CLAIMS: Record<(typeof SIDES)[number], readonly [string, string][]> = {
   For: [

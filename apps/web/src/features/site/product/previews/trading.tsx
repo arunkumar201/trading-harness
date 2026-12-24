@@ -29,7 +29,7 @@ export function PaperTrading() {
         Send paper order: {order}
       </button>
       <p role="status" className="min-h-6 text-sm text-muted-foreground">
-        {sent ? `Practice order waiting: ${sent}. It fills at the next close.` : ""}
+        {sent ? `Sent: ${sent}. On sample prices it fills at the next price, within seconds.` : ""}
       </p>
     </div>
   );

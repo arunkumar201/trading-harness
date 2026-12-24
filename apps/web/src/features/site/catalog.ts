@@ -116,7 +116,7 @@ export const FEATURES: readonly Feature[] = [
   {
     slug: "stock-timeline",
     title: "Stock timeline",
-    blurb: "Events for each share, and an evening brief.",
+    blurb: "Announcements, news and large price moves for each share.",
     status: "now",
     icon: CalendarClockIcon,
   },

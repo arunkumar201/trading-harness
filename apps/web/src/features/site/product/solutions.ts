@@ -26,6 +26,11 @@ export const SOLUTION_CONTENT: Record<string, SolutionContent> = {
         "paper-trading",
       ],
       [
+        "Choosing which shares to look at takes time.",
+        "After each session a short list of leads gives the reasons for and against each one.",
+        "daily-leads",
+      ],
+      [
         "In a fast market it is easy to buy more than you meant to.",
         "An order over one of your risk limits is refused, with the reason.",
         "risk-limits",
@@ -42,7 +47,7 @@ export const SOLUTION_CONTENT: Record<string, SolutionContent> = {
       "Prices are made up until a real source is connected.",
       "A good backtest or paper result doesn't mean later trades would make money.",
     ],
-    features: ["backtests", "paper-trading", "risk-limits", "alerts"],
+    features: ["backtests", "paper-trading", "risk-limits", "daily-leads", "alerts"],
   },
   research: {
     headline: "Reports you can check line by line",
@@ -50,12 +55,12 @@ export const SOLUTION_CONTENT: Record<string, SolutionContent> = {
     answers: [
       [
         "A summary without sources can't be checked.",
-        "Each claim in a report cites where it came from, and a reviewer checks the claims.",
+        "Each claim in a report cites where it came from. With a Gemini key, a reviewer checks the claims.",
         "research",
       ],
       [
         "One view of a share misses the case against it.",
-        "Researchers cover price, company, market, news and risk. With a Gemini key, a bull and a bear argue.",
+        "Seven researchers cover price, market, company, news, risk, a strategy test and forecasts. With a Gemini key, a bull and a bear argue.",
         "research",
       ],
       [
@@ -65,7 +70,7 @@ export const SOLUTION_CONTENT: Record<string, SolutionContent> = {
       ],
     ],
     steps: [
-      ["Choose a share", "Ask for a report on it."],
+      ["Choose a share", "Read its timeline, then ask for a report on it."],
       ["Read the claims", "Open the source of any claim you want to check."],
       ["Check the numbers", "Compare with the forecast track record and the technical view."],
       ["Keep the run", "Past runs stay private to you."],
@@ -75,7 +80,7 @@ export const SOLUTION_CONTENT: Record<string, SolutionContent> = {
       "Without an AI model key, the run collects facts but writes less analysis.",
       "With sample data, a report is about made-up figures.",
     ],
-    features: ["research", "news", "forecasts", "assistant"],
+    features: ["research", "news", "stock-timeline", "forecasts", "assistant"],
   },
   teams: {
     headline: "One paper account that a team can trust",

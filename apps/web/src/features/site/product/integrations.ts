@@ -32,6 +32,11 @@ export const INTEGRATIONS: readonly IntegrationGroup[] = [
         setup: "An operator turns it on. Check BSE's terms first.",
       },
       {
+        name: "NSE company announcements",
+        does: "Loads what companies told NSE, for news, alerts, leads and each share's timeline.",
+        setup: "An operator sets ANNOUNCEMENTS_SYNC=true. Check NSE's terms first.",
+      },
+      {
         name: "OpenBB macro data",
         does: "US rates, oil and gas, the rupee and inflation from FRED.",
         setup: "Needs a FRED key and a separate OpenBB server.",
@@ -74,7 +79,11 @@ export const INTEGRATIONS: readonly IntegrationGroup[] = [
     title: "Alerts and sign-in",
     lead: "How messages reach you, and how people get in.",
     items: [
-      { name: "E-mail", does: "Sends alerts to an address.", setup: "Needs a mail server." },
+      {
+        name: "E-mail",
+        does: "Sends alerts, and the evening's leads to people who turn that on.",
+        setup: "Needs a mail server.",
+      },
       {
         name: "Telegram",
         does: "Sends alerts to a chat.",

@@ -2,7 +2,8 @@ import type { ComponentType } from "react";
 
 import { Assistant, Forecasts, Goals, Research } from "./intelligence";
 import { Alerts, MarketDesk, News } from "./market";
-import { DailyLeads, StockTimeline, Team } from "./team";
+import { DailyLeads, StockTimeline } from "./leads";
+import { Team } from "./team";
 import { Backtests, PaperTrading, RiskLimitsPreview } from "./trading";
 
 /** The picture for each feature, by its address. */

@@ -7,7 +7,7 @@ const STEPS = [
   {
     icon: EyeIcon,
     title: "Watch",
-    text: "Keep a watchlist, open a chart and screen shares by price, volume, RSI and more.",
+    text: "Keep a watchlist, open a chart and screen shares by sector, unusual volume, RSI and more.",
   },
   {
     icon: SparklesIcon,

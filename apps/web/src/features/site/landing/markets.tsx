@@ -10,9 +10,8 @@ const TODAY = [
 ];
 
 const NOT_YET = [
-  "A live price feed: today the app uses sample or end-of-day prices",
-  "Orders to a real broker: nothing here can place one",
   "Markets outside India: India comes first",
+  "A real broker account: only practice brokers can be connected",
 ];
 
 function List({

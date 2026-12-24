@@ -140,14 +140,14 @@ export const LEGAL: readonly Notice[] = [
         items: [
           "Where an AI model is connected, your questions to the assistant and the data that answers them go to Google’s Gemini. The status page says whether one is. [Contract with the supplier, and the country.]",
           "Alerts go out by Telegram, e-mail or a webhook where an admin of your workspace, or whoever runs the server, set that up.",
-          "Where the server can send e-mail, links to join, links for a new password and notices of a new sign-in go to your address. With company sign-in, your browser goes to your company’s own sign-in service.",
+          "Where the server can send e-mail, links to join, links for a new password and notices of a new sign-in go to your address, and so does the evening list of leads if you turn it on. With company sign-in, your browser goes to your company’s own sign-in service.",
           "The app has no advertising and no tracking by others.",
         ],
       },
       {
         title: "Cookies and your browser",
         text: [
-          "One cookie keeps you signed in. Another lasts for the few minutes between your password and your code. The browser also remembers your watchlist, theme and the arrangement of the screen. All of it is needed for the app to work as it does.",
+          "One cookie keeps you signed in. Two others last a few minutes: one between your password and your code, one while you sign in with your company’s service. The browser also remembers your watchlist, theme and the arrangement of the screen. All of it is needed for the app to work as it does.",
         ],
       },
       {

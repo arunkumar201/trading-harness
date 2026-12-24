@@ -22,7 +22,7 @@ export const CONTROLS: readonly { title: string; items: readonly string[] }[] = 
     title: "Roles",
     items: [
       "Viewers read. Traders also place paper orders and can stop trading. Admins manage users and risk limits.",
-      "Allowing trading again and changing limits need an admin who signed in recently.",
+      "Allowing trading again, changing limits and resetting the practice account need an admin who signed in recently.",
     ],
   },
   {
@@ -43,7 +43,7 @@ export const CONTROLS: readonly { title: string; items: readonly string[] }[] = 
     title: "Money safety",
     items: [
       "No order can reach a broker or an exchange. All trading is with practice money.",
-      "Risk limits in code check every paper order, and one switch stops all trading.",
+      "Risk limits in code check every paper order, also when it is changed, and one switch stops all trading.",
       "Broker connections can only read, and today only practice brokers inside the app can be connected.",
     ],
   },

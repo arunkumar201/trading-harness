@@ -77,18 +77,24 @@ describe("LandingPage", () => {
     expect(screen.getByText(/new ones are refused/)).toBeVisible();
   });
 
-  it("marks what is coming apart from what works, and names no real company", () => {
+  it("shows one sample lead at a time, with its reasons and timeline", async () => {
+    const { user } = show();
+    expect(screen.getByRole("article", { name: "ZELQORA" })).toHaveTextContent(
+      "What speaks against it",
+    );
+    await user.click(screen.getByRole("button", { name: "KAVERIN", pressed: false }));
+    expect(screen.getByRole("article", { name: "KAVERIN" })).toBeVisible();
+    expect(screen.getByRole("figure", { name: /Stock timeline, KAVERIN/ })).toBeVisible();
+  });
+
+  it("says what works apart from what is not there, and names no real company", () => {
     const { container } = show();
-    const coming = screen.getByRole("list", { name: "Being built" });
-    expect(within(coming).getByRole("link", { name: "Daily leads" })).toHaveAttribute(
+    const works = screen.getByRole("list", { name: "In the app today" });
+    expect(within(works).getByRole("link", { name: "Daily leads" })).toHaveAttribute(
       "href",
       "/features/daily-leads",
     );
-    expect(
-      within(screen.getByRole("list", { name: "In the app today" })).queryByRole("link", {
-        name: "Daily leads",
-      }),
-    ).toBeNull();
+    expect(screen.getByRole("list", { name: "Not there" })).toHaveTextContent("Open sign-up");
     expect(container).not.toHaveTextContent(/Reliance|RELIANCE|Infosys|HDFC|TCS/);
   });
 });

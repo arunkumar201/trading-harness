@@ -112,7 +112,12 @@ export function News() {
   );
 }
 
-const CONDITIONS = ["Price at or above", "Price at or below", "Volume jumps"] as const;
+const CONDITIONS = [
+  "Price at or above",
+  "Price at or below",
+  "Volume jumps",
+  "Announcement",
+] as const;
 
 export function Alerts() {
   const [condition, setCondition] = useState<(typeof CONDITIONS)[number]>("Price at or above");
@@ -120,7 +125,9 @@ export function Alerts() {
   const rule =
     condition === "Volume jumps"
       ? "ZELQORA: Volume jumps 3 times the average"
-      : `ZELQORA: ${condition} ₹${condition === "Price at or above" ? "2,900" : "2,700"}`;
+      : condition === "Announcement"
+        ? "ZELQORA: Company announces something"
+        : `ZELQORA: ${condition} ₹${condition === "Price at or above" ? "2,900" : "2,700"}`;
   const listed = added.includes(rule);
   return (
     <div className="grid gap-4 p-4">

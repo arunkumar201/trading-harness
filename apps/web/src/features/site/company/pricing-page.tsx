@@ -28,6 +28,10 @@ const QUESTIONS = [
     "Where plans are on, the next use beyond a limit is refused with a message that says which limit it was. An operator of the server can give one organisation a limit of its own.",
   ],
   [
+    "Does the evening brief use my plan?",
+    "Each share it researches counts as one research run. Where plans are sold, the brief is off unless the server turns it on.",
+  ],
+  [
     "What if I run it on my own server?",
     "Without a billing provider there are no plans: one company on its own server, with no plan limits. Use is still counted, so you can see it.",
   ],

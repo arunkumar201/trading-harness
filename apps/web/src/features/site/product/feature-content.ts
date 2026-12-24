@@ -27,12 +27,14 @@ export const CONTENT: Record<string, FeatureContent> = {
     can: [
       "Send market, limit and stop-loss orders, and review the value, costs and limits first.",
       "Follow waiting and filled orders, and cancel or change a waiting one.",
+      "As an admin, start the practice account again with the cash you choose.",
       "See positions, holdings and how the paper account has performed.",
       "Share one paper account across the workspace, with each action recorded.",
     ],
     cannot: [
       "No order reaches a broker or an exchange.",
-      "An order waits for the next close of a session. It never fills the moment you send it.",
+      "With sample prices an order fills within seconds. With real prices it waits for the close of a session.",
+      "Shares can't be sold on the day they were bought.",
       "A real trade can fill at another price, or not at all, so paper results are not real results.",
     ],
     related: ["risk-limits", "backtests", "assistant"],
@@ -55,8 +57,8 @@ export const CONTENT: Record<string, FeatureContent> = {
   research: {
     lead: "Ask for a report on one share and see where each claim in it came from.",
     can: [
-      "Five researchers look at price, company, market, news and risk. With a Gemini key, a reviewer checks their claims.",
-      "With a Gemini key, you can have a bull and a bear argue over the claims that passed.",
+      "Seven researchers look at price, market, company, news, risk, a simple strategy test and the saved forecasts.",
+      "With a Gemini key, a reviewer checks the claims, and you can have a bull and a bear argue over those that passed.",
       "Each claim cites its source.",
       "Keep past runs. Your research is private to you.",
     ],
@@ -74,6 +76,7 @@ export const CONTENT: Record<string, FeatureContent> = {
       "Take off brokerage and taxes with the rates of Zerodha, Upstox, Fyers, Dhan or a full-service broker.",
       "Runs go through the paper order engine, with whole shares and the standard risk limits.",
       "Read the result beside a benchmark, and compare two runs.",
+      "Be warned when a rule read future prices, and see when a risk limit stopped a run.",
     ],
     cannot: [
       "A good backtest doesn't mean that the same trades would make money later.",
@@ -102,13 +105,14 @@ export const CONTENT: Record<string, FeatureContent> = {
     lead: "Set a condition once and be told when it happens.",
     can: [
       "Watch a price, a day change, a jump in volume, or RSI, moving average and MACD levels.",
-      "Read messages in the app.",
-      "Send them to e-mail, Telegram or a webhook, once an admin has set that up.",
+      "Hear of new company announcements, news on a share, or a large loss in a day on the paper account.",
+      "Read messages in the app, or send them to e-mail, Telegram or a webhook that an admin set up.",
       "Share alerts with everyone in the workspace.",
     ],
     cannot: [
       "An alert is a message, not an order.",
-      "On sample prices, alerts fire on made-up moves.",
+      "With real daily prices, price alerts are checked once each evening, not live.",
+      "Made-up sample headlines never fire a news alert.",
       "Delivery outside the app depends on services you set up.",
     ],
     related: ["market-desk", "news", "goals"],
@@ -120,9 +124,10 @@ export const CONTENT: Record<string, FeatureContent> = {
       "See which shares an event is linked to, and why.",
       "Keep the source beside each item.",
       "Add world events from a WorldMonitor server that you run.",
+      "Have NSE's company announcements load by themselves, once the server is set to do it.",
     ],
     cannot: [
-      "Without a source connected, headlines are made up and marked as samples.",
+      "With sample prices and no source connected, headlines are made up and marked. Beside real prices none are made up.",
       "A link between an event and a share is an estimate, not a fact.",
       "Headlines belong to their publishers.",
     ],
@@ -133,6 +138,7 @@ export const CONTENT: Record<string, FeatureContent> = {
     can: [
       "See each step it took and the data it used.",
       "Have it draft a paper order. It is sent only when you press the button on the card, within 5 minutes.",
+      "Ask for the latest leads, how past leads did, or what happened to a share.",
       "Give it instructions and facts to remember, and attach files to a question.",
       "Let your own assistant read your workspace over MCP, with a key that can't trade.",
     ],
@@ -173,24 +179,33 @@ export const CONTENT: Record<string, FeatureContent> = {
     related: ["risk-limits", "paper-trading", "goals"],
   },
   "daily-leads": {
-    lead: "Planned: a short daily list of NSE shares to look at, each with its reasons.",
+    lead: "After each session, a short list of NSE shares worth a closer look, with reasons for and against.",
     can: [
-      "Show each lead with the reasons it was picked.",
-      "Keep a record of past leads, so you can judge how they went.",
+      "See up to ten leads: a breakout on unusual volume, or a company announcement with a price rise.",
+      "Read why each was picked, what speaks against it and the price that would prove it wrong.",
+      "Look back at past leads after 5 and 20 sessions, beside the average stock and after charges.",
+      "As a trader, test the rule behind a lead on past prices.",
+      "Read an evening brief on the top leads. With an AI model, it weighs the evidence.",
     ],
     cannot: [
-      "Not released. It is built in a change that is still under review.",
-      "A lead is a share to look at, not advice to buy.",
+      "A lead is a share to look at, not advice to buy. It drafts and places no order.",
+      "With sample prices the leads and their record are made up.",
+      "Below 100 finished results, the app says there are too few to judge.",
     ],
-    related: ["research", "market-desk", "news"],
+    related: ["research", "stock-timeline", "market-desk"],
   },
   "stock-timeline": {
-    lead: "Planned: the events of each share in one place, and a short brief in the evening.",
+    lead: "What happened to one share in the last 90 days, newest first, in one list.",
     can: [
-      "Show announcements, news and alerts for a share in order of time.",
-      "Research and rank the day’s top leads in an evening brief.",
+      "Open a share and read its announcements, linked news and price moves of 5% or more.",
+      "See the source of each item, and follow its link where there is one.",
+      "Ask the assistant for the same timeline.",
     ],
-    cannot: ["Not released. It is built in a change that is still under review."],
+    cannot: [
+      "Two things on one day don't show that one caused the other.",
+      "A rule links news to a share, and the link can be wrong.",
+      "Made-up items are marked as samples, and none are shown beside real prices.",
+    ],
     related: ["news", "alerts", "daily-leads"],
   },
 };

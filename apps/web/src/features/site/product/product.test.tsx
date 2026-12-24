@@ -12,6 +12,7 @@ const outside = { getSession: async () => ({ required: true, authenticated: fals
 
 describe("product pages", () => {
   it("lists every feature, and says which are coming", () => {
+    const soon = FEATURES.filter(({ status }) => status === "soon");
     renderPanel(<FeaturesPage />, outside);
     for (const { slug, title } of FEATURES) {
       expect(screen.getByRole("link", { name: new RegExp(title) })).toHaveAttribute(
@@ -19,10 +20,9 @@ describe("product pages", () => {
         `/features/${slug}`,
       );
     }
-    const coming = screen.getByRole("region", { name: "Coming" });
-    expect(within(coming).getAllByRole("link")).toHaveLength(
-      FEATURES.filter(({ status }) => status === "soon").length,
-    );
+    const coming = screen.queryByRole("region", { name: "Coming" });
+    if (!soon.length) expect(coming).toBeNull();
+    else if (coming) expect(within(coming).getAllByRole("link")).toHaveLength(soon.length);
   });
 
   it.each(FEATURES.map((feature) => [feature.slug, feature] as const))(
@@ -50,6 +50,23 @@ describe("product pages", () => {
   it("claims no real broker", () => {
     renderPanel(<IntegrationsPage />, outside);
     expect(screen.getByText(/No real broker is connected/)).toBeVisible();
+  });
+
+  it("shows the views of the daily leads preview without any return figure", async () => {
+    const { user } = renderPanel(<FeaturePage slug="daily-leads" />, outside);
+    const preview = screen.getByRole("figure");
+    expect(preview).toHaveTextContent("What would prove it wrong");
+    await user.click(screen.getByRole("button", { name: "Evening brief" }));
+    expect(preview).toHaveTextContent("Speaks against");
+    await user.click(screen.getByRole("button", { name: "Past leads" }));
+    expect(preview).toHaveTextContent("Too few results to judge");
+    expect(preview).not.toHaveTextContent("%");
+  });
+
+  it("switches the share of the timeline preview", async () => {
+    const { user } = renderPanel(<FeaturePage slug="stock-timeline" />, outside);
+    await user.click(screen.getByRole("button", { name: "KAVERIN" }));
+    expect(screen.getByRole("list", { name: "What happened" })).toHaveTextContent("Kaverin");
   });
 
   it("sends nothing from the assistant preview", async () => {

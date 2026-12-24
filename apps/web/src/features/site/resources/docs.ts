@@ -40,6 +40,7 @@ export const DOCS: readonly DocSection[] = [
     text: [
       "No keys are needed. Without them the app runs on made-up sample prices and says so on screen.",
       "Sample prices say nothing about a real share. Real sources are added with keys and settings in .env; .env.example lists them.",
+      "For real NSE prices, follow docs/real-data.md and read NSE’s terms of use first.",
     ],
   },
   {
@@ -48,7 +49,7 @@ export const DOCS: readonly DocSection[] = [
     steps: [
       "A viewer reads.",
       "A trader also places paper orders, stops trading, and uses the chat, backtests and research.",
-      "An admin also allows trading again after a stop, and manages users and risk limits.",
+      "An admin also allows trading again after a stop, manages users and risk limits, and can reset the practice account.",
     ],
   },
   {
@@ -63,8 +64,17 @@ export const DOCS: readonly DocSection[] = [
       "Follow it in the Orders tab. A waiting order can be cancelled or changed there.",
     ],
     after: [
-      "An order waits for the next close of a session. It never fills the moment you send it.",
+      "An order never fills the moment you send it. With real prices it waits for the next close of a session.",
+      "With sample prices it fills within seconds, also in a practice session while the market is shut. PRACTICE_FILLS=false stops that.",
       "An order that breaks a limit is refused, and the reason stands beside it.",
+    ],
+  },
+  {
+    id: "daily-leads",
+    title: "Daily leads",
+    text: [
+      "The Daily Leads panel lists up to 10 shares that fixed rules picked, each with its reasons. A lead is a share to look at, not advice to buy.",
+      "On sample prices the list says nothing about a real share.",
     ],
   },
 ];
