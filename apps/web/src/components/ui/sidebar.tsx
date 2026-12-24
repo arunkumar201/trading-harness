@@ -5,6 +5,7 @@ import { Slot } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
   Sheet,
@@ -316,7 +317,8 @@ function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof S
     <Separator
       data-slot="sidebar-separator"
       data-sidebar="separator"
-      className={cn("mx-2 w-auto bg-sidebar-border", className)}
+      // The same variant as Separator's `w-full`, which a plain `w-auto` does not override.
+      className={cn("mx-2 bg-sidebar-border data-[orientation=horizontal]:w-auto", className)}
       {...props}
     />
   );
@@ -324,15 +326,9 @@ function SidebarSeparator({ className, ...props }: React.ComponentProps<typeof S
 
 function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
   return (
-    <div
-      data-slot="sidebar-content"
-      data-sidebar="content"
-      className={cn(
-        "flex min-h-0 flex-1 flex-col gap-1 overflow-auto group-data-[collapsible=icon]:overflow-hidden",
-        className,
-      )}
-      {...props}
-    />
+    <ScrollArea data-slot="sidebar-content" data-sidebar="content" className="min-h-0 flex-1">
+      <div className={cn("flex flex-col gap-1", className)} {...props} />
+    </ScrollArea>
   );
 }
 

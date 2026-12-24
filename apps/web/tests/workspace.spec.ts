@@ -340,3 +340,29 @@ test("arranges the sections, saves them as a layout and has them back after a re
   const x = async (target: typeof trade) => (await target.boundingBox())?.x ?? 0;
   expect(await x(ai)).toBeLessThan(await x(trade));
 });
+
+for (const width of ["expanded", "collapsed"] as const) {
+  test(`scrolls the ${width} sidebar down to its last link, never sideways`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await open(page);
+    if (width === "collapsed") {
+      await page.getByRole("banner").getByRole("button", { name: "Toggle navigation" }).click();
+    }
+    const nav = page.getByRole("complementary", { name: "Workspace navigation" });
+    const last = nav.getByRole("link", { name: "Landing Preview" });
+    // A real wheel, once the sidebar has stopped moving: a script can scroll what a person cannot.
+    await expect
+      .poll(async () => (await nav.boundingBox())?.width)
+      .toBeLessThan(width === "collapsed" ? 60 : 230);
+    await page.mouse.move(28, 300);
+    await page.mouse.wheel(0, 5000);
+    await expect(last).toBeInViewport();
+    const sideways = await nav.evaluate((element) =>
+      [...element.querySelectorAll("*")]
+        .filter((node) => /auto|scroll/.test(getComputedStyle(node).overflowX))
+        .map((node) => node.scrollWidth - node.clientWidth)
+        .filter((extra) => extra > 0),
+    );
+    expect(sideways).toEqual([]);
+  });
+}
