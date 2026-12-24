@@ -337,7 +337,8 @@ stream and in a saved chat has plain dates and rupees and no ids. The model gets
 
 With no Gemini key the chat runs in `commands` mode. Plain questions work there: fixed rules
 (`harness_api/chat/understand.py`) pick the tools, and the answer is worded from their data (`chat/script.py`). What the
-rules can't place gets an answer that says so. It names no setting, since customers read it too. Text from outside is never repeated in such an
+rules can't place gets an answer that says so, naming no setting, since customers read it too. A message may hold up to 4 asks: each gets its tools and its answer in
+order, and what was left out is named. An order is still read from the whole message, never from a part of it. Text from outside is never repeated in such an
 answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
