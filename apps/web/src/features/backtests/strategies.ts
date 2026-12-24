@@ -1,4 +1,4 @@
-import type { BrokerCosts, Strategy } from "@/api/types";
+import type { BacktestReport, BrokerCosts, Strategy } from "@/api/types";
 
 export const STRATEGY_INFO: Record<Strategy, { title: string; plain: string }> = {
   momentum: {
@@ -14,6 +14,10 @@ export const STRATEGY_INFO: Record<Strategy, { title: string; plain: string }> =
     plain: "Puts the same amount in each stock. A simple yardstick for the other two.",
   },
 };
+
+/** The two ways to test give different returns for one strategy, so each result says which it is. */
+export const engineWords = (engine: BacktestReport["engine"]): string =>
+  engine === "paper" ? "Full test, with risk limits" : "Quick estimate, no risk limits";
 
 const delivery = (broker: string) => ({
   title: broker,

@@ -317,6 +317,7 @@ class ResearchConnector:
             else numbers.final_net_value / spec.initial_capital - 1.0
         )
         summary = (
+            "Quick estimate without risk limits. "
             f"{spec.strategy.replace('_', ' ').capitalize()} from {report.equity[0].date} to "
             f"{report.equity[-1].date} returned {_percent(net_return)} after costs, against "
             f"{_percent(base_return)} for holding every stock equally. "

@@ -689,7 +689,7 @@ export type BacktestJob = From<
 
 export type BacktestRunSummary = From<
   "BacktestRunSummary",
-  "id" | "created_at" | "synthetic",
+  "id" | "created_at" | "synthetic" | "engine",
   { strategy: Strategy; metrics: BacktestMetrics }
 >;
 

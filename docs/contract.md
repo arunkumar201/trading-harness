@@ -83,7 +83,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
 | `GET /api/v1/forecasts/rankings?horizon=5&allow_experimental=false` | `ForecastRankings` of the newest session. Without `allow_experimental` only an `active` model is ranked |
 | `POST /api/v1/research/backtests` body `BacktestSpec`, and `"strategy_version":int\|null,"force":bool` | 202 `BacktestRun`, `queued`; 200 when the same run is done already; 400 when it can't work, 429 when too many wait |
-| `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary],"jobs":[BacktestJob]}` / `BacktestRun`. Only your own |
+| `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary],"jobs":[BacktestJob]}` / `BacktestRun`. Only your own. `engine` of a summary is `paper` (with the risk limits of the paper account) or `quick` (an estimate without them) |
 | `POST /api/v1/research/backtests/{id}/cancel` | `BacktestRun`; 409 if it is done or has failed |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |

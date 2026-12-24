@@ -397,10 +397,11 @@ def _backtest(request: Request, results: Results) -> str:
     lines = [f"- {tidy(run.summary)}" for run in runs]
     spec = runs[0].data["spec"]
     setup = (
-        f"Settings: the top {spec['top_n']} stocks by the last {spec['lookback']} sessions, "
-        f"changed every {spec['rebalance_days']} sessions, after Indian charges. Change them in "
-        "the Backtests panel, whose full test also applies the risk limits of the paper account, "
-        "so its result differs. Past results say nothing sure about the future."
+        "The Backtests panel runs the full test: it sends each order through the risk limits of the "
+        "paper account, which refuse orders and can stop trading, so **its return differs from this "
+        f"one**. Settings: the top {spec['top_n']} stocks by the last {spec['lookback']} sessions, "
+        f"changed every {spec['rebalance_days']} sessions, after Indian charges. Past results say "
+        "nothing sure about the future."
     )
     return "\n\n".join(["\n".join(lines) if len(lines) > 1 else lines[0][2:], setup])
 

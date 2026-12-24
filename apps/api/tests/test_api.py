@@ -267,7 +267,8 @@ async def test_backtests(client: Client) -> None:
     assert set(done) == set(created)
     assert done["report"]["metrics"]["net_cagr"] is not None
     (run,) = (await client.get("/api/v1/research/backtests")).json()["runs"]
-    assert set(run) == {"id", "created_at", "strategy", "metrics", "synthetic"}
+    assert set(run) == {"id", "created_at", "strategy", "engine", "metrics", "synthetic"}
+    assert run["engine"] == "paper"
     bad = await client.post("/api/v1/research/backtests", json={"strategy": "astrology"})
     assert bad.status_code == 422
     unknown = await client.post("/api/v1/research/backtests", json={"symbols": ["NOSUCH"]})
@@ -278,6 +279,10 @@ async def test_a_backtest_from_a_tool_is_saved_too(client: Client) -> None:
     result = await client.post("/api/v1/tools/run_backtest", json={"arguments": {}})
     run_id = result.json()["data"]["run_id"]
     assert (await client.get(f"/api/v1/research/backtests/{run_id}")).status_code == 200
+    # It has no risk limits, unlike a run from the panel, so the list and the answer say which it is.
+    (run,) = (await client.get("/api/v1/research/backtests")).json()["runs"]
+    assert run["engine"] == "quick"
+    assert result.json()["summary"].startswith("Quick estimate without risk limits.")
 
 
 async def test_a_replay_runs_in_the_pool_and_is_not_saved_or_booked(client: Client) -> None:

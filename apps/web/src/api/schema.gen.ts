@@ -1371,6 +1371,12 @@ export interface components {
             created_at: string;
             /** Strategy */
             strategy: string;
+            /**
+             * Engine
+             * @description paper applied the risk limits of the paper account, quick is an estimate without them. Their returns differ for the same strategy.
+             * @enum {string}
+             */
+            engine: "quick" | "paper";
             metrics: components["schemas"]["BacktestMetrics"];
             /** Synthetic */
             synthetic: boolean;

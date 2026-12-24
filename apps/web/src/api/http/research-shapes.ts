@@ -166,6 +166,7 @@ export const backtestRuns = object<{ runs: BacktestRunSummary[] }>({
       id: text,
       created_at: text,
       strategy,
+      engine: withDefault(oneOf(["quick", "paper"]), "quick"),
       metrics: backtestMetrics,
       synthetic: flag,
     }),
