@@ -102,6 +102,7 @@ export const forecastRankings = object<ForecastRankings>({
   bearish_tested: flag,
   bullish: ranked,
   bearish: ranked,
+  nearest: list(forecast),
   considered: number,
   left_out: counts,
   without_forecast: number,

@@ -405,7 +405,9 @@ it("offers questions for the chosen stock and says what works without a key", as
     streamChat: chat.streamChat,
     getServices: async () => services("commands"),
   });
-  expect(await screen.findByText(/No AI model is connected/)).toHaveTextContent("GEMINI_API_KEY");
+  expect(await screen.findByText(/No AI model is connected/)).not.toHaveTextContent(
+    /_API_KEY|\.env/,
+  );
   await user.click(screen.getByRole("button", { name: "What speaks for and against TCS?" }));
   expect(chat.requests[0]?.message).toBe("What speaks for and against TCS?");
 });

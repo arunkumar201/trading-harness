@@ -265,6 +265,12 @@ export function sampleForecasts(market: SampleMarket, seed: number) {
         bearish_tested: false,
         bullish: allowExperimental ? top(1) : [],
         bearish: allowExperimental ? top(-1) : [],
+        nearest: allowExperimental
+          ? views
+              .filter((view) => view.left_out)
+              .sort((a, b) => b.net_expected_return - a.net_expected_return)
+              .slice(0, MOST_RANKED)
+          : [],
         considered: views.length,
         left_out,
         without_forecast: 0,

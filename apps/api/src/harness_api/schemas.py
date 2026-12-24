@@ -463,6 +463,9 @@ class ForecastRankings(BaseModel):
     )
     bullish: list[RankedForecast]
     bearish: list[RankedForecast]
+    nearest: list[ForecastView] = Field(
+        description="Stocks that a limit removed, highest return after costs first. Not a ranking."
+    )
     considered: int
     left_out: dict[str, int] = Field(description="How many stocks each limit removed.")
     without_forecast: int

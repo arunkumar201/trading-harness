@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from harness_api.chat.gate import TurnGate
+from harness_api.chat.glossary import meaning
 from harness_api.chat.proposals import ASKED_FOR
 
 Topic = Literal[
@@ -39,6 +40,12 @@ Topic = Literal[
     "services",
     "model",
     "help",
+    "meaning",
+    "limits",
+    "forecasts",
+    "stop",
+    "sell_all",
+    "thanks",
     "unknown",
     "unknown_stock",
 ]
@@ -51,6 +58,10 @@ _NOT_STOCKS = frozenset("NIFTY SENSEX BANKNIFTY EBITDA MACD VWAP SEBI".split()) 
 _NOISE = re.compile(r"\(demo\)|\b(?:ltd|limited)\b\.?", re.IGNORECASE)
 _TICKER = re.compile(r"\b(?:(?:NSE|BSE):)?[A-Z][A-Z0-9&-]{3,19}\b")
 _SAME_STOCK = re.compile(r"\b(it|its|this stock|that stock|the stock|same stock)\b", re.IGNORECASE)
+# "Which stocks could it touch" asks about all of them, whatever the chat was about before.
+_NO_SINGLE_STOCK = re.compile(
+    r"\b(?:which|what) (?:stocks?|shares?|companies)\b|\bthe (?:market|news)\b"
+)
 _LEVEL = r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(%|per ?cent)?"
 _ABOVE = re.compile(
     r"\b(?:above|over|crosses|reaches|hits|exceeds|(?:rises|goes|up|gains)(?: (?:to|by|above))?)\s*"
@@ -105,11 +116,25 @@ _MARKET = _any(
     "market", "markets", "sectors?", "nifty", "sensex", "index", "gainers?", "losers?", "movers?",
     "breadth", "regime", "today", "volatil(?:e|ity)",
 )  # fmt: skip
+_SECTORS = _any("sectors?", "gainers?", "losers?", "movers?", "breadth")
+_LIMITS = _any("(?:risk|order|loss|trading|my) limits?")
+_STOP = _any("(?:stop|halt|pause|resume|restart) (?:all )?trading", "kill switch")
+_SELL_ALL = _any("sell (?:all|everything)", "close (?:all|everything|my positions?)")
+_THANKS = re.compile(
+    r"(?:thanks?|thank you|thx|ok(?:ay)?|great|cool|nice)(?: (?:you|a lot|so much))?[.!]*"
+)
 _RUNS = _any("research (?:runs?|reports?)", "my research", "reports?")
 _ORDER = re.compile(r"\b(?:buy|sell|purchase|order)\b")
 _ASKS = re.compile(r"\b(?:should|would|could i|is it|worth|why|when|good time|or)\b|\?")
 _ADD = _any("add", "put", "include", "watch", "track", "follow")
 _REMOVE = _any("remove", "delete", "drop", "take off", "stop watching", "unwatch")
+
+
+_WORDS_ALONE: tuple[tuple[Topic, re.Pattern[str]], ...] = (
+    ("stop", _STOP),
+    ("sell_all", _SELL_ALL),
+    ("limits", _LIMITS),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +144,8 @@ class Request:
     topic: Topic
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     stocks: list[str] = field(default_factory=list)
+    text: str = ""
+    """What was typed, where the answer needs it."""
 
 
 def find_stocks(text: str, names: Mapping[str, str]) -> list[str]:
@@ -144,9 +171,17 @@ def read_request(
     """``earlier`` is the chat before, oldest first, for "what about its news?"."""
     text = " ".join(message.lower().replace("\u2019", "'").split())
     stocks = find_stocks(message, names)
-    if not stocks and _SAME_STOCK.search(text):
+    if not stocks and _SAME_STOCK.search(text) and not _NO_SINGLE_STOCK.search(text):
         stocks = next((s for t in reversed(earlier) if (s := find_stocks(t, names))), [])[:1]
 
+    if not gate.orders and not stocks:
+        for topic, words in _WORDS_ALONE:
+            if words.search(text):
+                return Request(topic)
+        if _THANKS.fullmatch(text):
+            return Request("thanks")
+        if meaning(text):
+            return Request("meaning", text=text)
     if (change := _change(text, stocks, gate)) is not None:
         return change
     if gate.research:
@@ -234,9 +269,11 @@ def _about_everything(message: str, text: str, names: Mapping[str, str]) -> Requ
         return Request("unknown_stock", stocks=missing[:1])
     if _NEWS.search(text):
         return Request("news", [("get_event_impacts", {"limit": 10})])
-    if _SCAN.search(text):
+    if _SCAN.search(text) and not _SECTORS.search(text):
         order = "lowest" if _WEAK.search(text) else "highest"
         return Request("scan", [("scan_live_analysis", {"order": order, "limit": 10})])
+    if _FORECAST.search(text):
+        return Request("forecasts")
     if _MARKET.search(text):
         return Request("market", [("get_market_overview", {}), ("get_market_regime", {})])
     if _SERVICES.search(text):

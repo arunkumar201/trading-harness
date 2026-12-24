@@ -524,6 +524,7 @@ describe("answers from the backend", () => {
       as_of: "2026-12-21",
       model,
       held_back: false,
+      nearest: [],
       bearish_tested: true,
       bullish: [{ rank: 1, score: 0.4, forecast }],
       bearish: [],

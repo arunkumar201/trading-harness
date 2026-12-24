@@ -1932,6 +1932,11 @@ export interface components {
             bullish: components["schemas"]["RankedForecast"][];
             /** Bearish */
             bearish: components["schemas"]["RankedForecast"][];
+            /**
+             * Nearest
+             * @description Stocks that a limit removed, highest return after costs first. Not a ranking.
+             */
+            nearest: components["schemas"]["ForecastView"][];
             /** Considered */
             considered: number;
             /**
