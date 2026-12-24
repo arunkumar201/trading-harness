@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from api_support import PROVIDER, Client, Connect, database_down, until
+from api_support import LAST_SESSION, PROVIDER, Client, Connect, database_down, until
 from harness.events import parse
 from harness.tools import ToolError
 from harness_api import audit as audit_module
@@ -408,7 +408,16 @@ async def test_a_person_can_stop_and_the_stop_survives(connect: Connect) -> None
         assert (await client.get("/readyz")).json()["status"] == "ok"
 
 
-async def test_without_a_database_only_prices_work(client: Client) -> None:
+class OnTheLastSession(date):
+    """The sample prices end on a fixed day, and the market reads as stale some days after it."""
+
+    @classmethod
+    def today(cls) -> date:
+        return LAST_SESSION
+
+
+async def test_without_a_database_only_prices_work(client: Client, monkeypatch: Any) -> None:
+    monkeypatch.setattr("harness.connectors.date", OnTheLastSession)
     placed = (await client.post(ORDERS, json=ORDER)).json()
     with database_down(client.services):
         for path in ("market/overview", "market/instruments", "market/bars/ZELQORA"):
