@@ -33,6 +33,7 @@ const show = (path: string) => {
 const sidebar = () => within(screen.getByRole("complementary", { name: "Workspace navigation" }));
 const banner = () => within(screen.getByRole("banner"));
 const group = (name: string) => sidebar().getByRole("button", { name });
+const dialog = () => within(screen.getByRole("dialog", { name: "Customize" }));
 
 beforeEach(() => {
   localStorage.clear();
@@ -107,4 +108,35 @@ it("goes to the workspace for a panel chosen in the search of an account page", 
   const { user } = show("/account");
   await user.keyboard("{Control>}k{/Control}Open News{Enter}");
   expect(window.location.pathname + window.location.search).toBe("/workspace?panel=news");
+});
+
+it("hides an item from the sidebar, keeps it in search, and shows all again", async () => {
+  const { user } = show("/workspace");
+  await user.click(banner().getByRole("button", { name: "Customize" }));
+  expect(dialog().getByRole("button", { name: "Show all" })).toBeDisabled();
+  await user.click(dialog().getByRole("switch", { name: "Show Screener in the sidebar" }));
+  await user.keyboard("{Escape}");
+  expect(sidebar().queryByRole("button", { name: "Screener" })).toBeNull();
+
+  await user.keyboard("{Control>}k{/Control}Screener");
+  expect(await screen.findByRole("option", { name: "Open Screener" })).toBeInTheDocument();
+  await user.keyboard("{Escape}");
+
+  await user.click(banner().getByRole("button", { name: "Customize" }));
+  await user.click(dialog().getByRole("button", { name: "Show all" }));
+  await user.keyboard("{Escape}");
+  expect(sidebar().getByRole("button", { name: "Screener" })).toBeVisible();
+});
+
+it("has the other top bar actions in one menu, for a phone", async () => {
+  const { user } = show("/account");
+  await user.click(banner().getByRole("button", { name: "More actions" }));
+  const names = screen.getAllByRole("menuitem").map((item) => item.textContent.trim());
+  expect(names).toEqual(["Assistant", "Goals", "Customize", "Layouts", "Use the light theme"]);
+  await user.click(screen.getByRole("menuitem", { name: "Customize" }));
+  expect(await screen.findByRole("dialog", { name: "Customize" })).toBeVisible();
+  await user.keyboard("{Escape}");
+  await vi.waitFor(() =>
+    expect(banner().getByRole("button", { name: "More actions" })).toHaveFocus(),
+  );
 });

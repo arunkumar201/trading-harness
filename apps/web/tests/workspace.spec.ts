@@ -379,3 +379,25 @@ test("has search, Assistant and Goals on an account page", async ({ page }) => {
   await banner.getByRole("button", { name: "Goals" }).click();
   await expect(page).toHaveURL(/workspace\?view=goals/);
 });
+
+for (const width of [320, 768, 1024, 1440]) {
+  test(`keeps the top bar inside a window ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    for (const path of ["/", "/workspace?view=assistant", "/account"]) {
+      await page.goto(path);
+      const banner = page.getByRole("banner");
+      await expect(banner.getByRole("button", { name: /Search or run/ })).toBeVisible();
+      await expect(banner.getByRole("button", { name: "Stop trading" })).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(banner.getByTitle("Your account")).toBeInViewport({ ratio: 1 });
+      await expect(banner.getByRole("button", { name: "More actions" })).toBeVisible({
+        visible: width < 640,
+      });
+      const extra = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(extra, path).toBe(0);
+    }
+  });
+}
