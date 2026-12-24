@@ -221,7 +221,11 @@ function TwoStepOn({ account, onChanged }: { account: OwnAccount; onChanged: () 
               onChanged();
             });
           }}
-          className={sure ? "border-destructive text-destructive" : undefined}
+          className={
+            sure
+              ? "border-destructive! bg-destructive! text-background! hover:bg-destructive/90!"
+              : undefined
+          }
         >
           {sure ? "Yes, turn it off" : "Turn off"}
         </Button>
