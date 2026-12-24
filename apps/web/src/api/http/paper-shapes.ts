@@ -1,4 +1,5 @@
 import {
+  type DraftList,
   type AccountSnapshot,
   type AuditPage,
   type Metric,
@@ -9,6 +10,7 @@ import {
   type RiskData,
 } from "../types";
 import { flag, list, money, nullable, number, object, oneOf, text, withDefault } from "./decode";
+import { orderDraft } from "../order-draft";
 import { stockKey } from "./market-shapes";
 
 export const orderView = object<OrderView>({
@@ -42,6 +44,8 @@ export const orderView = object<OrderView>({
     ]),
   ),
 });
+
+export const draftList = object<DraftList>({ drafts: list(orderDraft), synthetic: flag });
 
 export const orderPage = object<OrderPage>({
   orders: list(orderView),

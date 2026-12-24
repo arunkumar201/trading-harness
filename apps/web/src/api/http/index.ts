@@ -15,6 +15,12 @@ import { scan } from "./analysis-shapes";
 import { aiUsage, researchOptions } from "./analyst-shapes";
 import { fetchBars } from "./bars";
 import { alertTargets, newSigningKey } from "./alert-target-shapes";
+import {
+  assistantMemory,
+  assistantSettings,
+  assistantSkills,
+  assistantTools,
+} from "./assistant-shapes";
 import { brokerList, brokerLogin, brokerPortfolio, mcpKeys, newMcpKey } from "./broker-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
@@ -51,6 +57,7 @@ import {
 } from "./market-shapes";
 import {
   accountSnapshot,
+  draftList,
   auditPage,
   orderPage,
   orderView,
@@ -133,6 +140,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   const id = encodeURIComponent;
   const TARGETS = "/api/v1/alert-targets";
   const BROKERS = "/api/v1/brokers";
+  const SKILLS = "/api/v1/assistant/skills";
+  const MEMORY = "/api/v1/assistant/memory";
   const MCP_KEYS = "/api/v1/mcp-keys";
 
   const download = async (path: string, name: string): Promise<DownloadedFile> => {
@@ -286,6 +295,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { draft_hash: draftHash },
       }),
+    getDrafts: ({ signal } = {}) => http.json("/api/v1/paper/drafts", draftList, { signal }),
     dismissDraft: (draft) => http.send(`/api/v1/paper/drafts/${id(draft)}`, { method: "DELETE" }),
     cancelOrder: (order) =>
       http.json(`/api/v1/paper/orders/${id(order)}`, orderView, { method: "DELETE" }),
@@ -593,6 +603,38 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       (await http.json(`${BROKERS}/${id(broker)}`, brokerList, { method: "DELETE" })).brokers,
     getBrokerPortfolio: (broker, { signal } = {}) =>
       http.json(`${BROKERS}/${id(broker)}/portfolio`, brokerPortfolio, { signal }),
+    getAssistantSettings: ({ signal } = {}) =>
+      http.json("/api/v1/assistant/settings", assistantSettings, { signal }),
+    saveAssistantSettings: (wishes) =>
+      http.json("/api/v1/assistant/settings", assistantSettings, {
+        method: "PUT",
+        body: wishes satisfies RequestBody<"AssistantSettings">,
+      }),
+    getAssistantTools: async ({ signal } = {}) =>
+      (await http.json("/api/v1/assistant/tools", assistantTools, { signal })).tools,
+    switchAssistantTool: async (name, on) =>
+      (
+        await http.json(`/api/v1/assistant/tools/${id(name)}`, assistantTools, {
+          method: "PUT",
+          body: { on } satisfies RequestBody<"AssistantToolSwitch">,
+        })
+      ).tools,
+    getAssistantSkills: ({ signal } = {}) => http.json(SKILLS, assistantSkills, { signal }),
+    saveAssistantSkill: (skill, draft) =>
+      http.json(skill === null ? SKILLS : `${SKILLS}/${id(skill)}`, assistantSkills, {
+        method: skill === null ? "POST" : "PUT",
+        body: draft satisfies RequestBody<"AssistantSkill">,
+      }),
+    removeAssistantSkill: (skill) =>
+      http.json(`${SKILLS}/${id(skill)}`, assistantSkills, { method: "DELETE" }),
+    getAssistantMemory: ({ signal } = {}) => http.json(MEMORY, assistantMemory, { signal }),
+    saveAssistantFact: (fact) =>
+      http.json(MEMORY, assistantMemory, {
+        method: "POST",
+        body: { fact } satisfies RequestBody<"AssistantFact">,
+      }),
+    removeAssistantFact: (fact) =>
+      http.json(`${MEMORY}/${id(fact)}`, assistantMemory, { method: "DELETE" }),
     listMcpKeys: ({ signal } = {}) => http.json(MCP_KEYS, mcpKeys, { signal }),
     createMcpKey: (name) =>
       http.json(MCP_KEYS, newMcpKey, {

@@ -19,6 +19,7 @@ import { useSession } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
+import { Card } from "@/components/ui/card";
 import { UsersSection } from "@/features/admin";
 import { AlertTargetsPage } from "@/features/alert-targets";
 import { AssistantsPage } from "@/features/assistants";
@@ -143,13 +144,23 @@ const PLATFORM: Place[] = [
 ];
 const PLACES = [...YOURS, ...EVERYONES, ...PLATFORM];
 
-export const isAccountPath = (path: string): boolean =>
-  path === "/account" || path.startsWith("/account/");
+/** Maps `/settings` and `/settings/*` aliases onto canonical `/account` paths. */
+export function normalizeSettingsPath(path: string): string {
+  if (path === "/settings" || path === "/settings/") return "/account";
+  if (path.startsWith("/settings/")) return `/account${path.slice("/settings".length)}`;
+  return path;
+}
+
+export const isAccountPath = (path: string): boolean => {
+  const normalized = normalizeSettingsPath(path);
+  return normalized === "/account" || normalized.startsWith("/account/");
+};
 
 export function AccountScreen({ path }: { path: string }) {
   const session = useSession().data;
   const isAdmin = session?.role === "admin";
-  const place = PLACES.find((one) => one.path === path);
+  const normalizedPath = normalizeSettingsPath(path);
+  const place = PLACES.find((one) => one.path === normalizedPath);
   const Page = place?.page;
   const menu = (places: Place[]) =>
     places.map((one) => ({ ...one, locked: Boolean(one.admin) && !isAdmin }));
@@ -163,7 +174,7 @@ export function AccountScreen({ path }: { path: string }) {
         { title: "Workspace", places: menu(EVERYONES) },
         ...(session?.operator ? [{ title: "Server", places: menu(PLATFORM) }] : []),
       ]}
-      path={path}
+      path={normalizedPath}
       title={place?.title ?? "There is no such page"}
       lead={place?.lead ?? "Choose one from the menu."}
     >
@@ -176,10 +187,10 @@ function UsersPage() {
   const refusal = useRefusal("admin", "Managing users");
   if (refusal) return <EmptyState title="For admins only">{refusal}</EmptyState>;
   return (
-    <div className="grid gap-4">
-      <div className="@container overflow-hidden rounded-lg border bg-card">
+    <div className="grid gap-5">
+      <Card className="@container gap-0 overflow-hidden py-0">
         <UsersSection title="Everyone with an account" heading="h2" />
-      </div>
+      </Card>
       <InvitationsSection />
     </div>
   );

@@ -6,9 +6,12 @@ import {
   SparklesIcon,
   SunIcon,
   TargetIcon,
+  type LucideIcon,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { SidebarTrigger } from "@/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAssistantView } from "@/features/chat";
 import { useGoalsView } from "@/features/goals";
 import { SignedInAs } from "@/features/session/signed-in-as";
@@ -23,79 +26,126 @@ import { useDark } from "./theme";
 
 const MODIFIER = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl ";
 
-export function TopBar() {
+export function TopBar({
+  inWorkspace = true,
+  brandAs = "h1",
+}: {
+  inWorkspace?: boolean;
+  brandAs?: "h1" | "span";
+}) {
   const dark = useDark();
   const assistant = useAssistantView();
   const goals = useGoalsView();
   const setTheme = usePreferences((state) => state.setTheme);
+  const BrandTag = brandAs;
+
   return (
-    <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-3">
-      {/* Only for a screen reader on a phone, which has no room for it. */}
-      <h1 className="sr-only font-semibold whitespace-nowrap lg:not-sr-only">Trading harness</h1>
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={openPalette}
-        aria-keyshortcuts="Meta+K Control+K"
-        className="justify-start font-normal text-muted-foreground md:w-52"
-      >
-        <SearchIcon aria-hidden />
-        <span className="sr-only md:not-sr-only">Search or run</span>
-        <kbd className="ml-auto hidden font-sans text-2xs md:inline">{MODIFIER}K</kbd>
-      </Button>
-      <Button
-        variant={assistant.isOpen ? "secondary" : "ghost"}
-        size="sm"
-        // On a phone the room is for Stop trading. The chat panel has a button for the full page there.
-        className="hidden sm:inline-flex"
-        aria-pressed={assistant.isOpen}
-        onClick={assistant.isOpen ? assistant.close : assistant.open}
-      >
-        <SparklesIcon aria-hidden />
-        <span className="sr-only xl:not-sr-only">Assistant</span>
-      </Button>
-      <Button
-        variant={goals.isOpen ? "secondary" : "ghost"}
-        size="sm"
-        className="hidden sm:inline-flex"
-        aria-pressed={goals.isOpen}
-        onClick={goals.isOpen ? goals.close : goals.open}
-      >
-        <TargetIcon aria-hidden />
-        <span className="sr-only xl:not-sr-only">Goals</span>
-      </Button>
-      <StatusMenu />
-      <SignedInAs compact className="max-w-40 truncate whitespace-nowrap" />
-      <div className="ml-auto min-w-0">
-        <TradingControls />
+    <header className="flex h-(--header-h) shrink-0 items-center gap-1.5 border-b bg-card px-2 sm:gap-2.5 sm:px-3">
+      <SidebarTrigger className="shrink-0" />
+      <div className="flex items-center gap-2">
+        <span
+          aria-hidden
+          // From this width the sidebar has the brand.
+          className="grid size-6 shrink-0 place-items-center rounded-md bg-primary font-mono text-2xs font-bold tracking-tighter text-primary-foreground lg:hidden"
+        >
+          TH
+        </span>
+        {/* The sidebar shows the name. Here it names the page for a screen reader. */}
+        <BrandTag className="sr-only">Trading harness</BrandTag>
       </div>
-      <Button
-        variant="ghost"
-        size="sm"
-        className="hidden sm:inline-flex"
-        onClick={() => openDialog("customize")}
-      >
-        <SlidersHorizontalIcon aria-hidden />
-        <span className="sr-only min-[1440px]:not-sr-only">Customize</span>
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="hidden sm:inline-flex"
-        onClick={openLayouts}
-        aria-label="Layouts"
-      >
-        <LayoutDashboardIcon aria-hidden />
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="hidden sm:inline-flex"
-        onClick={() => setTheme(dark ? "light" : "dark")}
-        aria-label={dark ? "Use the light theme" : "Use the dark theme"}
-      >
-        {dark ? <SunIcon aria-hidden /> : <MoonIcon aria-hidden />}
-      </Button>
+      {inWorkspace && (
+        <>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={openPalette}
+            aria-keyshortcuts="Meta+K Control+K"
+            className="h-8 justify-start font-normal text-muted-foreground lg:w-48 xl:w-56"
+          >
+            <SearchIcon aria-hidden />
+            <span className="sr-only lg:not-sr-only">Search or run</span>
+            <kbd className="ml-auto hidden rounded bg-muted px-1 py-0.5 font-sans text-2xs text-muted-foreground lg:inline">
+              {MODIFIER}K
+            </kbd>
+          </Button>
+          <Button
+            variant={assistant.isOpen ? "secondary" : "ghost"}
+            size="sm"
+            // On a phone the room is for Stop trading. The chat panel has a button for the full page there.
+            className="hidden h-8 sm:inline-flex"
+            aria-pressed={assistant.isOpen}
+            onClick={assistant.isOpen ? assistant.close : assistant.open}
+          >
+            <SparklesIcon aria-hidden />
+            <span className="sr-only xl:not-sr-only">Assistant</span>
+          </Button>
+          <Button
+            variant={goals.isOpen ? "secondary" : "ghost"}
+            size="sm"
+            className="hidden h-8 sm:inline-flex"
+            aria-pressed={goals.isOpen}
+            onClick={goals.isOpen ? goals.close : goals.open}
+          >
+            <TargetIcon aria-hidden />
+            <span className="sr-only xl:not-sr-only">Goals</span>
+          </Button>
+        </>
+      )}
+      {inWorkspace && <Divider />}
+      <StatusMenu />
+      <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-1.5">
+        <Divider />
+        <TradingControls />
+        {inWorkspace && (
+          <>
+            <IconAction
+              label="Customize"
+              icon={SlidersHorizontalIcon}
+              onClick={() => openDialog("customize")}
+            />
+            <IconAction label="Layouts" icon={LayoutDashboardIcon} onClick={openLayouts} />
+          </>
+        )}
+        <IconAction
+          label={dark ? "Use the light theme" : "Use the dark theme"}
+          icon={dark ? SunIcon : MoonIcon}
+          onClick={() => setTheme(dark ? "light" : "dark")}
+        />
+        <SignedInAs compact className="shrink-0 whitespace-nowrap" />
+      </div>
     </header>
+  );
+}
+
+/** Between the three groups of the bar. A phone has no room to spend on it. */
+function Divider() {
+  return <span aria-hidden className="hidden h-5 w-px shrink-0 bg-border sm:block" />;
+}
+
+/** A tool of the bar: an icon, with its name in a tooltip and for a screen reader. */
+function IconAction({
+  label,
+  icon: Icon,
+  onClick,
+}: {
+  label: string;
+  icon: LucideIcon;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="hidden sm:inline-flex"
+          aria-label={label}
+          onClick={onClick}
+        >
+          <Icon aria-hidden />
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   );
 }

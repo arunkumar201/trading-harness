@@ -616,7 +616,7 @@ it("shows a run that is still going after a reload, then its result", async () =
   });
   expect(await screen.findByText("Momentum: running")).toBeVisible();
   expect(screen.getByRole("progressbar", { name: "Sessions done" })).toHaveAttribute(
-    "value",
+    "aria-valuenow",
     "200",
   );
   jobs = [];

@@ -1,5 +1,12 @@
 import type { Scan, ScanQuery } from "./http/analysis-shapes";
 import type {
+  AssistantMemory,
+  AssistantSettings,
+  DraftList,
+  AssistantSkills,
+  SkillDraft,
+  AssistantTool,
+  AssistantWishes,
   AccountSnapshot,
   AiUsage,
   AlertTarget,
@@ -221,6 +228,8 @@ export interface HarnessApi {
    * is not that of the saved order.
    */
   confirmDraft(id: string, draftHash: string): Promise<OrderView>;
+  /** Drafts that can still be confirmed, newest first. */
+  getDrafts(options?: CallOptions): Promise<DraftList>;
   /** Throws a draft away, so it can't be confirmed from anywhere. */
   dismissDraft(id: string): Promise<void>;
   cancelOrder(id: string): Promise<OrderView>;
@@ -410,6 +419,21 @@ export interface HarnessApi {
   disconnectBroker(broker: string): Promise<Broker[]>;
   /** Status 409 means today's login has ended. */
   getBrokerPortfolio(broker: string, options?: CallOptions): Promise<BrokerPortfolio>;
+
+  getAssistantSettings(options?: CallOptions): Promise<AssistantSettings>;
+  saveAssistantSettings(wishes: AssistantWishes): Promise<AssistantSettings>;
+  getAssistantTools(options?: CallOptions): Promise<AssistantTool[]>;
+  /** For the person's chats and scheduled runs. */
+  switchAssistantTool(name: string, on: boolean): Promise<AssistantTool[]>;
+
+  getAssistantSkills(options?: CallOptions): Promise<AssistantSkills>;
+  /** A null id adds one. Rejects with code "conflict" for a taken name or too many. */
+  saveAssistantSkill(id: string | null, draft: SkillDraft): Promise<AssistantSkills>;
+  removeAssistantSkill(id: string): Promise<AssistantSkills>;
+
+  getAssistantMemory(options?: CallOptions): Promise<AssistantMemory>;
+  saveAssistantFact(fact: string): Promise<AssistantMemory>;
+  removeAssistantFact(id: string): Promise<AssistantMemory>;
 
   // Keys for the person's own assistant, which can only read with one.
   listMcpKeys(options?: CallOptions): Promise<McpKeys>;

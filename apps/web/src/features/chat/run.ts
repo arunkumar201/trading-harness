@@ -30,7 +30,7 @@ export interface Backend {
 interface Run {
   controller: AbortController;
   answerId: string;
-  queries: QueryClient;
+  backend: Backend;
   /** Text that has arrived and is not drawn yet. */
   buffer: string;
   cancelFlush: (() => void) | null;
@@ -51,7 +51,7 @@ export function sendMessage(backend: Backend, input: string, retry = false): boo
   const run: Run = {
     controller: new AbortController(),
     answerId: answer.id,
-    queries: backend.queries,
+    backend,
     buffer: "",
     cancelFlush: null,
   };
@@ -63,6 +63,34 @@ export function sendMessage(backend: Backend, input: string, retry = false): boo
   }));
   void consume(run, backend.api, text, retry);
   return true;
+}
+
+const MOST_QUEUED = 5;
+
+/** Keeps a question until the answer that is coming has ended. False when there is no room. */
+export function queueMessage(input: string): boolean {
+  const text = input.trim();
+  const { queued } = useChatStore.getState();
+  if (!text || queued.length >= MOST_QUEUED) return false;
+  useChatStore.setState({ queued: [...queued, { id: localId(), text }] });
+  return true;
+}
+
+/**
+ * Sends the next one after an answer that went well. After one that failed or was stopped, they go
+ * back to the box, so that nothing is sent that the person may no longer want.
+ */
+function sendQueued(backend: Backend, state: "done" | "stopped" | "failed"): void {
+  const { queued, draft } = useChatStore.getState();
+  const [next, ...rest] = queued;
+  if (!next) return;
+  if (state === "done") {
+    useChatStore.setState({ queued: rest });
+    sendMessage(backend, next.text);
+  } else {
+    const texts = [...queued.map((item) => item.text), draft].filter(Boolean);
+    useChatStore.setState({ queued: [], draft: texts.join("\n") });
+  }
 }
 
 export function stopAnswer(): void {
@@ -207,7 +235,7 @@ function apply(run: Run, event: Exclude<ChatEvent, { type: "done" | "error" }>):
         tool.call_id === event.call_id ? { ...tool, ...end } : tool,
       ),
     }));
-    refresh(run.queries, event.name);
+    refresh(run.backend.queries, event.name);
   }
 }
 
@@ -246,10 +274,11 @@ function finish(run: Run, state: "done" | "stopped" | "failed", error: string | 
   const answer = useChatStore.getState().messages.find(({ id }) => id === run.answerId);
   // The server may have finished these all the same.
   for (const tool of answer?.tools ?? []) {
-    if (tool.state === "stopped") refresh(run.queries, tool.name);
+    if (tool.state === "stopped") refresh(run.backend.queries, tool.name);
   }
   useChatStore.setState({ running: false, announcement: announce(answer) });
-  void run.queries.invalidateQueries({ queryKey: keys.conversations });
+  void run.backend.queries.invalidateQueries({ queryKey: keys.conversations });
+  sendQueued(run.backend, state);
 }
 
 function announce(answer: MessageView | undefined): string {

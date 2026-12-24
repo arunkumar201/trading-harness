@@ -325,7 +325,8 @@ test("arranges the sections, saves them as a layout and has them back after a re
 
   await page.getByRole("button", { name: "Customize" }).click();
   const dialog = page.getByRole("dialog", { name: "Customize" });
-  await dialog.getByLabel("Column of AI view and chat").selectOption("Left");
+  await dialog.getByRole("combobox", { name: "Column of AI view and chat" }).click();
+  await page.getByRole("option", { name: "Left" }).click();
   await dialog.getByRole("button", { name: "Save as a layout" }).click();
   await page.getByRole("textbox", { name: "Save this layout as" }).fill("Mine");
   await page.keyboard.press("Enter");

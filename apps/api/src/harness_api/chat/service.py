@@ -41,6 +41,10 @@ async def _nothing() -> Mapping[str, str]:
     return {}
 
 
+async def _all_on() -> frozenset[str]:
+    return frozenset()
+
+
 def encode(event: str, data: dict[str, Any]) -> bytes:
     return b"event: " + event.encode() + b"\ndata: " + orjson.dumps(data) + b"\n\n"
 
@@ -56,7 +60,11 @@ class ChatService:
         total_timeout: float,
         history_messages: int,
         names: Facts = _nothing,
+        own_agent: Callable[[frozenset[str]], Awaitable[Agent | None]] | None = None,
+        tools_off: Callable[[], Awaitable[frozenset[str]]] = _all_on,
     ) -> None:
+        self._own_agent = own_agent
+        self._tools_off = tools_off
         self._store = store
         self._runner = runner
         self._agent = agent
@@ -110,6 +118,7 @@ class ChatService:
             history = await self._store.history(conversation_id, self._history)
             await self._store.add_message(conversation_id, "user", message)
             turn = Turn(message, self._runner, await self._gate(message), emit)
+            turn.off = await self._tools_off()
             async with asyncio.timeout(self._timeout):
                 await self._answer(turn, history)
         except TimeoutError:
@@ -170,8 +179,9 @@ class ChatService:
         if self._agent is None or not self.asks_the_model(turn.message):
             await run_command(turn, [text for _, text in history])
         else:
+            agent = await self._own_agent(turn.off) if self._own_agent else None
             said = [(role, text[:_HISTORY_CHARS]) for role, text in history]
-            await self._while_on(self._agent.run(turn, said))
+            await self._while_on((agent or self._agent).run(turn, said))
 
     async def _while_on(self, answering: Coroutine[Any, Any, None]) -> None:
         """An answer may take minutes and many calls, so turning AI chat off ends it at once."""

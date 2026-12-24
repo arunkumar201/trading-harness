@@ -6,6 +6,7 @@ import { PaperAccount } from "./account/paper-account";
 import { isAccountState, type AccountState } from "./account/state";
 import { wait } from "./async";
 import { SampleBrokers } from "./brokers";
+import { SampleAssistantSettings } from "./assistant-settings";
 import { SampleMcpKeys } from "./mcp-keys";
 import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
@@ -184,6 +185,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ account }) => account.orders(cursor), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
     confirmDraft: (id, draftHash) => respond(({ drafts }) => drafts.confirm(id, draftHash)),
+    getDrafts: read(({ drafts }) => ({ drafts: drafts.waiting(), synthetic: true })),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
@@ -295,6 +297,16 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     disconnectBroker: (id) => respond(({ brokers }) => brokers.disconnect(id)),
     getBrokerPortfolio: (id, { signal } = {}) =>
       respond(({ brokers }) => brokers.portfolio(id), signal),
+    getAssistantSettings: read(({ assistant }) => assistant.get()),
+    saveAssistantSettings: (wishes) => respond(({ assistant }) => assistant.save(wishes)),
+    getAssistantTools: read(({ assistant }) => assistant.tools()),
+    switchAssistantTool: (name, on) => respond(({ assistant }) => assistant.switch(name, on)),
+    getAssistantSkills: read(({ assistant }) => assistant.skills()),
+    saveAssistantSkill: (id, draft) => respond(({ assistant }) => assistant.saveSkill(id, draft)),
+    removeAssistantSkill: (id) => respond(({ assistant }) => assistant.removeSkill(id)),
+    getAssistantMemory: read(({ assistant }) => assistant.memory()),
+    saveAssistantFact: (fact) => respond(({ assistant }) => assistant.saveFact(fact)),
+    removeAssistantFact: (id) => respond(({ assistant }) => assistant.removeFact(id)),
     listMcpKeys: read(({ mcpKeys }) => mcpKeys.list()),
     createMcpKey: (name) => respond(({ mcpKeys }) => mcpKeys.create(name)),
     removeMcpKey: (id) => respond(({ mcpKeys }) => mcpKeys.remove(id)),
@@ -379,5 +391,6 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
     layouts: new SampleLayouts(storage),
     brokers: new SampleBrokers(market, storage, now),
     mcpKeys: new SampleMcpKeys(storage, now),
+    assistant: new SampleAssistantSettings(storage),
   };
 }

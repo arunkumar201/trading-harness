@@ -45,6 +45,17 @@ NO_PRICES = {
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
     "GET /api/v1/permissions",
+    "GET /api/v1/assistant/settings",
+    "PUT /api/v1/assistant/settings",
+    "GET /api/v1/assistant/tools",
+    "PUT /api/v1/assistant/tools/{name}",
+    "GET /api/v1/assistant/skills",
+    "POST /api/v1/assistant/skills",
+    "PUT /api/v1/assistant/skills/{skill_id}",
+    "DELETE /api/v1/assistant/skills/{skill_id}",
+    "GET /api/v1/assistant/memory",
+    "POST /api/v1/assistant/memory",
+    "DELETE /api/v1/assistant/memory/{fact_id}",
     # Accounts, links, the plan and the organisations.
     "GET /api/v1/invitations",
     "POST /api/v1/invitations",
@@ -153,6 +164,8 @@ LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
 # Those of an integration are there only while it is on, and it is off here.
 NO_PRICE_TOOLS = {
+    "load_skill",
+    "propose_memory",
     "get_service_status",
     "start_research",
     "get_research_report",  # says so itself once there is a report: test_research_chat.py
@@ -242,6 +255,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     draft = await ask("POST", tool, {"arguments": order}, name="draft_paper_order")
     draft_id = draft["data"]["draft"]["id"]
     seen = {"draft_hash": draft["data"]["draft"]["draft_hash"]}
+    found["waiting drafts"] = await ask("GET", paper + "/drafts")
     confirm = paper + "/drafts/{draft_id}/confirm"
     found["confirmed"] = await ask("POST", confirm, seen, draft_id=draft_id)
     found["confirmed again"] = await ask("POST", confirm, seen, draft_id=draft_id)

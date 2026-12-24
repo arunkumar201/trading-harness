@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal, Self
 
 from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
+from harness.money import Rupees
 from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
@@ -1016,6 +1017,24 @@ class LimitsRequest(_Body):
         return value
 
 
+class DraftView(BaseModel):
+    """An order waiting for a person's confirm."""
+
+    id: str
+    ticket: OrderTicket
+    estimated_value: Rupees
+    estimated_charges: Rupees
+    draft_hash: str
+    expires_at: datetime
+
+
+class DraftList(BaseModel):
+    """``synthetic``: the estimates come from sample prices."""
+
+    drafts: list[DraftView]
+    synthetic: bool
+
+
 class ConfirmDraftRequest(_Body):
     """``draft_hash`` comes from the draft on the person's screen."""
 
@@ -1157,6 +1176,72 @@ class WorkspaceView(BaseModel):
 class WorkspaceRequest(_Body):
     workspace: Workspace
     version: int = Field(ge=0, description="The version that was changed. 0 when none was saved.")
+
+
+class AssistantSettings(_Body):
+    """A person's own wishes for the assistant. A limit that is null is the server's own."""
+
+    instructions: str = Field(default="", max_length=4000)
+    max_steps: int | None = Field(default=None, ge=1)
+    max_tokens: int | None = Field(default=None, ge=1000)
+
+
+class AssistantSettingsView(AssistantSettings):
+    most_steps: int
+    most_tokens: int
+    model: str | None = Field(description="Null when no AI model is connected.")
+
+
+class AssistantToolView(BaseModel):
+    name: str
+    description: str
+    effect: Effect
+    on: bool
+
+
+class AssistantToolList(BaseModel):
+    tools: list[AssistantToolView]
+
+
+class AssistantToolSwitch(_Body):
+    on: bool
+
+
+_OneLine = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\r\n]+$")]
+
+
+class AssistantSkill(_Body):
+    name: _OneLine = Field(max_length=60)
+    description: _OneLine = Field(max_length=200)
+    body: str = Field(min_length=1, max_length=4000, description="Markdown.")
+
+
+class AssistantSkillView(AssistantSkill):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    updated_at: datetime
+
+
+class AssistantSkillList(BaseModel):
+    skills: list[AssistantSkillView]
+    most: int
+
+
+class AssistantFact(_Body):
+    fact: _OneLine = Field(max_length=300)
+
+
+class AssistantFactView(AssistantFact):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    created_at: datetime
+
+
+class AssistantFactList(BaseModel):
+    facts: list[AssistantFactView]
+    most: int
 
 
 class KillSwitchRequest(_Body):

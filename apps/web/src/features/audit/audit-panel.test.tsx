@@ -142,7 +142,8 @@ it("shows one kind of activity, and the log's own words when asked, and keeps bo
   });
   const kind = await screen.findByRole("combobox", { name: "Kind of activity" });
   expect(bodyRows()).toHaveLength(3);
-  await user.selectOptions(kind, "Sign-ins and users");
+  await user.click(kind);
+  await user.click(await screen.findByRole("option", { name: "Sign-ins and users" }));
   await waitFor(() => expect(bodyRows()).toHaveLength(1));
   expect(bodyRows()[0]).toHaveTextContent("Signed in");
   expect(screen.getByText("1 found")).toBeVisible();
@@ -151,7 +152,8 @@ it("shows one kind of activity, and the log's own words when asked, and keeps bo
   await waitFor(() =>
     expect(window.location.search).toBe("?activity=people&activity_details=true"),
   );
-  await user.selectOptions(kind, "Stops and limits");
+  await user.click(kind);
+  await user.click(await screen.findByRole("option", { name: "Stops and limits" }));
   expect(await screen.findByText(/^Nothing of this kind/)).toBeVisible();
 });
 

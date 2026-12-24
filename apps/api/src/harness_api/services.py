@@ -16,7 +16,7 @@ from harness.brokers import all_brokers
 from harness.connectors import MarketConnector
 from harness.market import MarketDataProvider, listings, market_overview
 from harness.paper import Clock, utc_now
-from harness.tools import ToolError, ToolRegistry
+from harness.tools import Tool, ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService, QuoteConnector, ScanBoard
 from harness_market import AnnouncementsConnector, AnnouncementStore
 from harness_monitoring.notify.email import SmtpSend, smtp_send
@@ -34,6 +34,9 @@ from harness_api.ai.research import ResearchPolicy, feature_of
 from harness_api.ai.tracing import keep_in_house
 from harness_api.alert_targets import AlertTargets
 from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
+from harness_api.assistant_memory import AssistantMemory
+from harness_api.assistant_settings import AssistantSettingsStore
+from harness_api.assistant_skills import LOAD_SKILL, AssistantSkills
 from harness_api.audit import Audit
 from harness_api.auth import Device, Logins, Notice
 from harness_api.auth.account import OwnAccount
@@ -163,6 +166,9 @@ class Services:
     layouts: LayoutStore
     watchlists: WatchlistStore
     workspaces: WorkspaceStore
+    assistant_settings: AssistantSettingsStore
+    assistant_skills: AssistantSkills
+    assistant_memory: AssistantMemory
     guide: Guide
     exports: DataExport
     chat: ChatService
@@ -387,6 +393,8 @@ async def build_services(
         clock=overrides.clock,
     )
     registry.register(BrokerTools(brokers))
+    assistant_skills = AssistantSkills(sessions, audit)
+    registry.register(assistant_skills)
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -427,7 +435,12 @@ async def build_services(
         "max_tokens": settings.chat_max_tokens,
         "result_chars": settings.chat_tool_result_chars,
     }
-    agent = Agent(model, registry.tools, **agent_options) if model is not None else None
+
+    # load_skill is only for someone who has a skill: ``own_agent`` adds it then.
+    def usual() -> list[Tool]:
+        return [tool for tool in registry.tools() if tool.name != LOAD_SKILL]
+
+    agent = Agent(model, usual, **agent_options) if model is not None else None
     goal_tools = GoalTools(registry)
     conversations = ConversationStore(sessions)
 
@@ -437,11 +450,47 @@ async def build_services(
         except ToolError:  # no prices loaded yet; the order itself will say so
             return {}
 
+    assistant_settings = AssistantSettingsStore(
+        sessions,
+        audit,
+        most_steps=settings.chat_max_steps,
+        most_tokens=settings.chat_max_tokens,
+        model=settings.gemini_model if model is not None else None,
+        tools=registry.tools,
+    )
+
+    assistant_memory = AssistantMemory(sessions, audit)
+
+    async def tools_off() -> frozenset[str]:
+        return await assistant_settings.tools_off(caller().user)
+
+    async def own_agent(off: frozenset[str]) -> Agent | None:
+        """The person's own, with their instructions, lower limits, tools, skills and facts."""
+        if model is None:
+            return None
+        own = await assistant_settings.tailored(caller().user)
+        skills = "" if LOAD_SKILL in off else await assistant_skills.index(caller().user)
+        facts = await assistant_memory.rules(caller().user)
+        if own is None and not off and not skills and not facts:
+            return agent
+        steps, tokens, rules = own or (settings.chat_max_steps, settings.chat_max_tokens, "")
+        rules += facts + skills
+        hidden = off if skills else off | {LOAD_SKILL}
+        options = {**agent_options, "max_steps": steps, "max_tokens": tokens}
+        return Agent(
+            model,
+            lambda: [tool for tool in registry.tools() if tool.name not in hidden],
+            **options,
+            more_rules=rules,
+        )
+
     chat = ChatService(
         conversations,
         runner,
         agent,
         agent_on=lambda: integrations.is_on("ai_chat"),
+        own_agent=own_agent,
+        tools_off=tools_off,
         total_timeout=settings.chat_total_timeout_seconds,
         history_messages=settings.chat_history_messages,
         names=names,
@@ -489,9 +538,17 @@ async def build_services(
             audit,
             billing,
             goal_tools,
-            (lambda: Agent(model, goal_tools.tools, **agent_options, more_rules=RULES))
+            (
+                lambda off: Agent(
+                    model,
+                    lambda: [tool for tool in goal_tools.tools() if tool.name not in off],
+                    **agent_options,
+                    more_rules=RULES,
+                )
+            )
             if model is not None
             else None,
+            tools_off=tools_off,
             seconds=settings.chat_total_timeout_seconds,
             needs_two_step=logins.needs_two_step,
             owner_allowed=logins.owner_still_signs_in,
@@ -509,6 +566,9 @@ async def build_services(
         layouts=LayoutStore(sessions),
         watchlists=WatchlistStore(sessions),
         workspaces=WorkspaceStore(sessions),
+        assistant_settings=assistant_settings,
+        assistant_skills=assistant_skills,
+        assistant_memory=assistant_memory,
         guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),
         exports=DataExport(sessions, audit, runner),
         chat=chat,

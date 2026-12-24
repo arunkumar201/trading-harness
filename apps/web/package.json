@@ -20,7 +20,10 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
-    "@fontsource-variable/anek-latin": "^5.3.1",
+    "@assistant-ui/react": "^0.15.46",
+    "@assistant-ui/react-markdown": "^0.14.31",
+    "@fontsource-variable/outfit": "^5.3.1",
+    "@fontsource/red-hat-mono": "^5.3.1",
     "@tanstack/react-query": "^5.108.9",
     "@tanstack/react-virtual": "^3.15.4",
     "class-variance-authority": "^0.7.1",
@@ -33,6 +36,7 @@
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-resizable-panels": "^4.27.7",
+    "remark-gfm": "^4.0.1",
     "sonner": "^2.0.8",
     "tailwind-merge": "^3.7.3",
     "tw-animate-css": "^1.5.0",

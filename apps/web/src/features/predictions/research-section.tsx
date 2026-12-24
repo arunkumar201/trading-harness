@@ -7,6 +7,7 @@ import type { ResearchClaim, ResearchReport, ResearchRun } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { safeUrl } from "@/lib/safe-url";
@@ -169,30 +170,32 @@ function Claim({ claim, report }: { claim: ResearchClaim; report: ResearchReport
         {!sources.length && <span>No source</span>}
       </div>
       {sources.length > 0 && (
-        <details className="text-xs">
-          <summary className="w-fit cursor-pointer rounded-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <Collapsible className="text-xs">
+          <CollapsibleTrigger className="w-fit cursor-pointer rounded-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             {sources.length === 1 ? "1 source" : `${sources.length} sources`}
-          </summary>
-          <ul className="flex flex-col gap-1 pt-0.5">
-            {sources.map((source) => {
-              const href = safeUrl(source.url);
-              return (
-                <li key={source.id} className="break-words">
-                  <OutsideLink href={href}>
-                    <bdi>{source.title}</bdi>
-                  </OutsideLink>
-                  <span className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
-                    <bdi>{source.provider}</bdi>
-                    {/* A title can claim to be anyone, so say where the link really goes. */}
-                    {href && <span>{new URL(href).hostname}</span>}
-                    <span>{source.as_of ? formatDate(source.as_of) : "No date given"}</span>
-                    {source.synthetic && <SampleBadge label="Sample" />}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </details>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <ul className="flex flex-col gap-1 pt-0.5">
+              {sources.map((source) => {
+                const href = safeUrl(source.url);
+                return (
+                  <li key={source.id} className="break-words">
+                    <OutsideLink href={href}>
+                      <bdi>{source.title}</bdi>
+                    </OutsideLink>
+                    <span className="flex flex-wrap items-center gap-x-2 text-muted-foreground">
+                      <bdi>{source.provider}</bdi>
+                      {/* A title can claim to be anyone, so say where the link really goes. */}
+                      {href && <span>{new URL(href).hostname}</span>}
+                      <span>{source.as_of ? formatDate(source.as_of) : "No date given"}</span>
+                      {source.synthetic && <SampleBadge label="Sample" />}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </CollapsibleContent>
+        </Collapsible>
       )}
     </li>
   );

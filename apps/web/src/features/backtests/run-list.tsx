@@ -5,6 +5,7 @@ import type { BacktestJob } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { formatDateTime, formatPercent, toneClass } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -68,13 +69,11 @@ export function RunList({ jobs, selectedId, compared, onSelect, onCompare }: Run
         {data.map((run) => (
           <li key={run.id} className="flex border-b">
             {data.length > 1 && (
-              <label className="flex shrink-0 cursor-pointer items-start py-2 pl-3 has-disabled:cursor-not-allowed">
-                <input
-                  type="checkbox"
-                  className="size-4 accent-primary outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              <label className="flex shrink-0 cursor-pointer items-start py-2.5 pl-3 has-disabled:cursor-not-allowed">
+                <Checkbox
                   checked={compared.includes(run.id)}
                   disabled={isFull && !compared.includes(run.id)}
-                  onChange={() => toggleCompared(run.id, compared)}
+                  onCheckedChange={() => toggleCompared(run.id, compared)}
                 />
                 <span className="sr-only">
                   Compare {STRATEGY_INFO[run.strategy]?.title ?? run.strategy},{" "}

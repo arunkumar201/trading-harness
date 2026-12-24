@@ -114,6 +114,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
+| `GET /api/v1/paper/drafts` | `{"drafts":[Draft],"synthetic":bool}`: the caller's own that still wait; see drafts below |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/scan?signal&trend&pattern&sector&text&sort&descending&offset&limit` | `Scan`: `{"rows":[ScanRow],"total","read","stocks","loading","sectors","session","price_time","live","synthetic","source","score_version","score_tested"}`. Filtered, sorted (`score`, `change_pct`, `rsi`, `volume_ratio`, `symbol`) and paged (`limit` up to 200) on the server. `total` counts what fits. Its shape is in `harness_analysis/scan.py`. 409 `integration_off` while Live analysis is off |
@@ -788,6 +789,42 @@ alone, also inside an organisation.
 - The activity log has `goal.create`, `goal.change`, `goal.delete`, `goal.run_now` and `goal.run`, without the words of the goal.
 - The worker is needed: without `python -m harness_api.worker`, a run stays `waiting`.
 
+## Assistant settings
+
+What a person wants of the assistant. Theirs alone, also inside an organisation. Scheduled goal runs leave the
+instructions and limits aside, and do not use a tool that is switched off.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/assistant/settings` | | `Settings = {"instructions":str,"max_steps":int\|null,"max_tokens":int\|null,"most_steps":int,"most_tokens":int,"model":str\|null}`. A null limit is the server's own, `most_steps` or `most_tokens`. `model` is null with no AI model |
+| `PUT /api/v1/assistant/settings` | `{"instructions","max_steps","max_tokens"}` | `Settings`. 403 for a viewer or anyone who is not a person who logged in; 422 for more than 4000 characters or a limit above the server's |
+| `GET /api/v1/assistant/tools` | | `{"tools":[{"name","description","effect":"read\|simulate\|act\|admin","on":bool}]}` |
+| `PUT /api/v1/assistant/tools/{name}` | `{"on":bool}` | The same list. 403 as above; 404 for a name that is no tool |
+| `GET /api/v1/assistant/skills` | | `Skills = {"skills":[{"id","name","description","body","updated_at"}],"most":20}`, by name |
+| `POST /api/v1/assistant/skills` | `{"name","description","body"}` | `Skills`. 403 as above; 409 `conflict` for a name already used or a 21st skill; 422 for a name over 60 characters or a description over 200 (each one line), or a body over 4000 |
+| `PUT /api/v1/assistant/skills/{skill_id}` | `{"name","description","body"}` | `Skills`. As above; 404 for a skill that isn't yours |
+| `DELETE /api/v1/assistant/skills/{skill_id}` | | `Skills`. 404 for a skill that isn't yours |
+| `GET /api/v1/assistant/memory` | | `Memory = {"facts":[{"id","fact","created_at"}],"most":50}`, oldest first |
+| `POST /api/v1/assistant/memory` | `{"fact"}` | `Memory`. A fact already kept stays as it is. 403 as above; 409 `conflict` for a 51st; 422 for more than 300 characters or more than one line |
+| `DELETE /api/v1/assistant/memory/{fact_id}` | | `Memory`. 404 for a fact that isn't yours |
+
+- A tool that is off is not offered to the model and is refused, in the person's chats and in their goal runs.
+- The instructions go to the model after the built-in rules, marked as the person's own. They never count as asking for
+  an order, an alert or a change: the gate reads only the message.
+- A skill is a note in Markdown. In chats, not in scheduled runs, the model sees each name and description and opens one
+  with the tool `load_skill`, which is only offered to someone who has a skill and hasn't switched it off. A skill's
+  words never count as asking for an order, an alert or a change.
+- The activity log has `assistant.skill` with `add`, `edit` or `delete`, never a name or a word of it. A data export has
+  `skills.json`, and removing a person removes their skills.
+- The chat tool `propose_memory` only suggests a fact: its result data is `{"proposal":{"kind":"memory","fact"}}`, the
+  web app shows a card, and only the person's press saves it. It needs the person's own message to ask, or to say
+  something about themselves ("remember", "I prefer"). Saved facts go to the model in chats, not in scheduled runs, and
+  never count as asking for an order, an alert or a change. The log has `assistant.memory` with `save` or `delete`,
+  never the fact. A data export has `memory.json`, and removing a person removes their facts.
+- The model itself can't be chosen: the server has one, and AI cost is counted at its prices.
+- The activity log has `assistant.settings` with the limits, never the words. A data export has `assistant.json`, and
+  removing a person removes their settings.
+
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is
@@ -802,6 +839,10 @@ account, symbol, side, quantity, order type and prices.
 - 409 `draft_changed` when the saved order is not the one that was shown. This press placed nothing.
 - 404 unknown or someone else's, 410 `draft_expired` (after 5 minutes, `DRAFT_MINUTES`) or `draft_dismissed`, 422 without a `draft_hash`.
 - The risk limits are checked again. A refused order comes back with status `REJECTED` and its `reason`.
+
+`GET /api/v1/paper/drafts` lists the caller's own drafts that are not confirmed, dismissed or expired, newest first, for the
+Assistant's Approvals page. Each is the `draft` object above, ready for the same Confirm and Dismiss. `synthetic` is true when
+the prices behind the estimates are sample data. Nobody sees another person's drafts, an admin neither.
 
 A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 

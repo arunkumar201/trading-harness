@@ -23,6 +23,7 @@ import { CompanyReturn } from "@/features/auth/company-return";
 import { ForgotPassword } from "@/features/auth/forgot-password";
 import { Join } from "@/features/auth/join";
 import { SignIn } from "@/features/auth/sign-in";
+import { LandingPage } from "@/features/landing";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
 import { handOver, personOf, useHolder } from "@/lib/belongings";
@@ -42,6 +43,7 @@ import {
   signInAddress,
   signInOf,
   usePath,
+  WELCOME_PATH,
 } from "@/lib/route";
 import { LiveFeed } from "@/live/feed";
 import { FeedContext } from "@/live/hooks";
@@ -137,11 +139,17 @@ function Screen() {
     if (slug) rememberOrganisation(slug);
   }, [person, slug]);
 
+  // Signed-out visitors on bare `/` (with no workspace query deep-link and no expired session)
+  // see the enterprise Landing Page; `/welcome` always renders the Landing Page preview.
+  const isBareLanding =
+    gate === "sign-in" && path === "/" && location.search === "" && data?.next !== "code";
+
   // The address follows the screen, so that a reload and the back button do what they say.
   useEffect(() => {
     // The terms and the other notices can be read on the way in.
-    if (!isFetched || path === JOIN_PATH || isPublicPath(path)) return;
+    if (!isFetched || path === JOIN_PATH || path === WELCOME_PATH || isPublicPath(path)) return;
     if (companyReturn(path) !== null || (gate === "sign-in" && isForgot(path))) return;
+    if (isBareLanding && !wasIn.current) return;
     if (gate === "sign-in") {
       if (!isSignIn(path)) {
         navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
@@ -152,7 +160,7 @@ function Screen() {
       navigate(nextPlace(), { replace: true });
     }
     wasIn.current = gate !== "sign-in" && Boolean(data?.authenticated);
-  }, [gate, path, isFetched, data]);
+  }, [gate, path, isFetched, data, isBareLanding]);
 
   const setSession = (session: Session) => queries.setQueryData(keys.session, session);
   const enter = async () => {
@@ -166,6 +174,7 @@ function Screen() {
   };
 
   if (!isFetched || holder !== person) return <LoadingState label="Opening the workspace" />;
+  if (path === WELCOME_PATH || isBareLanding) return <LandingPage />;
   if (gate !== null && isPublicPath(path)) return <InfoScreen path={path} />;
   // Also for somebody who is signed in: the link is for whoever opened it.
   if (path === JOIN_PATH) {
