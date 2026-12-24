@@ -1,6 +1,7 @@
 import {
   type CompanyLogin,
   type CompanyLoginSettings,
+  type CompanySettings,
   type Customer,
   type Invitation,
   type NewLink,
@@ -31,6 +32,23 @@ export const companyLogin = object<CompanyLogin>({
       new_role: nullable(oneOf(ROLES)),
       enabled: flag,
       changed_at: text,
+    }),
+  ),
+});
+
+export const companySettings = object<CompanySettings>({
+  country: text,
+  home_market: text,
+  currency: text,
+  time_zone: text,
+  currency_locked: nullable(text),
+  markets: list(
+    object<CompanySettings["markets"][number]>({
+      code: text,
+      name: text,
+      country: text,
+      currency: text,
+      time_zone: text,
     }),
   ),
 });

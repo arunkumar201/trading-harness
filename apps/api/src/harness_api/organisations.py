@@ -5,21 +5,49 @@ from __future__ import annotations
 import uuid
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 
-from sqlalchemy import func, insert, select, text, update
+from harness.markets import MARKETS, Market, get_market
+from sqlalchemy import exists, func, insert, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
 from harness_api.context import FIRST_ORGANISATION, PLATFORM, acting_as, caller
-from harness_api.db import OrganisationRow, Sessions, UserRow
+from harness_api.db import AuditRow, OrganisationRow, PaperOrderRow, Sessions, UserRow
 from harness_api.http import ApiError
+from harness_api.tenancy import current_organisation
+
+OPEN_COUNTRIES = frozenset({"IN"})
+"""Where a company may be for now. A market can be described before its country opens."""
+SETTINGS_CHANGED = "organisation.settings"
 
 
 class NotKeptApart(RuntimeError):
     """There are several organisations, and this database can't keep them apart."""
+
+
+@dataclass(frozen=True, slots=True)
+class CompanySettings:
+    """Where a company is and what it trades: the defaults of everyone there."""
+
+    country: str
+    home_market: str
+    currency: str
+    time_zone: str
+
+    @classmethod
+    def of(cls, row: OrganisationRow) -> CompanySettings:
+        return cls(row.country, row.home_market, row.currency, row.time_zone)
+
+    @classmethod
+    def at(cls, market: Market) -> CompanySettings:
+        return cls(market.country, market.code, market.currency, market.time_zone.key)
+
+
+def open_markets() -> list[Market]:
+    return [market for market in MARKETS.values() if market.country in OPEN_COUNTRIES]
 
 
 class Organisations:
@@ -53,6 +81,49 @@ class Organisations:
         query = select(OrganisationRow.id).where(OrganisationRow.suspended_at.is_(None))
         async with self._sessions() as session:
             return list(await session.scalars(query))
+
+    # --- where the caller's own one is --------------------------------------------------------
+
+    async def settings(self) -> tuple[CompanySettings, bool]:
+        """Those of the caller's organisation, and whether it has traded."""
+        async with self._sessions() as session:
+            row = await session.get_one(OrganisationRow, current_organisation())
+            return CompanySettings.of(row), await _has_traded(session)
+
+    async def set_settings(self, wanted: CompanySettings) -> None:
+        """The first time counts as an answer in the guide, also when it changes nothing."""
+        _check_open(wanted)
+        async with self._sessions.begin() as session:
+            row = await session.get_one(
+                OrganisationRow, current_organisation(), with_for_update=True
+            )
+            before = CompanySettings.of(row)
+            # shortcut: a first trade at this very moment is not seen, which matters once a
+            # second currency opens. Lock the paper account here then.
+            if wanted.currency != before.currency and await _has_traded(session):
+                raise ApiError(409, "conflict", CURRENCY_LOCKED)
+            old, new = asdict(before), asdict(wanted)
+            changed = [name for name in new if new[name] != old[name]]
+            answered = await session.scalar(
+                select(exists().where(AuditRow.action == SETTINGS_CHANGED))
+            )
+            if answered and not changed:
+                return
+            words = [
+                f"{name.replace('_', ' ')} from {old[name]} to {new[name]}" for name in changed
+            ]
+            if self._audit is not None:
+                await self._audit.add(
+                    session,
+                    SETTINGS_CHANGED,
+                    target=row.slug,
+                    before=old,
+                    after=new,
+                    reason=", ".join(words) or "Confirmed as they were",
+                )
+            await session.execute(
+                update(OrganisationRow).where(OrganisationRow.id == row.id).values(**new)
+            )
 
     # --- keeping them apart -------------------------------------------------------------------
 
@@ -137,6 +208,7 @@ class Organisations:
             created_at=datetime.now(UTC),
             suspended_at=None,
             closed_at=None,
+            **asdict(CompanySettings.at(get_market("NSE"))),
         )
         values = {c.name: getattr(row, c.name) for c in OrganisationRow.__table__.columns}
         try:
@@ -207,3 +279,30 @@ class Organisations:
 
 def no_such() -> ApiError:
     return ApiError(404, "not_found", "There is no organisation with that address.")
+
+
+CURRENCY_LOCKED = (
+    "The base currency can't change any more, because this company has traded. Its cash, orders "
+    "and results are all counted in it."
+)
+
+
+async def _has_traded(session: AsyncSession) -> bool:
+    # This copy of the orders is written with and without a core process. ``fills`` is not.
+    filled = or_(
+        PaperOrderRow.status.in_(("PARTIAL", "COMPLETE")),
+        PaperOrderRow.detail["filled_quantity"].as_integer() > 0,  # cancelled halfway
+    )
+    return bool(await session.scalar(select(exists().where(filled))))
+
+
+def _check_open(wanted: CompanySettings) -> None:
+    there = [market for market in open_markets() if market.country == wanted.country]
+    if not there:
+        raise ApiError(422, "invalid_request", "That country is not open yet.")
+    if wanted.home_market not in {market.code for market in there}:
+        raise ApiError(422, "invalid_request", "That market is not open in that country.")
+    if wanted.currency not in {market.currency for market in there}:
+        raise ApiError(422, "invalid_request", "No market of that country trades in that currency.")
+    if wanted.time_zone not in {market.time_zone.key for market in there}:
+        raise ApiError(422, "invalid_request", "That is not the time zone of that country.")

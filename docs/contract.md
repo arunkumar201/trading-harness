@@ -67,6 +67,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/services` | `{"services":[ConnectorStatus and "setup":str\|null], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}`. `setup` names the settings and commands that switch a service on, for an admin only; `detail` never does |
 | `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
+| `GET /api/v1/company-settings` | `CompanySettings` below: where the caller's organisation is and what it trades. Any role may |
+| `POST /api/v1/company-settings` body `{"country","home_market","currency","time_zone"}` | `CompanySettings`. An admin with a recent login. 422 for what isn't open, which is all but India for now; 409 for another currency once the organisation has traded. The activity log keeps the old and the new values |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
 | `GET /api/v1/preferences/workspace` | `{"workspace":Workspace\|null,"version":0}`: how the caller arranged the app, with their other watchlists and saved screens. Null until one was saved |
 | `POST /api/v1/preferences/workspace` body `{"workspace":Workspace,"version":int}` | the saved one with its new `version`, by the same rule as the watchlist: 409 when `version` isn't the newest. Any role may |
@@ -132,6 +134,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   means that a job has waited longer than 10 minutes. With the database down, "data" has no forecasts and news.
 // GuideView {"hidden":bool,"workspace":[{"key","done"}],"you":[{"key","done"}]}. "workspace" is empty unless the caller is an admin,
 //   and "you" has only what the caller's role may do. "done" comes from what is stored, never from a tick.
+// CompanySettings {"country":"IN","home_market":"NSE","currency":"INR","time_zone":"Asia/Kolkata","currency_locked":str|null,
+//   "markets":[{"code","name","country","currency","time_zone"}]}. "currency_locked" says why the currency can't change, and
+//   "markets" are the open ones, from which all four values have to come. These are the values of an organisation that never chose.
 
 // QuoteBatch
 {"quotes":[{"symbol":"ZELQORA","last":101.5,"open":100.0,"high":102.0,"low":99.5,"prev_close":100.5,"volume":1200,

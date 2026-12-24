@@ -243,6 +243,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getCompanyLogin: noAdmin,
     setCompanyLogin: noAdmin,
     removeCompanyLogin: noAdmin,
+    getCompanySettings: noAdmin,
+    setCompanySettings: noAdmin,
     listOrganisations: noAdmin,
     addOrganisation: noAdmin,
     changeOrganisation: noAdmin,
