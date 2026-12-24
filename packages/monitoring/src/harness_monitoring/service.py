@@ -59,7 +59,10 @@ class MonitoringService:
         thesis_channels: Sequence[str] = (IN_APP,),
         model_channels: Sequence[str] = (IN_APP,),
         score_every: timedelta = timedelta(minutes=10),
+        live_prices: bool = True,
     ) -> None:
+        """``live_prices`` is False in an app that never calls ``on_quote``, so that their absence
+        is no fault."""
         self.clock = clock or SystemClock()
         self.calendar = calendar
         self.metrics = Metrics()
@@ -154,7 +157,8 @@ class MonitoringService:
         self.health = HealthRegistry(self.clock)
         self.health.add(DatabaseCheck(self._health_db))
         self.health.add(AlertEngineCheck(self))
-        self.health.add(PriceFeedCheck(self), critical=False)
+        if live_prices:
+            self.health.add(PriceFeedCheck(self), critical=False)
         self.health.add(DeliveryBacklogCheck(self._health_db, self.clock), critical=False)
         self.health.add(
             AuditChainCheck(AuditLog(self._health_db, self.clock), self.clock), critical=False

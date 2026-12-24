@@ -1,5 +1,6 @@
 /** Made-up leads over the sample market, so the screens work with no API. Always marked as sample. */
-import type { LeadRecord, LeadResult, Leads } from "../types";
+import { ApiError } from "../client";
+import type { LeadRecord, LeadResult, LeadRuleTest, Leads } from "../types";
 import type { SampleMarket } from "./market/market";
 import { isoDate } from "./market/session";
 import { at, toMoney, toRupees } from "./money";
@@ -94,4 +95,41 @@ export function sampleLeadRecord(market: SampleMarket): LeadRecord {
     };
   });
   return { synthetic: true, needed: 100, count: rows.length, totals, rows };
+}
+
+/** Invented figures, not a test of anything. The id of a test is its rule. */
+export function sampleRuleTest({ days, instruments }: SampleMarket, rule: string): LeadRuleTest {
+  if (rule !== "breakout" && rule !== "announcement") {
+    throw new ApiError("not_found", "There is no test with that id.", 404);
+  }
+  const results = [
+    { horizon: 5, mean_return_pct: -0.51, difference_pct: -0.12, error_pct: 0.39 },
+    { horizon: 20, mean_return_pct: -0.35, difference_pct: -0.17, error_pct: 0.73 },
+  ].map((result) => ({
+    ...result,
+    leads: 73,
+    lead_days: 65,
+    open: 1,
+    without_result: 0,
+    beat_average_pct: 51,
+    mean_average_pct: Math.round((result.mean_return_pct - result.difference_pct) * 100) / 100,
+  }));
+  return {
+    id: rule,
+    rule,
+    state: "done",
+    error: null,
+    report: {
+      synthetic: true,
+      first: isoDate(at(days, 0)),
+      last: isoDate(at(days, days.length - 1)),
+      days: days.length,
+      quiet_days: days.length - 66,
+      stocks: instruments.length,
+      charges: "Sample delivery charges of about 0.24% for both ways.",
+      needed: 100,
+      results,
+      cautions: ["These companies, prices and results are made up."],
+    },
+  };
 }

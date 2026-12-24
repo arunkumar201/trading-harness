@@ -5,16 +5,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
-from harness_api import goals
+from harness_api import goals, lead_tests
+from harness_api.alerts import checked_on_closes
 from harness_api.backtest_runs import KIND
 from harness_api.data_status import ANNOUNCEMENTS, PriceDays
 from harness_api.forecasts import Models
 from harness_api.services import Services
 from harness_api.store import BacktestStore
-from harness_api.worker.jobs import announcements, app_prices, events
+from harness_api.worker.jobs import announcements, app_prices, daily_alerts, events
 from harness_api.worker.jobs.backtest import BacktestJob
 from harness_api.worker.jobs.forecast import NightlyForecasts, provider_prices
 from harness_api.worker.jobs.ingest import DailyPrices, daily_source
+from harness_api.worker.jobs.lead_test import LeadTestJob
 from harness_api.worker.jobs.leads import daily_leads
 from harness_api.worker.jobs.sample_model import SampleModels
 from harness_api.worker.queue import JobQueue
@@ -31,7 +33,12 @@ def backtest_jobs(services: Services) -> Mapping[str, JobFunction]:
         seconds=settings.backtest_run_seconds,
         memory_mb=settings.backtest_memory_mb,
     )
-    return {KIND: job}
+    lead_test = LeadTestJob(
+        services.provider_factory,
+        seconds=settings.backtest_run_seconds,
+        memory_mb=settings.backtest_memory_mb,
+    )
+    return {KIND: job, lead_tests.KIND: lead_test}
 
 
 def goal_jobs(services: Services) -> Mapping[str, JobFunction]:
@@ -74,6 +81,10 @@ def all_jobs(
         days = PriceDays(services.sessions, ANNOUNCEMENTS)
         functions.update(announcements.AnnouncementDays(days).functions())
         plans.append(announcements.plan)
+    if checked_on_closes(services.provider, services.live):
+        alerts = daily_alerts.nightly_alerts(services)
+        functions.update(alerts.functions())
+        plans.append(alerts.plan)
     for name in settings.daily_prices:
         prices = DailyPrices(daily_source(name, settings.market_data_dir), queue, services.sessions)
         functions.update(prices.functions())

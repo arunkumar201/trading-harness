@@ -21,6 +21,7 @@ from harness_api import (
     broker_routes,
     company_routes,
     goal_routes,
+    lead_message_routes,
     lead_routes,
     platform_routes,
     routes,
@@ -133,6 +134,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     app.include_router(broker_routes.api)
     app.include_router(goal_routes.api)
     app.include_router(lead_routes.api)
+    app.include_router(lead_message_routes.api)
     app.include_router(trust_routes.api)
     if settings.web_dist_dir is not None:
         app.router.default = WebApp(settings.web_dist_dir)

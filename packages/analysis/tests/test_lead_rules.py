@@ -124,6 +124,18 @@ def test_both_rules_give_one_lead() -> None:
     assert lead.invalid_below == Decimal("100.00")
 
 
+def test_a_rule_can_be_asked_alone() -> None:
+    made = panel("BOTH", "SAID")
+    set_day(made, "BOTH", 104)
+    set_day(made, "SAID", 100.8)
+    said = [news("BOTH"), news("SAID")]
+    (lead,) = pick(made, DAY, said, only=("breakout",)).leads
+    assert (lead.instrument_id, lead.rules, lead.sources) == ("NSE:BOTH", ("breakout",), ())
+    found = pick(made, DAY, said, only=("announcement",)).leads
+    assert {lead.instrument_id for lead in found} == {"NSE:BOTH", "NSE:SAID"}
+    assert {lead.rules for lead in found} == {("announcement",)}
+
+
 def test_a_thin_stock_is_left_out() -> None:
     made = panel("THIN", "ENOUGH")
     made["volume"]["THIN"] = 990_000.0  # 9.9 crore a day

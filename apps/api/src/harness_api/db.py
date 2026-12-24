@@ -902,6 +902,20 @@ class LeadDayRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
+class LeadMessageChoiceRow(Tenant, Base):
+    """Whether a person gets the evening's leads by e-mail. See ``harness_api.lead_messages``."""
+
+    __tablename__ = "lead_message_choices"
+
+    user_id: Mapped[str] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool]
+    when_empty: Mapped[bool]  # a message also on a day without a lead
+    last_day: Mapped[date | None] = mapped_column(Date)  # marked before that list was sent
+    last_sent: Mapped[bool] = mapped_column(server_default=false())  # the mail server took it
+
+
 class BarRow(Base):
     """Price bars, see ``harness.domain.Bar``. PostgreSQL keeps one partition per UTC month.
 

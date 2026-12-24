@@ -1740,6 +1740,64 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/leads/rule-tests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Rule Test
+         * @description Test one rule on every past price, in the background. The same prices are tested once.
+         */
+        post: operations["start_rule_test_api_v1_leads_rule_tests_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/leads/rule-tests/{test_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Rule Test */
+        get: operations["rule_test_api_v1_leads_rule_tests__test_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/lead-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lead Messages */
+        get: operations["lead_messages_api_v1_lead_messages_get"];
+        /**
+         * Choose Lead Messages
+         * @description Turn it on or off for yourself.
+         */
+        put: operations["choose_lead_messages_api_v1_lead_messages_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/status": {
         parameters: {
             query?: never;
@@ -3782,6 +3840,50 @@ export interface components {
             /** Layouts */
             layouts: components["schemas"]["Layout"][];
         };
+        /** LeadMessage */
+        LeadMessage: {
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
+            /**
+             * Sent
+             * @description The mail server took it. If not, it isn't tried again.
+             */
+            sent: boolean;
+        };
+        /** LeadMessagesRequest */
+        LeadMessagesRequest: {
+            /** On */
+            on: boolean;
+            /** When Empty */
+            when_empty: boolean;
+        };
+        /**
+         * LeadMessagesView
+         * @description Whether the caller gets the evening's leads by e-mail.
+         */
+        LeadMessagesView: {
+            /** On */
+            on: boolean;
+            /**
+             * When Empty
+             * @description A message also on a day without a lead.
+             */
+            when_empty: boolean;
+            /**
+             * Available
+             * @description There is a mail server, and an address to send to.
+             */
+            available: boolean;
+            /**
+             * Email
+             * @description Of the caller's own account. It goes nowhere else.
+             */
+            email: string | null;
+            last: components["schemas"]["LeadMessage"] | null;
+        };
         /** LeadRecordRow */
         LeadRecordRow: {
             /**
@@ -3840,6 +3942,100 @@ export interface components {
             /** Average Pct */
             average_pct?: number | null;
         };
+        /** LeadRuleReport */
+        LeadRuleReport: {
+            /** Source */
+            source: string;
+            /** Synthetic */
+            synthetic: boolean;
+            /** Data Version */
+            data_version: string;
+            /**
+             * First
+             * Format: date
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date
+             */
+            last: string;
+            /** Days */
+            days: number;
+            /** Quiet Days */
+            quiet_days: number;
+            /** Stocks */
+            stocks: number;
+            /** Charges */
+            charges: string;
+            /** Needed */
+            needed: number;
+            /** Results */
+            results: components["schemas"]["LeadRuleResult"][];
+            /** Cautions */
+            cautions: string[];
+        };
+        /** LeadRuleRequest */
+        LeadRuleRequest: {
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "breakout" | "announcement";
+        };
+        /**
+         * LeadRuleResult
+         * @description All past leads of one rule over one time span. A mean is null when none has finished.
+         */
+        LeadRuleResult: {
+            /** Horizon */
+            horizon: number;
+            /** Leads */
+            leads: number;
+            /** Lead Days */
+            lead_days: number;
+            /** Open */
+            open: number;
+            /** Without Result */
+            without_result: number;
+            /** Stopped */
+            stopped: number;
+            /** Gained Pct */
+            gained_pct: number | null;
+            /** Beat Average Pct */
+            beat_average_pct: number | null;
+            /** Before Charges Pct */
+            before_charges_pct: number | null;
+            /** Mean Return Pct */
+            mean_return_pct: number | null;
+            /** Mean Average Pct */
+            mean_average_pct: number | null;
+            /** Difference Pct */
+            difference_pct: number | null;
+            /** Error Pct */
+            error_pct: number | null;
+            worst_run: components["schemas"]["LeadWorstRun"] | null;
+        };
+        /** LeadRuleTest */
+        LeadRuleTest: {
+            /** Id */
+            id: string;
+            /**
+             * Rule
+             * @enum {string}
+             */
+            rule: "breakout" | "announcement";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed";
+            /** Synthetic */
+            synthetic: boolean;
+            /** Error */
+            error?: string | null;
+            report?: components["schemas"]["LeadRuleReport"] | null;
+        };
         /** LeadTotal */
         LeadTotal: {
             /** Horizon */
@@ -3896,6 +4092,26 @@ export interface components {
             symbol: string;
             /** Name */
             name: string;
+        };
+        /**
+         * LeadWorstRun
+         * @description The most lead days in a row that did worse than the average stock.
+         */
+        LeadWorstRun: {
+            /**
+             * First
+             * Format: date
+             */
+            first: string;
+            /**
+             * Last
+             * Format: date
+             */
+            last: string;
+            /** Days */
+            days: number;
+            /** Difference Pct */
+            difference_pct: number;
         };
         /** LeadsView */
         LeadsView: {
@@ -4017,6 +4233,22 @@ export interface components {
              * @description From its sign-in address, `/o/<organisation>`. Without one, the first.
              */
             organisation?: string | null;
+        };
+        /**
+         * MarketFlows
+         * @description What institutions bought less what they sold in the newest session, over the whole market.
+         */
+        MarketFlows: {
+            /**
+             * Fii Net Cr
+             * @description Foreign institutions, in crore rupees.
+             */
+            fii_net_cr: number;
+            /**
+             * Dii Net Cr
+             * @description Indian institutions, in crore rupees.
+             */
+            dii_net_cr: number;
         };
         /**
          * MarketRegime
@@ -5029,6 +5261,8 @@ export interface components {
             rows: components["schemas"]["ScreenerRow"][];
             /** Total */
             total: number;
+            /** @description Null when none are loaded. */
+            flows: components["schemas"]["MarketFlows"] | null;
             meta: components["schemas"]["DataMeta"];
         };
         /** ScreenerRow */
@@ -5051,6 +5285,16 @@ export interface components {
             change_pct: number;
             /** Volume */
             volume: number;
+            /**
+             * Volume Ratio
+             * @description Volume over the mean of the 20 sessions before. Null under 21 sessions.
+             */
+            volume_ratio: number | null;
+            /**
+             * Delivery Pct
+             * @description Percent of the traded shares that were delivered. Null when none is loaded.
+             */
+            delivery_pct: number | null;
             /**
              * Rsi 14
              * @description Wilder's RSI. Null under 15 sessions.
@@ -20350,6 +20594,526 @@ export interface operations {
              *     - `unknown_symbol`: there is no such stock
              */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    start_rule_test_api_v1_leads_rule_tests_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description It was done before */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadRuleTest"];
+                };
+            };
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadRuleTest"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    rule_test_api_v1_leads_rule_tests__test_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                test_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadRuleTest"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    lead_messages_api_v1_lead_messages_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadMessagesView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    choose_lead_messages_api_v1_lead_messages_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LeadMessagesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeadMessagesView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

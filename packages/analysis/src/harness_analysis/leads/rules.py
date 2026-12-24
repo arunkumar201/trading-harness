@@ -13,7 +13,7 @@ forecast. Figures are floats until they reach the lead, because nothing here is 
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date
 from typing import cast
 
@@ -27,6 +27,7 @@ from harness_analysis.daily import DailyState
 from harness_analysis.leads.types import MOST, Lead, Picks, Source
 from harness_analysis.score import Reading, read, volume_state
 
+RULES = ("breakout", "announcement")
 HISTORY = 60  # sessions read, so the list does not depend on how much history is loaded
 WINDOW = 20
 JUMP = 0.20  # the widest daily price band of NSE
@@ -38,11 +39,13 @@ def pick(
     day: date,
     announcements: Sequence[Announcement] = (),
     *,
+    only: Collection[str] = RULES,
     min_traded_value: float = 100_000_000,
     unusual_volume: float = 2.0,
 ) -> Picks:
     """At most ten leads from the bars up to ``day``, best score first.
 
+    ``only`` names the rules to use, so that one can be tested without the other.
     ``min_traded_value`` is the least average value traded a day, in rupees, and
     ``unusual_volume`` how many times its usual volume a stock must trade. Both averages are over
     the 20 sessions before ``day``, so one busy day does not lift a thin stock over the floor.
@@ -86,8 +89,8 @@ def pick(
             )
             continue
         price, previous, times = close[-1, i], close[-2, i], volume[-1, i] / usual[i]
-        broke_out = price > level[i]
-        said = news[symbol] if price > previous else []
+        broke_out = "breakout" in only and price > level[i]
+        said = news[symbol] if "announcement" in only and price > previous else []
         if times < unusual_volume or not (broke_out or said):
             continue
         rules, reasons, against = [], [], []

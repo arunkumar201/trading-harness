@@ -33,6 +33,8 @@ import type {
   ForecastRankings,
   GoalList,
   LeadRecord,
+  LeadRule,
+  LeadRuleTest,
   Leads,
   GoalReport,
   GoalRun,
@@ -215,6 +217,9 @@ export interface HarnessApi {
   getLeads(options?: CallOptions): Promise<Leads>;
   /** Every past lead, newest first, and totals over all of them. */
   getLeadRecord(options?: CallOptions): Promise<LeadRecord>;
+  /** Resolves at once. The same prices are tested once, so asking again gives the same test. */
+  testLeadRule(rule: LeadRule): Promise<LeadRuleTest>;
+  getLeadRuleTest(id: string, options?: CallOptions): Promise<LeadRuleTest>;
 
   /** What the assistant looks at by itself for this person. Every run of one only reads. */
   listGoals(options?: CallOptions): Promise<GoalList>;

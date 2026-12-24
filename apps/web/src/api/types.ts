@@ -285,13 +285,23 @@ export type ScreenerRow = From<
   | "last"
   | "change_pct"
   | "volume"
+  | "volume_ratio"
+  | "delivery_pct"
   | "rsi_14"
   | "sma_50"
   | "high_52w"
   | "low_52w"
 >;
 
-export type ScreenerData = From<"ScreenerData", never, { rows: ScreenerRow[]; meta: DataMeta }>;
+/** What institutions bought less what they sold in the whole market, in crore rupees. */
+export type MarketFlows = From<"MarketFlows", "fii_net_cr" | "dii_net_cr">;
+
+/** `flows` is null when none are loaded. */
+export type ScreenerData = From<
+  "ScreenerData",
+  never,
+  { rows: ScreenerRow[]; flows: MarketFlows | null; meta: DataMeta }
+>;
 
 // News and events --------------------------------------------------------------------------------
 
@@ -1153,6 +1163,43 @@ export type LeadRecordRow = From<
   | "invalid_below"
   | "broken",
   { results: LeadResult[] }
+>;
+
+export type LeadRule = Api["LeadRuleRequest"]["rule"];
+
+export type LeadRuleResult = From<
+  "LeadRuleResult",
+  | "horizon"
+  | "leads"
+  | "lead_days"
+  | "open"
+  | "without_result"
+  | "beat_average_pct"
+  | "mean_return_pct"
+  | "mean_average_pct"
+  | "difference_pct"
+  | "error_pct"
+>;
+
+export type LeadRuleReport = From<
+  "LeadRuleReport",
+  | "synthetic"
+  | "first"
+  | "last"
+  | "days"
+  | "quiet_days"
+  | "stocks"
+  | "charges"
+  | "needed"
+  | "cautions",
+  { results: LeadRuleResult[] }
+>;
+
+/** How a rule did on past prices. `report` is there once `state` is done. */
+export type LeadRuleTest = From<
+  "LeadRuleTest",
+  "id" | "rule" | "state" | "error",
+  { report: LeadRuleReport | null }
 >;
 
 export type LeadTotal = From<

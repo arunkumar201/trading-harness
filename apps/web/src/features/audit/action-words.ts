@@ -59,6 +59,7 @@ const ACTIONS: Record<string, string> = {
   "alert_target.confirm": "Confirmed the e-mail address for alerts",
   "alert_target.switch": "Turned a place where alerts go on or off",
   "alert_target.remove": "Removed a place where alerts go",
+  "lead_messages.change": "Changed their evening stock leads e-mail",
   "goal.create": "Gave the assistant a goal",
   "goal.change": "Paused a goal or took it up again",
   "goal.delete": "Deleted a goal and its reports",

@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import json
 from datetime import date
+from pathlib import Path
 
 import numpy as np
 import pytest
-from harness.market import SyntheticProvider
-from harness.screener import screener
+from harness.market import Panel, SyntheticProvider
+from harness.screener import ScreenerRow, ScreenFilters, screen, screener
 from harness.testing import FrameProvider, frame
+from pydantic import ValidationError
+
+# The web app's own filters read the same file, in features/screener/screen.test.ts.
+CASES = json.loads((Path(__file__).parent / "screen_cases.json").read_text())
 
 
 def test_figures_worked_out_by_hand() -> None:
@@ -84,3 +90,49 @@ def test_pages_of_the_sample(demo: SyntheticProvider) -> None:
     bars, _ = demo.bars(row.symbol)
     assert (row.last, row.volume) == (bars[-1].close, bars[-1].volume)
     assert row.sma_50 == pytest.approx(sum(b.close for b in bars[-50:]) / 50, abs=1e-4)
+
+
+def test_volume_against_the_twenty_sessions_before() -> None:
+    class Volumes(FrameProvider):
+        def _panel(self) -> Panel:
+            panel = super()._panel()
+            counts = np.arange(1, len(panel["close"]) + 1) * 100.0
+            panel["volume"] = panel["close"].mul(0).add(counts, axis=0)
+            return panel
+
+    def ratio(closes: list[float]) -> float | None:
+        (row,) = screener(Volumes(frame({"A": closes})), limit=1).rows
+        return row.volume_ratio
+
+    # 2200 against the mean of 200 to 2100, which leaves the first session out.
+    assert ratio([100.0] * 22) == round(2200 / 1150, 4)
+    assert ratio([100.0] * 21) == 2.0
+    assert ratio([100.0] * 20) is None
+    # A session without a price in it is no session: 2200 against 100 to 2100 without 500.
+    assert ratio([100.0] * 4 + [float("nan")] + [100.0] * 17) == round(2200 / 1130, 4)
+
+
+def test_only_made_up_prices_have_a_delivery_share_and_flows(demo: SyntheticProvider) -> None:
+    made_up = screener(demo, limit=100)
+    assert made_up.meta.synthetic and made_up.flows is not None
+    assert all(row.delivery_pct is not None for row in made_up.rows)
+    assert screener(demo, limit=100) == made_up
+
+    real = screener(FrameProvider(frame({"A": [100.0] * 30})), limit=1)
+    assert (real.rows[0].delivery_pct, real.flows) == (None, None)
+
+
+@pytest.mark.parametrize("case", CASES["cases"])
+def test_the_filters_of_the_screen(case: dict[str, object]) -> None:
+    rows = [ScreenerRow.model_validate(row) for row in CASES["rows"]]
+    found, sort = screen(rows, ScreenFilters.model_validate(case["filters"]))
+    assert [row.symbol for row in found] == case["symbols"]
+    assert sort.model_dump() == case["sort"]
+
+
+def test_filters_that_no_stock_can_match_are_refused() -> None:
+    for pair in (["gainers", "losers"], ["overbought", "oversold"]):
+        with pytest.raises(ValidationError, match="no stock can match both"):
+            ScreenFilters.model_validate({"presets": pair})
+    filters = ScreenFilters(text=" tata ", sector="IT", presets=["near_high", "near_high"])
+    assert filters.labels == ['"tata"', "IT", "Near 52w high"]

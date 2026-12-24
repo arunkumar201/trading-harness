@@ -53,6 +53,7 @@ from harness_api.chat.agent import Agent
 from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
 from harness_api.chat.proposals import ProposalConnector
+from harness_api.chat.screen_tool import ScreenConnector
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller, set_caller
@@ -75,6 +76,8 @@ from harness_api.goal_runs import RULES, GoalRuns, GoalTools
 from harness_api.goals import Goals
 from harness_api.guide import Guide
 from harness_api.http import dumps
+from harness_api.lead_messages import LeadMessages
+from harness_api.lead_tests import LeadTests
 from harness_api.leads import LeadStore
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
@@ -148,6 +151,8 @@ class Services:
     brokers: BrokerConnections
     goals: Goals
     leads: LeadStore
+    lead_tests: LeadTests
+    lead_messages: LeadMessages
     goal_runs: GoalRuns
     mcp_keys: McpKeys
     mcp: StreamableHTTPSessionManager
@@ -374,6 +379,7 @@ async def build_services(
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
     registry.register(ProposalConnector(provider))
+    registry.register(ScreenConnector(provider))
     brokers = BrokerConnections(
         sessions,
         audit,
@@ -469,6 +475,23 @@ async def build_services(
         brokers=brokers,
         goals=Goals(sessions, audit, clock=overrides.clock),
         leads=LeadStore(sessions),
+        lead_tests=LeadTests(
+            JobQueue(sessions),
+            provider,
+            announcements,
+            before_run=limits.backtest,
+            code_version=settings.code_version,
+        ),
+        lead_messages=LeadMessages(
+            sessions,
+            audit,
+            logins,
+            LeadStore(sessions),
+            mail,
+            synthetic=provider.synthetic,
+            app_url=settings.public_url,
+            clock=overrides.clock,
+        ),
         goal_runs=GoalRuns(
             sessions,
             audit,
@@ -509,6 +532,8 @@ async def build_services(
         await alerts.start()
         watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)
         _in_background(services, watch.run())
+    if trading and mail.on:
+        _in_background(services, services.lead_messages.run())
     return services
 
 

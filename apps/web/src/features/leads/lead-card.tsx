@@ -1,5 +1,6 @@
-import { type ReactNode, useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 
+import { useRefusal } from "@/api/roles";
 import type { Lead } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
 import { SymbolName } from "@/components/symbol-name";
@@ -8,6 +9,8 @@ import { formatDate, formatInr } from "@/lib/format";
 import { labelOf, toKey } from "@/lib/instrument";
 import { safeUrl } from "@/lib/safe-url";
 import { usePreferences } from "@/workspace/preferences";
+
+import { isRule, RuleTest } from "./rule-test";
 
 /** Why one stock is on the list, and just as plainly what speaks against it. */
 export function LeadCard({ lead, day }: { lead: Lead; day: string }) {
@@ -45,7 +48,40 @@ export function LeadCard({ lead, day }: { lead: Lead; day: string }) {
           </OutsideLink>
         ))}
       />
+      <PastOfRules lead={lead} day={day} label={label} />
     </article>
+  );
+}
+
+/** One press tests every rule that picked the lead, so that nobody takes the reasons on trust. */
+function PastOfRules({ lead, day, label }: { lead: Lead; day: string; label: string }) {
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const refusal = useRefusal("trader", "Testing a rule");
+  const rules = lead.rules.filter(isRule);
+  if (!rules.length) return null;
+  return (
+    <div className="mt-auto flex flex-col items-start gap-2">
+      <Button
+        size="xs"
+        variant="outline"
+        disabled={refusal !== null}
+        aria-expanded={open}
+        aria-controls={open ? id : undefined}
+        onClick={() => setOpen(!open)}
+      >
+        {open ? "Hide the test" : "Test on past prices"}
+        <span className="sr-only">: the rule behind {label}</span>
+      </Button>
+      {refusal && <p className="text-xs text-muted-foreground">{refusal}</p>}
+      {open && (
+        <div id={id} className="flex w-full flex-col gap-3">
+          {rules.map((rule) => (
+            <RuleTest key={rule} rule={rule} day={day} />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

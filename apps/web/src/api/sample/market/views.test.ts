@@ -19,6 +19,20 @@ it("works out the screener from the same bars the chart shows", async () => {
   expect(row?.rsi_14).toBeCloseTo(rsi(closes, 14).at(-1) ?? 0, 3);
   expect(row?.high_52w).toBe(Math.max(...year.map((bar) => bar.high)));
   expect(row?.low_52w).toBe(Math.min(...year.map((bar) => bar.low)));
+  const usual = bars.slice(-21, -1).reduce((sum, bar) => sum + bar.volume, 0) / 20;
+  expect(row?.volume_ratio).toBeCloseTo((row?.volume ?? 0) / usual, 8);
+});
+
+it("makes up a delivery share and flows, the same all day, under the mark of a sample", async () => {
+  const api = testApi();
+  const { rows, flows, meta } = await api.getScreener();
+  expect(meta.synthetic).toBe(true);
+  const shares = rows.map(({ delivery_pct }) => delivery_pct ?? 0);
+  expect(Math.min(...shares)).toBeGreaterThanOrEqual(20);
+  expect(Math.max(...shares)).toBeLessThanOrEqual(80);
+  expect(new Set(shares).size).toBeGreaterThan(10);
+  expect(flows).not.toBeNull();
+  expect((await testApi().getScreener()).flows).toEqual(flows);
 });
 
 it("sums up the market from the same quotes, each company once", async () => {

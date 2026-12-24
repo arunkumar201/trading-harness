@@ -23,8 +23,11 @@ MARK = "zzmark"
 PERSON = f"{MARK}-person"
 V1 = "/api/v1"
 
-# Streams never end, and the rest would end this session or belongs to whoever runs the server.
-NOT_HERE = re.compile(r"/stream$|/session$|/platform/|/tools/\{name\}$|/account/(sessions|close)$")
+# Streams never end, and the rest would end this session or belongs to whoever runs the server. A
+# test of a lead rule is the same for every organisation: market prices and no customer's data.
+NOT_HERE = re.compile(
+    r"/stream$|/session$|/platform/|/tools/\{name\}$|/account/(sessions|close)$|/leads/rule-tests/"
+)
 BODIES: dict[str, dict[str, Any]] = {
     "PATCH /users/{name}": {"role": "viewer"},
     "PATCH /chat/conversations/{conversation_id}": {"title": "Mine now"},

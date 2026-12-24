@@ -14,6 +14,8 @@ import { accountSnapshot } from "@/api/http/paper-shapes";
 import { backtestMetrics, backtestRun } from "@/api/http/research-shapes";
 import { serverAlerts } from "@/api/http/tool-shapes";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { ScreenCard } from "@/features/screener/screen-card";
+import { screenResult } from "@/features/screener/screen-result";
 import { sessionsText } from "@/lib/forecast-words";
 import { labelOf, toKey } from "@/lib/instrument";
 import { useIntents } from "@/workspace/preferences";
@@ -116,6 +118,10 @@ function draw(tool: ToolCallView): Drawn | null {
     case "scan_live_analysis": {
       const rows = read(tool, scanRows)?.rows;
       return rows?.length ? { title: "By technical score", body: <ScanView rows={rows} /> } : null;
+    }
+    case "screen_stocks": {
+      const data = read(tool, screenResult);
+      return data && { title: "Screener filters", body: <ScreenCard data={data} /> };
     }
     case "get_stock_forecast": {
       const data = read(tool, stockForecasts);

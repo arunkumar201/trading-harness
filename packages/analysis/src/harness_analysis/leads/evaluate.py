@@ -59,6 +59,14 @@ _NSE_FEES = (
 _LOCKED_MOVE = 0.019
 
 
+CHARGES = (
+    f"NSE delivery charges as they were on each day, without brokerage: {_STT:.1%} transaction tax "
+    f"on both sides, {_STAMP_BUY:.3%} stamp duty on the way in, exchange and SEBI fees with "
+    f"{_GST:.0%} GST, and ₹{_DP_PER_SELL} for each stock on the way out."
+)
+"""What ``DeliveryCharges`` takes, in words."""
+
+
 class LookAhead(ValueError):
     """The rule answers differently when it can see later prices."""
 
@@ -282,7 +290,7 @@ def evaluate(
         picked[i] = _pick(rule, panel, i, known)
     return Report(
         meta=meta,
-        data_version=_version(panel, announcements),
+        data_version=data_version(panel, announcements),
         first=days[rows[0]].date(),
         last=days[rows[-1]].date(),
         days=len(rows),
@@ -359,7 +367,8 @@ def _worst_run(by_day: dict[date, list[LeadReturn]]) -> WorstRun | None:
     return max(runs, key=lambda run: (run.days, -run.difference), default=None)
 
 
-def _version(panel: Panel, announcements: Sequence[Announcement]) -> str:
+def data_version(panel: Panel, announcements: Sequence[Announcement] = ()) -> str:
+    """A hash of every price and announcement, so that a corrected one gives another version."""
     seen = hashlib.sha256()
     close = panel["close"]
     seen.update(repr([str(d) for d in close.index]).encode())
@@ -393,18 +402,21 @@ def _lines(report: Report) -> Iterator[str]:
         yield from _horizon_lines(result)
     yield ""
     yield "Read this with care:"
-    yield "- Companies that left the exchange may be missing, which makes the past look better."
-    yield (
-        "- Leads of one day move together, and leads of nearby days share their holding days. So "
-        "the real error is larger than the plain one."
-    )
-    yield (
-        f"- Each lead is ₹{ORDER_VALUE:,} bought at the exact open and sold at the exact close. "
-        "The gap between buying and selling prices is not counted."
-    )
-    yield "- Days before April 2023 pay the charges of April 2023."
-    for issue in meta.issues:
-        yield f"- {issue}"
+    for caution in cautions(report):
+        yield f"- {caution}"
+
+
+def cautions(report: Report) -> list[str]:
+    """What the figures leave open. Show it wherever they show."""
+    return [
+        "Companies that left the exchange may be missing, which makes the past look better.",
+        "Leads of one day move together, and leads of nearby days share their holding days. So "
+        "the real error is larger than the plain one.",
+        f"Each lead is ₹{ORDER_VALUE:,} from the exact open to the exact close. The gap between "
+        "buying and selling prices is not counted.",
+        "Days before April 2023 pay the charges of April 2023.",
+        *report.meta.issues,
+    ]
 
 
 def _horizon_lines(result: HorizonResult) -> Iterator[str]:

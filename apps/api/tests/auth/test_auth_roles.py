@@ -399,6 +399,7 @@ WRITES: dict[str, dict[str, Any]] = {
     "list_audit_log": {},
     "propose_alert": {},
     "propose_watchlist_change": {},
+    "screen_stocks": {},
 }
 
 
