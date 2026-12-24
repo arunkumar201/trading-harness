@@ -753,7 +753,7 @@ class ModelRow(Base):
     train_end: Mapped[date] = mapped_column(Date)
     scores: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
     # The whole card with its test report, so that the API needs no model folder. Empty in rows from
-    # before migration 0021. Large, so it is read only when asked for.
+    # before migration 0083. Large, so it is read only when asked for.
     card: Mapped[dict[str, Any] | None] = mapped_column(JsonColumn, deferred=True)
     approved: Mapped[bool]
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
