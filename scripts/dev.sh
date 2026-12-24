@@ -47,6 +47,11 @@ if $postgres; then
   start_database "${dev_db[@]}"
   DATABASE_URL="postgresql://harness_app:$(setting APP_DB_PASSWORD "")@127.0.0.1:$(setting DEV_DB_PORT 5433)/harness"
   export DATABASE_URL
+  # As in Docker, only the migrations sign in as the owner of the tables. After a new migration,
+  # start this script again.
+  DATABASE_URL="postgresql://harness_migrate:$(setting MIGRATION_DB_PASSWORD "")@127.0.0.1:$(setting DEV_DB_PORT 5433)/harness" \
+    uv run --all-packages python -m harness_api.migrations || die "The migrations failed."
+  export AUTO_MIGRATE=false
   # With a PostgreSQL, core runs, and it alone writes the account.
   CORE_URL="http://127.0.0.1:$(setting CORE_PORT 8001)"
   export CORE_URL

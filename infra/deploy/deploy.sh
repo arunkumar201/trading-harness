@@ -66,6 +66,9 @@ trap 'rmdir "$state/lock"' EXIT
 
 record() { printf '%s %s %s %s\n' "$(date -u +%FT%TZ)" "$1" "${CODE_VERSION:-unknown}" "${force:+forced: $force}" >>"$state/releases.log"; }
 
+# Fills in what a newer version added, such as MIGRATION_DB_PASSWORD, and changes no value that is set.
+scripts/setup.sh --env-only
+
 use "$release"
 for ref in "$API_IMAGE" "$WEB_IMAGE"; do
   docker pull --quiet "$ref" >/dev/null || die "Can't pull $ref. Nothing was changed."
@@ -89,20 +92,14 @@ ensure_network
 # PostgreSQL has no released image: it is built here, from infra/backup, to hold the backup tools.
 docker compose build postgres backup || die "Can't build the PostgreSQL image. Nothing was changed."
 docker compose up --detach --no-build --wait postgres redis || die "PostgreSQL or Redis did not start."
+# An older database lacks the login of the migrations. The release that runs keeps its rights.
+docker compose exec -T postgres sh <infra/postgres/roles.sh >/dev/null ||
+  die "Could not make the database roles. Look at: docker compose logs postgres"
 
 # 1. Migrate, while the old release still runs. Migrations must be backward compatible.
 if ! $rollback; then
-  docker compose run --rm --no-deps api python -c '
-import asyncio
-from harness_api.db import create_engine, migrate
-from harness_api.settings import Settings
-
-async def main() -> None:
-    engine = create_engine(Settings().database_url.get_secret_value())
-    await migrate(engine)
-    await engine.dispose()
-
-asyncio.run(main())' || die "The migration failed, so the running release was left as it is."
+  docker compose run --rm --no-deps migrate python -m harness_api.migrations ||
+    die "The migration failed, so the running release was left as it is."
 fi
 
 # 2. Halt paper trading. Only a logged-in person can start it again, so this script never does.
