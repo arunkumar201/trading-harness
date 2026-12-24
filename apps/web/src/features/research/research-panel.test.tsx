@@ -6,6 +6,7 @@ import type { ResearchStatus, ToolResult } from "@/api/types";
 import { renderPanel, signedInAs } from "@/test/render";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
+import { ResearchPlanView } from "@/features/chat/cards/work";
 import { ResearchPanel } from "./index";
 
 const answer = (data: Record<string, unknown>, summary = "OK."): ToolResult => ({
@@ -329,4 +330,50 @@ it("says when no AI model wrote the report, and which one did", async () => {
   renderPanel(<ResearchPanel />, withReport());
   expect(await screen.findByText(/Written by the AI model/)).toHaveTextContent("test-model");
   expect(screen.queryByRole("note")).toBeNull();
+});
+
+it("lists headlines apart, as not checked, and never as findings", async () => {
+  renderPanel(
+    <ResearchPanel />,
+    withReport({
+      claims: [
+        { text: "A headline", sources: ["news-1"], agent: "news", opinion: true, side: "neutral" },
+      ],
+    }),
+  );
+
+  const headlines = await screen.findByRole("list", { name: "Related headlines" });
+  expect(headlines).toHaveTextContent("A headline");
+  expect(screen.getByRole("heading", { name: "Related headlines, not checked" })).toBeVisible();
+  expect(screen.queryByRole("list", { name: "Other claims" })).not.toBeInTheDocument();
+});
+
+it("starts only the researchers ticked on a plan, and only on the press", async () => {
+  const start = vi.fn(() => answer({ run_id: "a", status: "queued" }));
+  const { user } = renderPanel(
+    <ResearchPlanView
+      plan={{
+        symbol: "TCS",
+        question: "",
+        steps: ["price", "news"].map((name) => ({
+          name,
+          title: name,
+          does: "Reads",
+          sources: ["Prices"],
+          optional: name === "news",
+        })),
+        reviewer: "A reviewer then checks every claim.",
+        gaps: [],
+        cost: "Free: no AI model is used.",
+      }}
+    />,
+    backend({ start_research: start, list_research_runs: () => answer({ runs: [] }) }),
+  );
+  expect(screen.getByRole("checkbox", { name: /price/ })).toBeDisabled();
+  await user.click(screen.getByRole("checkbox", { name: /news/ }));
+  expect(start).not.toHaveBeenCalled();
+
+  await user.click(screen.getByRole("button", { name: "Start research" }));
+
+  expect(start).toHaveBeenCalledWith({ symbol: "TCS", question: "", researchers: ["price"] });
 });

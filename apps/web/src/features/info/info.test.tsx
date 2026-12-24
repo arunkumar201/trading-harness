@@ -137,3 +137,9 @@ it("shows an empty state on /start when there are no steps", async () => {
   });
   expect(await screen.findByText("Nothing to set up")).toBeVisible();
 });
+
+it("keeps the menu of help and notice pages", async () => {
+  show("/help");
+  const menu = await screen.findByRole("navigation", { name: "Help and notices" });
+  expect(within(menu).getByRole("link", { name: "Status" })).toBeVisible();
+});

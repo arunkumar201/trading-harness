@@ -340,3 +340,64 @@ test("arranges the sections, saves them as a layout and has them back after a re
   const x = async (target: typeof trade) => (await target.boundingBox())?.x ?? 0;
   expect(await x(ai)).toBeLessThan(await x(trade));
 });
+
+for (const width of ["expanded", "collapsed"] as const) {
+  test(`scrolls the ${width} sidebar down to its last link, never sideways`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 600 });
+    await open(page);
+    if (width === "collapsed") {
+      await page.getByRole("banner").getByRole("button", { name: "Toggle navigation" }).click();
+    }
+    const nav = page.getByRole("complementary", { name: "Workspace navigation" });
+    const last = nav.getByRole("link", { name: "Landing Preview" });
+    // These two start closed. The rail shows every item without them.
+    if (width === "expanded") {
+      await nav.getByRole("button", { name: "Settings" }).click();
+      await nav.getByRole("button", { name: "Onboarding & Support" }).click();
+    }
+    // A real wheel, once the sidebar has stopped moving: a script can scroll what a person cannot.
+    await expect
+      .poll(async () => (await nav.boundingBox())?.width)
+      .toBeLessThan(width === "collapsed" ? 60 : 230);
+    await page.mouse.move(28, 300);
+    await page.mouse.wheel(0, 5000);
+    await expect(last).toBeInViewport();
+    const sideways = await nav.evaluate((element) =>
+      [...element.querySelectorAll("*")]
+        .filter((node) => /auto|scroll/.test(getComputedStyle(node).overflowX))
+        .map((node) => node.scrollWidth - node.clientWidth)
+        .filter((extra) => extra > 0),
+    );
+    expect(sideways).toEqual([]);
+  });
+}
+
+test("has search, Assistant and Goals on an account page", async ({ page }) => {
+  await page.goto("/account");
+  const banner = page.getByRole("banner");
+  await expect(banner.getByRole("button", { name: /Search or run/ })).toBeVisible();
+  await banner.getByRole("button", { name: "Goals" }).click();
+  await expect(page).toHaveURL(/workspace\?view=goals/);
+});
+
+for (const width of [320, 768, 1024, 1440]) {
+  test(`keeps the top bar inside a window ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 700 });
+    for (const path of ["/", "/workspace?view=assistant", "/account"]) {
+      await page.goto(path);
+      const banner = page.getByRole("banner");
+      await expect(banner.getByRole("button", { name: /Search or run/ })).toBeVisible();
+      await expect(banner.getByRole("button", { name: "Stop trading" })).toBeInViewport({
+        ratio: 1,
+      });
+      await expect(banner.getByTitle("Your account")).toBeInViewport({ ratio: 1 });
+      await expect(banner.getByRole("button", { name: "More actions" })).toBeVisible({
+        visible: width < 640,
+      });
+      const extra = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(extra, path).toBe(0);
+    }
+  });
+}

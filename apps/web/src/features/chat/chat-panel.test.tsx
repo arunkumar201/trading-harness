@@ -578,3 +578,48 @@ it("offers a way back down only when the reader has scrolled up", async () => {
   expect(list.scrollTop).toBe(1000);
   expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 });
+
+it("edits the last question and sends it in place of the first", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "How is TCS?{Enter}");
+  await chat.emit({ type: "conversation", id: "c1" }, { type: "done", message_id: "m1" });
+  await user.click(screen.getByRole("button", { name: "Edit question" }));
+  const edit = screen.getByRole("textbox", { name: "Your question" });
+  await user.clear(edit);
+  await user.type(edit, "How is INFY?{Enter}");
+  expect(chat.requests.at(-1)).toEqual({
+    conversation_id: "c1",
+    message: "How is INFY?",
+    replaces: "How is TCS?",
+  });
+  expect(log().queryByText("How is TCS?")).toBeNull();
+});
+
+const kept = { id: "f1", name: "notes.txt", media_type: "text/plain", size: 5 };
+
+it("adds a file, sends it with the question and shows it on the question", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, {
+    streamChat: chat.streamChat,
+    uploadAttachment: async () => kept,
+    attachmentUrl: (id) => `/files/${id}`,
+  });
+  await user.upload(
+    screen.getByLabelText("Add files", { selector: "input" }),
+    new File(["hello"], "notes.txt", { type: "text/plain" }),
+  );
+  await user.click(await screen.findByRole("button", { name: "Send" }));
+  expect(chat.requests).toEqual([
+    { conversation_id: null, message: "See the attached files.", attachment_ids: ["f1"] },
+  ]);
+  expect(log().getByRole("link", { name: "notes.txt" })).toHaveAttribute("href", "/files/f1");
+});
+
+it("says why a file is not taken, without uploading it", async () => {
+  const uploadAttachment = vi.fn();
+  renderPanel(<ChatPanel />, { uploadAttachment });
+  fireEvent.drop(box(), { dataTransfer: { files: [new File(["MZ"], "run.exe")] } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("run.exe");
+  expect(uploadAttachment).not.toHaveBeenCalled();
+});

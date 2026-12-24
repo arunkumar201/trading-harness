@@ -2,8 +2,8 @@
 
 Only adds, so the version before this one keeps working next to it.
 
-Revision ID: 0103
-Revises: 0102
+Revision ID: 0112
+Revises: 0111
 """
 
 from __future__ import annotations
@@ -13,8 +13,8 @@ from alembic import op
 
 from harness_api.migrations.isolation import any_organisation, isolate, same_organisation
 
-revision = "0103"
-down_revision = "0102"
+revision = "0112"
+down_revision = "0111"
 branch_labels = None
 depends_on = None
 

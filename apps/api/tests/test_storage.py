@@ -76,15 +76,16 @@ async def test_a_migration_that_stops_half_way_can_run_again(database_url: str) 
 
 def test_the_migrations_are_one_line() -> None:
     scripts = ScriptDirectory.from_config(alembic_config())
-    assert scripts.get_heads() == ["0103"]
+    assert scripts.get_heads() == ["0112"]
     assert not [one.revision for one in scripts.walk_revisions() if one.is_merge_point]
 
 
-@pytest.mark.parametrize("released", ["0018", "0026"])
+@pytest.mark.parametrize("released", ["0018", "0026", "0101"])
 async def test_a_database_from_before_the_integrations_gets_them(
     database_url: str, released: str
 ) -> None:
-    """0018 is on main, and 0026 was the newest before the integrations came in as 0080."""
+    """0018 and 0101 were released on main, and 0026 was the newest before the integrations came in
+    as 0080."""
     engine = create_engine(database_url)
     await migrate(engine, released)
     await migrate(engine)

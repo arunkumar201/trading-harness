@@ -169,6 +169,12 @@ class Settings(BaseSettings):
     chat_tool_timeout_seconds: float = Field(default=30.0, gt=0)
     chat_total_timeout_seconds: float = Field(default=120.0, gt=0)
     chat_history_messages: int = Field(default=20, ge=0, le=200)
+    # Files added to a question.
+    chat_file_max_bytes: int = Field(default=5 * 1024 * 1024, ge=1024)  # an image or a PDF
+    chat_text_file_max_bytes: int = Field(default=200 * 1024, ge=1024)
+    chat_message_max_files: int = Field(default=5, ge=1, le=20)
+    chat_message_files_bytes: int = Field(default=10 * 1024 * 1024, ge=1)
+    chat_person_files_bytes: int = Field(default=100 * 1024 * 1024, ge=1)
     chat_tool_result_chars: int = Field(default=6000, ge=500)
 
     # Run queued research inside the API. Turn off where a worker process runs it.

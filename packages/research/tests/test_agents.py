@@ -235,7 +235,8 @@ async def test_a_stock_with_no_sector_says_so(store: SqlRunStore) -> None:
             return [Instrument(symbol=i.symbol, name="", sector="") for i in super().instruments()]
 
     report = await report_on(store, None, provider=NoSectors(end=date(2026, 12, 18)))
-    assert {s.id for s in report.sources if s.id.startswith("company")} == {"company-1"}
+    # With no name there is no identity line, and with no sector nothing else to say.
+    assert not [s for s in report.sources if s.id.startswith("company")]
     assert any(gap.startswith("The sector of ZELQORA") for gap in report.unknown)
 
 
@@ -292,3 +293,32 @@ async def test_a_report_stored_before_sides_were_kept_still_loads(store: SqlRunS
     report = Report.model_validate(old)
     assert {(c.side, c.confidence) for c in report.claims} == {("neutral", "low")}
     assert report.points_to_weigh == []
+
+
+# --- report quality ---------------------------------------------------------------------------
+
+
+async def test_a_stock_with_no_real_name_gets_no_identity_line(store: SqlRunStore) -> None:
+    class SymbolOnly(SyntheticProvider):
+        def instruments(self) -> list[Instrument]:
+            return [
+                Instrument(symbol=i.symbol, name=i.symbol, sector="") for i in super().instruments()
+            ]
+
+    report = await report_on(store, None, provider=SymbolOnly(end=date(2026, 12, 18)))
+    assert not any("ZELQORA is ZELQORA" in s.text for s in report.sources)
+    assert not any(c.agent == "company" for c in report.claims)
+
+
+async def test_news_about_the_whole_market_is_left_out(store: SqlRunStore) -> None:
+    report = await report_on(store, None)
+    titles = [s.title for s in report.sources if s.id.startswith("news-")]
+    assert any("Zelqora" in t for t in titles)
+    assert not any("Sensex" in t for t in titles)
+
+
+async def test_headlines_are_never_findings(store: SqlRunStore) -> None:
+    report = await report_on(store, None)
+    headlines = [c for c in report.claims if all(i.startswith("news-") for i in c.sources)]
+    assert headlines and all(c.side == "neutral" and c.opinion for c in headlines)
+    assert not any(c.text in point for c in headlines for point in report.points_to_weigh)
