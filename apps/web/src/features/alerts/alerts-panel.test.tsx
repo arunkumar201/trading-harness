@@ -106,7 +106,7 @@ it("sets, pauses, resumes and deletes an alert on the backend", async () => {
   expect(useAlerts.getState().alerts).toEqual([]);
 });
 
-it("lists stale feed and daily loss alerts", async () => {
+it("lists stale feed, daily loss and forecast alerts", async () => {
   const alert = {
     status: "active",
     created_at: "2026-12-22T05:30:00Z",
@@ -115,9 +115,11 @@ it("lists stale feed and daily loss alerts", async () => {
   };
   const stale = { kind: "stale_feed", seconds: 90 };
   const loss = { kind: "daily_loss", pct_of_limit: "80" };
+  const forecast = { kind: "forecast_change", points: "10", horizon_sessions: 5 };
   const alerts = [
     { ...alert, id: "a1", name: "Feed", instrument_id: "NSE:TCS", trigger: stale },
     { ...alert, id: "a2", name: "Loss", instrument_id: null, trigger: loss },
+    { ...alert, id: "a3", name: "Model", instrument_id: "NSE:TCS", trigger: forecast },
   ];
   const runTool: HarnessApi["runTool"] = async (name, args) => {
     const answer = await inbox()(name, args);
@@ -125,9 +127,12 @@ it("lists stale feed and daily loss alerts", async () => {
   };
   setup({ runTool });
   const list = await screen.findByRole("list", { name: "Alerts" });
-  const [feed, account] = within(list).getAllByRole("listitem");
+  const [feed, account, model] = within(list).getAllByRole("listitem");
   expect(feed).toHaveTextContent("TCS No price for over 90 s");
   expect(account).toHaveTextContent("Account Today's loss reaches 80.00% of the daily limit");
+  expect(model).toHaveTextContent(
+    "TCS Forecast chance of a rise over 5 sessions changes by 10 points",
+  );
 });
 
 it("says when only sample prices triggered an alert", async () => {

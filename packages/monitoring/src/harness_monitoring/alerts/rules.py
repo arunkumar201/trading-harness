@@ -133,6 +133,16 @@ class DailyLoss(_Model):
     pct_of_limit: Percent = Decimal(80)
 
 
+class ForecastChange(_Model):
+    """A new forecast's chance of a rise is this far from the one before it, up or down."""
+
+    kind: Literal["forecast_change"] = "forecast_change"
+    points: Percent = Decimal(10)
+    """In percentage points: from 50% to 60% is 10."""
+    horizon_sessions: int | None = Field(default=None, ge=1, le=250)
+    """None means the forecasts of every horizon."""
+
+
 class QuietHours(_Model):
     """A daily window in IST. It may run over midnight."""
 
@@ -155,7 +165,14 @@ class QuietHours(_Model):
 
 
 Trigger = Annotated[
-    PriceLevel | PercentMove | VolumeJump | IndicatorCondition | EventMatch | StaleFeed | DailyLoss,
+    PriceLevel
+    | PercentMove
+    | VolumeJump
+    | IndicatorCondition
+    | EventMatch
+    | StaleFeed
+    | DailyLoss
+    | ForecastChange,
     Field(discriminator="kind"),
 ]
 
@@ -190,4 +207,6 @@ class AlertSpec(_Model):
             t = self.trigger
             if not (t.kinds or t.tags or t.keywords or t.min_severity):
                 raise ValueError("an event rule for any instrument needs at least one filter")
+        elif isinstance(self.trigger, ForecastChange) and not self.instrument_id.startswith("NSE:"):
+            raise ValueError("forecasts are made for NSE listings only")
         return self

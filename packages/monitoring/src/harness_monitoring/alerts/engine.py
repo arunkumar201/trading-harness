@@ -23,6 +23,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Any, NamedTuple
 
 from ..calendar import CalendarError, Session, TradingCalendar
@@ -32,7 +33,7 @@ from ..notify.inapp import IN_APP
 from ..notify.outbox import Outbox
 from ..ops.audit import AuditLog
 from ..ops.metrics import Metrics
-from ..types import AccountDay, MarketEvent, Quote
+from ..types import AccountDay, ForecastUpdate, MarketEvent, Quote
 from .bars import Bar, BarBuilder
 from .checks import (
     BarCheck,
@@ -51,6 +52,7 @@ from .rules import (
     AlertSpec,
     DailyLoss,
     EventMatch,
+    ForecastChange,
     IndicatorCondition,
     Interval,
     PercentMove,
@@ -109,7 +111,7 @@ class _Book:
 
 @dataclass(slots=True, eq=False)
 class _EventRule:
-    """A rule that no price drives: news, or the account."""
+    """A rule that no price drives: news, the account or a forecast."""
 
     rule: StoredRule
     keywords: re.Pattern[str] | None
@@ -227,6 +229,20 @@ class AlertEngine:
             self._on_fired()
         return firings
 
+    def on_forecast(self, update: ForecastUpdate) -> tuple[Firing, ...]:
+        """Process one new forecast. Fires at most once for each horizon and session. A database
+        error is raised, so that the caller can send it again; a repeat is harmless."""
+        require_aware(update.received_at)
+        if not (0 <= update.probability <= 1 and 0 <= update.previous <= 1):
+            raise ValueError("a forecast's chances must be from 0 to 1")
+        now = self._clock.now()
+        with self._lock:
+            matches = [r for r in self._event_rules if self._changed(r, update, now)]
+            firings = self._fire_forecast(matches, update, now) if matches else ()
+        if firings and self._on_fired:
+            self._on_fired()
+        return firings
+
     def tick(self) -> tuple[Firing, ...]:
         """Call about once a second: closes finished bars, ends expired rules, sees new rules."""
         fired: list[Firing] = []
@@ -304,7 +320,7 @@ class AlertEngine:
         grouped: defaultdict[str, list[StoredRule]] = defaultdict(list)
         events: list[StoredRule] = []
         for rule in rules.values():
-            if isinstance(rule.spec.trigger, EventMatch | DailyLoss):
+            if isinstance(rule.spec.trigger, EventMatch | DailyLoss | ForecastChange):
                 events.append(rule)
             elif rule.spec.instrument_id is not None:
                 grouped[rule.spec.instrument_id].append(rule)
@@ -398,7 +414,7 @@ class AlertEngine:
                 check = IndicatorCheck(trigger)
             case StaleFeed():
                 check = StaleCheck(trigger)
-            case EventMatch() | DailyLoss():
+            case EventMatch() | DailyLoss() | ForecastChange():
                 return None
         # An outage is counted from when the rule was made, so it is never "already true" then.
         judged = saved is not None or isinstance(check, StaleCheck)
@@ -576,6 +592,13 @@ class AlertEngine:
             seconds=spec.cooldown_seconds
         )
 
+    @staticmethod
+    def _cooling_now(spec: AlertSpec, state: RuleState, now: datetime) -> bool:
+        """For what isn't judged by the time of a price. A sample clock can go back at a restart,
+        and a firing that then lies ahead must not hold the rule back."""
+        fired = state.last_fired_at
+        return fired is not None and fired <= now < fired + timedelta(seconds=spec.cooldown_seconds)
+
     def _save_state(self, runtime: _Runtime, state: RuleState) -> None:
         runtime.state = state
         try:
@@ -729,7 +752,7 @@ class AlertEngine:
         state = entry.states[event.is_sample]
         if (
             not isinstance(trigger, EventMatch)
-            or received < entry.rule.created_at
+            or _before(received, entry.rule, now)
             or (spec.instrument_id is not None and spec.instrument_id not in event.instruments)
             or not event.severity >= trigger.min_severity
             or (trigger.verified_only and not event.verified)
@@ -740,11 +763,45 @@ class AlertEngine:
             return False
         if spec.repeat == "once" and state.episode:
             return False
-        return not self._cooling(spec, state, now)
+        return not self._cooling_now(spec, state, now)
 
     def _fire_event(
         self, matches: Sequence[_EventRule], event: MarketEvent, now: datetime
     ) -> tuple[Firing, ...]:
+        only = event.instruments[0] if len(event.instruments) == 1 else None
+        return self._fire_all(
+            matches,
+            now,
+            title=f"News: {_storable(event.headline)}",
+            body=f"Reported by {_storable(event.source)}, {_ist(event.occurred_at)}."
+            f" {'Confirmed' if event.verified else 'Not confirmed yet'}.",
+            detail={
+                "event_id": event.event_id,
+                "event_kind": event.kind,
+                "severity": event.severity,
+                "verified": event.verified,
+                "source": _storable(event.source),
+            },
+            occurrence=f"event:{event.event_id}",
+            instrument_id=only,
+            market_at=event.occurred_at,
+            is_sample=event.is_sample,
+        )
+
+    def _fire_all(
+        self,
+        matches: Sequence[_EventRule],
+        now: datetime,
+        *,
+        title: str,
+        body: str,
+        detail: dict[str, Any],
+        occurrence: str,
+        instrument_id: str | None,
+        market_at: datetime,
+        is_sample: bool,
+    ) -> tuple[Firing, ...]:
+        """Fire every rule that matched one occurrence. ``instrument_id`` is for a rule without."""
         saved: list[tuple[_EventRule, Firing, RuleState]] = []
         with self._store.db.transaction(durable=True):
             for entry in matches:
@@ -753,35 +810,24 @@ class AlertEngine:
                     rule, now
                 ):
                     continue
-                state = RuleState(True, entry.states[event.is_sample].episode + 1, now)
-                instrument_id = rule.spec.instrument_id or (
-                    event.instruments[0] if len(event.instruments) == 1 else None
-                )
+                state = RuleState(True, entry.states[is_sample].episode + 1, now)
                 firing = self._save(
                     rule,
-                    title=f"News: {_storable(event.headline)}",
-                    body=f"Reported by {_storable(event.source)}, {_ist(event.occurred_at)}."
-                    f" {'Confirmed' if event.verified else 'Not confirmed yet'}.",
-                    detail={
-                        "trigger": "event",
-                        "event_id": event.event_id,
-                        "event_kind": event.kind,
-                        "severity": event.severity,
-                        "verified": event.verified,
-                        "source": _storable(event.source),
-                    },
-                    occurrence=f"event:{event.event_id}",
-                    instrument_id=instrument_id,
+                    title=title,
+                    body=body,
+                    detail={"trigger": rule.spec.trigger.kind, **detail},
+                    occurrence=occurrence,
+                    instrument_id=rule.spec.instrument_id or instrument_id,
                     now=now,
-                    market_at=event.occurred_at,
-                    is_sample=event.is_sample,
+                    market_at=market_at,
+                    is_sample=is_sample,
                     state=state,
                 )
                 if firing is not None:
                     saved.append((entry, firing, state))
         for entry, _, state in saved:
-            entry.states[event.is_sample] = state
-            self._metrics.firings.labels("event").inc()
+            entry.states[is_sample] = state
+            self._metrics.firings.labels(entry.rule.spec.trigger.kind).inc()
         return tuple(firing for _, firing, _ in saved)
 
     # --- the account
@@ -801,41 +847,65 @@ class AlertEngine:
     def _fire_account(
         self, matches: Sequence[_EventRule], account: AccountDay, now: datetime
     ) -> tuple[Firing, ...]:
-        saved: list[tuple[_EventRule, Firing, RuleState]] = []
         loss, limit = account.loss, account.max_daily_loss
-        share = loss * 100 / limit
-        with self._store.db.transaction(durable=True):
-            for entry in matches:
-                rule = entry.rule
-                if not self._store.is_current(rule.rule_id, rule.revision) or self._expired(
-                    rule, now
-                ):
-                    continue
-                state = RuleState(True, entry.states[account.is_sample].episode + 1, now)
-                firing = self._save(
-                    rule,
-                    title=f"Today's loss is {rupees(loss)}, {share:.0f}% of the"
-                    f" {rupees(limit)} daily limit",
-                    body=f"Account figures from {_ist(account.as_of)}.",
-                    detail={
-                        "trigger": "daily_loss",
-                        "loss": str(loss),
-                        "max_daily_loss": str(limit),
-                        "session": account.session.isoformat(),
-                    },
-                    occurrence=f"day:{account.session.isoformat()}",
-                    instrument_id=None,
-                    now=now,
-                    market_at=account.as_of,
-                    is_sample=account.is_sample,
-                    state=state,
-                )
-                if firing is not None:
-                    saved.append((entry, firing, state))
-        for entry, _, state in saved:
-            entry.states[account.is_sample] = state
-            self._metrics.firings.labels("daily_loss").inc()
-        return tuple(firing for _, firing, _ in saved)
+        return self._fire_all(
+            matches,
+            now,
+            title=f"Today's loss is {rupees(loss)}, {loss * 100 / limit:.0f}% of the"
+            f" {rupees(limit)} daily limit",
+            body=f"Account figures from {_ist(account.as_of)}.",
+            detail={
+                "loss": str(loss),
+                "max_daily_loss": str(limit),
+                "session": account.session.isoformat(),
+            },
+            occurrence=f"day:{account.session.isoformat()}",
+            instrument_id=None,
+            market_at=account.as_of,
+            is_sample=account.is_sample,
+        )
+
+    # --- forecasts
+
+    def _changed(self, entry: _EventRule, update: ForecastUpdate, now: datetime) -> bool:
+        spec, trigger = entry.rule.spec, entry.rule.spec.trigger
+        if (
+            not isinstance(trigger, ForecastChange)
+            or spec.instrument_id != update.instrument_id
+            or trigger.horizon_sessions not in (None, update.horizon_sessions)
+            or _before(update.received_at, entry.rule, now)
+        ):
+            return False
+        state = entry.states[update.is_sample]
+        if spec.repeat == "once" and state.episode:
+            return False
+        # Through text, because 0.6 - 0.5 as floats is a little less than 0.1.
+        change = abs(Decimal(str(update.probability)) - Decimal(str(update.previous))) * 100
+        return change >= trigger.points and not self._cooling_now(spec, state, now)
+
+    def _fire_forecast(
+        self, matches: Sequence[_EventRule], update: ForecastUpdate, now: datetime
+    ) -> tuple[Firing, ...]:
+        symbol = update.instrument_id.partition(":")[2]
+        return self._fire_all(
+            matches,
+            now,
+            title=f"{symbol} forecast changed: chance of a rise {update.previous:.1%} before,"
+            f" {update.probability:.1%} now",
+            body=f"Over {update.horizon_sessions} sessions from {update.session:%d %b %Y}, by model"
+            f" {_storable(update.model_version)}. A model's estimate, which can be wrong.",
+            detail={
+                "probability": update.probability,
+                "previous": update.previous,
+                "horizon_sessions": update.horizon_sessions,
+                "session": update.session.isoformat(),
+                "model_version": _storable(update.model_version),
+            },
+            occurrence=f"forecast:{update.horizon_sessions}:{update.session.isoformat()}",
+            instrument_id=update.instrument_id,
+            market_at=update.received_at,
+            is_sample=update.is_sample,
+        )
 
     # --- upkeep
 
@@ -873,9 +943,20 @@ class AlertEngine:
 
     # --- for health checks
 
+    def active(self, kind: str) -> tuple[AlertSpec, ...]:
+        """The rules of one kind that are on, so that a feed can rest while there is none."""
+        with self._lock:
+            return tuple(r.spec for r in self._rules.values() if r.spec.trigger.kind == kind)
+
     def watched_instruments(self) -> tuple[str, ...]:
         """Instruments whose rules need prices."""
         return tuple(self._by_instrument)
+
+
+def _before(received: datetime, rule: StoredRule, now: datetime) -> bool:
+    """Whether something came before the rule was made. A rule from later than now was saved before
+    a restart that took the sample clock back, so it is the older one."""
+    return received < rule.created_at <= now
 
 
 def _ist(at: datetime) -> str:

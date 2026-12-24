@@ -74,6 +74,11 @@ const TRIGGERS: { [K in AlertTrigger["kind"]]: Decode<TriggerOf<K>> } = {
   }),
   stale_feed: object({ kind: oneOf(["stale_feed"]), seconds: number }),
   daily_loss: object({ kind: oneOf(["daily_loss"]), pct_of_limit: decimal }),
+  forecast_change: object({
+    kind: oneOf(["forecast_change"]),
+    points: decimal,
+    horizon_sessions: nullable(number),
+  }),
 };
 
 const trigger: Decode<AlertTrigger> = (value, path) => {

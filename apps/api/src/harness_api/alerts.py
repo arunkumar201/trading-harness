@@ -38,6 +38,7 @@ from harness_monitoring.service import MonitoringService
 from harness_monitoring.types import Quote
 from sqlalchemy.exc import SQLAlchemyError
 
+from harness_api.alert_feeds import AlertFeeds
 from harness_api.alert_targets import NAMES, AlertTargets, SwitchedChannel
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller
 from harness_api.live import Feed
@@ -49,7 +50,6 @@ _RETRY_SECONDS = 5.0
 _LOOK_SECONDS = 5.0
 _STOP_SECONDS = 10.0
 
-_NOT_FED = {"event": "news", "daily_loss": "results of the paper account"}
 _NO_FORECASTS = frozenset(
     ("list_forecasts", "get_forecast", "get_forecast_scorecard", "list_model_states")
 )
@@ -96,6 +96,8 @@ class Alerts:
         prices: Feed | None,
         channels: Iterable[SwitchedChannel] = (),
         settings: Iterable[Channel] = (),
+        *,
+        feeds: AlertFeeds,
     ) -> None:
         """``settings`` are the channels of the server's settings. One that the organisation set up
         itself takes its place."""
@@ -103,7 +105,8 @@ class Alerts:
         self._channels = tuple(channels)
         self._settings = {channel.name: channel for channel in settings}
         self._targets: object = None
-        not_fed = dict(_NOT_FED)
+        self._feeds = feeds
+        not_fed = dict(feeds.missing)
         if prices is None:
             not_fed |= dict.fromkeys(_FROM_PRICES, "live prices")
         # An alert that can never fire is refused, so that nobody relies on it.
@@ -146,15 +149,17 @@ class Alerts:
         with self._lock_path.open("w") as lock:  # closing it gives the lock back
             if not await self._only_one(lock):
                 return
-            feed = asyncio.create_task(self._feed(self._prices)) if self._prices else None
+            feeding = [asyncio.create_task(self._feeds.run(self.service))]
+            if self._prices is not None:
+                feeding.append(asyncio.create_task(self._feed(self._prices)))
             try:
                 await self.service.run(self._stop)
             except Exception:
                 log.exception("alerts_failed")
             finally:
-                if feed is not None:
+                for feed in feeding:
                     feed.cancel()
-                    await asyncio.gather(feed, return_exceptions=True)
+                await asyncio.gather(*feeding, return_exceptions=True)
 
     async def _only_one(self, lock: TextIO) -> bool:
         """Wait until no other process runs these alerts. False when asked to stop first."""
@@ -214,6 +219,7 @@ def open_alerts(
     provider: MarketDataProvider,
     prices: Feed | None,
     notify: NotifySettings,
+    feeds: AlertFeeds,
 ) -> Alerts:
     path.parent.mkdir(parents=True, exist_ok=True)
     from_settings = outside_channels(notify)
@@ -225,7 +231,7 @@ def open_alerts(
         clock=FeedClock(prices.clock) if prices is not None else None,
         channels=channels,
     )
-    return Alerts(path, service, prices, channels, from_settings)
+    return Alerts(path, service, prices, channels, from_settings, feeds=feeds)
 
 
 class AlertsByOrganisation:

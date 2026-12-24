@@ -226,6 +226,20 @@ class PaperService:
     async def risk(self) -> RiskView:
         return await self.apply(lambda account: account.risk(), "account.refresh")
 
+    async def peek(self) -> RiskView | None:
+        """``risk`` for work in the background: it saves nothing and makes no account.
+
+        None when there is no account yet, or when its books can't be read.
+        """
+        await self._checked()
+        if self.books.status in ("pending", "unreadable"):
+            return None
+        async with self._sessions() as session:
+            _, state = await self._load(session)
+        if state is None:
+            return None
+        return (await asyncio.to_thread(self._work, state, PaperAccount.risk))[0]
+
     async def performance(self) -> PaperPerformance:
         """The equity curve and what follows from it, from the sessions in the saved events."""
 

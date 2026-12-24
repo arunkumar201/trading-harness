@@ -64,5 +64,10 @@ export function triggerText(trigger: AlertTrigger | NewAlert["trigger"]): string
       const share = formatPercent(trigger.pct_of_limit, { signed: false });
       return `Today's loss reaches ${share} of the daily limit`;
     }
+    case "forecast_change": {
+      const { points, horizon_sessions: sessions } = trigger;
+      const over = sessions === null ? "" : ` over ${sessions} session${sessions === 1 ? "" : "s"}`;
+      return `Forecast chance of a rise${over} changes by ${points} points`;
+    }
   }
 }

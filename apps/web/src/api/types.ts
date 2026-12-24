@@ -563,7 +563,9 @@ export type AlertTrigger =
     }
   | { kind: "stale_feed"; seconds: number }
   /** `pct_of_limit` is a percentage of the daily loss limit. */
-  | { kind: "daily_loss"; pct_of_limit: number };
+  | { kind: "daily_loss"; pct_of_limit: number }
+  /** `points` is in percentage points. No horizon means the forecasts of every one. */
+  | { kind: "forecast_change"; points: number; horizon_sessions: number | null };
 
 export interface ServerAlert {
   id: string;

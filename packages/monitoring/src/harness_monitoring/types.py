@@ -74,6 +74,24 @@ class AccountDay:
 
 
 @dataclass(frozen=True, slots=True)
+class ForecastUpdate:
+    """A new forecast beside the one before it, both of one model for one stock and horizon."""
+
+    instrument_id: str
+    session: date
+    """The last trading day whose prices the new forecast used."""
+    horizon_sessions: int
+    probability: float
+    """The chance of a rise, from 0 to 1."""
+    previous: float
+    """The same chance in the forecast before."""
+    model_version: str
+    received_at: datetime
+    """When the new forecast was saved. Timezone-aware."""
+    is_sample: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class DailyBar:
     """One finished daily bar. Every bar in one reply must use the same adjustment basis."""
 

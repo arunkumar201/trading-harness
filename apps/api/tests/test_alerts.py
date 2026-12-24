@@ -75,16 +75,14 @@ async def test_a_live_price_becomes_a_message_in_the_app(connect: Connect) -> No
     ("ticks", "trigger", "missing"),
     [
         (0, ABOVE, "live prices"),
-        (50, {"kind": "daily_loss"}, "results of the paper account"),
+        (0, {"kind": "stale_feed"}, "live prices"),
         (50, {"kind": "event", "keywords": ["merger"]}, "news"),
     ],
 )
 async def test_an_alert_that_could_never_fire_is_refused(
     connect: Connect, ticks: int, trigger: dict[str, Any], missing: str
 ) -> None:
-    alert = {"name": "x", "trigger": trigger}
-    if trigger["kind"] != "daily_loss":
-        alert["instrument_id"] = f"NSE:{SYMBOL}"
+    alert = {"name": "x", "trigger": trigger, "instrument_id": f"NSE:{SYMBOL}"}
     async with connect(live_sample_ticks_per_second=ticks) as client:
         reply = await client.post("/api/v1/tools/create_alert", json={"arguments": alert})
         assert reply.status_code == 400

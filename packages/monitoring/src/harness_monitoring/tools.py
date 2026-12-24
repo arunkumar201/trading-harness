@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from .alerts.rules import AlertSpec, InstrumentId
+from .alerts.rules import AlertSpec, EventMatch, InstrumentId
 from .alerts.store import AlertExpiredError, AlertLimitError, StoredRule, UnknownAlertError
 from .forecasts.ledger import StoredForecast, UnknownForecastError
 from .forecasts.model_state import ModelState
@@ -110,15 +110,16 @@ class MonitoringTools:
         self, service: MonitoringService, *, not_fed: Mapping[str, str] | None = None
     ) -> None:
         """``not_fed`` maps each trigger kind that the app sends no data for to what is missing.
-        Such an alert could never fire, so ``create_alert`` refuses it."""
+        ``verified_event`` is for news alerts that wait for confirmed news. ``create_alert``
+        refuses such an alert, because it could never fire."""
         self._service = service
         self._not_fed = not_fed or {}
         self.all: tuple[MonitoringTool, ...] = (
             MonitoringTool(
                 "create_alert",
                 "Create an alert on a price level, a percent move, a volume jump, a technical"
-                " indicator, news, a stopped price feed or the day's loss. It only notifies; it"
-                " never places an order. Instruments look like NSE:RELIANCE.",
+                " indicator, news, a stopped price feed, the day's loss or a changed forecast. It"
+                " only notifies; it never places an order. Instruments look like NSE:RELIANCE.",
                 AlertSpec,
                 self._create,
                 changes_state=True,
@@ -220,7 +221,11 @@ class MonitoringTools:
     # --- alerts
 
     def _create(self, spec: AlertSpec, actor: str) -> ToolOutput:
-        if missing := self._not_fed.get(spec.trigger.kind):
+        trigger = spec.trigger
+        missing = self._not_fed.get(trigger.kind)
+        if missing is None and isinstance(trigger, EventMatch) and trigger.verified_only:
+            missing = self._not_fed.get("verified_event")
+        if missing:
             raise MonitoringToolError(
                 f"That alert could never fire: this app gives alerts no {missing}."
             )

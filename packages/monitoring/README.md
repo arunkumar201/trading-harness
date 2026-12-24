@@ -28,6 +28,7 @@ background = asyncio.create_task(service.run(stop))  # sending, bar closes, scor
 service.on_quote(quote)  # each live price, on the same event loop
 service.on_event(event)  # each news item or filing; raises if it can't be saved: send it again
 service.on_account(account_day)  # after each change in the account's value, for daily_loss alerts
+service.on_forecast(update)  # each new forecast beside the one before, for forecast_change alerts
 service.record_forecast(record, actor="prediction")
 
 async with service.inbox.subscribe(after_seq=last_seen) as items:  # WebSocket or SSE
@@ -60,8 +61,10 @@ service.metrics.render()  # for /metrics, Prometheus text
 ## In the app
 
 `apps/api/src/harness_api/alerts.py` runs the service in the API process and feeds it live prices. It
-passes `not_fed` for what it has no feed for yet, news and the account, and `create_alert` refuses
-alerts on those. An alert made without `channels` goes to the inbox and every channel that is set up.
+`alert_feeds.py` beside it adds the paper account, the stored news and the new forecasts. The app
+passes `not_fed` for what it has no feed for, such as news without WorldMonitor, and `create_alert`
+refuses alerts on those. An alert made without `channels` goes to the inbox and every channel that is
+set up.
 
 ## Alerts
 
@@ -74,10 +77,11 @@ alerts on those. An alert made without `channels` goes to the inbox and every ch
 | `event` | news matches the kinds, tags, whole words, severity or stock you gave |
 | `stale_feed` | the market is open and no price has come for longer than your limit, 30 s to 1 h |
 | `daily_loss` | the day's loss is 80% (or your share) of the daily loss limit; once a session |
+| `forecast_change` | the chance of a rise moved by 10 points (or yours) since the forecast before |
 
 `quiet` (`start` and `end`, in IST) keeps an alert to the in-app inbox inside that window, unless it
-is `critical`. Nothing is sent to the other channels later. A forecast change needs no rule: the
-thesis check already raises it once.
+is `critical`. Nothing is sent to the other channels later. When the price or the news speaks
+against a saved forecast, the thesis check says so once, without a rule.
 
 - **Once per occurrence.** A rule fires, then waits until the condition has clearly ended. The firing,
   the rule's state, the notification and the audit entry are saved in one transaction, and the

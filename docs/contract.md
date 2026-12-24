@@ -380,7 +380,9 @@ with the routes below. Alerts are tools, run with
 
 ```jsonc
 // AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":"above|below","level"}
-//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|indicator|stale_feed,
+//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|indicator|stale_feed
+//   |{"kind":"daily_loss","pct_of_limit"?:80}|{"kind":"event","kinds"?,"tags"?,"keywords"?,"min_severity"?:0}
+//   |{"kind":"forecast_change","points"?:10,"horizon_sessions"?},
 //   "severity"?,"channels"?,"repeat"?:"once|every","expires_at"?,"quiet"?, ...}
 // Alert = AlertSpec with every field, and {"id","status":"active|paused|done|archived","created_at","fired_on_sample":bool}.
 //   Decimals are text. A sample price fires a "once" alert once but leaves it active, since it still waits for a real price.
@@ -408,7 +410,15 @@ with the routes below. Alerts are tools, run with
 - E-mail leaves through the server's own mail server, so nobody names a host. A webhook must be https and on the public internet. That is
   looked at when it is saved and again at every send, which goes to the address that was checked, and redirects are not followed.
 - The first organisation's own target takes the place of the one in the settings.
-- `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. Without live prices, all are, and the `monitoring` service says `not_configured`, so the web app keeps price alerts in the browser.
+- `daily_loss` has no `instrument_id`. It looks at the paper account of the organisation, and fires once a day when the loss reaches `pct_of_limit`
+  percent of `max_daily_loss`. The account moves on daily closes, so a loss shows when the day's prices are in. One that comes in after midnight raises nothing.
+- `event` looks at the stored news and fires once for each story. `kinds` are the categories of a `StoredEvent`, `tags` its country, such as `IN`, and
+  `min_severity` counts low as 0.3, medium 0.6 and high 1. With an `instrument_id` the story must be linked to that stock. It is refused (400) without
+  `WORLDMONITOR_URL`, and with `verified_only`, because no second source confirms news yet.
+- `forecast_change` needs an NSE `instrument_id`. It fires once for each horizon and session, when the chance of a rise in the forecast that the app shows
+  moved by `points` percentage points or more from the same model's forecast before. A slow drift over many sessions raises nothing.
+- An alert on a price, a volume, an indicator or a stopped feed is refused (400) without live prices. The `monitoring` service then says `not_configured`,
+  and the web app keeps price alerts in the browser.
 - One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
 - From the chat, alerts can be read but not changed.
 
