@@ -144,8 +144,27 @@ async def test_from_the_switch_to_the_screen(connect: Connect, monkeypatch: Any)
         assert (await client.get(SERIES)).status_code == 409
 
 
-async def test_it_needs_setup_until_the_service_answers(connect: Connect, monkeypatch: Any) -> None:
+async def test_without_its_service_it_shows_a_sample_beside_made_up_prices(
+    connect: Connect,
+) -> None:
     async with connect() as client:
+        body = {"revision": 0, "enabled": True, "settings": {"chat_may_read": True}}
+        assert (await client.patch(SWITCH, json=body)).is_success
+        assert client.services.integrations.state("openbb") == "degraded"
+        listed = (await client.get(SERIES)).json()
+        assert listed["meta"]["synthetic"] and "made up" in listed["meta"]["notice"]
+        assert all(row["title"].startswith("Sample: ") for row in listed["series"])
+        assert all(row["value"] and len(row["recent"]) == 30 for row in listed["series"])
+        one = (await client.get(f"{SERIES}/DCOILBRENTEU?days=90")).json()
+        assert one["meta"]["synthetic"] and 60 < len(one["points"]) < 70 and one["links"]
+        run = await client.post(
+            "/api/v1/tools/get_macro_series", json={"arguments": {"series_id": "FEDFUNDS"}}
+        )
+        assert run.json()["synthetic"] and run.json()["source"] == "Sample macro series"
+
+
+async def test_it_needs_setup_until_the_service_answers(connect: Connect, monkeypatch: Any) -> None:
+    async with connect(market_provider="bhavcopy") as client:
         body = {"revision": 0, "enabled": True, "settings": {"terms_checked": True}}
         view = (await client.patch(SWITCH, json=body)).json()
         assert "OPENBB_URL" in view["detail"] or view["state"] == "starting"

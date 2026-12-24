@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from harness_api.openbb.client import OpenBBClient
     from harness_api.openbb.connector import MacroConnector
     from harness_api.services import Services
+    from harness_api.settings import Settings
 
 ID = "openbb"
 
@@ -53,6 +54,12 @@ class OpenBBSettings(IntegrationSettings):
         return [name for name in names if getattr(self, name)]
 
 
+def shows_sample(env: Settings) -> bool:
+    from harness_api.integrations.switches import on_sample
+
+    return on_sample(SPEC, env)
+
+
 def _client(services: Services, chosen: OpenBBSettings) -> OpenBBClient:
     from harness_api.openbb.client import OpenBBClient
 
@@ -76,6 +83,16 @@ async def _connect(services: Services, chosen: OpenBBSettings) -> MacroConnector
     from harness_api.openbb.store import MacroStore
     from harness_api.worker.queue import JobQueue
 
+    if shows_sample(services.settings):
+        from harness_api.openbb.sample import SampleStore
+
+        return MacroConnector(
+            None,
+            SampleStore(),
+            JobQueue(services.sessions),
+            chosen.groups(),
+            chat=chosen.chat_may_read,
+        )
     _need_terms(chosen)
     store, queue = MacroStore(services.sessions), JobQueue(services.sessions)
     client = _client(services, chosen)
@@ -86,6 +103,10 @@ async def _check(services: Services, chosen: OpenBBSettings) -> tuple[Health, st
     """Its version, its sources, and one real series, so a missing FRED key shows."""
     from datetime import UTC, datetime, timedelta
 
+    if shows_sample(services.settings):
+        from harness_api.openbb.sample import DETAIL
+
+        return Health.DEGRADED, DETAIL
     _need_terms(chosen)
     client = _client(services, chosen)
     try:
@@ -112,7 +133,7 @@ def _jobs(services: Services) -> Mapping[str, IntegrationJob]:
         MacroStore(services.sessions),
         lambda: chosen_series(chosen().groups()),
     )
-    return {job.KIND: IntegrationJob(run, job.plan)}
+    return {job.KIND: IntegrationJob(run, None if shows_sample(services.settings) else job.plan)}
 
 
 def _router() -> APIRouter:
@@ -143,6 +164,7 @@ SPEC = IntegrationSpec(
     ),
     setup="Put FRED_API_KEY in .env and run scripts/openbb.sh on the server. It installs OpenBB in "
     "a folder of its own, fills in these values and starts it. Then restart this app.",
+    has_sample=True,
     processes=("api", "worker"),
     connect=_connect,
     check=_check,

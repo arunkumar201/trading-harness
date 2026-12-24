@@ -132,7 +132,7 @@ export function IntegrationDrawer({ integration: listed, onClose }: Props) {
               {action.busy && "Working"}
               {!action.busy &&
                 test &&
-                `${test.ok ? "It answers." : "The test failed."} ${test.detail}`}{" "}
+                `${test.ok ? "It works." : "The test failed."} ${test.detail}`}{" "}
               {done}
             </p>
             {asks === "on anyway" && (

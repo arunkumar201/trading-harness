@@ -234,7 +234,9 @@ async def test(
     switch = switch_of(spec, row, services.settings)
     settings = _settings(spec, switch, wanted.settings)
     health, detail = await ask_service(services, spec, settings)
-    return IntegrationTestResult(ok=health is Health.OK, health=health, detail=detail)
+    return IntegrationTestResult(
+        ok=health in (Health.OK, Health.DEGRADED), health=health, detail=detail
+    )
 
 
 def _changed_meanwhile() -> ApiError:

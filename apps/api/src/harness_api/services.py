@@ -386,7 +386,7 @@ async def build_services(
         runner.run,
         chat_model=model,
         model_name=settings.gemini_model,
-        live_news=lambda: integrations.is_on("worldmonitor"),
+        live_news=lambda: integrations.is_on("worldmonitor") and not worldmonitor.on_sample,
         trace_id=trace_id,
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,

@@ -191,8 +191,8 @@ async def test_the_test_button_saves_nothing(connect: Connect) -> None:
         assert view["revision"] == 0 and view["settings"]["timeout_seconds"] == 5
 
 
-async def test_without_its_address_it_needs_setup(connect: Connect) -> None:
-    async with connect() as client:
+async def test_without_its_address_it_needs_setup_beside_real_prices(connect: Connect) -> None:
+    async with connect(market_provider="bhavcopy") as client:
         view = await turn(client, True)
         assert view["processes"][0]["state"] == "needs_setup"
         assert "WORLDMONITOR_URL" in view["detail"]
@@ -200,6 +200,32 @@ async def test_without_its_address_it_needs_setup(connect: Connect) -> None:
         (shown,) = [item for item in summary if item["id"] == WM]
         assert shown == {"id": WM, "title": "WorldMonitor", "on": False, "state": "needs_setup"}
         assert "get_world_events" not in await offered(client)
+
+
+async def test_without_its_address_it_shows_a_sample_beside_made_up_prices(
+    connect: Connect,
+) -> None:
+    async with connect() as client:
+        tried = (await client.post(f"{URL}/{WM}/test", json={})).json()
+        assert tried["ok"] and tried["detail"].startswith("Made-up sample prices")
+        view = await turn(client, True)
+        assert view["processes"][0]["state"] == "degraded"
+        assert "get_world_market_data" in await offered(client)
+        run = await client.post(
+            "/api/v1/tools/get_world_market_data", json={"arguments": {"asset_class": "gulf"}}
+        )
+        shown = run.json()
+        assert shown["synthetic"] and [q["symbol"] for q in shown["data"]["quotes"]] == ["SMP-GULF"]
+        # The headlines stay the marked sample ones, and none of them is stored as news.
+        impacts = (await client.get("/api/v1/intelligence/impacts")).json()
+        assert impacts["meta"]["synthetic"]
+        assert (await client.get("/api/v1/intelligence/events")).json()["events"] == []
+
+
+async def test_a_switch_without_its_key_says_so_when_tested(connect: Connect) -> None:
+    async with connect() as client:
+        tried = (await client.post(f"{URL}/research_committee/test", json={})).json()
+        assert not tried["ok"] and "GEMINI_API_KEY" in tried["detail"]
 
 
 async def test_a_database_that_is_away_changes_nothing(connect: Connect) -> None:

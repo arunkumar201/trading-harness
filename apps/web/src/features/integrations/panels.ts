@@ -3,6 +3,8 @@ import type { ComponentType } from "react";
 /** What `src/integrations/<id>/index.tsx` exports as `PANEL`. Load the panel itself with `lazy`. */
 export interface IntegrationPanel {
   title: string;
+  /** What it is for, in a sentence, for whoever finds it off. */
+  about: string;
   panel: ComponentType;
 }
 

@@ -1,5 +1,5 @@
 import type { MacroDetail, MacroList, MacroMeta, MacroSeries } from "../types";
-import { type Decode, flag, list, nullable, number, object, oneOf, text } from "./decode";
+import { flag, list, nullable, number, object, oneOf, text } from "./decode";
 
 const series = object<MacroSeries>({
   id: text,
@@ -15,9 +15,7 @@ const series = object<MacroSeries>({
   old: flag,
 });
 
-const given = object<Omit<MacroMeta, "synthetic">>({ source: text, notice: text, terms_url: text });
-/** The backend never makes these up: without OpenBB it sends none. */
-const meta: Decode<MacroMeta> = (value, path) => ({ ...given(value, path), synthetic: false });
+const meta = object<MacroMeta>({ source: text, notice: text, terms_url: text, synthetic: flag });
 
 export const macroList = object<MacroList>({ series: list(series), meta });
 

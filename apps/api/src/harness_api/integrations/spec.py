@@ -69,6 +69,9 @@ class IntegrationSpec[S: IntegrationSettings]:
     env: tuple[EnvValue, ...] = ()
     setup: str = ""
     """What to do on the server first, such as the script to run."""
+    has_sample: bool = False
+    """It can show made-up figures, marked as such. It does while its address is missing and the
+    prices of the app are made up too, never beside real ones. See ``on_sample``."""
     processes: tuple[ProcessName, ...] = ("api",)
     """The ones that do something with it. It is live when each of them says so."""
 

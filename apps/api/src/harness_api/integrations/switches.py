@@ -101,6 +101,11 @@ def missing_env(spec: AnySpec, env: Settings) -> str | None:
     return f"Missing in .env: {', '.join(names)}. {spec.setup}".strip() if names else None
 
 
+def on_sample(spec: AnySpec, env: Settings) -> bool:
+    """Whether it shows made-up figures, because nobody set it up and nothing here is real yet."""
+    return spec.has_sample and env.market_provider == "synthetic" and bool(missing_env(spec, env))
+
+
 @dataclass(slots=True)
 class Switches:
     process: ProcessName
@@ -208,7 +213,7 @@ class Switches:
     async def _start(self, spec: AnySpec, switch: Switch, *, again: bool) -> Now:
         if not switch.on:
             return Now(switch, False, "off", "Turned off.")
-        if missing := missing_env(spec, self.env):
+        if (missing := missing_env(spec, self.env)) and not on_sample(spec, self.env):
             return Now(switch, False, "needs_setup", missing)
         if switch.problem:
             return Now(switch, False, "error", switch.problem)

@@ -7,7 +7,7 @@ import { type DepthOption, RESEARCH_DEPTHS, type ResearchDepth } from "@/api/typ
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { labelOf } from "@/lib/instrument";
-import { OpenIntegration } from "@/features/integrations";
+import { OpenIntegration, useIntegration } from "@/features/integrations";
 import { formatUsd } from "@/lib/usd";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -116,6 +116,7 @@ interface DepthChoiceProps {
 function DepthChoice({ depth, option, isChosen, onChoose }: DepthChoiceProps) {
   const id = useId();
   const { title, about } = KINDS[depth];
+  const { summary } = useIntegration("research_committee");
   if (!option) return null;
   return (
     <div className="flex items-baseline gap-2">
@@ -135,7 +136,9 @@ function DepthChoice({ depth, option, isChosen, onChoose }: DepthChoiceProps) {
           {option.open ? about : option.reason}
         </p>
         {!option.open && depth === "committee" && (
-          <OpenIntegration id="research_committee">Turn it on</OpenIntegration>
+          <OpenIntegration id="research_committee">
+            {summary?.state === "off" ? "Turn it on" : "See what is missing"}
+          </OpenIntegration>
         )}
       </div>
     </div>

@@ -7,9 +7,9 @@ import { integrationPanel, type IntegrationTab } from "./panels";
 export function IntegrationView({ tab }: { tab: IntegrationTab }) {
   const found = integrationPanel(tab);
   if (!found) return null;
-  const { id, panel: Panel } = found;
+  const { id, about, panel: Panel } = found;
   return (
-    <IntegrationGate id={id}>
+    <IntegrationGate id={id} about={about}>
       <Panel />
     </IntegrationGate>
   );

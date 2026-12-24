@@ -4682,6 +4682,11 @@ export interface components {
             notice: string;
             /** Terms Url */
             terms_url: string;
+            /**
+             * Synthetic
+             * @default false
+             */
+            synthetic: boolean;
         };
         /** MacroPoint */
         MacroPoint: {

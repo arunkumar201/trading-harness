@@ -12,6 +12,8 @@ from pydantic import Field
 
 from harness_api.openbb.client import NoAnswer, OpenBBClient, OpenBBError
 from harness_api.openbb.job import KIND
+from harness_api.openbb.sample import DETAIL, SampleStore, sample_series
+from harness_api.openbb.sample import SOURCE as SAMPLE_SOURCE
 from harness_api.openbb.series import SERIES, Series
 from harness_api.openbb.store import MacroStore, Stored
 from harness_api.worker.queue import JobQueue
@@ -61,17 +63,19 @@ class MacroConnector:
 
     def __init__(
         self,
-        client: OpenBBClient,
-        store: MacroStore,
+        client: OpenBBClient | None,
+        store: MacroStore | SampleStore,
         queue: JobQueue,
         groups: Collection[str],
         *,
         chat: bool,
     ) -> None:
+        """Without a ``client`` it shows the made-up sample."""
         self.client = client
         self._store = store
         self._queue = queue
-        self._series = {series.id: series for series in chosen_series(groups)}
+        chosen = chosen_series(groups) if client else sample_series(groups)
+        self._series = {series.id: series for series in chosen}
         self._chat = chat
         self._answered = False
         self._said: tuple[float, tuple[Health, str]] | None = None
@@ -97,9 +101,11 @@ class MacroConnector:
         ]
 
     async def status(self) -> tuple[Health, str]:
+        if self.client is None:
+            return Health.DEGRADED, DETAIL
         now = time.monotonic()
         if self._said is None or now - self._said[0] > _ASK_AGAIN or self._said[1][0] != Health.OK:
-            self._said = (now, await self._ask())
+            self._said = (now, await self._ask(self.client))
         health, detail = self._said[1]
         if health is Health.OK and (problem := await self._collected()):
             return Health.DEGRADED, problem
@@ -113,9 +119,9 @@ class MacroConnector:
             return None
         return f"{len(failed)} series could not be read last time. {failed[0]}"
 
-    async def _ask(self) -> tuple[Health, str]:
+    async def _ask(self, client: OpenBBClient) -> tuple[Health, str]:
         try:
-            await self.client.verify()
+            await client.verify()
         except NoAnswer as error:
             # One that never answered is still to be set up. One that did has gone away.
             return (Health.DOWN if self._answered else Health.NOT_CONFIGURED), str(error)
@@ -125,7 +131,8 @@ class MacroConnector:
         return Health.OK, "Connected to OpenBB 5 or later."
 
     async def close(self) -> None:
-        await self.client.close()
+        if self.client is not None:
+            await self.client.close()
 
     async def _list(self, args: ListInput) -> ToolResult:
         stored = await self._store.read_many(list(self._series))
@@ -137,7 +144,8 @@ class MacroConnector:
         return ToolResult(
             summary=f"{len(rows)} macro series.",
             data={"series": rows},
-            source=SOURCE,
+            source=SOURCE if self.client else SAMPLE_SOURCE,
+            synthetic=self.client is None,
             as_of=max((row["day"] for row in rows if row["day"]), default=None),
         )
 
@@ -157,7 +165,8 @@ class MacroConnector:
                 "unit": series.unit,
                 "points": [{"date": str(point.day), "value": point.value} for point in points],
             },
-            source=f"{series.owner}, by {SOURCE}",
+            source=f"{series.owner}, by {SOURCE}" if self.client else SAMPLE_SOURCE,
+            synthetic=self.client is None,
             as_of=str(points[-1].day),
         )
 

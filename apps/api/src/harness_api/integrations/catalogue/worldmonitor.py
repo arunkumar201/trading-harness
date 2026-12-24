@@ -44,6 +44,12 @@ def _defaults(env: Settings) -> WorldMonitorSettings:
     )
 
 
+def _shows_sample(env: Settings) -> bool:
+    from harness_api.integrations.switches import on_sample
+
+    return on_sample(SPEC, env)
+
+
 def _client(services: Services, chosen: WorldMonitorSettings) -> McpClient:
     env = services.settings
     return McpClient(
@@ -57,6 +63,9 @@ def _client(services: Services, chosen: WorldMonitorSettings) -> McpClient:
 async def _connect(services: Services, chosen: WorldMonitorSettings) -> WorldMonitorConnector:
     # The news page reads this connector also while it is off, for the news that is stored.
     connector = services.worldmonitor
+    if _shows_sample(services.settings):
+        connector.on_sample = True
+        return connector
     connector.use(
         _client(services, chosen), ttl=chosen.cache_seconds, page_wait=chosen.page_wait_seconds
     )
@@ -64,6 +73,10 @@ async def _connect(services: Services, chosen: WorldMonitorSettings) -> WorldMon
 
 
 async def _check(services: Services, chosen: WorldMonitorSettings) -> tuple[Health, str]:
+    if _shows_sample(services.settings):
+        from harness_api.worldmonitor.sample import DETAIL
+
+        return Health.DEGRADED, DETAIL
     connector = WorldMonitorConnector(_client(services, chosen), MemoryCache())
     try:
         reading = await connector.events(patient=True)
@@ -76,7 +89,9 @@ def _jobs(services: Services) -> Mapping[str, IntegrationJob]:
     from harness_api.worker.jobs import events
 
     run = events.collect(services.worldmonitor, services.world_events)
-    return {events.KIND: IntegrationJob(run, events.plan)}
+    return {
+        events.KIND: IntegrationJob(run, None if _shows_sample(services.settings) else events.plan)
+    }
 
 
 SPEC = IntegrationSpec(
@@ -99,6 +114,7 @@ SPEC = IntegrationSpec(
     ),
     setup="Run scripts/worldmonitor.sh on the server. It starts WorldMonitor and fills in both "
     "values. Then restart this app.",
+    has_sample=True,
     processes=("api", "worker"),
     on_by_default=lambda env: env.worldmonitor_url is not None,
     defaults=_defaults,
