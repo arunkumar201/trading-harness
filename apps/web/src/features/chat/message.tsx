@@ -4,6 +4,7 @@ import { memo, useState } from "react";
 import { Button } from "@/components/ui/button";
 
 import { AnswerActions } from "./answer-actions";
+import { SentFiles } from "./attachment-list";
 import { ResultCards } from "./cards";
 import { Markdown } from "./markdown-view";
 import { ProposalCard } from "./proposal-card";
@@ -124,6 +125,7 @@ function Question({ message, onEdit }: Pick<MessageProps, "message" | "onEdit">)
   }
   return (
     <div className="ml-6 flex max-w-[85%] flex-col items-end gap-1 self-end">
+      {message.attachments?.length ? <SentFiles files={message.attachments} /> : null}
       <div
         data-question
         className="max-w-full rounded-2xl rounded-br-sm border border-border/60 bg-muted px-4 py-2.5 break-words whitespace-pre-wrap"

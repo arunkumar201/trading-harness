@@ -170,6 +170,7 @@ const conversation: Conversation = {
       tool_calls: [
         { call_id: "1", name: "news", arguments: { a: 1 }, ok: false, result: null, error: "No" },
       ],
+      attachments: [],
       created_at: "2026-12-21T10:00:00Z",
     },
   ],

@@ -1103,11 +1103,13 @@ export type ChatToolCall = From<
   { result: ToolResult | null }
 >;
 
+export type ChatAttachment = From<"ChatAttachment", "id" | "name" | "media_type" | "size">;
+
 export type ChatMessage = From<
   "ChatMessage",
   "id" | "role" | "content" | "created_at",
   { tool_calls: ChatToolCall[] }
->;
+> & { attachments?: ChatAttachment[] | undefined };
 
 export type ConversationSummary = From<
   "ConversationSummary",

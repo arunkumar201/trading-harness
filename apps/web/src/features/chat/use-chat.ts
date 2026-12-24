@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
+import type { ChatAttachment } from "@/api/types";
 
 import {
   editQuestion,
@@ -76,8 +77,8 @@ export function useChat() {
   const toMessages = useCallback(() => viewport.current?.focus(), [viewport]);
 
   const send = useCallback(
-    (text: string) => {
-      const sent = sendMessage(backend, text);
+    (text: string, files: ChatAttachment[] = []) => {
+      const sent = sendMessage(backend, text, {}, files);
       if (sent) {
         setOpenError(null);
         jump();

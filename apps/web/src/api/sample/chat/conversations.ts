@@ -1,5 +1,5 @@
 import { ApiError } from "../../client";
-import type { ChatMessage, Conversation, ConversationSummary } from "../../types";
+import type { ChatAttachment, ChatMessage, Conversation, ConversationSummary } from "../../types";
 import { newId } from "../ids";
 import { isRecord, JsonStore } from "../storage";
 
@@ -79,13 +79,16 @@ export class Conversations {
   }
 
   /** Forgets the last question and its answer when a retry asks the same again. */
-  dropLastTurn(id: string, question: string): void {
+  dropLastTurn(id: string, question: string): ChatAttachment[] {
     const { messages } = this.find(id);
     const at = messages.findLastIndex(({ role }) => role === "user");
-    if (messages[at]?.content !== question) return;
+    const asked = messages[at];
+    if (asked?.content !== question) return [];
     this.items = this.items.map((item) =>
       item.id === id ? { ...item, messages: messages.slice(0, at) } : item,
     );
+    // Chats kept by an earlier version of the app have none.
+    return asked.attachments ?? [];
   }
 
   list(search = ""): ConversationSummary[] {
@@ -106,7 +109,11 @@ export class Conversations {
 
   get(id: string): Conversation {
     const { title, messages } = this.find(id);
-    return { id, title, messages: [...messages] };
+    return {
+      id,
+      title,
+      messages: messages.map((m) => ({ ...m, attachments: m.attachments ?? [] })),
+    };
   }
 
   private find(id: string): Saved {

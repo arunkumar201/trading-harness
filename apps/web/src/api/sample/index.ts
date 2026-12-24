@@ -12,6 +12,7 @@ import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
 import { SAMPLE_RULES } from "./backtest/spec";
 import type { ChatBackend } from "./chat/answers";
+import { SampleFiles } from "./chat/attachments";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
 import { sampleAnnouncementFeed, sampleAnnouncements } from "./announcements";
@@ -81,6 +82,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(work, signal);
 
   let goals: SampleGoals | null = null;
+  const files = new SampleFiles();
   const chatBackend = (): ChatBackend => ({
     ...api,
     draftOrder: (order) => respond(({ drafts }) => drafts.create(order)),
@@ -202,11 +204,15 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
         {
           api: chatBackend(),
           conversations: world().conversations,
+          files,
           pieceMs: Math.min(latencyMs, MAX_PIECE_MS),
         },
         request,
         signal,
       ),
+    uploadAttachment: (file, { signal } = {}) => respond(() => files.add(file), signal),
+    removeAttachment: (id) => respond(() => files.remove(id)),
+    attachmentUrl: (id) => files.url(id),
     listConversations: ({ signal, search = "" } = {}) =>
       respond(({ conversations }) => conversations.list(search), signal),
     renameConversation: (id, title) =>
