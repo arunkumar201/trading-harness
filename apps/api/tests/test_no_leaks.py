@@ -48,6 +48,7 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /brokers/{broker}/connect": {},
     "POST /brokers/{broker}/callback": {"state": "x", "code": "x"},
     "PATCH /goals/{goal_id}": {"paused": True},
+    "PATCH /paper/orders/{order_id}": {"quantity": 1},
     "POST /goals/{goal_id}/runs": {},
     "PUT /assistant/skills/{skill_id}": {"name": "mine-now", "description": "x", "body": "x"},
 }
