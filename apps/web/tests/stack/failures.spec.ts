@@ -80,3 +80,53 @@ test("stops trading, refuses orders and allows them again only when asked", asyn
   await expect(banner(page)).toContainText("Trading: Active");
   await expect(page.getByRole("button", { name: "Review order" })).toBeEnabled();
 });
+
+test.describe("while only the core process is down", () => {
+  // Orders go to a core that refuses the connection. The API, its reads and the prices go on.
+  test.use({
+    settings: {
+      CORE_URL: "http://127.0.0.1:1",
+      CORE_SECRET: "browser-test-core-secret-of-32-chars",
+    },
+  });
+
+  const REASON = "Trading can't be reached, so nothing was changed.";
+
+  test("shows the account, says that no order was placed and lists none", async ({ page }) => {
+    await open(page);
+    await expect(banner(page)).toContainText("Trading: Active");
+    await expect(page.getByRole("region", { name: "Account figures" })).toContainText("₹");
+
+    await buy(page, 2);
+    const ticket = page.getByRole("region", { name: "Trade" });
+    await expect(ticket.getByRole("alert")).toContainText("Not placed: Buy 2 ZELQORA");
+    await expect(ticket.getByRole("alert")).toContainText(REASON);
+    // Nothing is in doubt here, unlike when the whole backend is gone.
+    await expect(ticket).not.toContainText("may have gone through");
+
+    await say(page, "/buy ZELQORA 3");
+    const draft = page.getByRole("group", { name: "Paper order: Buy 3 ZELQORA" });
+    await draft.getByRole("button", { name: /^Confirm/ }).click();
+    await expect(draft).toContainText(`Not placed. ${REASON}`);
+    await expect(draft).not.toContainText(/Waiting|Filled/);
+    await expect(draft.getByRole("button", { name: /^Confirm/ })).toBeEnabled();
+
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      await expect(await showTab(page, "Orders")).toContainText("No orders yet");
+      await expect(await showTab(page, "Positions")).toContainText("You hold no shares");
+    }
+    const { orders } = await (await page.request.get("/api/v1/paper/orders")).json();
+    expect(orders).toEqual([]);
+  });
+
+  test("never claims that trading stopped", async ({ page }) => {
+    await open(page);
+    await page.getByRole("button", { name: "Stop trading" }).click();
+    const warning = page.getByRole("alertdialog", { name: "Trading may not be stopped" });
+    await expect(warning.getByRole("alert")).toContainText(REASON);
+    await warning.getByRole("button", { name: "Go back" }).click();
+    await expect(banner(page)).toContainText("Trading: Active");
+    await expect(banner(page)).not.toContainText("Halted");
+  });
+});
