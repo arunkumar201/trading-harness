@@ -63,6 +63,8 @@ can do. `app/app.tsx` picks the screen from `GET /session`, and the address foll
 | `/sign-in?next=/account`                                            | Password, then the code of someone with two-step sign-in. `next` is only followed on this site |
 | `/setup`                                                            | The first admin, while there is no user. "Not now" is kept in this browser                     |
 | `/account`, `/account/sessions`, `/account/users`, `/account/roles` | The account pages                                                                              |
+| `/account/brokers`                                                  | A person's own brokers, to read only                                                           |
+| `/account/assistants`                                               | Keys with which a person's own assistant reads over MCP                                        |
 | `/`                                                                 | The workspace                                                                                  |
 
 A temporary password, or two-step sign-in that the backend asks for, shows its own screen and nothing else until
@@ -117,6 +119,12 @@ needs https and shows its host, and a claim that its sources don't prove is mark
   (`proposal-card.tsx`). Only a press there makes the change.
 - With no AI model the backend answers plain questions by fixed rules, and the page says that no model is connected.
 
+## Goals
+
+`features/goals` is what the assistant looks at by itself, each day or week (`/?view=goals`). The worker of the backend
+makes the runs, and the sample makes what was due when somebody opens the page. A report is drawn as an answer of the chat,
+with the same steps and cards, so a suggested alert waits for a press there too.
+
 ## The address
 
 The address of the page holds the view, so a reload or a link that someone pastes shows the same. It uses
@@ -135,6 +143,7 @@ The address of the page holds the view, so a reload or a link that someone paste
 | `ai`, `ai_horizon`, `ai_experimental`                                              | the AI view: one stock or rankings, sessions ahead, models on trial |
 | `portfolio`, `orders`                                                              | the view inside Positions, and which orders show                    |
 | `view=assistant`                                                                   | the assistant with the whole window                                 |
+| `view=goals`, `goal`, `report`                                                     | the goals with the whole window, the open goal and its open report  |
 | `chat`                                                                             | the open chat, in the panel and on the full page                    |
 | `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows                |
 | `activity`, `activity_details`                                                     | the kind of activity in the log, and its technical details          |

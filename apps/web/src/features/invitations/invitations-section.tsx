@@ -132,6 +132,7 @@ export function InvitationsSection() {
                 </span>
                 <span className="block text-muted-foreground">
                   {link.email && <span className="break-all">For {link.email}. </span>}
+                  {link.created_at && `Made ${formatDateTime(link.created_at)}. `}
                   Works until {formatDateTime(link.expires_at)}
                 </span>
               </span>

@@ -1,4 +1,4 @@
-import { expect, type Browser, type Page } from "@playwright/test";
+import { expect, type Browser, type Page, type Request } from "@playwright/test";
 import { createHmac } from "node:crypto";
 
 import { banner, checkAccessibility, PASSWORD, signIn, test } from "./fixtures";
@@ -290,12 +290,21 @@ test("warns before it signs out a screen that nobody uses, and then does", async
   stack,
 }) => {
   await page.clock.install();
+  // Calls sent while someone was at the screen, which count as use when the backend reads them.
+  const inUse = new Set<Request>();
+  page.on("request", (call) => {
+    if (call.url().includes("/api/") && !call.headers()["x-user-idle"]) inUse.add(call);
+  });
+  page.on("response", (answer) => inUse.delete(answer.request()));
+  page.on("requestfailed", (call) => inUse.delete(call));
   await page.goto("/");
   await signIn(page);
   await expect(banner(page)).toContainText("Owner, admin");
   const leave = async () => {
     // Away long enough that the page says so with each call, so none of them counts as use.
     await page.clock.fastForward("01:30");
+    // One that is still on its way would arrive after the hour that passes here in an instant.
+    await expect.poll(() => inUse.size, { message: "earlier calls are answered" }).toBe(0);
     await stack.command("idle");
     await page.clock.fastForward("58:00");
   };

@@ -50,6 +50,7 @@ function Organisations() {
   const action = useAdminAction();
   const button = useRef<HTMLButtonElement>(null);
   const [made, setMade] = useState<{ link: NewLink; title: string } | null>(null);
+  const [added, setAdded] = useState<{ slug: string; name: string } | null>(null);
   const [suspending, setSuspending] = useState<Customer | null>(null);
   const [planOf, setPlanOf] = useQueryState("plan");
   const [closing, setClosing] = useState<Customer | null>(null);
@@ -60,18 +61,30 @@ function Organisations() {
   const planned = data.organisations.find((one) => one.slug === planOf);
   const act = async (work: () => Promise<unknown>) => {
     setMade(null);
+    setAdded(null);
     const done = await action.run(work);
     void refetch();
     void activity.refetch();
     return done;
   };
-  const invite = ({ slug, name }: Customer) =>
+  const invite = ({ slug, name }: Pick<Customer, "slug" | "name">) =>
     act(async () =>
       setMade({ link: await api.inviteAdmin(slug), title: `Link for an admin of ${name}` }),
     );
   return (
     <div className="grid gap-4">
       <ActionResult action={action} button={button} />
+      {added && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-card px-4 py-3"
+        >
+          <p>{added.name} was added. Nobody can sign in there until its first admin has a link.</p>
+          <Button size="sm" disabled={action.busy} onClick={() => void invite(added)}>
+            Make the link for its admin
+          </Button>
+        </div>
+      )}
       {made && <NewLinkBox {...made} onClose={() => setMade(null)} />}
       <ul className="divide-y rounded-lg border bg-card" aria-label="Organisations">
         {data.organisations.map((one) => (
@@ -146,7 +159,11 @@ function Organisations() {
         <NewOrganisation
           busy={action.busy}
           button={button}
-          onAdd={(slug, name) => act(() => api.addOrganisation({ slug, name }))}
+          onAdd={async (slug, name) => {
+            const added = await act(() => api.addOrganisation({ slug, name }));
+            if (added) setAdded({ slug, name });
+            return added;
+          }}
         />
       )}
       <Activity activity={activity} />
@@ -198,6 +215,16 @@ function Organisations() {
     </div>
   );
 }
+
+/** "Acme Capital Ltd." becomes "acme-capital-ltd". */
+const slugOf = (name: string): string =>
+  name
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 32)
+    .replace(/^-|-$/g, "");
 
 /** What operators did to the organisations. What happens inside one is in its own log. */
 function Activity({ activity }: { activity: ReturnType<typeof usePlatformActivity> }) {
@@ -263,7 +290,9 @@ function NewOrganisation({
 }) {
   const id = useId();
   const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
+  // Until somebody types an address, it follows the name.
+  const [typed, setTyped] = useState<string | null>(null);
+  const slug = typed ?? slugOf(name);
   const [problem, setProblem] = useState<string | null>(null);
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -274,7 +303,7 @@ function NewOrganisation({
     setProblem(null);
     if (!(await onAdd(slug, name.trim()))) return;
     setName("");
-    setSlug("");
+    setTyped(null);
   };
   return (
     <form
@@ -308,12 +337,12 @@ function NewOrganisation({
             autoCapitalize="none"
             spellCheck={false}
             value={slug}
-            onChange={(event) => setSlug(event.target.value.toLowerCase())}
+            onChange={(event) => setTyped(event.target.value.toLowerCase())}
             aria-describedby={`${id}-slug-hint`}
             className="h-8 w-64"
           />
           <p id={`${id}-slug-hint`} className="text-muted-foreground">
-            It can’t change later.
+            They sign in at {signInAt(slug || "…")}. It can’t change later.
           </p>
         </div>
       </div>

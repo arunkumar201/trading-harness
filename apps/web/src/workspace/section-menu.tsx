@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 
 import { usePreferences } from "./preferences";
+import { DragGrip } from "./section-drag";
 import {
   COLUMNS,
   hideSection,
@@ -35,36 +36,39 @@ export function SectionMenu({ id }: { id: SectionId }) {
   if (!region) return null;
   const at = sections[region].indexOf(id);
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button size="icon-xs" variant="ghost" aria-label={`Arrange ${SECTION_TITLE[id]}`}>
-          <EllipsisIcon aria-hidden />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {at > 0 && (
-          <DropdownMenuItem onSelect={() => arrange((now) => shiftSection(now, id, -1))}>
-            Move up
+    <span className="inline-flex items-center">
+      <DragGrip id={id} />
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="icon-xs" variant="ghost" aria-label={`Arrange ${SECTION_TITLE[id]}`}>
+            <EllipsisIcon aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {at > 0 && (
+            <DropdownMenuItem onSelect={() => arrange((now) => shiftSection(now, id, -1))}>
+              Move up
+            </DropdownMenuItem>
+          )}
+          {at < sections[region].length - 1 && (
+            <DropdownMenuItem onSelect={() => arrange((now) => shiftSection(now, id, 1))}>
+              Move down
+            </DropdownMenuItem>
+          )}
+          {COLUMNS.filter((column) => column !== region).map((column) => (
+            <DropdownMenuItem
+              key={column}
+              onSelect={() => arrange((now) => moveSection(now, id, column))}
+            >
+              Move to the {COLUMN_TITLE[column]}
+            </DropdownMenuItem>
+          ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => arrange((now) => hideSection(now, id))}>
+            Hide
           </DropdownMenuItem>
-        )}
-        {at < sections[region].length - 1 && (
-          <DropdownMenuItem onSelect={() => arrange((now) => shiftSection(now, id, 1))}>
-            Move down
-          </DropdownMenuItem>
-        )}
-        {COLUMNS.filter((column) => column !== region).map((column) => (
-          <DropdownMenuItem
-            key={column}
-            onSelect={() => arrange((now) => moveSection(now, id, column))}
-          >
-            Move to the {COLUMN_TITLE[column]}
-          </DropdownMenuItem>
-        ))}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem onSelect={() => arrange((now) => hideSection(now, id))}>
-          Hide
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </span>
   );
 }

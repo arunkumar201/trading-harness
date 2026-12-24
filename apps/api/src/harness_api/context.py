@@ -12,8 +12,10 @@ from typing import Literal
 from harness.risk.state import Actor, ActorKind
 
 # session: a person who logged in. token: a script. local: this machine, with no login set up.
+# mcp: a person's own AI assistant, with a key they made; it only reads.
+# goal: what a person asked for in advance, with nobody at the screen; it only reads.
 # anonymous: only the login endpoints. system: the app itself.
-Kind = Literal["session", "token", "local", "anonymous", "system"]
+Kind = Literal["session", "token", "local", "mcp", "goal", "anonymous", "system"]
 # What a person still has to do before their login may do anything else.
 Step = Literal["code", "change_password", "set_up_two_step"]
 
@@ -75,6 +77,8 @@ class Caller:
         if self.user_id:
             return self.user_id
         if self.kind in ("session", "local") and self.role is Role.ADMIN:
+            return OWNER
+        if self.kind in ("mcp", "goal"):  # only the owner's password has no user row
             return OWNER
         return self.kind
 
