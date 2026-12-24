@@ -10,15 +10,11 @@ import { AccountFigures, StopBar } from "@/features/trading";
 
 import { AppShell } from "./app-shell";
 import { AssistantNav } from "./assistant-nav";
-import { CommandPalette } from "./command-palette";
-import { CustomizeDialog } from "./customize-dialog";
 import { useDensity } from "./density";
 import { DesktopLayout } from "./desktop-layout";
-import { LayoutsDialog } from "./layouts/layouts-dialog";
 import { NarrowLayout } from "./narrow-layout";
 import { followOtherTabs } from "./preferences";
 import { useShortcuts } from "./shortcuts";
-import { ShortcutsDialog } from "./shortcuts-dialog";
 import { useMediaQuery } from "./use-media-query";
 import { useUrlSync } from "./use-url-sync";
 import { useWatchlistSync } from "./use-watchlist-sync";
@@ -39,6 +35,7 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
     <AppShell
       inWorkspace
       brandAs="h1"
+      onSignedOut={onSignedOut}
       banners={
         <>
           {/* What the money does stands over every view, the assistant included. */}
@@ -47,15 +44,7 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
           <GuideBar />
         </>
       }
-      overlays={
-        <>
-          <CommandPalette onSignedOut={onSignedOut} />
-          <LayoutsDialog />
-          <CustomizeDialog />
-          <ShortcutsDialog />
-          <AlertWatcher />
-        </>
-      }
+      overlays={<AlertWatcher />}
     >
       {assistant.isOpen || goals.isOpen ? (
         <div className="flex h-full min-h-0 flex-col">

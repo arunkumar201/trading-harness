@@ -23,19 +23,15 @@ import { openPalette } from "./palette-store";
 import { usePreferences } from "./preferences";
 import { StatusMenu } from "./status-menu";
 import { useDark } from "./theme";
+import { useGoTo } from "./use-go-to";
 
 const MODIFIER = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl ";
 
-export function TopBar({
-  inWorkspace = true,
-  brandAs = "h1",
-}: {
-  inWorkspace?: boolean;
-  brandAs?: "h1" | "span";
-}) {
+export function TopBar({ brandAs = "h1" }: { brandAs?: "h1" | "span" }) {
   const dark = useDark();
   const assistant = useAssistantView();
   const goals = useGoalsView();
+  const goTo = useGoTo();
   const setTheme = usePreferences((state) => state.setTheme);
   const BrandTag = brandAs;
 
@@ -53,59 +49,51 @@ export function TopBar({
         {/* The sidebar shows the name. Here it names the page for a screen reader. */}
         <BrandTag className="sr-only">Trading harness</BrandTag>
       </div>
-      {inWorkspace && (
-        <>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={openPalette}
-            aria-keyshortcuts="Meta+K Control+K"
-            className="h-8 justify-start font-normal text-muted-foreground lg:w-48 xl:w-56"
-          >
-            <SearchIcon aria-hidden />
-            <span className="sr-only lg:not-sr-only">Search or run</span>
-            <kbd className="ml-auto hidden rounded bg-muted px-1 py-0.5 font-sans text-2xs text-muted-foreground lg:inline">
-              {MODIFIER}K
-            </kbd>
-          </Button>
-          <Button
-            variant={assistant.isOpen ? "secondary" : "ghost"}
-            size="sm"
-            // On a phone the room is for Stop trading. The chat panel has a button for the full page there.
-            className="hidden h-8 sm:inline-flex"
-            aria-pressed={assistant.isOpen}
-            onClick={assistant.isOpen ? assistant.close : assistant.open}
-          >
-            <SparklesIcon aria-hidden />
-            <span className="sr-only xl:not-sr-only">Assistant</span>
-          </Button>
-          <Button
-            variant={goals.isOpen ? "secondary" : "ghost"}
-            size="sm"
-            className="hidden h-8 sm:inline-flex"
-            aria-pressed={goals.isOpen}
-            onClick={goals.isOpen ? goals.close : goals.open}
-          >
-            <TargetIcon aria-hidden />
-            <span className="sr-only xl:not-sr-only">Goals</span>
-          </Button>
-        </>
-      )}
-      {inWorkspace && <Divider />}
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={openPalette}
+        aria-keyshortcuts="Meta+K Control+K"
+        className="h-8 justify-start font-normal text-muted-foreground lg:w-48 xl:w-56"
+      >
+        <SearchIcon aria-hidden />
+        <span className="sr-only lg:not-sr-only">Search or run</span>
+        <kbd className="ml-auto hidden rounded bg-muted px-1 py-0.5 font-sans text-2xs text-muted-foreground lg:inline">
+          {MODIFIER}K
+        </kbd>
+      </Button>
+      <Button
+        variant={assistant.isOpen ? "secondary" : "ghost"}
+        size="sm"
+        // On a phone the room is for Stop trading. The chat panel has a button for the full page there.
+        className="hidden h-8 sm:inline-flex"
+        aria-pressed={assistant.isOpen}
+        onClick={assistant.isOpen ? assistant.close : () => goTo({ view: "assistant" })}
+      >
+        <SparklesIcon aria-hidden />
+        <span className="sr-only xl:not-sr-only">Assistant</span>
+      </Button>
+      <Button
+        variant={goals.isOpen ? "secondary" : "ghost"}
+        size="sm"
+        className="hidden h-8 sm:inline-flex"
+        aria-pressed={goals.isOpen}
+        onClick={goals.isOpen ? goals.close : () => goTo({ view: "goals" })}
+      >
+        <TargetIcon aria-hidden />
+        <span className="sr-only xl:not-sr-only">Goals</span>
+      </Button>
+      <Divider />
       <StatusMenu />
       <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-1.5">
         <Divider />
         <TradingControls />
-        {inWorkspace && (
-          <>
-            <IconAction
-              label="Customize"
-              icon={SlidersHorizontalIcon}
-              onClick={() => openDialog("customize")}
-            />
-            <IconAction label="Layouts" icon={LayoutDashboardIcon} onClick={openLayouts} />
-          </>
-        )}
+        <IconAction
+          label="Customize"
+          icon={SlidersHorizontalIcon}
+          onClick={() => openDialog("customize")}
+        />
+        <IconAction label="Layouts" icon={LayoutDashboardIcon} onClick={openLayouts} />
         <IconAction
           label={dark ? "Use the light theme" : "Use the dark theme"}
           icon={dark ? SunIcon : MoonIcon}
