@@ -25,6 +25,8 @@ from harness_api.http import ApiError
 
 log = structlog.get_logger("harness_api.billing")
 
+_A_PICTURE = 4_000  # characters: over what a model charges for one image
+
 
 class AiBudgetUsed(ApiError, LimitReached):
     """The refusal of a call. The chat shows its message, and research ends its use of the model
@@ -113,9 +115,24 @@ class AiMeter(AsyncCallbackHandler):
 
 def _length(messages: Sequence[BaseMessage]) -> int:
     return sum(
-        len(str(message.content)) + len(str(getattr(message, "tool_calls", None) or ""))
+        _content_length(message.content) + len(str(getattr(message, "tool_calls", None) or ""))
         for message in messages
     )
+
+
+def _content_length(content: str | list[str | dict[Any, Any]]) -> int:
+    """In characters of English. An attached image or PDF is not billed as the text of its
+    base64: a model charges by the picture or the page."""
+    if isinstance(content, str):
+        return len(content)
+    total = 0
+    for part in content:
+        if isinstance(part, dict) and "base64" in part:
+            pages = len(part["base64"]) // 50 if part.get("type") == "file" else 0
+            total += max(_A_PICTURE, pages)
+        else:
+            total += len(str(part))
+    return total
 
 
 def _tokens(response: LLMResult) -> tuple[int, int] | None:

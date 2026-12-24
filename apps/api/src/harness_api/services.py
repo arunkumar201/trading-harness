@@ -53,6 +53,7 @@ from harness_api.broker_connections import BrokerConnections, BrokerTools
 from harness_api.bus import RedisBus
 from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
+from harness_api.chat.attachments import AttachmentStore, FileLimits
 from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
 from harness_api.chat.proposals import ProposalConnector
@@ -463,6 +464,16 @@ async def build_services(
         options = {**agent_options, "max_steps": steps, "max_tokens": tokens}
         return Agent(model, tools, **options, more_rules=rules)
 
+    attachments = AttachmentStore(
+        sessions,
+        FileLimits(
+            file_bytes=settings.chat_file_max_bytes,
+            text_bytes=settings.chat_text_file_max_bytes,
+            message_files=settings.chat_message_max_files,
+            message_bytes=settings.chat_message_files_bytes,
+            person_bytes=settings.chat_person_files_bytes,
+        ),
+    )
     chat = ChatService(
         conversations,
         runner,
@@ -472,6 +483,7 @@ async def build_services(
         total_timeout=settings.chat_total_timeout_seconds,
         history_messages=settings.chat_history_messages,
         names=names,
+        files=attachments,
     )
     logins = Logins(sessions, audit, settings, billing.check_seats)
     mail, web = Mail(settings, overrides.send_mail), PublicWeb(overrides.company_transport)

@@ -308,6 +308,7 @@ async def _turn(services: Services, case: Case, model: BaseChatModel | None) -> 
         total_timeout=services.settings.chat_total_timeout_seconds,
         history_messages=0,
         names=_names,
+        files=services.chat.files,
     )
     answer, called, results, wrong = "", set[str](), list[dict[str, Any]](), list[str]()
     async for part in chat.stream(None, case.question):

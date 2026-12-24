@@ -645,12 +645,20 @@ class ChatToolCall(BaseModel):
     error: str | None = None
 
 
+class ChatAttachment(BaseModel):
+    id: str
+    name: str
+    media_type: str
+    size: int
+
+
 class ChatMessage(BaseModel):
     id: str
     role: Literal["user", "assistant"]
     content: str
     tool_calls: list[ChatToolCall]
     created_at: datetime
+    attachments: list[ChatAttachment]
 
 
 class ConversationSummary(BaseModel):
@@ -1287,6 +1295,9 @@ class ChatRequest(_Body):
         default=None,
         max_length=8000,
         description="The last question of this chat, to be replaced by this message.",
+    )
+    attachment_ids: list[Annotated[str, Field(max_length=32)]] = Field(
+        default_factory=list, max_length=20, description="Uploaded files that go with it."
     )
 
     @field_validator("message")

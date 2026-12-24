@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping, Sequence
 from typing import Any
 
 import orjson
 import structlog
 
 from harness_api.chat.agent import Agent
+from harness_api.chat.attachments import AttachmentStore
 from harness_api.chat.commands import is_command, run_command
 from harness_api.chat.gate import TurnGate
 from harness_api.chat.turn import Turn
@@ -26,6 +27,10 @@ _HISTORY_CHARS = 4000
 FAILED = "The assistant ran into a problem. Try again in a moment."
 
 STOPPED = "This answer was stopped before it was finished."
+NOT_READ = "Your files are saved with this chat, but I did not read them: no AI model is connected."
+NOT_READ_BY_COMMANDS = "Your files are saved with this chat, but a command does not read them."
+ONLY_FILES = "See the attached files."
+"""What the web app sends as the message when a person adds files and writes nothing."""
 _ORDER_TOOLS = frozenset({"draft_paper_order", "place_paper_order", "cancel_paper_order"})
 
 Item = tuple[str, dict[str, Any]]
@@ -56,7 +61,9 @@ class ChatService:
         names: Facts = _nothing,
         own_agent: Callable[[frozenset[str]], Awaitable[Agent | None]] | None = None,
         tools_off: Callable[[], Awaitable[frozenset[str]]] = _all_on,
+        files: AttachmentStore,
     ) -> None:
+        self.files = files
         self._own_agent = own_agent
         self._tools_off = tools_off
         self._store = store
@@ -74,6 +81,7 @@ class ChatService:
         *,
         retry: bool = False,
         replaces: str | None = None,
+        attachment_ids: Sequence[str] = (),
     ) -> AsyncGenerator[bytes]:
         """One turn as server-sent events. Closing the stream early stops the turn.
 
@@ -81,7 +89,13 @@ class ChatService:
         ``replaces`` does so for an edited question: the text that the last one had."""
         queue: asyncio.Queue[Item | None] = asyncio.Queue()
         task = asyncio.create_task(
-            self._turn(conversation_id, message, queue, replaces or (message if retry else None))
+            self._turn(
+                conversation_id,
+                message,
+                queue,
+                replaces or (message if retry else None),
+                list(attachment_ids),
+            )
         )
         try:
             while True:
@@ -103,6 +117,7 @@ class ChatService:
         message: str,
         queue: asyncio.Queue[Item | None],
         dropped: str | None,
+        attachment_ids: list[str],
     ) -> None:
         def emit(event: str, data: dict[str, Any]) -> None:
             queue.put_nowait((event, data))
@@ -115,11 +130,14 @@ class ChatService:
             act_for_chat(conversation_id)
             emit("conversation", {"id": conversation_id})
             if dropped is not None:
-                await self._store.drop_last_turn(conversation_id, dropped)
+                kept = await self._store.drop_last_turn(conversation_id, dropped)
+                attachment_ids = list(dict.fromkeys([*kept, *attachment_ids]))
             history = await self._store.history(conversation_id, self._history)
-            await self._store.add_message(conversation_id, "user", message)
+            asked = await self._store.add_message(conversation_id, "user", message)
+            files = await self.files.send(attachment_ids, asked)
             turn = Turn(message, self._runner, await self._gate(message), emit)
             turn.off = await self._tools_off()
+            turn.files = files
             async with asyncio.timeout(self._timeout):
                 await self._answer(turn, history)
         except TimeoutError:
@@ -184,6 +202,11 @@ class ChatService:
     async def _answer(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         # Commands also work next to the agent: they are quicker and need no model call.
         if self._agent is None or not self.asks_the_model(turn.message):
+            if turn.files:
+                turn.say(NOT_READ if self._agent is None else NOT_READ_BY_COMMANDS)
+                if turn.message == ONLY_FILES:
+                    return
+                turn.say("\n\n")
             await run_command(turn, [text for _, text in history])
         else:
             agent = await self._own_agent(turn.off) if self._own_agent else None
