@@ -81,7 +81,9 @@ export function RiskPanel({ actions }: { actions?: ReactNode }) {
           </p>
         </div>
       ) : (
-        <EmptyState title="No risk limits to show">The backend sent an empty list.</EmptyState>
+        <EmptyState title="No risk limits to show">
+          The list came back empty. Try again in a moment.
+        </EmptyState>
       )}
     </div>
   );

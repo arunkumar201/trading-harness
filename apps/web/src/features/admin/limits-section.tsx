@@ -176,6 +176,10 @@ function LimitsForm({ start, reload }: FormProps) {
             </p>
           )}
         </div>
+        {/* Above the button, since the panel often ends right under it. */}
+        <p role="status" className={done ? "font-medium" : "sr-only"}>
+          {done}
+        </p>
         <Button ref={button} type="submit" size="sm" disabled={action.busy}>
           {action.busy ? "Saving" : "Save limits"}
         </Button>
@@ -186,9 +190,6 @@ function LimitsForm({ start, reload }: FormProps) {
           Load the new limits
         </Button>
       )}
-      <p role="status" className={done ? undefined : "sr-only"}>
-        {done}
-      </p>
     </div>
   );
 }

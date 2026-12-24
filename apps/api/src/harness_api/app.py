@@ -54,7 +54,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
                 detail="Anyone who can reach this port can use the API."
                 if settings.allow_open_api
                 else "No password or token is set. Until there is a user, only this machine can "
-                "use the API.",
+                "use the API. Set HARNESS_PASSWORD or HARNESS_API_TOKEN, or ALLOW_OPEN_API=true.",
             )
         log.info(
             "started",

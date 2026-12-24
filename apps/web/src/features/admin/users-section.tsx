@@ -81,7 +81,7 @@ export function UsersSection({ title = "Users", heading: Heading = "h3" }: Props
       {users?.length === 0 && (
         <EmptyState title="No users yet">
           {session?.required
-            ? "Only the owner can sign in, with the password from the backend's settings."
+            ? "Only the owner can sign in, with the password from the server's settings."
             : "Nobody has to sign in yet. Once there is a user, everyone does."}{" "}
           The first user must be an admin.
         </EmptyState>

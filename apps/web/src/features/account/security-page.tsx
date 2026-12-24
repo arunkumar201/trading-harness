@@ -62,7 +62,7 @@ function NoAccount({ kind }: { kind: "owner" | "local" }) {
       title={kind === "owner" ? "You are using the owner password" : "No sign-in is set up"}
       about={
         kind === "owner"
-          ? "It comes from the server’s settings (HARNESS_PASSWORD), so it is changed there, and it has no second step. Keep it for emergencies and use an account of your own day to day."
+          ? "It comes from the server’s settings, so it is changed there, and it has no second step. Keep it for emergencies and use an account of your own day to day."
           : "Anyone at this computer is an admin, and no other computer can open the app. Make an account to change that."
       }
     >
@@ -221,7 +221,11 @@ function TwoStepOn({ account, onChanged }: { account: OwnAccount; onChanged: () 
               onChanged();
             });
           }}
-          className={sure ? "border-destructive text-destructive" : undefined}
+          className={
+            sure
+              ? "border-destructive! bg-destructive! text-background! hover:bg-destructive/90!"
+              : undefined
+          }
         >
           {sure ? "Yes, turn it off" : "Turn off"}
         </Button>

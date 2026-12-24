@@ -249,7 +249,7 @@ function describe(shown: Shown, expiresAt: string): { text: string; bad?: boolea
         bad: true,
       };
     case "gone":
-      return { text: `The backend has no open draft like this any more. ${MAY_EXIST}` };
+      return { text: `This draft is not open any more. ${MAY_EXIST}` };
     case "dismissed":
       return {
         text: `You dismissed this draft. ${shown.unclear ? MAY_EXIST : "Nothing was sent."}`,

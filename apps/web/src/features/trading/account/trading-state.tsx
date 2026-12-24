@@ -124,7 +124,7 @@ export function TradingState({ account }: { account: AccountSnapshot | undefined
             <AlertDialogDescription>
               {barred
                 ? "Trading goes on. Ask a trader or an admin to stop it."
-                : "The stop got no clear yes from the backend. Try again until the top bar says Halted."}
+                : "The stop got no clear yes from the server. Try again until the top bar says Halted."}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <p role="alert" className="text-destructive">

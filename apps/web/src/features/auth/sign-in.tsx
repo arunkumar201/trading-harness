@@ -115,7 +115,7 @@ function PasswordStep({ why, onSignedIn, onCode }: PasswordStepProps) {
         </details>
       }
     >
-      {why && (
+      {why && !locked && (
         <Notice icon={<ClockAlertIcon aria-hidden className="size-4" />} role="status">
           {why}
         </Notice>
