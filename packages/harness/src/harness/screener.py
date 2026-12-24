@@ -18,7 +18,7 @@ from zlib import crc32
 
 import numpy as np
 import pandas as pd
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from harness.domain import DataMeta, Instrument
 from harness.market import MarketDataProvider, Panel
@@ -213,6 +213,12 @@ class ScreenFilters(ToolInput):
         "within 5% of the 52-week high. high_volume: over 1.5 times the usual volume. "
         "high_delivery: over 60% of the traded shares delivered. The first one sets the order.",
     )
+
+    @field_validator("sector")
+    @classmethod
+    def _no_empty_sector(cls, value: str | None) -> str | None:
+        """A model often fills a field it does not use with "", which would match no stock."""
+        return (value or "").strip() or None
 
     @model_validator(mode="after")
     def _can_match(self) -> Self:

@@ -213,3 +213,31 @@ def test_no_live_prices_are_no_fault_where_none_are_expected(desk: Desk) -> None
         names.append([c.name for c in report.checks if c.status != "ok"])
         service.close()
     assert names == [["price_feed"], []]
+
+
+def test_a_stock_without_daily_prices_is_refused(desk: Desk) -> None:
+    service = MonitoringService(desk.path, desk.calendar, _NoHistory(), live_prices=False)
+    try:
+        tools = MonitoringTools(service, closes_only=True)
+        alert = {"name": "x", "instrument_id": "BSE:RELIANCE", "trigger": ABOVE}
+        with pytest.raises(MonitoringToolError, match="NSE shares only"):
+            tools.call("create_alert", alert, actor="arun")
+    finally:
+        service.close()
+
+
+def test_a_state_that_could_not_be_saved_is_raised(
+    desk: Desk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A level that is no longer crossed arms the rule again. Lost in silence, the next crossing
+    would raise nothing."""
+    desk.add(ABOVE, repeat="every")
+    assert check(desk, 1_000_000)
+
+    def full(*_: Any, **__: Any) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(type(desk.engine._store), "save_state", full)  # type: ignore[union-attr]
+        with pytest.raises(sqlite3.OperationalError):
+            check(desk, 0.01, NEXT)

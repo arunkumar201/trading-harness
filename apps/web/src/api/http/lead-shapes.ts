@@ -6,6 +6,7 @@ import type {
   LeadRuleReport,
   LeadRuleResult,
   LeadRuleTest,
+  LeadMessages,
   LeadTotal,
   Leads,
 } from "../types";
@@ -105,4 +106,12 @@ export const leadRuleTest = object<LeadRuleTest>({
       ),
     }),
   ),
+});
+
+export const leadMessages = object<LeadMessages>({
+  on: flag,
+  when_empty: flag,
+  available: flag,
+  email: nullable(text),
+  last: nullable(object({ day: text, sent: flag })),
 });

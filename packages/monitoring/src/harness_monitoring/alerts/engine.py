@@ -219,6 +219,9 @@ class AlertEngine:
                     if isinstance(runtime.check, DayVolumeCheck):
                         runtime.check.past = volumes
                 due = self._evaluate(book, quote, session, known_from=session.close)
+                # Before firing, which would clear the mark of a state that could not be saved.
+                if not self.storage_ok:
+                    raise sqlite3.OperationalError(f"The alerts of {day} could not be saved.")
                 found = [_due(r, quote.exchange_ts, quote.source) for r in due]
                 firings = self._fire(
                     [d._replace(phrase=f"{d.phrase} (close of {day})", note=text) for d in found]

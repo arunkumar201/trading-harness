@@ -1,7 +1,7 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useApi } from "./context";
-import type { LeadRule, LeadRuleTest } from "./types";
+import type { LeadMessagesChoice, LeadRule, LeadRuleTest } from "./types";
 
 const SECOND = 1000;
 const MINUTE = 60_000;
@@ -49,5 +49,21 @@ export const useRuleTest = (rule: LeadRule, day: string) => {
     retry: false,
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
+  });
+};
+
+const MESSAGES = ["leads", "messages"];
+
+export const useLeadMessages = () => {
+  const api = useApi();
+  return useQuery({ queryKey: MESSAGES, queryFn: ({ signal }) => api.getLeadMessages({ signal }) });
+};
+
+export const useSetLeadMessages = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (choice: LeadMessagesChoice) => api.setLeadMessages(choice),
+    onSuccess: (now) => client.setQueryData(MESSAGES, now),
   });
 };

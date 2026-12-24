@@ -284,8 +284,7 @@ async def test_a_split_is_named(start: Start, prices: Prices) -> None:
 
 async def test_a_stock_without_prices_costs_the_others_nothing(start: Start) -> None:
     async with start() as client:
-        for unknown in ("NSE:GONE", "BSE:TESTCO"):
-            await alert(client, ABOVE, instrument_id=unknown)
+        await alert(client, ABOVE, instrument_id="NSE:GONE")
         await alert(client, ABOVE)
         assert (await check(client))["fired"] == 1
 

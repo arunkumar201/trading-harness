@@ -130,6 +130,8 @@ class LeadMessages:
         sent = 0
         # One after the other, so that mail about somebody's login never waits behind these.
         for organisation, user_id in await self._waiting(saved.list):
+            if self._clock().astimezone(IST).time() >= QUIET_FROM:  # a slow mail server
+                break
             with acting_as(Caller(organisation_id=organisation)):
                 try:
                     sent += await self._send(user_id, saved.list)

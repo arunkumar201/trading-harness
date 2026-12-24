@@ -136,3 +136,7 @@ def test_filters_that_no_stock_can_match_are_refused() -> None:
             ScreenFilters.model_validate({"presets": pair})
     filters = ScreenFilters(text=" tata ", sector="IT", presets=["near_high", "near_high"])
     assert filters.labels == ['"tata"', "IT", "Near 52w high"]
+
+
+def test_an_empty_sector_is_no_filter() -> None:
+    assert ScreenFilters(sector="  ").sector is None

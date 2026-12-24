@@ -4,6 +4,7 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states"
 import { SampleBadge } from "@/components/sample-badge";
 import { formatDate } from "@/lib/format";
 
+import { EmailChoice } from "./email-choice";
 import { LeadCard } from "./lead-card";
 
 /** The newest saved list: one card for each stock worth a look. */
@@ -61,6 +62,7 @@ export function TodaysLeads() {
             ))}
           </ul>
         )}
+        <EmailChoice />
         <NotAdvice />
       </div>
     </>

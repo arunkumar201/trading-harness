@@ -236,6 +236,10 @@ class MonitoringTools:
                 " Use a price level, a move from the previous close, or a volume jump with the"
                 " interval 1d."
             )
+        if self._closes_only and spec.instrument_id and not spec.instrument_id.startswith("NSE:"):
+            raise MonitoringToolError(
+                "That alert could never fire: the daily prices hold NSE shares only."
+            )
         if (
             not self._closes_only
             and isinstance(spec.trigger, VolumeJump)

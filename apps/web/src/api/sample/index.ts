@@ -114,6 +114,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getScreener: read(({ views }) => views.screener()),
     getLeads: read(({ market }) => sampleLeads(market)),
     getLeadRecord: read(({ market }) => sampleLeadRecord(market)),
+    // No accounts and no mail in the browser, so there is nothing to turn on.
+    getLeadMessages: () =>
+      Promise.resolve({ on: false, when_empty: false, available: false, email: null, last: null }),
+    setLeadMessages: noAccount,
     testLeadRule: (rule) => respond(({ market }) => sampleRuleTest(market, rule)),
     getLeadRuleTest: (id, { signal } = {}) =>
       respond(({ market }) => sampleRuleTest(market, id), signal),

@@ -1219,3 +1219,12 @@ export type LeadRecord = From<
   "synthetic" | "needed" | "count",
   { totals: LeadTotal[]; rows: LeadRecordRow[] }
 >;
+
+/** Whether this person gets the evening's leads by e-mail. */
+export type LeadMessages = From<
+  "LeadMessagesView",
+  "on" | "when_empty" | "available" | "email",
+  { last: From<"LeadMessage", "day" | "sent"> | null }
+>;
+
+export type LeadMessagesChoice = RequestBody<"LeadMessagesRequest">;

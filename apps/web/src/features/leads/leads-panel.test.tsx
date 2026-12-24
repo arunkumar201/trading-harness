@@ -132,3 +132,22 @@ it("works on the sample backend, and never tells anyone to buy or sell", async (
   expect(screen.getByText("Sample data")).toBeVisible();
   expect(container).not.toHaveTextContent(advice);
 });
+
+it("turns the evening e-mail on for yourself, where mail can be sent", async () => {
+  const off = {
+    on: false,
+    when_empty: false,
+    available: true,
+    email: "me@example.com",
+    last: null,
+  };
+  const setLeadMessages = vi.fn(() => Promise.resolve({ ...off, on: true }));
+  const { user } = renderPanel(<LeadsPanel />, {
+    getLeads: () => Promise.resolve(makeDay()),
+    getLeadMessages: () => Promise.resolve(off),
+    setLeadMessages,
+  });
+  await user.click(await screen.findByRole("switch", { name: "E-mail me the evening list" }));
+  expect(setLeadMessages).toHaveBeenCalledWith({ on: true, when_empty: false });
+  expect(await screen.findByRole("switch", { name: "Also on days with no lead" })).toBeVisible();
+});

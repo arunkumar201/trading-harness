@@ -10,7 +10,6 @@ alert that is made after the check waits for the next session.
 
 from __future__ import annotations
 
-import sqlite3
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -110,7 +109,7 @@ class DailyAlerts:
                 continue
             try:
                 fired += await in_thread(self._check, file, day, announced)
-            except sqlite3.Error:  # one broken file must not cost the others their alerts
+            except Exception:  # one broken file must not cost the others their alerts
                 log.exception("daily_alerts_not_saved", organisation=organisation)
                 broken.append(organisation)
         if broken:  # it runs again, and what was saved fires no second time

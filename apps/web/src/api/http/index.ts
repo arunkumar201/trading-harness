@@ -21,7 +21,7 @@ import { DailyQuotes } from "./daily-quotes";
 import { dailySources } from "./data-shapes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
 import { goalList, goalReport, goalRuns } from "./goal-shapes";
-import { leadRecord, leadRuleTest, leads } from "./lead-shapes";
+import { leadRecord, leadRuleTest, leads, leadMessages } from "./lead-shapes";
 import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
 import {
   announcementFeed,
@@ -295,6 +295,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     getLeads: ({ signal } = {}) => http.json("/api/v1/leads", leads, { signal }),
     getLeadRecord: ({ signal } = {}) => http.json("/api/v1/leads/record", leadRecord, { signal }),
+    getLeadMessages: ({ signal } = {}) =>
+      http.json("/api/v1/lead-messages", leadMessages, { signal }),
+    setLeadMessages: (choice) =>
+      http.json("/api/v1/lead-messages", leadMessages, {
+        method: "PUT",
+        body: choice satisfies RequestBody<"LeadMessagesRequest">,
+      }),
     testLeadRule: (rule) =>
       http.json("/api/v1/leads/rule-tests", leadRuleTest, {
         method: "POST",
