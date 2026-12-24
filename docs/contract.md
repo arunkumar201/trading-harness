@@ -68,7 +68,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
-| `POST /api/v1/admin/export` body `{}` | a ZIP file: what everyone in the installation shares, and the whole activity log. An admin with a recent login; see data and closing an account |
+| `POST /api/v1/admin/export` body `{}` | a ZIP file: what everyone in the caller's organisation shares, and its activity log. An admin with a recent login; see data and closing an account |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}`. A BSE listing has the symbol `BSE:INFY` and comes after the NSE ones. That symbol works for bars, live prices, orders, alerts and the watchlist. Both listings of a company count as one stock for the largest position and for a stock that is switched off. Rankings, the screener, backtests of every stock and forecasts have each company once, by its NSE prices. Sample prices have both exchanges, `bhavcopy` only NSE |
@@ -543,19 +543,19 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 ## Data and closing an account
 
 Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, because each one goes to the activity log
-(`account.export`, `data.export`). One is made at a time; another gets 429.
+(`account.export`, `data.export`). One is made at a time for each
+organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
 - Your own: login, sessions, watchlist, layouts, chats, backtests, research, order drafts and what the activity log says about you.
-- The installation (of an admin's own organisation): users, the paper account, the activity log with every hash and its newest number, forecasts, models, news and
+- The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
 - Closing deletes the login, sessions, watchlist, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
   stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
 
-Both hold only the caller's organisation. While the server has a second organisation and a table that they read is neither a `Tenant` nor
-`SHARED`, they answer 409 and make nothing, so that no customer gets another's records.
+Both hold only the caller's organisation, and the public news, models and forecasts. `tenancy` picks the rows, as for every other query.
 
 ## Plans and usage
 

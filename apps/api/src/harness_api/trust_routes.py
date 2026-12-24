@@ -87,6 +87,7 @@ async def close_own_account(
     tags=["users"],
     dependencies=[ADMIN, FRESH],
 )
-async def export_installation(app: App, who: Who, body: schemas.ExportRequest) -> Response:
-    """What everyone shares, with the activity log. No secrets and nobody's private work."""
+async def export_organisation(app: App, who: Who, body: schemas.ExportRequest) -> Response:
+    """What everyone in the caller's organisation shares, with its activity log. No secrets and
+    nobody's private work."""
     return await app.exports.everything(who)

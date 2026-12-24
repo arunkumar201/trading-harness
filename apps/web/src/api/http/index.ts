@@ -293,7 +293,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { name } satisfies RequestBody<"CloseAccountRequest">,
       }),
-    exportInstallation: () => download("/api/v1/admin/export", "trading-installation.zip"),
+    exportOrganisation: () => download("/api/v1/admin/export", "trading-organisation.zip"),
     listPermissions: async ({ signal } = {}) =>
       (await http.json("/api/v1/permissions", permissionList, { signal })).permissions,
 

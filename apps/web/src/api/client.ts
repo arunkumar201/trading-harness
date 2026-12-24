@@ -226,7 +226,7 @@ export interface HarnessApi {
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
   /** A ZIP file with what everyone shares, and the activity log. No one's private work is in it. */
-  exportInstallation(): Promise<DownloadedFile>;
+  exportOrganisation(): Promise<DownloadedFile>;
   /** The customer's plan and what is used of it. */
   // Links that let one person in. The first four are for an admin.
   listInvitations(options?: CallOptions): Promise<Invitation[]>;

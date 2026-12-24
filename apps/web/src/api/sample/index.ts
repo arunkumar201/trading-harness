@@ -218,7 +218,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     newRecoveryCodes: noAccount,
     exportOwnData: noAccount,
     closeAccount: noAccount,
-    exportInstallation: noAccount,
+    exportOrganisation: noAccount,
     listPermissions: noAccount,
     listUsers: noAdmin,
     addUser: noAdmin,
