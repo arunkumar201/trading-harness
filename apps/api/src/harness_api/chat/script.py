@@ -25,6 +25,7 @@ NO_MODEL = (
 CAN_ASK = """Things you can ask in plain words:
 
 - **Market**: "How is the market today?", "Which stocks look strongest?"
+- **One sector**: "Show me bank stocks"
 - **One stock**: "What speaks for and against SYMBOL?", "Is there a forecast for SYMBOL?"
 - **Compare**: "Compare SYMBOL and OTHER"
 - **Your account**: "How is my portfolio doing?"
@@ -330,6 +331,23 @@ def _scan(request: Request, results: Results) -> str:
     return f"The {kind} technical scores now: **{top}**. The card has the rest. {NOT_ADVICE}"
 
 
+def _sector(request: Request, results: Results) -> str:
+    """The strongest move first, as the card has them."""
+    result = results["list_instruments"][0]
+    moved = [row for row in result.data["instruments"] if row["change_pct"] is not None]
+    if not moved:
+        return tidy(result.summary)
+    moved.sort(key=lambda row: row["change_pct"], reverse=True)
+    best, worst = moved[0], moved[-1]
+    text = tidy(result.summary)
+    if len(moved) > 1:
+        text += (
+            f" In the last session **{best['symbol']}** did best ({percent(best['change_pct'])}) "
+            f"and **{worst['symbol']}** worst ({percent(worst['change_pct'])})."
+        )
+    return f"{text} {NOT_ADVICE}"
+
+
 def _portfolio(request: Request, results: Results) -> str:
     if not (found := results.get("get_paper_account")):
         return _summaries(request, results)
@@ -485,6 +503,7 @@ _TOPICS: dict[str, Callable[[Request, Results], str]] = {
     "news": _news,
     "market": _market,
     "scan": _scan,
+    "sector": _sector,
     "portfolio": _portfolio,
     "cancel": _cancel,
     "backtest": _backtest,

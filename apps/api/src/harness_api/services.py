@@ -22,6 +22,7 @@ from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
 from harness_market import AnnouncementsConnector, AnnouncementStore
 from harness_research import Research, build_research
+from harness_research.india import NSE_LARGE_CAPS
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -220,7 +221,8 @@ async def build_services(
     )
     registry = ToolRegistry(timeout_s=settings.chat_tool_timeout_seconds)
     # To add a service, write its connector and register it here. Nothing else changes.
-    registry.register(MarketConnector(provider))
+    known_sectors = {symbol: sector for symbol, (sector, _) in NSE_LARGE_CAPS.items() if sector}
+    registry.register(MarketConnector(provider, known_sectors))
     registry.register(
         PooledResearchConnector(
             provider,
