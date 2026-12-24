@@ -45,6 +45,7 @@ web() {
   need pnpm "Run scripts/setup.sh first."
   scripts/lib/setup_test.sh
   scripts/lib/dev_test.sh
+  scripts/lib/codespaces_test.sh
   pnpm --dir apps/web test
   bundle
 }
