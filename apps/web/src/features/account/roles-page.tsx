@@ -35,7 +35,10 @@ export function RolesPage() {
           <caption className="sr-only">What each role can do</caption>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
-              <TableHead scope="col" className="px-4 py-3 text-left font-medium text-foreground">
+              <TableHead
+                scope="col"
+                className="sticky left-0 z-10 bg-card px-4 py-3 text-left font-medium text-foreground"
+              >
                 Can
               </TableHead>
               {ROLES.map((role) => (
@@ -66,7 +69,8 @@ export function RolesPage() {
                     colSpan={ROLES.length + 1}
                     className="bg-muted/70 px-4 py-2 text-left text-xs font-semibold tracking-wide text-muted-foreground"
                   >
-                    {area}
+                    {/* Stays in view while the roles scroll past. */}
+                    <span className="sticky left-4">{area}</span>
                   </th>
                 </TableRow>
                 {data
@@ -98,7 +102,7 @@ function PermissionRow({
     <TableRow>
       <th
         scope="row"
-        className="px-4 py-2.5 text-left font-normal whitespace-normal text-foreground"
+        className="sticky left-0 z-10 min-w-40 bg-card px-4 py-2.5 text-left font-normal whitespace-normal text-foreground"
       >
         {permission.label}
         {permission.recent_login && " *"}

@@ -112,7 +112,8 @@ test("a session that ended goes back to the same page after a new sign-in", asyn
   await page.getByRole("menuitem", { name: "Where you’re signed in" }).click();
   await expect(page.getByText("This browser")).toBeVisible();
   await stack.command("expire");
-  await page.getByRole("link", { name: "What each role can do" }).click();
+  await page.getByRole("button", { name: /Signed in as/ }).click();
+  await page.getByRole("menuitem", { name: "What each role can do" }).click();
   await expect(page.getByText(/Your session ended/)).toBeVisible();
   await expect(page).toHaveURL(/reason=ended.*next=%2Faccount%2Froles/);
   await signIn(page);
