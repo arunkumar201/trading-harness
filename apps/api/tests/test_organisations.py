@@ -180,7 +180,7 @@ async def make_records(client: Client) -> dict[str, str]:
         "sizes": {"columns": {"left": 40, "centre": 60}},
         "chart": {"timeframe": "15m", "style": "line", "indicators": {"rsi": False}},
     }
-    assert (await client.post("/api/v1/preferences/layouts", json=layout)).status_code == 204
+    assert (await client.post("/api/v1/preferences/layouts", json=layout)).status_code == 200
     watched = {"symbols": ["ZELQORA"], "version": 0}
     assert (await client.post("/api/v1/preferences/watchlist", json=watched)).status_code == 200
     started = await client.post(
@@ -358,7 +358,8 @@ async def run_tool(client: Client, tool: str, **arguments: Any) -> dict[str, Any
 
 
 async def test_alerts_and_their_messages_stay_in_their_organisation(connect: Connect) -> None:
-    async with two(connect) as (first, other):
+    # Without live prices an alert on a price is refused.
+    async with two(connect, live_sample_ticks_per_second=1) as (first, other):
         rule = {
             "name": "Any price",
             "instrument_id": "NSE:ZELQORA",

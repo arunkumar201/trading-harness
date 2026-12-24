@@ -24,7 +24,7 @@ BOOKS = f"""
     INSERT INTO organisations (id, slug, name, created_at) VALUES ('ORG', 'ORG', 'Name', {NOW});
     INSERT INTO accounts (id, name, created_at, organisation_id)
         VALUES ('org-ORG-synthetic', 'Paper', {NOW}, 'ORG');
-    INSERT INTO ledger_entries (id, account_id, seq, kind, trading_date, realised_pnl, created_at,
+    INSERT INTO ledger_entries (id, account_id, sequence, kind, session, shares, at,
         organisation_id) VALUES ('l-ORG', 'org-ORG-synthetic', 1, 'OPENING', '2026-12-23', 0,
         {NOW}, 'ORG');
     INSERT INTO ledger_lines (entry_id, ledger_account, amount, organisation_id)

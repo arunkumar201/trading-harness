@@ -81,7 +81,10 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
 
 async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect) -> None:
     secret = "k" * 40
-    async with two(connect, alert_targets_secret=secret) as (first, other):
+    async with two(connect, alert_targets_secret=secret, live_sample_ticks_per_second=1) as (
+        first,
+        other,
+    ):
         first.services.limits._message = 1000  # each route is called, one after the other
         addresses, for_tools = await their_ids(other)
         # The name of a channel is the same for everyone.
