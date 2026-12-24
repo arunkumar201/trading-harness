@@ -63,6 +63,8 @@ can do. `app/app.tsx` picks the screen from `GET /session`, and the address foll
 | `/sign-in?next=/account`                                            | Password, then the code of someone with two-step sign-in. `next` is only followed on this site |
 | `/setup`                                                            | The first admin, while there is no user. "Not now" is kept in this browser                     |
 | `/account`, `/account/sessions`, `/account/users`, `/account/roles` | The account pages                                                                              |
+| `/account/brokers`                                                  | A person's own brokers, to read only                                                           |
+| `/account/assistants`                                               | Keys with which a person's own assistant reads over MCP                                        |
 | `/`                                                                 | The workspace                                                                                  |
 
 A temporary password, or two-step sign-in that the backend asks for, shows its own screen and nothing else until
