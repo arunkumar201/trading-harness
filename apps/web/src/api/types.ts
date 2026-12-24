@@ -490,20 +490,6 @@ export interface ResearchReport {
 }
 
 /** `report` is there only once the run is done. */
-export const RESEARCH_STEP_STATES = [
-  "waiting",
-  "working",
-  "done",
-  "failed",
-  "stopped",
-  "skipped",
-] as const;
-/** One researcher, or the reviewer, in a run. */
-export interface ResearchStep {
-  name: string;
-  state: (typeof RESEARCH_STEP_STATES)[number];
-}
-
 /** What a run would do. Nothing has started. */
 export interface ResearchPlan {
   symbol: string;
@@ -517,8 +503,6 @@ export interface ResearchPlan {
 export interface ResearchAnswer {
   run_id: string;
   status: ResearchStatus;
-  /** Empty from a backend that doesn't say. */
-  progress: ResearchStep[];
   report: ResearchReport | null;
 }
 

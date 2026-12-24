@@ -163,11 +163,7 @@ class AnalystConnector:
     async def _report(self, args: RunInput) -> ToolResult:
         record = await self._record(args.run_id)
         report = record.report
-        data: dict[str, Any] = {
-            "run_id": record.id,
-            "status": record.status.value,
-            "progress": self._service.progress(record),
-        }
+        data: dict[str, Any] = {"run_id": record.id, "status": record.status.value}
         outside: list[str] = []
         symbol = record.request.symbol
         if record.status is RunStatus.DONE and report is not None:

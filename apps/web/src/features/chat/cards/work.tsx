@@ -26,7 +26,6 @@ import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { scheduleText } from "@/features/goals/words";
-import { ResearchProgress } from "@/features/research";
 import { triggerText } from "@/lib/alert-trigger";
 import {
   formatDateTime,
@@ -210,7 +209,6 @@ export function ResearchView({ id }: { id: string }) {
           ))}
         </ol>
       )}
-      <ResearchProgress steps={data.data.progress} />
       {isActive(status) && <StopResearch id={id} />}
     </div>
   );

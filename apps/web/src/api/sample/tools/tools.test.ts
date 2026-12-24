@@ -77,20 +77,7 @@ describe("sample research", () => {
     const [{ run_id, status } = { run_id: "", status: "" }] = await readRuns(api);
     expect(status).toBe("queued");
     clock.forward(2000);
-    const working = ["market", "company", "news", "risk"].map((name) => ({
-      name,
-      state: "working",
-    }));
-    expect(await readReport(api, run_id)).toEqual({
-      run_id,
-      status: "running",
-      report: null,
-      progress: [
-        { name: "price", state: "done" },
-        ...working,
-        { name: "reviewer", state: "waiting" },
-      ],
-    });
+    expect(await readReport(api, run_id)).toEqual({ run_id, status: "running", report: null });
     clock.forward(5000);
     const done = (await readReport(testApi({ now: clock.now, storage: localStorage }), run_id))
       .report;
