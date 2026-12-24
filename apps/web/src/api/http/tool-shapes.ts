@@ -1,4 +1,4 @@
-import type { AlertNotifications, AlertTrigger, ServerAlert } from "../types";
+import type { AlertNotifications, AlertTrigger, NewAlert, ServerAlert } from "../types";
 import {
   type Decode,
   flag,
@@ -14,6 +14,30 @@ import {
 } from "./decode";
 
 /** The `data` of tool results from packages/monitoring. */
+
+/** The bars that alerts on volume and on indicators look at. Volume has only the first three. */
+export const ALERT_INTERVALS = ["1m", "5m", "15m", "1h", "1d"] as const;
+export type AlertInterval = (typeof ALERT_INTERVALS)[number];
+
+/**
+ * What `create_alert` takes from this app. An indicator is judged when a bar closes. An SMA and an EMA
+ * compare the close with the average itself, so they have no level.
+ */
+export interface AlertDraft extends Omit<NewAlert, "trigger"> {
+  trigger:
+    | NewAlert["trigger"]
+    | { kind: "volume_jump"; multiple: number; interval: AlertInterval }
+    | {
+        kind: "indicator";
+        indicator: "rsi" | "sma" | "ema" | "macd_histogram";
+        side: "above" | "below";
+        period: number;
+        level: number | null;
+        interval: AlertInterval;
+      };
+  /** False waits for the condition to become true after the alert was made. The default is true. */
+  fire_if_already_true?: boolean;
+}
 
 /** Python writes a Decimal as text: "1300.50". */
 const decimal: Decode<number> = (value, path) =>

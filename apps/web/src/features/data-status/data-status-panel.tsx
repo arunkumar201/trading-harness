@@ -2,8 +2,8 @@ import type { ReactNode } from "react";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
-import { useBars, useEvents, useOverview } from "@/api/queries";
-import type { DataMeta } from "@/api/types";
+import { useBars, useEvents, useOverview, useServices } from "@/api/queries";
+import type { DataMeta, Health } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatDateTime } from "@/lib/format";
@@ -32,6 +32,7 @@ export function DataStatusPanel() {
         <StockHistory />
         <News />
       </ul>
+      <Services />
     </div>
   );
 }
@@ -107,6 +108,107 @@ function News() {
     </Source>
   );
 }
+
+/** Every service of the backend in its own words. What a panel can't do is explained here. */
+function Services() {
+  const { data, error, isRefetchError, refetch } = useServices();
+  return (
+    <section aria-labelledby="data-services">
+      <h3
+        id="data-services"
+        className="border-b bg-muted px-3 py-1 text-xs font-medium text-muted-foreground"
+      >
+        Services
+      </h3>
+      <div className="text-xs">
+        {(error || !data) && (
+          <div className="px-3 py-2">
+            <Answer
+              loaded={data !== undefined}
+              error={error}
+              old={isRefetchError}
+              onRetry={() => void refetch()}
+            >
+              {null}
+            </Answer>
+          </div>
+        )}
+        {data && (
+          <table className="data-table">
+            <caption className="sr-only">Services and how each one is</caption>
+            <thead>
+              <tr>
+                <th scope="col">Service</th>
+                <th scope="col">State</th>
+                <th scope="col" className="hidden @lg:table-cell">
+                  What it says
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.services.map(({ name, title, health, detail }) => (
+                <ServiceRow
+                  key={name}
+                  title={title}
+                  state={<HealthWord health={health} />}
+                  detail={detail}
+                />
+              ))}
+              <ServiceRow
+                title="Chat"
+                state={data.chat.mode === "commands" ? "Commands only" : "AI model"}
+                detail={
+                  data.chat.mode === "commands"
+                    ? "No AI model is connected, so the chat answers commands and nothing else."
+                    : `Answers come from ${data.chat.model ?? "an AI model"}.`
+                }
+              />
+              <ServiceRow
+                title="Real orders"
+                state={data.live_trading ? "On" : "Off"}
+                detail={
+                  data.live_trading
+                    ? "The backend says that real orders are possible. This app is made for paper money only, so stop and ask whoever runs it."
+                    : "Paper money only. Nothing here can reach a broker."
+                }
+              />
+            </tbody>
+          </table>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function ServiceRow({ title, state, detail }: { title: string; state: ReactNode; detail: string }) {
+  return (
+    <tr>
+      <th scope="row" className="static! py-1 align-top whitespace-normal!">
+        <span className="font-medium text-foreground">{title}</span>
+        {/* A narrow panel has no column for it. */}
+        {detail && (
+          <span className="block wrap-anywhere text-muted-foreground @lg:hidden">{detail}</span>
+        )}
+      </th>
+      <td className="py-1 align-top">{state}</td>
+      <td className="hidden py-1 align-top wrap-anywhere whitespace-normal! text-muted-foreground @lg:table-cell">
+        {detail}
+      </td>
+    </tr>
+  );
+}
+
+const HEALTH_CLASS: Record<Health, string> = {
+  ok: "",
+  degraded: "font-semibold",
+  down: "font-semibold text-destructive",
+  // A service that nobody turned on is not a fault.
+  not_configured: "text-muted-foreground",
+};
+
+const HealthWord = ({ health }: { health: Health }) => (
+  <span className={HEALTH_CLASS[health]}>{HEALTH_WORD[health]}</span>
+);
 
 /** A plain date has no time of day, and showing one would invent it. */
 const formatAsOf = (value: string): string =>

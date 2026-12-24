@@ -3,6 +3,7 @@ import { expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { LimitSet, User } from "@/api/types";
+import { createSampleApi } from "@/api/sample";
 import { renderPanel, signedInAs } from "@/test/render";
 
 import { AdminPanel } from ".";
@@ -270,4 +271,12 @@ it("loads the new limits when someone else changed them first", async () => {
   await user.click(button("Load the new limits"));
   expect(await screen.findByText(/Loaded version 4/)).toBeVisible();
   expect(loss).toHaveValue("10000.00");
+});
+
+it("shows the roles and the fixed limits in the sample, which has no users", async () => {
+  renderPanel(<AdminPanel />, createSampleApi({ storage: null, latencyMs: 0, tickMs: 60_000 }));
+  expect(await screen.findByRole("heading", { name: "What each role may do" })).toBeVisible();
+  expect(await screen.findByRole("row", { name: /^Value of one order ₹/ })).toBeVisible();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("textbox")).toBeNull();
 });

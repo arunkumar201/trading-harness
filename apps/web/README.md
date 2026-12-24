@@ -53,7 +53,7 @@ tests/            browser tests against the production build
 
 The top bar shows who is signed in and their role. A viewer reads; a trader also trades, stops trading,
 and uses the chat, backtests and research; an admin also allows trading again and has the Admin panel, with users
-and risk limits. The sample has no roles, so nothing is off there and there is no Admin panel.
+and risk limits. The sample has no roles, so nothing is off there. Its Admin panel only shows the roles and the fixed limits.
 
 Changing users or limits needs a sign-in from the last few minutes. When it is older the panel asks for
 the password again and keeps what was typed. Passwords stay in their fields: never put one in React
@@ -72,13 +72,14 @@ state, a query or mutation, storage or a log.
 
 ## News that isn't ours
 
-The news panel has three views: headlines, the stocks that headlines could touch, and what the company on
-the chart told NSE. All of that text comes from outside, so it is shown as plain text. A link needs https,
-and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
+The news panel is one list of three kinds: headlines, the stocks that headlines could touch, and what
+companies told NSE. It covers every stock, the watchlist, the stock on the chart or a sector. All of that
+text comes from outside, so it is shown as plain text. A link needs https, and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
 rules written by hand, and the view always says so.
 
-- Headlines are filtered by my stocks (the watchlist), a sector, a category and a severity. The backend
-  does the filtering. Only the choice of stocks is kept in this browser.
+- The choice of stocks narrows all three kinds. Headlines alone can also be narrowed to a category and a
+  severity. The backend filters the headlines. All filters are in the address, and this browser remembers
+  the choice of stocks for an address without one.
 - Each linked stock says which way, how strongly and why. A title, a source and a reason are outside
   text: put them in as text, inside `<bdi>`, and pass every link through `safeUrl`.
 - The chart marks the bars with news about its stock, and the legend shows the titles. News from after
@@ -106,6 +107,7 @@ The address of the page holds the view, so a reload or a link that someone paste
 | `ai`, `ai_horizon`, `ai_experimental`                                              | the AI view: one stock or rankings, sessions ahead, models on trial |
 | `portfolio`, `orders`                                                              | the view inside Positions, and which orders show                    |
 | `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows                |
+| `activity`, `activity_details`                                                     | the kind of activity in the log, and its technical details          |
 
 - Never put a secret, a draft, an order's numbers or a chat in it. Addresses end up in histories and logs.
 - Back and Forward step through stocks, tabs and news views. Anything else replaces the entry.
