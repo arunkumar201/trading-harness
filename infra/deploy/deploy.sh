@@ -115,6 +115,30 @@ if [ -n "$(docker compose ps --quiet --status running api)" ] && ! halt; then
   say "Could not halt trading. Going on because of --force."
 fi
 
+# Whether an image reads accounts whose finished orders have rows of their own.
+reads_rows() {
+  docker run --rm --network none "$1" python -c \
+    'import sys; from importlib.util import find_spec as f; sys.exit(f("harness_api.core.document") is None)' \
+    >/dev/null 2>&1
+}
+
+# A release from before those rows refuses such an account, so it would never get ready. The image
+# of a release that knows them saves each account in one piece again. Nothing may write meanwhile.
+prepare_accounts() {
+  local image name
+  ! reads_rows "$API_IMAGE" || return 0
+  for image in "$@" "$(env_get "$state/current.env" API_IMAGE)" "$(env_get "$state/previous.env" API_IMAGE)"; do
+    if [ -z "$image" ] || ! reads_rows "$image"; then continue; fi
+    say "Saving the paper accounts the way the older release reads them"
+    # One by one: a release may lack one of them.
+    for name in api core worker; do
+      docker compose --profile '*' stop "$name" || return 1
+    done
+    API_IMAGE="$image" docker compose run --rm --no-deps -T core python -m harness_api.core.document --join
+    return
+  done
+}
+
 # 3. Change the containers, then check that the app works and runs exactly these images.
 start_and_check() {
   docker compose up --detach --no-build --wait --wait-timeout "${DEPLOY_WAIT_SECONDS:-300}" || return 1
@@ -136,7 +160,7 @@ start_and_check() {
 }
 
 # 4. Go on, or go back.
-if start_and_check; then
+if prepare_accounts && start_and_check; then
   if ! cmp -s "$release" "$state/current.env"; then
     cp "$release" "$state/next.env"
     [ ! -f "$state/current.env" ] || mv "$state/current.env" "$state/previous.env"
@@ -150,7 +174,10 @@ fi
 record failed
 [ -f "$state/current.env" ] || die "The release failed and there is no earlier one to go back to. Check the trading state."
 say "The release failed. Going back to the last good one."
+failed="$API_IMAGE"
 use "$state/current.env"
+prepare_accounts "$failed" ||
+  say "Some paper accounts could not be saved for the older release. It keeps their trading stopped."
 start_and_check || die "Going back failed too. Check the trading state. Look at: docker compose logs"
 record restored
 die "The release failed. The last good one is running again, with paper trading halted."

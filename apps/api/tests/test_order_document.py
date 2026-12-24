@@ -34,7 +34,7 @@ from harness_api.db import (
 )
 from harness_api.http import ApiError
 from harness_api.paper import PaperService
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 PRICES = {
@@ -247,6 +247,56 @@ async def test_the_same_order_twice_is_placed_once_long_after_it_finished(
     assert (await service.snapshot()).positions[0].quantity == 10
 
 
+async def test_an_order_that_ends_as_the_account_forgets_it_keeps_its_end(
+    desk: Desk, monkeypatch: Any
+) -> None:
+    """The document has no trace of it then, so its row and the audit log are all there is."""
+    monkeypatch.setattr("harness.paper.KEEP_ORDERS", 2)
+    service = await desk.open()
+    first, second = [(await service.place(buy(key))).id for key in ("first", "second")]
+    desk.prices.advance()
+    # Both fill at the start of this session, and the account forgets the first for the new one.
+    third = await service.place(buy("third"))
+    # The account is full, and a refused order is the first to go: this one goes at once.
+    refused = await service.place(buy("refused", 9_000_000))
+    copies = await desk.copies()
+    states = {order_id: detail["status"] for order_id, detail in copies.items()}
+    assert states == {
+        first: "COMPLETE",
+        second: "COMPLETE",
+        third.id: "OPEN",
+        refused.id: "REJECTED",
+    }
+    rows = await desk.rows(AuditRow, AuditRow.seq)
+    saved = [json.loads(row.after or "{}") for row in rows]
+    audited = [{order["id"] for order in state["orders"]} for state in saved]
+    assert audited[-2:] == [{first, second, third.id}, {refused.id}]
+
+
+async def test_a_slow_look_never_replaces_the_newer_account(desk: Desk, monkeypatch: Any) -> None:
+    """``core`` tells its adapter what waits from ``saved``: an older one would cancel an order."""
+    service, other = await desk.open(), await desk.open()
+    await service.place(buy("one"))
+    await other.place(buy("two"))  # so that the look has to read the account again
+    whole, reading, go_on = document.whole, asyncio.Event(), asyncio.Event()
+
+    async def slow(*args: Any) -> dict[str, Any]:
+        state = await whole(*args)
+        if not reading.is_set():
+            reading.set()
+            await go_on.wait()
+        return state
+
+    monkeypatch.setattr(document, "whole", slow)
+    look = asyncio.create_task(service.look())
+    await reading.wait()
+    newest = await service.place(buy("three"))
+    go_on.set()
+    await look
+    assert service.saved is not None
+    assert newest.id in [order["id"] for order in service.saved[1]["orders"]]
+
+
 # --- an account of the version before -----------------------------------------------------------
 
 
@@ -361,3 +411,17 @@ async def test_going_back_gives_the_version_before_all_of_the_account(desk: Desk
     # And forward once more.
     await (await desk.open()).place(buy("next"))
     assert len((await desk.stored())["order_ids"]) == 5
+
+
+async def test_one_damaged_account_keeps_no_other_from_going_back(desk: Desk) -> None:
+    await a_past(await desk.open(), desk)
+    good = await desk.stored()
+    lost = {**good, "order_ids": ["paper-gone", *good["order_ids"]]}
+    async with desk.sessions.begin() as session:
+        row = {"version": 1, "updated_at": desk.clock()}
+        await session.execute(insert(PaperAccountRow).values(id="a-damaged", state=lost, **row))
+    with pytest.raises(document.LostOrders, match=r"a-damaged.*paper-gone"):
+        await document.join(desk.sessions)
+    states = {row.id: row.state for row in await desk.rows(PaperAccountRow)}
+    assert states.pop("a-damaged") == lost  # left as it was, and refused by both versions
+    assert [state["version"] for state in states.values()] == [2]

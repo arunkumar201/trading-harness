@@ -428,7 +428,9 @@ class PaperService:
                                 _only_a_person_loosens(before, after)
                                 _only_an_admin_changes_limits(before, after)
                                 await self._record(session, version + 1, before, after, events)
-                                await self._write_audit(session, action, reason, before, after)
+                                await self._write_audit(
+                                    session, action, reason, before, after, events
+                                )
                             if last is not None:
                                 await last(session, outcome)
                             if self.fence is not None:
@@ -488,6 +490,7 @@ class PaperService:
 
     async def _load(self, session: AsyncSession) -> tuple[int, State | None]:
         self._must_be_ours()
+        held = self._saved
         version = await session.scalar(
             select(PaperAccountRow.version).where(PaperAccountRow.id == self.account_id)
         )
@@ -509,9 +512,11 @@ class PaperService:
             # ``PaperAccount`` refuses the split document, so nothing trades on what is left.
             log.exception("paper_orders_lost", account=self.account_id)
             return row.version, row.state
-        self._in_rows = {} if state is row.state else document.finished_in(state)
-        self._saved = (row.version, state)
-        return self._saved
+        # Another task may have saved while the rows were read. ``saved`` must not go back then.
+        if self._saved is held:
+            self._in_rows = {} if state is row.state else document.finished_in(state)
+            self._saved = (row.version, state)
+        return row.version, state
 
     async def _save(
         self, session: AsyncSession, version: int, before: State | None, after: State
@@ -544,7 +549,7 @@ class PaperService:
         after: State,
         events: list[DomainEvent],
     ) -> None:
-        await self._copy_orders(session, before, after)
+        await self._copy_orders(session, before, after, events)
         trace_id = caller().trace_id or None
         if self.repository is not None:
             await self.repository.save(session, version, before, after, events, trace_id)
@@ -588,9 +593,10 @@ class PaperService:
         reason: str | None,
         before: State | None,
         after: State,
+        events: list[DomainEvent],
     ) -> None:
         with_limits = _limits_changed(before, after)
-        touched = _touched(before, after)
+        touched = _touched(before, after, events)
         if reason is None:
             reason = next((r for _, order in touched if (r := order.get("reason"))), None)
         await self._audit.add(
@@ -605,9 +611,15 @@ class PaperService:
             limits_version=after["limits"]["version"],
         )
 
-    async def _copy_orders(self, session: AsyncSession, before: State | None, after: State) -> None:
+    async def _copy_orders(
+        self,
+        session: AsyncSession,
+        before: State | None,
+        after: State,
+        events: list[DomainEvent],
+    ) -> None:
         """Write each order that changed. A finished one is only here from now on."""
-        touched = _touched(before, after)
+        touched = _touched(before, after, events)
         added = [new for old, new in touched if old is None]
         changed = [new for old, new in touched if old is not None]
         written = {new["id"] for _, new in touched}
@@ -658,10 +670,19 @@ def _sessions_started(events: Iterable[DomainEvent]) -> list[State]:
     return [event.payload for event in events if event.type == "SessionStarted"]
 
 
-def _touched(before: State | None, after: State) -> list[tuple[State | None, State]]:
-    """Each order that is new or changed, with what it was before."""
+def _touched(
+    before: State | None, after: State, events: Iterable[DomainEvent]
+) -> list[tuple[State | None, State]]:
+    """Each order that is new or changed, with what it was before.
+
+    A full account may forget an order in the very change that ended it. Only the events have it.
+    """
     old = {order["id"]: order for order in (before or {}).get("orders", [])}
+    newest = {o["id"]: o for event in events if (o := event.payload.get("order")) is not None}
+    kept = {order["id"] for order in after["orders"]} if newest else set()
     return [
+        (old.get(order_id), order) for order_id, order in newest.items() if order_id not in kept
+    ] + [
         (previous, order)
         for order in after["orders"]
         # Most are finished and the very same dict, which needs no comparing.

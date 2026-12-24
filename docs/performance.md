@@ -102,8 +102,8 @@ core, and only there. Send goes up too, because `market` waits for Redis before 
   now remembers the finished ones (`FinishedOrders` in `harness/paper.py`), which can't change any more. The
   saved account, its rules and its limits are the same: a test runs random orders both ways and compares every
   answer, event and saved state. PostgreSQL also packs the account with `lz4`.
-- **Still there:** the account is written as one document of about 500 kB for each order. Finished orders in
-  rows of their own would end that. It changes how money is stored, so it needs a plan for going back a version.
+- **Each order wrote all finished ones again,** about 500 kB. They now have rows of their own, and the saved
+  account only names them (`harness_api/core/document.py`, which also says how to go back a version).
 
 ## Rust: not yet
 
