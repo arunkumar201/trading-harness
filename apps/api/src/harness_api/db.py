@@ -574,6 +574,17 @@ class WorldEventImpactRow(Base):
     source_url: Mapped[str | None] = mapped_column(Text)  # where the rule comes from
 
 
+class MacroValueRow(Base):
+    """What a macro series said for a day, once for each value we had. See ``openbb.store``."""
+
+    __tablename__ = "macro_values"
+
+    series_id: Mapped[str] = mapped_column(String(40), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    known_at: Mapped[datetime] = mapped_column(UtcDateTime, primary_key=True)
+    value: Mapped[float]
+
+
 class ModelRow(Base):
     """What a trained model is and what it is used for, see ``harness_api.forecasts.Models``.
 

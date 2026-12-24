@@ -82,6 +82,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/data/backfills/{id}/cancel` | `Backfill`, for an admin. A running one stops within seconds and keeps the days it has |
 | `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&country=IN&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
+| `GET /api/v1/macro/series` | `{"series":[MacroSeries],"meta":{"source","notice","terms_url"}}`: the macro series that an admin chose. Show the notice and the link with them. 409 `integration_off` while OpenBB is off |
+| `GET /api/v1/macro/series/{id}?days=365` | `{"series":MacroSeries,"points":[{"date","value"}],"corrected":0,"links":[{"symbol"\|"sector","when_up":"up\|down\|unclear","strength","reason","source_url"}],"meta"}`. `links` are hand-written rules about a rise of the series, not forecasts. `days` is 30 to 3650 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
 | `GET /api/v1/forecasts/rankings?horizon=5&allow_experimental=false` | `ForecastRankings` of the newest session. Without `allow_experimental` only an `active` model is ranked |
@@ -147,6 +149,10 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
  "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
 // "collecting": the worker asks for each new day. "on_screen": these are the prices that the app shows.
+// MacroSeries. "day" and "value" are null before the first collection. "old": there should be a newer value by now.
+// "known_at" is when this app got the newest value, not when it was published, so never backtest with these.
+{"id":"DGS10","title","group":"rates|commodities|currency|inflation|india","unit":"%","every":"day|month","owner","day":"date"|null,
+ "value":4.1|null,"previous":4.0|null,"recent":[4.0,4.1],"known_at":"ISO"|null,"old":false}
 // Backfill. "sessions" is null until the worker has looked, and "not_ok" counts the days without a good file.
 {"id","source":"sample|nse|bse","start":"date","end":"date","status":"queued|running|done|failed|cancelled","stopping":false,
  "sessions":240|null,"done":60,"not_ok":1,"error":str|null,"created_at","updated_at"}
