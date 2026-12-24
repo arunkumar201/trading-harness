@@ -14,6 +14,7 @@ import type { HarnessApi } from "./client";
 import { useApi } from "./context";
 import type {
   AccountSnapshot,
+  AuditFilter,
   BacktestJob,
   BacktestSpec,
   EventFilter,
@@ -321,11 +322,13 @@ export const useRisk = () => {
   });
 };
 
-export const useAudit = () => {
+export const useAudit = (filter: AuditFilter = {}) => {
   const api = useApi();
   return useInfiniteQuery({
-    queryKey: keys.audit,
-    queryFn: ({ pageParam, signal }) => api.getAudit(pageParam, { signal }),
+    queryKey: [...keys.audit, filter],
+    queryFn: ({ pageParam, signal }) => api.getAudit(pageParam, { ...filter, signal }),
+    // Another search keeps the list on the screen until its own answer is here.
+    placeholderData: keepPreviousData,
     initialPageParam: null as number | null,
     getNextPageParam: (page) => page.next,
     refetchInterval: 15 * SECOND,

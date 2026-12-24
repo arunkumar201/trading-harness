@@ -771,7 +771,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Audit Log */
+        /**
+         * Audit Log
+         * @description ``since`` and ``until`` are days in India, both included.
+         */
         get: operations["audit_log_api_v1_audit_get"];
         put?: never;
         post?: never;
@@ -1114,6 +1117,13 @@ export interface components {
              * @description What it is about. Empty for a draft, unless an admin asks: it is its owner's.
              */
             orders: components["schemas"]["AuditOrder"][];
+            /**
+             * User
+             * @description Whose account or sign-in it is about. Null for the owner and for the rest.
+             */
+            user: string | null;
+            /** @description Only for an admin, and only when a user was added, changed or removed. */
+            user_change: components["schemas"]["AuditUserChange"] | null;
         };
         /**
          * AuditOrder
@@ -1141,6 +1151,18 @@ export interface components {
             entries: components["schemas"]["AuditEntry"][];
             /** Next */
             next: number | null;
+        };
+        /**
+         * AuditUserChange
+         * @description What was done to a user. A role is null on the side where there is none, or no change.
+         */
+        AuditUserChange: {
+            /** Role Before */
+            role_before: string | null;
+            /** Role After */
+            role_after: string | null;
+            /** Done */
+            done: ("turned_off" | "turned_on" | "new_password" | "temporary_password")[];
         };
         /** BacktestJob */
         BacktestJob: {
@@ -9816,6 +9838,10 @@ export interface operations {
             query?: {
                 before?: number | null;
                 limit?: number;
+                /** @description The start of a name: who did it, or whom it is about. */
+                person?: string;
+                since?: string | null;
+                until?: string | null;
             };
             header?: never;
             path?: never;

@@ -150,7 +150,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       account.performance(views.overview().index.points),
     ),
     getRisk: read(({ account }) => account.risk()),
-    getAudit: (before, { signal } = {}) => respond(({ audit }) => audit.page(before), signal),
+    getAudit: (before, { signal, ...filter } = {}) =>
+      respond(({ audit }) => audit.page(before, filter), signal),
     getOrders: (cursor, { signal } = {}) =>
       respond(({ account }) => account.orders(cursor), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),

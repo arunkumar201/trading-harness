@@ -396,6 +396,8 @@ describe("answers from the backend", () => {
           limits_version: 2,
           trace_id: "t",
           orders: [{ id: "o", symbol: "TCS", side: "BUY", quantity: 2 }],
+          user: "ravi",
+          user_change: { role_before: "viewer", role_after: "trader", done: ["new_password"] },
         },
       ],
       next: 9,
@@ -403,7 +405,12 @@ describe("answers from the backend", () => {
     const { api, calls } = apiFor(page);
     expect(await api.getAudit(null)).toEqual(page);
     await api.getAudit(9);
-    expect(calls.map(({ path }) => path)).toEqual(["/api/v1/audit", "/api/v1/audit?before=9"]);
+    await api.getAudit(null, { person: "ra&vi", since: "2026-12-21", until: "" });
+    expect(calls.map(({ path }) => path)).toEqual([
+      "/api/v1/audit",
+      "/api/v1/audit?before=9",
+      "/api/v1/audit?person=ra%26vi&since=2026-12-21",
+    ]);
   });
 
   it("keeps every field of the market regime, also while it is unknown", async () => {

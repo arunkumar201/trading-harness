@@ -478,6 +478,14 @@ class AuditOrder(BaseModel):
     quantity: int
 
 
+class AuditUserChange(BaseModel):
+    """What was done to a user. A role is null on the side where there is none, or no change."""
+
+    role_before: str | None
+    role_after: str | None
+    done: list[Literal["turned_off", "turned_on", "new_password", "temporary_password"]]
+
+
 class AuditEntry(BaseModel):
     seq: int
     at: datetime
@@ -488,6 +496,12 @@ class AuditEntry(BaseModel):
     trace_id: str | None
     orders: list[AuditOrder] = Field(
         description="What it is about. Empty for a draft, unless an admin asks: it is its owner's."
+    )
+    user: str | None = Field(
+        description="Whose account or sign-in it is about. Null for the owner and for the rest."
+    )
+    user_change: AuditUserChange | None = Field(
+        description="Only for an admin, and only when a user was added, changed or removed."
     )
 
 
