@@ -11,9 +11,8 @@ import {
 import type { ServerAlert } from "@/api/types";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
-import { triggerText } from "@/lib/alert-trigger";
+import { subjectOf, triggerText } from "@/lib/alert-trigger";
 import { formatDateTime } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
 
 import { ownName } from "./server-rules";
 
@@ -75,8 +74,7 @@ function AlertRow({ alert, mayChange }: { alert: ServerAlert; mayChange: boolean
   const text = onlyOnSample
     ? "Triggered on sample prices, still waiting for real ones"
     : STATUS[status].text;
-  const noStock = alert.trigger.kind === "daily_loss" ? "Account" : "Any stock";
-  const stock = instrument_id ? labelOf(instrument_id) : noStock;
+  const stock = subjectOf(instrument_id, alert.trigger);
   const rule = triggerText(alert.trigger);
   const name = ownName(alert);
   const label = `${stock}, ${rule}`;

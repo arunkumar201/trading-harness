@@ -1,7 +1,7 @@
 import type { AlertTrigger, NewAlert, Quote } from "@/api/types";
 
 import { formatInr, formatPercent, formatPrice } from "./format";
-import { toKey } from "./instrument";
+import { labelOf, toKey } from "./instrument";
 
 const MAX_NAME = 80;
 
@@ -9,11 +9,21 @@ const MAX_NAME = 80;
 const dayMove = ({ last, prev_close }: Quote): number | null =>
   prev_close ? (last / prev_close - 1) * 100 : null;
 
+/** What an alert watches, for one that isn't about a stock. */
+const withoutStock = (trigger: AlertTrigger | NewAlert["trigger"]): string =>
+  trigger.kind === "daily_loss" ? "Account" : "Any stock";
+
+export const subjectOf = (instrumentId: string | null, trigger: AlertTrigger): string =>
+  instrumentId ? labelOf(instrumentId) : withoutStock(trigger);
+
 /** What an alert is called when nobody gave it a name. */
 export const alertName = (
-  instrumentId: string,
+  instrumentId: string | null,
   trigger: AlertTrigger | NewAlert["trigger"],
-): string => `${toKey(instrumentId)}, ${triggerText(trigger)}`.slice(0, MAX_NAME);
+): string =>
+  `${instrumentId ? toKey(instrumentId) : withoutStock(trigger)}, ${triggerText(trigger)}`
+    .slice(0, MAX_NAME)
+    .trim();
 
 /** Whether a price alert is true at this quote, by the rules of packages/monitoring. */
 export function isTriggerMet(trigger: NewAlert["trigger"], quote: Quote): boolean {

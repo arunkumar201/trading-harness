@@ -279,6 +279,116 @@ it("sets an alert on a jump in volume and on an average", async () => {
   );
 });
 
+/** What the condition list offers under these services, for this stock. */
+const chooser = async (changed: Partial<ServicesData["services"][number]> = {}) => {
+  const runTool = vi.fn(inbox());
+  const { user } = setup({
+    runTool,
+    getServices: async () => ({
+      ...services(true),
+      services: services(true).services.map((service) =>
+        service.name === "news" ? { ...service, ...changed } : service,
+      ),
+    }),
+  });
+  const when = await screen.findByRole("combobox", { name: /^When / });
+  return { user, runTool, when, add: () => screen.getByRole("button", { name: "Add alert" }) };
+};
+
+it("sets an alert on news about a stock, with or without words", async () => {
+  const { user, runTool, when, add } = await chooser();
+  await user.selectOptions(when, "News about this stock");
+  await user.click(add());
+  const news = { kind: "event", kinds: [], tags: [], min_severity: 0, verified_only: false };
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    name: "TCS, News",
+    instrument_id: "NSE:TCS",
+    trigger: { ...news, keywords: [] },
+  });
+  const words = screen.getByRole("textbox", { name: "Words in the headline" });
+  await user.type(words, "merger, , big order,merger{Enter}");
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    name: "TCS, News about merger, big order",
+    instrument_id: "NSE:TCS",
+    trigger: { ...news, keywords: ["merger", "big order"] },
+  });
+});
+
+it("needs a word for news about any stock", async () => {
+  const { user, runTool, when, add } = await chooser();
+  await user.selectOptions(when, "News about any stock");
+  await user.click(add());
+  expect(screen.getByRole("alert")).toHaveTextContent("Enter at least one word");
+  const words = screen.getByRole("textbox", { name: "Words in the headline" });
+  await user.type(words, `${"x".repeat(81)}{Enter}`);
+  expect(screen.getByRole("alert")).toHaveTextContent("up to 80 characters");
+  expect(runTool).not.toHaveBeenCalledWith("create_alert", expect.anything());
+  await user.clear(words);
+  await user.type(words, "merger{Enter}");
+  expect(runTool).toHaveBeenCalledWith(
+    "create_alert",
+    expect.objectContaining({ name: "Any stock, News about merger", instrument_id: null }),
+  );
+});
+
+it("says why there are no news alerts without a news service", async () => {
+  const detail = "World news isn't connected yet.";
+  const { user, runTool, when, add } = await chooser({ health: "not_configured", detail });
+  for (const label of ["News about this stock", "News about any stock"]) {
+    await user.selectOptions(when, label);
+    expect(add()).toBeDisabled();
+    expect(add()).toHaveAccessibleDescription(`News alerts aren't available. ${detail}`);
+  }
+  await user.type(screen.getByRole("textbox", { name: "Words in the headline" }), "x{Enter}");
+  expect(runTool).not.toHaveBeenCalledWith("create_alert", expect.anything());
+  await user.selectOptions(when, "Today's loss reaches");
+  expect(add()).toBeEnabled();
+});
+
+it("sets an alert on a changed forecast and on the day's loss", async () => {
+  const { user, runTool, when } = await chooser();
+  await user.selectOptions(when, "Forecast for 20 sessions moves by");
+  const points = screen.getByRole("textbox", { name: "Points" });
+  expect(points).toHaveValue("10");
+  await user.clear(points);
+  await user.type(points, "101{Enter}");
+  expect(screen.getByRole("alert")).toHaveTextContent("above 0, up to 100");
+  await user.clear(points);
+  await user.type(points, "7.5{Enter}");
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    name: "TCS, Forecast chance of a rise over 20 sessions changes by 7.5 points",
+    instrument_id: "NSE:TCS",
+    trigger: { kind: "forecast_change", points: 7.5, horizon_sessions: 20 },
+  });
+
+  await user.selectOptions(when, "Today's loss reaches");
+  expect(screen.getByText(/whole paper account, not only TCS/)).toBeVisible();
+  const share = screen.getByRole("textbox", { name: "% of loss limit" });
+  expect(share).toHaveValue("80");
+  await user.clear(share);
+  await user.type(share, "0{Enter}");
+  expect(share).toBeInvalid();
+  await user.clear(share);
+  await user.type(share, "50{Enter}");
+  expect(runTool).toHaveBeenCalledWith("create_alert", {
+    name: "Account, Today's loss reaches 50.00% of the daily limit",
+    instrument_id: null,
+    trigger: { kind: "daily_loss", pct_of_limit: 50 },
+  });
+});
+
+it("offers no forecast and no stock news alerts on a BSE listing", async () => {
+  usePreferences.setState({ symbol: "BSE:TCS" });
+  const { user, when, add } = await chooser();
+  for (const label of ["News about this stock", "Forecast for 5 sessions moves by"]) {
+    await user.selectOptions(when, label);
+    expect(add()).toBeDisabled();
+    expect(add()).toHaveAccessibleDescription(/for NSE listings only/);
+  }
+  await user.selectOptions(when, "News about any stock");
+  expect(add()).toBeEnabled();
+});
+
 const Count = () => <output>{String(useUnreadAlerts())}</output>;
 
 it("counts unread messages for the tab, and none while this browser keeps the alerts", async () => {

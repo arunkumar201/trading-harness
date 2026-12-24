@@ -23,7 +23,9 @@ export type AlertInterval = (typeof ALERT_INTERVALS)[number];
  * What `create_alert` takes from this app. An indicator is judged when a bar closes. An SMA and an EMA
  * compare the close with the average itself, so they have no level.
  */
-export interface AlertDraft extends Omit<NewAlert, "trigger"> {
+export interface AlertDraft extends Omit<NewAlert, "instrument_id" | "trigger"> {
+  /** Null for the paper account, and for news about any stock. */
+  instrument_id: string | null;
   trigger:
     | NewAlert["trigger"]
     | { kind: "volume_jump"; multiple: number; interval: AlertInterval }
@@ -34,7 +36,8 @@ export interface AlertDraft extends Omit<NewAlert, "trigger"> {
         period: number;
         level: number | null;
         interval: AlertInterval;
-      };
+      }
+    | Extract<AlertTrigger, { kind: "event" | "daily_loss" | "forecast_change" }>;
   /** False waits for the condition to become true after the alert was made. The default is true. */
   fire_if_already_true?: boolean;
 }

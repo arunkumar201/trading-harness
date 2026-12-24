@@ -21,6 +21,10 @@ export interface AlertChoice<Id extends string> {
   intervals?: readonly [AlertInterval, ...AlertInterval[]];
   /** When it is judged, in a sentence. */
   help?: string;
+  /** The box holds words, so it is wide. */
+  words?: boolean;
+  /** Why it can't be set here. It can still be chosen, to read this. */
+  unavailable?: string | null;
 }
 
 /** What the person typed. */
@@ -71,7 +75,6 @@ const selectHasPrice = (quote: Quote | undefined) => (quote ? 1 : 0);
 /** Starts from the price when it opens, or from the first one to come. Later ticks don't change what is typed. */
 export function AlertForm<Id extends string>(props: Props<Id>) {
   const { symbol, choices, startLevel, onAdd, seed = null, adding = false, failure = null } = props;
-  const { refusal = null } = props;
   const { quotes } = useFeed();
   const [choice, setChoice] = useState(
     () => choices.find(({ id }) => id === seed?.choice) ?? choices[0],
@@ -91,6 +94,7 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
     if (hasPrice && !level) setLevel(startLevel(choice.id, quotes.get(symbol)));
   }
   const id = useId();
+  const refusal = props.refusal ?? choice.unavailable ?? null;
   const error = problem?.message ?? failure;
   const invalid = (field: AlertProblem["field"]) =>
     problem?.field === field
@@ -166,14 +170,20 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
           </div>
         )}
         {choice.level !== null && (
-          <div className="flex w-28 flex-col gap-1.5">
+          <div
+            className={
+              choice.words
+                ? "flex min-w-40 flex-1 flex-col gap-1.5 @lg:max-w-60"
+                : "flex w-28 flex-col gap-1.5"
+            }
+          >
             <Label htmlFor={`${id}-level`}>{choice.level}</Label>
             <Input
               id={`${id}-level`}
               value={level}
               inputMode={choice.level === PRICE ? "decimal" : "text"}
               autoComplete="off"
-              className="h-8 text-right shadow-none"
+              className={choice.words ? "h-8 shadow-none" : "h-8 text-right shadow-none"}
               {...invalid("level")}
               onFocus={(event) => event.target.select()}
               onChange={(event) => {
