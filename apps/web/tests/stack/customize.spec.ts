@@ -7,8 +7,12 @@ test.beforeEach(async ({ page }) => {
 });
 
 const list = (page: Page) => page.getByRole("list", { name: "Watchlist" });
-const left = async (page: Page, name: string) =>
-  (await page.getByRole("region", { name }).boundingBox())?.x;
+/** How far a section stands from the left edge of the desk, which begins beside the sidebar. */
+const left = async (page: Page, name: string) => {
+  const edge = await page.getByRole("main").boundingBox();
+  const section = await page.getByRole("region", { name }).boundingBox();
+  return edge && section ? section.x - edge.x : null;
+};
 const saved = (page: Page) =>
   page.waitForResponse(
     (answer) =>

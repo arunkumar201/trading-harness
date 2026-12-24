@@ -17,7 +17,8 @@ async function mainPath(page: Page, stack: Stack) {
     ["Price goes above", close + 0.01],
     ["Price goes below", close - 0.01],
   ] as const) {
-    await alerts.getByRole("combobox").selectOption({ label: condition });
+    await alerts.getByRole("combobox", { name: "When ZELQORA" }).click();
+    await page.getByRole("option", { name: condition }).click();
     await level.fill(value.toFixed(2));
     await alerts.getByRole("button", { name: "Add alert" }).click();
     await expect(alerts.getByRole("listitem").filter({ hasText: condition })).toBeVisible();

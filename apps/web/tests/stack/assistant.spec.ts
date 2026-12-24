@@ -35,6 +35,8 @@ test("Assistant: answers plain questions with no key, and shows its steps and so
   await expect(
     log.getByRole("region", { name: "Prices of ZELQORA" }).locator("canvas").first(),
   ).toBeVisible();
+  // This many steps that all went well are folded into one line.
+  await log.getByRole("button", { name: "4 steps" }).click();
   await log.getByRole("button", { name: /^Read the price history of ZELQORA/ }).click();
   await expect(log).toContainText("Synthetic demo prices, 18 Dec 2026");
 
