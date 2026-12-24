@@ -218,7 +218,15 @@ class OutboxRow(Tenant, Base):
     """Events waiting for the relay. Written with the change, published after it commits."""
 
     __tablename__ = "outbox"
-    __table_args__ = (Index("ix_outbox_published_seq", "published_at", "seq"),)
+    __table_args__ = (
+        Index("ix_outbox_published_seq", "published_at", "seq"),
+        Index(
+            "ix_outbox_untold",
+            "seq",
+            postgresql_where=text("told_at IS NULL"),
+            sqlite_where=text("told_at IS NULL"),
+        ),
+    )
 
     seq: Mapped[int] = mapped_column(Sequence64, primary_key=True, autoincrement=True)
     event_id: Mapped[str] = mapped_column(String(64), unique=True)
@@ -226,6 +234,8 @@ class OutboxRow(Tenant, Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JsonColumn)
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     published_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    told_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    """When it became notifications and webhook messages. See ``harness_api.notify.fan_out``."""
 
 
 class AuditRow(Tenant, Base):
@@ -1027,6 +1037,97 @@ class LeadMessageChoiceRow(Tenant, Base):
     when_empty: Mapped[bool]  # a message also on a day without a lead
     last_day: Mapped[date | None] = mapped_column(Date)  # marked before that list was sent
     last_sent: Mapped[bool] = mapped_column(server_default=false())  # the mail server took it
+
+
+class NotificationRow(Tenant, Base):
+    """One message for one person. See ``harness_api.notify.feed``."""
+
+    __tablename__ = "notifications"
+    __table_args__ = (
+        UniqueConstraint(
+            "organisation_id", "owner_id", "event_id", name="uq_notifications_owner_event"
+        ),
+        Index("ix_notifications_owner_seq", "organisation_id", "owner_id", "seq"),
+        Index(
+            "ix_notifications_unread",
+            "organisation_id",
+            "owner_id",
+            postgresql_where=text("read_at IS NULL"),
+            sqlite_where=text("read_at IS NULL"),
+        ),
+    )
+
+    seq: Mapped[int] = mapped_column(Sequence64, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(32), unique=True)
+    owner_id: Mapped[str] = mapped_column(String(32))
+    event_id: Mapped[str] = mapped_column(String(64))
+    type: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(16))
+    severity: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str] = mapped_column(Text)
+    instrument_id: Mapped[str | None] = mapped_column(String(64))
+    ref_id: Mapped[str | None] = mapped_column(String(64))  # the order, alert or webhook
+    is_sample: Mapped[bool]
+    at: Mapped[datetime] = mapped_column(UtcDateTime)  # when it happened
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    read_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class NotificationMarkRow(Tenant, Base):
+    """How far the alerts of an organisation were read. See ``harness_api.notify.fan_out``."""
+
+    __tablename__ = "notification_marks"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    inbox_seq: Mapped[int] = mapped_column(BigInteger)
+
+
+class WebhookEndpointRow(Tenant, Base):
+    """An address that is told of an organisation's events. See ``harness_api.notify.webhooks``."""
+
+    __tablename__ = "webhook_endpoints"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(60))
+    host: Mapped[str] = mapped_column(String(255))  # what an admin may read of the address
+    sealed: Mapped[str] = mapped_column(Text)  # the address and its keys, encrypted
+    events: Mapped[list[str]] = mapped_column(JsonColumn)
+    enabled: Mapped[bool]
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    failing_since: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    stopped: Mapped[str | None] = mapped_column(Text)  # why the app itself switched it off
+
+
+class WebhookDeliveryRow(Tenant, Base):
+    """One event for one webhook, and the log of its tries."""
+
+    __tablename__ = "webhook_deliveries"
+    __table_args__ = (
+        UniqueConstraint("webhook_id", "event_id", name="uq_webhook_deliveries_event"),
+        Index("ix_webhook_deliveries_webhook_seq", "webhook_id", "seq"),
+        Index(
+            "ix_webhook_deliveries_due",
+            "next_at",
+            postgresql_where=text("status = 'waiting'"),
+            sqlite_where=text("status = 'waiting'"),
+        ),
+    )
+
+    seq: Mapped[int] = mapped_column(Sequence64, primary_key=True, autoincrement=True)
+    id: Mapped[str] = mapped_column(String(32), unique=True)
+    webhook_id: Mapped[str] = mapped_column(ForeignKey("webhook_endpoints.id", ondelete="CASCADE"))
+    event_id: Mapped[str] = mapped_column(String(64))
+    type: Mapped[str] = mapped_column(String(64))
+    body: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16))  # waiting, delivered or failed
+    attempts: Mapped[int]
+    next_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    error: Mapped[str | None] = mapped_column(Text)
+    tries: Mapped[list[dict[str, Any]]] = mapped_column(JsonColumn)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
 
 
 class BarRow(Base):

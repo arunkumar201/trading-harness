@@ -19,6 +19,8 @@ import pytest
 from api_support import Client, Connect
 from harness_api.context import Caller, Role, acting_as
 from harness_api.db import IntegrationRow
+from harness_monitoring.clock import SystemClock
+from harness_monitoring.notify.webhook import SignedPost, Streams
 from test_organisations import BETA, ORDER, OTHER_PASSWORD, two
 
 MARK = "zzmark"
@@ -49,6 +51,10 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /brokers/{broker}/callback": {"state": "x", "code": "x"},
     "PATCH /goals/{goal_id}": {"paused": True},
     "POST /goals/{goal_id}/runs": {},
+    "PATCH /webhooks/{webhook_id}": {"enabled": False},
+    "POST /webhooks/{webhook_id}/key": {},
+    "POST /webhooks/{webhook_id}/test": {},
+    "POST /webhooks/{webhook_id}/deliveries/{delivery_id}/again": {},
     "PUT /assistant/skills/{skill_id}": {"name": "mine-now", "description": "x", "body": "x"},
 }
 
@@ -75,6 +81,10 @@ async def turn_on(client: Client) -> None:
             )
     await client.services.integrations.apply()
     assert all(client.services.integrations.is_on(one) for one in SWITCHED_ON)
+
+
+async def _nobody(address: str, port: int, host: str) -> Streams:
+    raise ConnectionRefusedError
 
 
 async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
@@ -109,6 +119,13 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     research = (await tool("start_research", symbol="ZELQORA", question=MARK))["run_id"]
     bot = {"bot_token": f"99999:{MARK}{'x' * 30}", "chat_id": f"@{MARK}"}
     assert (await client.put(f"{V1}/alert-targets/telegram", json=bot)).is_success
+    # A name that leads to a public address, where nobody answers.
+    client.services.webhooks._post = client.services.webhook_sender._post = SignedPost(
+        SystemClock(), resolve=lambda *_: ["93.184.215.14"], connect=_nobody
+    )
+    hook = {"url": f"https://{MARK}.test/", "events": ["order.filled.v1"], "name": MARK}
+    webhook = await post("/webhooks", hook)
+    delivery = await post(f"/webhooks/{webhook['id']}/test", {})
     key = await post("/mcp-keys", {"name": MARK})
     login = await post("/brokers/practice/connect", {})
     await post("/brokers/practice/callback", {"state": login["state"], "code": "practice"})
@@ -135,6 +152,8 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "fact_id": facts[0]["id"],
         "broker": "practice",
         "key_id": key["id"],
+        "webhook_id": webhook["id"],
+        "delivery_id": delivery["delivery_id"],
     }
     tools = {
         "alert_id": alert["alert"]["id"],
@@ -163,6 +182,7 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
                 *("paper/orders", "users", "invitations", "chat/conversations", "audit"),
                 *("alert-targets", "factor-runs", "admin/ai-usage"),
                 *("goals", "brokers", "mcp-keys", "assistant/skills", "assistant/memory"),
+                "webhooks",
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 

@@ -89,6 +89,19 @@ NO_PRICES = {
     "PATCH /api/v1/alert-targets/{channel}",
     "DELETE /api/v1/alert-targets/{channel}",
     "POST /api/v1/alert-targets/{channel}/test",  # its words are its own, without a price
+    # Each message says itself whether it is about sample prices: test_notifications.py and
+    # test_webhooks.py
+    "GET /api/v1/notifications",
+    "GET /api/v1/notifications/stream",
+    "POST /api/v1/notifications/read",
+    "GET /api/v1/webhooks",
+    "POST /api/v1/webhooks",
+    "PATCH /api/v1/webhooks/{webhook_id}",
+    "DELETE /api/v1/webhooks/{webhook_id}",
+    "POST /api/v1/webhooks/{webhook_id}/key",
+    "POST /api/v1/webhooks/{webhook_id}/test",
+    "GET /api/v1/webhooks/{webhook_id}/deliveries",
+    "POST /api/v1/webhooks/{webhook_id}/deliveries/{delivery_id}/again",
     "GET /api/v1/guide",
     "POST /api/v1/guide",
     "GET /api/v1/status",  # says itself that daily prices are the sample's: test_trust.py

@@ -472,6 +472,41 @@ with the routes below. Alerts are tools, run with
 - One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
 - From the chat, alerts can be read but not changed.
 
+## Notifications and webhooks
+
+What happens to the paper account, and each alert that fires, becomes a line in the feed of every person of the organisation, and a
+message to each webhook that asked for it. The API reads the table `outbox` once, needs no Redis for it, and never holds up an order.
+`docs/notifications-ui.md` has examples for a screen.
+
+| Method and path | Body | Returns |
+|---|---|---|
+| `GET /api/v1/notifications?before=&limit=50&unread=false` | | `{"notifications":[Notification],"unread":int,"next":int\|null}`, the caller's own, newest first. `next` is the `before` of the next page |
+| `POST /api/v1/notifications/read` | `{"ids":[str]}` or `{"up_to":int}`, a `seq` | `{"unread":int}` |
+| `GET /api/v1/notifications/stream?after=` | | Server-sent events: `notification` (its `seq` is the event's id) and `unread`. After a break the browser sends `Last-Event-ID` and gets what it missed |
+| `GET /api/v1/webhooks` | | `Webhooks = {"available":bool,"most":10,"events":[{"type","about"}],"webhooks":[{"id","name","host","events":[str],"enabled","created_at","failing_since","stopped"}]}` |
+| `POST /api/v1/webhooks` | `{"url","events":[str],"name"?}` | 201 `Webhooks` with `id` and `signing_key`, shown this once. 409 for an address in a private network, at the limit, or without `ALERT_TARGETS_SECRET` |
+| `PATCH /api/v1/webhooks/{webhook_id}` | `{"enabled"?,"events"?,"name"?}` | `Webhooks`. Switched off, what waits is dropped |
+| `DELETE /api/v1/webhooks/{webhook_id}` | | `Webhooks` |
+| `POST /api/v1/webhooks/{webhook_id}/key` | `{"end_old_now"?:bool}` | `{"signing_key"}`. The old key signs too for a day, or ends now |
+| `POST /api/v1/webhooks/{webhook_id}/test` | | 202 `{"delivery_id"}` |
+| `GET /api/v1/webhooks/{webhook_id}/deliveries?before=` | | `{"deliveries":[{"id","seq","event_id","type","status":"waiting\|delivered\|failed","attempts","error","tries":[{"at","status","error","ms"}],"created_at","next_at","finished_at","body"}],"next"}`, 50 at a time |
+| `POST /api/v1/webhooks/{webhook_id}/deliveries/{delivery_id}/again` | | 202; 409 while it waits |
+
+`Notification = {"id","seq","type","kind":"order|trading|alert|forecast|system","severity":"info|warning|critical","title","body","instrument_id","ref_id","is_sample","at","read_at"}`
+
+- Everybody who is signed in has a feed. Webhooks are for an admin, and changes need a login under 5 minutes old. What sends a message or
+  looks up an address is limited to 5 a minute.
+- Notifications are kept for 90 days, the log of a webhook for 30.
+- A webhook gets a POST with `{"id","type","timestamp","account_id","sequence","is_sample","data"}`. `data` is the payload in `docs/events`
+  without `actor`; for `alert.raised.v1` it is `alert_id`, `instrument_id`, `severity`, `title` and `body`, which may quote outside text.
+- It is signed as https://www.standardwebhooks.com says: `webhook-id`, `webhook-timestamp` and `webhook-signature`. `webhook-id` is the
+  event's id and the same at every try, so a receiver drops one it has. Messages can arrive twice and out of order: `sequence` has the order.
+- Any 2xx within 5 seconds is an arrival. Else it is tried again after about 10 s, 1 min, 5 min, 30 min, 2 h, 6 h and 12 h, or later when a
+  429 has `Retry-After`. A redirect or a private address ends it at once. A webhook that answers 410, or that got nothing for 18 hours and
+  used up all tries, is switched off, and the admins get a notification.
+- The address must be https on the public internet. That is looked at when it is saved and at every send, which goes to the address that
+  was checked. The address and the keys are encrypted with `ALERT_TARGETS_SECRET`, and only the host is shown again.
+
 ## When paper orders fill
 
 - An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the next

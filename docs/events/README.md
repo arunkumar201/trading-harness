@@ -69,7 +69,7 @@ docker compose exec api python -m harness_api.bus.dead --topic orders --replay a
 
 ### Account events
 
-`core` and the API save an account's events in the table `outbox`, in the transaction that saves the account. `OutboxRelay` publishes them on `orders`, in order and at least once each. A crash between publishing and marking sends an event again with the same `event_id`. One relay works at a time, whichever process it runs in.
+`core` and the API save an account's events in the table `outbox`, in the transaction that saves the account. `harness_api.notify` turns each into notifications and webhook messages. `OutboxRelay` publishes them on `orders`, in order and at least once each. A crash between publishing and marking sends an event again with the same `event_id`. One relay works at a time, whichever process it runs in.
 
 ## Change an event
 

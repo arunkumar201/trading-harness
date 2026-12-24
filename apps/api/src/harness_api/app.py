@@ -41,6 +41,7 @@ from harness_api.mcp_keys import PATH as MCP_PATH
 from harness_api.mcp_keys import McpKeys
 from harness_api.mcp_server import serving
 from harness_api.metrics import MetricsMiddleware, RequestMetrics
+from harness_api.notify import routes as notify_routes
 from harness_api.proxy import TrustedProxy
 from harness_api.runtime import settle
 from harness_api.services import Overrides, build_services
@@ -139,6 +140,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     app.include_router(billing_routes.api)
     app.include_router(platform_routes.api)
     app.include_router(alert_target_routes.api)
+    app.include_router(notify_routes.api)
     app.include_router(routes.api)
     app.include_router(data_routes.api)
     app.include_router(ai_routes.api)

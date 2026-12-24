@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import signal
-from collections.abc import Coroutine, Mapping
+from collections.abc import Coroutine, Iterable, Mapping
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from functools import partial
@@ -19,8 +19,11 @@ from harness.paper import Clock, utc_now
 from harness.tools import Tool, ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService, QuoteConnector, ScanBoard
 from harness_market import AnnouncementsConnector, AnnouncementStore
+from harness_monitoring.clock import SystemClock
 from harness_monitoring.notify.email import SmtpSend, smtp_send
 from harness_monitoring.notify.settings import NotifySettings
+from harness_monitoring.notify.webhook import SignedPost
+from harness_monitoring.service import MonitoringService
 from harness_research import Isolation, Research, build_research
 from harness_research.india import NSE_LARGE_CAPS
 from langchain_core.language_models import BaseChatModel
@@ -87,6 +90,7 @@ from harness_api.live import build_analysis, live_prices
 from harness_api.mail import Mail
 from harness_api.mcp_keys import McpKeys
 from harness_api.mcp_server import mcp_sessions
+from harness_api.notify import FanOut, Feed, Webhooks, WebhookSender
 from harness_api.organisations import NotKeptApart, Organisations
 from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
@@ -160,6 +164,10 @@ class Services:
     leads: LeadStore
     lead_tests: LeadTests
     lead_messages: LeadMessages
+    feed: Feed
+    webhooks: Webhooks
+    webhook_sender: WebhookSender
+    fan_out: FanOut
     goal_runs: GoalRuns
     mcp_keys: McpKeys
     mcp: StreamableHTTPSessionManager
@@ -300,10 +308,28 @@ async def build_services(
         if settings.redis_url
         else None
     )
+    post = SignedPost(SystemClock(), lookups=16)
+    feed = Feed(sessions)
+    webhooks = Webhooks(
+        sessions, audit, settings.alert_targets_secret, post, sample=provider.synthetic
+    )
+
+    def fired() -> Iterable[tuple[str, MonitoringService]]:
+        return alerts.services() if alerts is not None else ()
+
+    fan_out = FanOut(
+        sessions, feed, webhooks, fired, organisations.active, sample=provider.synthetic
+    )
+
+    def saved() -> None:
+        fan_out.wake()
+        if relay is not None:
+            relay.wake()
+
     paper_options: dict[str, Any] = {
         "clock": overrides.clock,
         "draft_minutes": settings.draft_minutes,
-        "on_commit": relay.wake if relay is not None else lambda: None,
+        "on_commit": saved,
         "rules": indian_rules(provider, settings.instruments_file),
     }
     core = None
@@ -372,7 +398,7 @@ async def build_services(
     alert_targets = AlertTargets(
         sessions, audit, settings.alert_targets_secret, settings.alert_mail
     )
-    alerts = None
+    alerts: AlertsByOrganisation | None = None
     if trading:
 
         def alerts_of(organisation: str) -> Alerts:
@@ -559,6 +585,10 @@ async def build_services(
             app_url=settings.public_url,
             clock=overrides.clock,
         ),
+        feed=feed,
+        webhooks=webhooks,
+        webhook_sender=WebhookSender(sessions, webhooks, feed, post),
+        fan_out=fan_out,
         goal_runs=GoalRuns(
             sessions,
             audit,
@@ -613,6 +643,9 @@ async def build_services(
         await alerts.start()
         watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)
         _in_background(services, watch.run())
+    if trading:
+        _in_background(services, fan_out.run(engine))
+        _in_background(services, services.webhook_sender.run())
     if trading and mail.on:
         _in_background(services, services.lead_messages.run())
     return services

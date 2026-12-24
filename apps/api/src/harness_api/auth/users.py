@@ -31,6 +31,7 @@ from harness_api.db import (
     LoginSessionRow,
     LoginStepRow,
     McpKeyRow,
+    NotificationRow,
     Sessions,
     UserRow,
     WatchlistRow,
@@ -304,6 +305,9 @@ class Users:
             )
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(GoalRow).where(GoalRow.owner_id == user.id))
+            await session.execute(
+                delete(NotificationRow).where(NotificationRow.owner_id == user.id)
+            )
             # Their brokers end with the login. The keys of their assistants went with the sessions.
             await session.execute(
                 delete(BrokerConnectionRow).where(BrokerConnectionRow.owner_id == user.id)
