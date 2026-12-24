@@ -222,6 +222,7 @@ export interface HarnessApi {
   listGoals(options?: CallOptions): Promise<GoalList>;
   /** Rejects with status 409 when as many run as one person may have. */
   createGoal(goal: NewGoal): Promise<GoalList>;
+  updateGoal(id: string, goal: NewGoal): Promise<GoalList>;
   /** Pauses it, or takes it up again. */
   pauseGoal(id: string, paused: boolean): Promise<GoalList>;
   /** For good, with its reports. */

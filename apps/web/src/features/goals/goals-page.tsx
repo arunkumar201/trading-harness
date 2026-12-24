@@ -33,7 +33,7 @@ export function GoalsPage() {
           <ArrowLeftIcon aria-hidden />
           Workspace
         </Button>
-        <h2 className="min-w-0 flex-1 truncate text-sm font-medium">Goals</h2>
+        <h2 className="min-w-0 flex-1 truncate text-sm font-medium">Schedules</h2>
       </div>
       {!data && error && <ErrorState error={error} onRetry={() => void refetch()} />}
       {!data && !error && <LoadingState label="Loading your goals" />}

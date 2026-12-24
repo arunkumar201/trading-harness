@@ -308,6 +308,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: goal satisfies RequestBody<"GoalRequest">,
       }),
+    updateGoal: (goal, change) =>
+      http.json(`/api/v1/goals/${id(goal)}`, goalList, {
+        method: "PUT",
+        body: change satisfies RequestBody<"GoalRequest">,
+      }),
     pauseGoal: (goal, paused) =>
       http.json(`/api/v1/goals/${id(goal)}`, goalList, {
         method: "PATCH",

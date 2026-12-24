@@ -684,13 +684,14 @@ an order. The only brokers are practice ones inside the app (`practice` for Indi
 ## Goals: reports that the assistant writes by itself
 
 A goal is a saved wish such as "Each evening, check my watchlist and my brokers and tell me what changed", with a time in
-India, daily or on one weekday, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
+India, daily or on chosen weekdays, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
 alone, also inside an organisation.
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekday":0-6\|null,"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekday` 0 is Monday, and null is every day |
-| `POST /api/v1/goals` | `{"text","at","weekday","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekdays":[0-6],"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekdays` 0 is Monday, and an empty list is every day |
+| `POST /api/v1/goals` | `{"text","at","weekdays","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `PUT /api/v1/goals/{id}` | as `POST` | `Goals`. Changes it in place and keeps its reports; a new time never runs for one that has passed. 409 when an ended one has no room to start again |
 | `PATCH /api/v1/goals/{id}` | `{"paused":bool}` | `Goals`; 409 when there is no room for it, or it has ended |
 | `DELETE /api/v1/goals/{id}` | | `Goals`. Its reports go too |
 | `POST /api/v1/goals/{id}/runs` | | 202 `GoalRuns`: one more run now, as `waiting`. 409 while one waits or runs, or when the goal has ended. Counts as a chat message for the rate limit |

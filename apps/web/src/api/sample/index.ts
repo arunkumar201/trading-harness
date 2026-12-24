@@ -217,6 +217,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
 
     listGoals: ({ signal } = {}) => withGoals((goals) => goals.list(), signal),
     createGoal: (goal) => withGoals((goals) => goals.create(goal)),
+    updateGoal: (id, goal) => withGoals((goals) => goals.update(id, goal)),
     pauseGoal: (id, paused) => withGoals((goals) => goals.pause(id, paused)),
     deleteGoal: (id) => withGoals((goals) => goals.remove(id)),
     runGoal: (id) => withGoals((goals) => goals.run(id)),

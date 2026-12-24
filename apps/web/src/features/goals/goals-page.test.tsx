@@ -21,7 +21,7 @@ const goal = (id: string, more: Partial<Goal> = {}): Goal => ({
   id,
   text: "Check my watchlist",
   at: "18:00",
-  weekday: null,
+  weekdays: [],
   ends_on: "2027-01-31",
   created_at: "2026-12-21T09:00:00Z",
   state: "active",
@@ -57,14 +57,14 @@ it("saves a goal and opens it", async () => {
   }));
   const { user } = open("/?view=goals", { createGoal });
   await user.type(await screen.findByLabelText("What should it look at?"), "Check my watchlist");
-  await user.click(screen.getByRole("combobox", { name: "How often" }));
-  await user.click(await screen.findByRole("option", { name: "Every Friday" }));
+  await user.click(screen.getByRole("button", { name: "Friday" }));
+  await user.click(screen.getByRole("button", { name: "Wednesday" }));
   await user.click(await button("Save goal"));
   await waitFor(() => expect(query("goal")).toBe("g1"));
   expect(createGoal.mock.calls[0]?.[0]).toMatchObject({
     text: "Check my watchlist",
     at: "18:00",
-    weekday: 4,
+    weekdays: [2, 4],
   });
   expect(await screen.findByText(/^No report yet/)).toBeVisible();
 });
@@ -181,4 +181,23 @@ it("says so when the goal of a link is gone, and goes back", async () => {
   expect(await screen.findByText("This goal is no longer here")).toBeVisible();
   await user.click(await button("Workspace"));
   await waitFor(() => expect(location.search).toBe(""));
+});
+
+it("edits a goal in place, starting from what it says now", async () => {
+  const updateGoal = vi.fn<HarnessApi["updateGoal"]>(async () => ({
+    goals: [goal("g1")],
+    most_active: 5,
+  }));
+  const { user } = open("/?view=goals&goal=g1", { updateGoal });
+  await user.click(await button("Edit"));
+  expect(screen.getByLabelText("What should it look at?")).toHaveValue("Check my watchlist");
+  await user.click(screen.getByRole("button", { name: "Weekdays" }));
+  await user.click(screen.getByRole("button", { name: /Before open/ }));
+  await user.click(await button("Save goal"));
+
+  await waitFor(() => expect(updateGoal).toHaveBeenCalled());
+  expect(updateGoal.mock.calls[0]).toMatchObject([
+    "g1",
+    { at: "08:30", weekdays: [0, 1, 2, 3, 4] },
+  ]);
 });

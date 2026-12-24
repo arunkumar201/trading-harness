@@ -570,7 +570,8 @@ class GoalRow(Tenant, Base):
     user_id: Mapped[str | None] = mapped_column(String(32))  # none for the owner's password
     text: Mapped[str] = mapped_column(Text)
     at: Mapped[str] = mapped_column(String(5))  # 18:00, in India
-    weekday: Mapped[int | None] = mapped_column(Integer)  # 0 is Monday; none: every day
+    weekday: Mapped[int | None] = mapped_column(Integer)  # 0 is Monday; only for one day
+    weekdays: Mapped[str | None] = mapped_column(String(7))  # "024"; none: see weekday
     ends_on: Mapped[date] = mapped_column(Date)  # the last day it may run
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     active_since: Mapped[datetime] = mapped_column(UtcDateTime)  # made, or taken up again

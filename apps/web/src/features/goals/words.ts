@@ -23,6 +23,16 @@ export const RUN_STATES: Record<GoalRun["status"], string> = {
   failed: "Failed",
 };
 
-/** "Every day at 18:00 IST" */
-export const scheduleText = ({ at, weekday }: Pick<Goal, "at" | "weekday">): string =>
-  `Every ${weekday === null ? "day" : (WEEKDAYS[weekday] ?? "week")} at ${at} IST`;
+/** Monday to Friday. */
+export const WORKDAYS: readonly number[] = [0, 1, 2, 3, 4];
+
+/** "Every day at 18:00 IST", "Every Monday and Friday at 09:00 IST" */
+export const scheduleText = ({ at, weekdays }: Pick<Goal, "at" | "weekdays">): string => {
+  const names = weekdays.map((day) => WEEKDAYS[day]);
+  const days = !names.length
+    ? "day"
+    : String(weekdays) === String(WORKDAYS)
+      ? "weekday"
+      : new Intl.ListFormat("en-GB").format(names.filter((name) => name !== undefined));
+  return `Every ${days} at ${at} IST`;
+};
