@@ -104,7 +104,7 @@ export interface DownloadedFile {
 export type NewLink = From<"NewLink", "id" | "secret" | "expires_at"> &
   Partial<From<"NewLink", "sent_to" | "mail_failed">>;
 export type Invitation = From<"InvitationView", "id" | "role" | "user" | "expires_at"> &
-  Partial<From<"InvitationView", "email">>;
+  Partial<From<"InvitationView", "email" | "created_at">>;
 /** What a sign-in address offers besides a name and a password. */
 export type SignInWays = Required<Api["SignInWays"]>;
 /** The company's own sign-in, as an admin sees it. Its secret never comes back. */
@@ -465,7 +465,13 @@ export type TrackRecord = From<
 export type ForecastModel = From<
   "ForecastModel",
   "id" | "stage" | "approved" | "trained_until" | "synthetic",
-  { track_record: TrackRecord }
+  {
+    test: From<
+      "ModelTest",
+      "sessions" | "net_per_period" | "low" | "high" | "failed_checks"
+    > | null;
+    track_record: TrackRecord;
+  }
 >;
 
 /** `target` and `loss` are both positive: the gain and the fall that count as touched. */
@@ -488,6 +494,9 @@ export type ForecastView = From<
   | "expected_return"
   | "round_trip_cost"
   | "net_expected_return"
+  | "reasons"
+  | "breaks_at"
+  | "watched"
   | "left_out"
   | "result"
   | "actual_return"
@@ -971,6 +980,29 @@ export type DailySource = From<
 
 /** `symbols` is null, and `version` 0, until this person saved a list. */
 export type SavedWatchlist = From<"WatchlistView", "symbols" | "version">;
+
+/** One beside the first watchlist. */
+export type NamedWatchlist = From<"NamedWatchlist", "name" | "symbols">;
+
+/** Filters and an order of the screener. The screener reads `presets` and `sort`, and skips others. */
+export type SavedScreen = From<
+  "SavedScreen",
+  "name" | "exchange" | "text" | "sector" | "presets" | "sort" | "descending"
+>;
+
+/** What a person set up. No other person sees it. */
+export type SavedWorkspace = From<
+  "Workspace",
+  "columns",
+  {
+    arrangement: From<"WorkspaceArrangement", "sections" | "sizes"> | null;
+    watchlists: NamedWatchlist[];
+    screens: SavedScreen[];
+  }
+>;
+
+/** `workspace` is null, and `version` 0, until this person saved one. */
+export type WorkspaceState = From<"WorkspaceView", "version", { workspace: SavedWorkspace | null }>;
 
 // Layouts ----------------------------------------------------------------------------------------
 

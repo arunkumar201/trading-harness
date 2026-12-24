@@ -7,7 +7,7 @@ from typing import Annotated, Literal, Self
 from urllib.parse import urlsplit
 
 from harness_monitoring.notify.settings import Address as EmailAddress
-from harness_monitoring.notify.settings import NotifySettings
+from harness_monitoring.notify.settings import EmailSettings, NotifySettings
 from pydantic import Field, SecretStr, ValidationInfo, field_validator, model_validator
 from pydantic.fields import FieldInfo
 from pydantic_settings import (
@@ -295,6 +295,22 @@ class Settings(BaseSettings):
         if "*" in self.cors_origins:
             raise ValueError("CORS_ORIGINS must list exact origins, not *")
         return self
+
+    @property
+    def alert_mail(self) -> EmailSettings:
+        """The mail server for the alerts of all organisations: the one of the alerts if it is on,
+        else the one that mails people about their sign-in."""
+        if self.notify.email.enabled or self.smtp_host is None:
+            return self.notify.email
+        return EmailSettings(
+            enabled=True,
+            host=self.smtp_host,
+            port=self.smtp_port,
+            security=self.smtp_security,
+            username=self.smtp_username,
+            password=self.smtp_password,
+            from_address=self.smtp_from,
+        )
 
     def secret_values(self) -> list[str]:
         """Strings the logger must never print."""

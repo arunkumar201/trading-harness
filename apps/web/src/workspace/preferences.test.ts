@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-import { followOtherTabs, usePreferences } from "./preferences";
+import { followOtherTabs, usePreferences, watchedIn } from "./preferences";
 
 beforeEach(() => usePreferences.setState(usePreferences.getInitialState(), true));
 
@@ -51,4 +51,22 @@ it("doesn't answer another tab whose list is the same", () => {
   expect(listener).not.toHaveBeenCalled();
   unsubscribe();
   stop();
+});
+
+it("changes only the watchlist that shows", () => {
+  usePreferences.setState({ watchlist: ["TCS"] });
+  const { addList, addToWatchlist, setOpenList, renameList, removeList } =
+    usePreferences.getState();
+  addList("Banks");
+  addToWatchlist("SBIN");
+  expect(usePreferences.getState().watchlist).toEqual(["TCS"]);
+  expect(watchedIn(usePreferences.getState())).toEqual(["SBIN"]);
+  renameList("Banks", "Lenders");
+  expect(watchedIn(usePreferences.getState())).toEqual(["SBIN"]);
+  setOpenList("");
+  addToWatchlist("ITC");
+  expect(watchedIn(usePreferences.getState())).toEqual(["TCS", "ITC"]);
+  setOpenList("Lenders");
+  removeList("Lenders");
+  expect(watchedIn(usePreferences.getState())).toEqual(["TCS", "ITC"]);
 });

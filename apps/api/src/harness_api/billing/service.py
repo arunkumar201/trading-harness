@@ -38,7 +38,7 @@ from harness_api.tenancy import current_organisation
 log = structlog.get_logger("harness_api.billing")
 
 _WORDS = {
-    Meter.SEATS: ("seat", "seats"),
+    Meter.SEATS: ("person", "people"),
     Meter.ALERTS: ("active alert", "active alerts"),
     Meter.ASSISTANT_MESSAGES: ("assistant message", "assistant messages"),
     Meter.RESEARCH_RUNS: ("research run", "research runs"),
@@ -232,7 +232,7 @@ class Billing:
                 f"{_day(_next_month(self._month()))}. An admin can choose a larger plan."
             )
         else:
-            message = f"Your plan has room for {what}, and all are in use. {_MAKE_ROOM[meter]}"
+            message = f"Your plan has room for {what}, and it is full. {_MAKE_ROOM[meter]}"
         return ApiError(403, "plan_limit", message)
 
     def _check_trial(self, subscription: Subscription) -> None:

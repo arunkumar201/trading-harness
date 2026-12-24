@@ -6,6 +6,7 @@ import {
   hideExactly,
   hideSection,
   moveSection,
+  placeSection,
   readArrangement,
   shiftSection,
   showSection,
@@ -28,6 +29,15 @@ it("moves a section in its column and to another one", () => {
   });
   // The market summary is as wide as the window.
   expect(moveSection(DEFAULT_ARRANGEMENT, "strip", "left")).toBe(DEFAULT_ARRANGEMENT);
+});
+
+it("puts a dragged section before another one or at the end of a column", () => {
+  expect(placeSection(DEFAULT_ARRANGEMENT, "trade", "left", "movers")).toMatchObject({
+    left: ["markets", "trade", "movers"],
+    right: ["ai"],
+  });
+  expect(placeSection(DEFAULT_ARRANGEMENT, "markets", "left").left).toEqual(["movers", "markets"]);
+  expect(placeSection(DEFAULT_ARRANGEMENT, "ai", "right", "ai")).toBe(DEFAULT_ARRANGEMENT);
 });
 
 it("hides exactly the sections of an address, and changes nothing when they are hidden", () => {

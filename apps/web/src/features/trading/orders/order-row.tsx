@@ -1,4 +1,4 @@
-import { memo, type Ref } from "react";
+import { memo, useState, type Ref } from "react";
 import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
@@ -10,7 +10,9 @@ import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatDateTime, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { canCancel, orderName, SIDE_WORD, statusWord } from "@/lib/order-words";
+import { toNumber } from "@/lib/money";
 import { cn } from "@/lib/utils";
+import { useIntents } from "@/workspace/preferences";
 
 export const OrderRow = memo(function OrderRow({
   order,
@@ -57,32 +59,74 @@ export const OrderRow = memo(function OrderRow({
         </span>
         {note && <span className="block min-w-24 text-xs text-muted-foreground">{note}</span>}
       </td>
-      <td className="num">{canCancel(order) && <CancelButton order={order} />}</td>
+      <td className="num">{canCancel(order) && <OrderButtons order={order} />}</td>
     </tr>
   );
 });
 
-function CancelButton({ order }: { order: OrderView }) {
+/** What a press asked for: only a cancel, or a cancel with the order back in the ticket. */
+type Asked = "cancel" | "change";
+
+function OrderButtons({ order }: { order: OrderView }) {
   const cancel = useCancelOrder();
+  const openTicket = useIntents((state) => state.openTicket);
+  const [asked, setAsked] = useState<Asked>("cancel");
   // The panel says why, once for all rows.
   if (useRefusal("trader", "Cancelling orders")) return null;
-  return (
-    <Button
-      variant="outline"
-      size="xs"
-      disabled={cancel.isPending}
-      aria-label={`${cancel.isPending ? "Cancelling" : "Cancel"} ${orderName(order)}`}
-      onClick={() =>
-        // Not mutate's onError: that is skipped when the order fills first and this button goes away.
-        cancel.mutateAsync(order.id).catch((error: unknown) =>
-          toast.error(`Could not cancel ${orderName(order)}`, {
-            description: errorMessage(error),
-          }),
-        )
+
+  const press = async (what: Asked) => {
+    setAsked(what);
+    try {
+      // Awaited here and not in mutate's callbacks: those are skipped when this row goes away.
+      const after = await cancel.mutateAsync(order.id);
+      if (what === "cancel") return;
+      const left = after.quantity - after.filled_quantity;
+      if (after.status !== "CANCELLED" || left <= 0) {
+        toast.warning(`${orderName(order)} can no longer be changed`, {
+          description: "It may have filled meanwhile. Check Orders.",
+        });
+        return;
       }
-    >
-      {cancel.isPending ? "Cancelling" : "Cancel"}
-    </Button>
+      openTicket({
+        symbol: order.symbol,
+        side: order.side,
+        type: order.order_type,
+        quantity: left,
+        ...(order.price !== null && { price: toNumber(order.price) }),
+        ...(order.trigger_price !== null && { trigger: toNumber(order.trigger_price) }),
+      });
+      toast(`Cancelled ${orderName(order)}`, {
+        description: "Its details are in the ticket. Nothing is placed until you review it.",
+        // At the foot of a phone it would cover the button that comes next.
+        position: "top-center",
+      });
+    } catch (error) {
+      toast.error(`Could not cancel ${orderName(order)}`, { description: errorMessage(error) });
+    }
+  };
+
+  return (
+    <span className="inline-flex gap-1">
+      <Button
+        variant="outline"
+        size="xs"
+        disabled={cancel.isPending}
+        title="Cancels this order and puts it back in the ticket"
+        aria-label={`Change ${orderName(order)}. This cancels it first`}
+        onClick={() => void press("change")}
+      >
+        {cancel.isPending && asked === "change" ? "Changing" : "Change"}
+      </Button>
+      <Button
+        variant="outline"
+        size="xs"
+        disabled={cancel.isPending}
+        aria-label={`${cancel.isPending ? "Cancelling" : "Cancel"} ${orderName(order)}`}
+        onClick={() => void press("cancel")}
+      >
+        {cancel.isPending && asked === "cancel" ? "Cancelling" : "Cancel"}
+      </Button>
+    </span>
   );
 }
 

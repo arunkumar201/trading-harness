@@ -103,3 +103,14 @@ export const isoInstant: Decode<number> = (value, path) => {
   if (Number.isNaN(time)) throw new ShapeError(path);
   return time;
 };
+
+/** An object whose names nobody knows beforehand, such as sizes by the name of a section. */
+export function map<T>(inner: Decode<T>): Decode<Record<string, T>> {
+  return (value, path) =>
+    Object.fromEntries(
+      Object.entries(record(value, path)).map(([key, entry]) => [
+        key,
+        inner(entry, join(path, key)),
+      ]),
+    );
+}

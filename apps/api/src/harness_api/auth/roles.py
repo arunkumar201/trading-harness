@@ -37,6 +37,7 @@ VIEWER_TOOLS = frozenset(
         "list_alerts",
         "list_notifications",
         "get_stock_forecast",
+        "get_forecast_rankings",
     }
 )
 

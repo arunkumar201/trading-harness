@@ -78,8 +78,13 @@ OWN_ACCOUNT = {
     "POST /api/v1/account/export",
     "POST /api/v1/account/close",
 }
-# What a viewer writes that isn't about their login: the stocks they watch, and closing the guide.
-VIEWER_WRITES = {"POST /api/v1/preferences/watchlist", "POST /api/v1/guide"}
+# What a viewer writes that isn't about their login: the stocks they watch, how their own screen is
+# arranged, and closing the guide.
+VIEWER_WRITES = {
+    "POST /api/v1/preferences/watchlist",
+    "POST /api/v1/preferences/workspace",
+    "POST /api/v1/guide",
+}
 RUN_TOOL = "POST /api/v1/tools/{name}"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
 
@@ -171,7 +176,7 @@ def test_every_route_names_one_role() -> None:
     assert all(len(roles) <= 1 for roles in found.values())
 
 
-def test_no_write_but_their_own_watchlist_is_open_to_a_viewer() -> None:
+def test_no_write_but_their_own_preferences_is_open_to_a_viewer() -> None:
     writes = {
         name: roles_in(checks)
         for name, checks in routes().items()
@@ -366,6 +371,7 @@ READS: dict[str, dict[str, Any]] = {
     "list_alerts": {},
     "list_notifications": {},
     "get_stock_forecast": {"symbol": "ZELQORA"},
+    "get_forecast_rankings": {},
 }
 WRITES: dict[str, dict[str, Any]] = {
     "run_backtest": {},
