@@ -413,6 +413,27 @@ async def test_the_tool_keeps_the_contract(client: Client) -> None:
     assert not FORBIDDEN.search(result.model_dump_json())
 
 
+async def test_with_real_prices_the_chat_gives_no_figure_of_a_model_on_trial(
+    connect: Connect, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async with connect() as client:
+        monkeypatch.setattr(type(client.services.provider), "synthetic", False)
+        real = {"is_sample": False}
+        await model(client, "m1", stage="shadow", **real)
+        await save(client, say(STOCK, LAST_SESSION, 0.573, data_kind="real"))
+        tool = client.services.registry.get("get_stock_forecast")
+        held = await tool.handler(tool.input_model(symbol=STOCK))
+        assert held.data["forecasts"] == []
+        assert held.data["held_back"] == [{"horizon": 5, "model_stage": "shadow"}]
+        assert "57" not in held.model_dump_json() and "figures are left out" in held.summary
+        said = "".join(d["text"] for k, d in await client.ask(f"/forecast {STOCK}") if k == "token")
+        assert "not approved for use" in said and "57" not in said
+
+        await model(client, "m2", **real)
+        await save(client, say(STOCK, LAST_SESSION, 0.573, "m2", data_kind="real"))
+        assert "57.3%" in (await tool.handler(tool.input_model(symbol=STOCK))).summary
+
+
 async def test_the_command_works_without_a_key(client: Client) -> None:
     async def answer(message: str) -> str:
         return "".join(d["text"] for kind, d in await client.ask(message) if kind == "token")
