@@ -76,7 +76,7 @@ it("keeps every other panel when one crashes, and brings it back on a retry", as
 }, 30_000);
 
 it.each([
-  ["getOverview", ["movers"]],
+  ["getOverview", ["movers", "data"]],
   ["getAudit", ["audit"]],
   ["getAccount", ["positions", "orders", "trade"]],
   ["getScreener", ["screener"]],

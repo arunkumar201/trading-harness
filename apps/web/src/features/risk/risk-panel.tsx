@@ -4,7 +4,6 @@ import { useRisk } from "@/api/queries";
 import { useRefusal, useIsAdmin } from "@/api/roles";
 import type { LimitUse, RiskData } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
-import { SampleBadge } from "@/components/sample-badge";
 import { formatDate, formatPercent } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
@@ -40,7 +39,6 @@ export function RiskPanel({ actions }: { actions?: ReactNode }) {
         </span>
         <span>Limits version {data.limits_version}</span>
         <span className="text-muted-foreground">Prices of {formatDate(data.as_of)}</span>
-        <SampleBadge label="Paper money" className="lg:hidden" />
         {actions && <span className="ml-auto">{actions}</span>}
         {data.trading_state_reason && <span className="w-full">{data.trading_state_reason}</span>}
         {isRefetchError && (
@@ -83,7 +81,9 @@ export function RiskPanel({ actions }: { actions?: ReactNode }) {
           </p>
         </div>
       ) : (
-        <EmptyState title="No risk limits to show">The backend sent an empty list.</EmptyState>
+        <EmptyState title="No risk limits to show">
+          The list came back empty. Try again in a moment.
+        </EmptyState>
       )}
     </div>
   );

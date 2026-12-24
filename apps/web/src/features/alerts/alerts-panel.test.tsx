@@ -81,7 +81,7 @@ it("doesn't guess where alerts are when the backend doesn't answer", async () =>
 it("sets, pauses, resumes and deletes an alert on the backend", async () => {
   const runTool = vi.fn(testApi().runTool);
   const { user, tick } = setup({ runTool });
-  expect(await screen.findByText(/The backend keeps and checks these alerts/)).toBeVisible();
+  expect(await screen.findByText(/These alerts are checked on the server/)).toBeVisible();
   const level = screen.getByRole("textbox", { name: "Price, ₹" });
   tick(makeQuote("TCS", 100));
   await user.clear(level);

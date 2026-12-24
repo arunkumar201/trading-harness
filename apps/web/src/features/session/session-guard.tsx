@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { useApi } from "@/api/context";
@@ -39,6 +39,7 @@ export function SessionGuard() {
   const idleEnd = ends(data?.idle_seconds_left);
   const end = ends(data?.seconds_left);
   const [left, setLeft] = useState<number | null>(null);
+  const staying = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (idleEnd === null || end === null) return;
@@ -91,7 +92,13 @@ export function SessionGuard() {
   };
   return (
     <AlertDialog open>
-      <AlertDialogContent>
+      <AlertDialogContent
+        // Whoever comes back and presses a key is there, so that must not sign them out.
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          staying.current?.focus();
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>Still there?</AlertDialogTitle>
           <AlertDialogDescription>
@@ -106,7 +113,7 @@ export function SessionGuard() {
           <AlertDialogCancel onClick={() => void signOut().catch(() => {})}>
             Sign out now
           </AlertDialogCancel>
-          <AlertDialogAction onClick={() => void stay().catch(() => {})}>
+          <AlertDialogAction ref={staying} onClick={() => void stay().catch(() => {})}>
             Stay signed in
           </AlertDialogAction>
         </AlertDialogFooter>

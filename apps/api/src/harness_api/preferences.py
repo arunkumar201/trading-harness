@@ -1,17 +1,17 @@
-"""What a person set up for themselves and wants on every computer: their saved layouts."""
+"""What a person set up and wants on every computer: their saved layouts and watchlist."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from harness_api.db import LayoutRow, Sessions, UserRow
+from harness_api.db import LayoutRow, Sessions, UserRow, WatchlistRow
 from harness_api.http import ApiError
-from harness_api.schemas import Layout
+from harness_api.schemas import Layout, WatchlistView
 
 MOST_LAYOUTS = 30
 _THE_OWNER = ""  # whoever signs in with the password from the settings; no user has this id
@@ -76,6 +76,42 @@ class LayoutStore:
             )
         if gone is None:
             raise ApiError(404, "not_found", "There is no layout with that name.")
+
+
+class WatchlistStore:
+    """One list for each person. Every call names the person, and touches theirs alone."""
+
+    def __init__(self, sessions: Sessions) -> None:
+        self._sessions = sessions
+
+    async def get(self, user: str) -> WatchlistView:
+        async with self._sessions() as session:
+            row = await session.get(WatchlistRow, await _owner_id(session, user))
+        if row is None:
+            return WatchlistView(symbols=None, version=0)
+        return WatchlistView(symbols=row.symbols, version=row.version)
+
+    async def save(self, user: str, symbols: list[str], version: int) -> WatchlistView:
+        """Only on top of the newest one, so two computers can't undo each other's changes."""
+        values = {"symbols": symbols, "version": version + 1, "updated_at": datetime.now(UTC)}
+        try:
+            async with self._sessions.begin() as session:
+                owner = await _owner_id(session, user)
+                if version == 0:
+                    await session.execute(insert(WatchlistRow).values(owner=owner, **values))
+                    saved: str | None = owner
+                else:
+                    saved = await session.scalar(
+                        update(WatchlistRow)
+                        .where(WatchlistRow.owner == owner, WatchlistRow.version == version)
+                        .values(**values)
+                        .returning(WatchlistRow.owner)
+                    )
+        except IntegrityError:  # there is one already
+            saved = None
+        if saved is None:
+            raise ApiError(409, "conflict", "Your watchlist was just changed elsewhere.")
+        return WatchlistView(symbols=symbols, version=version + 1)
 
 
 async def _owner_id(session: AsyncSession, user: str) -> str:

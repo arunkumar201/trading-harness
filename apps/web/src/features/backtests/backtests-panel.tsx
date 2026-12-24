@@ -56,12 +56,14 @@ export function BacktestsPanel() {
     result.current?.focus();
   };
 
-  // On a narrow panel the result is below the form, so go to it. A wide panel has nothing to scroll.
+  const hasResult = asked !== undefined;
+  // On a narrow panel the result is below the form, so go to it, and again once its report is there. A wide panel has nothing to scroll.
   useEffect(() => {
     if (!(wanted || isComparing) || !page.current || !result.current) return;
     page.current.scrollTop = result.current.offsetTop;
     result.current.scrollTop = 0;
-  }, [wanted, isComparing]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a report that comes scrolls again
+  }, [wanted, isComparing, hasResult]);
 
   return (
     <div className="@container h-full min-h-0">

@@ -34,14 +34,28 @@ export function ChoosePassword({ onDone }: { onDone: () => Promise<void> }) {
   );
 }
 
-export function RequireTwoStep({ onDone }: { onDone: () => Promise<void> }) {
+export function RequireTwoStep({
+  onTurnedOn,
+  onDone,
+}: {
+  onTurnedOn: () => void;
+  onDone: () => Promise<void>;
+}) {
+  const [on, setOn] = useState(false);
   return (
     <AuthFrame
       title="Set up two-step sign-in"
       lead="Your workspace asks for a code from your phone on top of the password. It takes a minute, and you need an authenticator app."
-      footer={<LeaveForNow />}
+      // Not beside the recovery codes: whoever leaves then has lost them.
+      footer={on ? undefined : <LeaveForNow />}
     >
-      <TwoStepSetupFlow onDone={onDone} />
+      <TwoStepSetupFlow
+        onTurnedOn={() => {
+          setOn(true);
+          onTurnedOn();
+        }}
+        onDone={onDone}
+      />
     </AuthFrame>
   );
 }
@@ -185,19 +199,10 @@ export function NotSetUp({ onRetry }: { onRetry: () => void }) {
       footer="If someone else runs it for you, ask them to do this."
     >
       <div className="grid gap-3">
-        <p className="font-medium">On the server, do one of these:</p>
-        <ul className="grid list-disc gap-2 pl-4 text-muted-foreground">
-          <li>
-            Make the first admin:{" "}
-            <code className="rounded-sm bg-muted px-1 font-sans break-words text-foreground">
-              python -m harness_api.auth create-admin
-            </code>
-          </li>
-          <li>
-            Or set <code className="font-sans text-foreground">HARNESS_PASSWORD</code> in its
-            settings, start it again, and sign in here as the owner.
-          </li>
-        </ul>
+        <p className="text-muted-foreground">
+          If you run it, open it on that computer and make the first admin account there. The README
+          has the other ways, under “The first sign-in”.
+        </p>
         <Button variant="outline" className="w-fit" onClick={onRetry}>
           Look again
         </Button>

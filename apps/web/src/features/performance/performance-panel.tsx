@@ -1,7 +1,6 @@
 import { usePerformance } from "@/api/queries";
 import type { Metric, PaperPerformance } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
-import { SampleBadge } from "@/components/sample-badge";
 import { formatDate, formatPercent, formatPrice, formatQuantity } from "@/lib/format";
 
 import { EquityChart } from "./equity-chart";
@@ -33,8 +32,6 @@ export function PerformancePanel() {
         <span className="text-muted-foreground">
           {formatQuantity(data.sessions)} {data.sessions === 1 ? "session" : "sessions"}
         </span>
-        <SampleBadge label="Paper money" className="lg:hidden" />
-        {data.synthetic && <SampleBadge className="lg:hidden" />}
         {isRefetchError && (
           <span role="alert" className="w-full text-destructive">
             Last refresh failed. These figures may be old.

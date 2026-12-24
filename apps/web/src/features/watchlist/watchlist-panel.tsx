@@ -5,6 +5,7 @@ import { EmptyState } from "@/components/panel-states";
 import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
+import { useWatchlistUnsaved } from "@/workspace/use-watchlist-sync";
 
 import { AddSymbol } from "./add-symbol";
 import { useRowControls } from "./use-row-controls";
@@ -15,6 +16,7 @@ export function WatchlistPanel() {
   const selected = usePreferences((state) => state.symbol);
   const setSymbol = usePreferences((state) => state.setSymbol);
   const addToWatchlist = usePreferences((state) => state.addToWatchlist);
+  const unsaved = useWatchlistUnsaved();
   const saidAbove = useAccountIsSample();
   const { data } = useInstruments();
   const names = useMemo(
@@ -66,6 +68,11 @@ export function WatchlistPanel() {
             Search above to add a symbol, or add one from the screener.
           </EmptyState>
         </div>
+      )}
+      {unsaved && (
+        <p role="alert" className="shrink-0 border-t px-3 py-1 text-xs text-muted-foreground">
+          Not saved to your account yet. This browser keeps your list and tries again.
+        </p>
       )}
       <span role="status" className="sr-only">
         {rows.announcement}

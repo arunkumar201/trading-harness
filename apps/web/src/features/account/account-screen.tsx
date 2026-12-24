@@ -59,7 +59,7 @@ const EVERYONES: Place[] = [
   {
     path: "/account/roles",
     title: "What each role can do",
-    lead: "The backend checks these on every call. The screens only follow them.",
+    lead: "The server checks these every time, whatever a screen shows.",
     icon: TableIcon,
     page: RolesPage,
   },
@@ -87,7 +87,7 @@ export function AccountScreen({ path }: { path: string }) {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         <nav
           aria-label="Account"
-          className="flex shrink-0 gap-1 overflow-x-auto border-b bg-card p-2 md:w-60 md:flex-col md:gap-5 md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
+          className="grid shrink-0 grid-cols-2 gap-1 border-b bg-card p-2 md:flex md:w-60 md:flex-col md:gap-5 md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
         >
           <NavGroup title="You" places={YOURS} path={path} />
           <NavGroup title="Workspace" places={EVERYONES} path={path} />
@@ -123,19 +123,14 @@ function Title({ children }: { children: string }) {
   );
 }
 
-/** On a phone the menu scrolls sideways, and the current page can be out of view. */
-const showIt = (link: HTMLAnchorElement | null) =>
-  link?.scrollIntoView({ block: "nearest", inline: "center" });
-
 function NavGroup({ title, places, path }: { title: string; places: Place[]; path: string }) {
   const isAdmin = useSession().data?.role === "admin";
   return (
-    <div className="flex gap-1 md:flex-col">
+    <div className="contents gap-1 md:flex md:flex-col">
       <p className="hidden px-2 pb-1 text-xs text-muted-foreground md:block">{title}</p>
       {places.map(({ path: to, title, icon: Icon, admin }) => (
         <a
           key={to}
-          ref={to === path ? showIt : undefined}
           href={to}
           aria-current={to === path ? "page" : undefined}
           onClick={(event) => {
@@ -144,12 +139,12 @@ function NavGroup({ title, places, path }: { title: string; places: Place[]; pat
             navigate(to);
           }}
           className={cn(
-            "flex h-8 items-center gap-2 rounded-md px-2 whitespace-nowrap outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+            "flex h-9 min-w-0 items-center gap-2 rounded-md px-2 whitespace-nowrap outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring md:h-8",
             to === path && "bg-secondary font-medium text-secondary-foreground",
           )}
         >
           <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          {title}
+          <span className="truncate">{title}</span>
           {admin && !isAdmin && (
             <>
               <LockIcon aria-hidden className="ml-auto size-3 shrink-0 text-muted-foreground" />

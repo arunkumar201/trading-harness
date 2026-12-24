@@ -496,6 +496,8 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/preferences/layouts",
         "POST /api/v1/preferences/layouts",
         "DELETE /api/v1/preferences/layouts",
+        "GET /api/v1/preferences/watchlist",
+        "POST /api/v1/preferences/watchlist",
         "GET /api/v1/services",
         "GET /api/v1/tools",
         "POST /api/v1/tools/{name}",

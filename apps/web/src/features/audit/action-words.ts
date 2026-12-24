@@ -1,3 +1,5 @@
+import type { AuditEntry, AuditUserChange } from "@/api/types";
+
 /** The kinds of entries that a person can pick from. */
 export const GROUPS = {
   all: "All activity",
@@ -50,6 +52,23 @@ const ACTIONS: Record<string, { words: string; group: Exclude<Group, "all"> }> =
 /** What was done, as a sentence without its subject. An action that has no words here shows as it is. */
 export const actionWords = (action: string): string =>
   Object.hasOwn(ACTIONS, action) ? (ACTIONS[action]?.words ?? action) : action;
+
+const DONE_WORDS: Record<AuditUserChange["done"][number], string> = {
+  turned_off: "account turned off",
+  turned_on: "account turned on again",
+  new_password: "new password", // pragma: allowlist secret
+  temporary_password: "temporary password", // pragma: allowlist secret
+};
+
+/** Whom it is about and what changed: "ravi: role from viewer to trader". Null when `Who` says it. */
+export function userWords({ actor, user, user_change: change }: AuditEntry): string | null {
+  if (!user || actor.split(":")[1]?.replace("/chat", "") === user) return null;
+  if (!change) return user;
+  const { role_before: before, role_after: after } = change;
+  const role = before && after ? `role from ${before} to ${after}` : (before ?? after);
+  const what = [role, ...change.done.map((done) => DONE_WORDS[done])].filter(Boolean);
+  return what.length ? `${user}: ${what.join(", ")}` : user;
+}
 
 /** An action that this version doesn't know belongs to no group, so only "All activity" has it. */
 export const isInGroup = (action: string, group: Group): boolean =>

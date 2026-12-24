@@ -2,6 +2,7 @@ import type {
   AccountSnapshot,
   AnnouncementFeed,
   AnnouncementsData,
+  AuditFilter,
   AuditPage,
   BacktestJob,
   BacktestRun,
@@ -41,6 +42,7 @@ import type {
   OwnAccount,
   OwnSession,
   Permission,
+  SavedWatchlist,
   Session,
   StockForecasts,
   Timeframe,
@@ -132,7 +134,7 @@ export interface HarnessApi {
   /** Every risk limit and how much of it is used now. */
   getRisk(options?: CallOptions): Promise<RiskData>;
   /** What was done, by whom, newest first. `before` is the `next` of the page above, or null. */
-  getAudit(before: number | null, options?: CallOptions): Promise<AuditPage>;
+  getAudit(before: number | null, options?: CallOptions & AuditFilter): Promise<AuditPage>;
   /**
    * Every order there ever was, newest first. The account carries only the newest ones. `cursor` is the
    * `next_cursor` of the page above, or null.
@@ -158,6 +160,10 @@ export interface HarnessApi {
   /** Replaces the layout of the same name. Rejects with status 409 when there is no room. */
   saveLayout(layout: Layout): Promise<Layout>;
   deleteLayout(name: string): Promise<void>;
+  /** The watchlist of the person who is signed in, as kept for every computer they use. */
+  getWatchlist(options?: CallOptions): Promise<SavedWatchlist>;
+  /** Rejects with status 409 when another computer saved one after `version`. */
+  saveWatchlist(symbols: readonly string[], version: number): Promise<SavedWatchlist>;
 
   streamChat(request: ChatQuestion, options?: CallOptions): AsyncIterable<ChatEvent>;
   /** Newest first. `search` looks in the names and in what was written. */

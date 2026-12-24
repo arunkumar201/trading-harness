@@ -181,6 +181,12 @@ test("an admin signs someone out, turns their account off and on, and gives a ne
     await admin.getByRole("alertdialog").getByRole("button", { name: confirm }).click();
     await expect(admin.getByRole("alertdialog")).toHaveCount(0);
   };
+  // A new role shows on a screen that is open already.
+  await row.getByRole("button", { name: "Change ravi" }).click();
+  await admin.getByRole("combobox", { name: "Role" }).click();
+  await admin.getByRole("option", { name: "viewer" }).click();
+  await admin.getByRole("button", { name: "Save" }).click();
+  await expect(banner(ravi)).toContainText("ravi, viewer", { timeout: 15_000 });
   await pick("Sign out everywhere", "Sign out");
   await expect(ravi.getByText(/Your session ended/)).toBeVisible();
   await pick("Turn account off", "Turn off");
@@ -189,7 +195,7 @@ test("an admin signs someone out, turns their account off and on, and gives a ne
   await expect(ravi.getByRole("alert")).toContainText("turned off. Ask an admin");
   await pick("Turn account on", "Turn on");
   await signIn(ravi, "ravi", OWN);
-  await expect(banner(ravi)).toContainText("ravi, trader");
+  await expect(banner(ravi)).toContainText("ravi, viewer");
   await checkAccessibility(admin);
 
   // The last admin can't be removed.
@@ -261,7 +267,12 @@ test.describe("when the workspace asks for two-step sign-in", () => {
     await page.getByRole("button", { name: "Set up two-step sign-in" }).click();
     const secret = ((await page.locator("code").textContent()) ?? "").replaceAll(" ", "");
     await page.getByLabel("Code from the app").fill(codeFor(secret));
-    await page.getByRole("button", { name: "I saved them" }).click();
+    const codes = page.getByRole("region", { name: "Recovery codes" });
+    await expect(codes.getByRole("listitem")).toHaveCount(10);
+    // The app asks who is signed in every ten seconds, and the codes must outlast the answer.
+    await page.waitForTimeout(12_000);
+    await expect(codes.getByRole("listitem")).toHaveCount(10);
+    await codes.getByRole("button", { name: "I saved them" }).click();
     await expect(banner(page)).toContainText("asha, admin");
   });
 });
@@ -313,7 +324,10 @@ test.describe("with no password and no account", () => {
     await expect(page.getByLabel("Password again")).toBeVisible();
   });
 
-  test("another computer is told how to set it up", async ({ browser, stack }) => {
+  test("another computer is told where to set it up, without a command or a setting", async ({
+    browser,
+    stack,
+  }) => {
     const context = await browser.newContext({
       baseURL: stack.url,
       extraHTTPHeaders: { "X-Forwarded-For": "203.0.113.7" },
@@ -321,7 +335,8 @@ test.describe("with no password and no account", () => {
     const page = await context.newPage();
     await page.goto("/");
     await expect(page.getByRole("heading", { name: /isn’t set up yet/ })).toBeVisible();
-    await expect(page.getByText("python -m harness_api.auth create-admin")).toBeVisible();
+    await expect(page.getByText(/make the first admin account there/)).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(/HARNESS_|python/);
     await checkAccessibility(page);
   });
 });
@@ -354,8 +369,6 @@ for (const theme of ["light", "dark"] as const) {
       await page.getByLabel("Password again").fill(OWN);
       await page.getByRole("button", { name: "Make the account" }).click();
       await expect(page.getByRole("button", { name: "Stop trading" })).toBeVisible();
-      // The menu is in the top bar, or on a phone under the state of the prices.
-      if (width < 640) await page.getByRole("button", { name: /^Prices/ }).click();
       await page.getByRole("button", { name: /Signed in as asha/ }).click();
       await expect(page.getByRole("menuitem", { name: "Users" })).toBeVisible();
       await page.getByRole("menuitem", { name: "Password and sign-in" }).click();

@@ -115,6 +115,13 @@ PERMISSIONS: tuple[Permission, ...] = (
         _T,
         ("POST /preferences/layouts", "DELETE /preferences/layouts"),
     ),
+    Permission(
+        "watchlist.save",
+        "Workspace",
+        "Keep a watchlist of their own",
+        _V,
+        ("POST /preferences/watchlist",),
+    ),
     Permission("audit.read", "Administration", "Read the audit log", _V, ("GET /audit",)),
     Permission("users.read", "Administration", "See who has an account", _A, ("GET /users",)),
     Permission(

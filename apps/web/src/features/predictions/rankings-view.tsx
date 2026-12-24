@@ -1,5 +1,5 @@
-import { useForecastRankings } from "@/api/queries";
-import type { ForecastModel, ForecastRankings, RankedForecast } from "@/api/types";
+import { useForecastRankings, useServices } from "@/api/queries";
+import type { ForecastModel, ForecastRankings, ForecastView, RankedForecast } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { formatChance, formatReturn, shortRecord } from "@/lib/forecast-words";
 import { formatDate, toneClass } from "@/lib/format";
@@ -11,7 +11,7 @@ import { Calibration } from "./calibration";
 import { ExperimentalSwitch, StageBadge } from "./experimental-switch";
 import { More, QueryNote } from "./parts";
 import { useExperimental, useHorizon } from "./url-params";
-import { leftOutText } from "./words";
+import { leftOutText, reasonText } from "./words";
 
 /** Every stock that passed the limits, strongest first, under the record of the model that ranked it. */
 export function RankingsView() {
@@ -29,14 +29,18 @@ export function RankingsView() {
       className="min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
     >
       <div className="flex flex-col gap-x-4 gap-y-2 border-b px-2.5 py-2 @3xl:flex-row-reverse @3xl:justify-between">
-        <ExperimentalSwitch />
+        {/* With no forecast at all there is nothing to switch on. */}
+        {(!data || data.model) && <ExperimentalSwitch />}
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <QueryNote query={query} what="the rankings" rows={6} />
           {data && <About rankings={data} />}
         </div>
       </div>
       {data?.model && !data.held_back && (
-        <Tables rankings={data} model={data.model} allowExperimental={allowExperimental} />
+        <>
+          <Tables rankings={data} model={data.model} allowExperimental={allowExperimental} />
+          {data.nearest.length > 0 && <Nearest forecasts={data.nearest} />}
+        </>
       )}
       <p className="px-2.5 py-2 text-2xs text-muted-foreground">
         Estimates, often wrong. Information, not advice.
@@ -47,11 +51,12 @@ export function RankingsView() {
 
 function About({ rankings }: { rankings: ForecastRankings }) {
   const { model, held_back, considered, as_of, left_out, without_forecast, horizon } = rankings;
+  const service = useServices().data?.services.find(({ name }) => name === "forecasts");
   if (!model) {
     return (
       <p>
-        No model has saved a forecast this far ahead yet. The worker makes them each evening once an
-        admin has put a model in use.
+        No model has saved a forecast this far ahead yet.{" "}
+        {service && service.health !== "ok" ? service.detail : "New ones are made each evening."}
       </p>
     );
   }
@@ -59,7 +64,7 @@ function About({ rankings }: { rankings: ForecastRankings }) {
   return (
     <>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="font-semibold wrap-anywhere">Model {model.id}</span>
+        <span className="font-semibold">Forecast model, {horizon} sessions ahead</span>
         <StageBadge stage={model.stage} />
         {rankings.synthetic && <SampleBadge />}
       </p>
@@ -71,10 +76,7 @@ function About({ rankings }: { rankings: ForecastRankings }) {
         </p>
       ) : (
         <>
-          <p>
-            {shortRecord(model.track_record)}{" "}
-            <span className="text-xs text-muted-foreground">Next {horizon} sessions.</span>
-          </p>
+          <p>{shortRecord(model.track_record)}</p>
           <p className="text-xs text-muted-foreground">
             {considered} stocks checked{as_of && ` on prices up to ${formatDate(as_of)}`}.
             {leftOut && ` Left out: ${leftOut}.`}
@@ -83,6 +85,7 @@ function About({ rankings }: { rankings: ForecastRankings }) {
         </>
       )}
       <More title="Track record in detail">
+        <p className="pb-1 text-xs wrap-anywhere text-muted-foreground">Model {model.id}</p>
         <Calibration model={model} />
       </More>
     </>
@@ -111,6 +114,61 @@ function Tables({
           </p>
         </div>
       )}
+    </div>
+  );
+}
+
+/** What the model said about stocks that a limit removed. It keeps an empty ranking from saying nothing. */
+function Nearest({ forecasts }: { forecasts: readonly ForecastView[] }) {
+  const selected = usePreferences((state) => state.symbol);
+  return (
+    <div className="@container border-b">
+      <table className="data-table">
+        <caption className="px-2.5 pt-2 pb-1 text-left">
+          <span className="font-semibold">Did not pass</span>{" "}
+          <span className="text-xs text-muted-foreground">
+            the closest {forecasts.length}, best return after costs first. Not a ranking to act on.
+          </span>
+        </caption>
+        <thead>
+          <tr>
+            <th scope="col">Stock</th>
+            <th scope="col" className="num">
+              After costs
+            </th>
+            <th scope="col" className="num">
+              Gain chance
+            </th>
+            <th scope="col" className="hidden @lg:table-cell">
+              Why it did not pass
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {forecasts.map(({ id, symbol, net_expected_return, probability, left_out }) => (
+            <tr key={id} className={cn("relative", symbol === selected && "bg-accent")}>
+              <td className="w-full max-w-0">
+                <button
+                  type="button"
+                  aria-current={symbol === selected || undefined}
+                  title={symbol}
+                  onClick={() => usePreferences.setState({ symbol })}
+                  className="max-w-full truncate text-left font-semibold outline-none after:absolute after:inset-0 focus-visible:after:inset-ring-2 focus-visible:after:inset-ring-ring"
+                >
+                  {labelOf(symbol)}
+                </button>
+              </td>
+              <td className={cn("num", toneClass(net_expected_return))}>
+                {formatReturn(net_expected_return)}
+              </td>
+              <td className="num text-muted-foreground">{formatChance(probability)}</td>
+              <td className="hidden whitespace-nowrap text-muted-foreground @lg:table-cell">
+                {left_out && reasonText(left_out)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

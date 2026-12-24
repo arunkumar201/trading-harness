@@ -50,6 +50,8 @@ NO_PRICES = {
     "GET /api/v1/preferences/layouts",  # panels and chart settings, never a stock
     "POST /api/v1/preferences/layouts",
     "DELETE /api/v1/preferences/layouts",
+    "GET /api/v1/preferences/watchlist",  # names of stocks, without a price
+    "POST /api/v1/preferences/watchlist",
     "POST /api/v1/research/backtests/{run_id}/cancel",  # a run that ends has no report
 }
 # Chat passes on tool results. Its own words are covered in test_chat.py.

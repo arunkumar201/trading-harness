@@ -14,6 +14,7 @@ import type { HarnessApi } from "./client";
 import { useApi } from "./context";
 import type {
   AccountSnapshot,
+  AuditFilter,
   BacktestJob,
   BacktestSpec,
   EventFilter,
@@ -66,6 +67,7 @@ export const keys = {
   layouts: ["layouts"],
   integrations: ["integrations"],
   integrationList: ["integrations", "all"],
+  watchlist: ["watchlist"],
   conversations: ["conversations"],
   conversation: (id: string) => ["conversations", id],
 } as const;
@@ -84,21 +86,28 @@ export const barsQuery = (api: HarnessApi, symbol: string, timeframe: Timeframe)
     staleTime: MINUTE,
   });
 
-/** Asked once. The app asks again when the backend refuses a call for lack of a sign-in. */
-export const useSession = () => {
+/** Kept until the backend refuses a call for lack of a sign-in. The app itself also watches it. */
+export const useSession = ({ watch = false }: { watch?: boolean } = {}) => {
   const api = useApi();
   return useQuery({
     queryKey: keys.session,
     queryFn: ({ signal }) => api.getSession({ signal }),
     staleTime: Infinity,
     retry: false,
+    // An admin can change the role of someone at work, or end their session.
+    refetchInterval: ({ state: { data } }) =>
+      watch && data?.required && data.authenticated ? 10 * SECOND : false,
   });
 };
 
 /** Who may sign in. Only an admin may ask. */
 export const useUsers = () => {
   const api = useApi();
-  return useQuery({ queryKey: keys.users, queryFn: ({ signal }) => api.listUsers({ signal }) });
+  return useQuery({
+    queryKey: keys.users,
+    queryFn: ({ signal }) => api.listUsers({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
 };
 
 /** What each role may do. It only changes with a new version of the backend. */
@@ -122,6 +131,7 @@ export const useOwnSessions = () => {
   return useQuery({
     queryKey: keys.mySessions,
     queryFn: ({ signal }) => api.listOwnSessions({ signal }),
+    refetchInterval: 10 * SECOND,
   });
 };
 
@@ -300,6 +310,8 @@ export const useForecastRankings = (horizon: number, allowExperimental: boolean)
     queryKey: keys.forecastRankings(horizon, allowExperimental),
     queryFn: ({ signal }) => api.getForecastRankings(horizon, allowExperimental, { signal }),
     staleTime: MINUTE,
+    // The first ones come while the page is open, once a model is trained.
+    refetchInterval: ({ state }) => (state.data?.model ? false : MINUTE / 2),
   });
 };
 
@@ -309,6 +321,7 @@ export const useForecasts = (symbol: string, horizon: number) => {
     queryKey: keys.forecasts(symbol, horizon),
     queryFn: ({ signal }) => api.getForecasts(symbol, horizon, { signal }),
     staleTime: MINUTE,
+    refetchInterval: ({ state }) => (state.data?.models.length ? false : MINUTE / 2),
   });
 };
 
@@ -330,11 +343,13 @@ export const useRisk = () => {
   });
 };
 
-export const useAudit = () => {
+export const useAudit = (filter: AuditFilter = {}) => {
   const api = useApi();
   return useInfiniteQuery({
-    queryKey: keys.audit,
-    queryFn: ({ pageParam, signal }) => api.getAudit(pageParam, { signal }),
+    queryKey: [...keys.audit, filter],
+    queryFn: ({ pageParam, signal }) => api.getAudit(pageParam, { ...filter, signal }),
+    // Another search keeps the list on the screen until its own answer is here.
+    placeholderData: keepPreviousData,
     initialPageParam: null as number | null,
     getNextPageParam: (page) => page.next,
     refetchInterval: 15 * SECOND,

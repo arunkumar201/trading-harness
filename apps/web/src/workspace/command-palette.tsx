@@ -121,10 +121,11 @@ export function CommandPalette({ onSignedOut }: { onSignedOut: () => void }) {
 /** What was typed, passed on for the phrases. It starts empty each time the box opens. */
 function Search({ onChange }: { onChange: (text: string) => void }) {
   const [text, setText] = useState("");
+  const ticker = tickerOf(usePreferences((state) => state.symbol));
   useEffect(() => () => onChange(""), [onChange]);
   return (
     <CommandInput
-      placeholder="Stock, panel or action, or buy TCS 10"
+      placeholder={`Stock, panel or action, or buy ${ticker} 10`}
       value={text}
       onValueChange={(next) => {
         setText(next);

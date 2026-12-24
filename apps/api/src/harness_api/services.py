@@ -53,7 +53,7 @@ from harness_api.integrations.switches import Switches
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.paper import PaperService, StoredPaperConnector
-from harness_api.preferences import LayoutStore
+from harness_api.preferences import LayoutStore, WatchlistStore
 from harness_api.quotes import LivePrices
 from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
@@ -112,6 +112,7 @@ class Services:
     backtests: BacktestRuns
     conversations: ConversationStore
     layouts: LayoutStore
+    watchlists: WatchlistStore
     chat: ChatService
     chat_model_name: str | None
     research: Research
@@ -315,6 +316,7 @@ async def build_services(
         backtests=backtests,
         conversations=conversations,
         layouts=LayoutStore(sessions),
+        watchlists=WatchlistStore(sessions),
         chat=chat,
         chat_model_name=settings.gemini_model if model is not None else None,
         research=research,

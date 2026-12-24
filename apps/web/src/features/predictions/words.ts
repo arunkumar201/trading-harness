@@ -9,7 +9,8 @@ const REASONS: Record<string, string> = {
   missing_numbers: "a number is missing",
 };
 
-const reasonText = (reason: string): string => REASONS[reason] ?? reason.replaceAll("_", " ");
+export const reasonText = (reason: string): string =>
+  REASONS[reason] ?? reason.replaceAll("_", " ");
 
 /** 30 return too small after costs, 4 direction unclear */
 export const leftOutText = (leftOut: Record<string, number>): string =>
@@ -47,10 +48,13 @@ export const TREND_WORDS: Record<Trend, string> = {
 export const trendWay = (trend: Trend): "up" | "down" | null =>
   trend.endsWith("up") ? "up" : trend.endsWith("down") ? "down" : null;
 
-/** A chance of exactly half leans to neither side. */
+/** A chance this close to half leans to neither side. */
+const NO_LEAN = 0.02;
+
 export function disagrees(probability: number, trend: Trend): boolean {
   const way = trendWay(trend);
-  return (probability > 0.5 && way === "down") || (probability < 0.5 && way === "up");
+  const lean = probability - 0.5;
+  return (lean > NO_LEAN && way === "down") || (lean < -NO_LEAN && way === "up");
 }
 
 /** "INFY moved from strong buy to wait at 1500.00." in the words that this view uses. */

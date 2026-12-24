@@ -1,7 +1,13 @@
 import { useEffect, useRef } from "react";
 
 import type { Quote } from "@/api/types";
-import { formatDate, formatPercent, formatPrice, formatSignedPrice, toneClass } from "@/lib/format";
+import {
+  formatDate,
+  formatPercent,
+  formatPrice,
+  formatSignedPrice,
+  toneOfText,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 import {
   selectChange,
@@ -51,13 +57,13 @@ export function LivePrice({ symbol, className }: LiveProps) {
 }
 
 export function LiveChangePct({ symbol, className }: LiveProps) {
-  const change = useQuoteValue(symbol, selectChangePct);
-  return <span className={cn(toneClass(change), className)}>{formatPercent(change)}</span>;
+  const text = formatPercent(useQuoteValue(symbol, selectChangePct));
+  return <span className={cn(toneOfText(text), className)}>{text}</span>;
 }
 
 export function LiveChange({ symbol, className }: LiveProps) {
-  const change = useQuoteValue(symbol, selectChange);
-  return <span className={cn(toneClass(change), className)}>{formatSignedPrice(change)}</span>;
+  const text = formatSignedPrice(useQuoteValue(symbol, selectChange));
+  return <span className={cn(toneOfText(text), className)}>{text}</span>;
 }
 
 const selectCloseTime = (quote: Quote | undefined): number | null =>

@@ -334,6 +334,17 @@ class IntegrationStatusRow(Base):
     checked_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class WatchlistRow(Base):
+    """The stocks a person watches, in their order. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "watchlists"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    symbols: Mapped[list[str]] = mapped_column(JsonColumn)
+    version: Mapped[int]  # one more with every change, so a computer can't undo another's
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class LoginSessionRow(Base):
     __tablename__ = "login_sessions"
 

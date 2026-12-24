@@ -396,6 +396,8 @@ describe("answers from the backend", () => {
           limits_version: 2,
           trace_id: "t",
           orders: [{ id: "o", symbol: "TCS", side: "BUY", quantity: 2 }],
+          user: "ravi",
+          user_change: { role_before: "viewer", role_after: "trader", done: ["new_password"] },
         },
       ],
       next: 9,
@@ -403,7 +405,12 @@ describe("answers from the backend", () => {
     const { api, calls } = apiFor(page);
     expect(await api.getAudit(null)).toEqual(page);
     await api.getAudit(9);
-    expect(calls.map(({ path }) => path)).toEqual(["/api/v1/audit", "/api/v1/audit?before=9"]);
+    await api.getAudit(null, { person: "ra&vi", since: "2026-12-21", until: "" });
+    expect(calls.map(({ path }) => path)).toEqual([
+      "/api/v1/audit",
+      "/api/v1/audit?before=9",
+      "/api/v1/audit?person=ra%26vi&since=2026-12-21",
+    ]);
   });
 
   it("keeps every field of the market regime, also while it is unknown", async () => {
@@ -524,6 +531,7 @@ describe("answers from the backend", () => {
       as_of: "2026-12-21",
       model,
       held_back: false,
+      nearest: [],
       bearish_tested: true,
       bullish: [{ rank: 1, score: 0.4, forecast }],
       bearish: [],
@@ -569,6 +577,17 @@ describe("answers from the backend", () => {
       live_trading: false,
     };
     expect(await apiFor(services).api.getServices()).toEqual(services);
+  });
+});
+
+it("reads the saved watchlist, and sends the version that was changed", async () => {
+  const { api, calls } = apiFor({ symbols: ["NSE:TCS", "BSE:INFY"], version: 3 });
+  expect(await api.getWatchlist()).toEqual({ symbols: ["TCS", "BSE:INFY"], version: 3 });
+  await api.saveWatchlist(["TCS"], 3);
+  expect(calls[1]).toMatchObject({
+    method: "POST",
+    path: "/api/v1/preferences/watchlist",
+    body: { symbols: ["TCS"], version: 3 },
   });
 });
 

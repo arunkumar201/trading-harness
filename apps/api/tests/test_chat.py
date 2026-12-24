@@ -91,9 +91,9 @@ async def test_command_orders(client: Client) -> None:
         ("/buy ZELQORA", "/buy SYMBOL 10"),
         ("/price", "Which stock"),
         ("/quote", "Which stock"),
-        ("sing me a song please", "GEMINI_API_KEY"),
+        ("sing me a song please", "No AI model is connected"),
         ("/cancel", "Which order"),
-        ("which model are you", "GEMINI_API_KEY"),
+        ("which model are you", "No AI model is connected"),
         ("buy ten ZELQORA for 5000", "drafted nothing"),
     ],
 )

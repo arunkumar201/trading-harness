@@ -150,7 +150,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       account.performance(views.overview().index.points),
     ),
     getRisk: read(({ account }) => account.risk()),
-    getAudit: (before, { signal } = {}) => respond(({ audit }) => audit.page(before), signal),
+    getAudit: (before, { signal, ...filter } = {}) =>
+      respond(({ audit }) => audit.page(before, filter), signal),
     getOrders: (cursor, { signal } = {}) =>
       respond(({ account }) => account.orders(cursor), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
@@ -165,6 +166,9 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     listLayouts: read(({ layouts }) => layouts.list()),
     saveLayout: (layout) => respond(({ layouts }) => layouts.save(layout)),
     deleteLayout: (name) => respond(({ layouts }) => layouts.remove(name)),
+    // The browser that holds the sample keeps the watchlist too, so there is no other place for it.
+    getWatchlist: async () => ({ symbols: null, version: 0 }),
+    saveWatchlist: async (symbols, version) => ({ symbols: [...symbols], version: version + 1 }),
 
     streamChat: (request, { signal } = {}) =>
       streamChat(

@@ -299,6 +299,7 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
         for table in (
             *("users", "login_sessions", "login_attempts", "login_steps", "recovery_codes"),
             "layouts",
+            "watchlists",
         ):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
             assert await run(owner, may_read) is False
@@ -368,6 +369,10 @@ async def test_todays_app_works_with_the_rights_of_its_role(
             assert (await client.post("/api/v1/preferences/layouts", json=layout)).is_success
         gone = await client.delete("/api/v1/preferences/layouts", params={"name": "Morning"})
         assert gone.status_code == 204
+        for version in (0, 1):
+            watched: dict[str, Any] = {"symbols": ["ZELQORA"], "version": version}
+            saved = await client.post("/api/v1/preferences/watchlist", json=watched)
+            assert saved.is_success
         person = {"name": "asha", "role": "admin", "password": password, "temporary": False}
         assert (await client.post("/api/v1/users", json=person)).status_code == 201
         again = {"password": password, "temporary": False}
