@@ -177,6 +177,17 @@ class JobQueue:
         async with self._sessions() as session:
             return [_job(row) for row in await session.scalars(query)]
 
+    async def recent(self, kinds: Collection[str], limit: int) -> list[Job]:
+        """The newest jobs of these kinds, however they ended."""
+        query = (
+            select(JobRow)
+            .where(JobRow.kind.in_(kinds))
+            .order_by(JobRow.created_at.desc(), JobRow.id)
+            .limit(limit)
+        )
+        async with self._sessions() as session:
+            return [_job(row) for row in await session.scalars(query)]
+
     async def claim(self, kinds: Collection[str]) -> Job | None:
         """Take the job of these kinds that waits longest, or one whose worker has died."""
         if not kinds:

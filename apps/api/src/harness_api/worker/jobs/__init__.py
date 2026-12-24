@@ -8,15 +8,12 @@ from datetime import datetime
 from functools import wraps
 
 from harness_api.backtest_runs import KIND
-from harness_api.forecasts import Models
 from harness_api.integrations.catalogue import catalogue
 from harness_api.integrations.switches import Switches
 from harness_api.services import Services
 from harness_api.store import BacktestStore
 from harness_api.worker.jobs.backtest import BacktestJob
-from harness_api.worker.jobs.forecast import NightlyForecasts, provider_prices
 from harness_api.worker.jobs.ingest import DailyPrices, daily_source
-from harness_api.worker.jobs.sample_model import SampleModels
 from harness_api.worker.queue import JobQueue, NewJob
 from harness_api.worker.runner import JobFunction
 from harness_api.worker.scheduler import Plan
@@ -38,22 +35,8 @@ def all_jobs(
     services: Services, queue: JobQueue
 ) -> tuple[Mapping[str, JobFunction], Sequence[Plan]]:
     settings = services.settings
-    forecasts = NightlyForecasts(
-        queue,
-        services.sessions,
-        services.audit,
-        settings.forecast_dir,
-        provider_prices(services.provider),
-    )
-    samples = SampleModels(
-        Models(services.sessions, services.audit),
-        forecasts,
-        services.provider_factory,
-        settings.forecast_dir,
-        wanted=settings.sample_models and services.provider.synthetic,
-    )
-    functions: dict[str, JobFunction] = {**forecasts.functions(), **samples.functions()}
-    plans: list[Plan] = [forecasts.plan, samples.plan]
+    functions: dict[str, JobFunction] = {}
+    plans: list[Plan] = []
     for name in settings.daily_prices:
         prices = DailyPrices(daily_source(name, settings.market_data_dir), queue, services.sessions)
         functions.update(prices.functions())

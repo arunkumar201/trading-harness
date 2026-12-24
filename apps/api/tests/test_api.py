@@ -51,6 +51,7 @@ async def test_services_and_tools(client: Client) -> None:
         "app",
         "monitoring",
         "forecasts",
+        "models",
         "proposals",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"

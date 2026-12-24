@@ -506,7 +506,8 @@ An integration is an open source project or an outside service that an admin tur
 - Keys and addresses stay in `.env`. `env` says only whether each is set.
 - Every process takes a change over within 15 seconds, or at once with PostgreSQL. It is `live` only when each process it needs has the
   newest revision and says that it works.
-- Until an admin first uses the switch, what `.env` sets up is on (WorldMonitor with `WORLDMONITOR_URL`) and everything else is off.
+- Until an admin first uses the switch, what `.env` sets up is on (WorldMonitor with `WORLDMONITOR_URL`), and so is LightGBM,
+  because the forecasts are older than its switch. Everything else is off.
 - While it is off, its tools are in neither `/tools` nor the chat, its jobs don't run, and its own routes answer 409 `integration_off`.
   `/intelligence/events` is older than this and stays 200 with what is stored.
 
@@ -617,3 +618,24 @@ the stocks it bears on. The API stores new events too when someone opens the new
 | `GET /healthz` | 200 `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"ready": bool}`: 200 when it can do its job, else 503. `market` is ready while prices come in and go out, or when it has no feed to run. `core` is ready only after recovery |
 | `GET /metrics` | Prometheus text |
+
+## Forecast models
+
+What the Models screen of the admin uses. Every route needs an admin and the integration `lightgbm`. Those that change something also need
+a recent sign-in. They show how a model was tested, and never a forecast.
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/admin/models` | `{"models":[Model],"trainings":[Training],"stage_changes":[...],"prices":{"ready","is_sample","source","as_of","detail"},"specs":[{"spec","horizon","target","loss"}]}`, newest first |
+| `GET /api/v1/admin/models/{id}` | `{"model":Model,"report":Report\|null}`: checks, the simple rules on the same sessions, calibration and test periods. Null for a model from before migration 0020 |
+| `POST /api/v1/admin/models/trainings` body `{"spec","features"?:"core"\|"core+alpha158"}` | 202 `Training`. The larger set needs the integration `qlib`, else 409 `integration_off`. 409 `conflict` when the same one waits or runs, or when the prices can't be used |
+| `POST /api/v1/admin/models/trainings/{id}/cancel` | `Training`. 409 `conflict` when it has ended |
+| `POST /api/v1/admin/models/{id}/stage` body `{"stage":"shadow"\|"active"\|"retired","reason"}` | 202 with the model, whose `moving_to` is set until the worker is done. 409 `conflict` for `active` while a check fails |
+| `GET /api/v1/admin/experiments` | `{"experiment","runs":[Run],"attempts":{spec:int},"is_complete":bool,"read_at","problem":str\|null}` from MLflow, newest first, 200 at most. Needs the integration `mlflow`. While its server is down, the last answer with `problem`, or 503 |
+| `GET /api/v1/admin/experiments/{run_id}` | `{"run":Run,"settings":{},"calibration_error":{}}` |
+
+- A training runs in the worker, in a process with a time and a memory limit. Its model starts as a `candidate`. Nothing promotes one by itself.
+- With made-up prices a training works too, and the check `real_data` fails, so such a model can't be promoted.
+- With real prices the universe is the most traded stocks of each past quarter, with those that left later. The check `no_survivorship_bias`
+  fails when the price store didn't keep enough of them.
+- MLflow only keeps and compares runs. Which model is in use stands in the app's own table, and an answer never holds the server's address.
