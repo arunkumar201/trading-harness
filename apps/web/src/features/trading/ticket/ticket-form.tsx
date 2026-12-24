@@ -176,10 +176,10 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
         // With every field off nothing in here takes focus, and the keyboard must still scroll it.
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={blocked ? 0 : undefined}
-        className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="min-h-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <fieldset disabled={blocked}>
-          <div className="flex flex-col gap-2.5 px-3 py-2.5">
+          <div className="flex flex-col gap-2 px-3 py-2">
             <SegmentedControl
               legend="Side"
               // The first choice of an order, so the biggest target.
@@ -216,9 +216,9 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
                   <Button
                     key={percent}
                     type="button"
-                    variant="secondary"
+                    variant="outline"
                     size="xs"
-                    className="min-w-0 flex-1 px-0"
+                    className="h-7 min-w-0 flex-1 px-0 tabular-nums shadow-none"
                     aria-label={`${percent}% of what you can ${draft.side === "BUY" ? "buy" : "sell"}`}
                     onClick={() => pick(percent)}
                   >
@@ -252,7 +252,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
           </div>
         </fieldset>
       </div>
-      <div className="flex flex-col gap-2 border-t px-3 py-2">
+      <div className="flex shrink-0 flex-col gap-2 border-t px-3 py-2.5">
         <ValueLines order={toOrder(symbol, draft)} account={account} />
         {buyIsOff && !blocked && (
           <p id={offId} className="text-xs text-destructive">
