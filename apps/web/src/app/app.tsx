@@ -18,6 +18,7 @@ import { LoadingState } from "@/components/panel-states";
 import { clearChatForSignIn } from "@/features/chat";
 import { AccountScreen, isAccountPath } from "@/features/account";
 import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features/auth/gates";
+import { InfoScreen, isInfoPath, isPublicPath } from "@/features/info";
 import { SignIn } from "@/features/auth/sign-in";
 import { SessionGuard } from "@/features/session/session-guard";
 import { useSignedOut } from "@/features/session/use-sign-out";
@@ -83,6 +84,8 @@ function createQueries(): QueryClient {
   return queries;
 }
 
+const REASONS = ["ended", "signed-out", "closed"] as const;
+
 type Gate = "sign-in" | "closed" | "setup" | "password" | "two-step" | null;
 
 /** What stands between this person and the workspace, from what the backend says about them. */
@@ -128,7 +131,8 @@ function Screen() {
 
   // The address follows the screen, so that a reload and the back button do what they say.
   useEffect(() => {
-    if (!isFetched) return;
+    // The terms and the other notices can be read on the way in.
+    if (!isFetched || isPublicPath(path)) return;
     if (gate === "sign-in") {
       if (!isSignIn(path)) {
         navigate(signInAddress(wasIn.current ? "ended" : undefined), { replace: true });
@@ -153,6 +157,7 @@ function Screen() {
   };
 
   if (!isFetched || !isTheirs(person)) return <LoadingState label="Opening the workspace" />;
+  if (gate !== null && isPublicPath(path)) return <InfoScreen path={path} />;
   if (gate === "sign-in") {
     const reason = new URLSearchParams(location.search).get("reason");
     return (
@@ -161,7 +166,7 @@ function Screen() {
         key={isSignIn(path) ? path : "early"}
         organisation={organisationIn(path)}
         startAtCode={data?.next === "code"}
-        reason={reason === "ended" || reason === "signed-out" ? reason : null}
+        reason={REASONS.find((one) => one === reason) ?? null}
         onSignedIn={async () => {
           clearChatForSignIn();
           await enter();
@@ -202,7 +207,13 @@ function Screen() {
   if (isOnTheWayIn(path)) return <LoadingState label="Opening the workspace" />;
   return (
     <>
-      {isAccountPath(path) ? <AccountScreen path={path} /> : <Workspace onSignedOut={signedOut} />}
+      {isAccountPath(path) ? (
+        <AccountScreen path={path} />
+      ) : isInfoPath(path) ? (
+        <InfoScreen path={path} />
+      ) : (
+        <Workspace onSignedOut={signedOut} />
+      )}
       <SessionGuard />
     </>
   );

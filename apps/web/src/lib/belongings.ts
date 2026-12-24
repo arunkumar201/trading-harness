@@ -24,6 +24,20 @@ export function personOf(session: Session | undefined): string {
 
 export const personalKey = (key: string): string => (person ? `${key}@${person}` : key);
 
+/** Deletes all of it, for someone who closed their account. What others keep here stays. */
+export function forgetPerson(): void {
+  const mine = personalKey("");
+  if (!mine) return;
+  for (const storage of [() => localStorage, () => sessionStorage]) {
+    try {
+      const kept = storage();
+      for (const key of Object.keys(kept)) if (key.endsWith(mine)) kept.removeItem(key);
+    } catch {
+      // The browser keeps nothing for this page.
+    }
+  }
+}
+
 /** Storage for `persist` under the key of whoever is signed in. */
 function personalStorage(storage: () => Storage): StateStorage {
   return {

@@ -1,25 +1,25 @@
 import {
-  ArrowLeftIcon,
+  DatabaseIcon,
+  DownloadIcon,
   GaugeIcon,
   KeyRoundIcon,
-  LockIcon,
   type LucideIcon,
   MonitorSmartphoneIcon,
   TableIcon,
   UsersIcon,
 } from "lucide-react";
-import { type ComponentType, useEffect, useRef } from "react";
+import type { ComponentType } from "react";
 
 import { useSession } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
-import { Button } from "@/components/ui/button";
+import { SideScreen } from "@/components/side-screen";
 import { UsersSection } from "@/features/admin";
 import { PlanPage } from "@/features/billing";
 import { SignedInAs } from "@/features/session/signed-in-as";
-import { backToWorkspace, navigate } from "@/lib/route";
-import { cn } from "@/lib/utils";
+import { backToWorkspace } from "@/lib/route";
 
+import { ExportPage, OwnDataPage } from "./data-pages";
 import { RolesPage } from "./roles-page";
 import { SecurityPage } from "./security-page";
 import { SessionsPage } from "./sessions-page";
@@ -48,6 +48,13 @@ const YOURS: Place[] = [
     icon: MonitorSmartphoneIcon,
     page: SessionsPage,
   },
+  {
+    path: "/account/data",
+    title: "Your data",
+    lead: "Take a copy of what the app holds about you, or close your account.",
+    icon: DatabaseIcon,
+    page: OwnDataPage,
+  },
 ];
 const EVERYONES: Place[] = [
   {
@@ -66,6 +73,14 @@ const EVERYONES: Place[] = [
     page: RolesPage,
   },
   {
+    path: "/account/export",
+    title: "Data export",
+    lead: "Take a copy of what this workspace shares.",
+    icon: DownloadIcon,
+    page: ExportPage,
+    admin: true,
+  },
+  {
     path: "/account/plan",
     title: "Plan and usage",
     lead: "What your plan has room for, and how much of it is in use.",
@@ -80,90 +95,26 @@ export const isAccountPath = (path: string): boolean =>
   path === "/account" || path.startsWith("/account/");
 
 export function AccountScreen({ path }: { path: string }) {
+  const isAdmin = useSession().data?.role === "admin";
   const place = PLACES.find((one) => one.path === path);
   const Page = place?.page;
+  const menu = (places: Place[]) =>
+    places.map((one) => ({ ...one, locked: Boolean(one.admin) && !isAdmin }));
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-2 sm:px-3">
-        <Button variant="ghost" size="sm" onClick={backToWorkspace}>
-          <ArrowLeftIcon aria-hidden /> Workspace
-        </Button>
-        <span aria-hidden className="h-4 border-l" />
-        <span className="font-semibold">Account</span>
-        <div className="ml-auto">
-          <SignedInAs />
-        </div>
-      </header>
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav
-          aria-label="Account"
-          className="grid shrink-0 grid-cols-2 gap-1 border-b bg-card p-2 md:flex md:w-60 md:flex-col md:gap-5 md:overflow-y-auto md:border-r md:border-b-0 md:p-3"
-        >
-          <NavGroup title="You" places={YOURS} path={path} />
-          <NavGroup title="Workspace" places={EVERYONES} path={path} />
-        </nav>
-        {/* The page scrolls inside, so the way back stays in view. */}
-        <main
-          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
-          tabIndex={0}
-          aria-labelledby="account-title"
-          className="min-h-0 min-w-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          <div className="grid max-w-4xl gap-6 p-4 sm:p-6 lg:p-8">
-            <div className="grid gap-1">
-              <Title key={path}>{place?.title ?? "There is no such page"}</Title>
-              <p className="text-muted-foreground">{place?.lead ?? "Choose one from the menu."}</p>
-            </div>
-            {Page && <Page />}
-          </div>
-        </main>
-      </div>
-    </div>
-  );
-}
-
-/** As with a new page, a screen reader starts at the top of what changed. */
-function Title({ children }: { children: string }) {
-  const title = useRef<HTMLHeadingElement>(null);
-  useEffect(() => title.current?.focus(), []);
-  return (
-    <h1 ref={title} id="account-title" tabIndex={-1} className="text-xl font-semibold outline-none">
-      {children}
-    </h1>
-  );
-}
-
-function NavGroup({ title, places, path }: { title: string; places: Place[]; path: string }) {
-  const isAdmin = useSession().data?.role === "admin";
-  return (
-    <div className="contents gap-1 md:flex md:flex-col">
-      <p className="hidden px-2 pb-1 text-xs text-muted-foreground md:block">{title}</p>
-      {places.map(({ path: to, title, icon: Icon, admin }) => (
-        <a
-          key={to}
-          href={to}
-          aria-current={to === path ? "page" : undefined}
-          onClick={(event) => {
-            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
-            event.preventDefault();
-            navigate(to);
-          }}
-          className={cn(
-            "flex h-9 min-w-0 items-center gap-2 rounded-md px-2 whitespace-nowrap outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring md:h-8",
-            to === path && "bg-secondary font-medium text-secondary-foreground",
-          )}
-        >
-          <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-          <span className="truncate">{title}</span>
-          {admin && !isAdmin && (
-            <>
-              <LockIcon aria-hidden className="ml-auto size-3 shrink-0 text-muted-foreground" />
-              <span className="sr-only">(for admins)</span>
-            </>
-          )}
-        </a>
-      ))}
-    </div>
+    <SideScreen
+      name="Account"
+      back={{ title: "Workspace", go: backToWorkspace }}
+      aside={<SignedInAs />}
+      groups={[
+        { title: "You", places: menu(YOURS) },
+        { title: "Workspace", places: menu(EVERYONES) },
+      ]}
+      path={path}
+      title={place?.title ?? "There is no such page"}
+      lead={place?.lead ?? "Choose one from the menu."}
+    >
+      {Page && <Page />}
+    </SideScreen>
   );
 }
 

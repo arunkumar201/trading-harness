@@ -57,6 +57,15 @@ export class Transport {
     await this.text(path, options);
   }
 
+  /** For an answer that is a file. The backend names it. */
+  async file(path: string, options: RequestOptions): Promise<{ name: string; blob: Blob }> {
+    return this.answer(path, options, async (response) => ({
+      name:
+        /filename="([\w.-]+)"/.exec(response.headers.get("content-disposition") ?? "")?.[1] ?? "",
+      blob: await response.blob(),
+    }));
+  }
+
   /** Opens an event stream. The signal closes it. There is no timeout. */
   async stream(path: string, options: RequestOptions = {}): Promise<ReadableStream<Uint8Array>> {
     const { signal } = options;
@@ -99,10 +108,18 @@ export class Transport {
     this.missing.add(name);
   }
 
-  private async text(
+  private text(path: string, options: RequestOptions): Promise<{ status: number; body: string }> {
+    return this.answer(path, options, async (response) => ({
+      status: response.status,
+      body: await response.text(),
+    }));
+  }
+
+  private async answer<T>(
     path: string,
     options: RequestOptions,
-  ): Promise<{ status: number; body: string }> {
+    read: (response: Response) => Promise<T>,
+  ): Promise<T> {
     const { signal, timeoutMs = DEFAULT_TIMEOUT_MS, method = "GET" } = options;
     if (signal?.aborted) throw abortError();
     const controller = new AbortController();
@@ -119,10 +136,10 @@ export class Transport {
         init(options, controller.signal, "application/json"),
       );
       // Read inside the try, so the timeout also covers a body that stalls.
-      const body = await response.text();
+      const found = response.ok ? await read(response) : await response.text();
       if (signal?.aborted) throw abortError();
-      if (!response.ok) throw fromFailure(response.status, body);
-      return { status: response.status, body };
+      if (!response.ok) throw fromFailure(response.status, found as string);
+      return found as T;
     } catch (error) {
       if (signal?.aborted) throw abortError();
       if (error instanceof ApiError) throw error;

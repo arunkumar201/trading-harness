@@ -18,6 +18,7 @@ from harness_api.auth import two_step
 from harness_api.auth.passwords import hash_password, matches, weakness
 from harness_api.context import Role, caller
 from harness_api.db import (
+    GuideRow,
     LayoutRow,
     LoginAttemptRow,
     LoginSessionRow,
@@ -209,14 +210,24 @@ class Users:
             await self.end_sessions(session, user.id)
         return await self._changed(name)
 
-    async def remove(self, name: str) -> None:
+    async def remove(
+        self,
+        name: str,
+        *,
+        action: str = "user.remove",
+        first: Callable[[AsyncSession, UserRow], Awaitable[None]] | None = None,
+    ) -> None:
+        """``first`` runs in the same transaction, and by raising it stops the removal."""
         async with self._sessions.begin() as session:
             user = await self._must_get(session, name)
-            await self._audit.add(session, "user.remove", target=user.name, before=_shown(user))
+            await self._audit.add(session, action, target=user.name, before=_shown(user))
+            if first is not None:
+                await first(session, user)
             await self.end_sessions(session, user.id)
             await two_step.turn_off(session, user.id)
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
+            await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(UserRow).where(UserRow.id == user.id))
             await self._keep_an_admin(session, _LAST_ADMIN)
         self._on_change()

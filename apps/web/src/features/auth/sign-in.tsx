@@ -26,6 +26,7 @@ const REASONS: Record<SignInReason, string> = {
   ended:
     "Your session ended, because it ran out or was ended from somewhere else. Sign in to go back to where you were.",
   "signed-out": "You are signed out.",
+  closed: "Your account is closed. What was private to you has been deleted.",
 };
 
 /** Too many tries, or an account that is turned off: trying again now can't help. */

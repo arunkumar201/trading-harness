@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
+import { PlaceLink } from "@/components/place-link";
 import { Button } from "@/components/ui/button";
 import { usePreferences } from "@/workspace/preferences";
 import { useDark } from "@/workspace/theme";
@@ -88,6 +89,20 @@ export function AuthFrame({
             {footer && <div className="border-t pt-4 text-muted-foreground">{footer}</div>}
           </div>
         </main>
+        <nav
+          aria-label="Notices"
+          className="flex flex-wrap justify-center gap-x-4 gap-y-1 px-4 pb-6 text-xs text-muted-foreground"
+        >
+          <PlaceLink to="/legal/risk" className="text-inherit">
+            Risk notice
+          </PlaceLink>
+          <PlaceLink to="/legal/terms" className="text-inherit">
+            Terms
+          </PlaceLink>
+          <PlaceLink to="/legal/privacy" className="text-inherit">
+            Privacy
+          </PlaceLink>
+        </nav>
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncGenerator, Iterable
-from datetime import UTC
+from datetime import UTC, datetime
 from typing import Any
 
 from harness.market import DataMeta, MarketDataProvider, UnknownSymbol, listings
@@ -50,6 +50,13 @@ class LivePrices:
             except ValueError:
                 continue
         return self._known & found
+
+    def newest(self) -> tuple[datetime | None, bool]:
+        """When the last price of any stock was made, and whether it is a made-up one."""
+        latest = max(self._prices.hub.latest.values(), key=lambda q: q.exchange_ts, default=None)
+        if latest is None:
+            return None, False
+        return latest.exchange_ts.astimezone(UTC), Flag.SYNTHETIC in latest.flags
 
     def batch(self, names: Iterable[InstrumentId]) -> dict[str, Any]:
         """Leaves out a stock with no price yet, or whose previous close isn't known."""

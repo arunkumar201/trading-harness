@@ -1,0 +1,76 @@
+"""Closing your own account: what is private to you goes, and what others rely on stays.
+
+The activity log is not touched: an entry that vanished would break its chain. It gets one more
+entry, that this account was closed. Paper orders stay too: the account is shared, and
+its cash and holdings follow from them.
+"""
+
+from __future__ import annotations
+
+from harness_research.store import runs as research
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from harness_api.auth.users import Users
+from harness_api.backtest_runs import KIND
+from harness_api.context import Caller
+from harness_api.db import (
+    BacktestRow,
+    ConversationRow,
+    JobRow,
+    OrderDraftRow,
+    UserRow,
+)
+from harness_api.http import ApiError
+from harness_api.worker.queue import JobStatus
+
+_WORKING = (JobStatus.QUEUED, JobStatus.RUNNING)
+
+
+async def close_account(users: Users, who: Caller, typed_name: str) -> None:
+    if not who.user_id:
+        raise ApiError(
+            409,
+            "conflict",
+            "You are not signed in with an account of your own, so there is none to close.",
+        )
+    if typed_name.strip().lower() != who.user:
+        raise ApiError(422, "invalid_request", "Type your own name to close your account.")
+
+    async def erase(session: AsyncSession, user: UserRow) -> None:
+        if user.id != who.user_id:  # removed a moment ago, and the name given to someone else
+            raise ApiError(409, "conflict", "This account was changed just now.")
+        await _erase(session, user.id)
+
+    await users.remove(who.user, action="account.close", first=erase)
+
+
+async def _erase(session: AsyncSession, owner: str) -> None:
+    """Everything that is private to this person. ``Users.remove`` deletes the login itself."""
+    job_of = JobRow.payload["owner"].as_string() == owner
+    working = await session.scalar(
+        select(func.count())
+        .select_from(JobRow)
+        .where(JobRow.kind == KIND, job_of, JobRow.status.in_(_WORKING))
+    )
+    working = (working or 0) + (
+        await session.scalar(
+            select(func.count())
+            .select_from(research)
+            .where(research.c.requested_by == owner, research.c.status.in_(_WORKING))
+        )
+        or 0
+    )
+    if working:
+        # A worker would save its result after the account is gone, where nobody could delete it.
+        raise ApiError(
+            409,
+            "conflict",
+            "A backtest or a research run of yours is still at work. Stop it or wait for it, and "
+            "then close your account.",
+        )
+    await session.execute(delete(ConversationRow).where(ConversationRow.owner_id == owner))
+    await session.execute(delete(BacktestRow).where(BacktestRow.owner_id == owner))
+    await session.execute(delete(OrderDraftRow).where(OrderDraftRow.owner_id == owner))
+    await session.execute(delete(research).where(research.c.requested_by == owner))
+    await session.execute(delete(JobRow).where(JobRow.kind == KIND, job_of))

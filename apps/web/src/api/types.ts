@@ -70,6 +70,23 @@ export type OwnSession = Required<Api["OwnSession"]>;
 export type TwoStepSetup = Required<Api["TwoStepSetup"]>;
 export type Permission = Required<Api["PermissionView"]>;
 
+/** One part of the app on the status page. "off" is what nobody switched on, which is no fault. */
+export type StatusPart = Required<Api["StatusPart"]>;
+export type DataFreshness = Required<Api["DataFreshness"]>;
+export type StatusData = From<
+  "StatusView",
+  "overall" | "checked_at",
+  { parts: StatusPart[]; data: DataFreshness[] }
+>;
+/** A step is done when the backend's own data says so. */
+export type GuideStep = Required<Api["GuideStep"]>;
+export type GuideData = From<"GuideView", "hidden", { workspace: GuideStep[]; you: GuideStep[] }>;
+/** A file from the backend, for `saveFile`. */
+export interface DownloadedFile {
+  name: string;
+  blob: Blob;
+}
+
 /** What a plan limits. */
 export type Meter = Api["Meter"];
 export type Plan = From<

@@ -63,8 +63,12 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 |---|---|
 | `GET /healthz` | `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"status":"ok"\|"degraded","checks":{"database":"ok"\|"down","redis":"ok"\|"down"\|"not_configured","books":Books},"detail":str\|null}`. No login, so `detail` is a fixed sentence about the books. The reason of a stop is in `/services` |
-| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total` and the `monitoring_*` numbers of the alerts. No login; nginx hides it |
+| `GET /metrics` | Prometheus text: `http_requests_total`, `http_request_duration_seconds`, `worldmonitor_unknown_categories_total` the `monitoring_*` numbers of the alerts, and those of the process, such as its memory. No login; nginx hides it |
 | `GET /api/v1/services` | `{"services":[ConnectorStatus and "setup":str\|null], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}`. `setup` names the settings and commands that switch a service on, for an admin only; `detail` never does |
+| `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
+| `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
+| `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
+| `POST /api/v1/admin/export` body `{}` | a ZIP file: what everyone in the installation shares, and the whole activity log. An admin with a recent login; see data and closing an account |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
 | `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}`. A BSE listing has the symbol `BSE:INFY` and comes after the NSE ones. That symbol works for bars, live prices, orders, alerts and the watchlist. Both listings of a company count as one stock for the largest position and for a stock that is switched off. Rankings, the screener, backtests of every stock and forecasts have each company once, by its NSE prices. Sample prices have both exchanges, `bhavcopy` only NSE |
@@ -119,6 +123,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "rule_id","source_url":null|"https://..."}. It explains; it is not a forecast. impacts has at most 8, the strongest first, and
 //   linked_stocks counts the stocks in all. With symbols or a sector, both have only the stocks that fit.
 // "other" is a WorldMonitor category this app doesn't know. The API counts and logs each such story once.
+
+// StatusView {"overall":"ok|limited|problems|down","checked_at","parts":[{"key","title","state":"ok|limited|down|off","detail"}],
+//   "data":[{"key":"daily|live|forecasts|news","title","state":"ok|late|sample|none","as_of":"date"|null,"at":"ISO"|null,"detail"}]}
+//   "off" is what nobody switched on, and is no fault. "down" overall means that nothing can be saved. "limited" background work
+//   means that a job has waited longer than 10 minutes. With the database down, "data" has no forecasts and news.
+// GuideView {"hidden":bool,"workspace":[{"key","done"}],"you":[{"key","done"}]}. "workspace" is empty unless the caller is an admin,
+//   and "you" has only what the caller's role may do. "done" comes from what is stored, never from a tick.
 
 // QuoteBatch
 {"quotes":[{"symbol":"ZELQORA","last":101.5,"open":100.0,"high":102.0,"low":99.5,"prev_close":100.5,"volume":1200,
@@ -417,6 +428,8 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `POST /api/v1/account/two-step/confirm` | `{"code"}` | `{"recovery_codes":[str]}`, ten, shown this once. Your other sessions end |
 | `DELETE /api/v1/account/two-step` | | 204, off |
 | `POST /api/v1/account/recovery-codes` | | `{"recovery_codes":[str]}` in place of the old ones |
+| `POST /api/v1/account/export` | `{}` | a ZIP file with the caller's own data. Needs a recent login |
+| `POST /api/v1/account/close` | `{"name"}` | 204, cookie cleared. `name` is your own, typed to be sure. Needs a recent login. 409 for the last admin, for the owner, and while a backtest or research run of yours is at work |
 | `GET /api/v1/permissions` | | `{"permissions":[{"key","area","label","roles":[Role],"recent_login":bool}]}`: what each role may do |
 | `GET /api/v1/users` | | `{"users":[User]}` |
 | `POST /api/v1/users` | `{"name","role":Role,"password","temporary"?:true}` | 201 `User`; 409 when the name is taken |
@@ -494,10 +507,29 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - An open stream (`/analysis/stream`, `/market/stream`, `/chat`) ends within about 5 seconds of a sign-out, the end of the session or the
   loss of the role. It doesn't count as use of the session.
 - `X-Forwarded-For` counts only from the host in `TRUSTED_PROXY`, which is the web container in Docker.
+- In Docker, nginx also answers by itself in the same error shape: 429 `too_many_requests` over
+  `WEB_REQUESTS_PER_SECOND` from one address, 413 for a body over 1 MB, and 503 `unavailable` while the API starts.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
   So does every WebSocket handshake, with or without a cookie, unless it brings the token.
 - Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
+
+## Data and closing an account
+
+Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, because each one goes to the activity log
+(`account.export`, `data.export`). One is made at a time; another gets 429.
+
+- No file holds a password hash, an authenticator secret, a recovery code or a session key.
+- Your own: login, sessions, watchlist, layouts, chats, backtests, research, order drafts and what the activity log says about you.
+- The installation (of an admin's own organisation): users, the paper account, the activity log with every hash and its newest number, forecasts, models, news and
+  alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
+  It is a copy to read, and can't be loaded back.
+- Closing deletes the login, sessions, watchlist, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
+  stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
+- When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
+
+Both hold only the caller's organisation. While the server has a second organisation and a table that they read is neither a `Tenant` nor
+`SHARED`, they answer 409 and make nothing, so that no customer gets another's records.
 
 ## Plans and usage
 
@@ -599,6 +631,10 @@ An order that was on its way when `core` stopped is never sent again. It ends `R
 
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
 The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
+
+Screens with an address of their own: `/account/...`, `/start` (first steps), `/help` and `/help/<topic>`, `/status`, and
+`/legal/risk`, `/legal/terms` and `/legal/privacy`, which open without a sign-in. The three notices are drafts for a lawyer:
+what only the company can say stands in square brackets.
 
 ## Research agents (`packages/research`)
 

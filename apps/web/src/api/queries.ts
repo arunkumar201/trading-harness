@@ -31,6 +31,8 @@ const MINUTE = 60 * SECOND;
 export const keys = {
   session: ["session"],
   services: ["services"],
+  status: ["status"],
+  guide: ["guide"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
   regime: ["market", "regime"],
@@ -161,6 +163,38 @@ export const useServices = () => {
     queryKey: keys.services,
     queryFn: ({ signal }) => api.getServices({ signal }),
     refetchInterval: MINUTE,
+  });
+};
+
+export const useStatus = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.status,
+    queryFn: ({ signal }) => api.getStatus({ signal }),
+    refetchInterval: 30 * SECOND,
+  });
+};
+
+/** Steps are done elsewhere in the app, so it is asked again each time it comes into view. */
+export const useGuide = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.guide,
+    queryFn: ({ signal }) => api.getGuide({ signal }),
+    refetchInterval: ({ state: { data } }) => (data?.hidden ? false : 30 * SECOND),
+    retry: false,
+  });
+};
+
+export const useHideGuide = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (hidden: boolean) => api.hideGuide(hidden),
+    onSuccess: async (guide) => {
+      await client.cancelQueries({ queryKey: keys.guide });
+      client.setQueryData(keys.guide, guide);
+    },
   });
 };
 

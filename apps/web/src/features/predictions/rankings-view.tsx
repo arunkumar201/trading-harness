@@ -1,5 +1,6 @@
 import { useForecastRankings, useServices } from "@/api/queries";
 import type { ForecastModel, ForecastRankings, ForecastView, RankedForecast } from "@/api/types";
+import { NotAdvice } from "@/components/not-advice";
 import { SampleBadge } from "@/components/sample-badge";
 import { formatChance, formatReturn, shortRecord } from "@/lib/forecast-words";
 import { formatDate, toneClass } from "@/lib/format";
@@ -42,9 +43,7 @@ export function RankingsView() {
           {data.nearest.length > 0 && <Nearest forecasts={data.nearest} />}
         </>
       )}
-      <p className="px-2.5 py-2 text-2xs text-muted-foreground">
-        Estimates, often wrong. Information, not advice.
-      </p>
+      <NotAdvice className="px-2.5 py-2" />
     </div>
   );
 }

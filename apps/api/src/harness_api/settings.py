@@ -109,6 +109,8 @@ class Settings(BaseSettings):
     # Whose daily prices the worker keeps up to date. nse and bse download the exchange's files.
     daily_prices: Annotated[list[Literal["sample", "nse", "bse"]], NoDecode] = ["sample"]
     market_data_dir: Path = Path("data/market")
+    # Load each session's NSE file for the app's own prices, when MARKET_PROVIDER is bhavcopy.
+    market_sync: bool = True
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
@@ -127,6 +129,7 @@ class Settings(BaseSettings):
     health_host: str = "127.0.0.1"
     market_port: int = Field(default=8002, ge=1, le=65535)
     worker_port: int = Field(default=8003, ge=1, le=65535)
+    notifier_port: int = Field(default=8004, ge=1, le=65535)
 
     # The core process, which needs PostgreSQL. It takes commands on this port.
     core_secret: SecretStr | None = None

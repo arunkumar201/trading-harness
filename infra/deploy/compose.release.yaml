@@ -23,6 +23,10 @@ services:
     image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
     build: !reset null
     environment: *environment
+  notifier:
+    image: ${API_IMAGE:?set by infra/deploy/deploy.sh}
+    build: !reset null
+    environment: *environment
   web:
     image: ${WEB_IMAGE:?set by infra/deploy/deploy.sh}
     build: !reset null

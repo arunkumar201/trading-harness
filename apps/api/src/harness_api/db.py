@@ -333,6 +333,15 @@ class WatchlistRow(Tenant, Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class GuideRow(Tenant, Base):
+    """Someone who closed the first-steps guide. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "guides"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    hidden_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 def _organisation_key() -> Mapped[str]:
     """``Tenant``'s column, for a table with a row for each organisation."""
     return mapped_column(String(32), primary_key=True, server_default=FIRST_ORGANISATION)

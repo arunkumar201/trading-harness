@@ -55,7 +55,8 @@ export function rememberOrganisation(slug: string): void {
   }
 }
 
-function signInPath(): string {
+/** The sign-in of the organisation that this browser was last used for. */
+export function signInPath(): string {
   try {
     const address = `/o/${localStorage.getItem(LAST_ORGANISATION) ?? ""}`;
     return organisationIn(address) ? address : "/sign-in";
@@ -77,7 +78,7 @@ export function nextPlace(search: string = location.search): string {
   }
 }
 
-export type SignInReason = "ended" | "signed-out";
+export type SignInReason = "ended" | "signed-out" | "closed";
 
 /** A screen on the way in, with the way back to the current page. */
 function onTheWay(to: string, query = new URLSearchParams()): string {

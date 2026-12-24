@@ -66,9 +66,11 @@ services:
       context: .
       dockerfile: infra/docker/web.Dockerfile
     ports: ["${BIND_ADDRESS:-127.0.0.1}:${WEB_PORT:-3100}:8080"]
-    # For infra/nginx/require-login.sh, which learns only whether each one is set.
+    # For infra/nginx/require-login.sh, which learns only whether each one is set, and limits.sh.
     environment:
       BIND_ADDRESS: ${BIND_ADDRESS:-127.0.0.1}
+      HTTPS_BIND_ADDRESS: ${HTTPS_BIND_ADDRESS:-127.0.0.1}
+      WEB_REQUESTS_PER_SECOND: ${WEB_REQUESTS_PER_SECOND:-30}
       LOGIN_SET: ${HARNESS_PASSWORD:+yes}
       TOKEN_SET: ${HARNESS_API_TOKEN:+yes}
     depends_on:
@@ -76,6 +78,38 @@ services:
     networks: [app]
     healthcheck:
       test: [CMD, wget, -qO-, "http://127.0.0.1:8080/nginx-health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # ---- Optional: scripts/start.sh --https, or COMPOSE_PROFILES=https in .env ----
+  # HTTPS in front of the web container, with a certificate that it gets and renews by itself.
+  https:
+    <<: *hardened
+    profiles: [https]
+    image: caddy:2.11.4-alpine@sha256:6aeddd44c3078b0f9a35206472a11420648a79c184603ef95957d0a20044cb2b
+    cap_add: [NET_BIND_SERVICE] # ports 80 and 443
+    environment:
+      HTTPS_DOMAIN: ${HTTPS_DOMAIN:-localhost}
+      HTTPS_CERTIFICATE: ${HTTPS_CERTIFICATE:-auto}
+      HTTPS_TRUSTED_PROXIES: ${HTTPS_TRUSTED_PROXIES:-127.0.0.1/32}
+      HTTPS_PORT: ${HTTPS_PORT:-443}
+      HTTP_PORT: ${HTTP_PORT:-80}
+    ports:
+      - "${HTTPS_BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-443}:${HTTPS_PORT:-443}/tcp"
+      - "${HTTPS_BIND_ADDRESS:-127.0.0.1}:${HTTPS_PORT:-443}:${HTTPS_PORT:-443}/udp" # HTTP/3
+      - "${HTTPS_BIND_ADDRESS:-127.0.0.1}:${HTTP_PORT:-80}:${HTTP_PORT:-80}" # sends people on to https
+    volumes:
+      - ./infra/https/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${HTTPS_CERTIFICATE_DIR:-./infra/https}:/certificates:ro
+      # The certificates and their keys. Without it each restart asks for new ones, and that is limited.
+      - https-data:/data
+      - https-config:/config
+    depends_on:
+      web: { condition: service_healthy }
+    networks: [app]
+    healthcheck:
+      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:9180/metrics"]
       interval: 10s
       timeout: 3s
       retries: 5
@@ -146,6 +180,7 @@ services:
       - postgres-data:/var/lib/postgresql
       - ./infra/postgres/roles.sh:/docker-entrypoint-initdb.d/10-roles.sh:ro
       - ${BACKUP_DIR:-./backups}:/backup
+      - postgres-socket:/var/run/postgresql # only for `backup`: whoever has it is the superuser
     networks: [data]
     security_opt: ["no-new-privileges:true"]
     shm_size: 256m
@@ -156,6 +191,36 @@ services:
       interval: 5s
       timeout: 3s
       retries: 12
+
+  # Takes a base backup each day and copies the backups to another place. It waits until scripts/backup.sh
+  # has made the key. infra/backup/schedule.sh is what it runs.
+  backup:
+    <<: *hardened
+    image: trading-harness/postgres:${IMAGE_TAG:-local}
+    build: infra/backup
+    entrypoint: [] # the image's own one would make a database
+    command: [schedule-backups]
+    # Root, because the files belong to several users, but with only these two of its powers.
+    user: root
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    environment:
+      BACKUP_AT: ${BACKUP_AT:-02:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-30}
+      BACKUP_COPY_TO: ${BACKUP_COPY_TO:-}
+      BACKUP_COPY_KEEP_DAYS: ${BACKUP_COPY_KEEP_DAYS:-0}
+      METRICS_PORT: 8005
+    volumes:
+      - postgres-socket:/var/run/postgresql
+      - postgres-data:/var/lib/postgresql:ro
+      - market-data:/files:ro
+      - ${BACKUP_DIR:-./backups}:/backup
+      - ${BACKUP_COPY_CONFIG:-/dev/null}:/etc/rclone.conf:ro
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [app] # for the copy to another place
+    healthcheck:
+      <<: *health
+      test: [CMD, wget, -qO, /dev/null, "http://127.0.0.1:8005/metrics"]
 
   redis:
     image: redis:8-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
@@ -192,6 +257,39 @@ services:
       - ./infra/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     networks: [app, data]
+
+  # Groups what Prometheus finds, repeats it while it lasts, and says when it is over.
+  alertmanager:
+    <<: *hardened
+    profiles: [metrics]
+    image: prom/alertmanager:v0.31.1@sha256:88b605de9aba0410775c1eb3438f951115054e0d307f23f274a4c705f51630c1
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address= # there is only one
+    ports: ["127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"]
+    volumes:
+      - ./infra/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    networks: [app]
+
+  # Logs each alert, and sends it to every channel of HARNESS_NOTIFY_* that is switched on. It needs neither
+  # the API nor the database, so it can say that they are down.
+  notifier:
+    <<: *backend
+    profiles: [metrics]
+    command: [python, -m, harness_api.notifier]
+    environment:
+      HEALTH_HOST: 0.0.0.0 # Alertmanager calls it, and Prometheus reads its metrics
+      NOTIFIER_PORT: 8004
+      # .env may name a database for scripts/dev.sh. This process opens none.
+      DATABASE_URL: sqlite:////tmp/unused.db
+    volumes: []
+    depends_on: []
+    networks: [app]
+    healthcheck:
+      <<: *health
+      test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8004/readyz', timeout=3)"]
 
   grafana:
     <<: *hardened
@@ -255,6 +353,10 @@ volumes:
   core-run: # keeps the halt file when the container is replaced
   postgres-data:
     name: ${POSTGRES_VOLUME:-${COMPOSE_PROJECT_NAME}_postgres-data}
+  postgres-socket:
   redis-data:
+  https-data:
+  https-config:
   prometheus-data:
+  alertmanager-data:
   grafana-data:

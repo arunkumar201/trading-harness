@@ -1,0 +1,23 @@
+# Hands every alert of alerts.yml to the notifier. There is nothing to set here: the notifier reads
+# HARNESS_NOTIFY_* from .env. When one of its channels fails, it says so and Alertmanager tries again.
+route:
+  receiver: notifier
+  group_by: [alertname]
+  group_wait: 15s # so that alerts of one cause come together
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="warning"]
+      repeat_interval: 24h
+
+receivers:
+  - name: notifier
+    webhook_configs:
+      - url: http://notifier:8004/alerts
+        send_resolved: true
+        max_alerts: 50
+
+# While the database or Redis is down, the services that need it fail too. Its own alert is enough.
+inhibit_rules:
+  - source_matchers: [alertname=~"PostgresDown|RedisDown"]
+    target_matchers: [alertname=~"ApiErrors|ApiSlow|JobsFailing|OutboxLate"]

@@ -1,5 +1,6 @@
 import type { LiveAnalysis, Signal, Trend } from "@/api/http/analysis-shapes";
 import type { StockForecasts } from "@/api/types";
+import { NotAdvice } from "@/components/not-advice";
 import { SymbolName } from "@/components/symbol-name";
 import { formatChance, formatReturn, shortRecord } from "@/lib/forecast-words";
 import { formatDate, formatInr, formatPrice, formatQuantity } from "@/lib/format";
@@ -139,24 +140,27 @@ export function ScanView({ rows }: { rows: ReturnType<typeof scanRows>["rows"] }
 export function ForecastView({ data }: { data: StockForecasts }) {
   const { forecasts, models } = data;
   return (
-    <ul className="divide-y">
-      {forecasts.map((forecast) => {
-        const model = models.find(({ id }) => id === forecast.model_id);
-        return (
-          <li key={forecast.id} className="px-3 py-2.5">
-            <p>
-              <span className="text-lg font-semibold">{formatChance(forecast.probability)}</span>{" "}
-              chance of a gain over {forecast.horizon} sessions, before costs
-            </p>
-            <p className="text-xs text-muted-foreground">
-              {model ? shortRecord(model.track_record) : "Its track record is missing."} Expected
-              return after costs {formatReturn(forecast.net_expected_return)}. Made for{" "}
-              {formatDate(forecast.target_day)}.
-              {forecast.model_retired && " This model is retired, so don't rely on it."}
-            </p>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      <ul className="divide-y">
+        {forecasts.map((forecast) => {
+          const model = models.find(({ id }) => id === forecast.model_id);
+          return (
+            <li key={forecast.id} className="px-3 py-2.5">
+              <p>
+                <span className="text-lg font-semibold">{formatChance(forecast.probability)}</span>{" "}
+                chance of a gain over {forecast.horizon} sessions, before costs
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {model ? shortRecord(model.track_record) : "Its track record is missing."} Expected
+                return after costs {formatReturn(forecast.net_expected_return)}. Made for{" "}
+                {formatDate(forecast.target_day)}.
+                {forecast.model_retired && " This model is retired, so don't rely on it."}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+      {forecasts.length > 0 && <NotAdvice className="border-t px-3 py-2" />}
+    </>
   );
 }

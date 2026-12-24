@@ -50,8 +50,10 @@ from harness_api.core.commands import CoreClient
 from harness_api.core.india import indian_rules
 from harness_api.core.paper import CorePaperService
 from harness_api.core.relay import OutboxRelay
+from harness_api.data_export import DataExport
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.forecast_reader import ForecastReader
+from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
@@ -116,6 +118,8 @@ class Services:
     conversations: ConversationStore
     layouts: LayoutStore
     watchlists: WatchlistStore
+    guide: Guide
+    exports: DataExport
     chat: ChatService
     chat_model_name: str | None
     research: Research
@@ -370,6 +374,8 @@ async def build_services(
         conversations=conversations,
         layouts=LayoutStore(sessions),
         watchlists=WatchlistStore(sessions),
+        guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),
+        exports=DataExport(sessions, audit, runner),
         chat=chat,
         chat_model_name=settings.gemini_model if model is not None else None,
         research=research,
