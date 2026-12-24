@@ -375,7 +375,7 @@ async def build_services(
         logins=logins,
         account=OwnAccount(sessions, audit, logins),
         organisations=organisations,
-        invitations=Invitations(sessions, audit, logins),
+        invitations=Invitations(sessions, audit, logins, partial(billing.check_seats, more=1)),
         billing=billing,
         limits=limits,
         relay=relay,

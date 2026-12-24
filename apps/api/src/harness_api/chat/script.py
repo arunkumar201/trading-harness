@@ -20,7 +20,7 @@ from harness_api.chat.understand import Request, read_request
 
 NO_MODEL = (
     "No AI model is connected, so I answer with fixed rules over this app's own data. "
-    "An admin can connect one for free conversation."
+    "Whoever runs this server can connect one for free conversation."
 )
 CAN_ASK = """Things you can ask in plain words:
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 import uuid
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
@@ -48,10 +49,18 @@ class Offer:
 
 
 class Invitations:
-    def __init__(self, sessions: Sessions, audit: Audit, logins: Logins) -> None:
+    def __init__(
+        self,
+        sessions: Sessions,
+        audit: Audit,
+        logins: Logins,
+        check_seat: Callable[[AsyncSession], Awaitable[None]] | None = None,
+    ) -> None:
+        """``check_seat`` refuses a link to join when the plan has no seat for one more person."""
         self._sessions = sessions
         self._audit = audit
         self._logins = logins
+        self._check_seat = check_seat
 
     async def invite(self, role: Role) -> Made:
         """For someone new in the caller's organisation."""
@@ -67,6 +76,8 @@ class Invitations:
         made = Made(uuid.uuid4().hex, secret, now + LIFE)
         async with self._sessions.begin() as session:
             await self._audit.add(session, "invitation.make", target=made.id, after=shown)
+            if "role" in what and self._check_seat is not None:
+                await self._check_seat(session)
             await session.execute(
                 delete(InvitationRow).where(InvitationRow.expires_at < now - _KEEP)
             )
@@ -187,7 +198,18 @@ class Invitations:
             elif name is None or offer.role is None:
                 raise ApiError(422, "invalid_request", "Choose a name.")
             else:
-                await self._logins.users.add(name, offer.role, password, by_link=use)
+                try:
+                    await self._logins.users.add(name, offer.role, password, by_link=use)
+                except ApiError as error:
+                    if error.code != "plan_limit":
+                        raise
+                    # Its own words are for an admin, and nobody is in here yet.
+                    raise ApiError(
+                        403,
+                        "plan_limit",
+                        f"{offer.organisation} has no room for another person now. Ask whoever "
+                        "sent you this link. It still works until it runs out.",
+                    ) from None
         return offer
 
 

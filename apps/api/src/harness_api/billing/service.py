@@ -139,8 +139,10 @@ class Billing:
                 .values(used=UsageRow.used - 1)
             )
 
-    async def check_seats(self, session: AsyncSession) -> None:
+    async def check_seats(self, session: AsyncSession, more: int = 0) -> None:
         """After someone was let in, in the same transaction. Refuses it when that is one too many.
+
+        ``more`` are people who don't have an account yet, such as one who is being invited.
 
         The audit row that comes first keeps two of these from running at once.
         """
@@ -149,7 +151,7 @@ class Billing:
         subscription = await self._subscription(session)
         self._check_trial(subscription)
         limit = subscription.plan.limits[Meter.SEATS]
-        if limit is not None and await _seats(session) > limit:
+        if limit is not None and await _seats(session) + more > limit:
             raise self._full(Meter.SEATS, limit)
 
     async def check_alerts(self) -> None:

@@ -123,7 +123,7 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
             </Button>
           }
         >
-          An admin can turn it on. Announcements don&apos;t need it.
+          Whoever runs this server can turn it on. Announcements don&apos;t need it.
         </EmptyState>
       </Fill>
     );
@@ -165,8 +165,8 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
       </div>
       {isNotConnected && (
         <Notice>
-          <strong className="font-medium text-foreground">World news is not connected.</strong> An
-          admin can turn it on.
+          <strong className="font-medium text-foreground">World news is not connected.</strong>{" "}
+          Whoever runs this server can turn it on.
         </Notice>
       )}
       {news.trouble !== null && (

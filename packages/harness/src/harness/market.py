@@ -422,7 +422,8 @@ class BhavcopyProvider(_FrameProvider):
         files = [*sorted(self._paths.eod_equity.glob("year=*/data.parquet"))]
         if not files:
             raise ToolError(
-                "No NSE prices are loaded yet, so there is nothing to show. An admin can load them."
+                "No NSE prices are loaded yet, so there is nothing to show. "
+                "Whoever runs this server can load them."
             )
         if self._paths.corporate_actions.exists():
             files.append(self._paths.corporate_actions)

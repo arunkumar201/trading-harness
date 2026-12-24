@@ -65,7 +65,7 @@ def test_empty_range_is_a_plain_error(demo: SyntheticProvider) -> None:
 
 
 def test_empty_store_says_who_can_load_it(tmp_path: Path) -> None:
-    with pytest.raises(ToolError, match="An admin can load them"):
+    with pytest.raises(ToolError, match="Whoever runs this server can load them"):
         BhavcopyProvider(tmp_path).instruments()
 
 
