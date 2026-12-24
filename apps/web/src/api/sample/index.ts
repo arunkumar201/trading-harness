@@ -213,6 +213,12 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     removeUser: noAdmin,
     signOutUser: noAdmin,
     resetTwoStep: noAdmin,
+    getPlatformHealth: noAdmin,
+    listJobs: noAdmin,
+    retryJob: noAdmin,
+    cancelJob: noAdmin,
+    getPlatformEvents: noAdmin,
+    getBackups: noAdmin,
     getLimits: noAdmin,
     setLimits: noAdmin,
     // Its headlines are among the samples. Add an integration here once the sample has data for it.

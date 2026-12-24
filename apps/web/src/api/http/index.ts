@@ -42,6 +42,13 @@ import {
   paperPerformance,
   riskData,
 } from "./paper-shapes";
+import {
+  platformBackups,
+  platformEvents,
+  platformJob,
+  platformJobs,
+  platformOverview,
+} from "./platform-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
   backtestJobs,
@@ -306,6 +313,23 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         body: { settings } satisfies RequestBody<"IntegrationTest">,
         timeoutMs: INTEGRATION_TIMEOUT_MS,
       }),
+
+    getPlatformHealth: ({ signal } = {}) =>
+      http.json("/api/v1/platform/health", platformOverview, { signal }),
+    listJobs: ({ status, kind, offset, limit }, { signal } = {}) => {
+      const query = new URLSearchParams({ offset: `${offset}`, limit: `${limit}` });
+      if (status) query.set("status", status);
+      if (kind) query.set("kind", kind);
+      return http.json(`/api/v1/platform/jobs?${query}`, platformJobs, { signal });
+    },
+    retryJob: (key) =>
+      http.json(`/api/v1/platform/jobs/${id(key)}/retry`, platformJob, { method: "POST" }),
+    cancelJob: (key) =>
+      http.json(`/api/v1/platform/jobs/${id(key)}/cancel`, platformJob, { method: "POST" }),
+    getPlatformEvents: (onlyWaiting, { signal } = {}) =>
+      http.json(`/api/v1/platform/events?waiting=${onlyWaiting}`, platformEvents, { signal }),
+    getBackups: ({ signal } = {}) =>
+      http.json("/api/v1/platform/backups", platformBackups, { signal }),
 
     getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
     setLimits: (limits, reason) =>

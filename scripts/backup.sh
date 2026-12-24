@@ -72,6 +72,10 @@ sql "select pg_logical_emit_message(true, 'backup', '')" >/dev/null
 wal="$(sql 'select pg_walfile_name(pg_switch_wal())')"
 for _ in $(seq 60); do
   if [ "$(sql "select coalesce(last_archived_wal >= '$wal', false) from pg_stat_archiver")" = t ]; then
+    # For Platform health in the app. A database from before that table goes without.
+    size="$(db du -sb "$dest" </dev/null | cut -f1)"
+    sql "insert into backup_runs values ('$stamp', to_timestamp($end_epoch), $size)" >/dev/null 2>&1 ||
+      say "The app will not show this backup under Platform health: start its new version first."
     say "Backup done: $backup_dir/$cluster/base/$stamp"
     exit 0
   fi

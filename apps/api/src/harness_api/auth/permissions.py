@@ -147,6 +147,26 @@ PERMISSIONS: tuple[Permission, ...] = (
         ("PATCH /integrations/{id}", "POST /integrations/{id}/test"),
         recent_login=True,
     ),
+    Permission(
+        "platform.read",
+        "Administration",
+        "See the health of the platform: jobs, events and backups",
+        _A,
+        (
+            "GET /platform/health",
+            "GET /platform/jobs",
+            "GET /platform/events",
+            "GET /platform/backups",
+        ),
+    ),
+    Permission(
+        "platform.jobs",
+        "Administration",
+        "Run a failed job again, and cancel one",
+        _A,
+        ("POST /platform/jobs/{key}/retry", "POST /platform/jobs/{key}/cancel"),
+        recent_login=True,
+    ),
 )
 
 

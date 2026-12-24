@@ -6,6 +6,7 @@ import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { IntegrationsSection } from "@/features/integrations";
+import { PlatformHealth } from "@/features/platform-health";
 import { ADMIN_VIEW_PARAM, ADMIN_VIEWS, type AdminView } from "@/features/integrations/url-params";
 
 import { LimitsSection } from "./limits-section";
@@ -15,6 +16,7 @@ import { UsersSection } from "./users-section";
 const TITLES: Record<AdminView, string> = {
   people: "Users and limits",
   integrations: "Integrations",
+  health: "Platform health",
 };
 
 /** Who may sign in, the risk limits and the integrations. The workspace shows it to admins only. */
@@ -50,7 +52,9 @@ function Views() {
         ))}
       </ToggleGroup>
       <div className="min-h-0 flex-1">
-        {view === "integrations" ? <IntegrationsSection /> : <UsersAndLimits />}
+        {view === "integrations" && <IntegrationsSection />}
+        {view === "health" && <PlatformHealth />}
+        {view === "people" && <UsersAndLimits />}
       </div>
     </div>
   );

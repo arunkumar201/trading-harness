@@ -17,6 +17,12 @@ import type {
   EventFilter,
   EventsData,
   ForecastHistory,
+  JobFilter,
+  PlatformBackups,
+  PlatformEvents,
+  PlatformJob,
+  PlatformJobs,
+  PlatformOverview,
   ForecastRankings,
   FeedState,
   ImpactsData,
@@ -217,6 +223,14 @@ export interface HarnessApi {
     id: string,
     settings: Record<string, SettingValue>,
   ): Promise<IntegrationTestResult>;
+  getPlatformHealth(options?: CallOptions): Promise<PlatformOverview>;
+  /** Those that changed last come first. */
+  listJobs(filter: JobFilter, options?: CallOptions): Promise<PlatformJobs>;
+  /** Runs a failed or cancelled job again. Rejects with status 409 for any other. */
+  retryJob(key: string): Promise<PlatformJob>;
+  cancelJob(key: string): Promise<PlatformJob>;
+  getPlatformEvents(onlyWaiting: boolean, options?: CallOptions): Promise<PlatformEvents>;
+  getBackups(options?: CallOptions): Promise<PlatformBackups>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;

@@ -433,10 +433,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users` and `/integrations`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users`, `/integrations` and `/platform/...`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
-- **admin** also changes limits, sets trading back to `ACTIVE`, and manages users and integrations.
+- **admin** also changes limits, sets trading back to `ACTIVE`, manages users and integrations, and sees the platform's health.
 
 A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
 
@@ -480,6 +480,21 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - Changing limits, users or integrations, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
 
+## Platform health
+
+For admins only. A retry and a cancel need a recent sign-in and are in the audit log as `job.retry` and `job.cancel`, in the same
+transaction. The payload of a job or an event is never sent. Shapes: `harness_api/platform_health.py`.
+`Level = "ok"|"warning"|"down"|"not_configured"`.
+
+| Endpoint | Result |
+|---|---|
+| `GET /api/v1/platform/health` | `{"at","parts":[{"name","level","detail"}],"processes":[{"process","level","instances","heard_at"}]}`. A process is `ok` when it was heard from in the last minute |
+| `GET /api/v1/platform/jobs?status&kind&offset&limit` | `{"jobs":[JobView],"total","counts","kinds"}`, the last changed first |
+| `POST /api/v1/platform/jobs/{key}/retry` | `JobView`. A failed or cancelled job starts from the beginning. 409 for any other |
+| `POST /api/v1/platform/jobs/{key}/cancel` | `JobView`. 409 when it has ended |
+| `GET /api/v1/platform/events?waiting&limit` | `{"relay","detail","waiting","lag_seconds","events":[EventView]}` |
+| `GET /api/v1/platform/backups` | `{"level","detail","archiving","last_archived_at","last_failed_at","failed_count","runs":[BackupRun]}`. `scripts/backup.sh` writes a run when it has finished |
+
 ## Integrations
 
 An integration is an open source project or an outside service that an admin turns on and off while the app runs. Each is one file in
@@ -507,7 +522,7 @@ An integration is an open source project or an outside service that an admin tur
 - Keys and addresses stay in `.env`. `env` says only whether each is set.
 - Every process takes a change over within 15 seconds, or at once with PostgreSQL. It is `live` only when each process it needs has the
   newest revision and says that it works.
-- Until an admin first uses the switch, what `.env` sets up is on (WorldMonitor with `WORLDMONITOR_URL`) and everything else is off.
+- Until an admin first uses the switch, what `.env` sets up is on (WorldMonitor with `WORLDMONITOR_URL`) and everything else is off. Live analysis is on, as it was before it had a switch.
 - While it is off, its tools are in neither `/tools` nor the chat, its jobs don't run, and its own routes answer 409 `integration_off`.
   `/intelligence/events` is older than this and stays 200 with what is stored.
 
