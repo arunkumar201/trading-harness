@@ -24,8 +24,8 @@ async def _connect(services: Services, chosen: MlflowIntegration) -> Connector:
 
 def _jobs(services: Services) -> Mapping[str, IntegrationJob]:
     from harness_api.forecasts import Models
-    from harness_api.training.jobs import LOG
-    from harness_api.training.mlflow_jobs import SYNC, MlflowJobs, Server
+    from harness_api.training.jobs import SYNC
+    from harness_api.training.mlflow_jobs import LOG, MlflowJobs, Server
     from harness_api.worker.queue import JobQueue
 
     env = services.settings
@@ -77,7 +77,8 @@ SPEC = IntegrationSpec(
         EnvValue("MLFLOW_TRACKING_PASSWORD", "Password of that user", required=False),
     ),
     setup="Start an MLflow 3 server on the private network, with a database and a login of its "
-    "own. Put its address in .env, with the user name and password, and restart this app.",
+    "own, and with --allowed-hosts and the name and port in its address, such as mlflow:5000. Put "
+    "the address in .env, with the user name and password, and restart this app.",
     processes=("api", "worker"),
     connect=_connect,
     jobs=_jobs,

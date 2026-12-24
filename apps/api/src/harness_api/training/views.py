@@ -359,7 +359,9 @@ def _change(job: Job) -> StageChange:
 
 
 def _who() -> str:
-    return (caller().user or caller().kind)[:64]
+    """For the screen and the audit log. The owner's own login has no name."""
+    who = caller()
+    return (who.user or ("the owner" if who.kind == "session" else who.kind))[:64]
 
 
 async def start(app: Services, asked: TrainRequest) -> Training:

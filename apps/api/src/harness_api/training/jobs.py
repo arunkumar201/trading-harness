@@ -9,11 +9,13 @@ Nothing here promotes a model by itself, and an unproven one can't be: see ``Mod
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+import asyncio
+from collections.abc import Callable, Coroutine, Mapping
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import structlog
 from harness.calendar import IST, SessionCalendar
@@ -33,21 +35,22 @@ from harness_prediction.universe import most_traded
 
 from harness_api.backtests import ProviderFactory, Worker, loaded
 from harness_api.forecasts import SERVING, Models, RegistryRefusal, Stage
-from harness_api.training.settings import MLFLOW, LightGbmIntegration, read_moves
+from harness_api.training.settings import MLFLOW, QLIB, LightGbmIntegration, read_moves
 from harness_api.worker.jobs.backtest import limit_memory
 from harness_api.worker.jobs.forecast import every_symbol, trading_days
 from harness_api.worker.jobs.sample_model import SETTINGS as SAMPLE
 from harness_api.worker.jobs.sample_model import sample_data
 from harness_api.worker.queue import JobQueue, NewJob
-from harness_api.worker.runner import Failed, JobFunction, Run, in_thread
+from harness_api.worker.runner import Failed, JobFunction, NotYet, Run, in_thread
 
 log = structlog.get_logger("harness_api.training")
 
 TRAIN = "train_model"
 STAGE = "model_stage"
-LOG = "mlflow_log"
+SYNC = "mlflow_sync"
 SPECS = {spec.key: spec for spec in DEFAULT_SPECS}
 _THREADS = 2
+_LOOK_AGAIN = timedelta(seconds=15)
 _SCHEDULE = "the schedule"
 
 
@@ -152,9 +155,13 @@ class ModelJobs:
 
     async def _train(self, run: Run) -> None:
         asked, hours = self._asked(run), self._settings().hours
+        challenger = asked.settings.features != "core"
+        if challenger and not self._is_on(QLIB):  # as a job of an integration that is off waits
+            raise NotYet("It waits until the Qlib Alpha158 inputs are on.", _LOOK_AGAIN)
         worker = Worker(self._factory)
         try:
-            model_id = await worker.run(hours * 3600, _fit, self._folder, asked)
+            fitting = worker.run(hours * 3600, _fit, self._folder, asked)
+            model_id = await (self._while_qlib(fitting) if challenger else fitting)
         except TimeoutError:
             raise Failed(f"The training took longer than {hours:g} hours.") from None
         except (BrokenProcessPool, MemoryError):
@@ -162,6 +169,8 @@ class ModelJobs:
                 "The training's process ended early. It probably needed more than "
                 f"{asked.memory_mb} MB of memory."
             ) from None
+        except Failed:
+            raise
         except (ToolError, ValueError) as error:  # the prices don't allow it, and the text says why
             raise Failed(f"{str(error)[:1].upper()}{str(error)[1:]}") from None
         except Exception as error:  # another try would end the same way, hours later
@@ -178,7 +187,18 @@ class ModelJobs:
         log.info("model_trained", model=model_id, new=new, failed_checks=failed)
         await run.save({"model": model_id, "new": new, "failed_checks": failed})
         if self._is_on(MLFLOW):
-            await self._queue.add(NewJob(f"{LOG}:{model_id}", LOG, {"model": model_id}))
+            await self._queue.add(NewJob(f"{SYNC}:{model_id}", SYNC))
+
+    async def _while_qlib(self, fitting: Coroutine[Any, Any, str]) -> str:
+        """The queue stops a training when LightGBM is turned off, but knows nothing of Qlib."""
+        task = asyncio.ensure_future(fitting)
+        try:
+            while not (await asyncio.wait({task}, timeout=1))[0]:
+                if not self._is_on(QLIB):
+                    raise Failed("The Qlib Alpha158 inputs were turned off.")
+            return task.result()
+        finally:
+            task.cancel()
 
     async def _stage(self, run: Run) -> None:
         model_id, stage = run.payload["model"], Stage(run.payload["stage"])
@@ -206,4 +226,4 @@ class ModelJobs:
             await self._queue.add(NewJob(f"forecast:{day}:{model_id}", "forecast", what))
 
 
-__all__ = ["LOG", "SPECS", "STAGE", "TRAIN", "Asked", "ModelJobs", "training_data"]
+__all__ = ["SPECS", "STAGE", "SYNC", "TRAIN", "Asked", "ModelJobs", "training_data"]
