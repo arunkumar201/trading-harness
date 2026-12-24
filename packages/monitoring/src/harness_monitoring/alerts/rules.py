@@ -19,10 +19,17 @@ from pydantic import (
 from ..clock import IST
 from ..notify.base import Severity
 from ..notify.inapp import IN_APP
+from .message import check_message
 
 InstrumentId = Annotated[str, StringConstraints(pattern=r"^[A-Z]{2,10}:[A-Z0-9&_.\-]{1,40}$")]
 Word = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+Message = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
 Percent = Annotated[Decimal, Field(gt=0, le=100, max_digits=8)]
+
+
+Side = Literal["above", "below", "crossing", "crossing_up", "crossing_down"]
+"""``above`` and ``below`` can be true from the start. The others wait for a change: a value that is
+already past the level fires nothing. ``crossing`` is either way."""
 
 
 class Interval(StrEnum):
@@ -43,13 +50,14 @@ class _Model(BaseModel):
 
 
 class PriceLevel(_Model):
-    """The price is at or beyond a level."""
+    """The price is at or beyond a level, or gets there from the other side."""
 
     kind: Literal["price_level"] = "price_level"
-    side: Literal["above", "below"]
+    side: Side
     level: Decimal = Field(gt=0, max_digits=18)
     rearm_pct: Annotated[Decimal, Field(ge=0, le=20)] = Decimal("0.1")
-    """For a repeating alert: how far back past the level, in percent, before it can fire again."""
+    """For a repeating alert: how far back past the level, in percent, before it can fire again.
+    Not used by ``crossing``, where the way back is an occurrence too: set a cooldown instead."""
 
 
 class PercentMove(_Model):
@@ -83,14 +91,17 @@ class IndicatorCondition(_Model):
     """A technical indicator, judged only when a bar closes, so that it never repaints.
 
     ``rsi`` and ``macd_histogram`` are compared with ``level``. For ``sma`` and ``ema`` the bar's
-    close is compared with the average itself.
+    close is compared with the average itself, or with ``slow_period`` the average is compared with
+    a slower one of the same kind. The Bollinger bands, two standard deviations from the average of
+    ``period`` closes, are compared with the close too.
     """
 
     kind: Literal["indicator"] = "indicator"
-    indicator: Literal["rsi", "sma", "ema", "macd_histogram"]
-    side: Literal["above", "below"]
+    indicator: Literal["rsi", "sma", "ema", "macd_histogram", "bollinger_upper", "bollinger_lower"]
+    side: Side
     period: int = Field(default=14, ge=2, le=400)
     """Not used by ``macd_histogram``, which is always 12, 26, 9."""
+    slow_period: int | None = Field(default=None, ge=3, le=400)
     level: float | None = None
     interval: Interval = Interval.M5
 
@@ -100,9 +111,14 @@ class IndicatorCondition(_Model):
         if needs_level and self.level is None:
             raise ValueError(f"{self.indicator} needs a level")
         if not needs_level and self.level is not None:
-            raise ValueError(f"{self.indicator} compares the price with the average, not a level")
+            raise ValueError(f"{self.indicator} compares the price with a line, not a level")
         if self.indicator == "rsi" and self.level is not None and not 0 < self.level < 100:
             raise ValueError("an rsi level is between 0 and 100")
+        if self.slow_period is not None:
+            if self.indicator not in ("sma", "ema"):
+                raise ValueError("only sma and ema can be compared with a slower average")
+            if self.slow_period <= self.period:
+                raise ValueError("slow_period must be more than period")
         return self
 
 
@@ -175,6 +191,16 @@ class AlertSpec(_Model):
     expires_at: AwareDatetime | None = None
     quiet: QuietHours | None = None
     """Inside it, an alert that isn't critical goes to the app's inbox only."""
+    message: Message | None = None
+    """Shown first in what is sent. It can hold placeholders such as ``{{ticker}}``."""
+
+    @property
+    def waits(self) -> bool:
+        """Whether what is already true when the rule is made fires nothing."""
+        crossing = isinstance(self.trigger, PriceLevel | IndicatorCondition) and (
+            self.trigger.side not in ("above", "below")
+        )
+        return crossing or not self.fire_if_already_true
 
     @model_validator(mode="after")
     def _has_instrument(self) -> Self:
@@ -190,4 +216,15 @@ class AlertSpec(_Model):
             t = self.trigger
             if not (t.kinds or t.tags or t.keywords or t.min_severity):
                 raise ValueError("an event rule for any instrument needs at least one filter")
+        return self
+
+    @model_validator(mode="after")
+    def _can_fill_in(self) -> Self:
+        if self.message is not None:
+            check_message(
+                self.message,
+                self.trigger.kind,
+                has_level=getattr(self.trigger, "level", None) is not None,
+                has_instrument=self.instrument_id is not None,
+            )
         return self

@@ -14,8 +14,8 @@ from typing import Any, Protocol
 from ..calendar import Session
 from ..types import MAX_ONE_DAY_GAP, Quote
 from .bars import Bar, BarBuilder
-from .indicators import build
-from .rules import IndicatorCondition, PercentMove, PriceLevel, StaleFeed, VolumeJump
+from .indicators import build, build_slow
+from .rules import IndicatorCondition, PercentMove, PriceLevel, Side, StaleFeed, VolumeJump
 
 _HUNDRED = Decimal(100)
 _JUMP_NOTE = " (a jump this big can be a split or bonus)"
@@ -35,6 +35,8 @@ class Verdict(Enum):
 class Check(Protocol):
     daily: bool
     """True when a condition that holds on two days is two occurrences."""
+    flips: bool
+    """True when the change from ACTIVE to CLEAR is an occurrence too, not only the way back."""
 
     def on_quote(self, quote: Quote, session: Session) -> Verdict: ...
 
@@ -55,11 +57,18 @@ def rupees(value: Decimal) -> str:
     return f"₹{value:,.2f}"
 
 
+def _upwards(side: Side) -> bool:
+    """Whether the condition is true above the level. For ``crossing`` that is the upper side."""
+    return side in ("above", "crossing_up", "crossing")
+
+
 class PriceLevelCheck:
     daily = False
 
     def __init__(self, trigger: PriceLevel) -> None:
-        self._above = trigger.side == "above"
+        self.flips = trigger.side == "crossing"
+        self._crossing = trigger.side not in ("above", "below")
+        self._above = _upwards(trigger.side)
         self._level = trigger.level
         distance = trigger.level * trigger.rearm_pct / _HUNDRED
         self._clear = trigger.level - distance if self._above else trigger.level + distance
@@ -76,12 +85,19 @@ class PriceLevelCheck:
         self._previous = quote.prev_close
         if self.holds(price):
             return Verdict.ACTIVE
+        if self.flips:
+            return Verdict.CLEAR
         cleared = price <= self._clear if self._above else price >= self._clear
         return Verdict.CLEAR if cleared else Verdict.NEAR
 
     def describe(self) -> tuple[str, dict[str, Any]]:
-        side = "at or above" if self._above else "at or below"
-        text = f"is at {rupees(self._price)}, {side} {rupees(self._level)}"
+        if self._crossing:
+            up = self.holds(self._price) if self.flips else self._above
+            text = f"{'rose' if up else 'fell'} to {rupees(self._price)}, crossing"
+            text += f" {rupees(self._level)}"
+        else:
+            side = "at or above" if self._above else "at or below"
+            text = f"is at {rupees(self._price)}, {side} {rupees(self._level)}"
         if any(
             other is not None and other > 0 and abs(self._price / other - 1) > MAX_ONE_DAY_GAP
             for other in (self._level, self._previous)
@@ -97,6 +113,7 @@ class _PercentCheck:
     """Shared comparison for the two kinds of percent move. Moves are in percent."""
 
     daily = True
+    flips = False
 
     def __init__(self, trigger: PercentMove, since: str) -> None:
         self._up = trigger.direction != "down"
@@ -185,6 +202,7 @@ class WindowMoveCheck(_PercentCheck):
 
 class VolumeCheck:
     daily = True
+    flips = False
 
     def __init__(self, trigger: VolumeJump, builder: BarBuilder) -> None:
         self._trigger = trigger
@@ -229,6 +247,7 @@ class VolumeCheck:
         text = f"traded {self._volume:,} shares in this {self._trigger.interval.value} bar"
         return f"{text}, {times:.1f} times the recent average", {
             "volume": self._volume,
+            "interval": self._trigger.interval.value,
             "average_volume": round(average, 2),
             "multiple": self._multiple,
         }
@@ -238,6 +257,7 @@ class StaleCheck:
     """A price arriving ends an outage. The engine's tick says when one has begun."""
 
     daily = True
+    flips = False
 
     def __init__(self, trigger: StaleFeed) -> None:
         self.limit = timedelta(seconds=trigger.seconds)
@@ -250,6 +270,13 @@ class StaleCheck:
         return f"has had no price for over {seconds} s", {"quiet_seconds": seconds}
 
 
+_NAMES = {
+    "macd_histogram": "MACD histogram",
+    "bollinger_upper": "upper Bollinger band",
+    "bollinger_lower": "lower Bollinger band",
+}
+
+
 class IndicatorCheck:
     daily = False
 
@@ -258,41 +285,63 @@ class IndicatorCheck:
 
     def __init__(self, trigger: IndicatorCondition) -> None:
         self._trigger = trigger
-        self._above = trigger.side == "above"
+        self.flips = trigger.side == "crossing"
+        self._above = _upwards(trigger.side)
         self._indicator = build(trigger)
+        self._slow = build_slow(trigger)
         self._value: float | None = None
+        self._line = 0.0
+        """What the slower average was, when there is one."""
+        self._higher = False
         self._close = Decimal(0)
 
     @property
     def warmup(self) -> int:
-        return self._indicator.warmup
+        return max(self._indicator.warmup, self._slow.warmup if self._slow else 0)
 
     def on_quote(self, quote: Quote, session: Session) -> Verdict:
         return Verdict.UNKNOWN
 
     def on_bar(self, bar: Bar, missing: int, session_day: date) -> Verdict:
         if missing > self.MAX_MISSING_BARS:
-            self._indicator = build(self._trigger)
+            self._indicator, self._slow = build(self._trigger), build_slow(self._trigger)
         self._close = bar.close
         value = self._value = self._indicator.update(float(bar.close))
-        if value is None:
+        line = self._slow.update(float(bar.close)) if self._slow else 0.0
+        if value is None or line is None:
             return Verdict.UNKNOWN
+        self._line = line
         level = self._trigger.level
-        difference = float(bar.close) - value if level is None else value - level
+        if self._slow is not None:
+            difference = value - line
+        else:
+            difference = float(bar.close) - value if level is None else value - level
+        if self.flips and difference == 0:
+            return Verdict.NEAR  # On the line is on neither side of it.
+        self._higher = difference > 0
         active = difference > 0 if self._above else difference < 0
         return Verdict.ACTIVE if active else Verdict.CLEAR
 
     def describe(self) -> tuple[str, dict[str, Any]]:
         t, value = self._trigger, self._value or 0.0
-        name = "MACD histogram" if t.indicator == "macd_histogram" else f"{t.indicator.upper()}"
+        name = _NAMES.get(t.indicator, t.indicator.upper())
         if t.indicator != "macd_histogram":
             name += f"({t.period})"
-        if t.level is None:
-            text = f"closed a {t.interval.value} bar at {rupees(self._close)}, {t.side} its {name}"
+        side = "above" if self._higher else "below"
+        if t.side not in ("above", "below"):
+            side = f"crossing {side}"
+        figures: dict[str, Any] = {} if t.level is None else {"level": f"{t.level:g}"}
+        if t.slow_period is not None:
+            text = f"has a {t.interval.value} {name} of {value:,.2f}, {side} its"
+            text += f" {t.indicator.upper()}({t.slow_period}) of {self._line:,.2f}"
+            figures["slow_value"] = round(self._line, 6)
+        elif t.level is None:
+            text = f"closed a {t.interval.value} bar at {rupees(self._close)}, {side} its {name}"
             text += f" of {value:,.2f}"
         else:
-            text = f"has a {t.interval.value} {name} of {value:.2f}, {t.side} {t.level:g}"
+            text = f"has a {t.interval.value} {name} of {value:.2f}, {side} {t.level:g}"
         return text, {
+            **figures,
             "indicator": t.indicator,
             "value": round(value, 6),
             "close": str(self._close),

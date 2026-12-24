@@ -399,15 +399,25 @@ with the routes below. Alerts are tools, run with
 | `list_forecasts`, `get_forecast`, `get_forecast_scorecard`, `list_audit_log` | see `GET /api/v1/tools` | the forecast record and who changed an alert |
 
 ```jsonc
-// AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":"above|below","level"}
-//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|indicator|stale_feed,
-//   "severity"?,"channels"?,"repeat"?:"once|every","expires_at"?,"quiet"?, ...}
+// AlertSpec {"name","instrument_id":"NSE:INFY","trigger":{"kind":"price_level","side":Side,"level"}
+//   |{"kind":"percent_move","direction":"up|down|either","pct","window_seconds"?}|volume_jump|stale_feed
+//   |{"kind":"indicator","indicator":"rsi|sma|ema|macd_histogram|bollinger_upper|bollinger_lower","side":Side,"period"?,"slow_period"?,"level"?,"interval"?},
+//   "severity"?,"channels"?,"repeat"?:"once|every","cooldown_seconds"?,"expires_at"?,"quiet"?,"message"?:str (500), ...}
+// Side = "above|below|crossing_up|crossing_down|crossing"
 // Alert = AlertSpec with every field, and {"id","status":"active|paused|done|archived","created_at","fired_on_sample":bool}.
 //   Decimals are text. A sample price fires a "once" alert once but leaves it active, since it still waits for a real price.
 // Notification {"seq","id","kind","title","body","severity":"info|warning|critical","instrument_id":str|null,"ref_id":str|null,
 //   "is_sample":bool,"created_at","read_at":str|null}. `title` and `body` can quote outside text: show them as plain text.
 ```
 
+- `above` and `below` can be true from the start and then fire at once. The crossings fire only on the way through the level, `crossing`
+  both ways. With `every`, `crossing_up` and `crossing_down` fire again after the price moved back by `rearm_pct`; `crossing` fires each
+  time, so give it a `cooldown_seconds` for a price that wobbles.
+- An indicator is judged when a bar closes. `rsi` and `macd_histogram` need a `level`. The averages and the Bollinger bands (two standard
+  deviations) are compared with the close, or an `sma` or `ema` with a slower one of `slow_period` bars.
+- `message` comes first in the body, with what the app says after it. It can hold `{{name}}`, `{{ticker}}`, `{{exchange}}`, `{{time}}` (of the price)
+  and `{{timenow}}`, both UTC. Price, move and indicator alerts add `{{price}}` and `{{close}}`; one with a level, `{{level}}`; a move,
+  `{{change}}`; an indicator, `{{value}}` and `{{interval}}`; a volume jump, `{{volume}}` and `{{interval}}`. One it can't fill in is refused.
 - Without `channels`, an alert goes to `in_app` and to each channel that is set up when it is made: `telegram`, `email`,
   `webhook`. With none set up, nothing leaves the app.
 

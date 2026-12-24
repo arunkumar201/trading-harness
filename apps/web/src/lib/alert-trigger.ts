@@ -26,7 +26,14 @@ export function isTriggerMet(trigger: NewAlert["trigger"], quote: Quote): boolea
   return (direction !== "down" && move >= pct) || (direction !== "up" && -move >= pct);
 }
 
-const SIDE = { above: "at or above", below: "at or below" } as const;
+const CROSSING = {
+  crossing: "crosses",
+  crossing_up: "crosses above",
+  crossing_down: "crosses below",
+} as const;
+const SIDE = { above: "at or above", below: "at or below", ...CROSSING } as const;
+const LINE = { above: "closes above", below: "closes below", ...CROSSING } as const;
+const LEVEL = { above: "is above", below: "is below", ...CROSSING } as const;
 const WAY = { up: "up", down: "down", either: "up or down" } as const;
 
 const span = (seconds: number): string =>
@@ -47,11 +54,15 @@ export function triggerText(trigger: AlertTrigger | NewAlert["trigger"]): string
       return `Volume in a ${trigger.interval} bar reaches ${trigger.multiple} times its average`;
     case "indicator": {
       const { indicator, period, side, level, interval } = trigger;
-      const name =
-        indicator === "macd_histogram" ? "MACD histogram" : `${indicator.toUpperCase()}(${period})`;
+      const label = indicator.replace("_", " ").toUpperCase();
+      const name = indicator === "macd_histogram" ? "MACD histogram" : `${label}(${period})`;
+      if (trigger.slow_period) {
+        const slower = `${label}(${trigger.slow_period})`;
+        return `${name} on ${interval} bars ${LEVEL[side]} its ${slower}`;
+      }
       return level === null
-        ? `A ${interval} bar closes ${side} its ${name}`
-        : `${name} on ${interval} bars is ${side} ${formatPrice(level)}`;
+        ? `A ${interval} bar ${LINE[side]} its ${name}`
+        : `${name} on ${interval} bars ${LEVEL[side]} ${formatPrice(level)}`;
     }
     case "event": {
       const words = [...trigger.keywords, ...trigger.tags, ...trigger.kinds];

@@ -552,8 +552,11 @@ export type ForecastRankings = From<
 
 // Alerts kept by the backend ---------------------------------------------------------------------
 
+/** `crossing` is either way. The crossings wait for a change, whatever is true at the start. */
+export type AlertSide = "above" | "below" | "crossing" | "crossing_up" | "crossing_down";
+
 export type AlertTrigger =
-  | { kind: "price_level"; side: "above" | "below"; level: number }
+  | { kind: "price_level"; side: AlertSide; level: number }
   /** `pct` is in percent. No window compares with the close of the day before. */
   | {
       kind: "percent_move";
@@ -565,8 +568,10 @@ export type AlertTrigger =
   | {
       kind: "indicator";
       indicator: string;
-      side: "above" | "below";
+      side: AlertSide;
       period: number;
+      /** Set when an average is compared with a slower one, and not with the close. */
+      slow_period?: number | null | undefined;
       level: number | null;
       interval: string;
     }

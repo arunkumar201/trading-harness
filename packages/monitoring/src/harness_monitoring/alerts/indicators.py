@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import deque
+from statistics import mean, pstdev
 from typing import Protocol
 
 from .rules import IndicatorCondition
@@ -87,6 +88,28 @@ class MacdHistogram:
         return None if signal is None else line - signal
 
 
+class Bollinger:
+    """The average of ``period`` closes, plus ``width`` times their standard deviation."""
+
+    def __init__(self, period: int, width: float) -> None:
+        self.warmup = period
+        self._width = width
+        self._values: deque[float] = deque(maxlen=period)
+
+    def update(self, close: float) -> float | None:
+        self._values.append(close)
+        if len(self._values) != self._values.maxlen:
+            return None
+        return mean(self._values) + self._width * pstdev(self._values)
+
+
+def build_slow(condition: IndicatorCondition) -> Indicator | None:
+    """The slower average that this one is compared with, if any."""
+    if condition.slow_period is None:
+        return None
+    return (Sma if condition.indicator == "sma" else Ema)(condition.slow_period)
+
+
 def build(condition: IndicatorCondition) -> Indicator:
     match condition.indicator:
         case "rsi":
@@ -97,3 +120,7 @@ def build(condition: IndicatorCondition) -> Indicator:
             return Ema(condition.period)
         case "macd_histogram":
             return MacdHistogram()
+        case "bollinger_upper":
+            return Bollinger(condition.period, 2)
+        case "bollinger_lower":
+            return Bollinger(condition.period, -2)

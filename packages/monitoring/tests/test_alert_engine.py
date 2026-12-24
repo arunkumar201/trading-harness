@@ -559,6 +559,124 @@ def test_a_failed_event_save_is_raised_and_can_be_sent_again(desk: Desk) -> None
     assert len(desk.engine.on_event(event(desk.clock))) == 1
 
 
+# --- crossings, as against being past a level
+
+
+def level(side: str) -> dict[str, Any]:
+    return {"kind": "price_level", "side": side, "level": "100"}
+
+
+@pytest.mark.parametrize(
+    ("side", "every", "once"),
+    [("crossing_up", [2, 5], [2]), ("crossing_down", [4], [4]), ("crossing", [2, 4, 5], [2])],
+)
+def test_a_crossing_fires_only_on_the_way_through(
+    desk: Desk, side: str, every: list[int], once: list[int]
+) -> None:
+    desk.add(level(side), repeat="every")
+    desk.add(level(side), repeat="once")
+    prices = [98, 99, 101, 102, 98, 103]
+    firings = [desk.send(price) for price in prices]
+    assert [i for i, fired in enumerate(firings) if fired] == every
+    assert [i for i, fired in enumerate(firings) if len(fired) == 2] == once
+
+
+@pytest.mark.parametrize("side", ["crossing_up", "crossing"])
+def test_a_price_already_past_the_level_is_no_crossing(desk: Desk, side: str) -> None:
+    desk.add(level(side), repeat="every")
+    assert desk.fired([105, 106]) == []
+    desk.restart()
+    assert desk.fired([107]) == []
+
+
+def test_a_crossing_says_which_way(desk: Desk) -> None:
+    desk.add(level("crossing"), repeat="every")
+    desk.fired([99, 101, 98])
+    assert {firing.title for firing in desk.saved()} == {
+        "RELIANCE rose to ₹101.00, crossing ₹100.00",
+        "RELIANCE fell to ₹98.00, crossing ₹100.00",
+    }
+
+
+def test_a_crossing_while_the_app_was_off_is_seen_afterwards(desk: Desk) -> None:
+    desk.add(level("crossing"), repeat="every")
+    assert desk.fired([99]) == []
+    desk.restart()
+    assert desk.fired([101, 102]) == [0]
+    desk.restart()
+    assert desk.fired([102, 99]) == [1]
+
+
+def test_a_gap_through_the_level_at_the_open_is_a_crossing_either_way(desk: Desk) -> None:
+    desk.clock.set(ist(DAY, 16))
+    desk.add(level("crossing"), repeat="every")
+    desk.clock.set(ist(date(2026, 12, 23), 9, 15))
+    assert desk.fired([95, 94], prev_close=Decimal(105)) == [0]
+
+
+def test_a_crossing_back_inside_the_cooldown_is_not_reported_late(desk: Desk) -> None:
+    desk.add(level("crossing"), repeat="every", cooldown_seconds=60)
+    assert desk.fired([99, 101, 99, 101]) == [1]
+    assert desk.fired([101], after=60) == [], "back where the last alert left it"
+
+
+@pytest.mark.parametrize(
+    ("side", "bars"),
+    [("crossing_up", [4, 7]), ("crossing_down", [6]), ("crossing", [4, 6, 7])],
+)
+def test_a_price_crossing_its_average(desk: Desk, side: str, bars: list[int]) -> None:
+    desk.add({**SMA3, "side": side}, repeat="every")
+    closes = [100, 99, 98, 97, 101, 102, 90, 100]
+    assert minute_closes(desk, closes, ist(DAY, 9, 15)) == bars
+
+
+def test_a_fast_average_crossing_a_slow_one(desk: Desk) -> None:
+    desk.add({**SMA3, "side": "crossing", "period": 2, "slow_period": 3}, repeat="every")
+    closes = [100, 99, 98, 97, 101, 102, 90, 80]
+    assert minute_closes(desk, closes, ist(DAY, 9, 15)) == [4, 6]
+    down, up = desk.saved()
+    assert "crossing above its SMA(3) of" in up.title
+    assert "crossing below its SMA(3) of" in down.title
+
+
+def test_a_close_over_the_upper_bollinger_band(desk: Desk) -> None:
+    band = {**SMA3, "indicator": "bollinger_upper", "period": 6}
+    desk.add(band)
+    assert minute_closes(desk, [100] * 6 + [101, 100], ist(DAY, 9, 15)) == [6]
+    assert "above its upper Bollinger band(6) of" in desk.saved()[0].title
+
+
+# --- a person's own message
+
+
+def test_a_message_is_filled_in_and_comes_first(desk: Desk) -> None:
+    text = "{{ticker}} on {{ exchange }} hit {{close}} (level {{level}}) at {{time}}"
+    desk.add(level("crossing_up"), message=text, name="{{price}}")
+    desk.fired([99, 101])
+    first, *rest = desk.saved()[0].body.split("\n")
+    assert first == "RELIANCE on NSE hit 101 (level 100) at 2026-12-22T04:30:02Z"
+    assert rest, "what the app says about the alert is still there"
+
+
+def test_a_value_that_looks_like_a_placeholder_stays_text(desk: Desk) -> None:
+    desk.add(level("crossing_up"), message="{{name}}", name="{{price}}")
+    desk.fired([99, 101])
+    assert desk.saved()[0].body.startswith("{{price}}\n")
+
+
+@pytest.mark.parametrize("name", ["volume", "secret", "", "name.__class__"])
+def test_a_placeholder_that_can_not_be_filled_in_is_refused(name: str) -> None:
+    with pytest.raises(ValueError, match="can't fill in"):
+        AlertSpec.model_validate(
+            {
+                "name": "x",
+                "instrument_id": STOCK,
+                "trigger": ABOVE_100,
+                "message": f"now {{{{{name}}}}}",
+            }
+        )
+
+
 # --- rules
 
 
@@ -590,6 +708,10 @@ def test_a_rule_saved_before_quiet_times_existed_is_not_added_twice(desk: Desk) 
         {"trigger": {"kind": "event"}, "instrument_id": None},
         {"trigger": {"kind": "indicator", "indicator": "rsi", "side": "above"}},
         {"trigger": {**SMA3, "level": 5}},
+        {"trigger": {**SMA3, "slow_period": 3}},
+        {"trigger": {**SMA3, "indicator": "rsi", "level": 50, "slow_period": 20}},
+        {"trigger": {**ABOVE_100, "side": "sideways"}},
+        {"message": "x" * 501},
         {"channels": []},
         {"order": "buy"},
     ],

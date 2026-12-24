@@ -68,10 +68,10 @@ alerts on those. An alert made without `channels` goes to the inbox and every ch
 
 | Trigger | Fires when |
 |---|---|
-| `price_level` | the price is at or beyond a level |
+| `price_level` | the price is at or beyond a level, or crosses it: up, down or either way |
 | `percent_move` | it moved by a percentage from the previous close, or inside a window of 10 s to 1 h |
 | `volume_jump` | the current bar's volume is a multiple of today's recent average |
-| `indicator` | RSI, SMA, EMA or MACD histogram crosses its limit, judged only when a bar closes |
+| `indicator` | RSI, SMA, EMA, MACD histogram or a Bollinger band is past its limit or crosses it, judged only when a bar closes |
 | `event` | news matches the kinds, tags, whole words, severity or stock you gave |
 | `stale_feed` | the market is open and no price has come for longer than your limit, 30 s to 1 h |
 | `daily_loss` | the day's loss is 80% (or your share) of the daily loss limit; once a session |
@@ -79,6 +79,9 @@ alerts on those. An alert made without `channels` goes to the inbox and every ch
 `quiet` (`start` and `end`, in IST) keeps an alert to the in-app inbox inside that window, unless it
 is `critical`. Nothing is sent to the other channels later. A forecast change needs no rule: the
 thesis check already raises it once.
+
+`message` is the person's own text, first in what is sent. `alerts/message.py` fills in placeholders such
+as `{{ticker}}` and `{{price}}`, and refuses one that the trigger has no figure for.
 
 - **Once per occurrence.** A rule fires, then waits until the condition has clearly ended. The firing,
   the rule's state, the notification and the audit entry are saved in one transaction, and the

@@ -65,6 +65,30 @@ it.each([
     { kind: "indicator", indicator: "ema", side: "below", period: 20, level: null, interval: "1h" },
   ],
   [
+    { kind: "price_level", side: "crossing_up", level: "3300.50", rearm_pct: "0.1" },
+    { kind: "price_level", side: "crossing_up", level: 3300.5 },
+  ],
+  [
+    {
+      kind: "indicator",
+      indicator: "sma",
+      side: "crossing",
+      period: 20,
+      slow_period: 50,
+      level: null,
+      interval: "5m",
+    },
+    {
+      kind: "indicator",
+      indicator: "sma",
+      side: "crossing",
+      period: 20,
+      slow_period: 50,
+      level: null,
+      interval: "5m",
+    },
+  ],
+  [
     { kind: "event", kinds: [], tags: ["rbi"], keywords: [], min_severity: 0, verified_only: true },
     { kind: "event", kinds: [], tags: ["rbi"], keywords: [], min_severity: 0, verified_only: true },
   ],

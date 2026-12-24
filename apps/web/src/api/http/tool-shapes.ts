@@ -43,7 +43,7 @@ export interface AlertDraft extends Omit<NewAlert, "trigger"> {
 const decimal: Decode<number> = (value, path) =>
   number(typeof value === "string" && value.trim() ? Number(value) : value, path);
 
-const side = oneOf(["above", "below"]);
+const side = oneOf(["above", "below", "crossing", "crossing_up", "crossing_down"]);
 
 type TriggerOf<K extends AlertTrigger["kind"]> = Extract<AlertTrigger, { kind: K }>;
 
@@ -61,6 +61,7 @@ const TRIGGERS: { [K in AlertTrigger["kind"]]: Decode<TriggerOf<K>> } = {
     indicator: text,
     side,
     period: number,
+    slow_period: withDefault(nullable(number), undefined),
     level: nullable(number),
     interval: text,
   }),

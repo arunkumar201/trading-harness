@@ -47,6 +47,7 @@ from .checks import (
     rupees,
 )
 from .gate import GateResult, QuoteGate
+from .message import fill_in
 from .rules import (
     AlertSpec,
     DailyLoss,
@@ -456,9 +457,9 @@ class AlertEngine:
             missing = self._missing(interval, previous, bar.start)
             verdict = check.on_bar(bar, missing, self._calendar.local_date(bar.start))
             previous = bar.start
-        if verdict is not Verdict.UNKNOWN and not runtime.judged:
+        if verdict not in (Verdict.UNKNOWN, Verdict.NEAR) and not runtime.judged:
             runtime.judged = True
-            if not runtime.spec.fire_if_already_true:
+            if runtime.spec.waits:
                 self._save_state(runtime, RuleState(armed=verdict is not Verdict.ACTIVE))
         if previous is not None and (series.last_start is None or previous > series.last_start):
             series.last_start = previous
@@ -552,7 +553,8 @@ class AlertEngine:
             return False
         check = runtime.check
         if isinstance(check, PriceLevelCheck):
-            return quote.prev_close is not None and not check.holds(quote.prev_close)
+            before = quote.prev_close
+            return before is not None and check.holds(before) != check.holds(quote.price)
         return check.daily
 
     def _is_due(
@@ -566,10 +568,12 @@ class AlertEngine:
     ) -> bool:
         """Move the rule's state on, and say whether it should fire. ``at`` is the time of this
         judgement, which the cooldown counts from."""
+        if runtime.check.flips:
+            return self._has_crossed(runtime, verdict, at, new=new)
         state = runtime.state
         if not runtime.judged:
             runtime.judged = True
-            if not runtime.spec.fire_if_already_true and not (new and verdict is Verdict.ACTIVE):
+            if runtime.spec.waits and not (new and verdict is Verdict.ACTIVE):
                 armed = verdict is not Verdict.ACTIVE
                 self._save_state(runtime, RuleState(armed=armed, changed_at=at))
                 return False
@@ -585,6 +589,20 @@ class AlertEngine:
             self._save_state(runtime, RuleState(True, state.episode, fired, at))
             return verdict is Verdict.ACTIVE and not self._cooling(runtime.spec, state, at)
         return False
+
+    def _has_crossed(self, runtime: _Runtime, verdict: Verdict, at: datetime, *, new: bool) -> bool:
+        """``_is_due`` for a check that fires both ways. There ``armed`` says that the last known
+        side is the lower one, so a restart or a failed save forgets no crossing."""
+        if verdict is Verdict.NEAR:
+            return False
+        below = verdict is Verdict.CLEAR
+        if not runtime.judged:
+            runtime.judged = True
+            self._save_state(runtime, RuleState(armed=below != new, changed_at=at))
+        state = runtime.state
+        if state.armed == below or (runtime.spec.repeat == "once" and state.episode):
+            return False
+        return not self._cooling(runtime.spec, state, at)
 
     @staticmethod
     def _cooling(spec: AlertSpec, state: RuleState, at: datetime) -> bool:
@@ -667,7 +685,9 @@ class AlertEngine:
         saved = self._store.state(rule.rule_id, rule.revision, sample)
         if saved is not None and saved.episode > runtime.state.episode:
             return None, saved  # Another engine on this storage was first.
-        state = RuleState(False, runtime.state.episode + 1, market_at, market_at)
+        # After a crossing the rule waits for the way back, see ``_has_crossed``.
+        armed = runtime.check.flips and not runtime.state.armed
+        state = RuleState(armed, runtime.state.episode + 1, market_at, market_at)
         symbol = (rule.spec.instrument_id or "").partition(":")[2]
         firing = self._save(
             rule,
@@ -699,6 +719,16 @@ class AlertEngine:
         state: RuleState,
     ) -> Firing | None:
         """Write everything that belongs to a firing. None when it is already there."""
+        if rule.spec.message is not None:
+            own = fill_in(
+                rule.spec.message,
+                name=rule.spec.name,
+                instrument_id=instrument_id,
+                figures=detail,
+                market_at=market_at,
+                now=now,
+            )
+            body = f"{own}\n{body}"
         firing = Firing(
             firing_id=uuid.uuid4().hex,
             rule_id=rule.rule_id,
