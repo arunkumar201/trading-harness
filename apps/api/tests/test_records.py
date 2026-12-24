@@ -408,16 +408,16 @@ async def test_a_person_can_stop_and_the_stop_survives(connect: Connect) -> None
         assert (await client.get("/readyz")).json()["status"] == "ok"
 
 
-async def test_without_a_database_only_prices_work(
-    client: Client, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    class SessionDay(date):
-        @classmethod
-        def today(cls) -> date:
-            return LAST_SESSION
+class OnTheLastSession(date):
+    """The sample prices end on a fixed day, and the market reads as stale some days after it."""
 
-    # The prices end on a fixed day, so by the real calendar they would be old by now.
-    monkeypatch.setattr("harness.connectors.date", SessionDay)
+    @classmethod
+    def today(cls) -> date:
+        return LAST_SESSION
+
+
+async def test_without_a_database_only_prices_work(client: Client, monkeypatch: Any) -> None:
+    monkeypatch.setattr("harness.connectors.date", OnTheLastSession)
     placed = (await client.post(ORDERS, json=ORDER)).json()
     with database_down(client.services):
         for path in ("market/overview", "market/instruments", "market/bars/ZELQORA"):
