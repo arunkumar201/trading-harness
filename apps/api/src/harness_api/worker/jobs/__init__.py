@@ -3,10 +3,11 @@ by the clock. The job of an integration stands in its file in ``integrations/cat
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Iterable, Mapping, Sequence
 from datetime import datetime
 from functools import wraps
 
+from harness_api import goals
 from harness_api.backtest_runs import KIND
 from harness_api.data_status import SAMPLE
 from harness_api.integrations.catalogue import catalogue
@@ -32,12 +33,17 @@ def backtest_jobs(services: Services) -> Mapping[str, JobFunction]:
     return {KIND: job}
 
 
+def goal_jobs(services: Services) -> Mapping[str, JobFunction]:
+    """A runner of their own too: many are due at the same minute, and each waits for a model."""
+    return {goals.KIND: services.goal_runs.job}
+
+
 def all_jobs(
     services: Services, queue: JobQueue
 ) -> tuple[Mapping[str, JobFunction], Sequence[Plan]]:
     settings = services.settings
     functions: dict[str, JobFunction] = {}
-    plans: list[Plan] = []
+    plans: list[Plan] = [services.goals.due]
     if SAMPLE in settings.daily_prices:  # the exchanges' are integrations
         source = daily_source(SAMPLE, settings.market_data_dir)
         prices = DailyPrices(source, queue, services.sessions)
@@ -56,7 +62,7 @@ def all_jobs(
 
 def _while_on(switches: Switches, integration: str, plan: Plan) -> Plan:
     @wraps(plan)
-    def due(now: datetime) -> Iterable[NewJob]:
+    def due(now: datetime) -> Iterable[NewJob] | Awaitable[Iterable[NewJob]]:
         return plan(now) if switches.is_on(integration) else ()
 
     return due

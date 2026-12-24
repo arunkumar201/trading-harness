@@ -544,6 +544,73 @@ class AlertTargetRow(Tenant, Base):
     changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class BrokerConnectionRow(Tenant, Base):
+    """A person's link to their broker. See ``harness_api.broker_connections``."""
+
+    __tablename__ = "broker_connections"
+
+    organisation_id: Mapped[str] = _organisation_key()
+    owner_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    broker: Mapped[str] = mapped_column(String(32), primary_key=True)
+    state_hash: Mapped[str | None] = mapped_column(String(64))  # of a login that is under way
+    state_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    account_label: Mapped[str | None] = mapped_column(String(64))
+    sealed: Mapped[str | None] = mapped_column(Text)  # the broker's token, encrypted
+    expires_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    connected_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class McpKeyRow(Tenant, Base):
+    """A key with which a person's own AI assistant reads this app. See ``harness_api.mcp_keys``."""
+
+    __tablename__ = "mcp_keys"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    owner_id: Mapped[str] = mapped_column(String(32))
+    user_id: Mapped[str | None] = mapped_column(String(32))  # none for the owner's password
+    name: Mapped[str] = mapped_column(String(60))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    expires_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    last_used_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class GoalRow(Tenant, Base):
+    """What a person wants looked at each day or week. See ``harness_api.goals``."""
+
+    __tablename__ = "goals"
+    __table_args__ = (Index("ix_goals_owner", "owner_id"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    owner_id: Mapped[str] = mapped_column(String(32))
+    user_id: Mapped[str | None] = mapped_column(String(32))  # none for the owner's password
+    text: Mapped[str] = mapped_column(Text)
+    at: Mapped[str] = mapped_column(String(5))  # 18:00, in India
+    weekday: Mapped[int | None] = mapped_column(Integer)  # 0 is Monday; none: every day
+    ends_on: Mapped[date] = mapped_column(Date)  # the last day it may run
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    active_since: Mapped[datetime] = mapped_column(UtcDateTime)  # made, or taken up again
+    paused_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
+class GoalRunRow(Tenant, Base):
+    """One run of a goal, with the report that came of it."""
+
+    __tablename__ = "goal_runs"
+    __table_args__ = (Index("ix_goal_runs_goal_created", "goal_id", "created_at"),)
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    goal_id: Mapped[str] = mapped_column(ForeignKey("goals.id", ondelete="CASCADE"))
+    scheduled: Mapped[bool]  # or somebody pressed "Run now"
+    status: Mapped[str] = mapped_column(String(16))  # waiting, running, done or failed
+    report: Mapped[str] = mapped_column(Text)
+    tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(JsonColumn)
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    started_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(UtcDateTime)
+
+
 class LoginSessionRow(Tenant, Base):
     __tablename__ = "login_sessions"
 

@@ -6,6 +6,9 @@ requires-python = ">=3.12,<3.14"
 
 [tool.uv]
 package = false
+# `mcp` asks for pywin32 on native Windows only, which the scripts don't support (use WSL), and the
+# license scan can't name its license. So it is left out of the lock.
+exclude-dependencies = ["pywin32"]
 
 [tool.uv.workspace]
 members = ["apps/api", "packages/*", "vendor/daily-stock-analysis", "vendor/vibe-trading", "vendor/openquant/oq-*", "vendor/vibe-factors"]

@@ -86,6 +86,8 @@ class Settings(BaseSettings):
     # Encrypts where the alerts of each organisation go: webhooks and bot tokens. Without it none
     # can be set up in the app.
     alert_targets_secret: SecretStr | None = None
+    # Encrypts the login tokens of people's brokers. Without it only the practice broker connects.
+    broker_tokens_secret: SecretStr | None = None
     # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
     two_step_secret: SecretStr | None = None
     # Where people open the app, such as https://trade.example.com. It goes in e-mails and to a
@@ -251,7 +253,9 @@ class Settings(BaseSettings):
             raise ValueError("HARNESS_PASSWORD must have at least 12 characters")
         return value
 
-    @field_validator("core_secret", "two_step_secret", "alert_targets_secret")
+    @field_validator(
+        "core_secret", "two_step_secret", "alert_targets_secret", "broker_tokens_secret"
+    )
     @classmethod
     def _hard_to_guess(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
         if value is not None and len(value.get_secret_value()) < 32:
@@ -360,6 +364,7 @@ class Settings(BaseSettings):
             self.two_step_secret,
             self.smtp_password,
             self.alert_targets_secret,
+            self.broker_tokens_secret,
             self.gemini_api_key,
             self.worldmonitor_api_key,
             self.redis_url,

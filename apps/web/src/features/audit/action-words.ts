@@ -66,6 +66,11 @@ const ACTIONS: Record<string, string> = {
   "alert_target.confirm": "Confirmed the e-mail address for alerts",
   "alert_target.switch": "Turned a place where alerts go on or off",
   "alert_target.remove": "Removed a place where alerts go",
+  "goal.create": "Gave the assistant a goal",
+  "goal.change": "Paused a goal or took it up again",
+  "goal.delete": "Deleted a goal and its reports",
+  "goal.run_now": "Asked for a goal to run now",
+  "goal.run": "Ran a goal and saved its report",
   "organisation.add": "Added an organisation",
   "organisation.change": "Changed an organisation",
   "organisation.plan": "Set the plan or its limits of an organisation",
@@ -107,6 +112,7 @@ export function actorWords(actor: string): string {
   const [kind, ...rest] = (inChat ? actor.slice(0, -"/chat".length) : actor).split(":");
   const name = whoIs(kind ?? "", rest);
   if (name === null) return actor;
+  if (kind === "goal") return `The assistant, for a goal of ${name}`;
   return inChat ? `${name}, through the chat` : name;
 }
 
@@ -114,6 +120,8 @@ function whoIs(kind: string, [first, session]: string[]): string | null {
   switch (kind) {
     case "session":
       return first && session ? first : "Owner";
+    case "goal":
+      return first ?? "the owner";
     case "local":
       return "This computer, without a sign-in";
     case "token":

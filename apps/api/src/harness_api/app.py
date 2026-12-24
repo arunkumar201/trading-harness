@@ -19,19 +19,24 @@ from starlette.types import Scope
 from harness_api import (
     account_routes,
     alert_target_routes,
+    broker_routes,
     company_routes,
+    goal_routes,
     platform_health_routes,
     platform_routes,
     routes,
     trust_routes,
 )
 from harness_api.ai import routes as ai_routes
-from harness_api.auth import IDLE_HEADER, Access
+from harness_api.auth import IDLE_HEADER, Access, client_key
 from harness_api.billing import routes as billing_routes
 from harness_api.context import Caller
 from harness_api.daily_prices import routes as data_routes
-from harness_api.http import RequestMiddleware, install_error_handlers
+from harness_api.http import RequestMiddleware, install_error_handlers, route_path
 from harness_api.integrations import routes as integration_routes
+from harness_api.mcp_keys import PATH as MCP_PATH
+from harness_api.mcp_keys import McpKeys
+from harness_api.mcp_server import serving
 from harness_api.metrics import MetricsMiddleware, RequestMetrics
 from harness_api.proxy import TrustedProxy
 from harness_api.runtime import settle
@@ -49,6 +54,10 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     access = Access(settings)
 
     async def check(scope: Scope, headers: Headers) -> Caller:
+        # The MCP address opens with a person's own key and nothing else, never with a cookie.
+        if route_path(scope) == MCP_PATH:
+            keys: McpKeys = app.state.services.mcp_keys
+            return await keys.caller_of(headers, client_key(scope))
         return await access.check(scope, headers, app.state.services.logins)
 
     @asynccontextmanager
@@ -75,11 +84,13 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
             market=services.provider.name,
             chat="gemini" if services.chat_model_name else "commands",
         )
+        assistants = await serving(services.mcp)
         settle()
         try:
             yield
         finally:
             gc.unfreeze()
+            await assistants.close()
             await services.close()
 
     app = FastAPI(
@@ -131,6 +142,8 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     app.include_router(platform_health_routes.api)
     app.include_router(integration_routes.api)
     app.include_router(integration_routes.added_routes())
+    app.include_router(broker_routes.api)
+    app.include_router(goal_routes.api)
     app.include_router(trust_routes.api)
     if settings.web_dist_dir is not None:
         app.router.default = WebApp(settings.web_dist_dir)

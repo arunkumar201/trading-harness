@@ -9,11 +9,13 @@ from __future__ import annotations
 import asyncio
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import datetime
 from typing import Any
 
 import httpx
 import pytest
 from api_support import PROVIDER, Client, make_provider, until
+from harness.calendar import IST
 from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.audit import Audit, verify
@@ -22,9 +24,13 @@ from harness_api.context import FIRST_ORGANISATION
 from harness_api.db import create_engine, create_sessions, downgrade, migrate
 from harness_api.integrations.switches import Switches
 from harness_api.organisations import Organisations
-from harness_api.services import Overrides
+from harness_api.services import Overrides, build_services
 from harness_api.settings import Settings
 from harness_api.tenancy import SHARED
+from harness_api.worker.jobs import goal_jobs
+from harness_api.worker.queue import JobQueue
+from harness_api.worker.runner import JobRunner
+from harness_api.worker.scheduler import Scheduler
 from harness_api.world_events import EventStore, Wanted
 from harness_api.worldmonitor.normalise import Event
 from sqlalchemy import text
@@ -461,6 +467,49 @@ async def test_each_process_sees_a_switch_at_once_and_only_the_api_turns_it(
     finally:
         following.cancel()
         await asyncio.gather(following, return_exceptions=True)
+
+
+async def test_a_goal_runs_with_the_rights_of_the_worker(
+    owner: AsyncEngine, sign_in: Callable[[str], str], as_role: dict[str, AsyncEngine]
+) -> None:
+    """The worker finds a goal in any organisation, reads it as its owner and saves the report."""
+    await run(owner, RECORDS.replace("ORG", "aaa"))
+    await run(
+        owner,
+        f"INSERT INTO organisations (id, slug, name, created_at) VALUES ('aaa', 'aaa', 'A', {NOW});"
+        "UPDATE watchlists SET symbols = '[\"ZELQORA\"]';"
+        "INSERT INTO goals VALUES ('g', 'aaa', 'user-aaa', 'user-aaa', 'What changed?', '18:00', "
+        f"NULL, '2026-12-31', {NOW}, {NOW}, NULL)",
+    )
+    services = await build_services(
+        Settings(
+            database_url=sign_in("harness_worker"),
+            auto_migrate=False,
+            live_sample_ticks_per_second=0,
+        ),
+        Overrides(provider=PROVIDER, warm_up=False),
+        trading=False,
+    )
+    evening = datetime(2026, 12, 23, 18, 5, tzinfo=IST)
+    queue, functions = JobQueue(services.sessions), goal_jobs(services)
+    try:
+        scheduler = Scheduler(queue, [services.goals.due], clock=lambda: evening)
+        assert await scheduler.look() == 1
+        job = await queue.claim(functions)
+        assert job is not None
+        await JobRunner(queue, functions)._run(job, time.monotonic(), asyncio.Event())
+    finally:
+        await services.close()
+    found = "SELECT status || coalesce(error, '') FROM goal_runs"
+    assert await run_for("aaa", as_role["harness_api"], found) == "done"
+    report = await run_for("aaa", as_role["harness_api"], "SELECT report FROM goal_runs")
+    assert "ZELQORA" in report
+    assert await run(as_role["harness_api"], "SELECT count(*) FROM goal_runs") == 0
+    worker = as_role["harness_worker"]
+    for column in ("password_hash", "totp_secret", "email"):
+        assert "permission denied" in await refused(worker, f"SELECT {column} FROM users")
+    for change in ("DELETE FROM goals", "UPDATE goals SET text = 'x'", "DELETE FROM goal_runs"):
+        assert "permission denied" in await refused(worker, change)
 
 
 async def test_the_apps_login_can_not_open_the_lock(owner: AsyncEngine) -> None:

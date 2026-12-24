@@ -152,6 +152,50 @@ export type AlertTarget = From<
   "channel" | "available" | "set" | "enabled" | "confirmed" | "shown"
 >;
 
+/** A broker that a person can connect, to see what they hold there. */
+export type Broker = From<
+  "BrokerView",
+  | "id"
+  | "title"
+  | "sample"
+  | "markets"
+  | "currencies"
+  | "notice"
+  | "state"
+  | "account_label"
+  | "connected_at"
+  | "expires_at"
+>;
+export type BrokerLogin = From<"BrokerLogin", "state" | "login_url">;
+/** Decimal text in the currency named beside it, unlike `Money`, which is rupees. */
+export type BrokerHolding = From<
+  "Holding",
+  | "symbol"
+  | "market"
+  | "asset_type"
+  | "currency"
+  | "quantity"
+  | "multiplier"
+  | "average_price"
+  | "last_price"
+  | "value"
+  | "profit"
+>;
+export type BrokerPortfolio = From<
+  "Portfolio",
+  "as_of",
+  { holdings: BrokerHolding[]; cash: From<"Cash", "currency" | "amount">[] }
+>;
+
+/** A key for the person's own assistant. It only reads. */
+export type McpKey = From<
+  "McpKeyView",
+  "id" | "name" | "created_at" | "expires_at" | "last_used_at"
+>;
+export type McpKeys = From<"McpKeyList", "path", { keys: McpKey[] }>;
+/** The only answer with the key itself. */
+export type NewMcpKey = McpKey & From<"NewMcpKey", "path" | "key">;
+
 // Market -----------------------------------------------------------------------------------------
 
 export type Instrument = From<"Instrument", "symbol" | "name" | "sector" | "exchange" | "isin">;
@@ -1346,3 +1390,24 @@ export type PlatformBackups = From<
   "level" | "detail" | "archiving" | "last_archived_at" | "last_failed_at" | "failed_count",
   { runs: From<"BackupRun", "stamp" | "finished_at" | "size_bytes">[] }
 >;
+
+// Goals ------------------------------------------------------------------------------------------
+
+export type GoalRun = From<
+  "GoalRunView",
+  "id" | "scheduled" | "status" | "error" | "created_at" | "finished_at"
+>;
+
+/** One run with what it wrote. The steps are as in a chat, so a suggestion waits on the same card. */
+export type GoalReport = GoalRun & From<"GoalReport", "report", { tool_calls: ChatToolCall[] }>;
+
+/** `at` is the time in India, and `weekday` 0 is Monday. Null: every day. */
+export type Goal = From<
+  "GoalView",
+  "id" | "text" | "at" | "weekday" | "ends_on" | "created_at" | "state" | "next_run_at",
+  { newest_run: GoalRun | null }
+>;
+
+export type GoalList = From<"GoalList", "most_active", { goals: Goal[] }>;
+
+export type NewGoal = From<"GoalRequest", "text" | "at" | "weekday" | "ends_on">;

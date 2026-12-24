@@ -55,6 +55,7 @@ async def test_services_and_tools(client: Client) -> None:
         "forecasts",
         "models",
         "proposals",
+        "brokers",
     }
     assert by_name["worldmonitor"]["health"] == "not_configured"
     assert "WORLDMONITOR_URL" in by_name["worldmonitor"]["setup"]  # this machine is the owner
@@ -73,6 +74,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_factor_ic",
         "get_paper_account",
         "get_paper_performance",
+        "get_broker_holdings",
         "draft_paper_order",
         "cancel_paper_order",
         "start_research",
@@ -592,6 +594,21 @@ def test_openapi_covers_the_contract() -> None:
         "PATCH /api/v1/alert-targets/{channel}",
         "DELETE /api/v1/alert-targets/{channel}",
         "POST /api/v1/alert-targets/{channel}/test",
+        "GET /api/v1/brokers",
+        "POST /api/v1/brokers/{broker}/connect",
+        "POST /api/v1/brokers/{broker}/callback",
+        "DELETE /api/v1/brokers/{broker}",
+        "GET /api/v1/brokers/{broker}/portfolio",
+        "GET /api/v1/mcp-keys",
+        "POST /api/v1/mcp-keys",
+        "DELETE /api/v1/mcp-keys/{key_id}",
+        "GET /api/v1/goals",
+        "POST /api/v1/goals",
+        "PATCH /api/v1/goals/{goal_id}",
+        "DELETE /api/v1/goals/{goal_id}",
+        "POST /api/v1/goals/{goal_id}/runs",
+        "GET /api/v1/goals/{goal_id}/runs",
+        "GET /api/v1/goals/{goal_id}/runs/{run_id}",
     }
 
 
@@ -605,8 +622,11 @@ def test_the_contract_lists_every_route() -> None:
     paths = create_app(Settings()).openapi()["paths"]
     real = {f"{m.upper()} {path}" for path, item in paths.items() for m in item}
     unnamed = {re.sub(r"{\w+}", "{}", route) for route in real}
-    # /metrics is served beside the API, so its schema doesn't list it.
-    assert {re.sub(r"{\w+}", "{}", route) for route in written} == unnamed | {"GET /metrics"}
+    # /metrics is served beside the API, and /mcp speaks MCP, so the schema doesn't list them.
+    assert {re.sub(r"{\w+}", "{}", route) for route in written} == unnamed | {
+        "GET /metrics",
+        "POST /api/v1/mcp",
+    }
 
 
 _MONEY = {
