@@ -107,6 +107,38 @@ core, and only there. Send goes up too, because `market` waits for Redis before 
 - **Still there:** the account is written as one document of about 500 kB for each order. Finished orders in
   rows of their own would end that. It changes how money is stored, so it needs a plan for going back a version.
 
+## What every request pays
+
+`tests/load/overhead.py` asks a few addresses from 32 connections at once, as 20 signed-in people.
+
+```bash
+uv run --all-packages python tests/load/overhead.py --orders 1000              # a used account
+uv run --all-packages python tests/load/overhead.py --orders 1000 --copies 2   # two copies of the API
+```
+
+24 December 2026, on the machine above, with 1,000 orders in the account and 300,000 audit rows of another
+organisation. Other work ran on the machine, so the processor time of the API for one answer says the
+most. Before is `2d2b56b`.
+
+| Address | Processor ms, before | After | Answers a second, before | After |
+|---|---|---|---|---|
+| `/api/v1/session`: the login check | 5.5 | 2.6 | 90 | 190 |
+| `/api/v1/preferences/workspace`: and one read | 8.7 | 3.7 | 58 | 132 |
+| `/api/v1/tools` | 68.2 | 3.6 | 6 | 146 |
+| `/api/v1/paper/account` | 39.5 | 6.0 | 10 | 77 |
+| `/api/v1/paper/risk` | 30.7 | 6.0 | 12 | 61 |
+| `/api/v1/paper/performance` | 41.1 | 4.8 | 9 | 70 |
+| `/api/v1/paper/orders` | 42.7 | 8.6 | 13 | 66 |
+| `/api/v1/audit` | 18.6 | 13.5 | 20 | 45 |
+
+- The filter that keeps organisations apart is made once for each organisation, not for each query.
+- The checks of the role no longer go through a thread. They only look at the caller.
+- A pooled database connection is tested before use only after five seconds of rest, or when the driver
+  knows that it was closed.
+- People who look at the account at the same moment share one read. It always begins after each of them
+  asked, so it has every order saved by then. Nothing is kept for later, and orders are never shared.
+- Two indexes (migration 0150): one for an organisation's own audit rows, one for the equity curve.
+
 ## Rust: not yet
 
 The rule is to write a part in Rust only when tuned Python misses its target and that calculation takes at
