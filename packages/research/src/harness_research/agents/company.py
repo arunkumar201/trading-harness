@@ -5,8 +5,10 @@ shortcut: it reads no company accounts. Add them here when the app has a tool th
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from statistics import median
 
+from harness.market import Instrument
 from harness.tools import ToolError
 
 from harness_research.agents.base import Desk, Specialist, issues, source
@@ -25,6 +27,12 @@ def _change(result: Answer) -> tuple[str, float] | None:
     return first["date"], (float(last["close"]) / float(first["close"]) - 1) * 100
 
 
+def peers_of(stocks: Sequence[Instrument], symbol: str) -> list[str]:
+    """The other stocks of its sector, in the order of the list. None for an unknown sector."""
+    sector = next(i.sector for i in stocks if i.symbol == symbol)
+    return [i.symbol for i in stocks if i.sector == sector != "" and i.symbol != symbol]
+
+
 async def gather(desk: Desk) -> Findings:
     symbol = desk.symbol
     listed = await desk.tool("list_instruments", {"limit": 5000})
@@ -34,7 +42,7 @@ async def gather(desk: Desk) -> Findings:
         warnings=issues(listed.data["meta"]),
         unknown=["Results, debt, orders in hand and who owns the shares: this app has no source."],
     )
-    peers = [i.symbol for i in stocks if i.sector == stock.sector != "" and i.symbol != symbol]
+    peers = peers_of(stocks, symbol)
     lines = [f"{symbol} is {stock.name or symbol}, listed on {stock.exchange}."]
     if stock.sector:
         lines.append(f"Its sector is {stock.sector}, with {len(peers)} other stocks here.")

@@ -98,7 +98,7 @@ async def test_research_off_refuses_a_start_and_keeps_reports(connect: Connect) 
         steps = [(data["step"], data["state"]) for kind, data in events if kind == "step"]
         assert runs[-1] == "done"
         assert {name for name, _ in steps} == {
-            *("price", "market", "company", "news", "risk", "review")
+            *("price", "market", "company", "news", "risk", "strategy", "forecast", "review")
         }
         assert ("price", "done") in steps and steps[-1] == ("review", "done")
 

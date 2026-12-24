@@ -929,8 +929,10 @@ the claims against the stock beside those for it, and end with `points_to_weigh`
 report holds no advice, price target or odds. `as_of` is the publisher's own time and `available_at` is when
 this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""` and
 `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
-it shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed`
-or `cancelled`.
+it shows what the company told the exchange, not that it is true. `strategy-1` is a quick backtest, which counts
+against the plan's backtests, and `forecast-N` a saved forecast for N sessions. In `forecast-unproven-N` the model
+is not proven or the forecast was made late, and each claim that cites it is a `neutral` opinion with low confidence. A run is `queued`, `running`, `done`,
+`failed` or `cancelled`.
 
 `depth` is `standard` (the default) or `committee`, which the chat starts only when the person's message says
 "committee". A committee run adds a debate and a risk review after the reviewer, and its report has

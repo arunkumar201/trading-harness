@@ -13,7 +13,7 @@ from harness.tools import ToolError
 from langgraph.graph import END, START, StateGraph
 
 from harness_research.agents import SPECIALISTS
-from harness_research.agents.base import Desk, Specialist, Work
+from harness_research.agents.base import UNPROVEN, Desk, Specialist, Work
 from harness_research.agents.reviewer import Verdicts, judge, not_reviewed
 from harness_research.budget import Budget, LimitReached
 from harness_research.checkpoint import Findings, Journal, Review, RunTool
@@ -241,8 +241,8 @@ def _facts(agent: str, symbol: str, sources: Sequence[Source]) -> list[Claim]:
         for line in lines:
             signs = {f.sign for f in figures(line) if f.kind == "percent"}
             side: Side = "neutral"
-            if agent == "news":
-                pass  # what a company told the exchange is its own words, so it takes no side
+            if agent in ("news", "strategy", "forecast"):
+                pass  # a company's own words, a rule's result and a model's guess take no side
             elif agent == "company":
                 # Beside its peers is what counts here. The price researcher has the change itself.
                 side = (
@@ -278,15 +278,20 @@ def gathered(
 
 
 def as_shown(claims: Sequence[ReportClaim]) -> list[ReportClaim]:
-    """A headline is what a publisher said. No reviewer can turn it into a fact."""
-    headline = "Rests on headlines only, which are not checked facts."
-    return [
-        # A reviewer's own note says more, so it stays.
-        c.model_copy(update={"opinion": True, "note": c.note or headline, "confidence": "low"})
-        if all(i.startswith("news-") for i in c.sources)
-        else c
-        for c in claims
-    ]
+    """A headline is what a publisher said, and an unproven forecast is a guess. No reviewer can
+    turn either into a fact."""
+    shown = []
+    for claim in claims:
+        note, side = None, claim.side
+        if all(i.startswith("news-") for i in claim.sources):
+            # A reviewer's own note says more, so it stays.
+            note = claim.note or "Rests on headlines only, which are not checked facts."
+        elif any(i.startswith(UNPROVEN) for i in claim.sources):
+            note = f"Rests on a forecast that is not proven. {claim.note or ''}".strip()
+            side = "neutral"  # it speaks neither for the stock nor against it
+        weak = {"opinion": True, "note": note, "side": side, "confidence": "low"}
+        shown.append(claim.model_copy(update=weak) if note else claim)
+    return shown
 
 
 def _case_against(symbol: str, findings: dict[str, Findings]) -> list[ReportClaim]:

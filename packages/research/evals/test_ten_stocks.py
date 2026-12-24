@@ -18,19 +18,17 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.connectors import MarketConnector
-from harness.market import SyntheticProvider
-from harness.tools import ToolRegistry
 from harness_research import Reply, ResearchService, SampleNews, SqlRunStore
 from harness_research.agents import SPECIALISTS
 from harness_research.guard import gives_advice
 from harness_research.types import Report, RunStatus
+from research_tools import app_tools
 from sqlalchemy.ext.asyncio import create_async_engine
 
 STOCKS: list[dict[str, Any]] = json.loads(
     Path(__file__).with_name("ten_stocks.json").read_text(encoding="utf-8")
 )
-MARKET = MarketConnector(SyntheticProvider(end=date(2026, 12, 18)))
+TOOLS = app_tools()
 NEWS = SampleNews(today=date(2026, 12, 22))
 NAMES = [s.name for s in SPECIALISTS]
 each_stock = pytest.mark.parametrize("stock", STOCKS, ids=lambda s: s["symbol"])
@@ -79,7 +77,7 @@ async def store(tmp_path: Path) -> AsyncIterator[SqlRunStore]:
 
 
 async def report_on(store: SqlRunStore, model: Recorded) -> Report:
-    research = ResearchService(store, ToolRegistry([MARKET]).run, NEWS, model)
+    research = ResearchService(store, TOOLS.run, NEWS, model)
     run, _ = await research.start(model.stock["symbol"])
     assert await research.run_one("worker-1")
     done = await store.get(run.id)
