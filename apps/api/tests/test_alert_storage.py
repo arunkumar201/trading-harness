@@ -202,6 +202,21 @@ async def test_one_organisation_never_reaches_the_alerts_of_another(
     assert await run_for("bbb", owner, kept) == "active"
 
 
+async def test_no_name_of_an_alert_makes_the_others_unreadable(database: AlertDatabase) -> None:
+    """PostgreSQL can't turn a zero character inside JSON into text, and refuses the whole query."""
+
+    def check() -> None:
+        ours = service(lambda _: PostgresStorage(database, "aaa"))
+        names = ["Kept", "a\0b", 'x","instrument_id":"NSE:OTHER', "a\\u0000"]
+        for name in names:
+            ours.alerts.create(spec(name), "asha")
+        assert [rule.spec.name for rule in ours.alerts.list()] == names[::-1]
+        assert len(ours.alerts.list(instrument_id=ALERT["instrument_id"])) == len(names)
+        assert ours.engine.tick() == ()
+
+    await asyncio.to_thread(check)
+
+
 # --- from the files ------------------------------------------------------------------------------
 
 
@@ -282,6 +297,23 @@ async def test_a_file_is_moved_once_and_stays_as_it_is(
         assert not move_file(database, "aaa", file)
         assert _content(storage) == after
         assert not any(_content(PostgresStorage(database, "bbb")).values())
+
+    await asyncio.to_thread(check)
+
+
+async def test_a_move_does_not_hide_that_the_whole_log_was_removed(
+    database: AlertDatabase, tmp_path: Path
+) -> None:
+    file = tmp_path / "monitoring.db"
+
+    def check() -> None:
+        _fill(file)
+        with closing(sqlite3.connect(file)) as raw, raw:
+            raw.execute("DROP TRIGGER audit_log_no_delete")
+            raw.execute("DELETE FROM audit_log")
+        assert move_file(database, "default", file)
+        moved = service(lambda _: PostgresStorage(database, "default"))
+        assert moved.audit.first_broken_seq() == 1
 
     await asyncio.to_thread(check)
 

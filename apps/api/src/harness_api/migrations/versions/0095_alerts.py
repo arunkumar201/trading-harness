@@ -29,12 +29,14 @@ branch_labels = None
 depends_on = None
 
 # Each table, the name that the package knows it by, and what the view shows. ``rowid`` is what
-# SQLite calls the order of arrival. The order of columns is the package's own.
+# SQLite calls the order of arrival. The order of columns is the package's own. ``instrument_id`` is
+# found as text: reading ``spec`` as JSON fails on a name with a zero character in it, and one such
+# rule would then stop every query. Inside a text a quote is escaped, so only the key matches.
 _VIEWS = {
     "alert_rules": (
         "alert_rules",
         "rule_id, revision, status, spec, created_us, updated_us, seq AS rowid, "
-        "CAST(spec AS json) ->> 'instrument_id' AS instrument_id",
+        """substring(spec FROM '"instrument_id": ?"([^"]*)"') AS instrument_id""",
     ),
     "alert_states": (
         "alert_state",

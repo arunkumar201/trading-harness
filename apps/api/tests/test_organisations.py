@@ -337,13 +337,12 @@ async def test_the_activity_log_is_each_organisations_own(connect: Connect) -> N
 async def test_a_row_can_not_be_moved_to_another_organisation(connect: Connect) -> None:
     async with two(connect) as (first, _):
         async with first.services.sessions.begin() as session:
-            for trigger in await session.scalars(
-                text(
-                    "SELECT name FROM sqlite_master WHERE type = 'trigger' "
-                    "AND tbl_name = 'audit_log'"
-                )
-            ):
-                await session.execute(text(f"DROP TRIGGER {trigger}"))
+            if session.get_bind().dialect.name == "postgresql":
+                await session.execute(text("ALTER TABLE audit_log DISABLE TRIGGER USER"))
+            else:
+                triggers = "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = "
+                for trigger in await session.scalars(text(f"{triggers}'audit_log'")):
+                    await session.execute(text(f"DROP TRIGGER {trigger}"))
             await session.execute(
                 text("UPDATE audit_log SET organisation_id = 'default' WHERE organisation_id = :b"),
                 {"b": BETA},

@@ -159,8 +159,11 @@ class Alerts:
         stop = asyncio.Event()  # of the other event loop
 
         async def work() -> None:
-            self.service.take_over()
-            await self.service.run(stop)
+            try:
+                self.service.take_over()
+                await self.service.run(stop)
+            finally:
+                self.service.stand_by()
 
         working = asyncio.wrap_future(self._checking.submit(work()))
         feed = asyncio.create_task(self._feed(self._prices)) if self._prices else None
@@ -337,7 +340,7 @@ class AlertsByOrganisation:
                 wanted = set(await self._organisations()) - {FIRST_ORGANISATION}
                 for organisation in wanted - self._others.keys():
                     with acting_as(Caller(organisation_id=organisation)):
-                        await self.ours()
+                        await self._try_open()
                 # Another process may have changed them. One that couldn't be read is tried again.
                 for organisation, alerts in (
                     (FIRST_ORGANISATION, self.first),
@@ -352,6 +355,13 @@ class AlertsByOrganisation:
             except Exception:  # the database may be away; the next round tries again
                 log.exception("alerts_of_organisations_failed")
             await asyncio.sleep(self._look_every)
+
+    async def _try_open(self) -> None:
+        """One whose alerts don't open, as with a damaged file, holds up no other organisation."""
+        try:
+            await self.ours()
+        except Exception:  # the next round tries again
+            log.exception("alerts_not_opened", organisation=current_organisation())
 
     async def close(self) -> None:
         if self._task is not None:

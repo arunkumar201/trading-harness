@@ -180,12 +180,19 @@ class AlertEngine:
         """Forget what is in memory and read it all again, when this engine takes over from one in
         another process. What that one saw since is only in the storage."""
         with self._lock:
+            self.stand_by()
+            self._started = self._clock.now()
+            self.refresh()
+
+    def stand_by(self) -> None:
+        """Hold no rules. A failure to save that came from losing the turn is over with it."""
+        with self._lock:
             self.gate = QuoteGate(self._calendar)
             self._rules, self._books, self._by_instrument, self._event_rules = {}, {}, {}, []
             self._unsaved, self._ended = {}, set()
             self._data_version = -1
-            self._started = self._clock.now()
-            self.refresh()
+            self._metrics.active_rules.set(0)
+            self.storage_ok = True
 
     # --- input
 

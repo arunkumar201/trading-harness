@@ -178,6 +178,10 @@ class MonitoringService:
         self.engine.start_over()
         self._thesis.refresh()
 
+    def stand_by(self) -> None:
+        """The opposite: another process checks from now on. Call it after ``run`` has returned."""
+        self.engine.stand_by()
+
     # --- live data. Call these from one thread.
 
     def on_quote(self, quote: Quote) -> QuoteResult:

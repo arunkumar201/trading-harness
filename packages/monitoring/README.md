@@ -142,7 +142,7 @@ horizons, which is 20 target days for 1 session and 100 for 5. Real and sample d
 - A model whose chances all stay close to the base rate can turn random and only reach `watch`:
   its Brier score hardly changes. Long horizons are slow too: 20 sessions need 200 target days.
 - Run one live engine per storage. Open the others with `standby=True`, and call `take_over()` once
-  it is their turn. The app decides that with a lock or a lease.
+  it is their turn, and `stand_by()` when it is over. The app decides that with a lock or a lease.
 - `db.py` is SQLite, for one machine. Several servers need another `Storage`. The app has one for
   PostgreSQL in `apps/api/src/harness_api/alert_storage.py`, and gives it as the first argument.
 - Prices during an outage are never seen, so a level that was touched only then doesn't fire.

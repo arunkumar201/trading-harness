@@ -438,10 +438,11 @@ def move_file(database: AlertDatabase, organisation: str, file: Path) -> bool:
             return False
         count = sum(_copy_table(old, storage, table) for table in _TABLES)
         for row in old.all("SELECT name, seq FROM sqlite_sequence"):
-            storage.execute(
-                "UPDATE numbers SET last = ?1 WHERE kind = ?2 AND last < ?1",
-                (row["seq"], row["name"]),
-            )
+            number = (row["seq"], row["name"])
+            if not storage.execute(
+                "UPDATE numbers SET last = GREATEST(last, ?1) WHERE kind = ?2", number
+            ):  # all its rows were removed, and that has to show here too
+                storage.execute("INSERT INTO numbers (last, kind) VALUES (?1, ?2)", number)
         storage.execute("INSERT INTO moves (moved_at) VALUES (now())")
     log.info("alerts_file_moved", file=str(file), rows=count)
     return True
