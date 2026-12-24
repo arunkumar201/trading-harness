@@ -130,3 +130,8 @@ export function toneClass(value: Maybe): string {
   if (!isNumber(value) || value === 0) return "text-muted-foreground";
   return value > 0 ? "text-up" : "text-down";
 }
+
+/** The colour of a figure as it reads: a change so small that it shows as 0.00 is neither. */
+export function toneOfText(text: string): string {
+  return toneClass(text.startsWith("+") ? 1 : text.startsWith("-") ? -1 : 0);
+}

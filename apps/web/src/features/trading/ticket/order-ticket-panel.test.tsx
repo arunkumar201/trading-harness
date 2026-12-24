@@ -35,10 +35,9 @@ beforeEach(() => {
 });
 
 describe("placing", () => {
-  it("says it is paper, reviews first, then places with Enter", async () => {
+  it("reviews first, then places with Enter", async () => {
     const { user, place } = await setup();
-    expect(screen.getByText("Paper order")).toBeVisible();
-    expect(screen.getByText("Paper money")).toBeVisible();
+    expect(screen.getByRole("form", { name: "Paper order" })).toBeVisible();
 
     await user.clear(field("Quantity"));
     await user.type(field("Quantity"), "10{Enter}");

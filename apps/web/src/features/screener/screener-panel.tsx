@@ -87,10 +87,13 @@ export function ScreenerPanel() {
         </div>
       )}
       <div className="flex min-h-8 shrink-0 items-center gap-2 border-t py-0.5 pr-1 pl-3 text-xs text-muted-foreground">
-        <span className="min-w-0 flex-1" role={refreshFailed ? "alert" : undefined}>
+        <span
+          className="min-w-0 flex-1 truncate"
+          title={`Loaded ${formatTime(loadedAt)}.${(meta?.issues ?? []).map((issue) => ` ${issue}`).join("")}`}
+          role={refreshFailed ? "alert" : undefined}
+        >
           {refreshFailed && "Refresh failed. "}
-          Filters and order use prices from {formatDate(meta?.as_of ?? loadedAt)}, loaded{" "}
-          {formatTime(loadedAt)}.{meta?.issues.map((issue) => ` ${issue}`)}
+          Filters use the close of {formatDate(meta?.as_of ?? loadedAt)}
         </span>
         <Button
           variant="ghost"
