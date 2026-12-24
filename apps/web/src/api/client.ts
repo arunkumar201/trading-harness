@@ -48,6 +48,7 @@ import type {
   ForecastHistory,
   ForecastRankings,
   GoalList,
+  IdeaBriefs,
   LeadRecord,
   LeadMessages,
   LeadMessagesChoice,
@@ -269,6 +270,8 @@ export interface HarnessApi {
 
   /** The newest saved list of daily leads. */
   getLeads(options?: CallOptions): Promise<Leads>;
+  /** The newest evening brief: the top leads, researched and ranked. */
+  getIdeas(options?: CallOptions): Promise<IdeaBriefs>;
   /** Every past lead, newest first, and totals over all of them. */
   getLeadRecord(options?: CallOptions): Promise<LeadRecord>;
   /** Resolves at once. The same prices are tested once, so asking again gives the same test. */

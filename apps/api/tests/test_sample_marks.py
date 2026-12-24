@@ -239,6 +239,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
 
     (found["daily prices"],) = (await ask("GET", "/api/v1/data/status"))["sources"]
     found["leads"] = await ask("GET", "/api/v1/leads")
+    found["ideas"] = await ask("GET", "/api/v1/ideas")
     found["lead record"] = await ask("GET", "/api/v1/leads/record")
     tests = "/api/v1/leads/rule-tests"
     started = (await client.post(tests, json={"rule": "breakout"})).json()

@@ -20,7 +20,7 @@ import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
 import { SampleGoals } from "./goals";
 import { SampleLayouts } from "./layouts";
-import { sampleLeadRecord, sampleLeads, sampleRuleTest } from "./leads";
+import { sampleIdeas, sampleLeadRecord, sampleLeads, sampleRuleTest } from "./leads";
 import { sampleMacroDetail, sampleMacroList } from "./macro";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
@@ -117,6 +117,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
     getLeads: read(({ market }) => sampleLeads(market)),
+    getIdeas: read(({ market }) => sampleIdeas(market)),
     getLeadRecord: read(({ market }) => sampleLeadRecord(market)),
     // No accounts and no mail in the browser, so there is nothing to turn on.
     getLeadMessages: () =>

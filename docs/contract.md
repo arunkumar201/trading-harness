@@ -856,6 +856,22 @@ the app are tested once, for everyone.
 - `LeadRuleReport = {"source","synthetic":bool,"data_version","first":date,"last":date,"days","quiet_days","stocks","charges":str,"needed":100,"results":[LeadRuleResult],"cautions":[str]}`. The rule was asked on `days` sessions from `first` to `last`, for at most ten leads each, and found none on `quiet_days`. `charges` says in words what was taken off. With `synthetic`, the result proves nothing.
 - `LeadRuleResult = {"horizon","leads","lead_days","open","without_result","stopped","gained_pct","beat_average_pct","before_charges_pct","mean_return_pct","mean_average_pct","difference_pct","error_pct","worst_run":{"first","last","days","difference_pct"}\|null}`. `leads` are the finished ones. The figures are percent, after charges except `before_charges_pct`, and null when no lead has finished.
 
+### The evening brief: the top leads, researched
+
+Once for each session, the worker researches the first `IDEA_DESK_STOCKS` leads (3, and 0 turns it off) for each organisation that is
+not suspended, and saves one ranked brief. It never drafts or places an order.
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/ideas?day=YYYY-MM-DD` | `{"synthetic":bool,"stocks":int,"brief":IdeaBrief\|null,"waiting_day":date\|null}`. Without `day`, the newest brief. `stocks` is the setting. `waiting_day`, only without `day`, is a newer list of leads that has no brief, or not yet. Needs a viewer |
+
+- `IdeaBrief = {"day":date,"synthetic":bool,"made_at":datetime,"analysed":bool,"ideas":[Idea]}`. Without an AI model `analysed` is false, and the facts are listed and not weighed. A day without leads has a brief without ideas.
+- `Idea = {"rank","lead_rank","instrument_id","symbol","name","close":str,"invalid_below":str,"reasons":[str],"against":[str],"why_not":str\|null,"proven_for":int,"proven_against":int,"speaks_for":[IdeaPoint],"speaks_against":[IdeaPoint],"facts":[IdeaPoint],"unknown":[str],"notes":[str],"synthetic":bool}`. `reasons` and `against` are those of the lead. `why_not` says why a stock was not researched.
+- `IdeaPoint = {"text","opinion":bool,"synthetic":bool,"sources":[{"title","url":str\|null}]}`. A model that had read the web may have written the text: show it as plain text. `synthetic` marks what rests on made-up samples, such as sample news beside real prices.
+- Fixed rules make the order: researched stocks first, then how many more proven points speak for a stock than against it, then the order of the leads.
+- The runs are ordinary research runs under the switch `ai_research`. They count in the plan's research runs, in the organisation's AI budget, and in the caps of a person called "Idea desk". What can't be started is in the brief with the reason.
+- The brief is saved when all runs have ended, or after two hours or at the next open with what there is.
+
 ### The evening's leads by e-mail
 
 Off until a person turns it on for themselves. It goes to the e-mail address of their own account and nowhere else.

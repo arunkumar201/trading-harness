@@ -1578,6 +1578,46 @@ export type LeadRecord = From<
   { totals: LeadTotal[]; rows: LeadRecordRow[] }
 >;
 
+export type IdeaPoint = From<
+  "IdeaPoint",
+  "text" | "opinion" | "synthetic",
+  { sources: LeadSource[] }
+>;
+
+/** One of the top leads with what its research found. `why_not` says why there is none. */
+export type Idea = From<
+  "Idea",
+  | "rank"
+  | "lead_rank"
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "close"
+  | "invalid_below"
+  | "reasons"
+  | "against"
+  | "why_not"
+  | "proven_for"
+  | "proven_against"
+  | "unknown"
+  | "notes"
+  | "synthetic",
+  { speaks_for: IdeaPoint[]; speaks_against: IdeaPoint[]; facts: IdeaPoint[] }
+>;
+
+/** The evening brief. `stocks` is how many leads are researched, and 0 means that none are. */
+export type IdeaBriefs = From<
+  "IdeaBriefView",
+  "synthetic" | "stocks" | "waiting_day",
+  {
+    brief: From<
+      "IdeaBrief",
+      "day" | "synthetic" | "made_at" | "analysed",
+      { ideas: Idea[] }
+    > | null;
+  }
+>;
+
 /** Whether this person gets the evening's leads by e-mail. */
 export type LeadMessages = From<
   "LeadMessagesView",

@@ -551,6 +551,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/preferences/watchlist",
         "GET /api/v1/leads",
         "GET /api/v1/leads/record",
+        "GET /api/v1/ideas",
         "POST /api/v1/leads/rule-tests",
         "GET /api/v1/leads/rule-tests/{test_id}",
         "GET /api/v1/lead-messages",

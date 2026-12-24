@@ -156,6 +156,8 @@ class Settings(BaseSettings):
     market_sync: bool = True
     # Load what companies told NSE each session evening. Off until someone has read NSE's terms.
     announcements_sync: bool = False
+    # How many of the evening's leads are researched for each organisation. 0 turns it off.
+    idea_desk_stocks: int = Field(default=3, ge=0, le=10)
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"

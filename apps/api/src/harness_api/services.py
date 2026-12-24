@@ -78,6 +78,7 @@ from harness_api.goal_runs import RULES, GoalRuns, GoalTools
 from harness_api.goals import Goals
 from harness_api.guide import Guide
 from harness_api.http import dumps
+from harness_api.ideas import IdeaStore
 from harness_api.integrations.parts import Connectors
 from harness_api.integrations.switches import Switches
 from harness_api.intraday import fill_orders, sample_trades
@@ -160,6 +161,7 @@ class Services:
     brokers: BrokerConnections
     goals: Goals
     leads: LeadStore
+    ideas: IdeaStore
     lead_tests: LeadTests
     lead_messages: LeadMessages
     goal_runs: GoalRuns
@@ -561,6 +563,7 @@ async def build_services(
         brokers=brokers,
         goals=Goals(sessions, audit, clock=overrides.clock),
         leads=leads,
+        ideas=IdeaStore(sessions),
         lead_tests=LeadTests(
             JobQueue(sessions),
             provider,
