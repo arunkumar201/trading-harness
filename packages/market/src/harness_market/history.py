@@ -141,6 +141,10 @@ class StoredHistory:
             for s in self._load().by_symbol
         ]
 
+    def every_symbol(self) -> list[str]:
+        """Also the stocks that no longer trade, which a fair test of the past must hold."""
+        return list(self._load().by_symbol)
+
     def last_session(self) -> date:
         newest = self._load().newest
         if newest is None:
