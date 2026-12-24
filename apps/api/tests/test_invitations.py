@@ -143,6 +143,7 @@ async def test_an_operator_manages_organisations_and_sees_nothing_inside(connect
         found = (await owner.get(path)).json()["organisations"]
         assert [(o["slug"], o["people"]) for o in found] == [("default", 1), ("beta", 1)]
         assert (await first.get(path)).status_code == 403  # an admin, and no operator
+        assert (await first.get("/api/v1/platform/activity")).status_code == 403
         made = await owner.post(f"{path}/beta/invitation")
         assert await join(first, made.json()["secret"], "second") == 200
         assert (await owner.patch(f"{path}/beta", json={"suspended": True})).status_code == 200

@@ -79,6 +79,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     kind: "sample",
     getServices: read(() => structuredClone(SAMPLE_SERVICES)),
     getStatus: read(({ market }) => sampleStatus(market.session, now())),
+    // Nothing is collected: the browser makes the prices itself.
+    getDailySources: async () => [],
     // One person tries the sample, in one browser, and nothing has to be set up for it.
     getGuide: async () => ({ hidden: true, workspace: [], you: [] }),
     hideGuide: async (hidden) => ({ hidden, workspace: [], you: [] }),
@@ -243,6 +245,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     addOrganisation: noAdmin,
     changeOrganisation: noAdmin,
     inviteAdmin: noAdmin,
+    listPlatformActivity: noAdmin,
     getCustomerPlan: noAdmin,
     setCustomerPlan: noAdmin,
     listAlertTargets: noAdmin,
