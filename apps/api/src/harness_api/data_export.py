@@ -122,6 +122,9 @@ private.json        how many private items each person has, not what is in them
 
 Times are in UTC. Amounts are text, so that no digit is lost. Each file is JSON.
 
+An account whose id ends in -synthetic traded at made-up sample prices. Forecasts made from sample
+prices have "is_sample": true.
+
 The activity log is a copy. Making this file changed nothing in the log but added one entry that
 says so. Each entry holds the hash of the one before it, so a change to an older entry shows. On a
 server with several customers the numbers have gaps, where the entries are another customer's.

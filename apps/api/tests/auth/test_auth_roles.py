@@ -208,6 +208,14 @@ def test_what_needs_a_recent_login() -> None:
         "POST /api/v1/platform/organisations",
         "PATCH /api/v1/platform/organisations/{slug}",
         "POST /api/v1/platform/organisations/{slug}/invitation",
+        "PUT /api/v1/platform/organisations/{slug}/plan",
+        "PUT /api/v1/alert-targets/email",
+        "POST /api/v1/alert-targets/email/confirm",
+        "PUT /api/v1/alert-targets/webhook",
+        "PUT /api/v1/alert-targets/telegram",
+        "PATCH /api/v1/alert-targets/{channel}",
+        "DELETE /api/v1/alert-targets/{channel}",
+        "POST /api/v1/alert-targets/{channel}/test",
     }
 
 
