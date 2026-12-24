@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { ApiError } from "@/api/client";
@@ -81,7 +81,8 @@ it("starts a test from the form and opens it", async () => {
     years: 3,
   });
   expect(await screen.findByRole("button", { name: "Stop this test" })).toBeVisible();
-  expect(window.location.search).toContain(`vibe_factors_run=${ID}`);
+  // The address is written a moment after the screen changes.
+  await waitFor(() => expect(window.location.search).toContain(`vibe_factors_run=${ID}`));
   expect(window.location.search).toContain("vibe_factors_sector=Banks");
 });
 
