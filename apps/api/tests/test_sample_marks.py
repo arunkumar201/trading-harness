@@ -45,9 +45,9 @@ NO_PRICES = {
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
     "GET /api/v1/permissions",
-    "GET /api/v1/assistant/settings",
+    "GET /api/v1/assistant/settings",  # the person's own words and limits
     "PUT /api/v1/assistant/settings",
-    "GET /api/v1/assistant/tools",
+    "GET /api/v1/assistant/tools",  # names of tools
     "PUT /api/v1/assistant/tools/{name}",
     "GET /api/v1/assistant/skills",
     "POST /api/v1/assistant/skills",
