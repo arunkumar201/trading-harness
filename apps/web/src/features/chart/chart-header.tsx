@@ -51,7 +51,8 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: 
             )}
             <LivePrice symbol={symbol} className="text-xl font-semibold" />
             <span className="flex gap-1.5">
-              <LiveChange symbol={symbol} />
+              {/* The legend on the chart has it too, and a mark such as Stale needs the room. */}
+              <LiveChange symbol={symbol} className="@3xl:@max-5xl:hidden" />
               <LiveChangePct symbol={symbol} />
             </span>
             <PriceMarks symbol={symbol} className="self-center" />
