@@ -4,6 +4,8 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { LoadingState } from "@/components/panel-states";
 import { AlertsPanel } from "@/features/alerts";
 import { ChatPanel } from "@/features/chat";
+import { IntegrationView } from "@/features/integrations";
+import { integrationPanel, type IntegrationTab } from "@/features/integrations/panels";
 import { MoversPanel } from "@/features/market";
 import { NewsPanel } from "@/features/news";
 import { ScreenerPanel } from "@/features/screener";
@@ -27,10 +29,6 @@ const DataStatusPanel = lazy(async () => ({
   default: (await import("@/features/data-status")).DataStatusPanel,
 }));
 
-const IntegrationPanels = lazy(async () => ({
-  default: (await import("@/features/integrations")).IntegrationPanels,
-}));
-
 const PANELS = {
   watchlist: { title: "Watchlist", content: <WatchlistPanel /> },
   screener: { title: "Screener", content: <ScreenerPanel /> },
@@ -45,25 +43,29 @@ const PANELS = {
   news: { title: "News", content: <NewsPanel /> },
   audit: { title: "Activity", content: <AuditPanel /> },
   data: { title: "Data", content: <DataStatusPanel /> },
-  integrations: { title: "Integrations", content: <IntegrationPanels /> },
   admin: { title: "Admin", content: <AdminPanel /> },
   trade: { title: "Trade", content: <OrderTicketPanel /> },
   chat: { title: "Chat", content: <ChatPanel /> },
 } satisfies Record<string, { title: string; content: ReactNode }>;
 
-export type PanelId = keyof typeof PANELS;
+type OwnPanel = keyof typeof PANELS;
+export type PanelId = OwnPanel | IntegrationTab;
 
-export const panelTitle = (id: PanelId): string => PANELS[id].title;
+const isOwn = (id: string): id is OwnPanel => Object.hasOwn(PANELS, id);
 
-export const isPanelId = (id: string): id is PanelId => Object.hasOwn(PANELS, id);
+export const panelTitle = (id: PanelId): string =>
+  isOwn(id) ? PANELS[id].title : (integrationPanel(id)?.title ?? id);
+
+export const isPanelId = (id: string): id is PanelId =>
+  isOwn(id) || integrationPanel(id) !== undefined;
 
 /** One panel, loaded when needed and fenced off so its crash stays its own. */
 export function PanelView({ id }: { id: PanelId }) {
-  const { title, content } = PANELS[id];
+  const title = panelTitle(id);
   return (
     <ErrorBoundary key={id} name={title}>
       <Suspense fallback={<LoadingState label={`Loading ${title.toLowerCase()}`} />}>
-        {content}
+        {isOwn(id) ? PANELS[id].content : <IntegrationView tab={id} />}
       </Suspense>
     </ErrorBoundary>
   );

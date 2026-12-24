@@ -8,7 +8,7 @@ import { AdminPanel } from "@/features/admin";
 import { renderPanel, signedInAs, signedInAsOperator } from "@/test/render";
 import { useIntents } from "@/workspace/preferences";
 
-import { IntegrationGate, IntegrationPanels } from ".";
+import { IntegrationGate } from ".";
 
 const SENT = {
   id: "worldmonitor",
@@ -172,21 +172,4 @@ it("takes an operator from the gate to the switch", async () => {
   await waitFor(() => expect(params().get("integration")).toBe("worldmonitor"));
   expect(params().get("admin_view")).toBe("integrations");
   expect(useIntents.getState().panel?.id).toBe("admin");
-});
-
-it("puts every panel of an integration behind its gate", async () => {
-  const panels = [
-    { id: "other", title: "Other", panel: () => <p>Other panel</p> },
-    { id: "worldmonitor", title: "World", panel: () => <p>World panel</p> },
-  ];
-  const { user } = renderPanel(<IntegrationPanels panels={panels} />, {
-    getIntegrations: async () => [
-      ...summary("live", true),
-      { id: "other", title: "Other", on: false, state: "off" },
-    ],
-  });
-  expect(await screen.findByText("World panel")).toBeVisible(); // the one that is on
-  await user.click(screen.getByRole("radio", { name: "Other (off)" }));
-  expect(await screen.findByText("Other is off")).toBeVisible();
-  await waitFor(() => expect(params().get("integration_panel")).toBe("other"));
 });

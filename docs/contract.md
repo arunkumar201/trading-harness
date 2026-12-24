@@ -184,7 +184,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "chart":{"timeframe":"1d"|null,"style":"candles|line"|null,"indicators":{"rsi":true}},
  "sections":null|{"left":["markets","movers"],"dock":["positions","orders"]}}
 // "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
-// this field has none, or null: the places stay as they are.
+// this field has none, or null: the places stay as they are. The screen of an integration is a tab named "integration_<id>".
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},

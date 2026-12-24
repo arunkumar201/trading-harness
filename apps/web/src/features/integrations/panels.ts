@@ -10,11 +10,20 @@ const found = import.meta.glob<{ PANEL: IntegrationPanel }>("../../integrations/
   eager: true,
 });
 
-/** By the id of the integration, which is the name of its folder. There is no list to edit. */
-export const INTEGRATION_PANELS: readonly (IntegrationPanel & { id: string })[] = Object.entries(
-  found,
-)
-  .map(([path, { PANEL }]) => ({ ...PANEL, id: path.split("/").at(-2) ?? path }))
+/** The name of a panel of the workspace that an integration brings, in links and saved layouts too. */
+export type IntegrationTab = `integration_${string}`;
+
+/** One tab under the chart for each folder in `src/integrations`. There is no list to edit. */
+export const INTEGRATION_PANELS: readonly (IntegrationPanel & {
+  id: string;
+  tab: IntegrationTab;
+})[] = Object.entries(found)
+  .map(([path, { PANEL }]) => {
+    const id = path.split("/").at(-2) ?? path;
+    return { ...PANEL, id, tab: `integration_${id}` as const };
+  })
   .toSorted((a, b) => a.title.localeCompare(b.title));
 
-export const HAS_INTEGRATION_PANELS = INTEGRATION_PANELS.length > 0;
+export const INTEGRATION_TABS: readonly IntegrationTab[] = INTEGRATION_PANELS.map(({ tab }) => tab);
+
+export const integrationPanel = (tab: string) => INTEGRATION_PANELS.find((one) => one.tab === tab);

@@ -8,6 +8,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { OffMark } from "@/features/integrations";
 import { MarketStrip } from "@/features/market";
 
 import { useIsAllowed } from "./allowed";
@@ -111,7 +112,10 @@ function More({ ids, onOpen }: { ids: readonly DockTab[]; onOpen: (id: DockTab) 
               focusPanel(id);
             }}
           >
-            {panelTitle(id)}
+            <span>
+              {panelTitle(id)}
+              <OffMark panel={id} />
+            </span>
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

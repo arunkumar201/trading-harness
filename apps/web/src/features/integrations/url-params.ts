@@ -18,6 +18,3 @@ export const INTEGRATION_PARAM = parseAsId.withOptions({ history: "push" });
 
 /** `integration_search`: what the table is narrowed to. */
 export const SEARCH_PARAM = parseAsString.withDefault("");
-
-/** `integration_panel`: the one that the Integrations panel shows. */
-export const PANEL_PARAM = parseAsId.withOptions({ history: "push" });
