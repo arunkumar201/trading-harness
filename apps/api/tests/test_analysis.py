@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from api_support import Client, Connect, read_events
-from harness_api.analysis_stream import events
+from harness_api.analysis_stream import as_json, events
 
 SYMBOL = "ZELQORA"
 
@@ -34,6 +34,17 @@ async def test_sample_feed_drives_the_analysis(connect: Connect) -> None:
             (view,) = json.loads(body.removeprefix("data: "))["analyses"]
             assert view["instrument"] == f"NSE:{SYMBOL}" and view["synthetic"]
         assert view["status"] == "live"
+
+
+async def test_shared_text_is_the_same_as_that_of_the_update(connect: Connect) -> None:
+    async with connect(live_sample_ticks_per_second=2000) as client:
+        await first_live(client)
+        stream = client.services.analysis.updates()
+        async with asyncio.timeout(10):
+            update = await anext(stream)
+        await stream.aclose()
+        assert update.analyses
+        assert await as_json(update) == update.model_dump_json()
 
 
 async def test_chat_commands(client: Client) -> None:

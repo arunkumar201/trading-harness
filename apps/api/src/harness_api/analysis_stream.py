@@ -6,12 +6,23 @@ import asyncio
 from collections.abc import AsyncGenerator
 
 from harness_analysis import Update
+from harness_analysis.service import VIEWS_PER_TURN
 
 KEEP_ALIVE_SECONDS = 15.0
 
 
 async def _next(updates: AsyncGenerator[Update, None]) -> Update | None:
     return await anext(updates, None)
+
+
+async def as_json(update: Update) -> str:
+    """The same as ``model_dump_json``. Each analysis is written once for all listeners."""
+    analyses = []
+    for start in range(0, len(update.analyses), VIEWS_PER_TURN):
+        analyses += [a.json_text for a in update.analyses[start : start + VIEWS_PER_TURN]]
+        await asyncio.sleep(0)
+    news = ",".join(event.model_dump_json() for event in update.events)
+    return f'{{"analyses":[{",".join(analyses)}],"events":[{news}]}}'
 
 
 async def events(
@@ -32,7 +43,7 @@ async def events(
             update = done.pop().result()
             if update is None:  # the analysis was turned off
                 return
-            body = update.model_dump_json()
+            body = await as_json(update)
             yield f"event: update\ndata: {body}\n\n".encode()
     finally:
         if waiting is not None:

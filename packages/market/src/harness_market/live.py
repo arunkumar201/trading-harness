@@ -130,6 +130,9 @@ class LiveHub:
         """Quotes replaced by a newer one before a slow listener read them."""
         self._max_bars = max_bar_events
         self._subscribers: set[Subscription] = set()
+        # Who hears of a price, so that a tick costs nothing for those who didn't ask for it.
+        self._to_all: set[Subscription] = set()
+        self._to: dict[InstrumentId, set[Subscription]] = {}
         self._encoded: dict[InstrumentId, tuple[Quote, str]] = {}
 
     @property
@@ -143,10 +146,21 @@ class LiveHub:
         quote per instrument."""
         sub = Subscription(self, instruments, self._max_bars, bars)
         self._subscribers.add(sub)
+        if sub.instruments is None:
+            self._to_all.add(sub)
+        else:
+            for who in sub.instruments:
+                self._to.setdefault(who, set()).add(sub)
         return sub
 
     def _remove(self, sub: Subscription) -> None:
         self._subscribers.discard(sub)
+        self._to_all.discard(sub)
+        for who in sub.instruments or ():
+            if listening := self._to.get(who):
+                listening.discard(sub)
+                if not listening:
+                    del self._to[who]
         if sub.closed_reason == "too_slow":
             self.slow_disconnects += 1
 
@@ -162,9 +176,10 @@ class LiveHub:
         if current is not None and quote.exchange_ts < current.exchange_ts:
             return
         self.latest[quote.instrument] = quote
-        for sub in self._subscribers:
-            if sub.wants(quote.instrument):
-                sub._quote(quote)
+        for sub in self._to_all:
+            sub._quote(quote)
+        for sub in self._to.get(quote.instrument, ()):
+            sub._quote(quote)
 
     def publish_event(self, event: FeedEvent) -> None:
         for sub in list(self._subscribers):

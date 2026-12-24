@@ -114,6 +114,8 @@ class _Book:
     broke_out: bool = False
     surged: bool = False
     patterns: list[Pattern] | None = None
+    changes: int = 0  # goes up once a price is folded in
+    view: tuple[int, Analysis] | None = None  # the newest one, and ``changes`` when it was made
 
 
 class LiveAnalysisEngine:
@@ -231,6 +233,7 @@ class LiveAnalysisEngine:
         book.price_jump = book.price_jump or quote.price_jump
         if minute >= SESSION_MINUTES:  # the closing price: no later minute will end this one
             self._end_of_minute(quote.instrument, book)
+        book.changes += 1  # last: another thread may be making a view of what was there before
         return True
 
     def fill_patterns(self) -> None:
@@ -248,6 +251,19 @@ class LiveAnalysisEngine:
         book = self._books.get(instrument)
         if book is None:
             raise ToolError(f"There is no analysis for {instrument} yet.")
+        # Only the status depends on the time. All else changes with a price or a new history.
+        status, changes = self._status(book), book.changes
+        if book.view is not None:
+            made, view = book.view
+            if made == changes and view.status == status:
+                return view
+        whole = patterns or book.patterns is not None
+        view = self._view(instrument, book, status, patterns)
+        if whole:
+            book.view = changes, view
+        return view
+
+    def _view(self, instrument: str, book: _Book, status: Status, patterns: bool) -> Analysis:
         day, state = book.day, book.state
         volume = self._volume(book)
         values = state.at(day.close, day.high) if state else None
@@ -271,7 +287,7 @@ class LiveAnalysisEngine:
             book.patterns = _patterns(book.history)
         return Analysis(
             instrument=instrument,
-            status=self._status(book),
+            status=status,
             session=day.date,
             price_time=book.price_time,
             price=day.close,

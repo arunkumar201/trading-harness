@@ -264,16 +264,19 @@ class SyntheticProvider(_FrameProvider):
             for sector, members in _DEMO.items()
             for symbol, name in members
         ]
+        self._bse: list[Instrument] = []
 
     def instruments(self) -> list[Instrument]:
         return list(self._instruments)
 
     def bse_listings(self) -> list[Instrument]:
         """The same companies on BSE."""
-        return [
-            i.model_copy(update={"symbol": BSE + i.symbol, "exchange": "BSE"})
-            for i in self._instruments
-        ]
+        if not self._bse:
+            self._bse = [
+                i.model_copy(update={"symbol": BSE + i.symbol, "exchange": "BSE"})
+                for i in self._instruments
+            ]
+        return list(self._bse)
 
     def meta(self) -> DataMeta:
         return DataMeta(
@@ -375,11 +378,17 @@ class BhavcopyProvider(_FrameProvider):
         self._details = details or {}
         self._lock = threading.Lock()
         self._cached: _Loaded | None = None
+        self._listed: tuple[_Loaded, list[Instrument]] | None = None
 
     def instruments(self) -> list[Instrument]:
         """Stocks that traded in the newest session. Older bars of others can still be read."""
-        close = self._panel()["close"]
-        isins = self._load()[2]
+        loaded = self._load()
+        listed = self._listed
+        if listed is None or listed[0] is not loaded:
+            listed = self._listed = (loaded, self._list(loaded[1]["close"], loaded[2]))
+        return list(listed[1])
+
+    def _list(self, close: pd.DataFrame, isins: dict[str, str]) -> list[Instrument]:
         out = []
         for symbol in close.columns[np.isfinite(close.to_numpy()[-1])]:
             name, sector = self._details.get(symbol, ("", ""))

@@ -43,7 +43,7 @@ class Update(BaseModel):
 
 class _Listener:
     def __init__(self, wanted: Collection[str] | None) -> None:
-        self.wanted = wanted
+        self.wanted = None if wanted is None else frozenset(wanted)
         self.changed: set[str] = set()
         self.wake = asyncio.Event()
         self.closed = False
@@ -71,7 +71,10 @@ class AnalysisService:
         self._interval = interval
         self._clock = clock
         self._profile = profile
-        self._listeners: set[_Listener] = set()
+        self._to_all: set[_Listener] = set()
+        self._to: dict[str, set[_Listener]] = {}
+        self._listed: list[Instrument] = []
+        self._by_company: dict[str, list[Instrument]] = {}
         self.feed_error: str | None = None
         self.feed_running = False
 
@@ -99,17 +102,25 @@ class AnalysisService:
             name, bars, profile=usual, synthetic=meta.synthetic, adjusted=meta.adjusted
         )
 
+    def _companies(self) -> dict[str, list[Instrument]]:
+        """The listings of each company. Sorted again only when the provider's list changes."""
+        listed = listings(self.provider)
+        if listed != self._listed:
+            by_company: dict[str, list[Instrument]] = {}
+            for instrument in listed:
+                by_company.setdefault(company_of(instrument.symbol), []).append(instrument)
+            self._by_company, self._listed = by_company, listed
+        return self._by_company
+
     async def ensure(self, symbol: str) -> str:
         """Load ``SYMBOL`` or ``EXCHANGE:SYMBOL`` if needed and return its full name."""
         exchange, _, bare = symbol.strip().upper().rpartition(":")
-        instruments = await asyncio.to_thread(listings, self.provider)
-        found = [
-            i for i in instruments if company_of(i.symbol) == bare and exchange in ("", i.exchange)
-        ]
+        by_company = await asyncio.to_thread(self._companies)
+        found = [i for i in by_company.get(bare, ()) if exchange in ("", i.exchange)]
         if not found:
             demo = ""
             if self.provider.synthetic:
-                demo = f" Sample data has only made-up companies, such as {instruments[0].symbol}."
+                demo = f" Sample data has only made-up companies, such as {self._listed[0].symbol}."
             raise UnknownSymbol(f"There is no stock named {symbol.strip().upper()}.{demo}")
         chosen = min(found, key=lambda i: i.exchange != "NSE")
         name = _name(chosen)
@@ -144,7 +155,7 @@ class AnalysisService:
         whoever asks only for a price."""
         self.engine.watch(on)
         if not on:
-            for listener in self._listeners:
+            for listener in self._to_all.union(*self._to.values()):
                 listener.closed = True
                 listener.wake.set()
 
@@ -153,8 +164,8 @@ class AnalysisService:
     def ingest(self, quote: LiveQuote) -> bool:
         if not self.engine.on_quote(quote):
             return False
-        for listener in self._listeners:
-            if listener.wanted is None or quote.instrument in listener.wanted:
+        for listeners in (self._to_all, self._to.get(quote.instrument, ())):
+            for listener in listeners:
                 listener.changed.add(quote.instrument)
                 listener.wake.set()
         return True
@@ -186,7 +197,12 @@ class AnalysisService:
     async def updates(self, wanted: Collection[str] | None = None) -> AsyncGenerator[Update, None]:
         """A snapshot first, then what changed, until ``switch(False)``."""
         listener = _Listener(wanted)
-        self._listeners.add(listener)
+        if listener.wanted is None:
+            self._to_all.add(listener)
+        else:
+            for name in listener.wanted:
+                self._to.setdefault(name, set()).add(listener)
+        wanted = listener.wanted
         try:
             names = [n for n in self.engine.instruments() if wanted is None or n in wanted]
             recent = self.engine.events(limit=50)
@@ -210,4 +226,9 @@ class AnalysisService:
                     events=[e for e in new if wanted is None or e.instrument in wanted],
                 )
         finally:
-            self._listeners.discard(listener)
+            self._to_all.discard(listener)
+            for name in listener.wanted or ():
+                if listening := self._to.get(name):
+                    listening.discard(listener)
+                    if not listening:
+                        del self._to[name]

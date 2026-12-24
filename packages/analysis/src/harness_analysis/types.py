@@ -5,9 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
+from functools import cached_property
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from harness_analysis.score import MacdState, RsiState, Signal, Trend, VolumeState
 
@@ -112,6 +113,10 @@ class Technicals(BaseModel):
 
 
 class Analysis(BaseModel):
+    """Shared by everyone who asks while nothing changes, so it can't be changed."""
+
+    model_config = ConfigDict(frozen=True)
+
     instrument: str
     status: Status
     session: date
@@ -128,6 +133,11 @@ class Analysis(BaseModel):
     patterns: list[Pattern]
     synthetic: bool
     notes: list[str]
+
+    @cached_property
+    def json_text(self) -> str:
+        """The same as ``model_dump_json``, worked out once for every listener."""
+        return self.model_dump_json()
 
 
 class Event(BaseModel):
