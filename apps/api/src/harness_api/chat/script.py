@@ -25,6 +25,7 @@ NO_MODEL = (
 CAN_ASK = """Things you can ask in plain words:
 
 - **Market**: "How is the market today?", "Which stocks look strongest?", "Suggest 5 stocks"
+- **Daily leads**: "What are today's leads and why?", "How did past leads do?"
 - **Forecasts**: "Which stocks does the model expect to rise?"
 - **One sector**: "Show me bank stocks"
 - **One stock**: "What speaks for and against SYMBOL?", "Is there a forecast for SYMBOL?"
@@ -406,6 +407,32 @@ def _ideas(request: Request, results: Results) -> str:
     return "\n\n".join(["I don't pick stocks for you. This is what the data shows.", *parts])
 
 
+def _leads(request: Request, results: Results) -> str:
+    result = results["get_daily_leads"][0]
+    leads = result.data["leads"]
+    if not leads:
+        return tidy(result.summary)
+    listed = {lead["symbol"] for lead in leads}
+    asked = [symbol.removeprefix("NSE:") for symbol in request.stocks]
+    parts = [f"{symbol} is not on this list." for symbol in asked if symbol not in listed]
+    count = len(leads)
+    parts.insert(0, f"The list of {day(result.data['day'])} has {_count(count, 'lead')}.")
+    if older := result.data["unlisted_day"]:
+        parts[0] += f" It is an older one: none is saved for {day(older)} yet."
+    lines = [
+        f"- **{lead['symbol']}**, close {rupees(lead['close'])}. For: "
+        f"{' '.join(map(spell, lead['reasons'][:2]))} Against: {spell(lead['against'][0])} "
+        f"Wrong if it falls under {rupees(lead['invalid_below'])}."
+        for lead in leads
+        if not asked or lead["symbol"] in asked
+    ]
+    if lines:
+        parts.append("\n".join(lines))
+    return "\n\n".join(
+        [*parts, "Fixed rules picked them. A lead is a stock worth a look, not an order or advice."]
+    )
+
+
 def _sector(request: Request, results: Results) -> str:
     """The strongest move first, as the card has them."""
     result = results["list_instruments"][0]
@@ -614,6 +641,7 @@ _TOPICS: dict[str, Callable[[Request, Results], str]] = {
     "market": _market,
     "scan": _scan,
     "ideas": _ideas,
+    "leads": _leads,
     "sector": _sector,
     "portfolio": _portfolio,
     "cancel": _cancel,

@@ -13,7 +13,7 @@ from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
 from harness.tools import ConnectorStatus, Effect, Health, ToolResult
-from harness_analysis.leads import Lead
+from harness_analysis.leads import Lead, Source
 from harness_research.mapping import LinkedEvent
 from pydantic import (
     AfterValidator,
@@ -1705,3 +1705,60 @@ class LeadRecordView(BaseModel):
     rows: list[LeadRecordRow]
     count: int
     """Leads in all, of which ``rows`` is one page."""
+
+
+class IdeaPoint(BaseModel):
+    """One claim of the research. An AI model may have written it, so it is only text to show."""
+
+    text: str
+    opinion: bool
+    """The sources don't prove it."""
+    synthetic: bool
+    """It rests on made-up sample data."""
+    sources: list[Source]
+
+
+class Idea(BaseModel):
+    """One of the top leads with what its research found. It is not an order or advice."""
+
+    rank: int
+    lead_rank: int
+    """Its place in the list of leads."""
+    instrument_id: str
+    symbol: str
+    name: str
+    close: Decimal
+    invalid_below: Decimal
+    reasons: list[str]
+    """Of the rule that picked it, as are those in ``against``."""
+    against: list[str]
+    why_not: str | None = None
+    """Why it was not researched. Null: it was."""
+    proven_for: int
+    proven_against: int
+    speaks_for: list[IdeaPoint]
+    speaks_against: list[IdeaPoint]
+    facts: list[IdeaPoint]
+    """What speaks for neither side, or was not judged because there is no AI model."""
+    unknown: list[str]
+    notes: list[str]
+    synthetic: bool
+
+
+class IdeaBrief(BaseModel):
+    day: date
+    """The session whose leads these are."""
+    synthetic: bool
+    made_at: datetime
+    analysed: bool
+    """An AI model weighed the facts. If not, they are only listed."""
+    ideas: list[Idea]
+
+
+class IdeaBriefView(BaseModel):
+    synthetic: bool
+    stocks: int
+    """How many leads are researched each evening. 0: this server doesn't do it."""
+    brief: IdeaBrief | None
+    waiting_day: date | None = None
+    """A newer list of leads that has no brief, or not yet."""
