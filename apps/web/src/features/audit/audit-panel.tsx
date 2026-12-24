@@ -9,11 +9,19 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states"
 import { SampleBadge } from "@/components/sample-badge";
 import { SpacerRow } from "@/components/spacer-row";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useRowWindow } from "@/components/use-row-window";
 import { useDebounced } from "@/features/screener/use-debounced";
 import { formatDateTime, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
-import { cn } from "@/lib/utils";
 
 import { actionWords, actorWords, type Group, GROUPS, userWords } from "./action-words";
 import { AUDIT_COLUMNS } from "./audit-csv";
@@ -150,33 +158,35 @@ function Toolbar({
   children: ReactNode;
 }) {
   const id = useId();
+  const detailsId = `${id}-details`;
   return (
     <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-2.5 py-1 text-xs">
       <label htmlFor={id} className="sr-only">
         Kind of activity
       </label>
-      <select
-        id={id}
+      <Select
         value={group}
-        className={FIELD}
-        onChange={(event) => {
-          const { value } = event.target;
+        onValueChange={(value) => {
           if (Object.hasOwn(GROUPS, value)) onGroup(value as Group);
         }}
       >
-        {Object.entries(GROUPS).map(([value, words]) => (
-          <option key={value} value={value}>
-            {words}
-          </option>
-        ))}
-      </select>
+        <SelectTrigger id={id} size="sm" aria-label="Kind of activity" className="h-7 w-40">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent position="popper">
+          {Object.entries(GROUPS).map(([value, words]) => (
+            <SelectItem key={value} value={value}>
+              {words}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       {search}
-      <label className="flex items-center gap-1.5">
-        <input
-          type="checkbox"
+      <label htmlFor={detailsId} className="flex cursor-pointer items-center gap-1.5">
+        <Checkbox
+          id={detailsId}
           checked={details}
-          className="size-3.5 accent-primary"
-          onChange={(event) => onDetails(event.target.checked)}
+          onCheckedChange={(checked) => onDetails(checked === true)}
         />
         Technical details
       </label>
@@ -184,9 +194,6 @@ function Toolbar({
     </div>
   );
 }
-
-const FIELD =
-  "h-7 rounded-md border border-input bg-card px-2 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 /** By person and by day. The backend looks through the whole log, not only what is loaded here. */
 function Search({
@@ -208,7 +215,7 @@ function Search({
 }) {
   return (
     <search className="flex flex-wrap items-center gap-x-2 gap-y-1">
-      <input
+      <Input
         type="text"
         aria-label="Person"
         placeholder="Person, or owner"
@@ -218,7 +225,7 @@ function Search({
         maxLength={LONGEST_PERSON}
         value={person}
         onChange={(event) => onPerson(event.target.value)}
-        className={cn(FIELD, "w-30")}
+        className="h-7 w-32 px-2 text-xs shadow-none"
       />
       <DayField label="From" value={since} max={until} onChange={onSince} />
       <DayField label="To" value={until} min={since} onChange={onUntil} />
@@ -247,13 +254,13 @@ function DayField({
   return (
     <label className="flex items-center gap-1.5 text-muted-foreground">
       {label}
-      <input
+      <Input
         type="date"
         value={value}
         min={min || "2000-01-01"}
         max={max || "2099-12-31"}
         onChange={(event) => onChange(event.target.value)}
-        className={cn(FIELD, "w-30 text-foreground")}
+        className="h-7 w-32 px-2 text-xs text-foreground shadow-none"
       />
     </label>
   );

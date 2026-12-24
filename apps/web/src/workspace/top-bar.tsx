@@ -43,14 +43,13 @@ export function TopBar({
       <div className="flex items-center gap-2">
         <span
           aria-hidden
-          className="grid size-6 shrink-0 place-items-center rounded-md bg-primary font-mono text-2xs font-bold tracking-tighter text-primary-foreground"
+          // From this width the sidebar has the brand.
+          className="grid size-6 shrink-0 place-items-center rounded-md bg-primary font-mono text-2xs font-bold tracking-tighter text-primary-foreground lg:hidden"
         >
           TH
         </span>
-        {/* Only for a screen reader on a phone, which has no room for it. */}
-        <BrandTag className="sr-only text-sm font-semibold tracking-tight whitespace-nowrap lg:not-sr-only">
-          Trading harness
-        </BrandTag>
+        {/* The sidebar shows the name. Here it names the page for a screen reader. */}
+        <BrandTag className="sr-only">Trading harness</BrandTag>
       </div>
       {inWorkspace && (
         <>
@@ -59,11 +58,11 @@ export function TopBar({
             size="sm"
             onClick={openPalette}
             aria-keyshortcuts="Meta+K Control+K"
-            className="h-8 justify-start font-normal text-muted-foreground md:w-48 lg:w-56"
+            className="h-8 justify-start font-normal text-muted-foreground lg:w-48 xl:w-56"
           >
             <SearchIcon aria-hidden />
-            <span className="sr-only md:not-sr-only">Search or run</span>
-            <kbd className="ml-auto hidden rounded bg-muted px-1 py-0.5 font-sans text-2xs text-muted-foreground md:inline">
+            <span className="sr-only lg:not-sr-only">Search or run</span>
+            <kbd className="ml-auto hidden rounded bg-muted px-1 py-0.5 font-sans text-2xs text-muted-foreground lg:inline">
               {MODIFIER}K
             </kbd>
           </Button>
