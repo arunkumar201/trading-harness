@@ -107,13 +107,13 @@ async def test_the_scan_filters_sorts_and_pages_every_stock(connect: Connect) ->
 async def test_off_stops_the_analysis_and_leaves_the_price(connect: Connect) -> None:
     async with connect(live_sample_ticks_per_second=2000) as client:
         await first_live(client)
-        stream = client.services.analysis.updates([f"NSE:{SYMBOL}"])
+        stream = events(client.services.analysis.updates([f"NSE:{SYMBOL}"]))
         await anext(stream)
         body = {"revision": 0, "enabled": False}
         reply = await client.patch("/api/v1/integrations/live_analysis", json=body)
         assert reply.status_code == 200 and reply.json()["state"] == "off", reply.text
 
-        async with asyncio.timeout(5):  # an open stream ends
+        async with asyncio.timeout(5):  # an open stream ends, and without an error
             async for _ in stream:
                 pass
         for path in (SCAN, "/api/v1/analysis/stream"):
