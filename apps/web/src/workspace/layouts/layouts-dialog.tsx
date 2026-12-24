@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { downloadText } from "@/lib/download";
 
 import { currentLayout } from "./layout";
 import { returnFocus } from "../focus-return";
@@ -224,12 +225,6 @@ async function readFile(file: File): Promise<Layout> {
 }
 
 function download(layout: Layout): void {
-  const text = `${JSON.stringify(layout, null, 2)}\n`;
-  const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `layout-${layout.name.replace(/[^\p{L}\p{N}]+/gu, "-")}.json`;
-  link.click();
-  // Some browsers start the download after the click returns.
-  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  const name = `layout-${layout.name.replace(/[^\p{L}\p{N}]+/gu, "-")}.json`;
+  downloadText(name, `${JSON.stringify(layout, null, 2)}\n`, "application/json");
 }

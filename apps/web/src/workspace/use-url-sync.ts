@@ -89,6 +89,9 @@ export function useUrlSync(wide: boolean): boolean {
     isShowing.current = false;
 
     const fixes: Partial<View> & { panel?: "positions" | null } = changes(currentView(), asked);
+    // The parser drops sections that don't exist, so the address can still name one.
+    const written = new URLSearchParams(window.location.search).get("hide");
+    if (!("hide" in fixes) && written !== hide) fixes.hide = hide;
     // Until the list of stocks is there, nobody knows whether this one exists. So it stays.
     if (symbol && !symbols.length) delete fixes.symbol;
     // The two tabs say it all in a wide window. An old panel would undo them after a reload.
