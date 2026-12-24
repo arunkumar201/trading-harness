@@ -113,6 +113,7 @@ class Organisations:
             name=name,
             created_at=datetime.now(UTC),
             suspended_at=None,
+            closed_at=None,
         )
         values = {c.name: getattr(row, c.name) for c in OrganisationRow.__table__.columns}
         try:
@@ -124,14 +125,22 @@ class Organisations:
         return row
 
     async def change(
-        self, slug: str, *, name: str | None = None, suspended: bool | None = None
+        self,
+        slug: str,
+        *,
+        name: str | None = None,
+        suspended: bool | None = None,
+        closed: bool | None = None,
     ) -> OrganisationRow:
-        """A suspended one can't sign in or trade. Nothing of it is deleted."""
+        """A suspended one can't sign in or trade. Nothing of it is deleted. A closed one is
+        suspended too, and ``customer_file`` may delete it after a while."""
         row = await self.by_slug(slug)
         if row is None:
             raise no_such()
-        if suspended and row.id == FIRST_ORGANISATION:
-            raise ApiError(409, "conflict", "The first organisation can't be suspended.")
+        if (suspended or closed) and row.id == FIRST_ORGANISATION:
+            raise ApiError(409, "conflict", "The first organisation can't be suspended or closed.")
+        if closed is not None:
+            suspended = closed
         after: dict[str, object] = {}
         values: dict[str, object] = {}
         if name is not None and name != row.name:
@@ -139,6 +148,11 @@ class Organisations:
         if suspended is not None and suspended != (row.suspended_at is not None):
             after["suspended"] = suspended
             values["suspended_at"] = datetime.now(UTC) if suspended else None
+        if closed is not None and closed != (row.closed_at is not None):
+            after["closed"] = closed
+            values["closed_at"] = datetime.now(UTC) if closed else None
+        elif suspended is False and row.closed_at is not None:  # open again, so not closed either
+            after["closed"], values["closed_at"] = False, None
         if values:
             async with self._as_platform() as session:
                 await self._note(session, "organisation.change", row.slug, after)

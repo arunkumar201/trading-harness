@@ -244,7 +244,7 @@ export interface HarnessApi {
   addOrganisation(organisation: { slug: string; name: string }): Promise<Customer>;
   changeOrganisation(
     slug: string,
-    change: { name?: string; suspended?: boolean },
+    change: { name?: string; suspended?: boolean; closed?: boolean },
   ): Promise<Customer>;
   inviteAdmin(slug: string): Promise<NewLink>;
 

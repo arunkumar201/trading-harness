@@ -137,6 +137,7 @@ def _organisation(row: OrganisationRow, people: int | None = None) -> schemas.Cu
         name=row.name,
         created_at=row.created_at,
         suspended=row.suspended_at is not None,
+        closed_at=row.closed_at,
         people=people,
     )
 
@@ -175,7 +176,9 @@ async def add_organisation(app: App, body: schemas.NewCustomerRequest) -> Respon
     dependencies=[*OPERATOR, FRESH],
 )
 async def change_organisation(app: App, slug: Id, body: schemas.CustomerChangeRequest) -> Response:
-    row = await app.organisations.change(slug, name=body.name, suspended=body.suspended)
+    row = await app.organisations.change(
+        slug, name=body.name, suspended=body.suspended, closed=body.closed
+    )
     app.logins.forget()  # nobody goes on with a remembered login of a suspended one
     return json_response(_organisation(row))
 

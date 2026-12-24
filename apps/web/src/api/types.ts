@@ -95,7 +95,7 @@ export type Offer = From<"OfferView", "organisation" | "role" | "user">;
 /** An organisation, as an operator of the server sees it. */
 export type Customer = From<
   "CustomerView",
-  "slug" | "name" | "created_at" | "suspended" | "people"
+  "slug" | "name" | "created_at" | "suspended" | "closed_at" | "people"
 >;
 
 /** What a plan limits. */

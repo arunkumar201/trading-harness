@@ -271,6 +271,7 @@ class OrganisationRow(Base):
     name: Mapped[str] = mapped_column(String(80))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # nobody there can sign in
+    closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # suspended for good
 
 
 class UserRow(Tenant, Base):

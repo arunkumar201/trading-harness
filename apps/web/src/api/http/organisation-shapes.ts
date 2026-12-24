@@ -25,6 +25,7 @@ export const customer = object<Customer>({
   name: text,
   created_at: text,
   suspended: flag,
+  closed_at: nullable(text),
   people: nullable(number),
 });
 

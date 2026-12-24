@@ -447,11 +447,11 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `POST /api/v1/join` | `{"secret","name"?,"password"}` | `Offer`. Makes the account, or sets the new password of `user`. Then sign in. 409 when the name is taken, and the link still works |
 | `GET /api/v1/platform/organisations` | | operator: `{"organisations":[Customer],"why_no_more":str\|null}` |
 | `POST /api/v1/platform/organisations` | `{"slug","name"}` | operator: 201 `Customer`; 409 when there may be no more, with the reason, or the slug is taken |
-| `PATCH /api/v1/platform/organisations/{slug}` | `{"name"?,"suspended"?}` | operator: `Customer`. A suspended one can't sign in or trade, and nothing of it is deleted |
+| `PATCH /api/v1/platform/organisations/{slug}` | `{"name"?,"suspended"?,"closed"?}` | operator: `Customer`. A suspended one can't sign in or trade, and nothing of it is deleted. A closed one is suspended too, and may be deleted after `CLOSED_DATA_DAYS` |
 | `POST /api/v1/platform/organisations/{slug}/invitation` | | operator: 201, a link for an admin of it |
 | `GET /api/v1/platform/activity?before=` | | operator: `{"entries":[{"seq","at","actor","action","organisation"}],"next"}`: what was done to the organisations as such |
 
-`Customer = {"slug","name","created_at","suspended":bool,"people":int|null}`.
+`Customer = {"slug","name","created_at","suspended":bool,"closed_at":str|null,"people":int|null}`.
 
 `SessionView = {"required","authenticated","role":Role|null,"name":str|null,"organisation":{"slug","name"}|null,"operator":bool,"next","setup",
 "seconds_left","idle_seconds_left"}`:
@@ -500,6 +500,8 @@ Organisations keep customers apart on one installation. Every installation start
   organisations have none. An operator learns how many people an organisation has, and nothing else about it.
 - A second organisation is refused with 409 unless `MORE_ORGANISATIONS=true`, the database is PostgreSQL, the app's own login there
   is no superuser and every customer's table has row security. With several, the app doesn't start when one of the last three fails.
+- `python -m harness_api.customer_file` on the server takes one customer out into a file, deletes a closed one and brings one back.
+  Nothing deletes a customer by itself. The rows in the activity log stay, since its chain runs through all of them.
 - Chat messages and backtests a minute are counted for each person. The next backtest or research run is that of the organisation with
   the fewest running.
 - In code: every table is a `Tenant` or in `SHARED` (`harness_api/tenancy.py`), which adds the filter to every query.

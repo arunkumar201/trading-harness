@@ -46,6 +46,7 @@ function Organisations() {
   const button = useRef<HTMLButtonElement>(null);
   const [made, setMade] = useState<{ link: NewLink; title: string } | null>(null);
   const [suspending, setSuspending] = useState<Customer | null>(null);
+  const [closing, setClosing] = useState<Customer | null>(null);
   if (!data) {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
     return <LoadingState label="Loading organisations" />;
@@ -74,7 +75,9 @@ function Organisations() {
               <h2 className="flex items-center gap-2 font-medium">
                 <Building2Icon aria-hidden className="size-4 text-muted-foreground" />
                 <span className="truncate">{one.name}</span>
-                {one.suspended && <Badge variant="destructive">Suspended</Badge>}
+                {one.suspended && (
+                  <Badge variant="destructive">{one.closed_at ? "Closed" : "Suspended"}</Badge>
+                )}
               </h2>
               <p className="text-muted-foreground">
                 {one.people === 1 ? "1 person" : `${one.people ?? 0} people`}, since{" "}
@@ -91,6 +94,16 @@ function Organisations() {
               >
                 Link for an admin
               </Button>
+              {one.slug !== "default" && !one.closed_at && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={action.busy}
+                  onClick={() => setClosing(one)}
+                >
+                  Close
+                </Button>
+              )}
               {one.slug !== "default" && (
                 <Button
                   variant="outline"
@@ -136,6 +149,29 @@ function Organisations() {
               }}
             >
               Suspend
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog open={closing !== null} onOpenChange={(open) => !open && setClosing(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Close {closing?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              For a customer who has left. Everyone there is signed out, and paper orders and alerts
+              stop. The data is kept for a while, and then whoever runs the server may delete it for
+              good. Until then you can open it again.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const slug = closing?.slug;
+                if (slug) void act(() => api.changeOrganisation(slug, { closed: true }));
+              }}
+            >
+              Close the organisation
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

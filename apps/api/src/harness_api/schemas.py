@@ -735,11 +735,14 @@ class NewCustomerRequest(_Body):
 class CustomerChangeRequest(_Body):
     name: OrganisationName | None = None
     suspended: bool | None = None
+    closed: bool | None = Field(
+        default=None, description="The customer left. Suspended too, and may be deleted later."
+    )
 
     @model_validator(mode="after")
     def _something(self) -> Self:
-        if self.name is None and self.suspended is None:
-            raise ValueError("give a name or suspended")
+        if self.name is None and self.suspended is None and self.closed is None:
+            raise ValueError("give a name, suspended or closed")
         return self
 
 
@@ -748,6 +751,7 @@ class CustomerView(BaseModel):
     name: str
     created_at: datetime
     suspended: bool
+    closed_at: datetime | None = None
     people: int | None = Field(description="How many have an account. Null after a change.")
 
 
