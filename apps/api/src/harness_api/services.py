@@ -53,6 +53,7 @@ from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
 from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
+from harness_api.chat.leads_tool import LeadConnector
 from harness_api.chat.proposals import ProposalConnector
 from harness_api.chat.screen_tool import ScreenConnector
 from harness_api.chat.service import ChatService
@@ -396,6 +397,8 @@ async def build_services(
     registry.register(ForecastConnector(forecasts))
     registry.register(ProposalConnector(provider))
     registry.register(ScreenConnector(provider))
+    leads = LeadStore(sessions)
+    registry.register(LeadConnector(leads, provider))
     brokers = BrokerConnections(
         sessions,
         audit,
@@ -557,7 +560,7 @@ async def build_services(
         runner=runner,
         brokers=brokers,
         goals=Goals(sessions, audit, clock=overrides.clock),
-        leads=LeadStore(sessions),
+        leads=leads,
         lead_tests=LeadTests(
             JobQueue(sessions),
             provider,
@@ -569,7 +572,7 @@ async def build_services(
             sessions,
             audit,
             logins,
-            LeadStore(sessions),
+            leads,
             mail,
             synthetic=provider.synthetic,
             app_url=settings.public_url,

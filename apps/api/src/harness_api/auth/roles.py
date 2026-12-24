@@ -40,6 +40,9 @@ VIEWER_TOOLS = frozenset(
         "get_stock_forecast",
         "get_broker_holdings",  # the caller's own brokers only
         "get_forecast_rankings",
+        "get_daily_leads",
+        "get_lead_record",
+        "screen_stocks",
     }
 )
 

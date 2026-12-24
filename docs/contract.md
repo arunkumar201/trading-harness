@@ -358,6 +358,11 @@ where `sector` is written as in the rows. The web app shows the filters on a car
 save. `packages/harness/tests/screen_cases.json` keeps the filters of the chat and of the screen the same.
 With no model, the fixed rules don't use this tool yet.
 
+`get_daily_leads {day?}` gives the data of `GET /leads`, and `get_lead_record {limit: 1-50}` that of `GET /leads/record`. Both only
+read what the worker saved. A viewer, a goal and a person's own assistant (MCP) may use them, as they may `screen_stocks`. The
+titles of sources are marked as text from outside. With no model, "What are today's leads and why?" and "How did past leads do?"
+use them, and so does the fixed summary of a goal.
+
 A tool in the chat needs the same role as in `POST /tools/{name}`.
 
 In both modes, a `simulate` tool runs only when the person's own message in this turn asks for it.

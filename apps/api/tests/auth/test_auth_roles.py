@@ -415,6 +415,9 @@ READS: dict[str, dict[str, Any]] = {
     "get_stock_forecast": {"symbol": "ZELQORA"},
     "get_broker_holdings": {},
     "get_forecast_rankings": {},
+    "get_daily_leads": {},
+    "get_lead_record": {},
+    "screen_stocks": {"presets": ["near_high"]},
 }
 WRITES: dict[str, dict[str, Any]] = {
     "run_backtest": {},
@@ -432,7 +435,6 @@ WRITES: dict[str, dict[str, Any]] = {
     "list_audit_log": {},
     "propose_alert": {},
     "propose_watchlist_change": {},
-    "screen_stocks": {},
     "load_skill": {"name": "none"},
     "propose_memory": {"fact": "I am patient."},
 }

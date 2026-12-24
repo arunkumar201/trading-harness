@@ -208,6 +208,8 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_forecast": {"symbol": SYMBOL},
     "get_forecast_rankings": {},
     "screen_stocks": {"presets": ["near_high"]},
+    "get_daily_leads": {},
+    "get_lead_record": {},
 }
 
 

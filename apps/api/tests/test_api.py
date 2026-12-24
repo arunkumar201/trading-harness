@@ -56,6 +56,7 @@ async def test_services_and_tools(client: Client) -> None:
         "models",
         "proposals",
         "screener",
+        "leads",
         "brokers",
         "skills",
     }
@@ -96,6 +97,8 @@ async def test_services_and_tools(client: Client) -> None:
         "propose_alert",
         "propose_watchlist_change",
         "screen_stocks",
+        "get_daily_leads",
+        "get_lead_record",
         "load_skill",
         "propose_memory",
         "create_alert",

@@ -295,3 +295,34 @@ it("follows Back to the chat before", async () => {
   });
   await waitFor(() => expect(useChatStore.getState().messages).toHaveLength(0));
 });
+
+it("draws the daily leads with what speaks against them", async () => {
+  openPage([
+    step("get_daily_leads", {
+      day: "2026-12-22",
+      synthetic: true,
+      recorded_at: null,
+      unlisted_day: null,
+      issues: [],
+      leads: [
+        {
+          instrument_id: "NSE:AAA",
+          symbol: "AAA",
+          name: "AAA Limited",
+          rank: 1,
+          rules: ["breakout"],
+          reasons: ["Closed over its 20-day high."],
+          against: ["It has risen for five days."],
+          close: "100.50",
+          invalid_below: "95",
+          sources: [],
+        },
+      ],
+    }),
+  ]);
+  const card = await screen.findByRole("region", { name: "Stock leads of 22 Dec 2026" });
+  expect(within(card).getByRole("list", { name: "Reasons" })).toHaveTextContent("20-day high");
+  expect(within(card).getByRole("list", { name: "What speaks against it" })).toHaveTextContent(
+    "five days",
+  );
+});
