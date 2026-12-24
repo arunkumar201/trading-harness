@@ -156,6 +156,15 @@ it("opens the workspace when the backend does not answer", async () => {
   expect(await workspace()).toBeVisible();
 });
 
+it("says that an unknown address is no page, and leads to the workspace", async () => {
+  history.replaceState(null, "", "/portfolo");
+  const user = open({ getSession: async () => OPEN });
+  expect(await screen.findByRole("heading", { name: "There is no such page" })).toBeVisible();
+  expect(screen.queryByText("Chart")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Workspace" }));
+  await waitFor(() => expect(location.pathname).toBe("/workspace"));
+});
+
 it("signs out from the palette", async () => {
   const signOut = vi.fn(async () => {});
   const user = open({

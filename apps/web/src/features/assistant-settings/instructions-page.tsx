@@ -89,7 +89,9 @@ function SettingsForm({ saved }: { saved: AssistantSettings }) {
         />
       </div>
       <p className="text-muted-foreground">
-        Model: {saved.model ?? "none connected. Only commands such as /price work."}
+        Model:{" "}
+        {saved.model ??
+          "none connected. The assistant answers simple questions and commands such as /price, and uses these settings once a model is connected."}
       </p>
       {save.error && (
         <p role="alert" className="text-destructive">

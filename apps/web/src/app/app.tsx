@@ -18,7 +18,7 @@ import { LoadingState } from "@/components/panel-states";
 import { clearChatForSignIn } from "@/features/chat";
 import { AccountScreen, isAccountPath } from "@/features/account";
 import { ChoosePassword, FirstAdmin, NotSetUp, RequireTwoStep } from "@/features/auth/gates";
-import { InfoScreen, isInfoPath, isPublicPath } from "@/features/info";
+import { InfoScreen, isPublicPath } from "@/features/info";
 import { CompanyReturn } from "@/features/auth/company-return";
 import { ForgotPassword } from "@/features/auth/forgot-password";
 import { Join } from "@/features/auth/join";
@@ -33,6 +33,7 @@ import {
   isForgot,
   isOnTheWayIn,
   isSignIn,
+  isWorkspacePath,
   JOIN_PATH,
   navigate,
   nextPlace,
@@ -261,10 +262,11 @@ function Screen() {
     <>
       {isAccountPath(path) ? (
         <AccountScreen path={path} />
-      ) : isInfoPath(path) ? (
-        <InfoScreen path={path} />
-      ) : (
+      ) : isWorkspacePath(path) ? (
         <Workspace onSignedOut={signedOut} />
+      ) : (
+        // Also for an address that is no page: it says so and has a way back.
+        <InfoScreen path={path} />
       )}
       <SessionGuard />
     </>

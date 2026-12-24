@@ -414,13 +414,16 @@ export function LandingPage() {
 
               {/* Tile 3: 5 cols */}
               <article className="grid gap-5 rounded-2xl border border-border bg-card p-6 sm:p-8 lg:col-span-5">
-                <div className="flex items-center gap-3">
-                  <span className="grid size-9 place-items-center rounded-lg border border-border bg-background text-primary">
-                    <BotIcon aria-hidden className="size-4" strokeWidth={1.75} />
-                  </span>
-                  <h3 className="text-lg font-semibold tracking-tight">
-                    Multi-agent research with provenance
-                  </h3>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="grid size-9 place-items-center rounded-lg border border-border bg-background text-primary">
+                      <BotIcon aria-hidden className="size-4" strokeWidth={1.75} />
+                    </span>
+                    <h3 className="text-lg font-semibold tracking-tight">
+                      Multi-agent research with provenance
+                    </h3>
+                  </div>
+                  <Badge variant="sample">Sample claims</Badge>
                 </div>
                 <p className="text-sm leading-relaxed text-muted-foreground">
                   Bull, bear, and reviewer agents decompose NSE filings and news into source-linked
@@ -538,10 +541,11 @@ export function LandingPage() {
                   <div>
                     <div className="text-sm font-medium">India Cash Equities (NSE &amp; BSE)</div>
                     <div className="text-xs text-muted-foreground">
-                      Live market bars, corporate announcements, INR paise ledger &amp; cost models
+                      Daily prices, corporate announcements, INR paise ledger &amp; cost models.
+                      Sample data until a price source is connected
                     </div>
                   </div>
-                  <Badge variant="up">Active</Badge>
+                  <Badge variant="info">Available</Badge>
                 </div>
                 <div className="flex items-center justify-between rounded-xl border border-border bg-background p-3.5">
                   <div>

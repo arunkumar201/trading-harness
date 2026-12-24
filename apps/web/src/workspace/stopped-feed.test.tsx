@@ -1,14 +1,17 @@
 import { act, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { QuoteStreamHandlers } from "@/api/client";
 import { createHttpApi } from "@/api/http";
 import { eventStream, fakeBackend, META } from "@/api/http/fake-backend";
 import { createSampleApi } from "@/api/sample";
+import { AccountScreen } from "@/features/account";
 import { ChartPanel } from "@/features/chart";
+import { InfoScreen } from "@/features/info";
 import { ScreenerPanel } from "@/features/screener";
 import { OrderTicketPanel, PositionsPanel } from "@/features/trading";
 import { WatchlistPanel } from "@/features/watchlist";
-import { makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
+import { makeAccount, makeQuote, renderPanel, SAMPLE_META } from "@/test/render";
 
 import { usePreferences } from "./preferences";
 import { StatusMenu } from "./status-menu";
@@ -53,20 +56,23 @@ async function open() {
   return streams as [ReturnType<typeof eventStream>, ReturnType<typeof eventStream>];
 }
 
-it("says within 5 seconds that prices stopped, and shows the age of each", async () => {
+it("says that prices stopped when the stream goes quiet, and shows the age of each", async () => {
   const [stream] = await open();
   stream.send("quotes", batch(100));
   await wait();
   expect(screen.getByRole("button", { name: "Prices live" })).toBeVisible();
   expect(screen.queryByText(/^Stale/)).toBeNull();
-  // The connection stays open and even shows signs of life, but no price comes.
-  stream.raw(": ping\n\n");
-  await wait(5000);
+  // Quiet stocks on a stream that shows signs of life are no fault.
+  await wait(15_000);
+  stream.raw(": still working\n\n");
+  await wait(15_000);
+  expect(screen.getByRole("button", { name: "Prices live" })).toBeVisible();
+  expect(screen.queryByText(/^Stale/)).toBeNull();
+  // The connection stays open, but nothing at all comes.
+  await wait(6000);
   expect(screen.getByRole("button", { name: "Prices stopped" })).toBeVisible();
-  expect(row("TCS")).toHaveTextContent(/100\.00.*Stale [45] s/);
-  expect(row("INFY")).toHaveTextContent(/Stale [45] s/);
-  await wait(10_000);
-  expect(row("TCS")).toHaveTextContent(/Stale 1[45] s/);
+  expect(row("TCS")).toHaveTextContent(/100\.00.*Stale 3[56] s/);
+  expect(row("INFY")).toHaveTextContent(/Stale 3[56] s/);
   stream.send("quotes", batch(101));
   await wait();
   expect(screen.getByRole("button", { name: "Prices live" })).toBeVisible();
@@ -138,8 +144,39 @@ it("shows the age of a stopped price in every panel that has live prices", async
   );
   await wait(1000);
   expect(screen.queryByText(/^Stale/)).toBeNull();
-  await wait(5000);
+  await wait(21_000);
   for (const name of Object.keys(panels)) {
-    expect(within(screen.getByTestId(name)).queryAllByText(/^Stale \d s$/), name).not.toEqual([]);
+    expect(within(screen.getByTestId(name)).queryAllByText(/^Stale \d+ s$/), name).not.toEqual([]);
   }
+});
+
+describe("the sample badge beside the state of the prices", () => {
+  const sampleFeed = {
+    getAccount: async () => makeAccount(),
+    streamQuotes: (symbols: readonly string[], { onState, onQuotes }: QuoteStreamHandlers) => {
+      onState("live");
+      onQuotes({ quotes: symbols.map((symbol) => makeQuote(symbol, 100)), meta: SAMPLE_META });
+      return () => {};
+    },
+  };
+
+  it.each(["/account", "/help", "/status"])(
+    "shows on %s, which has no account strip",
+    async (path) => {
+      renderPanel(
+        path === "/account" ? <AccountScreen path={path} /> : <InfoScreen path={path} />,
+        sampleFeed,
+      );
+      await wait(1000);
+      const bar = within(screen.getByRole("banner"));
+      expect(bar.getByRole("button", { name: "Prices live" })).toBeVisible();
+      expect(bar.getByText("Sample market")).not.toHaveClass("hidden");
+    },
+  );
+
+  it("is left to the account strip in the workspace", async () => {
+    renderPanel(<StatusMenu />, sampleFeed);
+    await wait(1000);
+    expect(screen.queryByText("Sample market")).toBeNull();
+  });
 });

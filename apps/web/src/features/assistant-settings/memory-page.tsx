@@ -1,6 +1,6 @@
 import { Trash2Icon } from "lucide-react";
 
-import { useAssistantMemory, useRemoveAssistantFact } from "@/api/queries";
+import { useAssistantMemory, useRemoveAssistantFact, useServices } from "@/api/queries";
 import { ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 
@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 export function MemoryPage() {
   const { data, error, refetch } = useAssistantMemory();
   const remove = useRemoveAssistantFact();
+  const hasNoModel = useServices().data?.chat.mode === "commands";
   if (!data) {
     return error ? (
       <ErrorState error={error} onRetry={() => void refetch()} />
@@ -35,8 +36,9 @@ export function MemoryPage() {
         )}
         {data.facts.length === 0 && (
           <p className="text-muted-foreground">
-            Nothing yet. Tell the assistant, for example, "remember that I only trade large
-            companies".
+            {hasNoModel
+              ? "Nothing yet. Remembering needs an AI model, and none is connected."
+              : 'Nothing yet. Tell the assistant, for example, "remember that I only trade large companies".'}
           </p>
         )}
         <ul className="divide-y">

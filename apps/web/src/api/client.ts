@@ -120,6 +120,8 @@ export interface CallOptions {
 
 export interface QuoteStreamHandlers {
   onQuotes: (batch: QuoteBatch) => void;
+  /** The stream shows that it still works, also while no price changes. */
+  onAlive?: () => void;
   onState: (state: FeedState, detail?: string) => void;
 }
 

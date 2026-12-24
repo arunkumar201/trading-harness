@@ -28,22 +28,23 @@ function open(symbols = ["TCS"]) {
     subscriptions
       .at(-1)
       ?.onQuotes({ quotes: [makeQuote("TCS", last, { time: Date.now(), ...extra })], meta });
+  const ping = () => subscriptions.at(-1)?.onAlive?.();
   const say = (...args: Parameters<QuoteStreamHandlers["onState"]>) =>
     subscriptions.at(-1)?.onState(...args);
-  return { feed, send, say, status: () => feed.status.getState() };
+  return { feed, send, say, ping, status: () => feed.status.getState() };
 }
 
 describe("a feed that stops", () => {
-  it("is called stopped within 5 seconds, though the connection stays open", () => {
+  it("is called stopped once the stream says nothing at all, though the connection stays open", () => {
     const { feed, send, say, status } = open();
     say("live");
     send(100);
     vi.advanceTimersByTime(3000);
     send(101);
-    vi.advanceTimersByTime(3000);
+    vi.advanceTimersByTime(18_000);
     expect(status().state).toBe("live");
     expect(feed.staleFor("TCS")).toBeNull();
-    vi.advanceTimersByTime(2000);
+    vi.advanceTimersByTime(3000);
     expect(status()).toMatchObject({
       state: "stopped",
       detail: expect.stringMatching(/may be old/),
@@ -54,27 +55,41 @@ describe("a feed that stops", () => {
     expect(feed.staleFor("TCS")).toBeNull();
   });
 
-  it("doesn't take the same price sent again for a sign of life", () => {
-    const { send, say, status } = open();
+  it("is not called stopped for one quiet stock while the stream shows signs of life", () => {
+    const { feed, send, say, ping, status } = open();
     say("live");
-    for (let second = 0; second < 6; second++) {
-      send(100, { time: NOW });
+    send(100);
+    for (let second = 1; second <= 45; second++) {
       vi.advanceTimersByTime(1000);
+      if (second % 15 === 0) ping();
+      expect(status().state).toBe("live");
     }
-    expect(status().state).toBe("stopped");
+    expect(feed.staleFor("TCS")).toBeNull();
+    // The price itself still says how old it is, in time.
+    ping();
+    vi.advanceTimersByTime(16_000);
+    expect(feed.staleFor("TCS")).toBeGreaterThanOrEqual(60_000);
   });
 
-  it("stays stopped when the list of symbols changes", () => {
-    const { feed, send, say, status } = open();
+  it("is called stopped when the source calls every one of several prices stale", () => {
+    const { send, say, ping, status } = open(["ITC", "TCS"]);
     say("live");
-    send(100, { time: NOW });
-    vi.advanceTimersByTime(6000);
-    feed.watch(["ITC"]);
-    vi.advanceTimersByTime(50);
-    say("connecting");
-    say("live");
-    send(100, { time: NOW });
+    send(100);
+    send(200, { symbol: "ITC" });
+    send(100, { quality: "stale" });
+    expect(status().state).toBe("live");
+    send(200, { symbol: "ITC", quality: "stale" });
+    ping();
     expect(status().state).toBe("stopped");
+    send(101);
+    expect(status().state).toBe("live");
+  });
+
+  it("is not called stopped because the only stock it follows is stale", () => {
+    const { send, say, status } = open();
+    say("live");
+    send(100, { quality: "stale" });
+    expect(status().state).toBe("live");
   });
 
   it("leaves no clock running after close", () => {

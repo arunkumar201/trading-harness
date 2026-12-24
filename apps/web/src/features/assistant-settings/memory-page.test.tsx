@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 
 import { type HarnessApi } from "@/api/client";
+import type { ServicesData } from "@/api/types";
 import { renderPanel, signedInAs } from "@/test/render";
 
 import { MemoryPage } from ".";
@@ -19,4 +20,21 @@ it("lists what is remembered and deletes one", async () => {
   await user.click(await screen.findByRole("button", { name: "Delete: I am patient." }));
   await waitFor(() => expect(screen.queryByText("I am patient.")).not.toBeInTheDocument());
   expect(remove).toHaveBeenCalledWith("one");
+});
+
+it.each([
+  ["gemini", /"remember that I only trade large companies"/, /needs an AI model/],
+  ["commands", /needs an AI model/, /"remember that/],
+] as const)("with chat mode %s, asks only for what works", async (mode, shown, not) => {
+  renderPanel(<MemoryPage />, {
+    ...signedInAs("trader"),
+    getAssistantMemory: async () => ({ facts: [], most: 50 }),
+    getServices: async (): Promise<ServicesData> => ({
+      services: [],
+      chat: { mode, model: mode === "gemini" ? "gemini-3.8-flash" : null },
+      live_trading: false,
+    }),
+  });
+  expect(await screen.findByText(shown)).toBeVisible();
+  expect(screen.queryByText(not)).toBeNull();
 });

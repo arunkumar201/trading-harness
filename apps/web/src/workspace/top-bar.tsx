@@ -92,7 +92,7 @@ export function TopBar({
         </>
       )}
       {inWorkspace && <Divider />}
-      <StatusMenu />
+      <StatusMenu accountBelow={inWorkspace} />
       <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-1.5">
         <Divider />
         <TradingControls />
