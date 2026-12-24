@@ -292,6 +292,8 @@ export const useForecastRankings = (horizon: number, allowExperimental: boolean)
     queryKey: keys.forecastRankings(horizon, allowExperimental),
     queryFn: ({ signal }) => api.getForecastRankings(horizon, allowExperimental, { signal }),
     staleTime: MINUTE,
+    // The first ones come while the page is open, once a model is trained.
+    refetchInterval: ({ state }) => (state.data?.model ? false : MINUTE / 2),
   });
 };
 
@@ -301,6 +303,7 @@ export const useForecasts = (symbol: string, horizon: number) => {
     queryKey: keys.forecasts(symbol, horizon),
     queryFn: ({ signal }) => api.getForecasts(symbol, horizon, { signal }),
     staleTime: MINUTE,
+    refetchInterval: ({ state }) => (state.data?.models.length ? false : MINUTE / 2),
   });
 };
 

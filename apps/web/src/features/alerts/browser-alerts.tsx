@@ -74,7 +74,7 @@ export function BrowserAlerts() {
       </div>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t px-2.5 py-1.5 text-xs text-muted-foreground">
         <p>
-          The backend can&apos;t keep alerts now, so they are kept in this browser and checked only
+          The server can&apos;t keep alerts now, so they are kept in this browser and checked only
           while this page is open. Close it and they stop. Alerts on volume and indicators need a
           backend with live prices.
         </p>

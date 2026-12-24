@@ -62,7 +62,7 @@ class ForecastConnector:
             return Health.OK, f"Models in use: {stages['active']}."
         if stages["shadow"]:
             return Health.DEGRADED, f"Models on trial, none proven yet: {stages['shadow']}."
-        return Health.NOT_CONFIGURED, "No forecast model is in use yet."
+        return Health.NOT_CONFIGURED, await self._reader.why_none()
 
     async def _forecast(self, asked: ForecastInput) -> ToolResult:
         found = await self._reader.stock(asked.symbol, asked.horizon)
@@ -76,6 +76,7 @@ class ForecastConnector:
                 "symbol": found.symbol,
                 "forecasts": [_answer(view, models[view.model_id]) for view in found.forecasts],
                 "without": [refused.model_dump(mode="json") for refused in found.without],
+                "why_none": None if said else await self._reader.why_none(),
             },
             source="Saved forecasts",
             as_of=max(days).isoformat() if days else None,

@@ -43,7 +43,6 @@ it("shows each limit with its use as a bar and a number, and the version", async
   expect(screen.getByText("₹1,234.50 of ₹30,000.00")).toBeVisible();
   expect(screen.getByText("Limits version 3")).toBeVisible();
   expect(screen.getByText("Trading is allowed")).toBeVisible();
-  expect(screen.getByText("Paper money")).toBeVisible();
 });
 
 it("says in words when a limit is close or reached", async () => {

@@ -438,7 +438,12 @@ export type ForecastRankings = From<
   | "left_out"
   | "without_forecast"
   | "synthetic",
-  { model: ForecastModel | null; bullish: RankedForecast[]; bearish: RankedForecast[] }
+  {
+    model: ForecastModel | null;
+    bullish: RankedForecast[];
+    bearish: RankedForecast[];
+    nearest: ForecastView[];
+  }
 >;
 
 // Alerts kept by the backend ---------------------------------------------------------------------

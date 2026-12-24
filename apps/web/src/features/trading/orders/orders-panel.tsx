@@ -8,7 +8,6 @@ import { useRefusal } from "@/api/roles";
 import type { AccountSnapshot, OrderView } from "@/api/types";
 import { ExportButton, readPages } from "@/components/export-button";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
-import { SampleBadge } from "@/components/sample-badge";
 import { SpacerRow } from "@/components/spacer-row";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -94,7 +93,6 @@ export function OrdersPanel() {
           ))}
         </ToggleGroup>
         <span className="flex items-center gap-1">
-          <SampleBadge label="Paper money" className="lg:hidden" />
           <ExportButton
             what={filter === "all" ? "orders" : `${filter} orders`}
             fileName={filter === "all" ? "orders" : `orders-${filter}`}
