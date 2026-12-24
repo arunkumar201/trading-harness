@@ -28,6 +28,7 @@ _HALTED = b"halted\n"
 # What the audit log says after "system:".
 BY_COMMAND = "halt.sh"
 BY_FILE = "halt-file"
+BY_SERVER = (f"system:{BY_COMMAND}", f"system:{BY_FILE}")
 
 
 def clean(text: str, default: str) -> str:
@@ -120,7 +121,7 @@ class Halt:
 
 
 def ask(folder: Path, reason: str, seconds: float = ANSWER_SECONDS) -> bool:
-    """Tell ``core`` to halt. True once it says that the halt is saved."""
+    """Tell ``core`` to halt. True once it says that the halt is saved for every account."""
     deadline = time.monotonic() + seconds
     try:
         with socket.socket(socket.AF_UNIX) as core:
@@ -146,7 +147,7 @@ def write_file(folder: Path, reason: str) -> None:
 
 
 def main(arguments: list[str]) -> int:
-    """0: core has halted. 3: it didn't answer, so the file is there. 1: neither worked."""
+    """0: every account has halted. 3: core didn't confirm it, so the file is there. 1: neither."""
     folder = Path(os.environ.get("CORE_RUN_DIR") or "data/run")
     reason = clean(" ".join(arguments), "Stopped by a command.")
     if ask(folder, reason):
@@ -158,8 +159,8 @@ def main(arguments: list[str]) -> int:
         print(f"NOT HALTED: core doesn't answer, and {folder}/HALT: {error}", file=sys.stderr)
         return 1
     print(
-        f"core didn't answer, so {folder}/HALT is there now. If core runs, it halts within about a"
-        " second. If not, it halts when it starts.",
+        f"core didn't confirm that every account stopped, so {folder}/HALT is there now. If core"
+        " runs, it halts within about a second. If not, it halts when it starts.",
         file=sys.stderr,
     )
     return 3

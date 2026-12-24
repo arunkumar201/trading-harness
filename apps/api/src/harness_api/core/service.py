@@ -34,6 +34,7 @@ from harness.paper import Clock, OrderTicket, utc_now
 from harness.tools import ToolError
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
 from pydantic import ValidationError
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
@@ -54,21 +55,29 @@ from harness_api.core.commands import (
     not_writer,
 )
 from harness_api.core.execution import Execution
-from harness_api.core.halt import BY_COMMAND, Halt
+from harness_api.core.halt import BY_COMMAND, BY_SERVER, Halt
 from harness_api.core.india import indian_rules
 from harness_api.core.lease import Lease, LeaseLost
 from harness_api.core.recovery import Recovery, explain, refuse
 from harness_api.core.relay import OutboxRelay
 from harness_api.core.repository import Repository
-from harness_api.db import create_engine, create_sessions, is_database_down, migrate
+from harness_api.db import (
+    AuditRow,
+    PaperAccountRow,
+    create_engine,
+    create_sessions,
+    is_database_down,
+    migrate,
+)
 from harness_api.http import DATABASE_DOWN, ApiError, error_response, json_response
 from harness_api.intraday import LOOK_SECONDS, heard_prices, sample_trades
 from harness_api.organisations import Organisations
-from harness_api.paper import PaperService
+from harness_api.paper import PaperService, account_id_of
 from harness_api.prices import price_provider
 from harness_api.runtime import settle
 from harness_api.settings import Settings
 from harness_api.telemetry import configure_logging, configure_tracing
+from harness_api.tenancy import across
 
 log = structlog.get_logger("harness_api.core")
 
@@ -167,6 +176,8 @@ class Core:
         try:
             await self.recovery.run()
             await self.halt.check()  # before anything can trade
+            if (reason := await self._missed_stop()) is not None:
+                await self.stop_trading(BY_COMMAND, reason)
             self.limits_version = await self.paper.apply(
                 lambda account: account.limits.version, "limits.load"
             )
@@ -307,6 +318,43 @@ class Core:
         with acting_as(self._itself(session=by)):
             await self.paper.set_trading_state("HALTED", reason)
         log.warning("trading_halted", by=by, reason=reason)
+
+    async def _missed_stop(self) -> str | None:
+        """Why the server stopped everyone while this account was closed, or wasn't there yet.
+
+        It counts until a person starts the first account again.
+        """
+        if self.organisation_id == FIRST_ORGANISATION:
+            return None
+        row, account = AuditRow, PaperAccountRow
+        first = account_id_of(FIRST_ORGANISATION, self.paper.provider.name)
+        with acting_as(Caller(organisation_id=FIRST_ORGANISATION)):
+            async with self.paper.sessions() as session:
+                state = await session.scalar(select(account.state).where(account.id == first))
+        # Usually it isn't stopped, and then the whole log need not be searched.
+        if (state or {}).get("trading_state", {}).get("state") != "HALTED":
+            return None
+        with across("audit"):
+            async with self.paper.sessions() as session:
+                started = row.action.in_(("trading.active", "trading.reducing"))
+                last = await session.scalar(
+                    select(row)
+                    .where(row.target == first, or_(row.actor.in_(BY_SERVER), started))
+                    .order_by(row.seq.desc())
+                    .limit(1)
+                )
+                if last is None or last.actor not in BY_SERVER:
+                    return None
+                decided_since = await session.scalar(
+                    select(row.seq)
+                    .where(
+                        row.target == self.paper.account_id,
+                        row.action.startswith("trading."),
+                        row.seq > last.seq,
+                    )
+                    .limit(1)
+                )
+        return None if decided_since is not None else last.reason
 
     async def _handle(self, request: Request) -> Any:
         if request.sender.organisation_id != self.organisation_id:  # ``create_app`` picks by it

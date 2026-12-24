@@ -2,7 +2,7 @@
 # Stops all paper trading and cancels the working orders. Needs only the core process: no web app,
 # API, Redis or AI model. It can't start trading again: see docs/runbooks/kill-switch.md.
 #
-#   scripts/halt.sh "reason"   0: halted. 3: core didn't answer, and a halt file waits for it. 1: failed
+#   scripts/halt.sh "reason"   0: halted. 3: core didn't confirm it, and a halt file waits. 1: failed
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
 

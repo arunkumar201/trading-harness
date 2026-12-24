@@ -1072,7 +1072,8 @@ A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/o
 
 Each account has its own queue, limits and recovery. An order goes to the account of the sender's organisation, which the API
 takes from the session. A new organisation's account opens within a few seconds, and until then, or while the organisation is
-suspended, its commands get 503 `not_writer`. A stop in the app stops one account; `scripts/halt.sh` and the halt file stop all.
+suspended, its commands get 503 `not_writer`. A stop in the app stops one account; `scripts/halt.sh` and the halt file stop all,
+also an account that opens later: see the [runbook](runbooks/kill-switch.md).
 `/readyz` is 200 or 503 for the first account, so that no customer's account gets the process restarted. `accounts_not_ready`, and the
 metric `core_accounts_not_ready`, count the others that take no orders or whose books differ.
 
