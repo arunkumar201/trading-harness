@@ -9,7 +9,7 @@ import { Fragment, useEffect, useId, useState } from "react";
 
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatSession, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { DraftCard } from "./draft-card";
@@ -178,7 +178,7 @@ function Details({
 
 function sourceLine(source: string, asOf: string | null): string {
   if (!asOf) return source;
-  const when = /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? formatDate(asOf) : formatDateTime(asOf);
+  const when = /^\d{4}-\d{2}-\d{2}$/.test(asOf) ? formatSession(asOf) : formatDateTime(asOf);
   return `${source}, ${when}`;
 }
 

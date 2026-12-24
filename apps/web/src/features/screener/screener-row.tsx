@@ -4,6 +4,7 @@ import { memo, type KeyboardEvent } from "react";
 import { PriceMarks } from "@/components/live-price";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
+import { useDisplay } from "@/lib/display";
 import { labelOf, tickerOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 
@@ -43,6 +44,7 @@ export const ScreenerTableRow = memo(function ScreenerTableRow({
   onKeyDown,
   onToggleWatch,
 }: Props) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
   const { symbol, name } = item;
   const tabIndex = tabbable ? 0 : -1;
   return (

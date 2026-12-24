@@ -7,7 +7,8 @@ import {
 } from "nuqs";
 import { useCallback, useMemo } from "react";
 
-import { EXCHANGES } from "@/lib/instrument";
+import { useDisplay } from "@/lib/display";
+import { EXCHANGES, type Exchange } from "@/lib/instrument";
 import { parseAsSortBy } from "@/lib/sort-param";
 
 import { NO_FILTERS, PRESETS, SORT_KEYS, togglePreset, type Filters, type Sort } from "./screen";
@@ -24,17 +25,16 @@ const textUpTo = (longest: number) =>
   });
 
 const PARAMS = {
-  screen_exchange: parseAsStringLiteral([...EXCHANGES, ALL]).withDefault(
-    NO_FILTERS.exchange ?? ALL,
-  ),
+  // With none, the market that this person chose to open first.
+  screen_exchange: parseAsStringLiteral([...EXCHANGES, ALL]),
   screen_text: textUpTo(LONGEST_TEXT).withDefault(NO_FILTERS.text),
   screen_sector: textUpTo(LONGEST_SECTOR),
   screen_presets: parseAsArrayOf(parseAsStringLiteral(PRESETS.map(({ id }) => id))).withDefault([]),
   screen_sort: parseAsSortBy(SORT_KEYS).withDefault(DEFAULT_SORT),
 };
 
-const toFilters = (url: inferParserType<typeof PARAMS>): Filters => ({
-  exchange: url.screen_exchange === ALL ? null : url.screen_exchange,
+const toFilters = (url: inferParserType<typeof PARAMS>, first: Exchange): Filters => ({
+  exchange: url.screen_exchange === ALL ? null : (url.screen_exchange ?? first),
   text: url.screen_text,
   sector: url.screen_sector,
   // An address can name one twice, or two that shut each other out. The buttons never do.
@@ -44,17 +44,20 @@ const toFilters = (url: inferParserType<typeof PARAMS>): Filters => ({
 /** The screener's filters and order. They live in the address, so a link shows the same list. */
 export function useScreen() {
   const [url, setUrl] = useQueryStates(PARAMS);
-  const filters = useMemo(() => toFilters(url), [url]);
+  const first = useDisplay((state) => state.market);
+  const filters = useMemo(() => toFilters(url, first), [url, first]);
   const change = useCallback(
     (next: Filters, sort?: Sort) =>
       void setUrl({
-        screen_exchange: next.exchange ?? ALL,
+        // A link to any other than the usual one says so.
+        screen_exchange:
+          next.exchange === first && first === NO_FILTERS.exchange ? null : (next.exchange ?? ALL),
         screen_text: next.text,
         screen_sector: next.sector,
         screen_presets: [...next.presets],
         ...(sort && { screen_sort: sort }),
       }),
-    [setUrl],
+    [setUrl, first],
   );
   const setSort = useCallback((sort: Sort) => void setUrl({ screen_sort: sort }), [setUrl]);
   return { filters, sort: url.screen_sort, change, setSort };

@@ -12,7 +12,7 @@ import type { DataFreshness, StatusData, StatusPart } from "@/api/types";
 import { LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatDateTime, formatTime, withPlainDates } from "@/lib/format";
+import { formatSession, formatDateTime, formatTime, withPlainDates } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 type Look = readonly [LucideIcon, string, string];
@@ -69,7 +69,8 @@ export function StatusPage() {
             {words}
           </p>
           <p className="text-muted-foreground">
-            Checked at {formatTime(data.checked_at)} IST. It looks again every half minute.
+            Checked at {formatTime(data.checked_at, { zoneName: true })}. It looks again every half
+            minute.
           </p>
           {error && (
             <p role="alert" className="text-destructive">
@@ -129,8 +130,8 @@ function Fresh({ item: { title, state, as_of, at, detail } }: { item: DataFreshn
         )}
       </p>
       <div>
-        {as_of && <p>Up to {formatDate(as_of)}</p>}
-        {at && !as_of && <p>Newest at {formatDateTime(at)} IST</p>}
+        {as_of && <p>Up to {formatSession(as_of)}</p>}
+        {at && !as_of && <p>Newest at {formatDateTime(at, { zoneName: true })}</p>}
         <p className="text-muted-foreground">{detail}</p>
       </div>
     </li>

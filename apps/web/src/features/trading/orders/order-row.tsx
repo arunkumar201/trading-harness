@@ -8,6 +8,7 @@ import { useRefusal } from "@/api/roles";
 import type { OrderView } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
+import { useDisplay, zoneTitle } from "@/lib/display";
 import { formatDate, formatDateTime, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { canCancel, orderName, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { toNumber } from "@/lib/money";
@@ -24,6 +25,7 @@ export const OrderRow = memo(function OrderRow({
   index: number;
   rowRef: Ref<HTMLTableRowElement> | undefined;
 }) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
   // The backend tries a waiting order at a close. The sample tries it at every price.
   const triedAtClose = useApi().kind === "api";
   const note =
@@ -31,7 +33,7 @@ export const OrderRow = memo(function OrderRow({
   return (
     <tr ref={rowRef} data-index={index} aria-rowindex={index + 2}>
       <td className="hidden text-muted-foreground @md:table-cell">
-        <time dateTime={order.placed_at} title={`${formatDate(order.placed_at)} IST`}>
+        <time dateTime={order.placed_at} title={`${formatDate(order.placed_at)} ${zoneTitle()}`}>
           {formatDateTime(order.placed_at)}
         </time>
       </td>

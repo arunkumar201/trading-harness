@@ -3,7 +3,7 @@ import type { ForecastModel, ForecastRankings, ForecastView, RankedForecast } fr
 import { NotAdvice } from "@/components/not-advice";
 import { SampleBadge } from "@/components/sample-badge";
 import { formatChance, formatReturn, sessionsText, shortRecord } from "@/lib/forecast-words";
-import { formatDate, toneClass } from "@/lib/format";
+import { formatSession, toneClass } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { usePreferences } from "@/workspace/preferences";
@@ -77,7 +77,7 @@ function About({ rankings }: { rankings: ForecastRankings }) {
         <>
           <p>{shortRecord(model.track_record)}</p>
           <p className="text-xs text-muted-foreground">
-            {considered} stocks checked{as_of && ` on prices up to ${formatDate(as_of)}`}.
+            {considered} stocks checked{as_of && ` on prices up to ${formatSession(as_of)}`}.
             {leftOut && ` Left out: ${leftOut}.`}
             {without_forecast > 0 && ` ${without_forecast} without a forecast.`}
           </p>

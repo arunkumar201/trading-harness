@@ -3,7 +3,7 @@ import type { ForecastRankings, RankedForecast, StockForecasts } from "@/api/typ
 import { NotAdvice } from "@/components/not-advice";
 import { SymbolName } from "@/components/symbol-name";
 import { formatChance, formatReturn, sessionsText, shortRecord } from "@/lib/forecast-words";
-import { formatDate, formatInr, formatPrice, formatQuantity } from "@/lib/format";
+import { formatSession, formatInr, formatPrice, formatQuantity } from "@/lib/format";
 import { toKey } from "@/lib/instrument";
 import { plainReading } from "@/lib/reading-words";
 import { usePreferences } from "@/workspace/preferences";
@@ -188,7 +188,7 @@ export function ForecastView({ data }: { data: StockForecasts }) {
               <p className="text-xs text-muted-foreground">
                 {model ? shortRecord(model.track_record) : "Its track record is missing."} Expected
                 return after costs {formatReturn(forecast.net_expected_return)}. Made for{" "}
-                {formatDate(forecast.target_day)}.
+                {formatSession(forecast.target_day)}.
                 {forecast.model_retired && " This model is retired, so don't rely on it."}
               </p>
             </li>

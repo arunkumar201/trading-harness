@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 import type { Quote } from "@/api/types";
 import {
-  formatDate,
+  formatSession,
   formatPercent,
   formatPrice,
   formatSignedPrice,
@@ -75,7 +75,7 @@ export function CloseNote({ symbol, className }: LiveProps) {
   if (time === null) return null;
   return (
     <span className={cn("text-xs text-muted-foreground", className)}>
-      Close of {formatDate(time)}
+      Close of {formatSession(time)}
     </span>
   );
 }

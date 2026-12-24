@@ -4,7 +4,7 @@ import { useRisk } from "@/api/queries";
 import { useRefusal, useIsAdmin } from "@/api/roles";
 import type { LimitUse, RiskData } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
-import { formatDate, formatPercent } from "@/lib/format";
+import { formatSession, formatPercent } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 
@@ -38,7 +38,7 @@ export function RiskPanel({ actions }: { actions?: ReactNode }) {
           {STATE[data.trading_state]}
         </span>
         <span>Limits version {data.limits_version}</span>
-        <span className="text-muted-foreground">Prices of {formatDate(data.as_of)}</span>
+        <span className="text-muted-foreground">Prices of {formatSession(data.as_of)}</span>
         {actions && <span className="ml-auto">{actions}</span>}
         {data.trading_state_reason && <span className="w-full">{data.trading_state_reason}</span>}
         {isRefetchError && (

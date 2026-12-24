@@ -979,8 +979,12 @@ export type SavedWorkspace = From<
     arrangement: From<"WorkspaceArrangement", "sections" | "sizes"> | null;
     watchlists: NamedWatchlist[];
     screens: SavedScreen[];
+    display: DisplayChoice | null;
   }
 >;
+
+/** How a person reads times and numbers. A null takes the company's value. */
+export type DisplayChoice = From<"WorkspaceDisplay", "time_zone" | "numbers" | "first_market">;
 
 /** `workspace` is null, and `version` 0, until this person saved one. */
 export type WorkspaceState = From<"WorkspaceView", "version", { workspace: SavedWorkspace | null }>;

@@ -10,7 +10,7 @@ import type { ReactNode } from "react";
 
 import type { useAnalysisEvents, useLiveAnalysis } from "@/api/analysis-queries";
 import type { LiveAnalysis, Technicals, Trend } from "@/api/http/analysis-shapes";
-import { formatDate, formatDateTime, formatPrice, formatTime } from "@/lib/format";
+import { formatDate, formatSession, formatDateTime, formatPrice, formatTime } from "@/lib/format";
 import { plainReading } from "@/lib/reading-words";
 
 import { Figure, More, QueryNote, Section } from "./parts";
@@ -47,8 +47,10 @@ export function ReadingSection({ query, events, sample }: Props) {
 
 /** A closed market is not an old price, so the two have different words. */
 function State({ status, session, price_time }: LiveAnalysis) {
-  if (status === "closed") return `Closed. Close of ${formatDate(session)}`;
-  const time = price_time ? `${formatTime(price_time)} IST` : formatDate(session);
+  if (status === "closed") return `Closed. Close of ${formatSession(session)}`;
+  const time = price_time
+    ? `${formatTime(price_time, { zoneName: true })}`
+    : formatSession(session);
   if (status === "live") return `Live, ${time}`;
   return <span className="font-semibold text-foreground">Stale. Last price {time}</span>;
 }

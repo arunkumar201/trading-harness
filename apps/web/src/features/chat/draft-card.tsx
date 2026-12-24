@@ -7,7 +7,13 @@ import { useRefusal } from "@/api/roles";
 import type { AccountSnapshot, OrderDraft, OrderType } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatInr, formatInrWhole, formatPercent, formatQuantity, formatTime } from "@/lib/format";
+import {
+  formatInr,
+  formatInrWhole,
+  formatPercent,
+  formatQuantity,
+  formatDeadline,
+} from "@/lib/format";
 import { exchangeOf, tickerOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
 import { orderName, outcomeText, SIDE_WORD, statusWord } from "@/lib/order-words";
@@ -217,7 +223,7 @@ function describe(shown: Shown, expiresAt: string): { text: string; bad?: boolea
     case "waiting":
       // Also true for a draft that was confirmed somewhere else, which this page can't know.
       return {
-        text: `Placed only if you confirm, and only once. Open until ${formatTime(expiresAt)} IST.`,
+        text: `Placed only if you confirm, and only once. Open until ${formatDeadline(expiresAt)}.`,
       };
     case "sending":
       return { text: "Sending the paper order." };

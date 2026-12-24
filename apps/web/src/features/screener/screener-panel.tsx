@@ -6,7 +6,7 @@ import { ColumnPicker } from "@/components/column-picker";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatQuantity, formatTime } from "@/lib/format";
+import { formatSession, formatQuantity, formatTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { COLUMNS } from "./columns";
@@ -104,7 +104,7 @@ export function ScreenerPanel() {
           role={refreshFailed ? "alert" : undefined}
         >
           {refreshFailed && "Refresh failed. "}
-          Filters use the close of {formatDate(meta?.as_of ?? loadedAt)}
+          Filters use the close of {formatSession(meta?.as_of ?? loadedAt)}
           {/* In view and not only in the hint: who misses a stock here must learn why. */}
           {issues.map((issue) => `. ${issue}`)}
         </span>

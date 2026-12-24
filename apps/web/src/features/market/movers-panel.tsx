@@ -6,7 +6,7 @@ import { SymbolName } from "@/components/symbol-name";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { NO_FILTERS } from "@/features/screener/screen";
 import { useScreen } from "@/features/screener/url-params";
-import { formatDate, formatPrice, formatQuantity } from "@/lib/format";
+import { formatSession, formatPrice, formatQuantity } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { useIntents, usePreferences } from "@/workspace/preferences";
 
@@ -59,7 +59,7 @@ export function MoversPanel() {
               </span>
             )}
             {data.meta.as_of
-              ? `Change at the close of ${formatDate(data.meta.as_of)}`
+              ? `Change at the close of ${formatSession(data.meta.as_of)}`
               : "No session yet"}
           </p>
         </>

@@ -1,18 +1,27 @@
 /**
  * Every number and date the workspace shows goes through here. Where no currency, style or zone is
- * asked for, that means rupees, Indian grouping and IST.
+ * asked for, that means rupees and what the person chose, which is Indian grouping and IST at first.
  */
 
 import type { Money } from "@/api/types";
 
-export const IST = "Asia/Kolkata";
+import { IST, useDisplay, type NumberStyle } from "./display";
+
 const MISSING = "–";
 
-const price = new Intl.NumberFormat("en-IN", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
+const LOCALE = { indian: "en-IN", western: "en-US" } as const satisfies Record<NumberStyle, string>;
+
+const inBoth = (options: Intl.NumberFormatOptions): Record<NumberStyle, Intl.NumberFormat> => ({
+  indian: new Intl.NumberFormat(LOCALE.indian, options),
+  western: new Intl.NumberFormat(LOCALE.western, options),
 });
-const whole = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
+const prices = inBoth({ minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const wholes = inBoth({ maximumFractionDigits: 0 });
+const shorts = inBoth({ maximumFractionDigits: 1 });
+
+const chosen = (): NumberStyle => useDisplay.getState().numbers;
+const price = { format: (value: Digits) => prices[chosen()].format(value) };
+const whole = { format: (value: Digits) => wholes[chosen()].format(value) };
 
 type Maybe = number | null | undefined;
 /** A number, or an amount as the API sends it. Text is formatted as it stands, never as a number. */
@@ -44,10 +53,11 @@ export function formatPrice(value: Amount): string {
 const moneyFormats = new Map<string, Intl.NumberFormat>();
 
 function moneyFormat(code: string, isWhole: boolean): Intl.NumberFormat {
-  const key = `${code} ${isWhole}`;
+  const style = useDisplay.getState().money ?? (code === "INR" ? "indian" : "western");
+  const key = `${code} ${isWhole} ${style}`;
   let format = moneyFormats.get(key);
   if (!format) {
-    format = new Intl.NumberFormat(code === "INR" ? "en-IN" : "en-US", {
+    format = new Intl.NumberFormat(LOCALE[style], {
       style: "currency",
       currency: code,
       // The code for "no currency" has the sign ¤, which tells a reader nothing.
@@ -61,7 +71,7 @@ function moneyFormat(code: string, isWhole: boolean): Intl.NumberFormat {
 
 /**
  * Money with the sign, the decimals and the grouping of its currency: ₹1,00,000.00, $100,000.00 or
- * ¥100,000. A code without a sign, or one that nobody knows, stands in front of the number.
+ * ¥100,000. Someone who chose a number style gets that grouping for every currency. A code without a sign, or one that nobody knows, stands in front of the number.
  * `whole` leaves out the paise or cents, and `signed` gives a gain its plus.
  */
 export function formatMoney(
@@ -113,31 +123,24 @@ export function formatQuantity(value: Maybe): string {
   return isNumber(value) ? whole.format(value) : MISSING;
 }
 
-const compact = {
-  indian: {
-    number: new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }),
-    units: [
-      [1e7, "Cr"],
-      [1e5, "L"],
-      [1e3, "K"],
-    ],
-  },
-  western: {
-    number: new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }),
-    units: [
-      [1e9, "B"],
-      [1e6, "M"],
-      [1e3, "K"],
-    ],
-  },
-} as const;
+const UNITS: Record<NumberStyle, readonly (readonly [number, string])[]> = {
+  indian: [
+    [1e7, "Cr"],
+    [1e5, "L"],
+    [1e3, "K"],
+  ],
+  western: [
+    [1e9, "B"],
+    [1e6, "M"],
+    [1e3, "K"],
+  ],
+};
 
 /** Short volumes and values: 12.4 L and 3.1 Cr, or 1.2 M and 31 M in the western style. */
-export function formatCompact(value: Maybe, style: keyof typeof compact = "indian"): string {
+export function formatCompact(value: Maybe, style: NumberStyle = chosen()): string {
   if (!isNumber(value)) return MISSING;
-  const { number, units } = compact[style];
-  const unit = units.find(([size]) => Math.abs(value) >= size);
-  return unit ? `${number.format(value / unit[0])} ${unit[1]}` : whole.format(value);
+  const unit = UNITS[style].find(([size]) => Math.abs(value) >= size);
+  return unit ? `${shorts[style].format(value / unit[0])} ${unit[1]}` : wholes[style].format(value);
 }
 
 type When = string | number | Date | null | undefined;
@@ -160,7 +163,7 @@ function shortZoneName(date: Date, zone: string): string {
 
 function format(
   value: When,
-  { zone = IST, zoneName = false }: ZoneOptions,
+  { zone = useDisplay.getState().zone, zoneName = false }: ZoneOptions,
   options: Intl.DateTimeFormatOptions,
 ): string {
   if (value === null || value === undefined || value === "") return MISSING;
@@ -180,7 +183,13 @@ export function formatDate(value: When, zone: Pick<ZoneOptions, "zone"> = {}): s
   });
 }
 
-/** 14:05:09, in IST unless asked otherwise */
+/**
+ * The day of a trading session: the exchange's own, wherever the reader is. Use it for every "close
+ * of" and "prices up to", whose moment can fall on another day elsewhere.
+ */
+export const formatSession = (value: When): string => formatDate(value, { zone: IST });
+
+/** 14:05:09, in the person's zone unless asked otherwise */
 export function formatTime(value: When, zone: ZoneOptions = {}): string {
   return format(value, zone, {
     hour: "2-digit",
@@ -190,7 +199,14 @@ export function formatTime(value: When, zone: ZoneOptions = {}): string {
   });
 }
 
-/** 22 Dec, 14:05, in IST unless asked otherwise */
+/** 14:05:09 IST. For a reader elsewhere the exchange's time stands behind: 03:35:09 EST (14:05:09 IST) */
+export function formatDeadline(value: When): string {
+  const exchange = formatTime(value, { zone: IST, zoneName: true });
+  const mine = formatTime(value, { zoneName: true });
+  return mine === exchange ? mine : `${mine} (${exchange})`;
+}
+
+/** 22 Dec, 14:05, in the person's zone unless asked otherwise */
 export function formatDateTime(value: When, zone: ZoneOptions = {}): string {
   return format(value, zone, {
     day: "numeric",

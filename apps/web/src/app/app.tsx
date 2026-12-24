@@ -46,6 +46,7 @@ import {
 import { LiveFeed } from "@/live/feed";
 import { FeedContext } from "@/live/hooks";
 import { useDark } from "@/workspace/theme";
+import { useDisplaySync } from "@/workspace/use-display-sync";
 import { Workspace } from "@/workspace/workspace";
 
 const MAX_RETRIES = 2;
@@ -127,6 +128,7 @@ function Screen() {
   // still being saved.
   const [savingCodes, setSavingCodes] = useState(false);
   const gate = savingCodes ? "two-step" : gateOf(data, !skipped || path === "/setup");
+  useDisplaySync(gate === null && data !== undefined);
   const wasIn = useRef(false);
   // What this browser keeps changes hands before any screen of the new person shows.
   const person = personOf(data);

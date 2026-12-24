@@ -6,6 +6,7 @@ import { useAccount, useBars, useEvents, useRefreshBars } from "@/api/queries";
 import type { AccountSnapshot, BarSeries } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
+import { useDisplay } from "@/lib/display";
 import { labelOf, tickerOf } from "@/lib/instrument";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
@@ -20,6 +21,11 @@ const NEWS_ON_CHART = 100;
 
 /** Candles, indicators, news and paper orders for the selected symbol, moving with live prices. */
 export function ChartPanel() {
+  // The canvas keeps the texts that it drew, so another number style needs a new one.
+  return <StockChart key={useDisplay((state) => state.numbers)} />;
+}
+
+function StockChart() {
   const symbol = usePreferences((state) => state.symbol);
   const timeframe = usePreferences((state) => state.timeframe);
   const chart = useRef<ChartHandle>(null);

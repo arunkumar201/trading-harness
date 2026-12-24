@@ -5,7 +5,7 @@ import { useAccountIsSample, useOverview, useRegime } from "@/api/queries";
 import type { MarketOverview, MarketRegime } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatPercent, formatQuantity } from "@/lib/format";
+import { formatSession, formatPercent, formatQuantity } from "@/lib/format";
 
 import { ChangePct } from "./change";
 
@@ -43,7 +43,7 @@ export function MarketStrip() {
         />
       )}
       <span className="ml-auto flex shrink-0 items-center gap-2 text-muted-foreground max-lg:order-1">
-        {meta && (meta.as_of ? `Close of ${formatDate(meta.as_of)}` : "No session yet")}
+        {meta && (meta.as_of ? `Close of ${formatSession(meta.as_of)}` : "No session yet")}
         {meta?.synthetic && !saidAbove && <SampleBadge label="Sample" />}
       </span>
     </section>

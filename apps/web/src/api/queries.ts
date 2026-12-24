@@ -151,14 +151,13 @@ export const useCompanyLogin = () => {
 };
 
 /** Where the company is and what it trades. */
-export const useCompanySettings = () => {
-  const api = useApi();
-  return useQuery({
+export const companySettings = (api: HarnessApi) =>
+  queryOptions({
     queryKey: keys.companySettings,
     queryFn: ({ signal }) => api.getCompanySettings({ signal }),
     refetchOnWindowFocus: false, // as above
   });
-};
+export const useCompanySettings = () => useQuery(companySettings(useApi()));
 
 /** Before anyone is signed in. Without an answer the page offers a name and a password alone. */
 export const useSignInWays = (organisation: string | null) => {

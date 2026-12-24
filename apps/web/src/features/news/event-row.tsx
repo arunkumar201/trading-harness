@@ -89,7 +89,7 @@ function Title({ id, title, url }: { id: string; title: string; url: string | nu
 
 function When({ at }: { at: string | null }) {
   if (!at) return <span>Time not given</span>;
-  return <time dateTime={at}>{formatDateTime(at)} IST</time>;
+  return <time dateTime={at}>{formatDateTime(at, { zoneName: true })}</time>;
 }
 
 function Link({ link }: { link: EventLink }) {

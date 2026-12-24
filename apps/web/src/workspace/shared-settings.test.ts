@@ -31,3 +31,19 @@ it("takes the account's columns in a new browser, and gives back the usual ones"
   expect(mergeSettings(theirs, mine, theirs)).toEqual(mine);
   expect(sameSettings(theirs, mine)).toBe(false);
 });
+
+it("joins the time zone of one computer with the number style of another", () => {
+  const mine: SharedSettings = {
+    ...NO_SETTINGS,
+    display: { time_zone: "Europe/London", numbers: null, first_market: null },
+  };
+  const theirs: SharedSettings = {
+    ...NO_SETTINGS,
+    display: { time_zone: null, numbers: "western", first_market: "BSE" },
+  };
+  const both = { time_zone: "Europe/London", numbers: "western", first_market: "BSE" };
+  expect(mergeSettings(NO_SETTINGS, mine, theirs).display).toEqual(both);
+  // Back to the company's value on one computer.
+  expect(mergeSettings(theirs, NO_SETTINGS, theirs)).toEqual(NO_SETTINGS);
+  expect(sameSettings(mine, NO_SETTINGS)).toBe(false);
+});

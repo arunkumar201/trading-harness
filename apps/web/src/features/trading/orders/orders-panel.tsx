@@ -12,6 +12,7 @@ import { SpacerRow } from "@/components/spacer-row";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useRowWindow } from "@/components/use-row-window";
+import { zoneTitle } from "@/lib/display";
 import { formatQuantity } from "@/lib/format";
 import { isWaiting } from "@/lib/order-words";
 
@@ -170,7 +171,7 @@ function OrdersTable({ orders }: { orders: OrderView[] }) {
         <thead>
           <tr aria-rowindex={1}>
             <th scope="col" className="hidden @md:table-cell">
-              Placed, IST
+              Placed, {zoneTitle()}
             </th>
             <th scope="col">Symbol</th>
             <th scope="col" className="hidden @2xl:table-cell">

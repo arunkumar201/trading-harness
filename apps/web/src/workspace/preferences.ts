@@ -4,7 +4,7 @@ import { persist } from "zustand/middleware";
 import { belongsToPerson, keptForPerson, personalKey } from "@/lib/belongings";
 
 import { sameName } from "@/api/layout";
-import type { OrderType, SavedScreen, Side, Timeframe } from "@/api/types";
+import type { DisplayChoice, OrderType, SavedScreen, Side, Timeframe } from "@/api/types";
 import type { PortfolioView } from "@/features/trading/url-params";
 
 import {
@@ -107,6 +107,8 @@ interface Preferences extends SharedSettings {
   removeScreen: (name: string) => void;
   /** The columns of a table. Null shows as many as fit. */
   setColumns: (table: string, columns: string[] | null) => void;
+  /** How to show times and numbers. A null goes back to the company's value. */
+  setDisplay: (choice: Partial<DisplayChoice>) => void;
   /** These three change the watchlist that shows. */
   addToWatchlist: (symbol: string) => void;
   removeFromWatchlist: (symbol: string) => void;
@@ -216,6 +218,7 @@ export const usePreferences = create<Preferences>()(
           const others = Object.entries(columns).filter(([name]) => name !== table);
           return { columns: Object.fromEntries(ids ? [...others, [table, ids]] : others) };
         }),
+      setDisplay: (choice) => set(({ display }) => ({ display: { ...display, ...choice } })),
       addToWatchlist: (symbol) =>
         set(changeWatched((list) => (list.includes(symbol) ? list : [...list, symbol]))),
       removeFromWatchlist: (symbol) =>
@@ -266,6 +269,7 @@ const sharedIn = ({
   watchlists,
   screens,
   columns,
+  display,
   settingsSaved,
 }: Preferences) => ({
   watchlist,
@@ -273,6 +277,7 @@ const sharedIn = ({
   watchlists,
   screens,
   columns,
+  display,
   settingsSaved,
 });
 

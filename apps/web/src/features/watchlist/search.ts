@@ -1,4 +1,5 @@
 import type { Instrument } from "@/api/types";
+import { useDisplay } from "@/lib/display";
 import { compareKeys, exchangeOf, EXCHANGES, tickerOf } from "@/lib/instrument";
 
 /** Lower is better, null is no match. A typed symbol should beat a company that merely contains it. */
@@ -11,6 +12,13 @@ function rank(instrument: Instrument, query: string): number | null {
   if (name.includes(` ${query}`)) return 3;
   if (symbol.includes(query)) return 4;
   return name.includes(query) ? 5 : null;
+}
+
+/** From A to Z, with a company's listing on the market that opens first before its other one. */
+function compareListings(a: string, b: string): number {
+  if (tickerOf(a) !== tickerOf(b)) return compareKeys(a, b);
+  const { market } = useDisplay.getState();
+  return Number(exchangeOf(b) === market) - Number(exchangeOf(a) === market);
 }
 
 export function searchInstruments(
@@ -30,7 +38,7 @@ export function searchInstruments(
       const score = rank(instrument, query);
       return score === null ? [] : [{ instrument, score }];
     })
-    .sort((a, b) => a.score - b.score || compareKeys(a.instrument.symbol, b.instrument.symbol))
+    .sort((a, b) => a.score - b.score || compareListings(a.instrument.symbol, b.instrument.symbol))
     .slice(0, limit)
     .map(({ instrument }) => instrument);
 }
