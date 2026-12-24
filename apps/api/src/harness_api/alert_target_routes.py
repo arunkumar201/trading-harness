@@ -38,7 +38,7 @@ async def alert_targets(app: App) -> Response:
 
 @api.put("/email", response_model=schemas.AlertTargetList, responses=CONFLICT, dependencies=SENDS)
 async def set_email(app: App, body: schemas.EmailTargetRequest) -> Response:
-    """Mails a code there. Until it comes back with the next route, no alert goes to that address."""
+    """Mails a code there. Until it comes back with the next route, no alert goes there."""
     await app.alert_targets.set_email(body.address)
     return await _now(app)
 

@@ -139,7 +139,9 @@ async def test_a_download_holds_one_organisation(connect: Connect) -> None:
     """Both have an admin called asha, so nothing here is told apart by its name."""
     async with two(connect) as (first, other):
         stocks = ("ZELQORA", "NIMBRASK")
-        for client, stock, layout in zip((first, other), stocks, ("Desk one", "Desk two")):
+        for client, stock, layout in zip(
+            (first, other), stocks, ("Desk one", "Desk two"), strict=True
+        ):
             await ask(client, f"/quote {stock}")
             ticket = {"symbol": stock, "side": "BUY", "quantity": 1, "order_type": "MARKET"}
             body = ticket | {"client_order_id": f"of-{stock}"}

@@ -339,7 +339,8 @@ async def test_a_row_can_not_be_moved_to_another_organisation(connect: Connect) 
         async with first.services.sessions.begin() as session:
             for trigger in await session.scalars(
                 text(
-                    "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'audit_log'"
+                    "SELECT name FROM sqlite_master WHERE type = 'trigger' "
+                    "AND tbl_name = 'audit_log'"
                 )
             ):
                 await session.execute(text(f"DROP TRIGGER {trigger}"))

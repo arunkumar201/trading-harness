@@ -21,7 +21,7 @@ from harness_research.checkpoint import Checkpoint, Journal, LostRun, RunTool
 from harness_research.model import Model
 from harness_research.news import NewsSource
 from harness_research.orchestrator import Orchestrator, build_report
-from harness_research.store_interface import RunStore
+from harness_research.store_interface import Isolation, RunStore
 from harness_research.types import Limits, Report, RunRecord, RunRequest, RunStatus
 
 log = logging.getLogger("harness_research")

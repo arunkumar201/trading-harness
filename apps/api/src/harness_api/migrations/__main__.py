@@ -1,7 +1,7 @@
 """``python -m harness_api.migrations``: brings the database to the newest version, and ends.
 
-It signs in with the ``DATABASE_URL`` it is given. In Docker that is ``harness_migrate``, which owns the
-tables; the app's own login can't change them.
+It signs in with the ``DATABASE_URL`` it is given. In Docker that is ``harness_migrate``, which owns
+the tables; the app's own login can't change them.
 """
 
 from __future__ import annotations

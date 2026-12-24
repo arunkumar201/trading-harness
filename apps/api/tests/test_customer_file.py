@@ -85,7 +85,7 @@ async def test_out_away_and_back(
     await customers.delete("bbb")
     assert await rows(engine, "aaa") == before["aaa"]
     assert not any(each[0] for each in (await rows(engine, "bbb")).values())
-    with pytest.raises(Exception, match="append-only|may not|cannot"):  # nobody else may
+    with pytest.raises(Exception, match=r"append-only|may not|cannot"):  # nobody else may
         await run_for("aaa", engine, "DELETE FROM ledger_lines")
 
     assert await customers.restore(file) == "bbb"

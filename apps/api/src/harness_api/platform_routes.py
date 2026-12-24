@@ -1,8 +1,8 @@
 """Invitation links, and what an operator does: the organisations on this server.
 
 An operator makes, names and suspends organisations, and sets their plans and limits. No route here
-reads a chat, an order, a user or any other record of one: what an operator learns is numbers, such as
-how many people it has and how much of its plan it uses.
+reads a chat, an order, a user or any other record of one: what an operator learns is numbers, such
+as how many people it has and how much of its plan it uses.
 """
 
 from __future__ import annotations
@@ -244,8 +244,8 @@ async def customer_plan(app: App, slug: Id) -> Response:
     dependencies=[*OPERATOR, FRESH],
 )
 async def set_customer_plan(app: App, slug: Id, body: schemas.CustomerPlanRequest) -> Response:
-    """Sets the plan, limits of the customer's own, or both. It shows in the platform's activity and in
-    the customer's own log. Nothing that is there goes: what is over a limit only can't grow."""
+    """Sets the plan, limits of the customer's own, or both. It shows in the platform's activity and
+    in the customer's own log. Nothing that is there goes: what is over a limit only can't grow."""
     who = await _of(app, slug)
     await app.organisations.note_plan(slug, body.model_dump(mode="json", exclude_none=False))
     with acting_as(who):

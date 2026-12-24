@@ -1,4 +1,5 @@
-"""OpenID Connect, the part that talks to a company's sign-in provider. It knows nothing of our users.
+"""OpenID Connect, the part that talks to a company's sign-in provider. It knows nothing of our
+users.
 
 The authorization code flow with PKCE (RFC 7636). ``jwt`` checks the ID token's signature, issuer,
 audience and times; what it leaves to its caller, the nonce, ``azp`` and the age of the sign-in, is
@@ -116,8 +117,8 @@ class Claims(BaseModel):
 
 
 NOT_FOUND = (
-    "No sign-in provider answered at this address. It must start with https:// and be on the public "
-    "internet."
+    "No sign-in provider answered at this address. It must start with https:// and be on the "
+    "public internet."
 )
 
 

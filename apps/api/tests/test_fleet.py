@@ -66,7 +66,7 @@ class Setup:
 
 async def until(true: Callable[[], bool]) -> None:
     async with asyncio.timeout(20):
-        while not true():
+        while not true():  # noqa: ASYNC110 - what we wait for sets no event
             await asyncio.sleep(0.05)
 
 
@@ -142,7 +142,9 @@ async def test_the_stop_on_the_server_stops_everyone(url: str, folder: Path) -> 
             await core.set_state(organisation, "ACTIVE")
         write_file(folder, "All of it again")
         async with asyncio.timeout(10):
-            while [await core.state(o) for o in (FIRST_ORGANISATION, BETA)] != ["HALTED"] * 2:
+            while [  # noqa: ASYNC110 - the file is looked at on a timer
+                await core.state(o) for o in (FIRST_ORGANISATION, BETA)
+            ] != ["HALTED"] * 2:
                 await asyncio.sleep(0.1)
         with pytest.raises(ApiError):  # the file is still there
             await core.set_state(BETA, "ACTIVE")
