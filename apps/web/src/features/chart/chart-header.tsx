@@ -33,19 +33,19 @@ interface ChartHeaderProps {
 export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: ChartHeaderProps) {
   const name = useInstruments().data?.instruments.find((item) => item.symbol === symbol)?.name;
 
-  // The bar at the top already says it when everything is a sample. A phone has no room for that.
+  // The bar at the top already says it when everything is a sample.
   const alone = useAccount(selectSynthetic).data === false;
 
   return (
     <header className="@container shrink-0 border-b">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-2 py-1">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-2 py-1">
+        <div className="min-w-0 @max-3xl:flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
-            <h2 className="text-xl font-semibold">
+            <h2 className="text-base font-semibold">
               <SymbolName symbol={symbol} />
             </h2>
             {name && (
-              <span className="hidden max-w-56 truncate text-muted-foreground @md:inline @3xl:hidden @5xl:inline">
+              <span className="hidden max-w-56 truncate text-muted-foreground @xl:inline @3xl:hidden @5xl:inline">
                 {name}
               </span>
             )}
@@ -56,20 +56,20 @@ export function ChartHeader({ symbol, timeframe, synthetic, onReset, canShow }: 
             </span>
             <PriceMarks symbol={symbol} className="self-center" />
             {synthetic && (
-              <SampleBadge label="Sample" className={cn("self-center", !alone && "lg:hidden")} />
+              <SampleBadge label="Sample" className={cn("self-center", !alone && "hidden")} />
             )}
           </div>
           <CloseNote symbol={symbol} className="block" />
         </div>
-        {/* The basis sends the tools to their own line instead of squeezing them beside the price. */}
-        <div className="flex flex-1 basis-80 flex-wrap items-center gap-x-2 gap-y-1">
+        <div className="ml-auto flex gap-1 @3xl:order-last">
+          <TradeButton symbol={symbol} side="BUY" />
+          <TradeButton symbol={symbol} side="SELL" />
+        </div>
+        {/* A line of their own where they would squeeze the price. */}
+        <div className="flex w-full items-center gap-x-1 @md:gap-x-2 @3xl:w-auto @3xl:flex-1">
           <TimeframeToggle timeframe={timeframe} />
           <ViewControls onReset={onReset} />
           <DrawingsMenu symbol={symbol} canShow={canShow} />
-          <div className="ml-auto flex gap-1">
-            <TradeButton symbol={symbol} side="BUY" />
-            <TradeButton symbol={symbol} side="SELL" />
-          </div>
         </div>
       </div>
     </header>

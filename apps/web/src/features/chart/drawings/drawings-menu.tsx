@@ -41,7 +41,7 @@ export function DrawingsMenu({ symbol, canShow }: Props) {
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="h-7 gap-1 px-1.5 text-xs has-[>svg]:px-1.5">
           <PencilLineIcon aria-hidden className="size-3.5" />
-          Draw
+          <span className="@max-md:sr-only @3xl:@max-4xl:sr-only">Draw</span>
         </Button>
       </PopoverTrigger>
       <PopoverContent
