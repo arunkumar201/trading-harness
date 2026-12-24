@@ -29,6 +29,9 @@ NO_PRICES = {
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
     "PATCH /api/v1/chat/conversations/{conversation_id}",
+    "POST /api/v1/chat/attachments",
+    "GET /api/v1/chat/attachments/{attachment_id}",
+    "DELETE /api/v1/chat/attachments/{attachment_id}",
     "DELETE /api/v1/chat/conversations/{conversation_id}",
     "GET /api/v1/audit",  # who did what; a price in it is one a person typed, not a market price
     "GET /api/v1/users",
@@ -145,6 +148,7 @@ NO_PRICES = {
     "DELETE /api/v1/mcp-keys/{key_id}",
     "GET /api/v1/goals",
     "POST /api/v1/goals",
+    "PUT /api/v1/goals/{goal_id}",
     "PATCH /api/v1/goals/{goal_id}",
     "DELETE /api/v1/goals/{goal_id}",
     "POST /api/v1/goals/{goal_id}/runs",
@@ -168,8 +172,10 @@ LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 # Those of an integration are there only while it is on, and it is off here.
 NO_PRICE_TOOLS = {
     "load_skill",
+    "propose_schedule",
     "propose_memory",
     "get_service_status",
+    "plan_research",  # prices nothing; it names the researchers and the cost
     "start_research",
     "get_research_report",  # says so itself once there is a report: test_research_chat.py
     "list_research_runs",

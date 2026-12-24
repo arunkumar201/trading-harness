@@ -21,6 +21,7 @@ import { Message } from "./message";
 import { ModeNote } from "./mode-note";
 import { useChatRuntime } from "./runtime";
 import { useChatStore, type MessageView } from "./store";
+import { isOrderTool, resultDraft, resultProposal } from "./tool-info";
 import type { Chat } from "./use-chat";
 
 /** The messages and the box to write in. `wide` is the full page, which has room for more. */
@@ -28,12 +29,12 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
   const messages = useChatStore((state) => state.messages);
   const announcement = useChatStore((state) => state.announcement);
   const column = wide && "mx-auto w-full max-w-3xl";
-  const { viewport, onScroll, away, jump, openError, send, pick, retry } = chat;
+  const { viewport, onScroll, away, jump, openError, send, pick, retry, edit } = chat;
   const last = messages.at(-1);
   const runtime = useChatRuntime(send);
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
+      <ThreadPrimitive.Root className="@container flex min-h-0 flex-1 flex-col">
         {openError && (
           <p role="alert" className="border-b px-3 py-1.5 text-destructive">
             {openError}
@@ -54,11 +55,11 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
             className="relative h-full overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <div
-              className={cn("flex min-h-full flex-col gap-4 p-3", wide && "gap-6 sm:p-6", column)}
+              className={cn("flex min-h-full flex-col gap-4 p-3", wide && "gap-6 @xl:p-6", column)}
             >
               {messages.length ? (
                 <ThreadPrimitive.Messages>
-                  {() => <ThreadMessage onRetry={retry} />}
+                  {() => <ThreadMessage onRetry={retry} onEdit={edit} />}
                 </ThreadPrimitive.Messages>
               ) : (
                 <Starters wide={wide} onPick={pick} />
@@ -81,11 +82,11 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
         <p role="status" className="sr-only">
           {announcement}
         </p>
-        <div className={cn("border-t bg-card", wide && "sm:px-6 sm:pb-3")}>
+        <div className={cn("border-t bg-card", wide && "@xl:px-6 @xl:pb-3")}>
           <div className={cn(column)}>
             <Composer onSend={send} />
             {wide && (
-              <p className="px-3 pb-2 text-xs text-muted-foreground sm:px-2">
+              <p className="px-3 pb-2 text-xs text-muted-foreground @xl:px-2">
                 Paper trading only. An order, an alert or a watchlist change is made only when you
                 confirm it on its card.
               </p>
@@ -97,12 +98,37 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
   );
 }
 
-function ThreadMessage({ onRetry }: { onRetry: (answerId: string) => void }) {
+type ThreadMessageProps = Pick<Chat, "edit" | "retry">;
+
+function ThreadMessage({
+  onRetry,
+  onEdit,
+}: {
+  onRetry: ThreadMessageProps["retry"];
+  onEdit: ThreadMessageProps["edit"];
+}) {
   const view = useAuiState((state) => state.message.metadata.custom.view) as MessageView;
   const isLast = useAuiState((state) => state.message.isLast);
+  // The last question only, and not while its answer comes or holds something that was acted on.
+  const canEdit = useChatStore(({ messages, running }) => {
+    const answer = messages.at(-1);
+    return (
+      !running &&
+      messages.at(-2)?.id === view.id &&
+      view.role === "user" &&
+      !answer?.tools.some(
+        (tool) => resultDraft(tool) || resultProposal(tool) || isOrderTool(tool.name),
+      )
+    );
+  });
   return (
     <MessagePrimitive.Root className="flex min-w-0 flex-col">
-      <Message message={view} isLast={isLast} onRetry={onRetry} />
+      <Message
+        message={view}
+        isLast={isLast}
+        onRetry={onRetry}
+        onEdit={canEdit ? onEdit : undefined}
+      />
     </MessagePrimitive.Root>
   );
 }

@@ -43,12 +43,17 @@ async def gather(desk: Desk) -> Findings:
         unknown=["Results, debt, orders in hand and who owns the shares: this app has no source."],
     )
     peers = peers_of(stocks, symbol)
-    lines = [f"{symbol} is {stock.name or symbol}, listed on {stock.exchange}."]
+    # A price file may carry the symbol as the name. "IRFC is IRFC" tells nobody anything.
+    name = stock.name if stock.name.strip().upper() != symbol else ""
+    lines = [f"{symbol} is {name}, listed on {stock.exchange}."] if name else []
     if stock.sector:
-        lines.append(f"Its sector is {stock.sector}, with {len(peers)} other stocks here.")
+        lines.append(
+            f"The sector of {symbol} is {stock.sector}, with {len(peers)} other stocks here."
+        )
     else:
         out.unknown.append(f"The sector of {symbol}, so it was not set beside its peers.")
-    out.sources.append(source(listed, "company-1", f"What {symbol} is", lines))
+    if lines:
+        out.sources.append(source(listed, "company-1", f"What {symbol} is", lines))
     if not peers:
         return out
 

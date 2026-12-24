@@ -28,6 +28,7 @@ import { SavedAnswer } from "@/features/chat";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
+import { GoalForm } from "./goal-form";
 import { RUN_STATES, scheduleText, STATES } from "./words";
 
 interface GoalViewProps {
@@ -132,6 +133,7 @@ function Summary({
   onDeleted: () => void;
 }) {
   const [asks, setAsks] = useState(false);
+  const [edits, setEdits] = useState(false);
   const run = useRunGoal();
   const pause = usePauseGoal();
   const remove = useDeleteGoal();
@@ -144,6 +146,11 @@ function Summary({
     pause.reset();
     remove.reset();
   };
+  if (edits) {
+    return (
+      <GoalForm goal={goal} onSaved={() => setEdits(false)} onCancel={() => setEdits(false)} />
+    );
+  }
   return (
     <section aria-label="Goal" className="grid gap-3">
       <h3 className="max-w-prose text-base font-medium break-words whitespace-pre-wrap">
@@ -157,7 +164,7 @@ function Summary({
         <span>
           {isOver ? "Ended" : "Until"} {formatDate(goal.ends_on)}
         </span>
-        {goal.next_run_at && <span>Next: {formatDateTime(goal.next_run_at)}</span>}
+        {goal.next_run_at && <span>Next run: {formatDateTime(goal.next_run_at)} IST</span>}
       </p>
       {canChange && (
         <div className="flex flex-wrap gap-2">
@@ -186,6 +193,9 @@ function Summary({
               </Button>
             </>
           )}
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setEdits(true)}>
+            Edit
+          </Button>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsks(true)}>
             Delete
           </Button>

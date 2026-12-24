@@ -105,6 +105,8 @@ class Orchestrator:
         await graph.compile().ainvoke(_State())
 
     async def _research(self, specialist: Specialist, request: RunRequest, desk: Desk) -> None:
+        if specialist.name in desk.journal.checkpoint.skip:
+            return
         done = desk.journal.checkpoint.findings
         # A restarted run asks again where the model failed, unless the review is already in.
         before = done.get(specialist.name)
@@ -277,19 +279,22 @@ def gathered(
     return claims, sources, removed
 
 
+def _headline_only(claim: ReportClaim) -> bool:
+    return all(i.startswith("news-") for i in claim.sources)
+
+
 def as_shown(claims: Sequence[ReportClaim]) -> list[ReportClaim]:
     """A headline is what a publisher said, and an unproven forecast is a guess. No reviewer can
-    turn either into a fact."""
+    turn either into a fact, and neither speaks for the stock or against it."""
     shown = []
     for claim in claims:
-        note, side = None, claim.side
-        if all(i.startswith("news-") for i in claim.sources):
+        note = None
+        if _headline_only(claim):
             # A reviewer's own note says more, so it stays.
             note = claim.note or "Rests on headlines only, which are not checked facts."
         elif any(i.startswith(UNPROVEN) for i in claim.sources):
             note = f"Rests on a forecast that is not proven. {claim.note or ''}".strip()
-            side = "neutral"  # it speaks neither for the stock nor against it
-        weak = {"opinion": True, "note": note, "side": side, "confidence": "low"}
+        weak = {"opinion": True, "note": note, "side": "neutral", "confidence": "low"}
         shown.append(claim.model_copy(update=weak) if note else claim)
     return shown
 
@@ -311,6 +316,7 @@ def _points(
 ) -> list[str]:
     """What a person has to weigh. It repeats the surest claim on each side and picks neither."""
     order = ("high", "medium", "low")
+    claims = [c for c in claims if not _headline_only(c)]
     points = []
     for side, gap in (
         ("for", f"Nothing found here speaks for {symbol}."),
@@ -340,7 +346,9 @@ def build_report(
     warnings = []
     unknown: list[str] = []
     prompts = set(checkpoint.review.prompts if checkpoint.review else [])
-    missing = sorted(set(expected) - set(checkpoint.findings))
+    if checkpoint.skip:
+        warnings.append(f"Left out of this run, as you chose: {', '.join(checkpoint.skip)}.")
+    missing = sorted(set(expected) - set(checkpoint.findings) - set(checkpoint.skip))
     for name in missing:
         warnings.append(f"The {name} researcher did not finish.")
     for name in sorted(checkpoint.findings):

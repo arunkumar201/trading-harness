@@ -74,6 +74,25 @@ it("opens the chat that the address names, and puts the next one in the address"
   expect(screen.getByText("What do you want to know?")).toBeVisible();
 });
 
+it("collapses the list of chats, and remembers that", async () => {
+  const { user } = openPage([]);
+  await user.click(await screen.findByRole("button", { name: "Hide chats" }));
+  expect(screen.getByRole("button", { name: "Show chats" })).toHaveAttribute(
+    "aria-expanded",
+    "false",
+  );
+  expect(Object.values(localStorage)).toContain("hidden");
+  localStorage.clear();
+});
+
+it("names who answers beside the Send button", async () => {
+  openPage([]);
+  const box = await screen.findByRole("textbox", { name: "Message" });
+  expect(
+    await within(box.closest("form") as HTMLElement).findByText("No AI model"),
+  ).toBeInTheDocument();
+});
+
 it("says so when the address names a chat of someone else", async () => {
   openPage([], {
     getConversation: () => Promise.reject(new ApiError("not_found", "No.", 404)),

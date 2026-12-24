@@ -41,6 +41,7 @@ const NAMES: Record<string, string> = {
   get_analysis_events: "Live analysis changes",
   get_service_status: "Services",
   load_skill: "Open a skill",
+  propose_schedule: "Suggested schedule",
   propose_memory: "Suggested memory",
   propose_alert: "Suggested alert",
   propose_watchlist_change: "Suggested watchlist change",
@@ -51,6 +52,7 @@ const NAMES: Record<string, string> = {
   list_notifications: "Alert messages",
   mark_notifications_read: "Mark alert messages as read",
   list_audit_log: "Alert changes",
+  plan_research: "Research plan",
   start_research: "Research",
   get_research_report: "Research report",
   list_research_runs: "Research runs",
@@ -98,6 +100,7 @@ const STEPS: Record<string, readonly [string, string]> = {
   propose_alert: ["Preparing an alert for $", "Prepared an alert for $"],
   propose_watchlist_change: ["Preparing a watchlist change", "Prepared a watchlist change"],
   list_alerts: ["Reading your alerts", "Read your alerts"],
+  plan_research: ["Planning research on $", "Planned research on $"],
   start_research: ["Starting research on $", "Started research on $"],
   get_research_report: ["Opening the research report", "Opened the research report"],
   list_research_runs: ["Listing your research", "Listed your research"],
@@ -179,3 +182,7 @@ export const resultResearchId = (tool: ToolCallView): string | null =>
 /** Whether the AI view of the stock shows the same, with its track record and the evidence beside it. */
 export const isInAiView = (name: string): boolean =>
   /(^|[._/])(get_stock_forecast|get_live_analysis)$/.test(name);
+
+/** A tool that drafts, places or cancels a paper order. The question that ran it stays as it was. */
+export const isOrderTool = (name: string): boolean =>
+  ["draft_paper_order", "place_paper_order", "cancel_paper_order"].includes(baseName(name));

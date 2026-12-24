@@ -55,7 +55,11 @@ export class SampleGoals {
     this.store = new JsonStore(storage, "harness.sample.goals", 1, areGoals);
     this.now = now;
     this.api = api;
-    this.items = this.store.load() ?? [];
+    // Goals kept before there could be several weekdays had one `weekday`, or null.
+    this.items = (this.store.load() ?? []).map((item) => {
+      const { weekday, ...rest } = item as Saved & { weekday?: number | null };
+      return { ...rest, weekdays: rest.weekdays ?? (weekday == null ? [] : [weekday]) };
+    });
   }
 
   async list(): Promise<GoalList> {
@@ -70,19 +74,14 @@ export class SampleGoals {
     return { goals: this.items.map((item) => this.shown(item)), most_active: MOST_ACTIVE };
   }
 
-  create({ text, at, weekday, ends_on }: NewGoal): Promise<GoalList> {
-    const words = text.trim();
-    if (words.length < 3) refuse("Write what to look at.", 422);
-    if (words.startsWith("/")) refuse("Write the goal in words. Commands don't work.", 422);
-    if (ends_on < indiaDay(this.now()) || ends_on > indiaDay(this.now(), MOST_DAYS)) {
-      refuse(`Choose a last day within ${MOST_DAYS} days from today.`, 422);
-    }
+  create(asked: NewGoal): Promise<GoalList> {
+    const { text: words, at, weekdays, ends_on } = this.checked(asked);
     this.checkRoom();
     const goal: Saved = {
       id: newId("goal"),
       text: words,
       at,
-      weekday,
+      weekdays,
       ends_on,
       created_at: new Date(this.now()).toISOString(),
       paused: false,
@@ -91,6 +90,16 @@ export class SampleGoals {
       runs: [],
     };
     this.keep([...this.items, goal]);
+    return this.list();
+  }
+
+  update(id: string, asked: NewGoal): Promise<GoalList> {
+    const goal = this.find(id);
+    const next = this.checked(asked);
+    const over = goal.ends_on < indiaDay(this.now());
+    if (over && !goal.paused) this.checkRoom();
+    const moved = over || next.at !== goal.at || String(next.weekdays) !== String(goal.weekdays);
+    this.change(id, moved ? { ...next, active_since: this.now() } : next);
     return this.list();
   }
 
@@ -176,8 +185,21 @@ export class SampleGoals {
     };
   }
 
-  private runsOn({ paused, weekday, ends_on }: Saved, day: string): boolean {
-    return !paused && day <= ends_on && (weekday === null || weekday === weekdayOf(day));
+  private runsOn({ paused, weekdays, ends_on }: Saved, day: string): boolean {
+    const on = !weekdays.length || weekdays.includes(weekdayOf(day));
+    return !paused && day <= ends_on && on;
+  }
+
+  /** The goal as it is kept, or a refusal. */
+  private checked({ text, at, weekdays, ends_on }: NewGoal): NewGoal {
+    const words = text.trim();
+    if (words.length < 3) refuse("Write what to look at.", 422);
+    if (words.startsWith("/")) refuse("Write the goal in words. Commands don't work.", 422);
+    if (ends_on < indiaDay(this.now()) || ends_on > indiaDay(this.now(), MOST_DAYS)) {
+      refuse(`Choose a last day within ${MOST_DAYS} days from today.`, 422);
+    }
+    const days = [...new Set(weekdays)].sort((a, b) => a - b);
+    return { text: words, at, weekdays: days.length === 7 ? [] : days, ends_on };
   }
 
   private checkRoom(): void {

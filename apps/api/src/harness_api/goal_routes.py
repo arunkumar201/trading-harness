@@ -23,8 +23,14 @@ async def goals(app: App) -> Response:
     "", status_code=201, response_model=schemas.GoalList, responses=CONFLICT, dependencies=[TRADER]
 )
 async def create_goal(app: App, body: schemas.GoalRequest) -> Response:
-    await app.goals.create(body.text, body.at, body.weekday, body.ends_on)
+    await app.goals.create(body.text, body.at, body.weekdays, body.ends_on)
     return json_response(await app.goals.view(), 201)
+
+
+@api.put("/{goal_id}", response_model=schemas.GoalList, responses=CONFLICT, dependencies=[TRADER])
+async def edit_goal(app: App, goal_id: Id, body: schemas.GoalRequest) -> Response:
+    await app.goals.edit(goal_id, body.text, body.at, body.weekdays, body.ends_on)
+    return json_response(await app.goals.view())
 
 
 @api.patch("/{goal_id}", response_model=schemas.GoalList, responses=CONFLICT, dependencies=[TRADER])

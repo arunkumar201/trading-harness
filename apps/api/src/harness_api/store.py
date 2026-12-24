@@ -14,7 +14,13 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.context import caller
-from harness_api.db import BacktestRow, ConversationRow, MessageRow, Sessions
+from harness_api.db import (
+    BacktestRow,
+    ChatAttachmentRow,
+    ConversationRow,
+    MessageRow,
+    Sessions,
+)
 
 
 def new_id() -> str:
@@ -113,8 +119,25 @@ class ConversationStore:
             )
         return True
 
-    async def drop_last_turn(self, conversation_id: str, question: str) -> None:
-        """Forget the last question and its answer, for a retry. Leaves another question alone."""
+    async def last_turn(self, conversation_id: str) -> tuple[str, list[str]] | None:
+        """The last question, and the names of the tools that its answer ran."""
+        query = (
+            select(MessageRow.role, MessageRow.content, MessageRow.tool_calls)
+            .where(MessageRow.conversation_id == conversation_id)
+            .order_by(MessageRow.seq.desc())
+        )
+        tools: list[str] = []
+        async with self._sessions() as session:
+            for role, content, calls in await session.execute(query.limit(8)):
+                if role == "user":
+                    return content, tools
+                tools += [call["name"] for call in calls]
+        return None
+
+    async def drop_last_turn(self, conversation_id: str, question: str) -> list[str]:
+        """Forget the last question and its answer, for a retry. Leaves another question alone.
+
+        Returns the question's files, which now wait for the message that takes its place."""
         newest = (
             select(MessageRow.seq, MessageRow.content)
             .where(MessageRow.conversation_id == conversation_id, MessageRow.role == "user")
@@ -124,12 +147,23 @@ class ConversationStore:
         async with self._sessions.begin() as session:
             row = (await session.execute(newest)).first()
             if row is None or row.content != question:
-                return
+                return []
+            gone = select(MessageRow.id).where(
+                MessageRow.conversation_id == conversation_id, MessageRow.seq >= row.seq
+            )
+            kept = await session.scalars(
+                update(ChatAttachmentRow)
+                .where(ChatAttachmentRow.message_id.in_(gone))
+                .values(message_id=None)
+                .returning(ChatAttachmentRow.id)
+            )
+            ids = list(kept)
             await session.execute(
                 delete(MessageRow).where(
                     MessageRow.conversation_id == conversation_id, MessageRow.seq >= row.seq
                 )
             )
+        return ids
 
     async def list_recent(self, search: str = "", limit: int = 100) -> list[dict[str, Any]]:
         """Newest first. ``search`` looks in the titles and in what was written."""
@@ -164,6 +198,16 @@ class ConversationStore:
             if conversation is None:
                 return None
             messages = (await session.scalars(query)).all()
+            files: dict[str, list[dict[str, Any]]] = {}
+            of_these = (
+                select(ChatAttachmentRow)
+                .where(ChatAttachmentRow.message_id.in_([m.id for m in messages]))
+                .order_by(ChatAttachmentRow.created_at, ChatAttachmentRow.id)
+            )
+            for f in await session.scalars(of_these):
+                files.setdefault(str(f.message_id), []).append(
+                    {"id": f.id, "name": f.name, "media_type": f.media_type, "size": f.size}
+                )
         return {
             "id": conversation.id,
             "title": conversation.title,
@@ -174,6 +218,7 @@ class ConversationStore:
                     "content": m.content,
                     "tool_calls": m.tool_calls,
                     "created_at": m.created_at,
+                    "attachments": files.get(m.id, []),
                 }
                 for m in messages
             ],
