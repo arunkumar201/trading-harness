@@ -11,7 +11,7 @@ export function ActionBar({ symbol }: { symbol: string }) {
   const openTicket = useIntents((state) => state.openTicket);
   const openPanel = useIntents((state) => state.openPanel);
   const askInChat = useIntents((state) => state.askInChat);
-  const refusal = useRefusal("trader", "Trading and asking in the chat");
+  const refusal = useRefusal("trader", "Doing any of these");
   const mode = useServices().data?.chat.mode;
   const id = useId();
   const name = labelOf(symbol);
@@ -36,7 +36,7 @@ export function ActionBar({ symbol }: { symbol: string }) {
             <span className="sr-only">for {name}, to fill in</span>
           </Button>
         ))}
-        <Button size="xs" variant="outline" onClick={() => openPanel("alerts")}>
+        <Button size="xs" variant="outline" {...off} onClick={() => openPanel("alerts")}>
           Set an alert
         </Button>
         <Button size="xs" variant="outline" {...off} onClick={() => askInChat(question)}>

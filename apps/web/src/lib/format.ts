@@ -134,3 +134,8 @@ export function toneClass(value: Maybe): string {
 /** "since 2026-11-18" as "since 18 Nov 2026" */
 export const withPlainDates = (text: string): string =>
   text.replace(/\b\d{4}-\d{2}-\d{2}\b/g, (day) => formatDate(day));
+
+/** The colour of a figure as it reads: a change so small that it shows as 0.00 is neither. */
+export function toneOfText(text: string): string {
+  return toneClass(text.startsWith("+") ? 1 : text.startsWith("-") ? -1 : 0);
+}

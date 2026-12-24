@@ -1,6 +1,7 @@
 import { BellIcon, BellOffIcon, BellRingIcon, PauseIcon, PlayIcon, Trash2Icon } from "lucide-react";
 
 import { errorMessage } from "@/api/client";
+import { useRefusal } from "@/api/roles";
 import {
   LIST_LIMIT,
   useDeleteAlert,
@@ -18,6 +19,7 @@ import { ownName } from "./server-rules";
 
 export function ServerAlertList() {
   const { data, error, refetch } = useServerAlerts();
+  const mayChange = useRefusal("trader", "Changing alerts") === null;
   if (!data) {
     return error ? (
       <ErrorState error={error} onRetry={() => void refetch()} />
@@ -36,12 +38,14 @@ export function ServerAlertList() {
       {alerts.length ? (
         <ul aria-label="Alerts">
           {alerts.map((alert) => (
-            <AlertRow key={alert.id} alert={alert} />
+            <AlertRow key={alert.id} alert={alert} mayChange={mayChange} />
           ))}
         </ul>
       ) : (
         <p className="px-2.5 py-3 text-muted-foreground">
-          No alerts yet. Choose a condition above, and you get a message when it comes true.
+          {mayChange
+            ? "No alerts yet. Choose a condition above, and you get a message when it comes true."
+            : "No alerts yet."}
         </p>
       )}
       {alerts.length >= LIST_LIMIT && (
@@ -60,7 +64,7 @@ const STATUS = {
   archived: { text: "Deleted", icon: BellOffIcon },
 } as const;
 
-function AlertRow({ alert }: { alert: ServerAlert }) {
+function AlertRow({ alert, mayChange }: { alert: ServerAlert; mayChange: boolean }) {
   const setEnabled = useSetAlertEnabled();
   const remove = useDeleteAlert();
   const busy = setEnabled.isPending || remove.isPending;
@@ -101,32 +105,36 @@ function AlertRow({ alert }: { alert: ServerAlert }) {
             {expires_at && `, until ${formatDateTime(expires_at)}`}
           </p>
         </div>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          disabled={busy}
-          aria-label={`${isActive ? "Pause" : resume}: ${label}`}
-          title={isActive ? "Pause" : resume}
-          onClick={() => {
-            remove.reset();
-            setEnabled.mutate({ id, enabled: !isActive });
-          }}
-        >
-          {isActive ? <PauseIcon /> : <PlayIcon />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          disabled={busy}
-          aria-label={`Delete: ${label}`}
-          title="Delete"
-          onClick={() => {
-            setEnabled.reset();
-            remove.mutate(id);
-          }}
-        >
-          <Trash2Icon />
-        </Button>
+        {mayChange && (
+          <>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={busy}
+              aria-label={`${isActive ? "Pause" : resume}: ${label}`}
+              title={isActive ? "Pause" : resume}
+              onClick={() => {
+                remove.reset();
+                setEnabled.mutate({ id, enabled: !isActive });
+              }}
+            >
+              {isActive ? <PauseIcon /> : <PlayIcon />}
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              disabled={busy}
+              aria-label={`Delete: ${label}`}
+              title="Delete"
+              onClick={() => {
+                setEnabled.reset();
+                remove.mutate(id);
+              }}
+            >
+              <Trash2Icon />
+            </Button>
+          </>
+        )}
       </div>
       {error && (
         <p role="alert" className="mt-1 text-xs text-destructive">

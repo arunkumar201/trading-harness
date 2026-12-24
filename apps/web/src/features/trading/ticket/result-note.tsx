@@ -9,7 +9,10 @@ import type { Outcome } from "./use-placement";
 export function ResultNote({ outcome, onClose }: { outcome: Outcome; onClose: () => void }) {
   const { title, detail, bad } = describe(outcome);
   return (
-    <div role={bad ? "alert" : "status"} className="flex items-start gap-2 border-b px-3 py-2">
+    <div
+      role={bad ? "alert" : "status"}
+      className="flex items-start gap-2 border-b px-3 py-1.5 text-xs"
+    >
       <div className="min-w-0 flex-1">
         <p className={bad ? "font-medium text-destructive" : "font-medium"}>{title}</p>
         <p className="text-muted-foreground">{detail}</p>

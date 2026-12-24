@@ -10,7 +10,15 @@ interface Choice<T extends string> {
   value: T;
   label: string;
   disabled?: boolean;
+  /** The colour of the chosen one. A side has its own, so a sell can't pass for a buy. */
+  tone?: "up" | "down";
 }
+
+const CHOSEN = {
+  up: "has-checked:bg-up has-checked:text-background",
+  down: "has-checked:bg-down has-checked:text-background",
+  plain: "has-checked:bg-primary has-checked:text-primary-foreground",
+} as const;
 
 /** One choice out of a few. Real radio inputs, so arrow keys and screen readers work by themselves. */
 export function SegmentedControl<T extends string>({
@@ -34,7 +42,10 @@ export function SegmentedControl<T extends string>({
         {options.map((option) => (
           <label
             key={option.value}
-            className="relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center border-l border-input px-1 font-medium text-muted-foreground first:rounded-l-sm first:border-l-0 last:rounded-r-sm hover:text-foreground has-checked:bg-primary has-checked:text-primary-foreground has-focus-visible:z-10 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed has-disabled:opacity-50"
+            className={cn(
+              "relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center border-l border-input px-1 font-medium text-muted-foreground first:rounded-l-sm first:border-l-0 last:rounded-r-sm hover:text-foreground has-focus-visible:z-10 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed has-disabled:opacity-50 compact:h-7",
+              CHOSEN[option.tone ?? "plain"],
+            )}
           >
             <input
               type="radio"
@@ -81,10 +92,11 @@ export function NumberField({
   const id = useId();
   const errorId = `${id}-error`;
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
+    // The name stands beside its box, so that the whole form fits above the review button.
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 *:col-start-2">
+      <div className="col-start-1! flex flex-col">
         <Label htmlFor={id}>{label}</Label>
-        <span className="text-xs text-muted-foreground">{unit}</span>
+        <span className="text-2xs text-muted-foreground">{unit}</span>
       </div>
       <div className="flex">
         <Button

@@ -64,6 +64,8 @@ interface Preferences {
   symbol: string;
   timeframe: Timeframe;
   watchlist: string[];
+  /** The list that the account had last, and whose account. See `use-watchlist-sync.ts`. */
+  watchlistSaved: { owner: string; symbols: string[] } | null;
   leftTab: LeftTab;
   dockTab: DockTab;
   rightTab: RightTab;
@@ -90,6 +92,13 @@ interface Preferences {
 }
 
 const STARTING_STOCKS = 8;
+const FIRST_WATCHLIST = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT"];
+
+/** What someone who never chose a stock watches in this market. */
+export const startingWatchlist = (symbols: readonly string[]): string[] =>
+  FIRST_WATCHLIST.some((item) => symbols.includes(item))
+    ? [...FIRST_WATCHLIST]
+    : symbols.slice(0, STARTING_STOCKS);
 
 /**
  * What the person set up, kept in this browser. Never put prices, orders or secrets in here. The
@@ -103,7 +112,8 @@ export const usePreferences = create<Preferences>()(
       singleKeys: true,
       symbol: "RELIANCE",
       timeframe: "1d",
-      watchlist: ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT"],
+      watchlist: [...FIRST_WATCHLIST],
+      watchlistSaved: null,
       leftTab: "watchlist",
       dockTab: "positions",
       rightTab: "predictions",
@@ -145,7 +155,7 @@ export const usePreferences = create<Preferences>()(
           const kept =
             !watchlist.length || watchlist.some((item) => known.has(item))
               ? watchlist
-              : symbols.slice(0, STARTING_STOCKS);
+              : startingWatchlist(symbols);
           const first = kept.find((item) => known.has(item)) ?? symbols[0] ?? symbol;
           return { watchlist: kept, symbol: known.has(symbol) ? symbol : first };
         }),
@@ -177,10 +187,15 @@ export function followOtherTabs(): () => void {
 
 function takeWatchlist({ key, newValue }: StorageEvent): void {
   if (key !== usePreferences.persist.getOptions().name || !newValue) return;
-  const theirs = (JSON.parse(newValue) as { state?: Partial<Preferences> }).state?.watchlist;
+  const { watchlist, watchlistSaved = null } =
+    (JSON.parse(newValue) as { state?: Partial<Preferences> }).state ?? {};
+  if (!watchlist) return;
   // Setting an equal list would answer the other tab, which would answer this one, and so on.
-  if (!theirs || theirs.join() === usePreferences.getState().watchlist.join()) return;
-  usePreferences.setState({ watchlist: theirs });
+  const now = usePreferences.getState();
+  const isSame =
+    watchlist.join() === now.watchlist.join() &&
+    JSON.stringify(watchlistSaved) === JSON.stringify(now.watchlistSaved);
+  if (!isSame) usePreferences.setState({ watchlist, watchlistSaved });
 }
 
 /** Which tab setting shows a panel. Empty for a panel that has no tab in a wide window. */

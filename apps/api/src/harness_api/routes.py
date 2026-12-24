@@ -184,6 +184,29 @@ async def remove_layout(
     return Response(status_code=204)
 
 
+@api.get(
+    "/preferences/watchlist",
+    response_model=schemas.WatchlistView,
+    tags=["preferences"],
+    dependencies=[VIEWER],
+)
+async def watchlist(app: App, request: Request) -> Response:
+    return json_response(await app.watchlists.get(caller_of(request).user))
+
+
+@api.post(
+    "/preferences/watchlist",
+    response_model=schemas.WatchlistView,
+    responses=CONFLICT,
+    tags=["preferences"],
+    dependencies=[VIEWER],
+)
+async def save_watchlist(app: App, request: Request, body: schemas.WatchlistRequest) -> Response:
+    """Replaces the caller's own list."""
+    user = caller_of(request).user
+    return json_response(await app.watchlists.save(user, body.symbols, body.version))
+
+
 @api.get("/services", response_model=schemas.ServicesView, tags=["services"], dependencies=[VIEWER])
 async def services(app: App, who: Who) -> Response:
     is_admin = who.role is Role.ADMIN

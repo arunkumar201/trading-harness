@@ -28,7 +28,7 @@ export const PRESETS: readonly { layout: Layout; what: string }[] = [
       columns: { left: 19, centre: 57, right: 24 },
       left: { markets: 56, movers: 44 },
       centre: { chart: 62, dock: 38 },
-      right: { trade: 50, ai: 50 },
+      right: { trade: 58, ai: 42 },
     }),
   },
   {

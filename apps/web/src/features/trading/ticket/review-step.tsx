@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { formatInr, formatQuantity } from "@/lib/format";
 import { exchangeOf, tickerOf } from "@/lib/instrument";
 import { orderName, SIDE_WORD } from "@/lib/order-words";
+import { cn } from "@/lib/utils";
 
 import { LimitLines } from "./limit-lines";
 import { ValueLines } from "./value-lines";
@@ -36,7 +37,7 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
         // Nothing in here takes focus, so the scroll area must, or the keyboard can't scroll it.
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
-        className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-3 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+        className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto px-3 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
         <h3 className="font-semibold">Check this order</h3>
         <dl className="grid grid-cols-2 gap-x-5 text-xs">
@@ -57,9 +58,11 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
           <LimitLines order={ticket} account={account} />
         </div>
       </div>
-      <div className="flex gap-2 border-t p-3">
+      <div className="flex gap-2 border-t px-3 py-2">
         <Button
+          size="sm"
           variant="outline"
+          className="max-lg:h-10"
           aria-disabled={isPending}
           onKeyDown={backOnEscape}
           onClick={() => !isPending && onBack()}
@@ -69,7 +72,11 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
         {/* aria-disabled keeps the focus here, so Enter can try again after a failure. */}
         <Button
           ref={place}
-          className="min-w-0 flex-1 aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+          size="sm"
+          className={cn(
+            "min-w-0 flex-1 text-background aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-lg:h-10",
+            ticket.side === "BUY" ? "bg-up hover:bg-up/90" : "bg-down hover:bg-down/90",
+          )}
           aria-disabled={inactive}
           aria-describedby={paperId}
           onClick={(event) => {
@@ -99,7 +106,7 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
 
 function Line({ name, value }: { name: string; value: string }) {
   return (
-    <div className="flex justify-between gap-2 py-0.5">
+    <div className="flex justify-between gap-2">
       <dt className="text-muted-foreground">{name}</dt>
       <dd className="text-right font-medium">{value}</dd>
     </div>

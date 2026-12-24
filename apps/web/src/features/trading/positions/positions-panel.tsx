@@ -10,6 +10,7 @@ import { RiskPanel } from "@/features/risk";
 import { OnlySells } from "../account/only-sells";
 import { PORTFOLIO_PARAM, PORTFOLIO_VIEWS, type PortfolioView } from "../url-params";
 import { Holdings } from "./holdings";
+import { HoldingsExport } from "./holdings-export";
 
 // Its chart library is the largest part of the bundle.
 const PerformancePanel = lazy(async () => ({
@@ -48,9 +49,10 @@ export function PositionsPanel() {
         </ToggleGroup>
         {/* A wide window has these in the bar at the top, and the other views have their own. */}
         {open === "holdings" && (
-          <span className="flex flex-wrap justify-end gap-1 lg:hidden">
-            <SamplePricesBadge />
-            <SampleBadge label="Paper money" />
+          <span className="flex flex-wrap items-center justify-end gap-1">
+            <SamplePricesBadge className="lg:hidden" />
+            <SampleBadge label="Paper money" className="lg:hidden" />
+            <HoldingsExport />
           </span>
         )}
       </div>

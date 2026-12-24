@@ -1,5 +1,6 @@
 import { useApi } from "@/api/context";
 import { errorMessage } from "@/api/client";
+import { useRefusal } from "@/api/roles";
 import { useCreateAlert } from "@/api/tool-queries";
 import { SampleBadge } from "@/components/sample-badge";
 import { useWatchSymbols } from "@/live/hooks";
@@ -66,6 +67,7 @@ function NewAlertForm({ symbol }: { symbol: string }) {
   const isSample = useApi().kind === "sample";
   const { mutate, isPending, error, reset } = useCreateAlert();
   const { seed } = useAlertSeed(symbol);
+  const refusal = useRefusal("trader", "Setting an alert");
   return (
     <AlertForm
       symbol={symbol}
@@ -73,6 +75,7 @@ function NewAlertForm({ symbol }: { symbol: string }) {
       startLevel={startLevel}
       seed={seed}
       adding={isPending}
+      refusal={refusal}
       failure={error && errorMessage(error)}
       onAdd={(condition, input, quote) => {
         reset();

@@ -602,7 +602,7 @@ describe("the next steps", () => {
 
   it("is off for a viewer, who can still read everything", async () => {
     show({ ...signedInAs("viewer"), ...NO_FORECAST });
-    expect(await screen.findByText(/Trading and asking in the chat needs a trader/)).toBeVisible();
+    expect(await screen.findByText(/Doing any of these needs a trader/)).toBeVisible();
     expect(screen.getByRole("button", { name: /^Buy ticket/ })).toBeDisabled();
     expect(await screen.findByRole("button", { name: "Start research" })).toBeDisabled();
     expect(await screen.findByRole("list", { name: "Checklist" })).toBeVisible();

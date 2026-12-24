@@ -573,6 +573,17 @@ describe("answers from the backend", () => {
   });
 });
 
+it("reads the saved watchlist, and sends the version that was changed", async () => {
+  const { api, calls } = apiFor({ symbols: ["NSE:TCS", "BSE:INFY"], version: 3 });
+  expect(await api.getWatchlist()).toEqual({ symbols: ["TCS", "BSE:INFY"], version: 3 });
+  await api.saveWatchlist(["TCS"], 3);
+  expect(calls[1]).toMatchObject({
+    method: "POST",
+    path: "/api/v1/preferences/watchlist",
+    body: { symbols: ["TCS"], version: 3 },
+  });
+});
+
 describe("saved layouts", () => {
   const layout: Layout = {
     version: 1,

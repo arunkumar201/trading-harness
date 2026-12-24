@@ -47,17 +47,23 @@ it("goes to a panel with Alt and a digit, and brings a hidden section back", asy
 
 it("fills the ticket with S, but not while someone types or single keys are off", async () => {
   const { user } = await open();
+  // The ticket takes a request at once, so the store alone doesn't show that there was one.
+  const asked: unknown[] = [];
+  useIntents.subscribe(({ ticket }) => {
+    if (ticket) asked.push(ticket);
+  });
   await user.click(screen.getByRole("textbox", { name: "Quantity" }));
   await user.keyboard("s");
-  expect(useIntents.getState().ticket).toBeNull();
+  expect(asked).toEqual([]);
   act(() => (document.activeElement as HTMLElement | null)?.blur());
   act(() => usePreferences.getState().setSingleKeys(false));
   await user.keyboard("s?");
-  expect(useIntents.getState().ticket).toBeNull();
+  expect(asked).toEqual([]);
   expect(screen.queryByRole("dialog")).toBeNull();
   act(() => usePreferences.getState().setSingleKeys(true));
   await user.keyboard("s");
-  expect(useIntents.getState().ticket).toMatchObject({ symbol: "RELIANCE", side: "SELL" });
+  expect(asked).toEqual([expect.objectContaining({ symbol: "RELIANCE", side: "SELL" })]);
+  expect(screen.getByRole("radio", { name: "Sell" })).toBeChecked();
 });
 
 it("lists the shortcuts with ?", async () => {
