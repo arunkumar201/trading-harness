@@ -6,6 +6,7 @@ import asyncio
 import copy
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from inspect import isawaitable
 from typing import Any
 
 import pytest
@@ -297,16 +298,21 @@ def test_one_job_for_each_five_minutes() -> None:
 
 
 async def test_nothing_is_collected_without_worldmonitor(connect: Connect) -> None:
-    def planned(client: Client) -> set[str]:
+    async def planned(client: Client) -> set[str]:
         functions, plans = all_jobs(client.services, JobQueue(client.services.sessions))
         assert events.KIND in functions
-        return {job.kind for plan in plans for job in plan(START)}
+        kinds: set[str] = set()
+        for plan in plans:
+            jobs = plan(START)
+            # Some plans read the database, so they are awaited, as the worker does.
+            kinds |= {job.kind for job in (await jobs if isawaitable(jobs) else jobs)}
+        return kinds
 
     async with connect() as client:
-        assert events.KIND not in planned(client)
+        assert events.KIND not in await planned(client)
         assert not client.services.integrations.job_is_on(events.KIND)
     async with connect(worldmonitor=FakeWorldMonitor()) as client:
-        assert events.KIND in planned(client)
+        assert events.KIND in await planned(client)
         assert client.services.integrations.job_is_on(events.KIND)
 
 

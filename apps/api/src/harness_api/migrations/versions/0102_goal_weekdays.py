@@ -4,7 +4,7 @@ Only adds, so the version before this one keeps working next to it. A row withou
 ``weekday``, so nothing has to be copied.
 
 Revision ID: 0102
-Revises: 0101
+Revises: 0084
 """
 
 from __future__ import annotations
@@ -13,7 +13,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0102"
-down_revision = "0101"
+down_revision = "0084"
 branch_labels = None
 depends_on = None
 
