@@ -18,6 +18,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, contextmanager
 from datetime import date
 from functools import cache
+from multiprocessing.reduction import ForkingPickler
 from typing import Any
 
 import httpx
@@ -76,6 +77,20 @@ def make_hungry_provider() -> DemoProvider:
     if resource.getrlimit(resource.RLIMIT_DATA)[0] == resource.RLIM_INFINITY:
         return make_provider()
     raise MemoryError
+
+
+def make_starved_provider() -> DemoProvider:
+    """As above, with nothing left: its process can't even pickle a message while it has a limit."""
+    dumps = ForkingPickler.dumps
+
+    def starved(*args: Any) -> Any:
+        if resource.getrlimit(resource.RLIMIT_DATA)[0] != resource.RLIM_INFINITY:
+            raise MemoryError
+        return dumps(*args)
+
+    if resource.getrlimit(resource.RLIMIT_DATA)[0] != resource.RLIM_INFINITY:
+        ForkingPickler.dumps = starved  # type: ignore[method-assign]  # in this process only
+    return make_hungry_provider()
 
 
 def make_slow_provider() -> SlowProvider:

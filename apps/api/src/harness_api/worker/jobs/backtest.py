@@ -118,7 +118,9 @@ def _work(
 ) -> None:
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # Ctrl-C is for the worker, which stops us
     os.nice(10)
-    _limit_memory(memory_mb)
+    before = resource.getrlimit(resource.RLIMIT_DATA)
+    size = memory_mb * 1024 * 1024
+    _set_memory_limit((size, before[1]))  # only the soft limit, so that it can be lifted again
     sent_at = 0.0
 
     def tell(done: int, total: int) -> None:
@@ -129,10 +131,15 @@ def _work(
             outgoing.send(("progress", {"done": done, "total": total}))
 
     try:
-        tell(0, payload["sessions"])
-        spec = BacktestSpec.model_validate(payload["spec"])
-        report = run_spec(factory(), spec, payload["version"], on_session=tell)
-        answer: tuple[str, Any] = ("report", report.model_dump(mode="json"))
+        try:
+            tell(0, payload["sessions"])
+            spec = BacktestSpec.model_validate(payload["spec"])
+            report = run_spec(factory(), spec, payload["version"], on_session=tell)
+            answer: tuple[str, Any] = ("report", report.model_dump(mode="json"))
+        finally:
+            # At the limit there is no room to send even the reason. Without an answer the worker
+            # takes this for a crash, and tries again a run that can't work.
+            _set_memory_limit(before)
     except BrokenPipeError:  # the worker is gone, so nobody waits for this
         return
     except ToolError as error:
@@ -145,8 +152,7 @@ def _work(
         outgoing.send(answer)
 
 
-def _limit_memory(megabytes: int) -> None:
-    size = megabytes * 1024 * 1024
+def _set_memory_limit(limits: tuple[int, int]) -> None:
     # Not every system enforces it. Linux does.
     with suppress(OSError, ValueError):
-        resource.setrlimit(resource.RLIMIT_DATA, (size, size))
+        resource.setrlimit(resource.RLIMIT_DATA, limits)

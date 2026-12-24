@@ -24,6 +24,7 @@ from api_support import (
     backtest_worker,
     make_hungry_provider,
     make_slow_provider,
+    make_starved_provider,
 )
 from harness.research import BacktestSpec
 from harness.tools.testing import assert_tool_contract
@@ -151,6 +152,15 @@ async def test_a_backtest_that_needs_too_much_memory_fails(client: Client) -> No
         run = await start(client)
         failed = await backtest_in(client, run["id"], "failed")
     assert failed["error"] == "The backtest needed more than 600 MB of memory."
+
+
+async def test_a_backtest_with_no_memory_left_to_say_so_is_not_tried_again(client: Client) -> None:
+    async with backtest_worker(client, make_starved_provider, memory_mb=600):
+        run = await start(client)
+        failed = await backtest_in(client, run["id"], "failed")
+    assert failed["error"] == "The backtest needed more than 600 MB of memory."
+    job = await JobQueue(client.services.sessions).get(job_key(run["id"]))
+    assert job is not None and job.attempts == 1
 
 
 async def test_a_backtest_whose_process_is_killed_is_tried_again(
