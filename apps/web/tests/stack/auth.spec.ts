@@ -259,6 +259,7 @@ test.describe("when the workspace asks for two-step sign-in", () => {
 
   test("nobody gets further without setting it up", async ({ browser, stack }) => {
     const page = await newComputer(browser, stack.url);
+    await page.clock.install();
     await page.goto("/");
     await signIn(page);
     await page.getByLabel("Name").fill("asha");
@@ -271,8 +272,13 @@ test.describe("when the workspace asks for two-step sign-in", () => {
     await page.getByLabel("Code from the app").fill(codeFor(secret));
     const codes = page.getByRole("region", { name: "Recovery codes" });
     await expect(codes.getByRole("listitem")).toHaveCount(10);
-    // The app asks who is signed in every ten seconds, and the codes must outlast the answer.
-    await page.waitForTimeout(12_000);
+    // The app asks who is signed in every ten seconds, and the codes must outlast the answer. By the
+    // second one, the page has drawn what follows from the first.
+    for (let asked = 0; asked < 2; asked += 1) {
+      const answer = page.waitForResponse((response) => response.url().endsWith("/api/v1/session"));
+      await page.clock.fastForward("00:11");
+      await (await answer).finished();
+    }
     await expect(codes.getByRole("listitem")).toHaveCount(10);
     await codes.getByRole("button", { name: "I saved them" }).click();
     await expect(banner(page)).toContainText("asha, admin");
