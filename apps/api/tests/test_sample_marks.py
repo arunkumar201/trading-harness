@@ -84,6 +84,14 @@ NO_PRICES = {
     "PATCH /api/v1/alert-targets/{channel}",
     "DELETE /api/v1/alert-targets/{channel}",
     "POST /api/v1/alert-targets/{channel}/test",
+    "GET /api/v1/brokers",  # says of each broker whether it is a sample: test_brokers.py
+    "POST /api/v1/brokers/{broker}/connect",
+    "POST /api/v1/brokers/{broker}/callback",
+    "DELETE /api/v1/brokers/{broker}",
+    "GET /api/v1/brokers/{broker}/portfolio",
+    "GET /api/v1/mcp-keys",
+    "POST /api/v1/mcp-keys",
+    "DELETE /api/v1/mcp-keys/{key_id}",
     "GET /api/v1/status",  # says of each kind of data whether it is a sample: test_trust.py
     "GET /api/v1/guide",
     "POST /api/v1/guide",
@@ -236,7 +244,8 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
 
 async def test_every_tool_is_known_here(client: Client) -> None:
     tools = {t["name"] for t in (await client.get("/api/v1/tools")).json()["tools"]}
-    others = {"cancel_paper_order", "get_backtest"}  # they need an id; both are tested here
+    # The first two need an id and are tested here. The last needs a broker: test_brokers.py
+    others = {"cancel_paper_order", "get_backtest", "get_broker_holdings"}
     assert tools == TOOLS.keys() | NO_PRICE_TOOLS | others, "say here if a new tool shows prices"
 
 

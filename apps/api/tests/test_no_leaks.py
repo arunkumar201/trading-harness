@@ -28,6 +28,8 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /research/backtests/{run_id}/cancel": {},
     "PATCH /alert-targets/{channel}": {"enabled": False},
     "POST /alert-targets/{channel}/test": {},
+    "POST /brokers/{broker}/connect": {},
+    "POST /brokers/{broker}/callback": {"state": "x", "code": "x"},
 }
 
 
@@ -60,6 +62,9 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     link = await post("/invitations", {"role": "viewer"})
     bot = {"bot_token": f"99999:{MARK}{'x' * 30}", "chat_id": f"@{MARK}"}
     assert (await client.put(f"{V1}/alert-targets/telegram", json=bot)).is_success
+    key = await post("/mcp-keys", {"name": MARK})
+    login = await post("/brokers/practice/connect", {})
+    await post("/brokers/practice/callback", {"state": login["state"], "code": "practice"})
     sessions = (await client.get(f"{V1}/account/sessions")).json()["sessions"]
     addresses = {
         "conversation_id": chat["conversation"]["id"],
@@ -70,6 +75,8 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "session_id": sessions[0]["id"],
         "name": PERSON,
         "channel": "telegram",
+        "broker": "practice",
+        "key_id": key["id"],
     }
     tools = {
         "alert_id": alert["alert"]["id"],
@@ -87,8 +94,9 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
     ):
         first.services.limits._message = 1000  # each route is called, one after the other
         addresses, for_tools = await their_ids(other)
-        # The name of a channel is the same for everyone.
-        theirs = {*addresses.values(), *for_tools.values(), MARK, BETA} - {addresses["channel"]}
+        # The names of a channel and of a broker are the same for everyone.
+        theirs = {*addresses.values(), *for_tools.values(), MARK, BETA}
+        theirs -= {addresses["channel"], addresses["broker"]}
 
         async def seen_by_them() -> list[Any]:
             paths = (
@@ -98,6 +106,8 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
                 "chat/conversations",
                 "audit",
                 "alert-targets",
+                "brokers",
+                "mcp-keys",
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 
@@ -123,7 +133,9 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
                 body = None if method in {"GET", "DELETE"} else BODIES.get(key, {})
                 answer = await first.request(method, address, json=body)
                 look(key, (address, body), answer.text)
-                if names:
+                if names == {"broker"}:  # about the caller's own link to that broker
+                    assert answer.status_code in (200, 404, 409), (key, answer.text)
+                elif names:
                     assert answer.status_code == 404, (key, answer.text)
 
         look("search", MARK, (await first.get(f"{V1}/chat/conversations?search={MARK}")).text)
