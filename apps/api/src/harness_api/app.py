@@ -23,6 +23,7 @@ from harness_api import (
     broker_routes,
     company_routes,
     goal_routes,
+    indicator_routes,
     platform_health_routes,
     platform_routes,
     routes,
@@ -138,6 +139,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     app.include_router(platform_routes.api)
     app.include_router(alert_target_routes.api)
     app.include_router(routes.api)
+    app.include_router(indicator_routes.api)
     app.include_router(data_routes.api)
     app.include_router(ai_routes.api)
     app.include_router(platform_health_routes.api)

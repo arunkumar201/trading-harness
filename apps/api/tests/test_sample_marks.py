@@ -16,6 +16,7 @@ SYMBOL = "ZELQORA"
 
 # These show no price, so there is nothing to mark.
 NO_PRICES = {
+    "GET /api/v1/market/indicators",  # only their names and settings
     "GET /healthz",
     "GET /readyz",
     "GET /api/v1/session",
@@ -213,7 +214,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     async def ask(method: str, route: str, body: Any = None, **ids: str) -> Any:
         reply = await client.request(method, route.format(**ids), json=body)
         assert reply.status_code == 200, f"{method} {route}: {reply.text}"
-        checked.add(f"{method} {route}")
+        checked.add(f"{method} {route.partition('?')[0]}")
         return reply.json()
 
     paper = "/api/v1/paper"
@@ -224,6 +225,10 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "regime": (await ask("GET", "/api/v1/market/regime"))["meta"],
         "screener": (await ask("GET", "/api/v1/market/screener"))["meta"],
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
+        "indicators": (
+            await ask("GET", "/api/v1/market/indicators/{symbol}?indicator=rsi", symbol=SYMBOL)
+        )["meta"],
+        "indicator scan": (await ask("GET", "/api/v1/market/indicator-scan?column=rsi"))["meta"],
         "all announcements": (await ask("GET", "/api/v1/market/announcements"))["meta"],
         "scan": await ask("GET", "/api/v1/analysis/scan"),
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[

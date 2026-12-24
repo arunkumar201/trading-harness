@@ -367,12 +367,10 @@ async def bars(
     interval: Literal["1d", schemas.Interval] = "1d",
 ) -> Response:
     """Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``."""
-    symbol = symbol.strip().upper().removeprefix("NSE:")
-    if not _LISTING.fullmatch(symbol):
-        raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
+    symbol = listing_of(symbol)
     if interval != "1d":
         try:
-            return json_response(_live(app).bars(symbol, interval))
+            return json_response(live_feed(app).bars(symbol, interval))
         except UnknownSymbol as error:
             raise ApiError(404, "unknown_symbol", str(error)) from error
 
@@ -387,7 +385,14 @@ async def bars(
         raise ApiError(404, "unknown_symbol", str(error)) from error
 
 
-def _live(app: Services) -> LivePrices:
+def listing_of(symbol: str) -> str:
+    symbol = symbol.strip().upper().removeprefix("NSE:")
+    if not _LISTING.fullmatch(symbol):
+        raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
+    return symbol
+
+
+def live_feed(app: Services) -> LivePrices:
     if app.live is None:
         raise ApiError(404, "not_found", "There is no live price feed. Daily prices still work.")
     return app.live
@@ -404,7 +409,7 @@ Symbols = Annotated[str, Query(min_length=1, max_length=10_000)]
 )
 async def quotes(app: App, symbols: Symbols) -> Response:
     """The newest live prices. ``symbols`` is a comma list, and unknown ones are left out."""
-    live = _live(app)
+    live = live_feed(app)
     return json_response(live.batch(live.named(symbols)))
 
 
@@ -417,7 +422,7 @@ async def quotes(app: App, symbols: Symbols) -> Response:
 )
 async def quote_stream(app: App, request: Request, symbols: Symbols) -> Response:
     """Live prices: all of ``symbols`` first, then each change."""
-    live = _live(app)
+    live = live_feed(app)
     return event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
 
 

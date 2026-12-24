@@ -34,6 +34,7 @@ class UnknownSymbol(ToolError)
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/regime.py      market_regime(provider, as_of=None) -> MarketRegime
 # harness/screener.py    screener(provider, limit=..., offset=0) -> ScreenerData
+# harness/indicators/    CATALOGUE, parse(text), compute(bars, spec), indicator_series(...), intraday_series(...), scan(...)
 # harness/research.py    BacktestSpec, BacktestReport, run_backtest(provider, spec), factor_ic(...)
 # harness/paper.py       PaperAccount, RiskLimits, AccountSnapshot, OrderTicket, OrderView, to_state()/from_state()
 # harness/sample/        SampleMarket (the ports, on SyntheticProvider prices), recorded_day(), read_trades(), ReplayQuotes
@@ -81,6 +82,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/stream?symbols=A,B` | server-sent events `quotes`, each a `QuoteBatch`: all asked for first, then what changed |
 | `GET /api/v1/market/regime?as_of=2026-06-30` | `MarketRegime` below. No `as_of` means the newest session; before 1990 is 422 |
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
+| `GET /api/v1/market/indicators` | `{"indicators":[Indicator]}`: every technical indicator with its settings and lines; see [Indicators](#indicators) |
+| `GET /api/v1/market/indicators/{symbol}?indicator=rsi&indicator=ema:length=50&interval=1d&days=180` | `IndicatorSeries`: 1 to 10 indicators of one stock, a value for each bar. `interval` is `1m`, `5m`, `15m`, `1h` (today, from the live feed), `1d`, `1w` or `1mo`. `days` is at most 3650 and changes no value |
+| `GET /api/v1/market/indicator-scan?filter=rsi < 30&column=macd.signal&interval=1d&limit=100&offset=0` | `IndicatorScan`: the stocks whose newest bar passes every filter. At most 10 of each, and at least one filter or column. `interval` is `1d`, `1w` or `1mo`; `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
 | `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source that is collected or was |
@@ -294,6 +298,36 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   a draft, whose order only an admin sees. A sign-in, a stop and a change of limits have none.
 // Books = "ok|pending|differences|unreadable|unknown"
 ```
+
+### Indicators
+
+An indicator is written as its `id`, then `:` and the settings that differ from the usual ones: `rsi`, `ema:length=50`,
+`macd:fast=8,slow=21`. A filter or column names one line after a dot: `macd.signal`, `bollinger.upper:deviations=2.5`. Without
+a dot it is the first line. An unknown name or a setting out of range is 400 `tool_error`, and the message says what is allowed.
+
+```jsonc
+// Indicator. `placement` is "price" (over the candles, on their scale) or "pane" (below, on its own)
+{"id":"rsi","name":"Relative strength index","description":"...","placement":"pane",
+ "settings":[{"name":"length","label":"Length","kind":"whole|number|choice","default":14,"minimum":1|null,"maximum":500|null,"choices":[]}],
+ "lines":[{"name":"value","label":"RSI"}]}
+
+// IndicatorSeries. `times` are days, or for an intraday interval the UTC times at which the bars open. Each line has one value
+// for each of `times`, null where there is too little history
+{"symbol":"ZELQORA","interval":"1d","times":["2026-12-21"],
+ "indicators":[{"id":"rsi","text":"rsi","settings":{"length":14,"source":"close"},"lines":{"value":[55.1]}}],"meta":DataMeta}
+
+// IndicatorScan. `values` are in the order of `columns`: those asked for, then those of the filters
+{"interval":"1d","columns":["macd.signal","rsi"],"rows":[{"symbol","name","sector","values":[1.2,28.4|null]}],"total":3,"meta":DataMeta}
+```
+
+- Ids: `sma ema wma hull rsi macd bollinger atr adx stochastic vwap supertrend obv ichimoku pivots cci williams_r mfi roc donchian keltner`.
+- A filter is two values with a comparison between them, with spaces: `rsi < 30`, `close crosses_above ema:length=200`. A value is
+  a number, `open`, `high`, `low`, `close`, `volume` or an indicator. The comparisons are `<`, `<=`, `>`, `>=`, `crosses_above` and
+  `crosses_below`. A cross happened between the last two bars.
+- Exponential averages start from the plain mean of their first values, as the chart's do. RSI, ATR and ADX use Wilder's smoothing.
+- The newest weekly or monthly bar can still be open, and so can the newest intraday one.
+- Intraday bars reach back to when the feed started today, so a long average has no value yet. Pivots use the daily prices.
+- The answers of daily and longer bars are kept for a minute, as the other market answers are.
 
 Forecasts are saved by the worker each evening, and the API only reads them:
 
