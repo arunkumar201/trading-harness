@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
 
 import { errorMessage } from "@/api/client";
-import { useAccountIsSample, useOverview, useRegime } from "@/api/queries";
-import type { MarketOverview, MarketRegime } from "@/api/types";
+import { useAccountIsSample, useIndices, useOverview, useRegime } from "@/api/queries";
+import type { IndexLevel, MarketOverview, MarketRegime } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatPercent, formatQuantity } from "@/lib/format";
+import { formatDate, formatPercent, formatPrice, formatQuantity } from "@/lib/format";
+import { cn } from "@/lib/utils";
+import { usePreferences } from "@/workspace/preferences";
 
 import { ChangePct } from "./change";
 
@@ -21,6 +23,7 @@ const STATE: Record<MarketRegime["state"], string> = {
 export function MarketStrip() {
   const regime = useRegime();
   const overview = useOverview();
+  const indices = useIndices();
   const saidAbove = useAccountIsSample();
   const meta = overview.data?.meta ?? regime.data?.meta;
   return (
@@ -32,6 +35,11 @@ export function MarketStrip() {
         <Regime regime={regime.data} failed={regime.isRefetchError} />
       ) : (
         <Missing what="Market regime" error={regime.error} onRetry={() => void regime.refetch()} />
+      )}
+      {indices.data ? (
+        <Indices indices={indices.data.indices} failed={indices.isRefetchError} />
+      ) : (
+        <Missing what="Index" error={indices.error} onRetry={() => void indices.refetch()} />
       )}
       {overview.data ? (
         <Overview overview={overview.data} failed={overview.isRefetchError} />
@@ -50,9 +58,40 @@ export function MarketStrip() {
   );
 }
 
+/** Each index with its level and change. A press opens its chart. */
+function Indices({ indices, failed }: { indices: readonly IndexLevel[]; failed: boolean }) {
+  const setSymbol = usePreferences((state) => state.setSymbol);
+  if (!indices.length) return <span className="text-muted-foreground">No index data</span>;
+  return (
+    <ul aria-label="Market indices" className="flex items-center gap-x-5">
+      {indices.map(({ symbol, name, date, level, change_pct, source, synthetic }) => (
+        <li key={symbol}>
+          <button
+            type="button"
+            title={`${source}. Close of ${formatDate(date)}. Press to see its chart.`}
+            onClick={() => setSymbol(symbol)}
+            className="flex items-center gap-1.5 rounded-xs outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="text-muted-foreground">{name}</span>
+            <span className="font-semibold">{formatPrice(level)}</span>
+            <ChangePct value={change_pct} className="font-semibold" />
+            {/* Its own mark, whatever the page says above: a level could pass for a real one. */}
+            {synthetic && <SampleBadge label="Sample" className="h-4" />}
+          </button>
+        </li>
+      ))}
+      {failed && (
+        <li role="alert" className="text-destructive">
+          Last refresh failed. This may be old.
+        </li>
+      )}
+    </ul>
+  );
+}
+
 /** By fixed rules on past closes. Not a forecast. */
 function Regime({ regime, failed }: { regime: MarketRegime; failed: boolean }) {
-  const { state, sessions, trend_pct, volatility_pct, usual_volatility_pct } = regime;
+  const { state, index, sessions, trend_pct, volatility_pct, usual_volatility_pct } = regime;
   const known = state !== "unknown";
   return (
     <dl aria-label="Market regime" className="flex items-center gap-x-5">
@@ -60,11 +99,12 @@ function Regime({ regime, failed }: { regime: MarketRegime; failed: boolean }) {
         name="Market"
         note={
           known
-            ? "By fixed rules on past closes. Not a forecast."
+            ? `By fixed rules on past closes of ${index}. Not a forecast.`
             : `Only ${formatQuantity(sessions)} sessions of history, too few to tell.`
         }
       >
         {STATE[state]}
+        <span className="font-normal text-muted-foreground lg:max-2xl:sr-only"> by {index}</span>
         {!known && (
           <span className="font-normal text-muted-foreground">
             {" "}
@@ -80,7 +120,7 @@ function Regime({ regime, failed }: { regime: MarketRegime; failed: boolean }) {
           <Figure
             name="Volatility"
             note={`Usually ${formatPercent(usual_volatility_pct, { signed: false })}.`}
-            wideOnly
+            from="wide"
           >
             {formatPercent(volatility_pct, { signed: false })}
           </Figure>
@@ -104,6 +144,7 @@ function Overview({ overview, failed }: { overview: MarketOverview; failed: bool
     >
       <Figure
         name="Universe index"
+        from="wide"
         note={
           change === null
             ? "Needs two sessions of prices."
@@ -119,15 +160,15 @@ function Overview({ overview, failed }: { overview: MarketOverview; failed: bool
       <Figure name="Declines" className="text-down">
         {formatQuantity(breadth.declines)}
       </Figure>
-      <Figure name="Unchanged" wideOnly>
+      <Figure name="Unchanged" from="wide">
         {formatQuantity(breadth.unchanged)}
       </Figure>
       {best && worst && best !== worst && (
         <>
-          <Figure name={`Best: ${best.sector}`} wideOnly>
+          <Figure name={`Best: ${best.sector}`} from="widest">
             <ChangePct value={best.change_pct} />
           </Figure>
-          <Figure name={`Worst: ${worst.sector}`} wideOnly>
+          <Figure name={`Worst: ${worst.sector}`} from="widest">
             <ChangePct value={worst.change_pct} />
           </Figure>
         </>
@@ -144,21 +185,27 @@ function lastChange(points: MarketOverview["index"]["points"]): number | null {
   return now === undefined || !before ? null : ((now - before) / before) * 100;
 }
 
+const SHOWN_FROM = {
+  wide: "max-[1440px]:hidden",
+  widest: "max-[1900px]:hidden",
+} as const;
+
 function Figure({
   name,
   note,
-  wideOnly = false,
+  from,
   className,
   children,
 }: {
   name: string;
   note?: string;
-  wideOnly?: boolean;
+  /** The window it needs. The row is one line there, and would cut off its end. */
+  from?: keyof typeof SHOWN_FROM;
   className?: string;
   children: ReactNode;
 }) {
   return (
-    <div title={note} className={wideOnly ? "hidden gap-1.5 min-[1440px]:flex" : "flex gap-1.5"}>
+    <div title={note} className={cn("flex gap-1.5", from && SHOWN_FROM[from])}>
       <dt className="text-muted-foreground">{name}</dt>
       <dd className={`font-semibold ${className ?? ""}`}>{children}</dd>
     </div>

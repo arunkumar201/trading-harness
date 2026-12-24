@@ -18,7 +18,7 @@ import {
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat, useAssistantView } from "@/features/chat";
 import { navigate } from "@/lib/route";
-import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
+import { labelOf, marketOf, tickerOf, withCharts } from "@/lib/instrument";
 
 import { openDialog } from "./dialogs";
 import { focusPanel } from "./focus-panel";
@@ -303,10 +303,10 @@ function Stocks() {
   const setSymbol = usePreferences((state) => state.setSymbol);
   return (
     <CommandGroup heading="Stocks">
-      {data?.instruments.map(({ symbol, name }) => (
+      {withCharts(data).map(({ symbol, name }) => (
         <CommandItem
           key={symbol}
-          value={`${tickerOf(symbol)} ${exchangeOf(symbol)} ${name}`}
+          value={`${tickerOf(symbol)} ${marketOf(symbol)} ${name}`}
           onSelect={() => {
             closePalette();
             setSymbol(symbol);

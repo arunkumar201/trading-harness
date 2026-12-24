@@ -24,6 +24,7 @@ import {
   announcementsData,
   eventsData,
   impactsData,
+  indexList,
   instrumentList,
   marketOverview,
   marketRegime,
@@ -46,7 +47,7 @@ import {
   offer,
 } from "./organisation-shapes";
 import { guideData, statusData } from "./status-shapes";
-import { QuoteSubscription } from "./quote-stream";
+import { streamWithIndices } from "./quote-stream";
 import {
   backtestJobs,
   backtestRules,
@@ -131,6 +132,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     listInstruments: ({ signal } = {}) =>
       http.json("/api/v1/market/instruments", instrumentList, { signal }),
+    getIndices: ({ signal } = {}) => http.json("/api/v1/market/indices", indexList, { signal }),
     getOverview: ({ signal } = {}) =>
       http.json("/api/v1/market/overview", marketOverview, { signal }),
     getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),
@@ -138,9 +140,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getScreener: (call) => fetchScreener(http, call),
     streamQuotes: (symbols, handlers) => {
       if (!symbols.length) return () => {};
-      const subscription = new QuoteSubscription(http, daily, symbols, handlers);
-      void subscription.start();
-      return subscription.stop;
+      return streamWithIndices(http, daily, symbols, handlers);
     },
 
     getEvents: (limit, { signal, symbols, sector, category, severity } = {}) => {

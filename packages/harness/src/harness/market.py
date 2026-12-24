@@ -228,6 +228,8 @@ _DEMO: dict[str, tuple[tuple[str, str], ...]] = {
 
 _EPOCH = date(2022, 1, 3)
 BSE = "BSE:"
+INDEX = "INDEX:"
+"""Starts the symbol of a market index, such as ``INDEX:SAMPLE``. It has a chart and no orders."""
 _TICK = 0.05
 
 
@@ -596,6 +598,7 @@ def market_overview(
 
 __all__ = [
     "FIELDS",
+    "INDEX",
     "Bar",
     "BhavcopyProvider",
     "DataMeta",

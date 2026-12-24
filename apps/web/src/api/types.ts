@@ -160,7 +160,17 @@ export type InstrumentList = From<
   "InstrumentList",
   never,
   { instruments: Instrument[]; meta: DataMeta }
+> & {
+  /** They have a chart and take no order. Backends from before the indices don't send them. */
+  indices?: Instrument[];
+};
+
+/** The newest level of an index, in points. `change` is null when there is no level before it. */
+export type IndexLevel = From<
+  "IndexView",
+  "symbol" | "name" | "date" | "level" | "change" | "change_pct" | "source" | "synthetic"
 >;
+export type IndexList = From<"IndexList", never, { indices: IndexLevel[] }>;
 
 export const TIMEFRAMES = ["1m", "5m", "15m", "1h", "1d", "1w"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];

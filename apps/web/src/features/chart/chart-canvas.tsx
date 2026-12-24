@@ -11,7 +11,7 @@ import { createStore } from "zustand/vanilla";
 
 import type { BarSeries } from "@/api/types";
 import { formatPrice } from "@/lib/format";
-import { labelOf } from "@/lib/instrument";
+import { isIndex, labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 import { useFeed } from "@/live/hooks";
 import { useIntents } from "@/workspace/preferences";
@@ -170,7 +170,11 @@ export function ChartCanvas({ series, activity, news, hidden, ref }: ChartCanvas
         onFocus={() => describe(container.current, series, engine.current)}
         className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       />
-      <ChartLegend store={legend} notes={(activity ?? NO_ACTIVITY).notes} />
+      <ChartLegend
+        store={legend}
+        notes={(activity ?? NO_ACTIVITY).notes}
+        hasVolume={!isIndex(series?.symbol ?? "")}
+      />
       {series && <PlacingStatus tool={placing.tool} store={placing.store} />}
     </div>
   );

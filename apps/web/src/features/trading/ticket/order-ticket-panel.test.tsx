@@ -390,6 +390,14 @@ describe("filling in", () => {
   });
 });
 
+it("refuses an order for an index with the reason, also when another panel asks", async () => {
+  usePreferences.setState({ symbol: "INDEX:SAMPLE" });
+  renderPanel(<OrderTicketPanel />, { getAccount: async () => makeAccount() });
+  act(() => useIntents.getState().openTicket({ symbol: "INDEX:SAMPLE", side: "BUY" }));
+  expect(await screen.findByText("An index can't be bought or sold")).toBeVisible();
+  expect(screen.queryByRole("form")).toBeNull();
+});
+
 describe("stopped trading", () => {
   it("disables the form and gives the reason", async () => {
     await setup({

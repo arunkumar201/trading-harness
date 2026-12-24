@@ -10,6 +10,7 @@ import { useEffect, useRef } from "react";
 import { ApiError, type HarnessApi } from "@/api/client";
 import { useApi } from "@/api/context";
 import { keys, useInstruments, useSession } from "@/api/queries";
+import { withCharts } from "@/lib/instrument";
 
 import { startingWatchlist, usePreferences } from "./preferences";
 import { planWatchlist } from "./watchlist-plan";
@@ -36,7 +37,7 @@ export function useWatchlistSync(): void {
   const client = useQueryClient();
   const session = useSession().data;
   const person = session?.name ?? "";
-  const instruments = useInstruments().data?.instruments;
+  const instruments = useInstruments().data;
   const { data: account, dataUpdatedAt } = useQuery(savedWatchlist(api));
   const mine = usePreferences((state) => state.watchlist);
   const isSaving = useRef(false);
@@ -67,8 +68,8 @@ export function useWatchlistSync(): void {
     // Every look at the account runs this again, also one that found the same list: a save may have failed.
     if (!account || dataUpdatedAt === 0) return;
     // Another tab in front does it, or this one once it is looked at again.
-    if (!session || !instruments?.length || isSaving.current || document.hidden) return;
-    const symbols = instruments.map(({ symbol }) => symbol);
+    if (!session || !instruments?.instruments.length || isSaving.current || document.hidden) return;
+    const symbols = withCharts(instruments).map(({ symbol }) => symbol);
     const { watchlistSaved: saved } = usePreferences.getState();
     const starting = startingWatchlist(symbols);
     const plan = planWatchlist({ mine, saved, person, theirs: account.symbols, symbols, starting });

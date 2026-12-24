@@ -582,6 +582,21 @@ describe("answers from the backend", () => {
     const summary = { id: "c1", title: "Hello", created_at: "x", updated_at: "y" };
     expect(await apiFor({ conversations: [summary] }).api.listConversations()).toEqual([summary]);
     expect(await apiFor(overview).api.getOverview()).toEqual(overview);
+    const indices = {
+      indices: [
+        {
+          symbol: "INDEX:SAMPLE",
+          name: "Sample Market Index",
+          date: "2026-12-21",
+          level: 1234.5,
+          change: null,
+          change_pct: null,
+          source: "s",
+          synthetic: true,
+        },
+      ],
+    };
+    expect(await apiFor(indices).api.getIndices()).toEqual(indices);
     const services = {
       services: [{ name: "n", title: "N", health: "ok", detail: "d", tools: ["t"], setup: "s" }],
       chat: { mode: "commands", model: null },

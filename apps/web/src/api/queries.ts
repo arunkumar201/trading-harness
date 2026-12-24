@@ -34,6 +34,7 @@ export const keys = {
   status: ["status"],
   guide: ["guide"],
   instruments: ["market", "instruments"],
+  indices: ["market", "indices"],
   overview: ["market", "overview"],
   regime: ["market", "regime"],
   screener: ["market", "screener"],
@@ -264,6 +265,16 @@ export const useHideGuide = () => {
 };
 
 export const useInstruments = () => useQuery(instrumentsQuery(useApi()));
+
+export const useIndices = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.indices,
+    queryFn: ({ signal }) => api.getIndices({ signal }),
+    staleTime: MINUTE,
+    refetchInterval: MINUTE,
+  });
+};
 
 export const useOverview = () => {
   const api = useApi();

@@ -1,4 +1,4 @@
-import { exchangeOf, tickerOf } from "@/lib/instrument";
+import { marketOf, tickerOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 
 /**
@@ -11,7 +11,7 @@ export function SymbolName({ symbol, className }: { symbol: string; className?: 
       {/* A long ticker is cut before the exchange is. */}
       <span className="truncate">{tickerOf(symbol)}</span>{" "}
       <span className="shrink-0 text-2xs font-normal text-muted-foreground">
-        {exchangeOf(symbol)}
+        {marketOf(symbol)}
       </span>
     </span>
   );

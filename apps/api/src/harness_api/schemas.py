@@ -270,7 +270,30 @@ class ToolList(BaseModel):
 
 class InstrumentList(BaseModel):
     instruments: list[Instrument]
+    indices: list[Instrument] = Field(
+        description="Market indices. They have a daily chart and can't be bought or sold."
+    )
     meta: DataMeta
+
+
+class IndexView(BaseModel):
+    """The newest level of an index, in points."""
+
+    symbol: str
+    name: str
+    date: date
+    level: float
+    change: float | None = Field(description="Points since the level before. Null for the first.")
+    change_pct: float | None
+    available_at: datetime
+    source: str
+    synthetic: bool
+
+
+class IndexList(BaseModel):
+    indices: list[IndexView] = Field(
+        description="Empty beside real prices, because real levels need a licence."
+    )
 
 
 Interval = Literal["1m", "5m", "15m", "1h"]

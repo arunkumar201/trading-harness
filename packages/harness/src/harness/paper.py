@@ -63,7 +63,7 @@ from harness.execution import (
 from harness.execution.rules import BlockReason, band_block, band_limits, market_price
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.limit_use import RiskView, limit_uses
-from harness.market import MarketDataProvider, ShareAction, listings
+from harness.market import INDEX, MarketDataProvider, ShareAction, listings
 from harness.money import ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
@@ -305,6 +305,7 @@ class PaperAccount:
 
         ``strategy_id`` marks an order that no person asked for one by one.
         """
+        _refuse_index(ticket)
         self.refresh()
         if ticket.client_order_id in self._old_client_ids:
             raise ToolError(
@@ -339,6 +340,7 @@ class PaperAccount:
 
     def preview(self, ticket: OrderTicket, *, strategy_id: str | None = None) -> OrderPreview:
         """Run every check on an order and estimate its cost, without changing anything."""
+        _refuse_index(ticket)
         account, symbol = self, _symbol(ticket)
         if self._provider.last_session() > self._book.session or self._due(symbol):
             account = type(self).from_state(
@@ -1536,6 +1538,16 @@ def _from_version_1(
 
 def _symbol(ticket: OrderTicket) -> str:
     return ticket.symbol.strip().upper()
+
+
+def _refuse_index(ticket: OrderTicket) -> None:
+    symbol = _symbol(ticket)
+    if symbol.startswith(INDEX):
+        raise OrderRefused(
+            ReasonCode.NOT_TRADABLE,
+            f"{symbol.removeprefix(INDEX)} is a market index. It is a number that sums up many "
+            "stocks, so it can't be bought or sold. Nothing was placed.",
+        )
 
 
 def _ratio(action: ShareAction) -> Fraction:

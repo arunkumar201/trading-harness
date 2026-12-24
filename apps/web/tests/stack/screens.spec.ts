@@ -50,6 +50,25 @@ test("market regime: says what the market is doing and that it is sample data", 
   await expect(page.getByRole("region", { name: "Account figures" })).toContainText("Sample");
 });
 
+test("market index: shows the level with its sample mark and opens a chart that sells nothing", async ({
+  page,
+}) => {
+  await open(page);
+  const index = page
+    .getByRole("region", { name: "Market summary" })
+    .getByRole("button", { name: /Sample Market Index/ });
+  await expect(index).toContainText(/[\d,]+\.\d\d.*%.*Sample/);
+  await index.click();
+  const chart = page.getByRole("region", { name: "Chart" });
+  await expect(chart.getByRole("heading")).toContainText("SAMPLE INDEX");
+  await expect(chart.getByRole("application", { name: /SAMPLE INDEX daily chart/ })).toBeVisible();
+  await expect(chart.getByRole("button", { name: /^Buy/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Trade" })).toContainText(
+    "An index can't be bought or sold",
+  );
+  await checkAccessibility(page);
+});
+
 test("screener: filters the stocks and adds one to the watchlist", async ({ page }) => {
   await open(page);
   const screener = await showTab(page, "Screener");

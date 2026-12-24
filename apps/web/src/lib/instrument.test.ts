@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { compareKeys, exchangeOf, labelOf, tickerOf, toInstrumentId, toKey } from "./instrument";
+import {
+  compareKeys,
+  exchangeOf,
+  isIndex,
+  labelOf,
+  marketOf,
+  tickerOf,
+  toInstrumentId,
+  toKey,
+} from "./instrument";
 
 describe("instrument names", () => {
   it("keeps NSE symbols bare and BSE symbols prefixed", () => {
@@ -25,6 +34,13 @@ describe("instrument names", () => {
       "TCS",
       "BSE:TCS",
     ]);
+  });
+
+  it("tells an index from a stock of the same name", () => {
+    expect([isIndex("INDEX:SAMPLE"), isIndex("SAMPLE")]).toEqual([true, false]);
+    expect([marketOf("INDEX:SAMPLE"), tickerOf("INDEX:SAMPLE")]).toEqual(["INDEX", "SAMPLE"]);
+    expect(labelOf("INDEX:SAMPLE")).toBe("SAMPLE INDEX");
+    expect(toInstrumentId("INDEX:SAMPLE")).toBe("INDEX:SAMPLE");
   });
 
   it("writes the exchange in front for the other services", () => {
