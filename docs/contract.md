@@ -68,6 +68,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
+| `GET /api/v1/preferences/workspace` | `{"workspace":Workspace\|null,"version":0}`: how the caller arranged the app, with their other watchlists and saved screens. Null until one was saved |
+| `POST /api/v1/preferences/workspace` body `{"workspace":Workspace,"version":int}` | the saved one with its new `version`, by the same rule as the watchlist: 409 when `version` isn't the newest. Any role may |
 | `POST /api/v1/admin/export` body `{}` | a ZIP file: what everyone in the caller's organisation shares, and its activity log. An admin with a recent login; see data and closing an account |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
@@ -164,6 +166,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
  "sections":null|{"left":["markets","movers"],"dock":["positions","orders"]}}
 // "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
 // this field has none, or null: the places stay as they are.
+
+// Workspace: how one person arranged the app. Other people of the organisation never see it
+{"arrangement":null|{"sections":{"left":["markets"],"dock":["orders"]},"sizes":{"columns":{"left":19,"centre":58,"right":23}}},
+ "columns":{"screener":["last","sector"]},                                    // a table that isn't named shows what fits
+ "watchlists":[{"name":"Banks","symbols":["HDFCBANK"]}],                      // 20 at most, with 100 stocks each
+ "screens":[{"name":"Dips","exchange":"NSE"|"BSE"|null,"text":"","sector":"Banks"|null,"presets":["oversold"],"sort":"rsi_14",
+             "descending":false}]}                                            // 30 at most
 
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
@@ -599,11 +608,11 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
-- Your own: login, sessions, watchlist, layouts, chats, backtests, research, order drafts and what the activity log says about you.
+- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, research, order drafts and what the activity log says about you.
 - The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
-- Closing deletes the login, sessions, watchlist, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
+- Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
   stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
 

@@ -24,6 +24,7 @@ const windowIs = (wide: boolean) =>
 
 beforeEach(() => {
   windowIs(true);
+  usePreferences.setState({ columns: {} });
   usePreferences.setState({ symbol: "RELIANCE" });
   useIntents.setState({ ticket: null });
 });
@@ -160,4 +161,40 @@ it("works out profit from the exact cost, not the rounded average price", async 
   const { tick } = await setup([position]);
   tick(makeQuote("RELIANCE", 110));
   expect(row("RELIANCE").getByText("+₹2,900.00")).toBeVisible();
+});
+
+const held = () =>
+  screen
+    .getAllByRole("button", { name: / NSE$/ })
+    .filter((button) => !button.getAttribute("aria-label"))
+    .map((button) => button.textContent.replace(/\s*NSE$/, ""));
+
+it("sorts by a column, and keeps the order in the address", async () => {
+  const { user } = await setup([
+    makePosition({ symbol: "TCS", quantity: 1, last_price: "90" }),
+    makePosition({ symbol: "ITC", quantity: 5, last_price: "130" }),
+    makePosition({ symbol: "SBIN", quantity: 9, last_price: "105" }),
+  ]);
+  expect(held()).toEqual(["TCS", "ITC", "SBIN"]);
+  await user.click(screen.getByRole("button", { name: "P&L" }));
+  expect(held()).toEqual(["ITC", "SBIN", "TCS"]);
+  expect(screen.getByRole("columnheader", { name: "P&L" })).toHaveAttribute(
+    "aria-sort",
+    "descending",
+  );
+  await user.click(screen.getByRole("button", { name: "Symbol" }));
+  expect(held()).toEqual(["ITC", "SBIN", "TCS"]);
+  await waitFor(() => expect(window.location.search).toContain("holdings_sort=-symbol"));
+});
+
+it("shows the columns that someone chose", async () => {
+  const { user } = await setup();
+  await user.click(screen.getByRole("button", { name: "Choose columns" }));
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "Invested" }));
+  await user.click(screen.getByRole("menuitemcheckbox", { name: "Day %" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("columnheader", { name: "Invested" })).toBeNull();
+  expect(screen.getByRole("columnheader", { name: "Value" })).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Day %" })).toBeInTheDocument();
+  expect(usePreferences.getState().columns["holdings"]).not.toContain("invested");
 });

@@ -422,6 +422,17 @@ class WatchlistRow(Tenant, Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class WorkspaceRow(Tenant, Base):
+    """How a person arranged the workspace. ``owner`` is as in ``LayoutRow``."""
+
+    __tablename__ = "workspaces"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    workspace: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # harness_api.schemas.Workspace
+    version: Mapped[int]  # as in ``WatchlistRow``
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 class GuideRow(Tenant, Base):
     """Someone who closed the first-steps guide. ``owner`` is as in ``LayoutRow``."""
 

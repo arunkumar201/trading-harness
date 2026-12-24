@@ -1,5 +1,6 @@
 import { createParser, parseAsStringLiteral } from "nuqs";
 
+import { cleanName } from "@/api/layout";
 import { TIMEFRAMES } from "@/api/types";
 import { toKey } from "@/lib/instrument";
 
@@ -33,6 +34,12 @@ const parseAsSections = createParser({
   serialize: String,
 });
 
+/** The name of a watchlist. Only its owner has one of that name, so to anyone else it says nothing. */
+const parseAsListName = createParser({
+  parse: (text) => (text && cleanName(text) === text ? text : null),
+  serialize: String,
+});
+
 /**
  * The view, as the address keeps it. Anyone can write or read an address, so each value is checked
  * here, a wrong one counts as missing, and nothing secret, half typed or about money goes in.
@@ -45,6 +52,7 @@ export const VIEW_PARAMS = {
   dock: parseAsStringLiteral([...DOCK_TABS, ...OLD_PANELS, "predictions"]),
   right: parseAsStringLiteral(RIGHT_TABS),
   hide: parseAsSections,
+  list: parseAsListName,
   backtest: parseAsRunId,
   research: parseAsRunId,
 };
