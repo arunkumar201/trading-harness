@@ -201,7 +201,7 @@ class ForecastReader:
             return Counter({stage: count for stage, count in found})
 
     async def why_none(self) -> str:
-        """Why no forecast can show yet, in plain words. On sample prices the worker trains models."""
+        """Why no forecast can show yet, in plain words. On sample prices a worker trains one."""
         if not self._provider.synthetic:
             return "No forecast model is in use yet. An admin has to train one and approve it."
         async with self._sessions() as session:

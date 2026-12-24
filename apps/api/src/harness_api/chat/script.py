@@ -399,8 +399,8 @@ def _backtest(request: Request, results: Results) -> str:
     setup = (
         f"Settings: the top {spec['top_n']} stocks by the last {spec['lookback']} sessions, "
         f"changed every {spec['rebalance_days']} sessions, after Indian charges. Change them in "
-        "the Backtests panel, whose full test also applies the risk limits of the paper account, so "
-        "its result differs. Past results say nothing sure about the future."
+        "the Backtests panel, whose full test also applies the risk limits of the paper account, "
+        "so its result differs. Past results say nothing sure about the future."
     )
     return "\n\n".join(["\n".join(lines) if len(lines) > 1 else lines[0][2:], setup])
 
