@@ -24,7 +24,7 @@ from starlette.responses import Response
 
 from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
-from harness_api.audit import actor_of, orders_of, read_page
+from harness_api.audit import actor_of, orders_of, read_page, user_change_of, user_of
 from harness_api.auth import Access
 from harness_api.auth.roles import (
     caller_of,
@@ -85,6 +85,7 @@ api = APIRouter(
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
 _SYMBOLS = rf"^{_SYMBOL.pattern}(,{_SYMBOL.pattern})*$"  # RELIANCE,TCS
 _CONFIRM_ERRORS = _errors(409, 410)
+_FIRST_DAY, _LAST_DAY = date(2000, 1, 1), date(2100, 1, 1)
 # /readyz is open to everyone, so it never gives the reason of a stop: a person may have typed it.
 _BOOKS_DETAIL = {
     "pending": "The books are still being checked.",
@@ -620,8 +621,17 @@ async def audit_log(
     who: Who,
     before: Annotated[int | None, Query(ge=1, le=2**63 - 1)] = None,  # as big as the column
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    person: Annotated[
+        str,
+        Query(max_length=40, description="The start of a name: who did it, or whom it is about."),
+    ] = "",
+    since: Annotated[date | None, Query(ge=_FIRST_DAY, le=_LAST_DAY)] = None,
+    until: Annotated[date | None, Query(ge=_FIRST_DAY, le=_LAST_DAY)] = None,
 ) -> Response:
-    rows, following = await read_page(app.sessions, before=before, limit=limit)
+    """``since`` and ``until`` are days in India, both included."""
+    rows, following = await read_page(
+        app.sessions, before=before, limit=limit, person=person, since=since, until=until
+    )
     is_admin = who.role is Role.ADMIN
     entries = [
         schemas.AuditEntry(
@@ -636,6 +646,9 @@ async def audit_log(
             orders=[schemas.AuditOrder(**order) for order in orders_of(row)]
             if is_admin or row.action not in ("draft.create", "draft.dismiss")
             else [],
+            user=user_of(row),
+            # Like the list of users, whose roles only an admin sees.
+            user_change=change if is_admin and (change := user_change_of(row)) else None,
         )
         for row in rows
     ]

@@ -259,7 +259,7 @@ def _band_known(result: RunResult, symbol: str, day: date) -> bool:
 
 def _lookahead_warnings(lookahead: list[Lookahead] | None) -> list[str]:
     if lookahead is None:
-        return ["Nobody checked whether this strategy reads the future; see check_lookahead."]
+        return ["Nobody checked yet whether this strategy uses prices from the future."]
     if not lookahead:
         return []
     first = min(lookahead, key=lambda found: found.day)
@@ -348,5 +348,5 @@ def _warnings(result: RunResult, filled: int, closed: int, refused: Counter[str]
         out.append(f"The test covers {len(result.equity)} sessions, less than a year.")
     out += _concentrated(result)
     if refused:
-        out.append(f"{sum(refused.values())} orders were not placed; see orders_refused.")
+        out.append(f"{sum(refused.values())} orders were not placed. The report lists the reasons.")
     return out

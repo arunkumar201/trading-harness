@@ -28,7 +28,8 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const assistant = useAssistantView();
   if (!isReady) return null;
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
+    // Clipped and not hidden: a hidden overflow still scrolls when something inside gets focus.
+    <div className="flex h-dvh flex-col overflow-clip">
       <TopBar />
       {/* What the money does stands over every view, the assistant included. */}
       <AccountFigures className="shrink-0" />

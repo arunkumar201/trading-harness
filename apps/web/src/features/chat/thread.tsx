@@ -40,7 +40,8 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
           // Scrolls, so the keyboard must be able to reach it.
           // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex
           tabIndex={0}
-          className="h-full overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          // Positioned, so that text for screen readers scrolls in here and never stretches the page.
+          className="relative h-full overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <div className={cn("flex min-h-full flex-col gap-4 p-3", wide && "gap-6 sm:p-6", column)}>
             {messages.length ? (
