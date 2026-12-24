@@ -1,4 +1,5 @@
 import { useServices } from "@/api/queries";
+import { OpenIntegration } from "@/features/integrations/integration-gate";
 import { cn } from "@/lib/utils";
 
 /** Which model answers, in a word or two. Nothing until the backend has said. */
@@ -27,7 +28,8 @@ export function ModeNote({ className }: { className?: string }) {
         <>
           No AI model is connected. Answers follow fixed rules over this app&apos;s own data. An
           administrator can connect one with <code className="font-mono">GEMINI_API_KEY</code> in
-          the backend&apos;s .env file.
+          the backend&apos;s .env file and turn on AI chat.{" "}
+          <OpenIntegration id="ai_chat">Set up AI chat</OpenIntegration>
         </>
       )}
     </p>
