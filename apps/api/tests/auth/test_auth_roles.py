@@ -61,6 +61,8 @@ OWN_ACCOUNT = {
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
 }
+# The one write of a viewer that isn't about their login: which stocks they watch themselves.
+VIEWER_WRITES = {"POST /api/v1/preferences/watchlist"}
 RUN_TOOL = "POST /api/v1/tools/{name}"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
 
@@ -134,14 +136,14 @@ def test_every_route_names_one_role() -> None:
     assert all(len(roles) <= 1 for roles in found.values())
 
 
-def test_no_write_is_open_to_a_viewer() -> None:
-    writes = [
-        roles_in(checks)
+def test_no_write_but_their_own_watchlist_is_open_to_a_viewer() -> None:
+    writes = {
+        name: roles_in(checks)
         for name, checks in routes().items()
         if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} and not name.startswith(("GET ", "HEAD "))
-    ]
+    }
     assert len(writes) > 10
-    assert all(Role.VIEWER not in roles for roles in writes)
+    assert {name for name, roles in writes.items() if Role.VIEWER in roles} == VIEWER_WRITES
     assert may_run_tool in routes()[RUN_TOOL]  # it asks for a role by tool, tested below
 
 
@@ -175,7 +177,7 @@ async def test_every_write_checks_session_role_and_origin(connect: Connect) -> N
                 continue
             path = re.sub(r"{\w+}", "x", path)
             assert code(await stranger.request(method, path, headers=OWN)) == (401, "unauthorized")
-            if name in OWN_ACCOUNT:
+            if name in OWN_ACCOUNT | VIEWER_WRITES:
                 foreign = await who["viewer"].request(method, path, headers=FOREIGN)
                 assert code(foreign) == (403, "forbidden") and "another site" in foreign.text
                 continue

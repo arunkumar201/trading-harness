@@ -648,7 +648,9 @@ async def audit_log(
             else [],
             user=user_of(row),
             # Like the list of users, whose roles only an admin sees.
-            user_change=change if is_admin and (change := user_change_of(row)) else None,
+            user_change=schemas.AuditUserChange(**change)
+            if is_admin and (change := user_change_of(row))
+            else None,
         )
         for row in rows
     ]

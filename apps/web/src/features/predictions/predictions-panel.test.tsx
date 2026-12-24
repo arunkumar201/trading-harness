@@ -222,8 +222,8 @@ describe("the forecast", () => {
     ] as const) {
       expect(forecast.getByText(label).nextElementSibling).toHaveTextContent(value);
     }
-    expect(forecast.getByText(/Model m1, in use\. Prices up to 21 Dec 2026/)).toHaveTextContent(
-      "Made 21 Dec, 19:00 IST. Costs of 0.35% are taken off.",
+    expect(forecast.getByText(/^Model in use\. Prices up to 21 Dec 2026/)).toHaveTextContent(
+      "Made 21 Dec, 19:00 IST. Costs of 0.35% are taken off. Model m1.",
     );
     // A model in use needs no switch.
     expect(screen.queryByRole("switch")).toBeNull();

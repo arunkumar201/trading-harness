@@ -131,7 +131,7 @@ it("says what went wrong when a tool fails", async () => {
 it("explains what free chat needs and lists the commands", async () => {
   const { text, end } = await ask(testApi(), "should I buy TCS?");
   expect(end).toBeUndefined();
-  expect(text).toMatch(/Gemini key/);
+  expect(text).toMatch(/with an AI model connected/);
   expect(text).toMatch(/\/portfolio/);
   expect((await ask(testApi(), "/services")).text).toMatch(/Paper trading/);
 });
