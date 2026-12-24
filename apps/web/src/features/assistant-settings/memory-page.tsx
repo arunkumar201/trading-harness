@@ -21,8 +21,8 @@ export function MemoryPage() {
         <div className="grid gap-1">
           <h2 className="text-lg font-semibold">Memory</h2>
           <p className="text-muted-foreground">
-            Facts about you that the assistant reads in your chats. It can only suggest one; it is
-            saved when you press Remember on its card.
+            Facts about you that the assistant reads in your chats and scheduled runs. It can only
+            suggest one; it is saved when you press Remember on its card.
           </p>
         </div>
         <p className="text-muted-foreground tabular-nums">
