@@ -10,6 +10,8 @@ import sqlite3
 import sys
 from collections.abc import AsyncIterator, Iterator
 from contextlib import closing
+from datetime import UTC, date, datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -24,13 +26,17 @@ from harness_api.alert_storage import (
     PostgresStorage,
     file_of,
     move_file,
+    open_home,
 )
 from harness_api.db import create_engine
 from harness_monitoring.alerts.rules import AlertSpec
-from harness_monitoring.clock import SystemClock
+from harness_monitoring.alerts.store import AlertStore
+from harness_monitoring.clock import ManualClock, SystemClock
+from harness_monitoring.daily import DayCheck
 from harness_monitoring.db import StorageError
 from harness_monitoring.harness_bridge import HarnessCalendar, ProviderHistory
 from harness_monitoring.notify.outbox import Outbox
+from harness_monitoring.ops.audit import AuditLog
 from harness_monitoring.service import MonitoringService
 from sqlalchemy.ext.asyncio import AsyncEngine
 from test_alerts import ALERT, WEBHOOK, call, message
@@ -402,3 +408,35 @@ async def test_opening_a_home_moves_the_file(postgres_as_app: str, tmp_path: Pat
             home.close()
 
     await asyncio.to_thread(check)
+
+
+async def test_the_evening_check_fires_for_its_own_organisation_only(
+    postgres_as_app: str, tmp_path: Path
+) -> None:
+    """The worker has no turn: it saves what fired, beside the process that sends it."""
+    calendar = HarnessCalendar(SessionCalendar())
+    day = date(2026, 12, 22)
+    evening = ManualClock(datetime(2026, 12, 22, 13, tzinfo=UTC))
+    level = {"kind": "price_level", "side": "crossing_up", "level": 100}
+    made = {"name": "Mine", "instrument_id": "NSE:TESTCO", "trigger": level}
+
+    def fired(home: alert_storage.Home, organisation: str) -> int:
+        storage = home.on_closes(organisation)
+        assert storage is not None
+        with DayCheck(storage, calendar, evening, day) as check:
+            assert len(check.instruments()) == (organisation == "aaa")
+            price, before = Decimal(101), Decimal(99)
+            return len(check.check("NSE:TESTCO", price, source="test", prev_close=before))
+
+    home = await asyncio.to_thread(open_home, postgres_as_app, tmp_path / "monitoring.db")
+    try:
+        storage = await asyncio.to_thread(home.on_closes, "aaa")
+        assert storage is not None
+        morning = ManualClock(datetime(2026, 12, 22, 4, tzinfo=UTC))
+        store = AlertStore(storage, morning, AuditLog(storage, morning))
+        await asyncio.to_thread(store.create, AlertSpec.model_validate(made), "test")
+        assert await asyncio.to_thread(fired, home, "bbb") == 0
+        assert await asyncio.to_thread(fired, home, "aaa") == 1
+        assert await asyncio.to_thread(store.list, status="active") == ()
+    finally:
+        await asyncio.to_thread(home.close)
