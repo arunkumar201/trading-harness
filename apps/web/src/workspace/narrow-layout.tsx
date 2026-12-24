@@ -15,7 +15,7 @@ import { MarketStrip } from "@/features/market";
 import { cn } from "@/lib/utils";
 
 import { PanelTabs, UnreadAlerts } from "./panel-tabs";
-import { PanelView } from "./panels";
+import { panelTitle, PanelView } from "./panels";
 import { placeOf, tabFor, useIntents, usePreferences, type AnyPanel } from "./preferences";
 import { PANEL_PARAM } from "./url-params";
 
@@ -71,6 +71,8 @@ export function NarrowLayout() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
+      {/* The headings inside the panels start one level below this. */}
+      <h2 className="sr-only">{panelTitle(open)}</h2>
       {place.name === "Market" && <MarketStrip />}
       <div className="min-h-0 flex-1">
         {panels.length > 1 ? (

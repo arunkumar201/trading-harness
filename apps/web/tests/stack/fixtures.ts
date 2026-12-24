@@ -147,9 +147,9 @@ export async function showTab(page: Page, name: string) {
   if (await tab.count()) {
     await tab.click();
   } else {
-    // The tabs that are not for every day.
+    // The tabs that are not for every day: in a menu, or on a phone in a place of their own.
     await page.getByRole("button", { name: "More", exact: true }).click();
-    await page.getByRole("menuitem", { name }).click();
+    await page.getByRole("menuitem", { name }).or(tab).click();
   }
   const panel = page.getByRole("tabpanel", { name });
   await expect(panel).toBeVisible();
