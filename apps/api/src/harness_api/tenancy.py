@@ -26,12 +26,15 @@ from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column, with
 
 from harness_api.context import FIRST_ORGANISATION, caller
 
-Purpose = Literal["sign_in"]
+Purpose = Literal["sign_in", "jobs", "research"]
 """Why a piece of work may see more than one organisation."""
 
 OPENS: dict[Purpose, frozenset[str]] = {
     # A cookie or a ticket says who someone is, before it is known where they belong.
     "sign_in": frozenset({"users", "login_sessions"}),
+    # A worker takes the next job, whoever asked for it, and then works as that organisation.
+    "jobs": frozenset({"jobs"}),
+    "research": frozenset({"research_runs"}),
 }
 
 SHARED = frozenset(
@@ -55,6 +58,9 @@ SHARED = frozenset(
     }
 )
 """Tables without an organisation. A test fails on a table that is neither here nor a ``Tenant``."""
+
+ELSEWHERE = frozenset({"research_runs"})
+"""Customers' tables that a package reads with its own SQL. It gets the organisation from us."""
 
 _across: ContextVar[Purpose | Literal[""]] = ContextVar("harness_across", default="")
 

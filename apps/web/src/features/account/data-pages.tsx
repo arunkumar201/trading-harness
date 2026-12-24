@@ -13,7 +13,9 @@ import { Label } from "@/components/ui/label";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 import { ApiError } from "@/api/client";
+import { forgetPerson } from "@/lib/belongings";
 import { saveFile } from "@/lib/download";
+import { signInPath } from "@/lib/route";
 
 import { Section } from "./section";
 
@@ -158,9 +160,9 @@ function CloseAccount({ account }: { account: OwnAccount }) {
     if (!isRight) return;
     void action.run(async () => {
       await api.closeAccount(name);
-      forgetThisBrowser();
+      forgetPerson();
       // A new page, so that nothing of this person stays in memory.
-      location.replace("/sign-in?reason=closed");
+      location.replace(`${signInPath()}?reason=closed`);
     });
   };
   return (
@@ -229,16 +231,4 @@ function CloseAccount({ account }: { account: OwnAccount }) {
       </p>
     </Section>
   );
-}
-
-/** What this app keeps in the browser: the watchlist, the arrangement of the screen and drafts. */
-function forgetThisBrowser(): void {
-  for (const storage of [localStorage, sessionStorage]) {
-    try {
-      for (const key of Object.keys(storage))
-        if (key.startsWith("harness")) storage.removeItem(key);
-    } catch {
-      // The browser keeps nothing for this page.
-    }
-  }
 }

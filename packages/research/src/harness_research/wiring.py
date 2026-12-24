@@ -16,6 +16,7 @@ from harness_research.model import LangChainModel
 from harness_research.news import NewsSource, SampleNews, ToolNews
 from harness_research.service import Counted, ResearchService, Traced, uncounted
 from harness_research.store import SqlRunStore
+from harness_research.store_interface import Isolation
 from harness_research.types import Limits
 
 log = logging.getLogger("harness_research")
@@ -39,6 +40,7 @@ def build_research(
     trace_id: Callable[[], str] = str,
     traced: Traced = nullcontext,
     requester: Callable[[], str] = str,
+    isolation: Isolation | None = None,
     use: Counted = uncounted,
 ) -> Research:
     """``run_tool`` is the app's tool runner. ``live_news`` is whether WorldMonitor is set up:
@@ -49,6 +51,7 @@ def build_research(
 
     ``trace_id`` gives the id of the request that queues a run, and the run is done inside
     ``traced`` with that id. ``requester`` names who is asking now: they reach only their own runs.
+    ``isolation`` keeps the customers of the app apart.
     ``use`` counts each new run, or refuses it.
     """
     limits = limits or Limits()
@@ -63,7 +66,7 @@ def build_research(
             capped = chat_model.model_copy(update={cap: limits.max_output_tokens})
             model = LangChainModel(capped, model_name)
     news: NewsSource = ToolNews(run_tool) if live_news else SampleNews()
-    store = SqlRunStore(engine)
+    store = SqlRunStore(engine, isolation=isolation)
     service = ResearchService(
         store,
         run_tool,
@@ -73,6 +76,7 @@ def build_research(
         trace_id=trace_id,
         traced=traced,
         requester=requester,
+        isolation=isolation,
         use=use,
     )
     return Research(service, AnalystConnector(service, run_tool), store)

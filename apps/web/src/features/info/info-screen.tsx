@@ -17,7 +17,7 @@ import { LegalPage } from "@/features/legal/legal-page";
 import { LEGAL } from "@/features/legal/texts";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { StatusPage } from "@/features/status/status-page";
-import { backToWorkspace, navigate } from "@/lib/route";
+import { backToWorkspace, navigate, signInPath } from "@/lib/route";
 
 const HELP = [
   { path: "/start", title: "First steps", icon: ListChecksIcon },
@@ -78,7 +78,7 @@ export function InfoScreen({ path }: { path: string }) {
       name={isOutside ? "Notices" : "Help and notices"}
       back={
         isOutside
-          ? { title: "Sign in", go: () => navigate("/sign-in") }
+          ? { title: "Sign in", go: () => navigate(signInPath()) }
           : { title: "Workspace", go: backToWorkspace }
       }
       aside={<SignedInAs compact />}

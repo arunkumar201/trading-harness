@@ -4,7 +4,7 @@ Only adds, so the version before this one keeps working next to it. The numbers 
 for other branches.
 
 Revision ID: 0040
-Revises: 0030
+Revises: 0022
 """
 
 from __future__ import annotations
@@ -12,8 +12,10 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
+from harness_api.migrations.isolation import isolate
+
 revision = "0040"
-down_revision = "0030"
+down_revision = "0022"
 branch_labels = None
 depends_on = None
 
@@ -30,6 +32,7 @@ def upgrade() -> None:
     )
     if op.get_bind().dialect.name == "postgresql":
         op.execute("GRANT SELECT, INSERT, UPDATE, DELETE ON guides TO harness_api")
+        isolate("guides")
         for table in _PERSONAL:
             op.execute(f"GRANT DELETE ON {table} TO harness_api")
 

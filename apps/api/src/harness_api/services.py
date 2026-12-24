@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Coroutine, Mapping
+from contextlib import AbstractContextManager
 from dataclasses import dataclass, field
 from functools import partial
 from typing import Any
@@ -22,11 +23,11 @@ from harness.paper import Clock, utc_now
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
 from harness_market import AnnouncementsConnector, AnnouncementStore
-from harness_research import Research, build_research
+from harness_research import Isolation, Research, build_research
 from harness_research.india import NSE_LARGE_CAPS
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness_api.alerts import Alerts, open_alerts
 from harness_api.audit import Audit
@@ -44,7 +45,7 @@ from harness_api.chat.gate import names_of
 from harness_api.chat.proposals import ProposalConnector
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
-from harness_api.context import Caller, caller, set_caller
+from harness_api.context import Caller, acting_as, caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.india import indian_rules
 from harness_api.core.paper import CorePaperService
@@ -63,6 +64,7 @@ from harness_api.runner import ToolRunner
 from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
 from harness_api.telemetry import trace_id, traced
+from harness_api.tenancy import across, current_organisation, enter
 from harness_api.worker.queue import JobQueue
 from harness_api.world_events import EventStore
 from harness_api.worldmonitor.client import McpClient
@@ -159,6 +161,22 @@ def _gemini(settings: Settings) -> BaseChatModel | None:
     )
 
 
+class _ResearchIsolation(Isolation):
+    """Tells the research package whose runs a call is about."""
+
+    def organisation(self) -> str:
+        return current_organisation()
+
+    async def enter(self, connection: AsyncConnection) -> None:
+        await enter(connection)
+
+    def everyone(self) -> AbstractContextManager[None]:
+        return across("research")
+
+    def within(self, organisation: str) -> AbstractContextManager[None]:
+        return acting_as(Caller(organisation_id=organisation))
+
+
 async def build_services(
     settings: Settings, overrides: Overrides, *, trading: bool = True
 ) -> Services:
@@ -227,7 +245,7 @@ async def build_services(
     )
     reports = BacktestStore(sessions)
     backtests = BacktestRuns(
-        JobQueue(sessions),
+        JobQueue.ours(sessions),
         reports,
         pool,
         before_run=limits.backtest,
@@ -282,6 +300,7 @@ async def build_services(
         trace_id=trace_id,
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,
+        isolation=_ResearchIsolation(),
         use=partial(billing.use, Meter.RESEARCH_RUNS),
     )
     registry.register(research.connector)  # before the agent reads the tool list

@@ -7,6 +7,7 @@ PostgreSQL adds.
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -14,9 +15,12 @@ from typing import Any
 
 import pytest
 from api_support import Client, Connect, client_for
-from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as
+from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as, caller
 from harness_api.db import Base, OrganisationRow
-from harness_api.tenancy import OPENS, SHARED, Tenant
+from harness_api.tenancy import ELSEWHERE, OPENS, SHARED, Tenant
+from harness_api.worker.queue import JobQueue, NewJob
+from harness_api.worker.runner import JobRunner, Run
+from harness_research import metadata as research_metadata
 from sqlalchemy import insert, update
 
 PASSWORD = "correct horse battery"
@@ -73,7 +77,8 @@ def test_every_table_is_shared_or_a_customers() -> None:
     }
     assert customers.isdisjoint(SHARED)
     assert set(Base.metadata.tables) == customers | SHARED
-    assert set().union(*OPENS.values()) <= customers
+    assert set(research_metadata.tables) == ELSEWHERE
+    assert set().union(*OPENS.values()) <= customers | ELSEWHERE
 
 
 async def test_the_same_name_in_two_organisations(connect: Connect) -> None:
@@ -138,6 +143,92 @@ async def test_a_suspended_organisation_is_shut(connect: Connect) -> None:
         assert (await first.get("/api/v1/users")).status_code == 200
 
 
-@pytest.mark.parametrize("caller", [Caller(), Caller("token"), Caller("local")])
-def test_a_caller_without_an_organisation_is_the_first_ones(caller: Caller) -> None:
-    assert caller.organisation_id == FIRST_ORGANISATION
+@pytest.mark.parametrize("who", [Caller(), Caller("token"), Caller("local")])
+def test_a_caller_without_an_organisation_is_the_first_ones(who: Caller) -> None:
+    assert who.organisation_id == FIRST_ORGANISATION
+
+
+async def make_records(client: Client) -> dict[str, str]:
+    """One of everything a person can have. Returns the ids."""
+    chat = await client.ask("show the market overview")
+    run = await client.post("/api/v1/research/backtests", json={"strategy": "momentum"})
+    assert run.status_code == 202
+    layout = {
+        "version": 1,
+        "name": "Mine",
+        "panels": ["watchlist"],
+        "sizes": {"columns": {"left": 40, "centre": 60}},
+        "chart": {"timeframe": "15m", "style": "line", "indicators": {"rsi": False}},
+    }
+    assert (await client.post("/api/v1/preferences/layouts", json=layout)).status_code == 204
+    watched = {"symbols": ["ZELQORA"], "version": 0}
+    assert (await client.post("/api/v1/preferences/watchlist", json=watched)).status_code == 200
+    started = await client.post(
+        "/api/v1/tools/start_research", json={"arguments": {"symbol": "ZELQORA"}}
+    )
+    return {
+        "chat": dict(chat)["conversation"]["id"],
+        "backtest": run.json()["id"],
+        "research": started.json()["data"]["run_id"],
+    }
+
+
+async def test_nobody_reaches_the_records_of_another_organisation(connect: Connect) -> None:
+    """Also with the right id, which is what somebody who saw a link would try."""
+    async with two(connect) as (first, other):
+        theirs = await make_records(first)
+        chats, runs = "/api/v1/chat/conversations", "/api/v1/research/backtests"
+        assert (await other.get(chats)).json()["conversations"] == []
+        assert (await other.get(f"{chats}?search=market")).json()["conversations"] == []
+        assert (await other.get(runs)).json() == {"runs": [], "jobs": []}
+        assert (await other.get("/api/v1/preferences/watchlist")).json()["symbols"] is None
+        assert (await other.get("/api/v1/preferences/layouts")).json()["layouts"] == []
+        chat, run = f"{chats}/{theirs['chat']}", f"{runs}/{theirs['backtest']}"
+        assert (await other.get(chat)).status_code == 404
+        assert (await other.patch(chat, json={"title": "Mine now"})).status_code == 404
+        assert (await other.delete(chat)).status_code == 404
+        ask = {"message": "go on", "conversation_id": theirs["chat"]}
+        assert (await other.post("/api/v1/chat", json=ask)).status_code == 404
+        assert (await other.get(run)).status_code == 404
+        assert (await other.post(f"{run}/cancel")).status_code == 404
+        for tool in ("get_research_report", "cancel_research"):
+            body = {"arguments": {"run_id": theirs["research"]}}
+            assert (await other.post(f"/api/v1/tools/{tool}", json=body)).status_code == 400
+        # And nothing happened to them.
+        assert (await first.get(chat)).json()["title"] == "show the market overview"
+        assert (await first.get(run)).json()["state"] == "queued"
+
+
+async def test_the_same_backtest_in_two_organisations_is_two_runs(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        ids = {(await make_records(client))["backtest"] for client in (first, other)}
+        assert len(ids) == 2
+
+
+async def test_one_customers_waiting_backtests_leave_room_for_anothers(connect: Connect) -> None:
+    async with two(connect, backtests_waiting=1) as (first, other):
+        runs = "/api/v1/research/backtests"
+        assert (await first.post(runs, json={"strategy": "momentum"})).status_code == 202
+        more = await first.post(runs, json={"strategy": "momentum", "force": True})
+        assert more.status_code == 429
+        assert (await other.post(runs, json={"strategy": "momentum"})).status_code == 202
+
+
+async def test_a_job_works_as_the_organisation_that_asked(connect: Connect) -> None:
+    async with two(connect) as (_, other):
+        sessions = other.services.sessions
+        with acting_as(Caller(organisation_id=BETA)):
+            await JobQueue.ours(sessions).add(NewJob("backtest:x", "look"))
+        await JobQueue(sessions).add(NewJob("daily:x", "look"))
+        assert await JobQueue.ours(sessions).get("backtest:x") is None  # the first one looks
+        seen: dict[str, str] = {}
+
+        async def look(run: Run) -> None:
+            seen[run.key] = caller().organisation_id
+            if len(seen) == 2:
+                stop.set()
+
+        stop = asyncio.Event()
+        async with asyncio.timeout(10):
+            await JobRunner(JobQueue(sessions), {"look": look}, poll_seconds=0.01).work(stop)
+        assert seen == {"backtest:x": BETA, "daily:x": FIRST_ORGANISATION}

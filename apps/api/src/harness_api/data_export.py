@@ -58,7 +58,7 @@ from harness_api.db import (
 )
 from harness_api.http import ApiError
 from harness_api.runner import ToolRunner
-from harness_api.tenancy import SHARED, Tenant
+from harness_api.tenancy import SHARED, Tenant, current_organisation
 
 Kind = Literal["user", "owner", "local"]
 
@@ -237,7 +237,8 @@ class DataExport:
             "research.json",
             self._maps(
                 select(*(research.c[name] for name in shown)).where(
-                    research.c.requested_by == who.owner
+                    research.c.requested_by == who.owner,
+                    research.c.organisation_id == current_organisation(),
                 )
             ),
         )
@@ -325,9 +326,10 @@ class DataExport:
                 ("order_drafts", OrderDraftRow.owner_id),
                 ("research", research.c.requested_by),
             ):
-                for who, count in await session.execute(
-                    select(owner, func.count()).group_by(owner)
-                ):
+                counted = select(owner, func.count()).group_by(owner)
+                if owner is research.c.requested_by:  # not one of ``Tenant``'s tables
+                    counted = counted.where(research.c.organisation_id == current_organisation())
+                for who, count in await session.execute(counted):
                     counts.setdefault(who, {})[what] = count
         known = {OWNER: "the owner", "token": "scripts", **names}
         for who, found in counts.items():

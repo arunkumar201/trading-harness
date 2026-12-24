@@ -1,7 +1,8 @@
 import { create } from "zustand";
-import { createJSONStorage, persist } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 
 import { list, number, object, oneOf, record, text, type Decode } from "@/api/http/decode";
+import { belongsToPerson, keptForTab } from "@/lib/belongings";
 import type { NewAlert } from "@/api/types";
 
 /** A change that the chat suggests. Nothing has happened until the person presses the button. */
@@ -51,9 +52,10 @@ export const useProposals = create<{ answers: Record<string, Answer> }>()(
   persist((): { answers: Record<string, Answer> } => ({ answers: {} }), {
     name: "harness.chat.proposals",
     version: 1,
-    storage: createJSONStorage(() => sessionStorage),
+    storage: keptForTab(),
   }),
 );
+belongsToPerson(useProposals);
 
 export const answerProposal = (id: string, answer: Answer) =>
   useProposals.setState(({ answers }) => ({ answers: { ...answers, [id]: answer } }));

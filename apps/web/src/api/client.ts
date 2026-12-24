@@ -182,9 +182,10 @@ export interface HarnessApi {
   getSession(options?: CallOptions): Promise<Session>;
   /**
    * Trades the password for an httpOnly cookie. Nothing of it is kept where the page can read it.
-   * Without a name it is the owner, whose password is in the backend's settings.
+   * Without a name it is the owner, whose password is in the backend's settings. `organisation` is the
+   * end of its sign-in address; without one it is the first.
    */
-  signIn(password: string, name?: string): Promise<SignInAnswer>;
+  signIn(password: string, name?: string, organisation?: string): Promise<SignInAnswer>;
   /** The second step: a code from the authenticator app, or a recovery code. */
   signInWithCode(code: string): Promise<void>;
   signOut(): Promise<void>;

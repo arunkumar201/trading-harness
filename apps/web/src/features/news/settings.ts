@@ -3,6 +3,8 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { belongsToPerson, keptForPerson } from "@/lib/belongings";
+
 import { isStockFilter, STOCKS_PARAM, type StockFilter } from "./url-params";
 
 /** Which stocks this person reads news about, kept in this browser. */
@@ -12,6 +14,7 @@ export const useNewsSettings = create<{
 }>()(
   persist((set) => ({ stocks: "all", setStocks: (stocks) => set({ stocks }) }), {
     name: "harness.news",
+    storage: keptForPerson(),
     version: 2,
     // Version 1 said "mine" for the watchlist.
     migrate: (old) => {
@@ -21,6 +24,7 @@ export const useNewsSettings = create<{
     },
   }),
 );
+belongsToPerson(useNewsSettings);
 
 /** The address wins. Without one there, the last choice goes into it, so that it always says what shows. */
 export function useStockFilter(): [StockFilter, (stocks: StockFilter) => void] {

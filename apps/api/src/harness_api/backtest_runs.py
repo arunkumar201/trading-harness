@@ -21,7 +21,7 @@ from pydantic import Field
 
 from harness_api.backtests import BacktestPool
 from harness_api.billing import Use
-from harness_api.context import caller
+from harness_api.context import FIRST_ORGANISATION, caller
 from harness_api.http import ApiError
 from harness_api.store import BacktestStore, new_id
 from harness_api.worker.queue import Job, JobQueue, JobStatus, NewJob
@@ -40,7 +40,13 @@ def run_id_of(key: str) -> str:
 
 
 def _id_for(owner: str, fingerprint: str) -> str:
-    """Two people with the same settings get a run each, or one would find the other's."""
+    """Two people with the same settings get a run each, or one would find the other's.
+
+    A job's key is taken for the whole installation, so another organisation is part of it too.
+    """
+    where = caller().organisation_id
+    if where != FIRST_ORGANISATION:
+        owner = f"{where}/{owner}"
     return hashlib.sha256(f"{owner}:{fingerprint}".encode()).hexdigest()[:32]
 
 
@@ -77,7 +83,7 @@ class BacktestRuns:
         known = await self.get(run_id)
         if known is not None and known["state"] not in ("failed", "canceled"):
             return known
-        # The workers are shared, so this counts everyone's.
+        # Everyone's in the organisation. One customer doesn't use up the room of another.
         active = [job for job in await self._recent() if not _ended(job)]
         if len(active) >= self._most_waiting:
             raise ApiError(

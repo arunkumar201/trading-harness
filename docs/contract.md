@@ -475,6 +475,9 @@ Organisations keep customers apart on one installation. Every installation start
 - The last admin, the user list and `LOGIN_ATTEMPTS_TOTAL` count within an organisation.
 - The nameless login, the token and this machine without a login belong to the first organisation.
 - `operator` says that this person runs the platform. It gives no access to any other organisation's data.
+- The browser keeps alerts, drawings and settings under `<key>@<organisation>/<name>`, so the next person at a computer doesn't get them.
+- Background work (a backtest, a research run) runs as the organisation that asked for it. How many may wait counts within it.
+- On PostgreSQL row security refuses another organisation's rows as well. The app must not sign in as a superuser, which skips it.
 - In code: every table is a `Tenant` or in `SHARED` (`harness_api/tenancy.py`), which adds the filter to every query.
 
 Passwords and codes:
