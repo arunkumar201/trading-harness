@@ -10,6 +10,7 @@ import {
   impactsData,
   marketOverview,
   marketRegime,
+  stockTimeline,
 } from "@/api/http/market-shapes";
 import { accountSnapshot } from "@/api/http/paper-shapes";
 import { backtestMetrics, backtestRun } from "@/api/http/research-shapes";
@@ -18,6 +19,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { LeadCard } from "@/features/leads";
 import { ScreenCard } from "@/features/screener/screen-card";
 import { screenResult } from "@/features/screener/screen-result";
+import { TimelineList } from "@/features/timeline/stock-timeline";
 import { formatDate } from "@/lib/format";
 import { sessionsText } from "@/lib/forecast-words";
 import { labelOf, toKey } from "@/lib/instrument";
@@ -217,6 +219,15 @@ function draw(tool: ToolCallView): Drawn | null {
         ? {
             title: `Announcements of ${labelOf(data.symbol)}`,
             body: <AnnouncementsView data={data.announcements} />,
+          }
+        : null;
+    }
+    case "get_stock_timeline": {
+      const data = read(tool, stockTimeline);
+      return data?.items.length
+        ? {
+            title: `What happened to ${labelOf(data.symbol)}`,
+            body: <TimelineList items={data.items} />,
           }
         : null;
     }

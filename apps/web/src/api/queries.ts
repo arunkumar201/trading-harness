@@ -45,6 +45,7 @@ export const keys = {
   events: ["events"],
   announcements: (ticker: string) => ["announcements", ticker],
   announcementFeed: (tickers: readonly string[] | null) => ["announcement-feed", tickers],
+  timeline: (symbol: string) => ["timeline", symbol],
   impacts: (ticker: string | null) => ["impacts", ticker],
   forecastRankings: (horizon: number, allowExperimental: boolean) => [
     "forecasts",
@@ -509,6 +510,16 @@ export const useAnnouncementFeed = (tickers: readonly string[] | null, enabled: 
     enabled,
     staleTime: 5 * MINUTE,
     refetchInterval: 2 * MINUTE,
+  });
+};
+
+/** What happened to one stock. Read again while it is open, so that new items appear. */
+export const useTimeline = (symbol: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.timeline(symbol),
+    queryFn: ({ signal }) => api.getTimeline(symbol, { signal }),
+    refetchInterval: MINUTE,
   });
 };
 

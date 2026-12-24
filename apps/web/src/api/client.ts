@@ -112,6 +112,7 @@ import type {
   StageRequest,
   StatusData,
   StockForecasts,
+  StockTimeline,
   Timeframe,
   ToolResult,
   TradingState,
@@ -173,6 +174,8 @@ export interface HarnessApi {
     tickers: readonly string[] | null,
     options?: CallOptions,
   ): Promise<AnnouncementFeed>;
+  /** What happened to one stock, newest first. A BSE listing is written `BSE:TCS`. */
+  getTimeline(symbol: string, options?: CallOptions): Promise<StockTimeline>;
   /** Which stocks the headlines could touch, by rule. A null `ticker` means every stock. */
   getImpacts(ticker: string | null, options?: CallOptions): Promise<ImpactsData>;
 

@@ -396,6 +396,22 @@ export type AnnouncementFeed = From<
   { announcements: FeedAnnouncement[]; meta: AnnouncementsData["meta"] }
 >;
 
+/** `title`, `detail`, `source` and `url` are outside text: show them as plain text only. */
+export type TimelineItem = From<
+  "TimelineItem",
+  "id" | "kind" | "date" | "time" | "title" | "detail" | "source" | "url" | "synthetic"
+>;
+
+/** Announcements, linked news and large price moves of one stock, newest first. */
+export type StockTimeline = From<
+  "StockTimeline",
+  "symbol" | "more",
+  {
+    items: TimelineItem[];
+    meta: From<"TimelineMeta", "as_of" | "days" | "large_move_pct" | "synthetic" | "issues">;
+  }
+>;
+
 /** One rule, written by hand, that ties a headline to stocks. `direction` 0 is unclear. */
 export type EventLink = From<
   "EventLink",

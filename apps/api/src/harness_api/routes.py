@@ -473,6 +473,26 @@ async def announcements(
 
 
 @api.get(
+    "/market/timeline/{symbol}",
+    response_model=schemas.StockTimeline,
+    tags=["market"],
+    dependencies=[VIEWER],
+)
+async def stock_timeline(
+    app: App, symbol: Id, limit: Annotated[int, Query(ge=1, le=100)] = 30
+) -> Response:
+    """Announcements, linked news and large price moves of one stock, newest first."""
+    symbol = symbol.strip().upper().removeprefix("NSE:")
+    if not _LISTING.fullmatch(symbol):
+        raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
+    try:
+        found = await app.runner.run("get_stock_timeline", {"symbol": symbol, "limit": limit})
+    except UnknownSymbol as error:
+        raise ApiError(404, "unknown_symbol", str(error)) from error
+    return json_response(found.data)
+
+
+@api.get(
     "/intelligence/events",
     response_model=schemas.EventList,
     tags=["intelligence"],

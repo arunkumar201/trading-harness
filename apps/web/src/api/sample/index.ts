@@ -28,6 +28,7 @@ import { MarketViews } from "./market/views";
 import { sampleMeta } from "./meta";
 import { SAMPLE_SERVICES, sampleStatus } from "./services";
 import { browserStorage, JsonStore } from "./storage";
+import { sampleTimeline } from "./timeline";
 import { sampleTools } from "./tools";
 import { SampleAnalysis } from "./tools/analysis";
 import { SampleMonitoring } from "./tools/monitoring";
@@ -161,6 +162,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ market }) => sampleAnnouncements(market, ticker), signal),
     getAnnouncementFeed: (tickers, { signal } = {}) =>
       respond(({ market }) => sampleAnnouncementFeed(market, tickers), signal),
+    getTimeline: (symbol, { signal } = {}) =>
+      respond(({ market }) => sampleTimeline(market, symbol), signal),
     getImpacts: (ticker, { signal } = {}) =>
       respond(({ market }) => {
         if (ticker !== null && !market.has(ticker)) {

@@ -205,6 +205,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": SYMBOL},
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
+    "get_stock_timeline": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
     "get_forecast_rankings": {},
     "screen_stocks": {"presets": ["near_high"]},
@@ -235,6 +236,7 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
             "meta"
         ],
+        "timeline": (await ask("GET", "/api/v1/market/timeline/{symbol}", symbol=SYMBOL))["meta"],
     }
 
     (found["daily prices"],) = (await ask("GET", "/api/v1/data/status"))["sources"]

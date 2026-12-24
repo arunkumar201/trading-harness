@@ -60,6 +60,7 @@ import { useAlerts } from "@/features/alerts/alert-store";
 import { ruleText } from "@/features/alerts/conditions";
 import { TOPICS } from "@/features/help/topics";
 import { StageBadge } from "@/features/predictions/experimental-switch";
+import { StockTimeline } from "@/features/timeline/stock-timeline";
 import {
   formatDate,
   formatDateTime,
@@ -330,6 +331,10 @@ function SymbolDetail({
         >
           <SparklesIcon aria-hidden /> View full AI view <ArrowUpRightIcon aria-hidden />
         </Button>
+      </Section>
+
+      <Section title="What happened">
+        <StockTimeline symbol={symbol} />
       </Section>
 
       {position && (
