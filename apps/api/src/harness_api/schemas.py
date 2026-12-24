@@ -1204,6 +1204,43 @@ class AssistantToolSwitch(_Body):
     on: bool
 
 
+_OneLine = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[^\r\n]+$")]
+
+
+class AssistantSkill(_Body):
+    name: _OneLine = Field(max_length=60)
+    description: _OneLine = Field(max_length=200)
+    body: str = Field(min_length=1, max_length=4000, description="Markdown.")
+
+
+class AssistantSkillView(AssistantSkill):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    updated_at: datetime
+
+
+class AssistantSkillList(BaseModel):
+    skills: list[AssistantSkillView]
+    most: int
+
+
+class AssistantFact(_Body):
+    fact: _OneLine = Field(max_length=300)
+
+
+class AssistantFactView(AssistantFact):
+    model_config = ConfigDict(extra="ignore")
+
+    id: str
+    created_at: datetime
+
+
+class AssistantFactList(BaseModel):
+    facts: list[AssistantFactView]
+    most: int
+
+
 class KillSwitchRequest(_Body):
     engaged: bool
     reason: str = Field(default="", max_length=200)

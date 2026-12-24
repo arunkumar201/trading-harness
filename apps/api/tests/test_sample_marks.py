@@ -45,6 +45,17 @@ NO_PRICES = {
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
     "GET /api/v1/permissions",
+    "GET /api/v1/assistant/settings",
+    "PUT /api/v1/assistant/settings",
+    "GET /api/v1/assistant/tools",
+    "PUT /api/v1/assistant/tools/{name}",
+    "GET /api/v1/assistant/skills",
+    "POST /api/v1/assistant/skills",
+    "PUT /api/v1/assistant/skills/{skill_id}",
+    "DELETE /api/v1/assistant/skills/{skill_id}",
+    "GET /api/v1/assistant/memory",
+    "POST /api/v1/assistant/memory",
+    "DELETE /api/v1/assistant/memory/{fact_id}",
     "DELETE /api/v1/users/{name}/sessions",
     "DELETE /api/v1/users/{name}/two-step",
     "GET /api/v1/assistant/settings",  # the person's own words and limits
@@ -122,6 +133,8 @@ CHAT = {
 LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 
 NO_PRICE_TOOLS = {
+    "load_skill",
+    "propose_memory",
     "get_world_events",
     "get_world_market_data",
     "get_service_status",

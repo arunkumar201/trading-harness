@@ -1,4 +1,4 @@
-"""Changes the chat may suggest but never make: an alert, or stocks on the watchlist.
+"""Changes the chat may suggest but never make: an alert, watched stocks, or a fact to keep.
 
 Like an order draft, a proposal changes nothing. The web app shows it on a card, and a person's
 press there makes the change through the same call as the screens, under that person's own role.
@@ -26,6 +26,11 @@ ASKED_FOR: Mapping[str, re.Pattern[str]] = {
         r"\b(alerts?|notify|warn|remind|ping|let me know|tell me (?:when|if))\b", re.IGNORECASE
     ),
     "propose_watchlist_change": re.compile(r"\bwatch(?:ing|[- ]?list)?\b", re.IGNORECASE),
+    "propose_memory": re.compile(
+        r"\b(remember|memori[sz]e|keep (?:this |that )?in mind|note that|don'?t forget|from now on"
+        r"|i(?: am|'m| prefer| only| always| never| usually))\b",
+        re.IGNORECASE,
+    ),
 }
 
 
@@ -41,6 +46,14 @@ class AlertInput(ToolInput):
 class WatchlistInput(ToolInput):
     action: Literal["add", "remove"]
     symbols: list[str] = Field(min_length=1, max_length=20)
+
+
+class MemoryInput(ToolInput):
+    fact: str = Field(
+        min_length=1,
+        max_length=300,
+        description="One short fact about the person, in their words, such as their risk limit.",
+    )
 
 
 class ProposalConnector:
@@ -66,10 +79,21 @@ class ProposalConnector:
                 input_model=WatchlistInput,
                 handler=self._watchlist,
             ),
+            Tool(
+                name="propose_memory",
+                description="Suggest a lasting fact about the person to remember, for them to "
+                "confirm on a card. It saves nothing. Only use it for what they told you about "
+                "themselves or asked you to remember.",
+                input_model=MemoryInput,
+                handler=self._memory,
+            ),
         )
 
     async def status(self) -> tuple[Health, str]:
-        return Health.OK, "Alerts and watchlist changes wait on a card until you confirm them."
+        return (
+            Health.OK,
+            "Alerts, watchlist changes and facts to remember wait on a card until you confirm.",
+        )
 
     async def _known(self, symbols: list[str]) -> list[str]:
         names = {i.symbol for i in await asyncio.to_thread(listings, self._provider)}
@@ -109,6 +133,14 @@ class ProposalConnector:
         return self._proposal(
             f"Suggested change, not made: {verb} {', '.join(symbols)} {side} your watchlist.",
             {"kind": "watchlist", "action": asked.action, "symbols": symbols},
+        )
+
+    async def _memory(self, asked: MemoryInput) -> ToolResult:
+        fact = " ".join(asked.fact.split())
+        if not fact:
+            raise ToolError("There is nothing to remember in that.")
+        return self._proposal(
+            f"Suggested to remember, not saved: {fact}", {"kind": "memory", "fact": fact}
         )
 
     def _proposal(self, summary: str, proposal: dict[str, Any]) -> ToolResult:

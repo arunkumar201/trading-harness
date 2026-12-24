@@ -1,6 +1,10 @@
 import type {
+  AssistantMemory,
   AssistantSettings,
   DraftList,
+  AssistantSkills,
+  SkillDraft,
+  AssistantTool,
   AssistantWishes,
   AccountSnapshot,
   AlertTarget,
@@ -334,6 +338,18 @@ export interface HarnessApi {
 
   getAssistantSettings(options?: CallOptions): Promise<AssistantSettings>;
   saveAssistantSettings(wishes: AssistantWishes): Promise<AssistantSettings>;
+  getAssistantTools(options?: CallOptions): Promise<AssistantTool[]>;
+  /** For the person's chats and scheduled runs. */
+  switchAssistantTool(name: string, on: boolean): Promise<AssistantTool[]>;
+
+  getAssistantSkills(options?: CallOptions): Promise<AssistantSkills>;
+  /** A null id adds one. Rejects with code "conflict" for a taken name or too many. */
+  saveAssistantSkill(id: string | null, draft: SkillDraft): Promise<AssistantSkills>;
+  removeAssistantSkill(id: string): Promise<AssistantSkills>;
+
+  getAssistantMemory(options?: CallOptions): Promise<AssistantMemory>;
+  saveAssistantFact(fact: string): Promise<AssistantMemory>;
+  removeAssistantFact(id: string): Promise<AssistantMemory>;
 
   // Keys for the person's own assistant, which can only read with one.
   listMcpKeys(options?: CallOptions): Promise<McpKeys>;

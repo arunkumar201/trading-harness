@@ -200,6 +200,19 @@ export type AssistantSettings = From<
   "AssistantSettingsView",
   "instructions" | "max_steps" | "max_tokens" | "most_steps" | "most_tokens" | "model"
 >;
+/** A tool of the assistant, and whether this person has it on. */
+export type AssistantTool = From<"AssistantToolView", "name" | "description" | "effect" | "on">;
+export type AssistantSkill = From<"AssistantSkillView", "id" | "name" | "description" | "body">;
+export type SkillDraft = Omit<AssistantSkill, "id">;
+export interface AssistantSkills {
+  skills: AssistantSkill[];
+  most: number;
+}
+export type AssistantFact = From<"AssistantFactView", "id" | "fact">;
+export interface AssistantMemory {
+  facts: AssistantFact[];
+  most: number;
+}
 /** What is sent to be saved. */
 export type AssistantWishes = Pick<AssistantSettings, "instructions" | "max_steps" | "max_tokens">;
 
