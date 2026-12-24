@@ -4,6 +4,7 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { LoadingState } from "@/components/panel-states";
 import { AlertsPanel } from "@/features/alerts";
 import { ChatPanel } from "@/features/chat";
+import { CompanyPanel } from "@/features/company";
 import { MoversPanel } from "@/features/market";
 import { NewsPanel } from "@/features/news";
 import { ScreenerPanel } from "@/features/screener";
@@ -39,6 +40,7 @@ const PANELS = {
   backtests: { title: "Backtests", content: <BacktestsPanel /> },
   research: { title: "Research", content: <ResearchPanel /> },
   news: { title: "News", content: <NewsPanel /> },
+  company: { title: "Company", content: <CompanyPanel /> },
   audit: { title: "Activity", content: <AuditPanel /> },
   data: { title: "Data", content: <DataStatusPanel /> },
   admin: { title: "Admin", content: <AdminPanel /> },

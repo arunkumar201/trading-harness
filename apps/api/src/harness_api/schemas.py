@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 
 from harness.domain import Quality
@@ -352,6 +353,52 @@ class AnnouncementFeed(BaseModel):
     announcements: list[FeedAnnouncement]
     more: bool
     meta: AnnouncementsMeta
+
+
+class CompanyResults(BaseModel):
+    """Null is not known. The shares are ratios: 0.25 is 25%."""
+
+    published_at: datetime = Field(description="When these figures became public.")
+    first_published_at: datetime = Field(description="Earlier when a correction came later.")
+    sales: Decimal | None
+    sales_growth: Decimal | None = Field(description="Against the same period a year earlier.")
+    net_profit: Decimal | None
+    net_margin: Decimal | None
+
+
+class CompanyBalance(BaseModel):
+    """At the end of the period."""
+
+    published_at: datetime
+    first_published_at: datetime
+    debt: Decimal | None
+    debt_to_equity: Decimal | None
+    cash: Decimal | None
+
+
+class AccountsPeriod(BaseModel):
+    period_end: date
+    results: CompanyResults | None
+    balance: CompanyBalance | None
+
+
+class AccountsMeta(BaseModel):
+    source: str
+    as_of: datetime | None
+    synthetic: bool
+    issues: list[str]
+
+
+class CompanyAccountsView(BaseModel):
+    """Accounts as they are known now, newest period first. Amounts are in ``unit``."""
+
+    symbol: str
+    basis: Literal["consolidated", "standalone"] | None
+    currency: str | None
+    unit: str | None = Field(description="one, thousand, lakh, million, crore or billion.")
+    quarters: list[AccountsPeriod]
+    years: list[AccountsPeriod]
+    meta: AccountsMeta
 
 
 class EventsMeta(BaseModel):

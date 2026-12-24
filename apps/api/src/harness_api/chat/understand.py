@@ -24,6 +24,7 @@ Topic = Literal[
     "price",
     "forecast",
     "stock_news",
+    "accounts",
     "market",
     "scan",
     "sector",
@@ -111,6 +112,10 @@ _EXPECTED = _any(
 _NEWS = _any(
     "news", "headlines?", "events?", "announce(?:d|ments?)?", "filings?", "impacts?", "happened to"
 )
+_ACCOUNTS = _any(
+    "sales", "revenues?", "turnover", "profits?", "earnings", "margins?", "debts?", "borrowings?",
+    "cash", "(?:quarterly|annual|yearly|last|latest) results", "balance sheet", "company accounts",
+)  # fmt: skip
 _PRICE = _any(
     "price", "prices", "quote", "trading at", "how much is", "chart", "history", "ltp", "close"
 )
@@ -268,6 +273,8 @@ def _about_stocks(text: str, stocks: list[str]) -> Request:
     if _NEWS.search(text):
         news = ("get_stock_news", "get_company_announcements", "get_event_impacts")
         return Request("stock_news", [(name, one) for name in news], stocks)
+    if _ACCOUNTS.search(text) and not _PORTFOLIO.search(text):
+        return Request("accounts", [("get_company_accounts", one)], stocks)
     if _PRICE.search(text):
         return Request("price", [("get_quote", one), ("get_price_history", one)], stocks)
     whole = ("get_live_analysis", "get_price_history", "get_stock_forecast", "get_stock_news")

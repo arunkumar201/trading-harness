@@ -7,6 +7,7 @@ import type {
   AuditPage,
   BacktestJob,
   BacktestRun,
+  CompanyAccounts,
   Conversation,
   DailySource,
   EventLink,
@@ -504,6 +505,34 @@ describe("answers from the backend", () => {
     const { api, calls } = apiFor(performance);
     expect(await api.getPerformance()).toEqual(performance);
     expect(calls[0]?.path).toBe("/api/v1/paper/performance");
+  });
+
+  it("keeps every figure of the accounts, and one that is not known stays null", async () => {
+    const on = { published_at: "2026-12-14T12:00:00Z", first_published_at: "2026-11-04T12:00:00Z" };
+    const said: CompanyAccounts = {
+      symbol: "M&M",
+      basis: "consolidated",
+      currency: "INR",
+      unit: "crore",
+      quarters: [
+        {
+          period_end: "2026-09-30",
+          results: {
+            ...on,
+            sales: "1234.56",
+            sales_growth: null,
+            net_profit: "-3.10",
+            net_margin: "-0.0025",
+          },
+          balance: { ...on, debt: null, debt_to_equity: null, cash: "0.00" },
+        },
+      ],
+      years: [{ period_end: "2026-03-31", results: null, balance: null }],
+      meta: { source: "Test", as_of: null, synthetic: true, issues: ["One"] },
+    };
+    const { api, calls } = apiFor(said);
+    expect(await api.getCompanyAccounts("M&M")).toEqual(said);
+    expect(calls[0]?.path).toBe("/api/v1/market/company-accounts/M%26M?limit=8");
   });
 
   it("keeps every field of announcements and impacts, and asks for one stock", async () => {

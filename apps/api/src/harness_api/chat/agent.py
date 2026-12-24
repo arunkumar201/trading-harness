@@ -26,6 +26,7 @@ from langchain_core.runnables import Runnable
 from langgraph.graph import END, START, StateGraph
 from langgraph.runtime import Runtime
 
+from harness_api.chat.amounts import invented_amounts
 from harness_api.chat.chances import missing_words
 from harness_api.chat.turn import Call, Turn
 
@@ -110,7 +111,10 @@ class Agent:
         if turn.used_synthetic and not _MENTIONS_DEMO.search(turn.text):
             turn.say(f"\n\n{DEMO_NOTE}")
         earlier = [turn.message, *(text for _, text in history)]
-        for words in missing_words(turn.text, earlier, turn.results):
+        for words in [
+            *missing_words(turn.text, earlier, turn.results),
+            *invented_amounts(turn.text, earlier, turn.results),
+        ]:
             turn.say(f"\n\n{words}")
 
     async def _think(self, state: State, runtime: Runtime[Context]) -> dict[str, Any]:

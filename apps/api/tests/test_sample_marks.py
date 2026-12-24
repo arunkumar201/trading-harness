@@ -143,6 +143,7 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": SYMBOL},
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
+    "get_company_accounts": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
     "get_forecast_rankings": {},
 }
@@ -167,6 +168,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "bars": (await ask("GET", "/api/v1/market/bars/{symbol}", symbol=SYMBOL))["meta"],
         "all announcements": (await ask("GET", "/api/v1/market/announcements"))["meta"],
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
+            "meta"
+        ],
+        "accounts": (await ask("GET", "/api/v1/market/company-accounts/{symbol}", symbol=SYMBOL))[
             "meta"
         ],
     }

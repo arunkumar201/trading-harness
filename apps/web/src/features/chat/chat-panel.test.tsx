@@ -371,6 +371,7 @@ it.each([
   ["get_stock_forecast", "Model forecast"],
   ["get_event_impacts", "Headlines linked by a rule"],
   ["get_company_announcements", "Company announcements"],
+  ["get_company_accounts", "Company accounts"],
   ["get_forecast_scorecard", "Forecast track record"],
   ["list_audit_log", "Alert changes"],
 ])("names %s in plain words and never takes it for a trade", (name, title) => {

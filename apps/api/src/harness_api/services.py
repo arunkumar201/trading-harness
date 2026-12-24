@@ -54,6 +54,7 @@ from harness_api.chat.gate import names_of
 from harness_api.chat.proposals import ProposalConnector
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
+from harness_api.company_accounts import CompanyAccountsConnector, sample_accounts
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller, set_caller
 from harness_api.core.commands import CoreClient
 from harness_api.core.india import indian_rules
@@ -332,6 +333,7 @@ async def build_services(
     registry.register(worldmonitor)
     announcements = AnnouncementStore(clock=overrides.clock)
     registry.register(AnnouncementsConnector(announcements))
+    registry.register(CompanyAccountsConnector(overrides.clock, sample_accounts))
     prices = await live_prices(
         provider,
         settings.live_sample_ticks_per_second,

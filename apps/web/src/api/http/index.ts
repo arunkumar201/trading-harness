@@ -31,6 +31,7 @@ import {
 import {
   announcementFeed,
   announcementsData,
+  companyAccounts,
   eventsData,
   impactsData,
   instrumentList,
@@ -81,6 +82,8 @@ const BACKTEST_TIMEOUT_MS = 120_000;
 const DOWNLOAD_TIMEOUT_MS = 300_000;
 const MAX_EVENTS = 100;
 const ANNOUNCEMENTS = 30;
+/** Quarters, and as many years. Two years of quarters show a season against the one before. */
+const ACCOUNT_PERIODS = 8;
 const ANNOUNCEMENT_FEED = 100;
 const IMPACTS = 30;
 /** As many as the account carries, so the second page starts with orders that are new here. */
@@ -177,6 +180,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       if (tickers) query.set("symbols", tickers.join(","));
       return http.json(`/api/v1/market/announcements?${query}`, announcementFeed, { signal });
     },
+    getCompanyAccounts: (ticker, { signal } = {}) =>
+      http.json(
+        `/api/v1/market/company-accounts/${id(ticker)}?limit=${ACCOUNT_PERIODS}`,
+        companyAccounts,
+        { signal },
+      ),
     getImpacts: (ticker, { signal } = {}) =>
       http.json(
         `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,

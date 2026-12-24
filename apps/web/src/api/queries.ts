@@ -42,6 +42,7 @@ export const keys = {
   events: ["events"],
   announcements: (ticker: string) => ["announcements", ticker],
   announcementFeed: (tickers: readonly string[] | null) => ["announcement-feed", tickers],
+  companyAccounts: (ticker: string) => ["company-accounts", ticker],
   impacts: (ticker: string | null) => ["impacts", ticker],
   forecastRankings: (horizon: number, allowExperimental: boolean) => [
     "forecasts",
@@ -378,6 +379,15 @@ export const useAnnouncementFeed = (tickers: readonly string[] | null, enabled: 
     queryKey: keys.announcementFeed(tickers),
     queryFn: ({ signal }) => api.getAnnouncementFeed(tickers, { signal }),
     enabled,
+    staleTime: 5 * MINUTE,
+  });
+};
+
+export const useCompanyAccounts = (ticker: string) => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.companyAccounts(ticker),
+    queryFn: ({ signal }) => api.getCompanyAccounts(ticker, { signal }),
     staleTime: 5 * MINUTE,
   });
 };

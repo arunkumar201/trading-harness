@@ -54,6 +54,7 @@ const PANELS: [AnyPanel | OldPanel, string][] = [
   ["backtests", "Backtests"],
   ["research", "Research"],
   ["news", "News"],
+  ["company", "Company"],
   ["audit", "Activity"],
   ["data", "Data"],
 ];

@@ -45,6 +45,7 @@ Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
 `get_stock_forecast` and `get_forecast_rankings`, which read the saved forecasts, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
+The API adds `get_company_accounts {symbol, limit}` on the accounts of that package: its data is `CompanyAccountsView` below.
 
 ## `apps/api` (FastAPI, port 8000)
 
@@ -84,6 +85,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
+| `GET /api/v1/market/company-accounts/{symbol}?limit=4` | `CompanyAccountsView` below: sales, profit, debt and cash. `limit` is the most quarters, and the most years, at most 20. A company without accounts is 200 with empty lists. Either listing of a company gives the same |
 | `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES` |
 | `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
@@ -219,6 +221,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 
 // AnnouncementFeed {"announcements":[as above, and "symbol"],"more":bool,"meta":as above}. "more" says that older ones are left out.
 
+// CompanyAccountsView: newest period first, as known now. A null is not known, never zero. Amounts are decimal text in `unit` of `currency`; growth, margin and debt to equity are ratios (0.25 is 25%).
+{"symbol","basis":"consolidated"|"standalone"|null,"currency":"INR"|null,"unit":"crore"|null,"quarters":[AccountsPeriod],"years":[AccountsPeriod],
+ "meta":{"source","as_of":"when the newest became public"|null,"synthetic":true,"issues":[str]}}
+// AccountsPeriod. `published_at` is when these figures became public. `first_published_at` is earlier when they were corrected later.
+{"period_end":"2026-09-30","results":{"published_at","first_published_at","sales","sales_growth","net_profit","net_margin"}|null,
+ "balance":{"published_at","first_published_at","debt","debt_to_equity","cash"}|null}
+
 // BacktestSpec
 {"strategy":"momentum|mean_reversion|equal_weight","symbols":[]|null,"start":null,"end":null,"lookback":126,"top_n":5,
  "rebalance_days":21,"initial_capital":1000000,"costs":"zerodha","slippage_bps":5}
@@ -324,7 +333,7 @@ answer, only shown in the tool's `data`. These commands work in both modes: `/he
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
 With a key, the app reads the finished answer once more. When it gives a chance in percent that no tool result, question or
-earlier message holds, or leaves out the track record of a forecast, the app adds a sentence that says so.
+earlier message holds, or leaves out the track record of a forecast, the app adds a sentence that says so. The same goes for an amount of sales, profit, debt or cash in lakh, crore, million or billion.
 `propose_alert {symbol, condition, level}` and `propose_watchlist_change {action, symbols}` change nothing. Their data is
 `{"proposal":{"kind":"alert","symbol","alert":{"name","instrument_id","trigger"}}}` or
 `{"proposal":{"kind":"watchlist","action":"add"|"remove","symbols"}}`. The web app shows a card, and the person's press calls

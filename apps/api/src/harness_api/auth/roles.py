@@ -24,6 +24,7 @@ VIEWER_TOOLS = frozenset(
         "scan_live_analysis",
         "get_analysis_events",
         "get_company_announcements",
+        "get_company_accounts",
         "get_world_events",
         "get_world_market_data",
         "get_stock_news",

@@ -516,6 +516,25 @@ async def announcements(
 
 
 @api.get(
+    "/market/company-accounts/{symbol}",
+    response_model=schemas.CompanyAccountsView,
+    tags=["market"],
+    dependencies=[VIEWER],
+)
+async def company_accounts(
+    app: App,
+    symbol: Id,
+    limit: Annotated[int, Query(ge=1, le=20)] = 4,
+) -> Response:
+    """Sales, profit, debt and cash. ``limit`` counts the quarters and the years each."""
+    symbol = symbol.strip().upper()
+    if not _LISTING.fullmatch(symbol):
+        raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
+    found = await app.runner.run("get_company_accounts", {"symbol": symbol, "limit": limit})
+    return json_response(found.data)
+
+
+@api.get(
     "/intelligence/events",
     response_model=schemas.EventList,
     tags=["intelligence"],

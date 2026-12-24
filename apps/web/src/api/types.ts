@@ -319,6 +319,32 @@ export type AnnouncementFeed = From<
   { announcements: FeedAnnouncement[]; meta: AnnouncementsData["meta"] }
 >;
 
+type PublishedOn = "published_at" | "first_published_at";
+
+/** One quarter or year. A figure that is not known is null, never zero. Shares are ratios. */
+export type AccountsPeriod = From<
+  "AccountsPeriod",
+  "period_end",
+  {
+    results: From<
+      "CompanyResults",
+      PublishedOn | "sales" | "sales_growth" | "net_profit" | "net_margin"
+    > | null;
+    balance: From<"CompanyBalance", PublishedOn | "debt" | "debt_to_equity" | "cash"> | null;
+  }
+>;
+
+/** Newest period first. Every amount is in `unit` of `currency`. */
+export type CompanyAccounts = From<
+  "CompanyAccountsView",
+  "symbol" | "basis" | "currency" | "unit",
+  {
+    quarters: AccountsPeriod[];
+    years: AccountsPeriod[];
+    meta: From<"AccountsMeta", "source" | "as_of" | "synthetic" | "issues">;
+  }
+>;
+
 /** One rule, written by hand, that ties a headline to stocks. `direction` 0 is unclear. */
 export type EventLink = From<
   "EventLink",

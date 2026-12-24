@@ -71,6 +71,18 @@ describe("a pasted link", () => {
     expect(screen.getByRole("radio", { name: "Announcements" })).toBeChecked();
   });
 
+  it("opens the accounts of a company, and another stock changes them and the address", async () => {
+    await openAt("?symbol=TCS&dock=company&company=years");
+    expect(tab("Company")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("radio", { name: "Years" })).toBeChecked();
+    expect(await screen.findByRole("table", { name: /^Accounts of TCS by year/ })).toBeVisible();
+    act(() => preferences().setSymbol("ITC"));
+    expect(await screen.findByRole("table", { name: /^Accounts of ITC by year/ })).toBeVisible();
+    await waitFor(() =>
+      expect(params()).toMatchObject({ symbol: "ITC", dock: "company", company: "years" }),
+    );
+  });
+
   it("writes out what this browser remembers, so that the address can be passed on", async () => {
     usePreferences.setState({ symbol: "INFY", timeframe: "1w", dockTab: "orders" });
     const push = vi.spyOn(window.history, "pushState");
