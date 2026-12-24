@@ -27,6 +27,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 | `ids.py` | `NSE:RELIANCE` everywhere |
 | `session.py` | Trading days and hours, closing auction, muhurat, settlement days |
 | `harness/data/calendar/` in `packages/harness` | One file per exchange and year, naming the circulars it came from |
+| `harness/data/calendar_us/` in `packages/harness` | The same for NYSE (2026, 2027) and Nasdaq (2026), with days that close early. Add Nasdaq 2027 once it is published |
 | `quality.py` | Rejects or flags each tick; lists missing bars |
 | `bars.py` | Bars that close by exchange time; late ticks make corrections |
 | `live.py` | Snapshot and deltas with bounded queues. `harness_api.market` passes it on to other processes |
