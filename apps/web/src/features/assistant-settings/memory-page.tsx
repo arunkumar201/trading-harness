@@ -36,9 +36,9 @@ export function MemoryPage() {
         )}
         {data.facts.length === 0 && (
           <p className="text-muted-foreground">
-            {hasNoModel
-              ? "Nothing yet. Remembering needs an AI model, and none is connected."
-              : 'Nothing yet. Tell the assistant, for example, "remember that I only trade large companies".'}
+            Nothing yet. Tell the assistant, for example, "remember that I only trade large
+            companies".
+            {hasNoModel && " What you save is used once an AI model is connected."}
           </p>
         )}
         <ul className="divide-y">

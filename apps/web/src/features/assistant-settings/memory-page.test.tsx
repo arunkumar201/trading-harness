@@ -23,9 +23,9 @@ it("lists what is remembered and deletes one", async () => {
 });
 
 it.each([
-  ["gemini", /"remember that I only trade large companies"/, /needs an AI model/],
-  ["commands", /needs an AI model/, /"remember that/],
-] as const)("with chat mode %s, asks only for what works", async (mode, shown, not) => {
+  ["gemini", false],
+  ["commands", true],
+] as const)("with chat mode %s, says when saved facts are used", async (mode, waits) => {
   renderPanel(<MemoryPage />, {
     ...signedInAs("trader"),
     getAssistantMemory: async () => ({ facts: [], most: 50 }),
@@ -35,6 +35,8 @@ it.each([
       live_trading: false,
     }),
   });
-  expect(await screen.findByText(shown)).toBeVisible();
-  expect(screen.queryByText(not)).toBeNull();
+  expect(await screen.findByText(/"remember that I only trade large companies"/)).toBeVisible();
+  await waitFor(() =>
+    expect(screen.queryByText(/once an AI model is connected/) !== null).toBe(waits),
+  );
 });
