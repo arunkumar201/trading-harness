@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 from collections.abc import AsyncIterator, Sequence
 from contextlib import asynccontextmanager
@@ -59,7 +60,8 @@ class RedisServer:
 async def redis_server(tmp_path: Path) -> AsyncIterator[RedisServer]:
     program = shutil.which("redis-server")
     if program is None:
-        pytest.skip("redis-server is not installed")
+        # In CI a skip would hide that nothing was tested.
+        (pytest.fail if os.environ.get("CI") else pytest.skip)("redis-server is not installed")
     server = RedisServer(program, tmp_path)
     await server.start()
     yield server

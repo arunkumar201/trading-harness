@@ -60,7 +60,7 @@ function Assistant() {
   );
 }
 
-/** The chart has its own bar of tools, so it is arranged from the Customize window. */
+/** The chart has its own bar of tools, with the section's menu in it. */
 function ChartSection() {
   return (
     <div data-panel="chart" tabIndex={-1} className="h-full bg-card outline-none">

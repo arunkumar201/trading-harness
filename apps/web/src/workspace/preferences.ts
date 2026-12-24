@@ -3,7 +3,8 @@ import { persist } from "zustand/middleware";
 
 import { belongsToPerson, keptForPerson, personalKey } from "@/lib/belongings";
 
-import type { Side, Timeframe } from "@/api/types";
+import { sameName } from "@/api/layout";
+import type { OrderType, SavedScreen, Side, Timeframe } from "@/api/types";
 import { INTEGRATION_TABS, type IntegrationTab } from "@/features/integrations/panels";
 import type { PortfolioView } from "@/features/trading/url-params";
 
@@ -14,6 +15,7 @@ import {
   type Arrangement,
   type SectionId,
 } from "./sections";
+import { MOST_LISTED, NO_SETTINGS, type SharedSettings } from "./shared-settings";
 
 export type Theme = "system" | "dark" | "light";
 /** `auto` is compact with a mouse and comfortable for a finger. */
@@ -61,7 +63,7 @@ export const placeOf = (
 
 export type DrawingKind = "trend" | "level" | "range";
 
-interface Preferences {
+interface Preferences extends SharedSettings {
   theme: Theme;
   density: Density;
   /** Whether keys such as B and ? work without Ctrl. */
@@ -71,6 +73,10 @@ interface Preferences {
   watchlist: string[];
   /** The list that the account had last, and whose account. See `use-watchlist-sync.ts`. */
   watchlistSaved: { owner: string; symbols: string[] } | null;
+  /** The name of the watchlist that shows. Empty for the first one, which has no name. */
+  openList: string;
+  /** The settings that the account had last. See `use-workspace-sync.ts`. */
+  settingsSaved: SharedSettings | null;
   leftTab: LeftTab;
   dockTab: DockTab;
   rightTab: RightTab;
@@ -78,6 +84,10 @@ interface Preferences {
   dockPinned: DockTab[];
   /** The sections of a wide window: which show, where and in which order. */
   sections: Arrangement;
+  /** How large the sections are, as this person last dragged them. Empty for the usual sizes. */
+  sizes: Record<string, Record<string, number>>;
+  /** Whether the person arranged something that the account doesn't have yet. */
+  isArranged: boolean;
   setTheme: (theme: Theme) => void;
   setDensity: (density: Density) => void;
   setSingleKeys: (on: boolean) => void;
@@ -89,12 +99,49 @@ interface Preferences {
   setDockPinned: (tabs: DockTab[]) => void;
   /** Changes the arrangement with one of the functions of `sections.ts`. */
   arrange: (change: (sections: Arrangement) => Arrangement) => void;
+  setSize: (group: string, sizes: Record<string, number>) => void;
+  setOpenList: (name: string) => void;
+  /** Adds an empty watchlist and opens it. */
+  addList: (name: string) => void;
+  renameList: (from: string, to: string) => void;
+  removeList: (name: string) => void;
+  /** Replaces the screen of the same name. */
+  saveScreen: (screen: SavedScreen) => void;
+  removeScreen: (name: string) => void;
+  /** The columns of a table. Null shows as many as fit. */
+  setColumns: (table: string, columns: string[] | null) => void;
+  /** These three change the watchlist that shows. */
   addToWatchlist: (symbol: string) => void;
   removeFromWatchlist: (symbol: string) => void;
   moveInWatchlist: (symbol: string, by: -1 | 1) => void;
   /** Moves off stocks this market doesn't have. A list with some known stocks is left alone. */
   fitToMarket: (symbols: readonly string[]) => void;
 }
+
+/** The stocks of the watchlist that shows. */
+export const watchedIn = ({
+  watchlist,
+  watchlists,
+  openList,
+}: Pick<Preferences, "watchlist" | "watchlists" | "openList">): string[] =>
+  watchlists.find(({ name }) => name === openList)?.symbols ?? watchlist;
+
+/** The same change for the first watchlist and for a named one. */
+export const changeWatched =
+  (change: (symbols: string[]) => string[], list?: string) =>
+  (state: Preferences): Partial<Preferences> => {
+    const name = list ?? state.openList;
+    if (!state.watchlists.some((item) => item.name === name)) {
+      return { watchlist: change(state.watchlist) };
+    }
+    return {
+      watchlists: state.watchlists.map((item) =>
+        item.name === name
+          ? { ...item, symbols: change(item.symbols).slice(0, MOST_LISTED) }
+          : item,
+      ),
+    };
+  };
 
 const STARTING_STOCKS = 8;
 const FIRST_WATCHLIST = ["RELIANCE", "TCS", "INFY", "HDFCBANK", "ICICIBANK", "SBIN", "ITC", "LT"];
@@ -119,11 +166,16 @@ export const usePreferences = create<Preferences>()(
       timeframe: "1d",
       watchlist: [...FIRST_WATCHLIST],
       watchlistSaved: null,
+      ...NO_SETTINGS,
+      openList: "",
+      settingsSaved: null,
       leftTab: "watchlist",
       dockTab: "positions",
       rightTab: "predictions",
       dockPinned: [...PINNED_TABS],
       sections: DEFAULT_ARRANGEMENT,
+      sizes: {},
+      isArranged: false,
       setTheme: (theme) => set({ theme }),
       setDensity: (density) => set({ density }),
       setSingleKeys: (singleKeys) => set({ singleKeys }),
@@ -135,24 +187,51 @@ export const usePreferences = create<Preferences>()(
       setLeftTab: (leftTab) => set({ leftTab }),
       setDockTab: (dockTab) => set({ dockTab }),
       setRightTab: (rightTab) => set({ rightTab }),
-      setDockPinned: (dockPinned) => set({ dockPinned }),
-      arrange: (change) => set(({ sections }) => ({ sections: change(sections) })),
-      addToWatchlist: (symbol) =>
-        set(({ watchlist }) =>
-          watchlist.includes(symbol) ? {} : { watchlist: [...watchlist, symbol] },
-        ),
-      removeFromWatchlist: (symbol) =>
-        set(({ watchlist }) => ({ watchlist: watchlist.filter((item) => item !== symbol) })),
-      moveInWatchlist: (symbol, by) =>
-        set(({ watchlist }) => {
-          const from = watchlist.indexOf(symbol);
-          const other = watchlist[from + by];
-          if (from < 0 || other === undefined) return {};
-          const next = [...watchlist];
-          next[from] = other;
-          next[from + by] = symbol;
-          return { watchlist: next };
+      setDockPinned: (dockPinned) => set({ dockPinned, isArranged: true }),
+      arrange: (change) =>
+        set(({ sections }) => ({ sections: change(sections), isArranged: true })),
+      setSize: (group, now) =>
+        set(({ sizes }) => ({ sizes: { ...sizes, [group]: now }, isArranged: true })),
+      setOpenList: (openList) => set({ openList }),
+      addList: (name) =>
+        set(({ watchlists }) => ({
+          watchlists: [...watchlists, { name, symbols: [] }],
+          openList: name,
+        })),
+      renameList: (from, to) =>
+        set(({ watchlists, openList }) => ({
+          watchlists: watchlists.map((item) => (item.name === from ? { ...item, name: to } : item)),
+          openList: openList === from ? to : openList,
+        })),
+      removeList: (name) =>
+        set(({ watchlists, openList }) => ({
+          watchlists: watchlists.filter((item) => item.name !== name),
+          openList: openList === name ? "" : openList,
+        })),
+      saveScreen: (screen) =>
+        set(({ screens }) => ({
+          screens: [...screens.filter(({ name }) => !sameName(name, screen.name)), screen],
+        })),
+      removeScreen: (name) =>
+        set(({ screens }) => ({ screens: screens.filter((item) => item.name !== name) })),
+      setColumns: (table, ids) =>
+        set(({ columns }) => {
+          const others = Object.entries(columns).filter(([name]) => name !== table);
+          return { columns: Object.fromEntries(ids ? [...others, [table, ids]] : others) };
         }),
+      addToWatchlist: (symbol) =>
+        set(changeWatched((list) => (list.includes(symbol) ? list : [...list, symbol]))),
+      removeFromWatchlist: (symbol) =>
+        set(changeWatched((list) => list.filter((item) => item !== symbol))),
+      moveInWatchlist: (symbol, by) =>
+        set(
+          changeWatched((list) => {
+            const from = list.indexOf(symbol);
+            const other = list[from + by];
+            if (from < 0 || other === undefined) return list;
+            return list.with(from, other).with(from + by, symbol);
+          }),
+        ),
       fitToMarket: (symbols) =>
         set(({ symbol, watchlist }) => {
           const known = new Set(symbols);
@@ -183,26 +262,41 @@ export const usePreferences = create<Preferences>()(
 );
 belongsToPerson(usePreferences);
 
+/** What every window of a person shares. The rest belongs to the one window. */
+const sharedIn = ({
+  watchlist,
+  watchlistSaved,
+  watchlists,
+  screens,
+  columns,
+  settingsSaved,
+}: Preferences) => ({
+  watchlist,
+  watchlistSaved,
+  watchlists,
+  screens,
+  columns,
+  settingsSaved,
+});
+
 /**
- * Takes over the watchlist when another tab changes it. Without this, the next change here would undo
- * that one. Each tab keeps its own symbol and panels. Returns how to stop.
+ * Takes over the watchlists and other shared settings when another tab changes them. Without this,
+ * the next change here would undo that one. Each tab keeps its own symbol, panels and arrangement.
+ * Returns how to stop.
  */
 export function followOtherTabs(): () => void {
-  window.addEventListener("storage", takeWatchlist);
-  return () => window.removeEventListener("storage", takeWatchlist);
+  window.addEventListener("storage", takeShared);
+  return () => window.removeEventListener("storage", takeShared);
 }
 
-function takeWatchlist({ key, newValue }: StorageEvent): void {
+function takeShared({ key, newValue }: StorageEvent): void {
   if (key !== personalKey("harness.preferences") || !newValue) return;
-  const { watchlist, watchlistSaved = null } =
-    (JSON.parse(newValue) as { state?: Partial<Preferences> }).state ?? {};
-  if (!watchlist) return;
-  // Setting an equal list would answer the other tab, which would answer this one, and so on.
+  const kept = (JSON.parse(newValue) as { state?: Partial<Preferences> }).state ?? {};
+  if (!kept.watchlist) return;
   const now = usePreferences.getState();
-  const isSame =
-    watchlist.join() === now.watchlist.join() &&
-    JSON.stringify(watchlistSaved) === JSON.stringify(now.watchlistSaved);
-  if (!isSame) usePreferences.setState({ watchlist, watchlistSaved });
+  const next = sharedIn({ ...usePreferences.getInitialState(), ...kept });
+  // Setting equal ones would answer the other tab, which would answer this one, and so on.
+  if (JSON.stringify(next) !== JSON.stringify(sharedIn(now))) usePreferences.setState(next);
 }
 
 /** Which tab setting shows a panel. Empty for a panel that has no tab in a wide window. */
@@ -229,10 +323,19 @@ const reveal = (id: AnyPanel): void => {
   }));
 };
 
+interface TicketRequest {
+  symbol: string;
+  side: Side;
+  quantity?: number;
+  price?: number;
+  type?: OrderType;
+  trigger?: number;
+}
+
 /** Requests from one panel to another. Not kept after a reload. */
 interface Intents {
   /** Fills in the order ticket. `id` changes every time, so the same request twice still counts. */
-  ticket: { id: number; symbol: string; side: Side; quantity?: number; price?: number } | null;
+  ticket: (TicketRequest & { id: number }) | null;
   /** Puts a question in the chat box. The person still presses send. */
   chatDraft: { id: number; text: string } | null;
   /** The backtest the results panel should open. */
@@ -249,7 +352,7 @@ interface Intents {
   drawTool: DrawingKind | null;
   openPanel: (id: AnyPanel | OldPanel) => void;
   startDrawing: (kind: DrawingKind) => void;
-  openTicket: (ticket: { symbol: string; side: Side; quantity?: number; price?: number }) => void;
+  openTicket: (ticket: TicketRequest) => void;
   askInChat: (text: string) => void;
   openAlert: (alert: { symbol: string; side: "above" | "below"; level: number }) => void;
   openBacktest: (id: string) => void;

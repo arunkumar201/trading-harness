@@ -27,7 +27,7 @@ from harness_prediction.sample import sample_market
 from job_support import ended, until
 
 ADDRESS = "http://mlflow.inside.test:5000"
-PASSWORD = "nobody-may-see-this"  # pragma: allowlist secret
+PASSWORD = "p" * 19  # made up: no answer may repeat it
 URL = "/api/v1/admin/experiments"
 
 

@@ -200,6 +200,9 @@ const forecast: ForecastView = {
   expected_return: 0.02,
   round_trip_cost: 0.002,
   net_expected_return: 0.018,
+  reasons: null,
+  breaks_at: 106,
+  watched: true,
   left_out: null,
   result: "waiting",
   actual_return: null,
@@ -211,6 +214,7 @@ const model: ForecastModel = {
   approved: true,
   trained_until: "2026-06-30",
   synthetic: true,
+  test: null,
   track_record: {
     finished: 132,
     right: 71,
@@ -407,7 +411,7 @@ describe("answers from the backend", () => {
           user_change: {
             role_before: "viewer",
             role_after: "trader",
-            done: ["new_password", "new_email"],
+            done: ["new_email", "new_password"],
           },
           integration: "Factor lab",
         },

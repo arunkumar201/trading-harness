@@ -185,6 +185,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     // The browser that holds the sample keeps the watchlist too, so there is no other place for it.
     getWatchlist: async () => ({ symbols: null, version: 0 }),
     saveWatchlist: async (symbols, version) => ({ symbols: [...symbols], version: version + 1 }),
+    getWorkspace: async () => ({ workspace: null, version: 0 }),
+    saveWorkspace: async (workspace, version) => ({ workspace, version: version + 1 }),
 
     streamChat: (request, { signal } = {}) =>
       streamChat(

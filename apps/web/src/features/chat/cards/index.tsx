@@ -3,6 +3,7 @@ import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { liveAnalysis } from "@/api/http/analysis-shapes";
 import { researchRuns } from "@/api/http/analyst-shapes";
 import type { Decode } from "@/api/http/decode";
+import { forecastRankings } from "@/api/http/forecast-shapes";
 import {
   announcementsData,
   impactsData,
@@ -13,6 +14,7 @@ import { accountSnapshot } from "@/api/http/paper-shapes";
 import { backtestMetrics, backtestRun } from "@/api/http/research-shapes";
 import { serverAlerts } from "@/api/http/tool-shapes";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { sessionsText } from "@/lib/forecast-words";
 import { labelOf, toKey } from "@/lib/instrument";
 import { useIntents } from "@/workspace/preferences";
 
@@ -32,7 +34,14 @@ import {
   stockNews,
   worldNews,
 } from "./shapes";
-import { AnalysisView, CompareView, ForecastView, QuoteView, ScanView } from "./stock";
+import {
+  AnalysisView,
+  CompareView,
+  ForecastView,
+  QuoteView,
+  RankingsView,
+  ScanView,
+} from "./stock";
 import {
   AccountView,
   AlertsView,
@@ -113,6 +122,15 @@ function draw(tool: ToolCallView): Drawn | null {
       const data = read(tool, chatForecasts);
       return data?.forecasts.length
         ? { title: `Forecasts for ${labelOf(data.symbol)}`, body: <ForecastView data={data} /> }
+        : null;
+    }
+    case "get_forecast_rankings": {
+      const data = read(tool, forecastRankings);
+      return data?.bullish.length || data?.bearish.length
+        ? {
+            title: `Forecast ranking, ${sessionsText(data.horizon)} ahead`,
+            body: <RankingsView data={data} />,
+          }
         : null;
     }
     case "run_backtest": {

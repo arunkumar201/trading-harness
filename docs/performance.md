@@ -93,8 +93,10 @@ core, and only there. Send goes up too, because `market` waits for Redis before 
 ## What took the time, and what changed
 
 - **Prices waited on purpose.** `market` sent at most one message each 50 ms and each stream one event each
-  50 ms. It is now 5 ms (`_TOGETHER` in `market/channel.py`) and a thirtieth of a second (`quotes.py`). After a
-  quiet moment both send at once, as before.
+  50 ms. It is now 5 ms (`_TOGETHER` in `market/channel.py`) and 20 ms (`quotes.py`). After a
+  quiet moment both send at once, as before. The figures above are from when a stream waited 33 ms. That kept a
+  price in the API for more than three times the stored p95 of that step, so it was shortened. The full load has
+  not been measured again on a quiet machine.
 - **Python looked for garbage in all that was loaded.** With 500 stocks that stopped the API for 0.2 to 0.4
   seconds each time, and with 5,000 for over a second. Every process now tells Python once it has started that
   what it loaded stays (`settle` in `runtime.py`).

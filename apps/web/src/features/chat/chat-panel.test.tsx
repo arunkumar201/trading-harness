@@ -369,7 +369,7 @@ it("works the command menu from the keyboard", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
   await user.type(box(), "/");
-  expect(screen.getAllByRole("option")).toHaveLength(17);
+  expect(screen.getAllByRole("option")).toHaveLength(18);
   await user.type(box(), "p");
   await user.keyboard("{ArrowDown}");
   const active = screen.getByRole("option", { selected: true });

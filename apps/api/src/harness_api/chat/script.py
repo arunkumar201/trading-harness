@@ -25,6 +25,7 @@ NO_MODEL = (
 CAN_ASK = """Things you can ask in plain words:
 
 - **Market**: "How is the market today?", "Which stocks look strongest?"
+- **Forecasts**: "Which stocks does the model expect to rise?"
 - **One sector**: "Show me bank stocks"
 - **One stock**: "What speaks for and against SYMBOL?", "Is there a forecast for SYMBOL?"
 - **Compare**: "Compare SYMBOL and OTHER"
@@ -35,6 +36,12 @@ CAN_ASK = """Things you can ask in plain words:
 "Add SYMBOL to my watchlist"
 
 Type `/` to see short commands."""
+_STAGES = {
+    "active": "The model is in use.",
+    "shadow": "The model is on trial and not proven, so don't rely on it.",
+    "candidate": "The model is not in use, so don't rely on it.",
+    "retired": "The model is retired, so don't rely on it.",
+}
 NOT_ADVICE = "This describes past prices. It is not a forecast or advice."
 
 # These answers hold no price, so an age or a mark of sample data would be about nothing.
@@ -257,21 +264,64 @@ def _forecast(request: Request, results: Results) -> str:
 
 def _forecast_words(result: ToolResult) -> str:
     """Each chance with the state and the record of its model, and without the model's id."""
-    symbol = result.data["symbol"]
+    symbol, forecasts = result.data["symbol"], result.data["forecasts"]
+    # Each horizon has a model of its own. What is the same for all of them is said once, below.
+    judged = [f"{_STAGES[one['model_stage']]} {one['track_record']}" for one in forecasts]
+    same = len(set(judged)) == 1
     lines = [
-        f"- **Next {found['horizon']} sessions**: {found['probability']:.0%} chance of a gain, and "
-        f"{percent(found['net_expected_return'] * 100)} expected after costs."
-        for found in result.data["forecasts"]
+        f"- **{_ahead(one['horizon'])}**: {one['probability']:.0%} chance of a gain, and "
+        f"{percent(one['net_expected_return'] * 100)} expected after costs."
+        + ("" if same else f" {said}")
+        for one, said in zip(forecasts, judged, strict=True)
     ]
-    newest = result.data["forecasts"][0]
-    stage = {
-        "active": "The model is in use.",
-        "shadow": "The model is on trial and not proven, so don't rely on it.",
-        "candidate": "The model is not in use, so don't rely on it.",
-        "retired": "The model is retired, so don't rely on it.",
-    }[newest["model_stage"]]
-    head = f"What the forecast model says about {symbol}, from prices up to {day(newest['as_of'])}:"
-    return "\n".join([head, "", *lines, "", f"{stage} {newest['track_record']}"])
+    until = day(forecasts[0]["as_of"])
+    head = f"What the forecast models say about {symbol}, from prices up to {until}:"
+    if len(forecasts) == 1:
+        head = f"What the forecast model says about {symbol}, from prices up to {until}:"
+    last = []
+    if same:
+        several = "This holds for each of these models. " if len(forecasts) > 1 else ""
+        last = ["", several + judged[0]]
+    return "\n".join([head, "", *lines, *last])
+
+
+def _ahead(sessions: int) -> str:
+    return "Next session" if sessions == 1 else f"Next {sessions} sessions"
+
+
+def _rankings(request: Request, results: Results) -> str:
+    found = results["get_forecast_rankings"][0].data
+    model, ahead = found["model"], _ahead(found["horizon"]).lower()
+    if model is None:
+        return f"No forecast is saved for the {ahead}. {found['why_none']}"
+    if found["held_back"]:
+        return (
+            f"I rank no stock for the {ahead}, because the model has not been approved for use. "
+            "The AI view can show its ranking anyway, under Rankings."
+        )
+    picked = found["bullish"] + found["bearish"]
+    if not picked:
+        head = (
+            f"No stock passed the model's limits for the {ahead}, of {found['considered']} "
+            "checked. That is a normal answer: I name none rather than a weak one."
+        )
+        return f"{head} {_STAGES[model['stage']]}"
+
+    def line(title: str, stocks: list[dict[str, Any]]) -> str:
+        names = [
+            f"**{one['forecast']['symbol']}** ({one['forecast']['probability']:.0%} chance of a "
+            "gain)"
+            for one in stocks
+        ]
+        return f"- {title}: {', '.join(names) or 'none passed the limits'}"
+
+    record = found["forecasts"][0]["track_record"]
+    lines = [
+        line("Expected to rise", found["bullish"]),
+        line("Expected to fall", found["bearish"]),
+    ]
+    head = f"The {ahead}, of {found['considered']} stocks checked:"
+    return "\n".join([head, "", *lines, "", f"{_STAGES[model['stage']]} {record}"])
 
 
 def _stock_news(request: Request, results: Results) -> str:
@@ -435,7 +485,7 @@ def _alerts(request: Request, results: Results) -> str:
 def _proposal(request: Request, results: Results) -> str:
     kind = next(iter(results.values()))[0].data["proposal"]["kind"]
     if kind == "alert":
-        return "Nothing is set until you press Set alert on the card."
+        return "Nothing is set yet. The card shows the alert, and only your press there sets it."
     return "Nothing is changed until you press the button on the card."
 
 
@@ -468,10 +518,6 @@ def _unclear_alert(request: Request) -> str:
 _WORDS_ONLY: dict[str, Callable[[Request], str]] = {
     "meaning": lambda request: meaning(request.text) or "",
     "thanks": lambda _: "You're welcome. Ask about a stock, the market or your account any time.",
-    "forecasts": lambda _: (
-        'I look up one stock at a time, for example "Is there a forecast for SYMBOL?". The AI view '
-        "ranks all stocks under Rankings, and shows how often the model was right before."
-    ),
     "stop": lambda _: (
         "I can't stop or start trading from the chat. Press **Stop trading** at the top of the "
         "window: it takes one press and refuses every new order until someone allows them again."
@@ -505,6 +551,7 @@ _TOPICS: dict[str, Callable[[Request, Results], str]] = {
     "compare": _compare,
     "price": _price,
     "forecast": _forecast,
+    "rankings": _rankings,
     "stock_news": _stock_news,
     "news": _news,
     "market": _market,

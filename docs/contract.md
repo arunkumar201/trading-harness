@@ -44,7 +44,7 @@ Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get
 `replay_backtest`, `start_backtest`, `get_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
 `get_stock_forecast`, which reads the saved forecasts (with real prices only those of a model in use; the others stand in `held_back`
-without figures), and `get_paper_performance`, which reads the saved history.
+without figures), `get_forecast_rankings`, which ranks them, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
 
 ## `apps/api` (FastAPI, port 8000)
@@ -69,6 +69,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
+| `GET /api/v1/preferences/workspace` | `{"workspace":Workspace\|null,"version":0}`: how the caller arranged the app, with their other watchlists and saved screens. Null until one was saved |
+| `POST /api/v1/preferences/workspace` body `{"workspace":Workspace,"version":int}` | the saved one with its new `version`, by the same rule as the watchlist: 409 when `version` isn't the newest. Any role may |
 | `POST /api/v1/admin/export` body `{}` | a ZIP file: what everyone in the caller's organisation shares, and its activity log. An admin with a recent login; see data and closing an account |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
@@ -188,6 +190,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
 // this field has none, or null: the places stay as they are. The screen of an integration is a tab named "integration_<id>".
 
+// Workspace: how one person arranged the app. Other people of the organisation never see it
+{"arrangement":null|{"sections":{"left":["markets"],"dock":["orders"]},"sizes":{"columns":{"left":19,"centre":58,"right":23}}},
+ "columns":{"screener":["last","sector"]},                                    // a table that isn't named shows what fits
+ "watchlists":[{"name":"Banks","symbols":["HDFCBANK"]}],                      // 20 at most, with 100 stocks each
+ "screens":[{"name":"Dips","exchange":"NSE"|"BSE"|null,"text":"","sector":"Banks"|null,"presets":["oversold"],"sort":"rsi_14",
+             "descending":false}]}                                            // 30 at most
+
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
  "sectors":[{"sector":"IT","change_pct":0.4,"members":4}],
@@ -238,8 +247,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "forecast":ForecastView}],"bearish":[..],"nearest":[ForecastView],"considered":40,"left_out":{"direction_unclear":3},"without_forecast":0,"synthetic"}
 // ForecastView {"id","symbol","model_id","model_retired":bool,"horizon":5,"as_of":"date","target_day":"date","made_at","late":bool,
 //   "probability":0.57,"probability_target","probability_loss","target":0.03,"loss":0.03,"expected_return","round_trip_cost",
-//   "net_expected_return","left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
-// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","track_record":TrackRecord}
+//   "net_expected_return","reasons":[{"measure":"The price change over 20 sessions","effect":"raised|lowered"}]|null,"breaks_at":106.0,"watched":true,"left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
+// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","test":ModelTest|null,"track_record":TrackRecord}
+// ModelTest {"sessions":312,"net_per_period":0.001|null,"low":-0.003|null,"high":0.005|null,"failed_checks":9}
 // TrackRecord {"finished":132,"right":71,"right_share":0.54|null,"gain_share":0.52|null,"sessions":14,"since":"date"|null,"needed":100,
 //   "enough":true,"waiting":40,"without_result":1,"late":0,"calibration":[{"low":0.5,"high":0.6,"forecasts":80,"mean_probability",
 //   "gain_share","gain_low","gain_high"}]}
@@ -291,6 +301,13 @@ Forecasts are saved by the worker each evening, and the API only reads them:
 - A track record is of one model. It counts each forecast made in time whose result is known, also those that a limit kept out of
   the ranking. `right`: a gain followed a chance of 50% or more, or none followed a lower one. `gain_share` is how often a gain
   followed at all, so compare `right_share` with it. Many forecasts end on the same day, and `sessions` counts the days.
+- `test` is what the model did on past sessions it was not trained on, before its first forecast: what its picks made on average
+  over one horizon after costs, with 90% confidence, and how many of the checks for approval it failed. It is no track record.
+- `reasons` are the inputs that weighed most in `probability`, strongest first. They say how the model got there, not why the
+  price will move. Empty: the model gives every stock the same chance. Null: the forecast didn't keep them.
+- `breaks_at` is the price that would prove the forecast wrong: `loss` against its direction, from the close it starts from. A
+  `watched` forecast is checked against every live price until its last day, and each organisation gets a message under Alerts
+  when the price has been there. Late ones, those a limit kept out and, with real prices, those of a model on trial aren't.
 - `enough` is false below `needed` (100) finished forecasts. Say then that the track record is too short.
 - Results come from the app's prices at each new session and are not stored. `result` is `none` when nobody could trade the stock
   or a price is missing.
@@ -564,6 +581,7 @@ E-mail and company sign-in, both off unless the server's settings turn them on:
 - An address belongs to one user of an organisation. Only an admin sets it, or an invitation that had it, because whoever reads its
   mail can choose a new password. A change ends the links that were sent before, and the old address is told.
 - With `SMTP_HOST`, links go by e-mail and are shown to nobody. When one can't be sent, `mail_failed` is true and the secret is shown.
+  A new link to an address ends the earlier one.
   An organisation may make 100 links an hour. Addresses are in no log and not in the activity log.
 - A link for a forgotten password works for one hour, and three are sent an hour. None goes to an account that is off, or to an operator.
   Asking counts apart from the sign-in tries, with the same limits.
@@ -672,11 +690,11 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
-- Your own: login, sessions, watchlist, layouts, chats, backtests, factor tests, research, order drafts and what the activity log says about you.
+- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research, order drafts and what the activity log says about you.
 - The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
-- Closing deletes the login, sessions, watchlist, layouts, chats, backtests, factor tests, research and drafts at once. Paper orders and alerts
+- Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research and drafts at once. Paper orders and alerts
   stay, because they are shared,
   and so do the costs of AI calls, because the month's cap of the organisation counts them. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.

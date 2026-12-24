@@ -65,6 +65,7 @@ from harness_api.db import (
     migrate,
 )
 from harness_api.forecast_reader import ForecastReader
+from harness_api.forecast_watch import ForecastWatch
 from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.integrations.parts import Connectors
@@ -75,7 +76,7 @@ from harness_api.mail import Mail
 from harness_api.organisations import NotKeptApart, Organisations
 from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
-from harness_api.preferences import LayoutStore, WatchlistStore
+from harness_api.preferences import LayoutStore, WatchlistStore, WorkspaceStore
 from harness_api.prices import price_provider
 from harness_api.quotes import LivePrices
 from harness_api.readiness import OtherAccounts
@@ -149,6 +150,7 @@ class Services:
     conversations: ConversationStore
     layouts: LayoutStore
     watchlists: WatchlistStore
+    workspaces: WorkspaceStore
     guide: Guide
     exports: DataExport
     chat: ChatService
@@ -340,7 +342,9 @@ async def build_services(
     registry.register(AnalysisConnector(analysis))
     registry.switch_off(AnalysisConnector.name)
     analysis.switch(False)
-    alert_targets = AlertTargets(sessions, audit, settings.alert_targets_secret, settings.notify)
+    alert_targets = AlertTargets(
+        sessions, audit, settings.alert_targets_secret, settings.alert_mail
+    )
     alerts = None
     if trading:
 
@@ -469,6 +473,7 @@ async def build_services(
         conversations=conversations,
         layouts=LayoutStore(sessions),
         watchlists=WatchlistStore(sessions),
+        workspaces=WorkspaceStore(sessions),
         guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),
         exports=DataExport(sessions, audit, runner),
         chat=chat,
@@ -485,6 +490,8 @@ async def build_services(
         _in_background(services, feeding)
     if alerts is not None:
         await alerts.start()
+        watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)
+        _in_background(services, watch.run())
     return services
 
 

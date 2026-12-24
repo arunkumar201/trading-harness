@@ -182,7 +182,8 @@ async def test_the_guide_of_a_later_organisation_asks_for_no_server_setting(
             {step["key"] for step in (await one.get(f"{API}/guide")).json()["workspace"]}
             for one in (first, other)
         ]
-        assert steps[0] - steps[1] == {"prices", "model"}
+        # Nor for an account in place of the owner's password, which opens only the first one.
+        assert steps[0] - steps[1] == {"admin", "prices", "model"}
 
 
 async def test_closing_an_account(connect: Connect) -> None:

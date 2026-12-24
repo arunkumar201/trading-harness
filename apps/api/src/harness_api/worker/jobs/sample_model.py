@@ -29,7 +29,7 @@ from harness_api.backtests import ProviderFactory, Worker, loaded
 from harness_api.forecasts import SERVING, Models, Stage
 from harness_api.worker.jobs.forecast import NightlyForecasts
 from harness_api.worker.queue import NewJob, utc_now
-from harness_api.worker.runner import JobFunction, Run
+from harness_api.worker.runner import JobFunction, NotYet, Run
 
 log = structlog.get_logger("harness_api.worker.jobs.sample_model")
 
@@ -37,6 +37,9 @@ SETTINGS = TrainSettings(min_train_sessions=200)  # the sample market has about 
 _SECONDS = 3600.0
 _THREADS = 2
 _BY = "the app"
+_AT_ONCE = 2
+"""Training takes minutes. The worker has more slots, so other jobs still get their turn."""
+_WAIT = timedelta(minutes=1)
 
 
 def sample_data(provider: MarketDataProvider) -> MarketData:
@@ -81,6 +84,7 @@ class SampleModels:
         self._wanted = wanted
         self._settings = settings
         self._clock = clock
+        self._training = 0
 
     def functions(self) -> Mapping[str, JobFunction]:
         return {"sample_model": self._run}
@@ -99,11 +103,15 @@ class SampleModels:
         if any(found.is_sample and found.spec == spec.key for found in serving):
             await run.save({"skipped": "A sample model is in use already."})
             return
+        if self._training >= _AT_ONCE:
+            raise NotYet("Other sample models are being trained first.", _WAIT)
+        self._training += 1
         worker = Worker(self._factory)
         try:
             model_id = await worker.run(_SECONDS, _train, self._folder, spec, self._settings)
         finally:
             worker.stop()
+            self._training -= 1
         files = FileModelRegistry(self._folder / "models")
         await self._models.add(files.card(model_id), files.digest(model_id), _BY)
         saved = await self._models.get(model_id)

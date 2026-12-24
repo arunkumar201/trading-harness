@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import socket
@@ -62,6 +63,10 @@ async def database_url(tmp_path: Path) -> str:
     url = os.environ.get("TEST_DATABASE_URL")
     if url is None:
         return f"sqlite+aiosqlite:///{tmp_path / 'data' / 'test.db'}"
+    return await _emptied(url)
+
+
+async def _emptied(url: str) -> str:
     engine = create_engine(url)
     async with engine.begin() as connection:
         await connection.execute(text("DROP SCHEMA public CASCADE"))
@@ -75,6 +80,17 @@ def pytest_configure(config: pytest.Config) -> None:
         "markers",
         "integration: needs PostgreSQL or Redis. Starts them in Docker, or uses TEST_DATABASE_URL",
     )
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """TESTS_PART=2/3 runs every third test, starting with the second. Each test is in one part."""
+    if part := os.environ.get("TESTS_PART"):
+        number, parts = map(int, part.split("/"))
+        if not 1 <= number <= parts:
+            raise pytest.UsageError(f"TESTS_PART={part}: there is no such part")
+        kept = [item for index, item in enumerate(items) if index % parts == number - 1]
+        config.hook.pytest_deselected(items=[item for item in items if item not in kept])
+        items[:] = kept
 
 
 # The same images as in compose.yaml.
@@ -108,6 +124,31 @@ def postgres_server() -> Iterator[str]:
         yield f"postgresql+asyncpg://postgres@127.0.0.1:{port}/postgres"
     finally:
         _docker("rm", "--force", "--volumes", container)
+
+
+@pytest.fixture
+async def empty_postgres(postgres_server: str) -> str:
+    """The address of a PostgreSQL database without tables, signed in as its superuser."""
+    return await _emptied(postgres_server)
+
+
+@pytest.fixture
+async def postgres_as_app(empty_postgres: str) -> AsyncIterator[str]:
+    """The same with its tables, and the login that the app has on a server: it owns nothing, so
+    row security counts for it. A superuser would read every customer's rows."""
+    owner = create_engine(empty_postgres)
+    await migrate(owner)
+    async with owner.begin() as connection:
+        await connection.execute(text("DROP ROLE IF EXISTS test_as_app"))
+        await connection.execute(text("CREATE ROLE test_as_app LOGIN PASSWORD 'test'"))
+        await connection.execute(
+            text("GRANT harness_core, harness_api, harness_worker TO test_as_app")
+        )
+    login = owner.url.set(username="test_as_app", password="test")
+    yield login.render_as_string(hide_password=False)
+    async with owner.begin() as connection:
+        await connection.execute(text("DROP ROLE test_as_app"))
+    await owner.dispose()
 
 
 class RedisServer:
@@ -266,12 +307,8 @@ async def jobs_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
     if request.param == "sqlite":
         address = f"sqlite+aiosqlite:///{tmp_path / 'jobs.db'}"
     else:
-        address = request.getfixturevalue("postgres_server")
+        address = await _emptied(request.getfixturevalue("postgres_server"))
     engine = create_engine(address)
-    if request.param == "postgres":
-        async with engine.begin() as connection:
-            await connection.execute(text("DROP SCHEMA public CASCADE"))
-            await connection.execute(text("CREATE SCHEMA public"))
     await migrate(engine)
     await engine.dispose()
     return address
@@ -295,9 +332,31 @@ def no_mail(*_: Any) -> None:
     raise AssertionError("this test sends no e-mail")
 
 
+@pytest.fixture(scope="session")
+def migrated(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """An empty SQLite database at the newest migration. A copy takes no time, and the thirty
+    migrations take a quarter of a second for every test. The app still looks for newer ones."""
+    path = tmp_path_factory.mktemp("migrated") / "empty.db"
+
+    async def make() -> None:
+        engine = create_engine(f"sqlite+aiosqlite:///{path}")
+        await migrate(engine)
+        await engine.dispose()
+
+    asyncio.run(make())
+    return path
+
+
 @pytest.fixture
-def connect(database_url: str) -> Connect:
+def connect(database_url: str, migrated: Path) -> Connect:
     """Starts the app with its lifespan. Call it twice to restart on the same database."""
+
+    def prepare() -> None:
+        file = Path(database_url.removeprefix("sqlite+aiosqlite:///"))
+        # A test may have made an older database here first.
+        if database_url.startswith("sqlite") and not file.exists():
+            file.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(migrated, file)
 
     @asynccontextmanager
     async def start(
@@ -310,6 +369,7 @@ def connect(database_url: str) -> Connect:
     ) -> AsyncIterator[Client]:
         if worldmonitor is not None:
             settings.setdefault("worldmonitor_url", "http://worldmonitor.test")
+        prepare()
         settings.setdefault("live_sample_ticks_per_second", 0)  # a test that wants it asks
         app = create_app(
             Settings(database_url=database_url, **settings),

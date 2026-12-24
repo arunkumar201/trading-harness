@@ -16,7 +16,8 @@ const STEPS = ["symbol", "left", "dock", "right"] as const satisfies readonly (k
 
 /** What the stores show now, in the address's words. */
 function currentView(): View {
-  const { symbol, timeframe, leftTab, dockTab, rightTab, sections } = usePreferences.getState();
+  const { symbol, timeframe, leftTab, dockTab, rightTab, sections, openList } =
+    usePreferences.getState();
   const { backtestId, researchId } = useIntents.getState();
   // The browser may keep a value from another version. The address must not get one that it refuses.
   return {
@@ -26,6 +27,7 @@ function currentView(): View {
     dock: VIEW_PARAMS.dock.parse(dockTab),
     right: VIEW_PARAMS.right.parse(rightTab),
     hide: hiddenSections(sections).join(",") || null,
+    list: openList || null,
     backtest: backtestId && VIEW_PARAMS.backtest.parse(backtestId),
     research: researchId && VIEW_PARAMS.research.parse(researchId),
   };
@@ -40,7 +42,7 @@ function changes(now: View, before: View): Partial<View> {
 
 /** Puts the address's view in the stores. What it lacks stays as this browser remembers it. */
 function show(view: View, symbols: readonly string[]): void {
-  const { symbol, interval, left, dock, right, hide, backtest, research } = view;
+  const { symbol, interval, left, dock, right, hide, list, backtest, research } = view;
   const hidden = hide?.split(",");
   usePreferences.setState({
     ...(symbol && symbols.includes(symbol) && { symbol }),
@@ -48,14 +50,16 @@ function show(view: View, symbols: readonly string[]): void {
     ...(left && { leftTab: left }),
     ...(dock && { dockTab: "positions", ...tabFor(placeOf(dock).panel) }),
     ...(right && { rightTab: right }),
+    ...(list && { openList: list }),
   });
   if (hidden) {
-    usePreferences.getState().arrange((sections) =>
-      hideExactly(
+    // Not `arrange`: following a link is no wish to have it so on every computer.
+    usePreferences.setState(({ sections }) => ({
+      sections: hideExactly(
         sections,
         SECTIONS.filter((id) => hidden.includes(id)),
       ),
-    );
+    }));
   }
   const { backtestId, researchId } = useIntents.getState();
   if (backtest !== backtestId || research !== researchId) {
@@ -76,12 +80,12 @@ export function useUrlSync(wide: boolean): boolean {
   const { data } = useInstruments();
   const [{ panel, ...view }, setUrl] = useQueryStates(PARAMS);
   const [, setPortfolio] = useQueryState("portfolio", PORTFOLIO_PARAM);
-  const { symbol, interval, left, dock, right, hide, backtest, research } = view;
+  const { symbol, interval, left, dock, right, hide, list, backtest, research } = view;
   const [ready, setReady] = useState(false);
   const isShowing = useRef(false);
 
   useLayoutEffect(() => {
-    const asked: View = { symbol, interval, left, dock, right, hide, backtest, research };
+    const asked: View = { symbol, interval, left, dock, right, hide, list, backtest, research };
     const symbols = data?.instruments.map((item) => item.symbol) ?? [];
     isShowing.current = true;
     show(asked, symbols);
@@ -111,6 +115,7 @@ export function useUrlSync(wide: boolean): boolean {
     dock,
     right,
     hide,
+    list,
     backtest,
     research,
     panel,

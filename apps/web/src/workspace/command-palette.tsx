@@ -33,6 +33,7 @@ import {
   useIntents,
   usePreferences,
   placeOf,
+  watchedIn,
   type AnyPanel,
   type DrawingKind,
   type OldPanel,
@@ -209,7 +210,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const setTimeframe = usePreferences((state) => state.setTimeframe);
   const setTheme = usePreferences((state) => state.setTheme);
   const setDensity = usePreferences((state) => state.setDensity);
-  const watched = usePreferences((state) => state.watchlist.includes(symbol));
+  const watched = usePreferences((state) => watchedIn(state).includes(symbol));
   const addToWatchlist = usePreferences((state) => state.addToWatchlist);
   const removeFromWatchlist = usePreferences((state) => state.removeFromWatchlist);
   const { style, indicators, setStyle, setIndicator } = useChartSettings();

@@ -62,12 +62,12 @@ Start = Callable[..., Started]
 def start(database_url: str, tmp_path: Path) -> Iterator[Start]:
     running: list[Started] = []
 
-    def _start(name: str, script: str | None = None) -> Started:
+    def _start(name: str, script: str | None = None, database: str = database_url) -> Started:
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             port = free.getsockname()[1]
         env = {
-            "DATABASE_URL": database_url,
+            "DATABASE_URL": database,
             "SAMPLE_MODELS": "false",  # its own tests are in test_sample_models.py
             "CORE_SECRET": "test-only-" + "x" * 32,
             f"{name.upper()}_PORT": str(port),
@@ -86,10 +86,16 @@ def start(database_url: str, tmp_path: Path) -> Iterator[Start]:
         started.process.wait()
 
 
-def test_the_four_processes_start_together_and_stop_alone(start: Start, database_url: str) -> None:
-    # core runs on PostgreSQL only: set TEST_DATABASE_URL to include it here
+@pytest.mark.parametrize(
+    "database", ["database_url", pytest.param("empty_postgres", marks=pytest.mark.integration)]
+)
+def test_the_four_processes_start_together_and_stop_alone(
+    start: Start, database: str, request: pytest.FixtureRequest
+) -> None:
+    database_url = request.getfixturevalue(database)
+    # core runs on PostgreSQL only. All start on one new database, which they all migrate.
     names = [n for n in NAMES if n != "core" or database_url.startswith("postgresql")]
-    running = {name: start(name) for name in names}  # on one new database, which they all migrate
+    running = {name: start(name, database=database_url) for name in names}
     for started in running.values():
         started.wait_for(200)
         assert started.status("/healthz") == 200

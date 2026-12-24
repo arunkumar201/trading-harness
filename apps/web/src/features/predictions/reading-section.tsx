@@ -11,6 +11,7 @@ import type { ReactNode } from "react";
 import type { useAnalysisEvents, useLiveAnalysis } from "@/api/analysis-queries";
 import type { LiveAnalysis, Technicals, Trend } from "@/api/http/analysis-shapes";
 import { formatDate, formatDateTime, formatPrice, formatTime } from "@/lib/format";
+import { plainReading } from "@/lib/reading-words";
 
 import { Figure, More, QueryNote, Section } from "./parts";
 import { eventText, SIGNAL_WORDS, TREND_WORDS, trendWay } from "./words";
@@ -99,7 +100,7 @@ function Reading({ analysis, technicals }: { analysis: LiveAnalysis; technicals:
       <ul aria-label="Checklist" className="flex flex-col">
         {checklist.map(({ check, passed }) => (
           <Check key={check} passed={passed}>
-            {check}
+            {plainReading(check)}
           </Check>
         ))}
       </ul>
@@ -118,7 +119,7 @@ function Points({ title, items, none }: { title: string; items: readonly string[
         <ul aria-label={title} className="flex list-disc flex-col gap-0.5 pl-4">
           {items.map((item) => (
             <li key={item} className="break-words">
-              {item}
+              {plainReading(item)}
             </li>
           ))}
         </ul>

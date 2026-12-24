@@ -227,7 +227,8 @@ def counted(things: Sequence[object], one: str) -> str:
 def _facts(agent: str, symbol: str, sources: Sequence[Source]) -> list[Claim]:
     """What the sources say line by line, for a run with no model to read them.
 
-    A rise or fall of the stock itself takes a side. What another stock or a sector did doesn't.
+    A rise or fall of the stock itself takes a side, and so does a lead over its peers or a lag
+    behind them. What another stock or a sector did doesn't.
     """
     claims = []
     for source in sources:
@@ -242,6 +243,15 @@ def _facts(agent: str, symbol: str, sources: Sequence[Source]) -> list[Claim]:
             side: Side = "neutral"
             if agent == "news":
                 pass  # what a company told the exchange is its own words, so it takes no side
+            elif agent == "company":
+                # Beside its peers is what counts here. The price researcher has the change itself.
+                side = (
+                    "for"
+                    if " did better than that median" in line
+                    else "against"
+                    if " did worse than that median" in line
+                    else "neutral"
+                )
             elif agent == "risk" or (line.startswith(symbol) and signs == {-1}):
                 side = "against"
             elif line.startswith(symbol) and signs == {1}:

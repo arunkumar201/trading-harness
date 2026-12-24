@@ -31,6 +31,8 @@ pytestmark = pytest.mark.integration
 
 SECRET = "test-only-" + "x" * 32
 BETA = "b" * 32
+# Just after the last close of the sample prices. By today's date they would be too old to trade on.
+NOW = datetime(2026, 12, 18, 12, 0, tzinfo=UTC)
 
 
 def person(organisation: str) -> Caller:
@@ -88,8 +90,8 @@ async def running(url: str, folder: Path) -> AsyncIterator[Setup]:
             sessions,
             PROVIDER,
             Audit("test"),
+            clock=SessionClock(PROVIDER),  # by the real one, its prices are too old for an order
             organisation=organisation,
-            clock=SessionClock(PROVIDER),  # or its prices are too old to trade on
         )
         lease = Lease(sessions, paper.account_id, "test")
         return Core(paper, lease, folder, listens=organisation == FIRST_ORGANISATION)
@@ -115,16 +117,15 @@ def folder(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def url(database_url: str) -> str:
-    if not database_url.startswith("postgresql"):
-        pytest.skip("set TEST_DATABASE_URL to a PostgreSQL database")
-    return database_url
+def url(empty_postgres: str) -> str:
+    return empty_postgres
 
 
 async def test_two_organisations_trade_at_once(url: str, folder: Path) -> None:
     async with running(url, folder) as core:
         orders = await asyncio.gather(*(core.order(o) for o in (FIRST_ORGANISATION, BETA) * 3))
         assert len({order["id"] for order in orders}) == 6
+        assert {order["status"] for order in orders} == {"OPEN"}
         for organisation in (FIRST_ORGANISATION, BETA):
             one = core.fleet.find(organisation)
             assert one is not None

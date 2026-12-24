@@ -77,6 +77,7 @@ export const keys = {
   integrations: ["integrations"],
   integrationList: ["integrations", "all"],
   watchlist: ["watchlist"],
+  workspace: ["workspace"],
   conversations: ["conversations"],
   conversation: (id: string) => ["conversations", id],
 } as const;

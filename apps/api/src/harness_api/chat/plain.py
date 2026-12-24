@@ -21,7 +21,7 @@ _AVERAGE = re.compile(r"\bMA(\d+)\b")
 
 # What a check says when it failed. The service only names the check that passes.
 _FAILED = {
-    "Trend is up": "The trend is not up.",
+    "Trend is up": "The trend is not clearly up.",
     "Not stretched above MA5": "The price is stretched far above the 5-session average.",
     "MACD is not turning down": "MACD is turning down.",
     "RSI is not overbought": "RSI is overbought.",

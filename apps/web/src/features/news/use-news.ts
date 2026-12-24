@@ -1,7 +1,7 @@
 import { useApi } from "@/api/context";
 import { useAnnouncementFeed, useEvents, useImpacts, useInstruments } from "@/api/queries";
 import { tickerOf } from "@/lib/instrument";
-import { usePreferences } from "@/workspace/preferences";
+import { usePreferences, watchedIn } from "@/workspace/preferences";
 
 import { impactsOn, newestFirst, type NewsEntry, type Tickers } from "./entries";
 import {
@@ -64,7 +64,7 @@ interface Options {
 
 export function useNews({ view, stocks, category, severity, country }: Options): News {
   const ticker = usePreferences((state) => tickerOf(state.symbol));
-  const watchlist = usePreferences((state) => state.watchlist);
+  const watchlist = usePreferences(watchedIn);
   const isSample = useApi().kind === "sample";
 
   const instruments = useInstruments();

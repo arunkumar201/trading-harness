@@ -2,6 +2,9 @@
 
 A new route with an id in its address must get an id of the other customer in ``their_ids``, or
 this fails. So must a new route that needs a body, in ``BODIES``.
+
+On SQLite only the filter in the code keeps them apart. On PostgreSQL row security does too, as on
+a server.
 """
 
 from __future__ import annotations
@@ -9,8 +12,10 @@ from __future__ import annotations
 import re
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 
+import pytest
 from api_support import Client, Connect
 from harness_api.context import Caller, Role, acting_as
 from harness_api.db import IntegrationRow
@@ -40,6 +45,13 @@ BODIES: dict[str, dict[str, Any]] = {
     "PATCH /alert-targets/{channel}": {"enabled": False},
     "POST /alert-targets/{channel}/test": {},
 }
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.integration)])
+def database_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
+    if request.param == "postgres":
+        return str(request.getfixturevalue("postgres_as_app"))
+    return f"sqlite+aiosqlite:///{tmp_path / 'data' / 'test.db'}"
 
 
 async def turn_on(client: Client) -> None:
