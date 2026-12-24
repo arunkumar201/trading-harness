@@ -457,3 +457,25 @@ def test_a_stock_that_could_not_be_sold_is_scored_once_it_trades_again(
         assert outcome.measurement.actual_return == pytest.approx(50 / 90 - 1)
     finally:
         service.close()
+
+
+def test_a_process_on_standby_checks_nothing_and_takes_over_what_was_saved(
+    service: MonitoringService, db_path: Path, calendar: SessionCalendar, clock: ManualClock
+) -> None:
+    standby = MonitoringService(db_path, calendar, FakeHistory(), clock=clock, standby=True)
+    create(MonitoringTools(standby), repeat="every")
+    create(MonitoringTools(standby), name="Quiet", trigger={"kind": "stale_feed", "seconds": 60})
+    service.tick()
+    assert len(service.on_quote(quote(service, 1501)).firings) == 1
+    assert standby.on_quote(quote(standby, 1501)).firings == ()
+    clock.advance(timedelta(minutes=5))
+
+    standby.take_over()
+    assert standby.tick() == (), "the minutes before it took over are not an outage"
+    assert standby.on_quote(quote(standby, 1502)).firings == (), "that move was told already"
+    clock.advance(timedelta(seconds=5))
+    standby.on_quote(quote(standby, 1400))
+    clock.advance(timedelta(minutes=30))
+    assert len(standby.on_quote(quote(standby, 1501)).firings) == 1
+    assert len(standby.inbox._db.all("SELECT 1 FROM notifications")) == 2
+    standby.close()

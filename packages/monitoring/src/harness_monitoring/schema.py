@@ -166,4 +166,10 @@ _V3: tuple[str, ...] = (
     *_append_only("model_states"),
 )
 
-MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3)
+_V4: tuple[str, ...] = (
+    # Read out of ``spec`` by the database, so that no query needs SQLite's own JSON functions.
+    "ALTER TABLE alert_rules ADD COLUMN instrument_id TEXT"
+    " GENERATED ALWAYS AS (spec->>'instrument_id') VIRTUAL",
+)
+
+MIGRATIONS: tuple[tuple[str, ...], ...] = (_V1, _V2, _V3, _V4)

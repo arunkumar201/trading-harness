@@ -7,8 +7,6 @@ process, so run the dispatcher in the process that serves the browser connection
 from __future__ import annotations
 
 import asyncio
-import json
-import sqlite3
 import threading
 from collections import deque
 from collections.abc import AsyncIterator, Iterable, Sequence
@@ -17,7 +15,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from ..clock import Clock, from_us, to_us
-from ..db import Database
+from ..db import Row, Storage, marks
 from .base import Notification
 from .outbox import notification_from_row
 
@@ -81,7 +79,7 @@ class Subscription:
 
 
 class InAppChannel:
-    def __init__(self, db: Database, clock: Clock, *, queue_size: int = 100) -> None:
+    def __init__(self, db: Storage, clock: Clock, *, queue_size: int = 100) -> None:
         if queue_size < 1:
             raise ValueError("queue_size must be at least 1")
         self._db = db
@@ -102,7 +100,7 @@ class InAppChannel:
         """Add to the inbox and tell subscribers. A repeat changes nothing."""
         rows = self._db.all(
             "INSERT INTO inbox(notification_id,delivered_us) VALUES (?,?)"
-            " ON CONFLICT(notification_id) DO NOTHING RETURNING seq, delivered_us",
+            " ON CONFLICT DO NOTHING RETURNING seq, delivered_us",
             (notification.notification_id, to_us(self._clock.now())),
         )
         if not rows:
@@ -130,9 +128,9 @@ class InAppChannel:
     ) -> Sequence[InboxItem]:
         """Newest first. Pass the last ``seq`` as ``before_seq`` for the next page."""
         rows = self._db.all(
-            f"{_SELECT} WHERE (? = 0 OR i.read_us IS NULL) AND (? IS NULL OR i.seq < ?)"
-            " ORDER BY i.seq DESC LIMIT ?",
-            (int(unread_only), before_seq, before_seq, max(limit, 0)),
+            f"{_SELECT} WHERE (?1 = 0 OR i.read_us IS NULL)"
+            " AND (i.seq < ?2 OR ?2 IS NULL) ORDER BY i.seq DESC LIMIT ?3",
+            (int(unread_only), before_seq, max(limit, 0)),
         )
         return [_item(row) for row in rows]
 
@@ -149,14 +147,17 @@ class InAppChannel:
 
     def mark_read(self, notification_ids: Iterable[str]) -> int:
         """Mark items read and return how many changed. The first read time is kept."""
+        ids = tuple(dict.fromkeys(notification_ids))
+        if not ids:
+            return 0
         return self._db.execute(
-            "UPDATE inbox SET read_us=? WHERE read_us IS NULL"
-            " AND notification_id IN (SELECT value FROM json_each(?))",
-            (to_us(self._clock.now()), json.dumps([*notification_ids])),
+            "UPDATE inbox SET read_us=? WHERE read_us IS NULL"  # noqa: S608 - only question marks
+            f" AND notification_id IN ({marks(ids)})",
+            (to_us(self._clock.now()), *ids),
         )
 
 
-def _item(row: sqlite3.Row) -> InboxItem:
+def _item(row: Row) -> InboxItem:
     return InboxItem(
         seq=row["seq"],
         notification=notification_from_row(row),

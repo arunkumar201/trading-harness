@@ -1,6 +1,6 @@
 """The alert engine: takes quotes, events and account figures. One alert for each occurrence.
 
-How "once" holds, also across restarts and two engines on one file:
+How "once" holds, also across restarts and two engines on one storage:
 
 * A rule is armed until it fires. It is armed again only after the condition has clearly ended.
 * The firing, the rule's new state, the notification and the audit entry commit together.
@@ -15,7 +15,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import sqlite3
 import threading
 import time
 import uuid
@@ -28,6 +27,7 @@ from typing import Any, NamedTuple
 from ..calendar import CalendarError, Session, TradingCalendar
 from ..chain import canonical_json
 from ..clock import IST, Clock, require_aware
+from ..db import STORAGE_ERRORS
 from ..notify.inapp import IN_APP
 from ..notify.outbox import Outbox
 from ..ops.audit import AuditLog
@@ -134,7 +134,7 @@ _BookKey = tuple[str, bool]
 
 
 class AlertEngine:
-    """``store``, ``outbox`` and ``audit`` must share one ``Database``. Calls are serialised."""
+    """``store``, ``outbox`` and ``audit`` must share one ``Storage``. Calls are serialised."""
 
     def __init__(
         self,
@@ -148,7 +148,9 @@ class AlertEngine:
         gate: QuoteGate | None = None,
         max_event_age: timedelta = timedelta(hours=6),
         on_fired: Callable[[], None] | None = None,
+        standby: bool = False,
     ) -> None:
+        """On ``standby`` it holds no rules and writes nothing until ``start_over``."""
         self._store = store
         self._outbox = outbox
         self._audit = audit
@@ -171,7 +173,19 @@ class AlertEngine:
         self._ended: set[_Runtime] = set()
         """Those of them whose condition has ended since."""
         self.storage_ok = True
-        self.refresh()
+        if not standby:
+            self.refresh()
+
+    def start_over(self) -> None:
+        """Forget what is in memory and read it all again, when this engine takes over from one in
+        another process. What that one saw since is only in the storage."""
+        with self._lock:
+            self.gate = QuoteGate(self._calendar)
+            self._rules, self._books, self._by_instrument, self._event_rules = {}, {}, {}, []
+            self._unsaved, self._ended = {}, set()
+            self._data_version = -1
+            self._started = self._clock.now()
+            self.refresh()
 
     # --- input
 
@@ -232,7 +246,7 @@ class AlertEngine:
         fired: list[Firing] = []
         with self._lock:
             now = self._clock.now()
-            if self._read_data_version() != self._data_version:
+            if self._store.db.version() != self._data_version:
                 self.refresh()
             if not self.storage_ok:
                 self._probe_storage()
@@ -281,7 +295,7 @@ class AlertEngine:
         tries again.
         """
         with self._lock:
-            version = self._read_data_version()
+            version = self._store.db.version()
             current = self._store.active_revisions()
             known = {rule_id: rule.revision for rule_id, rule in self._rules.items()}
             if current != known:
@@ -322,11 +336,6 @@ class AlertEngine:
         self._rules, self._books, self._event_rules = rules, books, event_rules
         self._by_instrument = dict(grouped)
         self._metrics.active_rules.set(len(rules))
-
-    def _read_data_version(self) -> int:
-        """SQLite changes this number when another connection writes to the file."""
-        row = self._store.db.one("PRAGMA data_version")
-        return -1 if row is None else int(row[0])
 
     def _event_rule(self, rule: StoredRule) -> _EventRule:
         trigger = rule.spec.trigger
@@ -516,7 +525,7 @@ class AlertEngine:
             self._store.save_bars(
                 first.spec.instrument_id or "", series.interval, first.is_sample, [bar]
             )
-        except sqlite3.Error:
+        except STORAGE_ERRORS:
             self._storage_failed("bar")  # Only a restart would miss it.
         due = []
         for runtime, check in series.listeners:
@@ -583,7 +592,7 @@ class AlertEngine:
                 self._store.save_state(
                     runtime.rule.rule_id, runtime.rule.revision, runtime.is_sample, state
                 )
-        except sqlite3.Error:
+        except STORAGE_ERRORS:
             self._storage_failed("state")
 
     def _missing(self, interval: Interval, before: datetime | None, start: datetime) -> int:
@@ -619,7 +628,7 @@ class AlertEngine:
                     outcome = self._fire_one(item, now)
                     if outcome is not None:
                         saved.append((item.runtime, *outcome))
-        except sqlite3.Error:
+        except STORAGE_ERRORS:
             # Nothing was saved and the rules stay armed, so the next quote tries again. An
             # indicator is judged once a bar, so its alert is kept for ``tick``.
             for item in due:
@@ -650,7 +659,7 @@ class AlertEngine:
             return None
         saved = self._store.state(rule.rule_id, rule.revision, sample)
         if saved is not None and saved.episode > runtime.state.episode:
-            return None, saved  # Another engine on this file was first.
+            return None, saved  # Another engine on this storage was first.
         state = RuleState(False, runtime.state.episode + 1, market_at, market_at)
         symbol = (rule.spec.instrument_id or "").partition(":")[2]
         firing = self._save(
@@ -852,7 +861,7 @@ class AlertEngine:
                 for rule in over:
                     if self._store.is_current(rule.rule_id, rule.revision):
                         self._store.finish(rule.rule_id, "expired")
-        except sqlite3.Error:
+        except STORAGE_ERRORS:
             self._storage_failed("expiry")
             return
         self.refresh()
@@ -860,9 +869,8 @@ class AlertEngine:
     def _probe_storage(self) -> None:
         """One harmless write, so that health recovers without waiting for the next alert."""
         try:
-            with self._store.db.transaction():
-                self._store.db.execute("UPDATE schema_version SET version=version")
-        except sqlite3.Error:
+            self._store.db.probe()
+        except STORAGE_ERRORS:
             return
         self.storage_ok = True
 
@@ -883,5 +891,5 @@ def _ist(at: datetime) -> str:
 
 
 def _storable(text: str) -> str:
-    """Outside text can hold broken Unicode, which SQLite refuses."""
-    return text.encode("utf-8", "replace").decode()
+    """Outside text can hold broken Unicode, which a database refuses."""
+    return text.encode("utf-8", "replace").decode().replace("\0", "")

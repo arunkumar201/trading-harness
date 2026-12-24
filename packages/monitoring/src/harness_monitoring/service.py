@@ -9,17 +9,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import sqlite3
 from collections.abc import Awaitable, Callable, Sequence
 from contextlib import suppress
 from datetime import date, datetime, timedelta
+from functools import partial
 from pathlib import Path
 
 from .alerts.engine import AlertEngine, QuoteResult
 from .alerts.store import AlertStore, Firing
 from .calendar import CalendarError, TradingCalendar
 from .clock import Clock, SystemClock
-from .db import Database
+from .db import STORAGE_ERRORS, Database, Role, Storage
 from .forecasts.ledger import ForecastLedger, StoredForecast
 from .forecasts.model_state import ModelWatch
 from .forecasts.models import ForecastRecord, Outcome
@@ -50,7 +50,7 @@ _KEEP_INTRADAY_BARS = timedelta(days=60)
 class MonitoringService:
     def __init__(
         self,
-        path: Path | str,
+        storage: Path | str | Callable[[Role], Storage],
         calendar: TradingCalendar,
         history: PriceHistory,
         *,
@@ -59,7 +59,10 @@ class MonitoringService:
         thesis_channels: Sequence[str] = (IN_APP,),
         model_channels: Sequence[str] = (IN_APP,),
         score_every: timedelta = timedelta(minutes=10),
+        standby: bool = False,
     ) -> None:
+        """``storage`` is the file to keep everything in, or what opens another one. On ``standby``
+        it answers its tools, and checks nothing until ``take_over``."""
         self.clock = clock or SystemClock()
         self.calendar = calendar
         self.metrics = Metrics()
@@ -68,11 +71,12 @@ class MonitoringService:
         self._judge_models = False
         self._thesis_channels = tuple(thesis_channels)
 
-        self._live_db = Database(path)
-        self._send_db = Database(path)
-        self._work_db = Database(path)
-        self._api_db = Database(path)
-        self._health_db = Database(path, busy_timeout_ms=1_000)
+        opened = partial(_in_file, storage) if isinstance(storage, Path | str) else storage
+        self._live_db = opened("live")
+        self._send_db = opened("send")
+        self._work_db = opened("work")
+        self._api_db = opened("api")
+        self._health_db = opened("health")
 
         # Live path.
         live_audit = AuditLog(self._live_db, self.clock)
@@ -85,6 +89,7 @@ class MonitoringService:
             self.clock,
             self.metrics,
             on_fired=self._wake,
+            standby=standby,
         )
         self._live_ledger = ForecastLedger(
             self._live_db, calendar, self.clock, live_audit, self.metrics
@@ -98,8 +103,9 @@ class MonitoringService:
             self.metrics,
             on_change=self._thesis_changed,
             share_ratio=history.share_ratio,
+            standby=standby,
         )
-        self._thesis_seen = self._newest_forecast()
+        self._thesis_seen = -1 if standby else self._newest_forecast()
         self._thesis_day: date | None = None
 
         # Sending.
@@ -147,7 +153,13 @@ class MonitoringService:
         )
         """For reading a model's state, and for a person to allow a stopped model again."""
         self.theses = ThesisMonitor(
-            self._api_db, self.forecasts, calendar, self.clock, self.audit, self.metrics
+            self._api_db,
+            self.forecasts,
+            calendar,
+            self.clock,
+            self.audit,
+            self.metrics,
+            standby=True,
         )
         """For reading a thesis's status and history. The live one is separate."""
 
@@ -160,6 +172,12 @@ class MonitoringService:
             AuditChainCheck(AuditLog(self._health_db, self.clock), self.clock), critical=False
         )
 
+    def take_over(self) -> None:
+        """Read again what the process that checked before this one saved. Call it on the thread
+        that calls ``on_quote``, before the first quote."""
+        self.engine.start_over()
+        self._thesis.refresh()
+
     # --- live data. Call these from one thread.
 
     def on_quote(self, quote: Quote) -> QuoteResult:
@@ -169,7 +187,7 @@ class MonitoringService:
         try:
             if self._thesis.on_quote(quote):
                 self._wake()
-        except sqlite3.Error:
+        except STORAGE_ERRORS:
             # Nothing was saved, so the next quote tries again. The price feed must go on.
             self.metrics.storage_errors.inc()
             logger.exception("thesis_storage_error")
@@ -292,6 +310,10 @@ class MonitoringService:
             ref_id=change.forecast_id,
             is_sample=change.is_sample,
         )
+
+
+def _in_file(path: Path | str, role: Role) -> Database:
+    return Database(path, busy_timeout_ms=1_000) if role == "health" else Database(path)
 
 
 class AlertEngineCheck:

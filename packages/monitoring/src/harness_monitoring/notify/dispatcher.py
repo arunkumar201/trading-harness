@@ -12,17 +12,15 @@ times, and the inbox ignores the repeat.
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import random
-import sqlite3
 from collections.abc import Callable, Iterable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from ..clock import Clock, to_us
-from ..db import Database
+from ..db import STORAGE_ERRORS, Storage, marks
 from ..ops.audit import AuditLog
 from ..ops.metrics import Metrics
 from .base import Channel, ChannelError, Notification
@@ -78,15 +76,15 @@ class _Claim:
 
 
 class Dispatcher:
-    """Give it its own ``Database``, so that other threads' transactions never hold it up.
+    """Give it its own ``Storage``, so that other threads' transactions never hold it up.
 
     Every dispatcher on one file needs the same channels, since each skips names it doesn't know.
-    ``audit`` must use the same ``Database`` object, to commit together with the dead letter.
+    ``audit`` must use the same ``Storage`` object, to commit together with the dead letter.
     """
 
     def __init__(
         self,
-        db: Database,
+        db: Storage,
         clock: Clock,
         channels: Iterable[Channel],
         metrics: Metrics,
@@ -183,17 +181,17 @@ class Dispatcher:
 
     def _skip_unusable(self) -> None:
         """Drop rows for channels that are off, so adding a key later can't send a flood."""
-        usable = json.dumps([name for name, c in self._channels.items() if c.enabled])
+        usable = ["", *(name for name, c in self._channels.items() if c.enabled)]  # never empty
         now_us = to_us(self._clock.now())
         where = (
             "(status='pending' OR status='sending' AND lease_until_us<=?)"
-            " AND channel NOT IN (SELECT value FROM json_each(?))"
+            f" AND channel NOT IN ({marks(usable)})"
         )
-        if self._db.one(f"SELECT 1 FROM deliveries WHERE {where} LIMIT 1", (now_us, usable)):
+        if self._db.one(f"SELECT 1 FROM deliveries WHERE {where} LIMIT 1", (now_us, *usable)):
             rows = self._db.all(
                 "UPDATE deliveries SET status='skipped', lease_until_us=NULL,"
                 f" last_error='channel is off', updated_us=? WHERE {where} RETURNING channel",
-                (now_us, now_us, usable),
+                (now_us, now_us, *usable),
             )
             for row in rows:
                 self._count(row["channel"], "skipped")
@@ -287,7 +285,7 @@ class Dispatcher:
                 result = self._mark_sent(claim)
             else:
                 result = self._fail(claim, error)
-        except sqlite3.Error as exc:  # the lease runs out and the row is tried again
+        except STORAGE_ERRORS as exc:  # the lease runs out and the row is tried again
             logger.error(
                 "could not save the result of %s on %s: %s",
                 claim.notification.notification_id,

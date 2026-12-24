@@ -59,7 +59,8 @@ service.metrics.render()  # for /metrics, Prometheus text
 
 ## In the app
 
-`apps/api/src/harness_api/alerts.py` runs the service in the API process and feeds it live prices. It
+`apps/api/src/harness_api/alerts.py` runs the service in the API process, on an event loop of its own,
+and feeds it live prices. It
 passes `not_fed` for what it has no feed for yet, news and the account, and `create_alert` refuses
 alerts on those. An alert made without `channels` goes to the inbox and every channel that is set up.
 
@@ -140,8 +141,10 @@ horizons, which is 20 target days for 1 session and 100 for 5. Real and sample d
 
 - A model whose chances all stay close to the base rate can turn random and only reach `watch`:
   its Brier score hardly changes. Long horizons are slow too: 20 sessions need 200 target days.
-- Run one live engine per database file. A second one won't repeat an alert, but isn't a hot standby.
-- SQLite on one machine. Several API servers would need Postgres behind `db.py`.
+- Run one live engine per storage. Open the others with `standby=True`, and call `take_over()` once
+  it is their turn. The app decides that with a lock or a lease.
+- `db.py` is SQLite, for one machine. Several servers need another `Storage`. The app has one for
+  PostgreSQL in `apps/api/src/harness_api/alert_storage.py`, and gives it as the first argument.
 - Prices during an outage are never seen, so a level that was touched only then doesn't fire.
 - Thesis checks allow for the splits and bonuses that the price source has on record. A price that
   jumps more than 15 percent past a limit first marks the forecast weakened. It is marked broken

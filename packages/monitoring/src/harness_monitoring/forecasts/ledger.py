@@ -7,7 +7,6 @@ that was saved suspiciously late, and lets the database refuse any later change.
 
 from __future__ import annotations
 
-import sqlite3
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -15,7 +14,7 @@ from typing import Any
 from ..calendar import CalendarError, TradingCalendar
 from ..chain import GENESIS, chain_hash
 from ..clock import Clock, from_us, to_us
-from ..db import Database
+from ..db import NO_LIMIT, Row, Storage
 from ..ops.audit import AuditLog
 from ..ops.metrics import Metrics
 from .models import Decision, ForecastRecord
@@ -70,11 +69,11 @@ class StoredForecast:
 
 
 class ForecastLedger:
-    """``audit`` must use the same ``Database`` object, so both rows commit together."""
+    """``audit`` must use the same ``Storage`` object, so both rows commit together."""
 
     def __init__(
         self,
-        db: Database,
+        db: Storage,
         calendar: TradingCalendar,
         clock: Clock,
         audit: AuditLog,
@@ -190,10 +189,11 @@ class ForecastLedger:
     ) -> tuple[StoredForecast, ...]:
         """Newest first. Open means that the target session hasn't closed. No limit when None."""
         rows = self._db.all(
-            "SELECT * FROM forecasts WHERE (?1 IS NULL OR instrument_id=?1)"
-            " AND (?2 IS NULL OR decision=?2) AND (?3 IS NULL OR model_version=?3)"
-            " AND (?4 IS NULL OR (target_day>?5)=?4) AND (?6 IS NULL OR is_sample=?6)"
-            " AND (?7 IS NULL OR seq<?7) ORDER BY seq DESC LIMIT ?8",
+            "SELECT * FROM forecasts WHERE (instrument_id=?1 OR ?1 IS NULL)"
+            " AND (decision=?2 OR ?2 IS NULL) AND (model_version=?3 OR ?3 IS NULL)"
+            " AND ((CASE WHEN target_day>?5 THEN 1 ELSE 0 END)=?4 OR ?4 IS NULL)"
+            " AND (is_sample=?6 OR ?6 IS NULL)"
+            " AND (seq<?7 OR ?7 IS NULL) ORDER BY seq DESC LIMIT ?8",
             (
                 instrument_id,
                 decision.value if decision else None,
@@ -202,7 +202,7 @@ class ForecastLedger:
                 self._last_closed_day().isoformat(),
                 None if is_sample is None else int(is_sample),
                 before_seq,
-                -1 if limit is None else limit,
+                NO_LIMIT if limit is None else limit,
             ),
         )
         return tuple(self.from_row(row) for row in rows)
@@ -228,7 +228,7 @@ class ForecastLedger:
             prev = row["hash"]
         return None
 
-    def from_row(self, row: sqlite3.Row) -> StoredForecast:
+    def from_row(self, row: Row) -> StoredForecast:
         """Build a forecast from a row of the ``forecasts`` table."""
         forecast = ForecastRecord.model_validate_json(row["payload"])
         target_day = date.fromisoformat(row["target_day"])
@@ -246,5 +246,5 @@ class ForecastLedger:
             hash=row["hash"],
         )
 
-    def _row(self, forecast_id: str) -> sqlite3.Row | None:
+    def _row(self, forecast_id: str) -> Row | None:
         return self._db.one("SELECT * FROM forecasts WHERE forecast_id=?", (forecast_id,))

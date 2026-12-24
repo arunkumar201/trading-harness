@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import sqlite3
 import uuid
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -12,7 +11,7 @@ from typing import Any, Literal
 
 from ..chain import canonical_json
 from ..clock import Clock, from_us, to_us
-from ..db import Database
+from ..db import NO_LIMIT, Row, Storage
 from ..ops.audit import AuditLog
 from .bars import Bar
 from .rules import AlertSpec, Interval
@@ -66,11 +65,11 @@ class Firing:
 
 
 class AlertStore:
-    """``audit`` must use the same ``Database`` object, so both rows commit together."""
+    """``audit`` must use the same ``Storage`` object, so both rows commit together."""
 
     def __init__(
         self,
-        db: Database,
+        db: Storage,
         clock: Clock,
         audit: AuditLog,
         *,
@@ -156,10 +155,10 @@ class AlertStore:
     ) -> tuple[StoredRule, ...]:
         """Newest first. Archived rules show only when asked for."""
         rows = self.db.all(
-            "SELECT * FROM alert_rules WHERE CASE WHEN ?1 IS NULL THEN status!='archived'"
-            " ELSE status=?1 END AND (?2 IS NULL OR spec->>'instrument_id'=?2)"
+            "SELECT * FROM alert_rules WHERE (status=?1 OR ?1 IS NULL AND status!='archived')"
+            " AND (instrument_id=?2 OR ?2 IS NULL)"
             " ORDER BY created_us DESC, rowid DESC LIMIT ?3",
-            (status, instrument_id, -1 if limit is None else limit),
+            (status, instrument_id, NO_LIMIT if limit is None else limit),
         )
         return tuple(_rule(r) for r in rows)
 
@@ -181,7 +180,8 @@ class AlertStore:
 
     def _check_limits(self, spec: AlertSpec) -> None:
         row = self.db.one(
-            "SELECT COUNT(*) AS n, COALESCE(SUM(spec->>'instrument_id' IS ?1),0) AS same"
+            "SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN instrument_id=?1"
+            " OR (instrument_id IS NULL AND ?1 IS NULL) THEN 1 ELSE 0 END),0) AS same"
             " FROM alert_rules WHERE status='active'",
             (spec.instrument_id,),
         )
@@ -214,22 +214,27 @@ class AlertStore:
         )
 
     def save_state(self, rule_id: str, revision: int, is_sample: bool, state: RuleState) -> None:
+        """Call it inside a transaction."""
         fired, changed = state.last_fired_at, state.changed_at
-        self.db.execute(
-            "INSERT INTO alert_state(rule_id,is_sample,revision,armed,episode,last_fired_us,"
-            "changed_us) VALUES (?,?,?,?,?,?,?) ON CONFLICT(rule_id,is_sample) DO UPDATE"
-            " SET revision=excluded.revision, armed=excluded.armed, episode=excluded.episode,"
-            " last_fired_us=excluded.last_fired_us, changed_us=excluded.changed_us",
-            (
-                rule_id,
-                int(is_sample),
-                revision,
-                int(state.armed),
-                state.episode,
-                None if fired is None else to_us(fired),
-                None if changed is None else to_us(changed),
-            ),
+        values = (
+            revision,
+            int(state.armed),
+            state.episode,
+            None if fired is None else to_us(fired),
+            None if changed is None else to_us(changed),
+            rule_id,
+            int(is_sample),
         )
+        if not self.db.execute(
+            "UPDATE alert_state SET revision=?, armed=?, episode=?, last_fired_us=?, changed_us=?"
+            " WHERE rule_id=? AND is_sample=?",
+            values,
+        ):
+            self.db.execute(
+                "INSERT INTO alert_state(revision,armed,episode,last_fired_us,changed_us,rule_id,"
+                "is_sample) VALUES (?,?,?,?,?,?,?)",
+                values,
+            )
 
     def is_current(self, rule_id: str, revision: int) -> bool:
         row = self.db.one(
@@ -241,8 +246,7 @@ class AlertStore:
     def add_firing(self, firing: Firing, dedupe_key: str) -> bool:
         """False when this occurrence is already saved."""
         added = self.db.execute(
-            "INSERT INTO alert_firings VALUES (?,?,?,?,?,?,?,?,?,?)"
-            " ON CONFLICT(dedupe_key) DO NOTHING",
+            "INSERT INTO alert_firings VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
             (
                 firing.firing_id,
                 dedupe_key,
@@ -261,7 +265,7 @@ class AlertStore:
     def firings(self, *, rule_id: str | None = None, limit: int = 100) -> tuple[Firing, ...]:
         """Newest first."""
         rows = self.db.all(
-            "SELECT * FROM alert_firings WHERE (?1 IS NULL OR rule_id=?1)"
+            "SELECT * FROM alert_firings WHERE (rule_id=?1 OR ?1 IS NULL)"
             " ORDER BY rowid DESC LIMIT ?2",
             (rule_id, limit),
         )
@@ -278,7 +282,9 @@ class AlertStore:
             for b in bars
         ]
         with self.db.transaction():
-            self.db.executemany("INSERT OR IGNORE INTO bars VALUES (?,?,?,?,?,?)", rows)
+            self.db.executemany(
+                "INSERT INTO bars VALUES (?,?,?,?,?,?) ON CONFLICT DO NOTHING", rows
+            )
 
     def replace_bars(
         self, instrument_id: str, interval: Interval, is_sample: bool, bars: Sequence[Bar]
@@ -315,7 +321,7 @@ class AlertStore:
         )
 
 
-def _rule(row: sqlite3.Row) -> StoredRule:
+def _rule(row: Row) -> StoredRule:
     return StoredRule(
         rule_id=row["rule_id"],
         revision=row["revision"],
@@ -326,7 +332,7 @@ def _rule(row: sqlite3.Row) -> StoredRule:
     )
 
 
-def _firing(row: sqlite3.Row) -> Firing:
+def _firing(row: Row) -> Firing:
     return Firing(
         firing_id=row["firing_id"],
         rule_id=row["rule_id"],

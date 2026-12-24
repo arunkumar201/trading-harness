@@ -380,8 +380,11 @@ A score describes past prices. It is not a forecast, not advice, and never place
 
 ## Alerts (`packages/monitoring`)
 
-The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an SQLite file. Every later organisation has a file
-of its own beside it, `monitoring-<id>.db`. The channels in the settings are the first one's. An admin sets those of their own organisation
+The API checks alerts on the live prices and keeps them in the main database, in the `alert_*` tables. For each organisation one
+API process checks and sends, held by a lease; when it stops, another takes over within about 20 seconds. No alert is raised twice. A send
+to an outside channel that was cut off can come twice, with the same id. Files of an older version (`MONITORING_DB`, and
+`monitoring-<id>.db` beside it) are copied in once, when the API first starts, and stay as they are. With SQLite the alerts stay in those
+files. The channels in the settings are the first one's. An admin sets those of their own organisation
 with the routes below. Alerts are tools, run with
 `POST /api/v1/tools/{name}`; `data` is what the table says. Trader rights, but for the two lists.
 

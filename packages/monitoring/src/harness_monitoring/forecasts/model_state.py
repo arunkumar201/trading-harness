@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import json
 import math
-import sqlite3
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -29,7 +28,7 @@ from typing import Any
 from ..calendar import TradingCalendar
 from ..chain import canonical_json
 from ..clock import Clock, from_us, to_us
-from ..db import Database
+from ..db import Row, Storage
 from ..notify.outbox import Outbox
 from ..ops.audit import AuditLog
 from .scorecard import DEFAULT_MIN_SAMPLE, Pair, ScorecardFilter, ScorecardService, summarise
@@ -132,11 +131,11 @@ def judge(
 
 
 class ModelWatch:
-    """Keeps the states. ``scorecards``, ``audit`` and ``outbox`` must use the same ``Database``."""
+    """Keeps the states. ``scorecards``, ``audit`` and ``outbox`` must use the same ``Storage``."""
 
     def __init__(
         self,
-        db: Database,
+        db: Storage,
         scorecards: ScorecardService,
         calendar: TradingCalendar,
         clock: Clock,
@@ -315,7 +314,7 @@ def _surely_worse(daily: Sequence[float], horizon_sessions: int) -> bool:
     return fmean(daily) > _SURE * error
 
 
-def _from_row(row: sqlite3.Row) -> StateChange:
+def _from_row(row: Row) -> StateChange:
     return StateChange(
         seq=row["seq"],
         key=ModelKey(row["model_version"], row["horizon_sessions"], bool(row["is_sample"])),
