@@ -25,7 +25,7 @@ from pydantic import (
 )
 
 from harness_api.billing.plans import Meter, PlanKey
-from harness_api.context import Role, Step
+from harness_api.context import Role, Step, TwoStepRule
 from harness_api.errors import ErrorCode
 from harness_api.worldmonitor.normalise import Event
 
@@ -181,6 +181,13 @@ class UserView(BaseModel):
     email: str | None = Field(default=None, description="For links, notices and company sign-in.")
 
 
+class TwoStepRuleView(BaseModel):
+    """Who must use two-step sign-in. The stricter of the two counts."""
+
+    server: TwoStepRule = Field(description="For every organisation, from the server's settings.")
+    company: TwoStepRule = Field(description="This organisation's own.")
+
+
 class UserList(BaseModel):
     users: list[UserView]
 
@@ -212,7 +219,7 @@ class AccountView(BaseModel):
     created_at: datetime | None
     password_set_at: datetime | None
     two_step: bool
-    two_step_required: bool = Field(description="The server's settings ask for it.")
+    two_step_required: bool = Field(description="The server or the organisation asks for it.")
     recovery_codes_left: int
     email: str | None = Field(default=None, description="An admin can change it.")
 
@@ -740,6 +747,10 @@ Domain = Annotated[
     Field(pattern=r"^[a-z0-9-]+(\.[a-z0-9-]+)+$", max_length=190),
 ]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=40)]
+
+
+class TwoStepRuleRequest(_Body):
+    company: TwoStepRule = Field(description="Not below the server's.")
 
 
 class CompanyLoginRequest(_Body):

@@ -479,6 +479,8 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `DELETE /api/v1/users/{name}` | | 204, and they are signed out |
 | `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
 | `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
+| `GET /api/v1/two-step-rule` | | admin: `{"server":Rule,"company":Rule}` with `Rule = "nobody"\|"admins"\|"everyone"`: who must use two-step sign-in, by the server and by this organisation. The stricter counts |
+| `PUT /api/v1/two-step-rule` | `{"company":Rule}` | admin with a recent login: as above. 409 when it is below the server's, and when it is stricter than before and the caller has no two-step sign-in of their own |
 | `GET /api/v1/invitations` | | `{"invitations":[{"id","role":Role\|null,"user":str\|null,"email":str\|null,"created_at","expires_at"}]}`: the links that still work. `user` is set on one for a new password |
 | `POST /api/v1/invitations` | `{"role":Role,"email"?}` | 201 `{"id","secret":str\|null,"expires_at","sent_to":str\|null,"mail_failed":bool}`: a link for one new person. The secret is shown this once, and is null when the link went to `sent_to` by e-mail |
 | `DELETE /api/v1/invitations/{id}` | | 204: the link stops working |
@@ -502,7 +504,8 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 "seconds_left","idle_seconds_left"}`:
 
 - `next` is what this person does first: `"code"` (not authenticated yet), `"change_password"` or `"set_up_two_step"`. While it is
-  one of the last two, `role` is null and every call but `/session` and `/account` gets 403 `step_required`.
+  one of the last two, `role` is null and every call but `/session` and `/account` gets 403 `step_required`. With `"set_up_two_step"`
+  only `GET /account` and the two calls that set it up are left of `/account`.
 - `setup` is `"open"` when there is no user yet and the caller may make the first admin with `POST /users`, and `"closed"` when nobody
   can get in from there until someone sets up a login on the server.
 - `seconds_left` is the time until the session ends, and `idle_seconds_left` until it ends if nobody uses it before then.
@@ -511,7 +514,7 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions","email":str|null}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users` and `/billing`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users`, `/two-step-rule` and `/billing`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
 - **admin** also changes limits, sets trading back to `ACTIVE`, manages users and chooses the plan.
@@ -582,6 +585,9 @@ Passwords and codes:
 - Tries count for 15 minutes, right ones aside: 5 from one address (`LOGIN_ATTEMPTS_PER_CLIENT`), 10 for one name from everywhere
   (`LOGIN_ATTEMPTS_PER_NAME`, whether or not the name exists) and 100 in all (`LOGIN_ATTEMPTS_TOTAL`). Wrong codes count too.
 - `TWO_STEP_REQUIRED` (`nobody`, `admins` or `everyone`) says who must use an authenticator app. A code works once.
+- An organisation can ask its own people for more with `PUT /two-step-rule`, never for less. That counts from their next request, also for whoever
+  is signed in. It changes nothing for another organisation, for the owner's password or for scripts. Someone who lost the phone and the recovery codes asks
+  another admin; the last admin asks whoever runs the server, who sends an invitation for a new admin, or runs the `reset` below in the first organisation.
 - A session ends `SESSION_IDLE_MINUTES` (60) after the last use and `SESSION_HOURS` (12) after the sign-in. A call with the header
   `X-User-Idle` is not use: the web app sends it while nobody touches the screen.
 - With no admin who can get in, `python -m harness_api.auth reset` on the server gives someone a temporary password.

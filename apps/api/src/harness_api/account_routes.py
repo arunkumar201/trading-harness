@@ -28,14 +28,15 @@ from harness_api.auth import (
 )
 from harness_api.auth.account import public_id
 from harness_api.auth.permissions import PERMISSIONS
-from harness_api.auth.roles import caller_of, require_person
-from harness_api.context import Caller, Role
+from harness_api.auth.roles import caller_of, require_person, require_two_step_set_up
+from harness_api.context import Caller, Role, TwoStepRule
 from harness_api.db import UserRow
 from harness_api.http import ApiError, json_response
 from harness_api.routes import ADMIN, CONFLICT, FRESH, VIEWER, App, Id, api_dependencies, api_errors
 
 api = APIRouter(prefix="/api/v1", responses=api_errors, dependencies=api_dependencies)
 PERSON = Depends(require_person)
+SET_UP = Depends(require_two_step_set_up)
 _PREFIX = "/api/v1"
 
 
@@ -164,6 +165,7 @@ async def log_out(app: App, request: Request) -> Response:
 async def own_account(app: App, request: Request) -> Response:
     who = caller_of(request)
     user = await app.account.user(who)
+    ours = await app.organisations.by_id(who.organisation_id)
     role = Role(user.role) if user else who.role
     return json_response(
         schemas.AccountView(
@@ -173,7 +175,7 @@ async def own_account(app: App, request: Request) -> Response:
             created_at=user.created_at if user else None,
             password_set_at=user.password_set_at if user else None,
             two_step=user is not None and two_step.enabled_now(user),
-            two_step_required=bool(user and app.logins.must_have_two_step(user)),
+            two_step_required=bool(user and ours and app.logins.must_have_two_step(user, ours)),
             recovery_codes_left=await app.account.recovery_codes_left(who) if user else 0,
             email=user.email if user else None,
         )
@@ -185,7 +187,7 @@ async def own_account(app: App, request: Request) -> Response:
     status_code=204,
     responses=CONFLICT,
     tags=["account"],
-    dependencies=[PERSON],
+    dependencies=[PERSON, SET_UP],
 )
 async def change_password(
     app: App, request: Request, body: schemas.PasswordChangeRequest
@@ -204,7 +206,7 @@ async def change_password(
     "/account/sessions",
     response_model=schemas.OwnSessionList,
     tags=["account"],
-    dependencies=[PERSON],
+    dependencies=[PERSON, SET_UP],
 )
 async def own_sessions(app: App, request: Request) -> Response:
     who = caller_of(request)
@@ -228,7 +230,7 @@ async def own_sessions(app: App, request: Request) -> Response:
     response_model=schemas.EndedSessions,
     responses=CONFLICT,
     tags=["account"],
-    dependencies=[PERSON],
+    dependencies=[PERSON, SET_UP],
 )
 async def end_other_sessions(app: App, request: Request) -> Response:
     """All but the one that asks."""
@@ -240,7 +242,7 @@ async def end_other_sessions(app: App, request: Request) -> Response:
     status_code=204,
     responses=CONFLICT,
     tags=["account"],
-    dependencies=[PERSON],
+    dependencies=[PERSON, SET_UP],
 )
 async def end_session(app: App, request: Request, session_id: Id) -> Response:
     await app.account.end_session(caller_of(request), session_id)
@@ -278,7 +280,7 @@ async def confirm_two_step(app: App, request: Request, body: schemas.CodeRequest
     status_code=204,
     responses=CONFLICT,
     tags=["account"],
-    dependencies=[PERSON, FRESH],
+    dependencies=[PERSON, SET_UP, FRESH],
 )
 async def end_two_step(app: App, request: Request) -> Response:
     await app.account.end_two_step(caller_of(request))
@@ -290,7 +292,7 @@ async def end_two_step(app: App, request: Request) -> Response:
     response_model=schemas.RecoveryCodes,
     responses=CONFLICT,
     tags=["account"],
-    dependencies=[PERSON, FRESH],
+    dependencies=[PERSON, SET_UP, FRESH],
 )
 async def new_recovery_codes(app: App, request: Request) -> Response:
     return json_response(
@@ -326,6 +328,36 @@ async def list_users(app: App) -> Response:
     return json_response(
         schemas.UserList(users=[_user(user, counts.get(user.id, 0)) for user in users])
     )
+
+
+@api.get(
+    "/two-step-rule",
+    response_model=schemas.TwoStepRuleView,
+    tags=["users"],
+    dependencies=[ADMIN],
+)
+async def two_step_rule(app: App) -> Response:
+    return json_response(_rule(app, await app.two_step_rule.now()))
+
+
+@api.put(
+    "/two-step-rule",
+    response_model=schemas.TwoStepRuleView,
+    responses=CONFLICT,
+    tags=["users"],
+    dependencies=[ADMIN, FRESH],
+)
+async def set_two_step_rule(
+    app: App, request: Request, body: schemas.TwoStepRuleRequest
+) -> Response:
+    """Counts at once, also for whoever is signed in."""
+    return json_response(
+        _rule(app, await app.two_step_rule.change(caller_of(request), body.company))
+    )
+
+
+def _rule(app: App, company: TwoStepRule) -> schemas.TwoStepRuleView:
+    return schemas.TwoStepRuleView(server=app.two_step_rule.server, company=company)
 
 
 @api.post(

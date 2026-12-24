@@ -232,6 +232,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     removeUser: noAdmin,
     signOutUser: noAdmin,
     resetTwoStep: noAdmin,
+    getTwoStepRules: noAdmin,
+    setTwoStepRule: noAdmin,
     listInvitations: noAdmin,
     invite: noAdmin,
     makePasswordLink: noAdmin,

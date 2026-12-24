@@ -60,6 +60,8 @@ import type {
   Timeframe,
   ToolResult,
   TradingState,
+  TwoStepRule,
+  TwoStepRules,
   TwoStepSetup,
   User,
   UserChange,
@@ -243,6 +245,9 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
+  getTwoStepRules(options?: CallOptions): Promise<TwoStepRules>;
+  /** For this organisation. It counts at once, and can't be below the server's. */
+  setTwoStepRule(rule: TwoStepRule): Promise<TwoStepRules>;
   /** A ZIP file with what everyone shares, and the activity log. No one's private work is in it. */
   exportOrganisation(): Promise<DownloadedFile>;
   /** The customer's plan and what is used of it. */

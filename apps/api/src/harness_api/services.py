@@ -39,6 +39,7 @@ from harness_api.auth import Device, Logins, Notice
 from harness_api.auth.account import OwnAccount
 from harness_api.auth.company import CompanyLogin
 from harness_api.auth.invitations import Invitations
+from harness_api.auth.two_step_rule import CompanyRule
 from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.billing import Billing, Meter, SampleBilling
@@ -117,6 +118,7 @@ class Services:
     audit: Audit
     logins: Logins
     account: OwnAccount
+    two_step_rule: CompanyRule
     organisations: Organisations
     invitations: Invitations
     mail: Mail
@@ -424,6 +426,9 @@ async def build_services(
         audit=audit,
         logins=logins,
         account=OwnAccount(sessions, audit, logins),
+        two_step_rule=CompanyRule(
+            sessions, audit, server=settings.two_step_required, on_change=logins.forget
+        ),
         organisations=organisations,
         invitations=Invitations(
             sessions, audit, logins, mail, partial(billing.check_seats, more=1)

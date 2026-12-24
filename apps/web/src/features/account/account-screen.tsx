@@ -17,7 +17,7 @@ import { useSession } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { EmptyState } from "@/components/panel-states";
 import { SideScreen } from "@/components/side-screen";
-import { UsersSection } from "@/features/admin";
+import { TwoStepRuleSection, UsersSection } from "@/features/admin";
 import { AlertTargetsPage } from "@/features/alert-targets";
 import { PlanPage } from "@/features/billing";
 import { InvitationsSection } from "@/features/invitations";
@@ -163,6 +163,7 @@ function UsersPage() {
         <UsersSection title="Everyone with an account" heading="h2" />
       </div>
       <InvitationsSection />
+      <TwoStepRuleSection />
     </div>
   );
 }

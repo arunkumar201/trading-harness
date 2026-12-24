@@ -49,7 +49,7 @@ VIEWER_TOOLS = frozenset(
 _STEPS: dict[Step, str] = {
     "code": "Enter the code from your authenticator app first.",
     "change_password": "Choose a password of your own first.",  # pragma: allowlist secret
-    "set_up_two_step": "Set up two-step sign-in first. This server asks for it.",
+    "set_up_two_step": "Set up two-step sign-in first. Your workspace asks for it.",
 }
 
 
@@ -88,6 +88,16 @@ def require_person(connection: HTTPConnection) -> None:
     """Someone at the screen, about their own login. Also before the last step of a sign-in."""
     if not caller_of(connection).is_person:
         raise ApiError(403, "forbidden", "Only a person who is logged in can do this.")
+
+
+def require_two_step_set_up(connection: HTTPConnection) -> None:
+    """For what someone does about their own login, apart from setting up two-step sign-in.
+
+    Until then a password alone let them in, and that must not reach their data.
+    """
+    who = caller_of(connection)
+    if who.step == "set_up_two_step":
+        raise ApiError(403, "step_required", _STEPS[who.step])
 
 
 @dataclass(frozen=True, slots=True)

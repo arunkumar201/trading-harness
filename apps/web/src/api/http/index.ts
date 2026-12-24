@@ -7,6 +7,7 @@ import {
   ownSessions,
   permissionList,
   recoveryCodes,
+  twoStepRules,
   twoStepSetup,
   user,
   userList,
@@ -340,6 +341,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+    getTwoStepRules: ({ signal } = {}) =>
+      http.json("/api/v1/two-step-rule", twoStepRules, { signal }),
+    setTwoStepRule: (rule) =>
+      http.json("/api/v1/two-step-rule", twoStepRules, {
+        method: "PUT",
+        body: { company: rule } satisfies RequestBody<"TwoStepRuleRequest">,
+      }),
     listInvitations: async ({ signal } = {}) =>
       (await http.json("/api/v1/invitations", invitationList, { signal })).invitations,
     invite: (role, email) =>

@@ -60,6 +60,7 @@ export const keys = {
   invitations: ["invitations"],
   organisations: ["organisations"],
   companyLogin: ["company-login"],
+  twoStepRules: ["two-step-rules"],
   signInWays: ["sign-in-ways"],
   billing: ["billing"],
   customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
@@ -146,6 +147,15 @@ export const useCompanyLogin = () => {
     queryFn: ({ signal }) => api.getCompanyLogin({ signal }),
     // A form is filled in from this, and must not change under somebody's hands.
     refetchOnWindowFocus: false,
+  });
+};
+
+/** Who must use two-step sign-in. Only an admin may ask. */
+export const useTwoStepRules = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.twoStepRules,
+    queryFn: ({ signal }) => api.getTwoStepRules({ signal }),
   });
 };
 

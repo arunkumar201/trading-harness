@@ -272,6 +272,8 @@ class OrganisationRow(Base):
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
     suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # nobody there can sign in
     closed_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # suspended for good
+    two_step_required: Mapped[str] = mapped_column(String(16), server_default="nobody")
+    """Its own ``TwoStepRule``, see ``harness_api.auth.two_step_rule``."""
 
 
 class UserRow(Tenant, Base):

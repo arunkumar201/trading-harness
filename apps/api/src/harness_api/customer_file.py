@@ -171,7 +171,10 @@ class CustomerFile:
             "format": FORMAT,
             "version": version,
             "made_at": datetime.now(UTC).isoformat(),
-            "organisation": {c: getattr(row, c) for c in ("id", "slug", "name", "created_at")},
+            "organisation": {
+                c: getattr(row, c)
+                for c in ("id", "slug", "name", "created_at", "two_step_required")
+            },
             "rows": counts,
         }
         file.writestr("about.json", json.dumps(about, default=_plain, indent=2))
@@ -253,6 +256,7 @@ class CustomerFile:
                             created_at=datetime.fromisoformat(whose["created_at"]),
                             suspended_at=now,
                             closed_at=None,
+                            two_step_required=whose["two_step_required"],
                         )
                     )
                     for table in customer_tables():
