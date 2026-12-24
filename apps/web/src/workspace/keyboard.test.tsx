@@ -209,6 +209,9 @@ describe("keyboard use", { timeout: 30_000 }, () => {
   it("predictions: turns on the experimental ranking and opens a stock from it", async () => {
     const { user } = await open();
     await openTab(user, DOCK, "Predictions");
+    // The two views are one group of radio buttons, so an arrow key goes on to the other.
+    await tabTo(user, () => predictions().getByRole("radio", { name: "This stock" }));
+    await user.keyboard("{ArrowRight}{Enter}");
     const toggle = await predictions().findByRole("switch", {}, SLOW);
     await tabTo(user, () => toggle);
     await user.keyboard(" ");

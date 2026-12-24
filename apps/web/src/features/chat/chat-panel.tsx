@@ -7,6 +7,7 @@ import { useApi } from "@/api/context";
 import { useServices } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { usePreferences } from "@/workspace/preferences";
 
 import { starters } from "./commands";
@@ -151,16 +152,22 @@ function Starters({ mode, onPick }: StartersProps) {
   return (
     <div className="mt-auto flex flex-col gap-2">
       <p className="text-muted-foreground">
-        Ask about prices, your paper account, news or a backtest. Each answer shows where its data
-        came from.
+        Ask about prices, forecasts, your paper account, news or a backtest. Each answer shows where
+        its data came from.
       </p>
-      <ul className="border">
+      {/* Commands are short and stand side by side. Questions are sentences and need a line each. */}
+      <ul className={mode === "gemini" ? "border" : "flex flex-wrap gap-1"}>
         {starters(mode, symbol).map((text) => (
-          <li key={text} className="border-b last:border-b-0">
+          <li key={text} className={mode === "gemini" ? "border-b last:border-b-0" : undefined}>
             <button
               type="button"
               onClick={() => onPick(text)}
-              className="w-full px-2.5 py-1.5 text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+              className={cn(
+                "text-left hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset",
+                mode === "gemini"
+                  ? "w-full px-2.5 py-1.5"
+                  : "min-h-6 rounded-md border px-2 text-xs",
+              )}
             >
               {text}
             </button>

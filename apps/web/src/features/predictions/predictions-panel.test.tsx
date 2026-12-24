@@ -1,33 +1,44 @@
-import { screen, within } from "@testing-library/react";
-import { beforeEach, expect, it, vi } from "vitest";
+import { screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
+import type { LiveAnalysis, Technicals } from "@/api/http/analysis-shapes";
 import { testApi } from "@/api/sample/testing";
-import type { ForecastModel, ForecastView, TrackRecord } from "@/api/types";
-import { renderPanel } from "@/test/render";
-import { usePreferences } from "@/workspace/preferences";
+import type { ForecastModel, ForecastView, ResearchClaim, TrackRecord } from "@/api/types";
+import { renderPanel, SAMPLE_META, signedInAs } from "@/test/render";
+import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { PredictionsPanel } from "./index";
-import { usePredictionSettings } from "./settings";
 
 beforeEach(() => {
-  usePreferences.setState({ symbol: "TCS" });
-  usePredictionSettings.setState(usePredictionSettings.getInitialState(), true);
+  usePreferences.setState({ symbol: "TCS", dockTab: "predictions" });
+  useIntents.setState({ ticket: null, chatDraft: null, researchId: null, panel: null });
 });
 
-const show = (methods: Partial<HarnessApi> = {}) => {
-  const { getForecasts, getForecastHistory, getForecastRankings } = testApi();
+/** Every method that could place, confirm or draft an order. No press in this view may reach one. */
+const ORDER_METHODS = ["placeOrder", "confirmDraft", "streamChat"] as const;
+
+const show = (methods: Partial<HarnessApi> = {}, search = "") => {
+  window.history.replaceState(null, "", `/${search}`);
+  const { getForecasts, getForecastHistory, getForecastRankings, runTool } = testApi();
+  const { getServices, getAnnouncements, getImpacts } = testApi();
   return renderPanel(<PredictionsPanel />, {
     getForecasts,
     getForecastHistory,
     getForecastRankings,
+    getServices,
+    getAnnouncements,
+    getImpacts,
+    runTool,
     ...methods,
   });
 };
 
-const experimental = () => screen.getByRole("switch", { name: "Rank with experimental models" });
+const experimental = () =>
+  screen.findByRole("switch", { name: "Show experimental and retired models" });
 const forecastOf = (name: string) => screen.findByRole("region", { name: `Forecast for ${name}` });
-const warning = () => screen.findByRole("note", { name: "Warning" });
+const section = (name: string) => screen.findByRole("region", { name });
+const params = () => Object.fromEntries(new URLSearchParams(window.location.search));
 
 const VIEW: ForecastView = {
   id: "f1",
@@ -92,18 +103,18 @@ const makeModel = ({
   },
 });
 
-/** One real model, with what a test needs to be different. */
-const withModel = (model: ForecastModel, view: Partial<ForecastView> = {}) => {
+/** The forecast methods with one real model, and what a test needs to be different. */
+const withModel = (model: ForecastModel, view: Partial<ForecastView> = {}): Partial<HarnessApi> => {
   const forecast = { ...VIEW, model_retired: model.stage === "retired", ...view };
   const base = { symbol: "TCS", models: [model], synthetic: false };
-  return show({
+  return {
     getForecasts: async () => ({ ...base, forecasts: [forecast], without: [] }),
     getForecastHistory: async () => ({ ...base, horizon: 5, forecasts: [forecast] }),
-    getForecastRankings: async () => ({
+    getForecastRankings: async (_horizon, allowExperimental) => ({
       horizon: 5,
       as_of: "2026-12-21",
       model,
-      held_back: false,
+      held_back: model.stage !== "active" && !allowExperimental,
       bearish_tested: false,
       bullish: [{ rank: 1, score: 1, forecast }],
       bearish: [],
@@ -112,198 +123,563 @@ const withModel = (model: ForecastModel, view: Partial<ForecastView> = {}) => {
       without_forecast: 2,
       synthetic: false,
     }),
-  });
+  };
 };
 
-it("shows the forecast for the selected stock with its model, time and track record", async () => {
-  withModel(makeModel());
-  const forecast = within(await forecastOf("TCS"));
-  expect(await forecast.findByText("57.30%")).toBeVisible();
-  for (const label of [
-    "Chance of a gain",
-    "Expected return before costs",
-    "After costs of 0.35%",
-    "Chance of touching +3.00% on the way",
-    "Chance of touching -3.00% on the way",
-  ]) {
-    expect(forecast.getByText(label)).toBeVisible();
-  }
-  expect(forecast.getByText(/Made 21 Dec, 19:00 by m1/)).toBeVisible();
-  const record = forecast.getByText(/71 of its 132 finished forecasts were right \(53\.79%\)/);
-  expect(record).toHaveTextContent("on 14 different days");
-  expect(record).toHaveTextContent("When it said 50 to 60%, a gain followed 51.25% of 80 times.");
-  // A model in use, on real prices and with enough behind it, needs no warning.
-  expect(screen.queryByRole("note")).toBeNull();
-  expect(screen.queryByText("Sample data")).toBeNull();
-});
+const NO_FORECAST: Partial<HarnessApi> = {
+  getForecasts: async () => ({
+    symbol: "TCS",
+    forecasts: [],
+    without: [],
+    models: [],
+    synthetic: false,
+  }),
+  getForecastRankings: async () => ({
+    horizon: 5,
+    as_of: null,
+    model: null,
+    held_back: false,
+    bearish_tested: false,
+    bullish: [],
+    bearish: [],
+    considered: 0,
+    left_out: {},
+    without_forecast: 0,
+    synthetic: false,
+  }),
+};
 
-it("shows whether the chances fit what happened", async () => {
-  withModel(makeModel());
-  const record = await screen.findByRole("region", { name: "Track record of m1" });
-  const row = within(record).getByRole("row", { name: /50 to 60%/ });
-  expect(row).toHaveTextContent("80");
-  expect(row).toHaveTextContent("55.00%");
-  expect(row).toHaveTextContent("51.25%");
-});
-
-it.each([
-  [{ finished: 99, right: 60, enough: false }, "60 of its 99 finished forecasts were right"],
-  [
-    { finished: 0, right: 0, right_share: null, gain_share: null, enough: false, calibration: [] },
-    "none of this model's forecasts is finished yet",
+const TECHNICALS: Technicals = {
+  score: 43,
+  signal: "wait",
+  trend: "down",
+  ma5: 106.69,
+  ma10: 108.66,
+  ma20: 108.71,
+  ma60: 105.78,
+  macd: { dif: 0.1951, dea: 0.7603 },
+  rsi: { rsi12: 45.25 },
+  support: [],
+  resistance: [112.85],
+  checklist: [
+    { check: "Trend is up", passed: false },
+    { check: "RSI is not overbought", passed: true },
+    { check: "Price is above VWAP", passed: null },
   ],
-])("says that the track record is too short: %o", async (track_record, said) => {
-  withModel(makeModel({ track_record }));
-  expect(await warning()).toHaveTextContent(
-    `The track record is too short to judge this model: ${track_record.finished} finished forecasts, and it takes 100.`,
-  );
-  const forecast = await forecastOf("TCS");
-  expect(forecast).toHaveTextContent("The track record is too short");
-  expect(forecast).toHaveTextContent(said);
-  expect(forecast).not.toHaveTextContent("When it said");
+  reasons: ["Price is 0.0% under MA5, a small pullback."],
+  risks: ["Averages are stacked downward."],
+};
+
+const ANALYSIS: LiveAnalysis = {
+  instrument: "NSE:TCS",
+  status: "closed",
+  session: "2026-12-18",
+  price_time: null,
+  price: 106.65,
+  volume: { ratio: 0.41, basis: "full_day" },
+  intraday: { vwap: null },
+  technicals: TECHNICALS,
+  patterns: [],
+  synthetic: false,
+  notes: [],
+};
+
+/** The tools, with the answers of some of them replaced. */
+const withTools = (answers: Record<string, object>): Partial<HarnessApi> => {
+  const { runTool } = testApi();
+  return {
+    runTool: vi.fn<HarnessApi["runTool"]>(async (name, args) => {
+      const data = answers[name];
+      if (!data) return runTool(name, args);
+      return { summary: "", data: { ...data }, source: "Test", as_of: null, synthetic: false };
+    }),
+  };
+};
+
+const reading = (technicals: Partial<Technicals> = {}, extra: Partial<LiveAnalysis> = {}) => ({
+  get_live_analysis: {
+    analysis: { ...ANALYSIS, technicals: { ...TECHNICALS, ...technicals }, ...extra },
+  },
 });
 
-it("marks a retired model wherever its forecast shows", async () => {
-  withModel(makeModel({ stage: "retired" }));
-  expect(await warning()).toHaveTextContent("Retired model: it is not used any more.");
-  const past = await screen.findByRole("region", { name: "Past forecasts for TCS" });
-  for (const part of [
-    await forecastOf("TCS"),
-    screen.getByRole("region", { name: "Rankings" }),
-    screen.getByRole("region", { name: "Track record of m1" }),
-    past,
-  ]) {
-    expect(within(part).getByText("Retired model")).toBeVisible();
-  }
+describe("the forecast", () => {
+  it("shows the chance with its track record right under it, the model and the time", async () => {
+    show(withModel(makeModel()));
+    const forecast = within(await forecastOf("TCS"));
+    const chance = await forecast.findByText("Chance of a gain in 5 sessions: 57%");
+    expect(chance.nextElementSibling).toHaveTextContent(
+      "Right 54% of 132. A gain followed 52% of the time anyway.",
+    );
+    expect(
+      forecast.getByText("When it said 50 to 60%, a gain followed 51% of 80 times."),
+    ).toBeVisible();
+    for (const [label, value] of [
+      ["Expected after costs", "+1.65%"],
+      ["Touches +3.00%", "40%"],
+      ["Touches -3.00%", "20%"],
+    ] as const) {
+      expect(forecast.getByText(label).nextElementSibling).toHaveTextContent(value);
+    }
+    expect(forecast.getByText(/Model m1, in use\. Prices up to 21 Dec 2026/)).toHaveTextContent(
+      "Made 21 Dec, 19:00 IST. Costs of 0.35% are taken off.",
+    );
+    // A model in use needs no switch.
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it.each([
+    [{ finished: 99, enough: false }, "Too few results to judge: 99 of the 100 it takes."],
+    [
+      { finished: 0, right: 0, right_share: null, gain_share: null, enough: false },
+      "Too few results to judge: 0 of the 100 it takes.",
+    ],
+  ])("mutes the chance while the track record is short: %o", async (track_record, said) => {
+    show(withModel(makeModel({ track_record })));
+    const chance = await screen.findByText("Chance of a gain in 5 sessions: 57%");
+    expect(chance).toHaveClass("text-muted-foreground");
+    expect(chance.nextElementSibling).toHaveTextContent(said);
+    expect(await forecastOf("TCS")).not.toHaveTextContent("When it said");
+  });
+
+  it("shows no chance at all when the track record is missing", async () => {
+    show({
+      getForecasts: async () => ({
+        symbol: "TCS",
+        forecasts: [VIEW],
+        without: [],
+        models: [],
+        synthetic: false,
+      }),
+    });
+    const forecast = await forecastOf("TCS");
+    await waitFor(() =>
+      expect(forecast).toHaveTextContent("track record of that model is missing"),
+    );
+    expect(forecast).not.toHaveTextContent("57%");
+  });
+
+  it.each([
+    ["shadow", "on trial", "On trial"],
+    ["candidate", "not in use", "Not in use"],
+    ["retired", "retired", "Retired"],
+  ] as const)("hides a %s model until asked, and marks it then", async (stage, said, badge) => {
+    const { user } = show(withModel(makeModel({ stage })));
+    const forecast = await forecastOf("TCS");
+    await waitFor(() => expect(forecast).toHaveTextContent(`Its model m1 is ${said}`));
+    expect(forecast).not.toHaveTextContent("57%");
+    await user.click(await experimental());
+    expect(await within(forecast).findByText(badge)).toBeVisible();
+    expect(forecast).toHaveTextContent("57%");
+    await waitFor(() => expect(params()).toEqual({ ai_experimental: "true" }));
+    await user.click(await experimental());
+    await waitFor(() => expect(params()).toEqual({}));
+  });
+
+  it("opens the calibration and the past forecasts on request", async () => {
+    const { user } = show({}, "?ai_experimental=true");
+    await user.click(await screen.findByRole("button", { name: "Track record in detail" }));
+    const record = screen.getByRole("region", { name: /^Track record of sample-random-h5-b/ });
+    expect(within(record).getAllByRole("row").length).toBeGreaterThan(1);
+    await user.click(screen.getByRole("button", { name: "Past forecasts for this stock" }));
+    const table = await screen.findByRole("table", { name: "Past forecasts for TCS" });
+    const [, newest, ...older] = within(table).getAllByRole("row");
+    expect(newest).toHaveTextContent("Not over");
+    expect(older.at(-1)).toHaveTextContent(/Retired\d+%[+-]\d+\.\d\d%(Right|Wrong)$/);
+  });
+
+  it("treats a refusal as an answer", async () => {
+    show({
+      getForecasts: async () => ({
+        symbol: "TCS",
+        forecasts: [],
+        without: [
+          {
+            model_id: "m1",
+            horizon: 5,
+            as_of: "2026-12-21",
+            made_at: "2026-12-21T13:30:00Z",
+            reason: "no trade on 2026-12-21",
+          },
+        ],
+        models: [makeModel()],
+        synthetic: false,
+      }),
+    });
+    const said = await screen.findByText(/The model gave no forecast because of this/);
+    expect(said).toHaveTextContent("no trade on 2026-12-21.");
+    expect(within(await forecastOf("TCS")).queryByRole("alert")).toBeNull();
+  });
+
+  it("keeps the rest when it fails, and tries again", async () => {
+    const { user } = show({
+      getForecasts: vi
+        .fn<HarnessApi["getForecasts"]>()
+        .mockRejectedValueOnce(new ApiError("unavailable", "A library is missing.", 503))
+        .mockImplementation(withModel(makeModel()).getForecasts ?? testApi().getForecasts),
+    });
+    const forecast = within(await forecastOf("TCS"));
+    expect(await forecast.findByRole("alert")).toHaveTextContent("A library is missing.");
+    expect(await screen.findByRole("list", { name: "Checklist" })).toBeVisible();
+    await user.click(forecast.getByRole("button", { name: /^Try again/ }));
+    expect(await forecast.findByText(/^Chance of a gain/)).toBeVisible();
+  });
 });
 
-it("marks sample data and an unproven model", async () => {
-  show();
-  const note = await warning();
-  expect(await within(note).findByText("Sample data")).toBeVisible();
-  expect(note).toHaveTextContent("It says nothing about real stocks.");
-  expect(note).toHaveTextContent("On trial: this model has not been approved for use.");
-  expect(note).toHaveTextContent("Experimental model");
-});
+describe("the technical reading", () => {
+  it("shows score, reasons, risks and checklist with no forecast and no model", async () => {
+    show({ ...NO_FORECAST, ...withTools(reading()) });
+    expect(await forecastOf("TCS")).toHaveTextContent("Loading the forecast");
+    const part = await section("Technical reading");
+    expect(await within(part).findByText("No clear reading")).toBeVisible();
+    expect(part).toHaveTextContent("Score 43 / 100");
+    expect(part).toHaveTextContent("Closed. Close of 18 Dec 2026");
+    expect(within(part).getByText("Trend").nextElementSibling).toHaveTextContent("Down");
+    expect(within(part).getByText("Support").nextElementSibling).toHaveTextContent("None found");
+    expect(within(part).getByText("Resistance").nextElementSibling).toHaveTextContent("112.85");
+    expect(within(part).getByRole("list", { name: "Reasons" })).toHaveTextContent("under MA5");
+    expect(within(part).getByRole("list", { name: "Risks" })).toHaveTextContent("downward");
+    const checks = within(within(part).getByRole("list", { name: "Checklist" }));
+    expect(checks.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Trend is upFail",
+      "RSI is not overboughtPass",
+      "Price is above VWAPNot known",
+    ]);
+    expect(await forecastOf("TCS")).toHaveTextContent(
+      "No model has saved a forecast this far ahead yet.",
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 
-it("lists past forecasts with what followed, and marks the ones of a retired model", async () => {
-  show();
-  const table = await screen.findByRole("table", { name: "Past forecasts for TCS" });
-  const [, newest, ...older] = within(table).getAllByRole("row");
-  expect(newest).toHaveTextContent("Not over yet");
-  expect(newest).not.toHaveTextContent("Retired model");
-  const oldest = older.at(-1);
-  expect(oldest).toHaveTextContent("Retired model");
-  expect(oldest).toHaveTextContent(/[+-]\d+\.\d\d%(Right|Wrong)$/);
-});
-
-it("ranks with an experimental model only when asked, and a row selects its stock", async () => {
-  const { user } = show();
-  expect(await screen.findByText(/No stock is ranked, because the model/)).toBeVisible();
-  expect(experimental()).not.toBeChecked();
-  expect(screen.queryByRole("table", { name: /Bullish/ })).toBeNull();
-
-  await user.click(experimental());
-  const bullish = await screen.findByRole("table", { name: /Bullish/ });
-  expect(screen.getByRole("table", { name: /Bearish/ })).toBeVisible();
-
-  const [first] = within(bullish).getAllByRole("button");
-  const symbol = first?.title ?? "";
-  await user.click(first as HTMLElement);
-  expect(usePreferences.getState().symbol).toBe(symbol);
-  expect(await forecastOf(symbol)).toBeVisible();
-  expect(first).toHaveAttribute("aria-current", "true");
-});
-
-it("says who was left out, and why there is no bearish list", async () => {
-  withModel(makeModel());
-  expect(await screen.findByText(/40 stocks checked/)).toHaveTextContent(
-    "Left out: 31 return too small after costs, 8 direction unclear. 2 without a forecast.",
-  );
-  expect(screen.getByText(/has not passed its own test for this list/)).toBeVisible();
-});
-
-it("asks again for the other horizon", async () => {
-  const { getForecastRankings } = testApi();
-  const rankings = vi.fn(getForecastRankings);
-  const { user } = show({ getForecastRankings: rankings });
-  await user.click(screen.getByRole("radio", { name: "20 sessions" }));
-  expect(await screen.findByText("Chance of touching +8.00% on the way")).toBeVisible();
-  expect(rankings).toHaveBeenCalledWith(20, false, expect.anything());
-  expect(await warning()).toHaveTextContent("The track record is too short to judge this model");
-});
-
-it("says why a stock has no forecast", async () => {
-  show({
-    getForecasts: async () => ({
-      symbol: "TCS",
-      forecasts: [],
-      without: [
-        {
-          model_id: "m1",
-          horizon: 5,
-          as_of: "2026-12-21",
-          made_at: "2026-12-21T13:30:00Z",
-          reason: "no trade on 2026-12-21",
+  it("never says buy or sell, also not in what changed", async () => {
+    show(
+      withTools({
+        ...reading({ signal: "strong_buy", trend: "strong_up", score: 88 }),
+        get_analysis_events: {
+          events: [
+            {
+              seq: 1,
+              time: "2026-12-18T08:00:00Z",
+              kind: "signal_changed",
+              message: "TCS moved from strong sell to buy at 106.65.",
+            },
+          ],
         },
-      ],
-      models: [makeModel()],
-      synthetic: false,
-    }),
+      }),
+    );
+    const part = await section("Technical reading");
+    expect(await within(part).findByText("Strong up reading")).toBeVisible();
+    expect(await within(part).findByRole("list", { name: "Changed lately" })).toHaveTextContent(
+      "TCS moved from strong down reading to up reading at 106.65.",
+    );
+    expect(part).not.toHaveTextContent(/\b(buy|sell)\b/i);
   });
-  expect(await screen.findByText(/gave no forecast on 21 Dec/)).toHaveTextContent(
-    "because of this: no trade on 2026-12-21.",
-  );
+
+  it("tells a closed market from an old price, and says what is missing", async () => {
+    show(withTools(reading({}, { status: "stale", price_time: "2026-12-18T08:30:00Z" })));
+    expect(await screen.findByText("Stale. Last price 14:00:00 IST")).toBeVisible();
+  });
+
+  it("says why there is no score", async () => {
+    show(
+      withTools({
+        get_live_analysis: {
+          analysis: {
+            ...ANALYSIS,
+            technicals: null,
+            notes: ["A score needs 20 sessions of history."],
+          },
+        },
+      }),
+    );
+    expect(await screen.findByText("A score needs 20 sessions of history.")).toBeVisible();
+    expect(screen.queryByText("/ 100")).toBeNull();
+  });
+
+  it("says so plainly when the backend has no such tool", async () => {
+    show({ runTool: () => Promise.reject(new ApiError("not_found", "No tool.", 404)) });
+    expect(
+      await screen.findByText("This backend doesn't have the technical reading."),
+    ).toBeVisible();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
 
-it("says plainly when nothing is saved yet", async () => {
-  const none = { symbol: "TCS", forecasts: [], models: [], synthetic: false };
-  show({
-    getForecasts: async () => ({ ...none, without: [] }),
-    getForecastHistory: async () => ({ ...none, horizon: 5 }),
-    getForecastRankings: async () => ({
-      horizon: 5,
-      as_of: null,
-      model: null,
-      held_back: false,
-      bearish_tested: false,
-      bullish: [],
-      bearish: [],
-      considered: 0,
-      left_out: {},
-      without_forecast: 0,
-      synthetic: false,
-    }),
+describe("two sources that disagree", () => {
+  it.each([
+    [0.573, "down", true],
+    [0.42, "strong_up", true],
+    [0.573, "up", false],
+    [0.573, "sideways", false],
+    [0.5, "down", false],
+  ] as const)("chance %d and trend %s: %s", async (probability, trend, isSaid) => {
+    show({ ...withModel(makeModel(), { probability }), ...withTools(reading({ trend })) });
+    await screen.findByText(/^Chance of a gain/);
+    await screen.findByRole("list", { name: "Checklist" });
+    const note = screen.queryByText("The model and the technical reading disagree.");
+    expect(note !== null).toBe(isSaid);
   });
-  expect(await screen.findByText("No forecast is saved for this stock.")).toBeVisible();
-  expect(await screen.findByText(/No model has saved a forecast this far ahead/)).toBeVisible();
-  expect(screen.queryByRole("note")).toBeNull();
+
+  it("says nothing about a forecast that is hidden", async () => {
+    show({ ...withModel(makeModel({ stage: "shadow" })), ...withTools(reading()) });
+    await screen.findByRole("list", { name: "Checklist" });
+    await experimental();
+    expect(screen.queryByText(/disagree/)).toBeNull();
+  });
 });
 
-it("shows an error where it happened and keeps the rest", async () => {
-  const { user } = show({
-    getForecasts: vi
-      .fn<HarnessApi["getForecasts"]>()
-      .mockRejectedValueOnce(new ApiError("unavailable", "A library is missing.", 503))
-      .mockImplementation(testApi().getForecasts),
+const claim = (extra: Partial<ResearchClaim>): ResearchClaim => ({
+  text: "It rose.",
+  sources: ["s1"],
+  agent: "price",
+  opinion: false,
+  note: null,
+  side: "for",
+  confidence: "high",
+  ...extra,
+});
+
+const RUN = { symbol: "TCS", question: "", created_at: "2026-12-18T10:00:00Z" };
+const research = (claims: ResearchClaim[]) => ({
+  list_research_runs: {
+    runs: [
+      { ...RUN, run_id: "other", symbol: "INFY", status: "done" },
+      { ...RUN, run_id: "r1", status: "done" },
+      { ...RUN, run_id: "r0", status: "done" },
+    ],
+  },
+  get_research_report: {
+    ...RUN,
+    run_id: "r1",
+    status: "done",
+    model: "gemini-x",
+    synthetic: false,
+    claims,
+    sources: [
+      {
+        id: "s1",
+        title: "Results <b>filed</b>",
+        quote: "",
+        url: "https://example.com/a",
+        as_of: "2026-12-17",
+        available_at: null,
+        provider: "Example",
+        synthetic: true,
+      },
+    ],
+  },
+});
+
+describe("for and against", () => {
+  it("shows both sides of the newest run on this stock, and opens a claim to its source", async () => {
+    const tools = withTools(
+      research([
+        claim({}),
+        claim({ text: "It is dear.", side: "against", confidence: "low", opinion: true }),
+        claim({ text: "Nobody said so.", side: "against", sources: [] }),
+        claim({ text: "It trades.", side: "neutral" }),
+      ]),
+    );
+    const { user } = show(tools);
+    const pro = await screen.findByRole("list", { name: "Claims for" });
+    expect(tools.runTool).toHaveBeenCalledWith(
+      "get_research_report",
+      { run_id: "r1" },
+      expect.anything(),
+    );
+    expect(pro).toHaveTextContent("It rose.");
+    expect(pro).toHaveTextContent("Confidence: high");
+    expect(pro).not.toHaveTextContent("Opinion");
+    const [dear, unsaid] = screen.getByRole("list", { name: "Claims against" }).children;
+    expect(dear).toHaveTextContent("Opinion.");
+    expect(unsaid).toHaveTextContent("Opinion.");
+    expect(unsaid).toHaveTextContent("No source");
+    expect(screen.getByText(/1 other claim takes no side/)).toBeVisible();
+
+    await user.click(within(pro).getByText("1 source"));
+    const link = within(pro).getByRole("link", { name: /Results <b>filed<\/b>/ });
+    expect(link).toHaveAttribute("href", "https://example.com/a");
+    expect(pro).toHaveTextContent("example.com17 Dec 2026Sample");
+
+    await user.click(screen.getByRole("button", { name: "Open the report" }));
+    expect(useIntents.getState()).toMatchObject({ researchId: "r1", panel: { id: "research" } });
   });
-  const forecast = await forecastOf("TCS");
-  expect(await within(forecast).findByRole("alert")).toHaveTextContent("A library is missing.");
-  expect(await screen.findByRole("table", { name: "Past forecasts for TCS" })).toBeVisible();
-  await user.click(within(forecast).getByRole("button", { name: "Try again" }));
-  expect(await within(forecast).findByText("Chance of a gain")).toBeVisible();
+
+  it("starts research, says what it costs and shows that it runs", async () => {
+    const { user } = show();
+    const part = await section("For and against");
+    expect(await within(part).findByText("Nobody has researched TCS yet.")).toBeVisible();
+    expect(part).toHaveTextContent("Costs money when an AI model is connected.");
+    await user.click(within(part).getByRole("button", { name: "Start research" }));
+    expect(await within(part).findByText(/Research on TCS is (waiting|running)/)).toBeVisible();
+    expect(within(part).queryByRole("button", { name: /research/i })).toBeNull();
+  });
+});
+
+describe("what could change this", () => {
+  it("shows linked headlines and announcements as plain text", async () => {
+    show({
+      getImpacts: async () => ({
+        events: [
+          {
+            id: "e1",
+            title: "Rates <i>held</i>",
+            source: "Wire",
+            url: "javascript:alert(1)",
+            country: null,
+            occurred_at: null,
+            links: [
+              {
+                what: "policy rate",
+                reason: "margins follow it",
+                direction: -1,
+                strength: "low",
+                basis: "rule",
+                rule_ids: ["r"],
+                source: null,
+                stocks: ["TCS"],
+                stocks_total: 1,
+                stocks_without_prices: [],
+              },
+            ],
+          },
+        ],
+        note: "",
+        meta: {
+          source: "News",
+          as_of: null,
+          synthetic: true,
+          stocks_synthetic: false,
+          detail: "",
+        },
+      }),
+      getAnnouncements: async () => ({
+        symbol: "TCS",
+        announcements: [
+          { subject: "Board meets", date: "2026-12-17", category: "", attachment: null },
+        ],
+        meta: { ...SAMPLE_META, as_of: "2026-12-17", rejected: 0, synthetic: false },
+      }),
+      ...withTools(reading()),
+    });
+    const headlines = await screen.findByRole("list", { name: "Linked headlines" });
+    expect(headlines).toHaveTextContent("Rates <i>held</i>");
+    expect(headlines).toHaveTextContent("▼ Could weigh on it: margins follow it");
+    expect(headlines).toHaveTextContent("Time not given");
+    expect(within(headlines).queryByRole("link")).toBeNull();
+    expect(await screen.findByRole("list", { name: "Newest announcements" })).toHaveTextContent(
+      "17 Dec 2026Board meets",
+    );
+    // Only the headlines are made up here, so the mark stands there and not over the whole view.
+    expect(screen.queryByText("Sample data")).toBeNull();
+    expect(screen.getByRole("heading", { name: /^Headlines, linked by a rule/ })).toHaveTextContent(
+      "Sample",
+    );
+  });
+});
+
+describe("the next steps", () => {
+  it("only opens forms, and sends nothing", async () => {
+    const calls = ORDER_METHODS.map((name) => [name, vi.fn()] as const);
+    const { user } = show(Object.fromEntries(calls) as Partial<HarnessApi>);
+    const bar = within(await screen.findByRole("group", { name: "Next steps for TCS" }));
+    await user.click(bar.getByRole("button", { name: /^Buy ticket/ }));
+    // Stock and side alone: how many is for the person to say.
+    expect(useIntents.getState().ticket).toEqual({
+      id: expect.any(Number),
+      symbol: "TCS",
+      side: "BUY",
+    });
+    await user.click(bar.getByRole("button", { name: /^Sell ticket/ }));
+    expect(useIntents.getState().ticket).toMatchObject({ symbol: "TCS", side: "SELL" });
+    await user.click(bar.getByRole("button", { name: "Ask about this" }));
+    expect(useIntents.getState().chatDraft?.text).toBe("/analyze TCS");
+    await user.click(bar.getByRole("button", { name: "Set an alert" }));
+    expect(useIntents.getState().panel).toEqual({ id: "alerts" });
+    for (const [, call] of calls) expect(call).not.toHaveBeenCalled();
+  });
+
+  it("is off for a viewer, who can still read everything", async () => {
+    show({ ...signedInAs("viewer"), ...NO_FORECAST });
+    expect(await screen.findByText(/Trading and asking in the chat needs a trader/)).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Buy ticket/ })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Start research" })).toBeDisabled();
+    expect(await screen.findByRole("list", { name: "Checklist" })).toBeVisible();
+  });
+});
+
+describe("rankings", () => {
+  it("ranks with an experimental model only when asked, marks each row, and a row selects its stock", async () => {
+    const { user } = show({}, "?ai=rankings");
+    expect(await screen.findByText(/No stock is ranked, because this model/)).toBeVisible();
+    expect(screen.queryByRole("table", { name: /Bullish/ })).toBeNull();
+    await user.click(await experimental());
+    const bullish = await screen.findByRole("table", { name: /Bullish/ });
+    expect(screen.getByRole("table", { name: /Bearish/ })).toBeVisible();
+    const [, ...rows] = within(bullish).getAllByRole("row");
+    for (const row of rows) expect(row).toHaveTextContent("On trial");
+    const first = within(bullish).getAllByRole("button")[0] as HTMLElement;
+    await user.click(first);
+    expect(usePreferences.getState().symbol).toBe(first.title);
+    expect(first).toHaveAttribute("aria-current", "true");
+  });
+
+  it("shows the record of the model over the list, who was left out and why there is no bearish list", async () => {
+    show(withModel(makeModel()), "?ai=rankings");
+    expect(await screen.findByText(/Right 54% of 132\./)).toBeVisible();
+    expect(screen.getByText(/40 stocks checked/)).toHaveTextContent(
+      "Left out: 31 return too small after costs, 8 direction unclear. 2 without a forecast.",
+    );
+    expect(screen.getByText(/has not passed its own test for this list/)).toBeVisible();
+    const row = within(screen.getByRole("table", { name: /Bullish/ })).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("TCS+1.65%57%");
+  });
+});
+
+describe("the address", () => {
+  it("opens the view and the horizon that it names", async () => {
+    const rankings = vi.fn(testApi().getForecastRankings);
+    show({ getForecastRankings: rankings }, "?ai=rankings&ai_horizon=20");
+    expect(screen.getByRole("radio", { name: "Rankings" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "20 sessions" })).toBeChecked();
+    await waitFor(() => expect(rankings).toHaveBeenCalledWith(20, false, expect.anything()));
+  });
+
+  it("keeps a step back for a view, and none for a horizon", async () => {
+    const { user } = show();
+    const entries = window.history.length;
+    await user.click(screen.getByRole("radio", { name: "20 sessions" }));
+    await waitFor(() => expect(params()).toEqual({ ai_horizon: "20" }));
+    expect(window.history.length).toBe(entries);
+    await user.click(screen.getByRole("radio", { name: "Rankings" }));
+    await waitFor(() => expect(params()).toEqual({ ai_horizon: "20", ai: "rankings" }));
+    expect(window.history.length).toBe(entries + 1);
+  });
+
+  it("falls back for values it doesn't know", async () => {
+    show({}, "?ai=__proto__&ai_horizon=7&ai_experimental=maybe");
+    expect(screen.getByRole("radio", { name: "This stock" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "5 sessions" })).toBeChecked();
+    expect(await experimental()).not.toBeChecked();
+  });
+});
+
+it("marks a panel that is all sample data once", async () => {
+  show();
+  expect(await screen.findByText("Sample data")).toBeVisible();
+  await screen.findByRole("list", { name: "Checklist" });
+  await waitFor(() => expect(screen.queryByText("Sample")).toBeNull());
 });
 
 it("promises nothing", async () => {
-  const { user, container } = show();
-  await user.click(experimental());
-  await screen.findByRole("table", { name: /Bullish/ });
+  const { container } = show({}, "?ai_experimental=true");
+  await screen.findByText(/^Chance of a gain/);
   expect(container).not.toHaveTextContent(/expected profit|guaranteed/i);
-  expect(container).toHaveTextContent("Forecasts are estimates and are often wrong.");
+  expect(container).toHaveTextContent("Estimates, often wrong. Information, not advice.");
 });
 
 it("names a BSE stock as the rest of the workspace does", async () => {
   usePreferences.setState({ symbol: "BSE:TCS" });
   show();
-  expect(await screen.findByRole("region", { name: "Forecast for TCS BSE" })).toBeVisible();
+  expect(await forecastOf("TCS BSE")).toBeVisible();
+  expect(await screen.findByRole("list", { name: "Checklist" })).toBeVisible();
 });

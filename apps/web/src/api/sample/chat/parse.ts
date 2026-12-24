@@ -95,6 +95,7 @@ export function parseCommand(message: string): Command {
         ? { kind: "cancel", id: first.toUpperCase() }
         : wrong("Give the order's id, like `/cancel S-4`.");
     case "/analyze":
+    case "/impacts":
     case "/scan":
     case "/replay":
       return wrong(`${name} needs the backend. This sample in your browser doesn't have it.`);

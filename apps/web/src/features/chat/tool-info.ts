@@ -8,21 +8,39 @@ const NAMES: Record<string, string> = {
   list_instruments: "Stock list",
   get_quote: "Price",
   get_price_history: "Price history",
+  get_live_quote: "Live price",
+  get_intraday_bars: "Prices within the day",
   get_market_overview: "Market overview",
-  get_stock_forecast: "Forecast",
+  get_market_regime: "Market regime",
+  get_stock_forecast: "Model forecast",
+  list_forecasts: "Saved forecasts",
+  get_forecast: "Saved forecast",
+  get_forecast_scorecard: "Forecast track record",
+  list_model_states: "Forecast models",
   run_backtest: "Backtest",
   replay_backtest: "Backtest replay",
   get_factor_ic: "Factor test",
   get_paper_account: "Paper account",
+  get_paper_performance: "Paper performance",
   draft_paper_order: "Paper order draft",
   place_paper_order: "Paper order",
   cancel_paper_order: "Cancel paper order",
   get_world_events: "News and events",
   get_world_market_data: "World markets",
+  get_stock_news: "News about a stock",
+  get_event_impacts: "Headlines linked by a rule",
+  get_company_announcements: "Company announcements",
   get_live_analysis: "Live analysis",
   scan_live_analysis: "Live analysis ranking",
   get_analysis_events: "Live analysis changes",
   get_service_status: "Services",
+  create_alert: "New alert",
+  list_alerts: "Alerts",
+  set_alert_enabled: "Pause or resume an alert",
+  delete_alert: "Delete an alert",
+  list_notifications: "Alert messages",
+  mark_notifications_read: "Mark alert messages as read",
+  list_audit_log: "Alert changes",
   start_research: "Research",
   get_research_report: "Research report",
   list_research_runs: "Research runs",
@@ -93,3 +111,7 @@ export const resultResearchId = (tool: ToolCallView): string | null =>
   tool.result && /(^|[._/])(start_research|get_research_report|cancel_research)$/.test(tool.name)
     ? findText(tool.result.data, ["run_id"])
     : null;
+
+/** Whether the AI view of the stock shows the same, with its track record and the evidence beside it. */
+export const isInAiView = (name: string): boolean =>
+  /(^|[._/])(get_stock_forecast|get_live_analysis)$/.test(name);
