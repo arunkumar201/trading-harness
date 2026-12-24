@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 from api_support import Client, Connect, ScriptedModel, Step
 
@@ -34,7 +35,13 @@ async def test_research_from_the_chat_commands(client: Client) -> None:
     data = end["result"]["data"]  # type: ignore[index]
     against = [claim["sources"] for claim in data["claims"] if claim["side"] == "against"]
     assert ["risk-1"] in against and "against it" in said and "demo data" in said
-    assert any("Not known: Results, debt" in point for point in data["points_to_weigh"])
+    assert any("Not known: Orders in hand" in point for point in data["points_to_weigh"])
+    # Its last results, with their period, the day they were published and where they are from.
+    results = next(c for c in data["claims"] if "last results by quarter" in c["text"])
+    assert re.search(r"quarter to \d{4}-\d\d-\d\d, published on \d{4}-\d\d-\d\d", results["text"])
+    origin = next(s for s in data["sources"] if s["id"] == results["sources"][0])
+    assert origin["provider"] == "Sample accounts (made up)" and origin["synthetic"] is True
+    assert {"accounts-debt", "accounts-peers"} <= {s["id"] for s in data["sources"]}
     # Its claims come from a reader of outside text. The card shows them, and the answer doesn't.
     assert not any(claim["text"] in said for claim in data["claims"])
 

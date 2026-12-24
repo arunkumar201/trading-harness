@@ -69,14 +69,18 @@ class Orchestrator:
         self.limits = limits
         self._specialists = tuple(specialists)
 
-    async def run(self, request: RunRequest, journal: Journal) -> None:
-        """Fill the journal's checkpoint. Work already in it is not done again."""
+    async def run(self, request: RunRequest, journal: Journal, at: datetime) -> None:
+        """Fill the journal's checkpoint. Work already in it is not done again.
+
+        ``at`` is the moment the report is for: company accounts are read as known then.
+        """
         desk = Desk(
             symbol=request.symbol,
             run_tool=self._run_tool,
             news_source=self._news,
             journal=journal,
             budget=Budget(self.limits, journal.checkpoint.usage),
+            at=at,
         )
         journal.checkpoint.model = self._model.name if self._model else NO_MODEL
         graph = StateGraph(_State)

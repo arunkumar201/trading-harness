@@ -64,9 +64,9 @@ class AnalystConnector:
             Tool(
                 name="start_research",
                 description="Start research on one stock: several researchers study its prices, "
-                "sector, peers, news and falls, and a reviewer argues against them. It takes a "
-                "minute or so; read the result with get_research_report. Only use it when the "
-                "person asked.",
+                "accounts, sector, peers, news and falls, and a reviewer argues against them. It "
+                "takes a minute or so; read the result with get_research_report. Only use it "
+                "when the person asked.",
                 input_model=StartInput,
                 handler=self._start,
                 effect=Effect.ACT,

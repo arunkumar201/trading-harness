@@ -1,7 +1,4 @@
-"""The company researcher: what the company is, and how its stock did beside its peers.
-
-shortcut: it reads no company accounts. Add them here when the app has a tool that reads results.
-"""
+"""The company researcher: what the company is, its accounts, and how it did beside its peers."""
 
 from __future__ import annotations
 
@@ -9,8 +6,10 @@ from statistics import median
 
 from harness.tools import ToolError
 
-from harness_research.agents.base import Desk, Specialist, issues, source
+from harness_research.agents.accounts import gather_accounts
+from harness_research.agents.base import ACCOUNTS_TOOL, Desk, Specialist, issues, source
 from harness_research.checkpoint import Answer, Findings
+from harness_research.guard import looks_like_instructions
 
 MAX_PEERS = 4
 SESSIONS = 63  # about 3 months
@@ -32,15 +31,27 @@ async def gather(desk: Desk) -> Findings:
     stock = next(i for i in stocks if i.symbol == symbol)
     out = Findings(
         warnings=issues(listed.data["meta"]),
-        unknown=["Results, debt, orders in hand and who owns the shares: this app has no source."],
+        unknown=["Orders in hand and who owns the shares: this app has no source."],
     )
     peers = [i.symbol for i in stocks if i.sector == stock.sector != "" and i.symbol != symbol]
-    lines = [f"{symbol} is {stock.name or symbol}, listed on {stock.exchange}."]
-    if stock.sector:
-        lines.append(f"Its sector is {stock.sector}, with {len(peers)} other stocks here.")
+    name, sector = stock.name or symbol, stock.sector
+    if looks_like_instructions(f"{name}: {sector}"):
+        out.warnings.append(
+            f"The name and sector of {symbol} were left out because they read like instructions "
+            "to an AI."
+        )
+        name = symbol
+        sector = ""
+    lines = [f"{symbol} is {name}, listed on {stock.exchange}."]
+    if sector:
+        lines.append(f"Its sector is {sector}, with {len(peers)} other stocks here.")
     else:
         out.unknown.append(f"The sector of {symbol}, so it was not set beside its peers.")
     out.sources.append(source(listed, "company-1", f"What {symbol} is", lines))
+    accounts = await gather_accounts(desk, peers[:MAX_PEERS])
+    out.sources += accounts.sources
+    out.warnings += accounts.warnings
+    out.unknown = accounts.unknown + out.unknown
     if not peers:
         return out
 
@@ -71,5 +82,8 @@ async def gather(desk: Desk) -> Findings:
 
 
 COMPANY = Specialist(
-    "company", "company.v1", frozenset({"list_instruments", "get_price_history"}), gather
+    "company",
+    "company.v2",
+    frozenset({"list_instruments", "get_price_history", ACCOUNTS_TOOL}),
+    gather,
 )

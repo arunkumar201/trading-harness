@@ -255,6 +255,7 @@ async def test_unadjusted_prices_make_no_case_of_falls(store: SqlRunStore) -> No
 # the version it used, so the text behind that name must stay as it was.
 PINNED = {
     "company.v1": "9aa14544e6858024",  # pragma: allowlist secret
+    "company.v2": "468282c008472191",  # pragma: allowlist secret
     "market.v1": "80e4f073603c3a70",  # pragma: allowlist secret
     "news.v1": "d20321919965ddb5",  # pragma: allowlist secret
     "news.v2": "2edae051b0ea8ea0",  # pragma: allowlist secret
@@ -273,7 +274,7 @@ async def test_a_prompt_file_never_changes_once_it_has_a_version() -> None:
 
 async def test_a_report_names_the_prompts_it_used(store: SqlRunStore) -> None:
     report = await report_on(store, Scripted())
-    assert report.prompts == sorted(PINNED.keys() - {"news.v1"})  # news.v2 took its place
+    assert report.prompts == sorted(PINNED.keys() - {"company.v1", "news.v1"})  # v2 took over
 
 
 async def test_a_report_stored_before_sides_were_kept_still_loads(store: SqlRunStore) -> None:

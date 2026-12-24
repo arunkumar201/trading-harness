@@ -286,6 +286,7 @@ async def test_research_only_ever_calls_read_tools(store: SqlRunStore) -> None:
         "get_price_history",
         "get_market_overview",
         "get_company_announcements",
+        "get_company_accounts",
     }
 
 

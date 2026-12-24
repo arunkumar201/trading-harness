@@ -45,7 +45,7 @@ Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
 `get_stock_forecast` and `get_forecast_rankings`, which read the saved forecasts, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
-The API adds `get_company_accounts {symbol, limit}` on the accounts of that package: its data is `CompanyAccountsView` below.
+The API adds `get_company_accounts {symbol, limit, known_at}` on the accounts of that package: its data is `CompanyAccountsView` below. `known_at` is a moment with a time zone: the figures are those public then, never later than now. Research reads them as of the moment the report was asked for.
 
 ## `apps/api` (FastAPI, port 8000)
 

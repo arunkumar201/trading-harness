@@ -11,6 +11,7 @@ import logging
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from harness.market import Instrument
@@ -26,9 +27,17 @@ log = logging.getLogger("harness_research")
 
 NEWS_TOOL = "get_world_events"
 FILINGS_TOOL = "get_company_announcements"
+ACCOUNTS_TOOL = "get_company_accounts"
 # Everything a run may call. All of them only read public market data.
 READ_TOOLS = frozenset(
-    {"list_instruments", "get_price_history", "get_market_overview", NEWS_TOOL, FILINGS_TOOL}
+    {
+        "list_instruments",
+        "get_price_history",
+        "get_market_overview",
+        NEWS_TOOL,
+        FILINGS_TOOL,
+        ACCOUNTS_TOOL,
+    }
 )
 
 
@@ -48,6 +57,8 @@ class Desk:
     news_source: NewsSource
     journal: Journal
     budget: Budget
+    at: datetime
+    """The moment the report is for. Nothing published later belongs in it."""
     allowed: frozenset[str] = frozenset()
     """The tools of the researcher who holds this desk."""
     locks: defaultdict[str, asyncio.Lock] = field(default_factory=lambda: defaultdict(asyncio.Lock))

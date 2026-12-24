@@ -204,7 +204,7 @@ class ResearchService:
         limit = asyncio.timeout(max(remaining, 0))
         try:
             async with limit:
-                await self._orchestrator.run(record.request, journal)
+                await self._orchestrator.run(record.request, journal, record.created_at)
         except TimeoutError:
             if not limit.expired():  # something else timed out; it is not the run's time limit
                 raise

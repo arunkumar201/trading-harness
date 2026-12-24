@@ -38,14 +38,17 @@ it used, and a test fails when an old file changes. Researchers answer in one sh
 
 - **risk** makes the case against the stock from its falls. If no claim against the stock is left,
   the app adds the falls it worked out itself, and says so.
-- **company** knows the name, the sector and how the stock did beside up to 4 peers. The app has no
-  source for results, debt or shareholding, and each report says that.
+- **company** knows the name, the sector, the last results and debt, and how the company and its
+  stock did beside up to 4 peers. It reads the accounts with `get_company_accounts` as they were
+  public when the report was asked for, and drops anything published later. Only checked dates,
+  numbers and known units of a record are used, never its text. Old, missing or unreadable accounts
+  are said to be so. The app has no source for orders in hand or shareholding.
 - **reviewer** sees the claims and their sources. It doesn't see who made a claim, how sure they
   were or what they said is unknown.
 
 ## What keeps it honest and safe
 
-- Researchers gather their data in code, from five read-only tools. The model picks no tool and
+- Researchers gather their data in code, from six read-only tools. The model picks no tool and
   sends nothing, so web text it reads can't make it act.
 - Headlines that read like instructions never reach the model. A claim or a reviewer's note that
   reads like one is left out of the report, which the chat model reads. The check is by English

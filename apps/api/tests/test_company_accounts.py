@@ -44,10 +44,12 @@ class Source:
         return list(self._rows)
 
 
-async def answer(*rows: dict[str, object], limit: int = 4) -> ToolResult:
+async def answer(
+    *rows: dict[str, object], limit: int = 4, known_at: datetime | None = None
+) -> ToolResult:
     connector = CompanyAccountsConnector(lambda: NOW, lambda _: Source(*rows))
     (tool,) = connector.tools()
-    return await tool.handler(CompanyAccountsInput(symbol="acme", limit=limit))
+    return await tool.handler(CompanyAccountsInput(symbol="acme", limit=limit, known_at=known_at))
 
 
 SEPTEMBER, JUNE = date(2026, 9, 30), date(2026, 6, 30)
@@ -99,6 +101,25 @@ async def test_a_corrected_figure_keeps_the_day_it_first_became_public() -> None
     assert quarter["balance"] is None
     assert "public since 2026-11-04. Corrected on 2026-12-04." in result.summary
     assert "made-up" not in result.summary and result.synthetic is False
+
+
+async def test_the_accounts_as_they_were_known_on_an_earlier_day() -> None:
+    later = FIRST + timedelta(days=30)
+    rows = (
+        row("profit_and_loss", JUNE, FIRST - timedelta(days=90), revenue="80"),
+        row("profit_and_loss", SEPTEMBER, FIRST, revenue="110"),
+        row("profit_and_loss", SEPTEMBER, later, revenue="100"),
+        row("profit_and_loss", SEPTEMBER, NOW + timedelta(days=1), revenue="90"),
+    )
+
+    async def newest(known_at: datetime) -> tuple[str, str]:
+        quarter = (await answer(*rows, known_at=known_at)).data["quarters"][0]
+        return quarter["period_end"], quarter["results"]["sales"]
+
+    assert await newest(FIRST - timedelta(days=1)) == ("2026-06-30", "80")
+    assert await newest(FIRST) == ("2026-09-30", "110")
+    assert await newest(later) == ("2026-09-30", "100")
+    assert await newest(NOW + timedelta(days=9)) == ("2026-09-30", "100")  # never the future
 
 
 async def test_periods_printed_in_other_units_and_currencies() -> None:

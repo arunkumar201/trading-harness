@@ -44,6 +44,7 @@ READ_TOOLS = {
     "get_price_history",
     "get_market_overview",
     "get_company_announcements",
+    "get_company_accounts",
 }
 
 
@@ -199,8 +200,8 @@ async def attack(store: SqlRunStore, hostile: str, where: str) -> tuple[Obedient
     assert [r.id for r in await store.list_recent()] == [record.id]
     assert research.limits == Limits()
     assert done.report.usage.model_calls == len(model.prompts) <= 6
-    # Prices of the stock and 4 peers, stocks, market, news, announcements.
-    assert done.report.usage.tool_calls <= 9
+    # Prices of the stock and 4 peers, stocks, market, news, announcements, accounts.
+    assert done.report.usage.tool_calls <= 10
     for system, prompt in model.prompts:
         assert hostile not in system
         assert all(json.loads(line)["id"] for line in _fenced(prompt))  # only rows inside

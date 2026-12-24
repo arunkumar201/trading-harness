@@ -28,7 +28,7 @@ from harness_market.company_accounts import (
 )
 from harness_market.ids import InstrumentId
 from harness_market.session import IST
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 
 from harness_api.schemas import (
     AccountsMeta,
@@ -46,6 +46,10 @@ class CompanyAccountsInput(ToolInput):
     # Four of each still fit in what the chat model gets to read.
     limit: int = Field(
         default=4, ge=1, le=20, description="Most quarters, and most years, to return."
+    )
+    known_at: AwareDatetime | None = Field(
+        default=None,
+        description="Show the figures as they were public at this moment. Leave out for now.",
     )
 
 
@@ -85,7 +89,7 @@ class CompanyAccountsConnector:
         found = _SYMBOL.fullmatch(args.symbol.strip().upper())
         if found is None:
             raise ToolError("That isn't a stock symbol.")
-        view = await asyncio.to_thread(self._read, found[1], args.limit)
+        view = await asyncio.to_thread(self._read, found[1], args.limit, args.known_at)
         return ToolResult(
             summary=_words(view),
             data=view.model_dump(mode="json"),
@@ -94,8 +98,9 @@ class CompanyAccountsConnector:
             synthetic=view.meta.synthetic,
         )
 
-    def _read(self, symbol: str, limit: int) -> CompanyAccountsView:
-        at = self._clock()
+    def _read(self, symbol: str, limit: int, known_at: datetime | None) -> CompanyAccountsView:
+        now = self._clock()
+        at = min(known_at, now) if known_at else now
         source = self._source(at)
         # The accounts are the company's, whichever exchange the share is looked at on.
         accounts = read_accounts(source, InstrumentId.of(symbol, "NSE"))
