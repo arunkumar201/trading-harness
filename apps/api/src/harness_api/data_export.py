@@ -285,7 +285,7 @@ class DataExport:
             "users.json", self._read(select(UserRow).order_by(UserRow.name), _profile)
         )
         for name, table in _SHARED:
-            query = select(table).order_by(*table.__table__.primary_key.columns)
+            query = select(table).order_by(*table.__table__.primary_key)
             await archive.rows(name, self._read(query, _all_columns))
         await archive.rows("alerts.json", self._alerts())
         await archive.rows("private.json", self._private())

@@ -129,7 +129,7 @@ it("lists the stocks of a sector in the screener", async () => {
   usePreferences.setState({ leftTab: "watchlist" });
   const { user } = renderPanel(<MoversPanel />, { getOverview: async () => overview });
   await user.click(await screen.findByRole("radio", { name: "Sectors" }));
-  await user.click(screen.getByRole("button", { name: /Show the stocks of IT/ }));
+  await user.click(await screen.findByRole("button", { name: /Show the stocks of IT/ }));
   expect(usePreferences.getState().leftTab).toBe("screener");
   await vi.waitFor(() =>
     expect(new URLSearchParams(window.location.search).get("screen_sector")).toBe("IT"),

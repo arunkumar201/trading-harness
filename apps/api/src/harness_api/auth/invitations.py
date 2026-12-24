@@ -12,11 +12,11 @@ from __future__ import annotations
 import hashlib
 import secrets
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import ColumnElement, delete, func, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.audit import Audit
@@ -165,12 +165,12 @@ class Invitations:
             await self._send_reset(user, user.email, made)
 
     async def _make(
-        self, what: dict[str, str | None], shown: dict[str, object], life: timedelta = LIFE
+        self, what: dict[str, str | None], shown: Mapping[str, object], life: timedelta = LIFE
     ) -> Made:
         now, secret = datetime.now(UTC), secrets.token_urlsafe(32)
         made = Made(uuid.uuid4().hex, secret, now + life)
         async with self._sessions.begin() as session:
-            await self._audit.add(session, "invitation.make", target=made.id, after=shown)
+            await self._audit.add(session, "invitation.make", target=made.id, after=dict(shown))
             if "role" in what and self._check_seat is not None:
                 await self._check_seat(session)
             await session.execute(
@@ -317,7 +317,7 @@ class Invitations:
         return offer
 
 
-def _open(now: datetime) -> tuple[object, ...]:
+def _open(now: datetime) -> tuple[ColumnElement[bool], ...]:
     return (
         InvitationRow.used_at.is_(None),
         InvitationRow.withdrawn_at.is_(None),

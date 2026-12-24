@@ -18,7 +18,7 @@ from harness_api.db import (
     UserRow,
     WatchlistRow,
 )
-from harness_api.schemas import GuideStep, GuideView
+from harness_api.schemas import GuideKey, GuideStep, GuideView
 
 
 def owner_key(who: Caller) -> str:
@@ -34,21 +34,19 @@ class Guide:
 
     async def view(self, who: Caller) -> GuideView:
         role = who.role or Role.VIEWER
-        mine: dict[str, ColumnElement[bool]] = {}
+        mine: dict[GuideKey, ColumnElement[bool]] = {}
         if who.user_id:
             mine["two_step"] = exists().where(
                 UserRow.id == who.user_id, UserRow.totp_enabled_at.is_not(None)
             )
         mine["watchlist"] = exists().where(WatchlistRow.owner == owner_key(who))
         if role.covers(Role.TRADER):
-            mine |= {
-                "question": exists().where(ConversationRow.owner_id == who.owner),
-                "backtest": exists().where(BacktestRow.owner_id == who.owner),
-                "order": exists().where(
-                    done_by(who.user), AuditRow.action.in_(("order.place", "draft.confirm"))
-                ),
-            }
-        everyone: dict[str, ColumnElement[bool]] = {}
+            mine["question"] = exists().where(ConversationRow.owner_id == who.owner)
+            mine["backtest"] = exists().where(BacktestRow.owner_id == who.owner)
+            mine["order"] = exists().where(
+                done_by(who.user), AuditRow.action.in_(("order.place", "draft.confirm"))
+            )
+        everyone: dict[GuideKey, ColumnElement[bool]] = {}
         if role is Role.ADMIN:
             on = UserRow.disabled_at.is_(None)
             admin = UserRow.role == Role.ADMIN.value

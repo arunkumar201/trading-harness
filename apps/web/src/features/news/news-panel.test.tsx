@@ -197,11 +197,14 @@ it("filters by the watchlist, a sector and severity, and remembers the stocks", 
   await waitFor(() => expect(titles()).toEqual(["Title oil"]));
   await pick("Severity", "Low");
   expect(await screen.findByText("No news fits these filters")).toBeVisible();
-  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
-    news: "headlines",
-    news_severity: "low",
-    news_stocks: "sector:Energy",
-  });
+  // The address follows a moment later.
+  await waitFor(() =>
+    expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+      news: "headlines",
+      news_severity: "low",
+      news_stocks: "sector:Energy",
+    }),
+  );
   unmount();
   window.history.replaceState(null, "", "/?news=headlines");
   renderPanel(<NewsPanel />, backend([event("oil", { impacts: [impact("ONGC")] })]));
