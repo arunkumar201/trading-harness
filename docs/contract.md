@@ -67,7 +67,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/services` | `{"services":[ConnectorStatus and "setup":str\|null], "chat":{"mode":"gemini"\|"commands","model":str\|null}, "live_trading": false, "trading":{"state","reason","books":Books,"differences":[str]}}`. `setup` names the settings and commands that switch a service on, for an admin only; `detail` never does |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
-| `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}` |
+| `GET /api/v1/market/instruments` | `{"instruments":[Instrument],"meta":DataMeta}`. A BSE listing has the symbol `BSE:INFY` and comes after the NSE ones. That symbol works for bars, live prices, orders, alerts and the watchlist. Both listings of a company count as one stock for the largest position and for a stock that is switched off. Rankings, the screener, backtests of every stock and forecasts have each company once, by its NSE prices. Sample prices have both exchanges, `bhavcopy` only NSE |
 | `GET /api/v1/market/overview` | `OverviewData` below |
 | `GET /api/v1/market/bars/{symbol}?days=180&interval=1d` | `{"symbol","interval","bars":[Bar],"meta":DataMeta}`. `interval` `1m`, `5m`, `15m` or `1h` gives today's bars from the live feed; see live prices below |
 | `GET /api/v1/market/quotes?symbols=A,B` | `QuoteBatch`: the newest live prices; see below |

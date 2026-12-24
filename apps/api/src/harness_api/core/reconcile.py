@@ -178,7 +178,7 @@ async def examine(session: AsyncSession, account_id: str) -> Report:
     differences = compare(
         rebuild(opening, booked),
         positions={
-            InstrumentId(name).symbol: (quantity, cost) for name, quantity, cost in stored_positions
+            InstrumentId(name).key: (quantity, cost) for name, quantity, cost in stored_positions
         },
         orders={order_id: (state, filled) for order_id, state, filled in stored_orders},
         account=state,
@@ -214,7 +214,7 @@ async def _ledger(session: AsyncSession, account_id: str) -> tuple[Balances, lis
     )
     opening, booked = Balances(), []
     for row, fill, side in rows:
-        symbol = None if row.instrument_id is None else InstrumentId(row.instrument_id).symbol
+        symbol = None if row.instrument_id is None else InstrumentId(row.instrument_id).key
         entry = Entry(
             sequence=row.sequence,
             at=row.at,

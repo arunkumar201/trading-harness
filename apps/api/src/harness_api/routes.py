@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Path, Query, Request
 from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
-from harness.market import OverviewData, UnknownSymbol
+from harness.market import OverviewData, UnknownSymbol, listings
 from harness.paper import AccountSnapshot, OrderView, TradingState, utc_now
 from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
@@ -83,6 +83,7 @@ api = APIRouter(
 )
 
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
+_LISTING = re.compile(rf"(BSE:)?{_SYMBOL.pattern}")
 _SYMBOLS = rf"^{_SYMBOL.pattern}(,{_SYMBOL.pattern})*$"  # RELIANCE,TCS
 _CONFIRM_ERRORS = _errors(409, 410)
 _FIRST_DAY, _LAST_DAY = date(2000, 1, 1), date(2100, 1, 1)
@@ -271,7 +272,7 @@ async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response
 )
 async def instruments(app: App) -> Response:
     def compute() -> bytes:
-        return dumps({"instruments": app.provider.instruments(), "meta": app.provider.meta()})
+        return dumps({"instruments": listings(app.provider), "meta": app.provider.meta()})
 
     return json_response(await app.market_cache.get("instruments", compute))
 
@@ -318,8 +319,8 @@ async def bars(
     interval: Literal["1d", schemas.Interval] = "1d",
 ) -> Response:
     """Daily bars. Any other ``interval`` gives today's from the live feed, whatever ``days``."""
-    symbol = symbol.strip().upper()
-    if not _SYMBOL.fullmatch(symbol):
+    symbol = symbol.strip().upper().removeprefix("NSE:")
+    if not _LISTING.fullmatch(symbol):
         raise ApiError(404, "unknown_symbol", "That isn't a stock symbol.")
     if interval != "1d":
         try:

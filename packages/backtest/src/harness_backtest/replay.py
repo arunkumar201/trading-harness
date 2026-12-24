@@ -14,7 +14,15 @@ from typing import cast
 import pandas as pd
 from harness.calendar import IST
 from harness.domain import Coverage, IndexMembers
-from harness.market import Bar, DataMeta, Instrument, MarketDataProvider, Panel, ShareAction
+from harness.market import (
+    Bar,
+    DataMeta,
+    Instrument,
+    MarketDataProvider,
+    Panel,
+    ShareAction,
+    listings,
+)
 from harness.ports import IndexSource
 from harness.tools import ToolError
 
@@ -63,6 +71,12 @@ class ReplayProvider:
         close = self._source.panel([i.symbol for i in listed], end=self._day)["close"]
         traded = close.notna().any()
         return [i for i in listed if traded.get(i.symbol, False)]
+
+    def bse_listings(self) -> list[Instrument]:
+        """For a test that names them. An index has none."""
+        if self._universe is not None:
+            return []
+        return [i for i in listings(self._source) if i.exchange != "NSE"]
 
     def last_session(self) -> date:
         return self._day

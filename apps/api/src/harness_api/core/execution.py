@@ -68,7 +68,7 @@ class Execution:
         """The newest trade of each symbol, without those that are too old to act on."""
         oldest = self._clock() - self._fresh_for
         quotes = list(self._newest.values())  # a copy: ``see`` may add one meanwhile
-        return {q.instrument_id.symbol: q for q in quotes if q.received_ts >= oldest}
+        return {q.instrument_id.key: q for q in quotes if q.received_ts >= oldest}
 
     def now(self) -> datetime:
         return self._clock()

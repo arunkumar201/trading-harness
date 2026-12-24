@@ -127,6 +127,14 @@ def test_a_word_that_may_be_a_sector_is_not_always_one(message: str) -> None:
     assert read(message)[0] != "sector"
 
 
+def test_reads_the_bse_listing_as_the_app_writes_it() -> None:
+    names = {**NAMES, "BSE:INFY": "Infosys Limited"}
+    for message, stock in (("price of INFY BSE", "BSE:INFY"), ("price of Infosys", "INFY")):
+        assert read_request(message, names, TurnGate(message, names)).stocks == [stock]
+        order = message.replace("price of", "buy 10")
+        assert [o.symbol for o in TurnGate(order, names).orders] == [stock]
+
+
 async def test_lists_the_stocks_of_a_sector(client: Client) -> None:
     events = await client.ask("show me bank stocks")
     (listed,) = ended(events)

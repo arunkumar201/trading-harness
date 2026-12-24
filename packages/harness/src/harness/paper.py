@@ -50,7 +50,7 @@ from oq_backtest.costs import compute_costs, resolve_config
 from pydantic import BaseModel
 
 from harness.calendar import CLOSE_PRICE_FROM, CLOSE_PRICE_WINDOW, IST, SessionCalendar
-from harness.domain import ChargeableTrade, Price, Quantity
+from harness.domain import ChargeableTrade, Price, Quantity, company_of
 from harness.events import DomainEvent, EventType, stable_id
 from harness.exchange import ExchangeRules, with_rule
 from harness.execution import (
@@ -63,7 +63,7 @@ from harness.execution import (
 from harness.execution.rules import BlockReason, band_block, band_limits, market_price
 from harness.ledger import POSITION, Balances, Entry, Fill, Ledger, Postings, fill_id
 from harness.limit_use import RiskView, limit_uses
-from harness.market import MarketDataProvider, ShareAction
+from harness.market import MarketDataProvider, ShareAction, listings
 from harness.money import ZERO, Rupees, exact, money
 from harness.orders import (
     TRANSITIONS,
@@ -843,7 +843,7 @@ class PaperAccount:
     def _sector_of(self) -> dict[str, str]:
         """Sector by symbol, for every stock the provider lists in this session."""
         if self._sectors is None or self._sectors[0] != self._book.session:
-            found = {i.symbol: i.sector for i in self._provider.instruments()}
+            found = {i.symbol: i.sector for i in listings(self._provider)}
             self._sectors = (self._book.session, found)
         return self._sectors[1]
 
@@ -1064,7 +1064,12 @@ class PaperAccount:
             sellable=self._sellable(symbol) if held else 0,
             bought_this_session=held.bought_this_session if held else 0,
             sector=order.sector,
-            symbol_exposure=exposure.get(symbol, ZERO),
+            # NSE and BSE shares of one company count together, or a second listing would double
+            # the limit.
+            symbol_exposure=sum(
+                (v for name, v in exposure.items() if company_of(name) == company_of(symbol)),
+                ZERO,
+            ),
             sector_exposure=sum(
                 (v for name, v in exposure.items() if sectors[name] == order.sector), ZERO
             ),

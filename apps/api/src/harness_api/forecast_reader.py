@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import orjson
-from harness.market import MarketDataProvider, UnknownSymbol
+from harness.market import MarketDataProvider, UnknownSymbol, listings
 from sqlalchemy import ColumnElement, and_, func, select
 
 from harness_api.db import ForecastRow, JobRow, ModelRow, Sessions
@@ -238,7 +238,7 @@ class ForecastReader:
 
     async def _check(self, symbol: str) -> None:
         """Nothing is saved: say whether that is because there is no such stock."""
-        listed = await asyncio.to_thread(self._provider.instruments)
+        listed = await asyncio.to_thread(listings, self._provider)
         if symbol not in {i.symbol for i in listed}:
             raise UnknownSymbol(f"There is no stock called {symbol[:32]} here.")
 

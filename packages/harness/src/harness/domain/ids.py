@@ -33,7 +33,8 @@ class InstrumentId(str):
 
     @classmethod
     def of(cls, symbol: str, exchange: str = "NSE") -> InstrumentId:
-        return cls(f"{exchange}:{symbol}")
+        """``symbol`` may carry its exchange already, as :attr:`key` writes a BSE listing."""
+        return cls(symbol if ":" in symbol else f"{exchange}:{symbol}")
 
     @property
     def exchange(self) -> str:
@@ -42,6 +43,12 @@ class InstrumentId(str):
     @property
     def symbol(self) -> str:
         return self.partition(":")[2]
+
+    @property
+    def key(self) -> str:
+        """The symbol that prices and accounts go by: ``RELIANCE`` on NSE, ``BSE:RELIANCE`` on
+        BSE, so that the two listings of a company never mix."""
+        return self.symbol if self.exchange == "NSE" else str(self)
 
     def suffixed(self) -> str:
         """The ``RELIANCE.NS`` / ``500325.BO`` form that Yahoo and Vibe-Trading loaders use."""
@@ -68,4 +75,9 @@ class InstrumentId(str):
         )
 
 
-__all__ = ["EXCHANGES", "InstrumentId"]
+def company_of(symbol: str) -> str:
+    """The same for both listings of a company: ``RELIANCE`` for ``BSE:RELIANCE`` too."""
+    return symbol.rpartition(":")[2]
+
+
+__all__ = ["EXCHANGES", "InstrumentId", "company_of"]

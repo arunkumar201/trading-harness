@@ -154,6 +154,12 @@ class Request:
 def find_stocks(text: str, names: Mapping[str, str]) -> list[str]:
     """The stocks a text names, by symbol or by company name, in the order they appear."""
     found: dict[str, int] = {}
+    # The app writes a BSE listing as "INFY BSE".
+    text = re.sub(
+        r"\b([A-Za-z0-9&-]+) BSE\b",
+        lambda m: f"BSE:{m[1]}" if f"BSE:{m[1].upper()}" in names else m[0],
+        text,
+    )
     for word in _TOKEN.finditer(text):
         symbol = word[0].upper().removeprefix("NSE:")
         typed_small = word[0] != word[0].upper()
@@ -162,6 +168,8 @@ def find_stocks(text: str, names: Mapping[str, str]) -> list[str]:
             found.setdefault(symbol, word.start())
     lowered = f" {' '.join(re.findall(r'[a-z0-9&]+', text.lower()))} "
     for symbol, name in names.items():
+        if symbol.startswith("BSE:"):  # a company's name alone means its NSE listing
+            continue
         plain = " ".join(re.findall(r"[a-z0-9&]+", _NOISE.sub(" ", name).lower()))
         if len(plain) > 3 and symbol not in found and (at := lowered.find(f" {plain} ")) >= 0:
             found[symbol] = at

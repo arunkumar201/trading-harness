@@ -12,7 +12,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from harness.market import SyntheticProvider
+from harness.market import SyntheticProvider, listings
 from harness.tools import ToolError
 
 from harness_market.ids import InstrumentId
@@ -72,12 +72,12 @@ class SampleSource:
 
     def daily(self, instruments: Sequence[InstrumentId], start: date, end: date) -> list[TimeBar]:
         out = []
-        known = set(self.instruments())
+        known = {InstrumentId.of(i.symbol) for i in listings(self.provider)}
         for instrument in instruments:
             if instrument not in known:
                 continue
             try:
-                bars, _ = self.provider.bars(instrument.symbol, start=start, end=end)
+                bars, _ = self.provider.bars(instrument.key, start=start, end=end)
             except ToolError:  # no session in that range
                 continue
             out += [

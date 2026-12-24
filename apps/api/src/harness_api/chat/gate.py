@@ -71,13 +71,19 @@ class Symbols:
             symbol: " ".join(_NAME_NOISE.sub(" ", name.lower()).split())
             for symbol, name in (names or {}).items()
         }
+        # A company's name alone means its NSE listing.
+        self._companies = {s: n for s, n in self._names.items() if not s.startswith("BSE:")}
 
     def _find(self, phrase: str) -> str | None:
         symbol = phrase.upper().removeprefix("NSE:")
+        if symbol.endswith(" BSE"):  # as the app writes it: ZELQORA BSE
+            symbol = f"BSE:{symbol.removesuffix(' BSE')}"
         if symbol in self._names:
             return symbol
         hits = [
-            s for s, n in self._names.items() if n and (n == phrase or n.startswith(phrase + " "))
+            s
+            for s, n in self._companies.items()
+            if n and (n == phrase or n.startswith(phrase + " "))
         ]
         return hits[0] if len(hits) == 1 else None
 

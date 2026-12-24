@@ -632,3 +632,16 @@ async def test_text_about_a_null_character_is_fine(client: Client) -> None:
         "/api/v1/paper/kill-switch", content=body, headers={"Content-Type": "application/json"}
     )
     assert reply.json()["kill_switch"] == {"engaged": True, "reason": r"it sent \u0000"}
+
+
+async def test_a_bse_stock_works_like_an_nse_one(client: Client) -> None:
+    listed = (await client.get("/api/v1/market/instruments")).json()["instruments"]
+    assert ("BSE:ZELQORA", "BSE") in {(i["symbol"], i["exchange"]) for i in listed}
+    bars = (await client.get("/api/v1/market/bars/BSE:ZELQORA")).json()
+    assert bars["symbol"] == "BSE:ZELQORA" and bars["bars"]
+    assert (await client.get("/api/v1/market/bars/BSE:NOPE")).status_code == 404
+    order = {**ORDER, "symbol": "BSE:ZELQORA", "client_order_id": "bse-1"}
+    placed = (await client.post("/api/v1/paper/orders", json=order)).json()
+    assert (placed["symbol"], placed["status"]) == ("BSE:ZELQORA", "OPEN")
+    forecasts = await client.get("/api/v1/forecasts/stocks/BSE:ZELQORA")
+    assert forecasts.status_code == 200 and forecasts.json()["forecasts"] == []

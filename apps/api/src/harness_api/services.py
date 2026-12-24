@@ -15,6 +15,7 @@ from harness.market import (
     BhavcopyProvider,
     MarketDataProvider,
     SyntheticProvider,
+    listings,
     market_overview,
 )
 from harness.paper import Clock, utc_now
@@ -282,7 +283,7 @@ async def build_services(
 
     async def names() -> Mapping[str, str]:
         try:
-            return names_of(await asyncio.to_thread(provider.instruments))
+            return names_of(await asyncio.to_thread(listings, provider))
         except ToolError:  # no prices loaded yet; the order itself will say so
             return {}
 

@@ -8,7 +8,7 @@ from collections.abc import AsyncGenerator, Iterable
 from datetime import UTC
 from typing import Any
 
-from harness.market import DataMeta, MarketDataProvider, UnknownSymbol
+from harness.market import DataMeta, MarketDataProvider, UnknownSymbol, listings
 from harness_market import (
     Flag,
     InstrumentId,
@@ -37,9 +37,7 @@ class LivePrices:
     def __init__(self, prices: MarketFeed | QuoteReader, provider: MarketDataProvider) -> None:
         self._prices = prices
         self._meta = provider.meta()
-        self._known = frozenset(
-            InstrumentId.of(i.symbol, i.exchange) for i in provider.instruments()
-        )
+        self._known = frozenset(InstrumentId.of(i.symbol, i.exchange) for i in listings(provider))
         self._calendar = MarketCalendar()
 
     def named(self, symbols: str) -> frozenset[InstrumentId]:
@@ -135,9 +133,8 @@ class LivePrices:
         def number(value: Any) -> float:
             return float(quote.price if value is None else value)
 
-        exchange, symbol = quote.instrument.exchange, quote.instrument.symbol
         return {
-            "symbol": symbol if exchange == "NSE" else f"{exchange}:{symbol}",
+            "symbol": quote.instrument.key,
             "last": float(quote.price),
             "open": number(quote.day_open),
             "high": number(quote.day_high),
