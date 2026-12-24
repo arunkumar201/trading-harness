@@ -3,13 +3,31 @@ import { expect, it } from "vitest";
 
 const css = readFileSync("src/styles/index.css", "utf8");
 
-const TEXT = ["foreground", "muted-foreground", "primary", "up", "down", "destructive"];
-const SURFACES = ["background", "card", "popover", "accent", "muted"];
+const TEXT = [
+  "foreground",
+  "muted-foreground",
+  "primary",
+  "up",
+  "down",
+  "destructive",
+  "warning",
+  "info",
+];
+const SURFACES = ["background", "card", "popover", "accent", "muted", "sidebar", "sidebar-accent"];
 const PAIRS = [
   ...TEXT.flatMap((text) => SURFACES.map((surface) => [text, surface] as const)),
+  ["up", "up-fill"],
+  ["down", "down-fill"],
+  ["destructive", "destructive-fill"],
   ["sample", "sample-fill"],
+  ["warning", "warning-fill"],
+  ["info", "info-fill"],
   ["primary-foreground", "primary"],
   ["secondary-foreground", "secondary"],
+  ["destructive-foreground", "destructive"],
+  ["sidebar-foreground", "sidebar"],
+  ["sidebar-primary-foreground", "sidebar-primary"],
+  ["sidebar-accent-foreground", "sidebar-accent"],
 ] as const;
 
 function luminance(hex: string): number {
