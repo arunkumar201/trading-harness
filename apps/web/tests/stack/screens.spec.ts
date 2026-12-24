@@ -196,9 +196,9 @@ test("news: shows a company's announcements as plain text", async ({ page }) => 
   await open(page);
   const news = await showTab(page, "News");
   await news.getByRole("radio", { name: "Announcements" }).click();
-  await expect(
-    news.getByRole("region", { name: "Announcements by all companies" }),
-  ).toContainText("Board to consider an interim dividend");
+  await expect(news.getByRole("region", { name: "Announcements by all companies" })).toContainText(
+    "Board to consider an interim dividend",
+  );
   await expect(news).toContainText("Sample data");
   await checkAccessibility(page);
 });

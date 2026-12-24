@@ -94,9 +94,7 @@ it("says which part didn't load and offers to try again", async () => {
     .mockRejectedValueOnce(new Error("down"))
     .mockResolvedValue(regime);
   const { user } = renderPanel(<MarketStrip />, { ...backend, getRegime });
-  expect(await within(strip()).findByRole("alert")).toHaveTextContent(
-    "Market regime didn't load.",
-  );
+  expect(await within(strip()).findByRole("alert")).toHaveTextContent("Market regime didn't load.");
   await user.click(within(strip()).getByRole("button", { name: "Try again" }));
   expect(await within(strip()).findByText("Bearish")).toBeVisible();
 });

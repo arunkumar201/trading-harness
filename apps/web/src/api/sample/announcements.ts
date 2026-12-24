@@ -35,9 +35,15 @@ const rowsOf = (market: SampleMarket, tickers: readonly string[] | null): FeedAn
     }),
   );
 
+const withoutSymbol = <Row extends { symbol: string }>(row: Row): Omit<Row, "symbol"> => {
+  const item: Omit<Row, "symbol"> & { symbol?: string } = { ...row };
+  delete item.symbol;
+  return item;
+};
+
 export const sampleAnnouncements = (market: SampleMarket, ticker: string): AnnouncementsData => ({
   symbol: ticker,
-  announcements: rowsOf(market, [ticker]).map(({ symbol: _, ...item }) => item),
+  announcements: rowsOf(market, [ticker]).map(withoutSymbol),
   meta: metaOf(market),
 });
 

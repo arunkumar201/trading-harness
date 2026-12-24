@@ -144,9 +144,7 @@ def orders_of(row: AuditRow) -> list[dict[str, Any]]:
     known = orjson.loads(row.after)
     ticket = known.get("ticket")
     found = [{**ticket, "id": None}] if ticket else known.get("orders", [])
-    return [
-        {name: order[name] for name in ("id", "symbol", "side", "quantity")} for order in found
-    ]
+    return [{name: order[name] for name in ("id", "symbol", "side", "quantity")} for order in found]
 
 
 async def read_page(

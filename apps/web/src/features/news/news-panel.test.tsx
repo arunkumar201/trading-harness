@@ -226,10 +226,7 @@ it("goes on showing stored news while WorldMonitor is down", async () => {
 });
 
 it("says when WorldMonitor isn't connected, is down, or can't be asked", async () => {
-  const off = renderPanel(
-    <NewsPanel />,
-    backend([], { health: "not_configured", detail: "Off." }),
-  );
+  const off = renderPanel(<NewsPanel />, backend([], { health: "not_configured", detail: "Off." }));
   expect(await screen.findByText("World news is not connected")).toBeVisible();
   expect(screen.getByText(/An admin can turn it on/)).toBeVisible();
   off.unmount();

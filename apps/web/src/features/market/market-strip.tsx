@@ -31,11 +31,7 @@ export function MarketStrip() {
       {regime.data ? (
         <Regime regime={regime.data} failed={regime.isRefetchError} />
       ) : (
-        <Missing
-          what="Market regime"
-          error={regime.error}
-          onRetry={() => void regime.refetch()}
-        />
+        <Missing what="Market regime" error={regime.error} onRetry={() => void regime.refetch()} />
       )}
       {overview.data ? (
         <Overview overview={overview.data} failed={overview.isRefetchError} />

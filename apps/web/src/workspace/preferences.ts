@@ -200,11 +200,12 @@ export const sectionOf = (id: AnyPanel): SectionId => {
 };
 
 /** Opens the tab of a panel. Brings its section back too if it was hidden: someone asked for it. */
-const reveal = (id: AnyPanel): void =>
+const reveal = (id: AnyPanel): void => {
   usePreferences.setState(({ sections }) => ({
     ...tabFor(id),
     sections: showSection(sections, sectionOf(id)),
   }));
+};
 
 /** Requests from one panel to another. Not kept after a reload. */
 interface Intents {

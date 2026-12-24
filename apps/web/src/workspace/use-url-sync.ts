@@ -50,14 +50,12 @@ function show(view: View, symbols: readonly string[]): void {
     ...(right && { rightTab: right }),
   });
   if (hidden) {
-    usePreferences
-      .getState()
-      .arrange((sections) =>
-        hideExactly(
-          sections,
-          SECTIONS.filter((id) => hidden.includes(id)),
-        ),
-      );
+    usePreferences.getState().arrange((sections) =>
+      hideExactly(
+        sections,
+        SECTIONS.filter((id) => hidden.includes(id)),
+      ),
+    );
   }
   const { backtestId, researchId } = useIntents.getState();
   if (backtest !== backtestId || research !== researchId) {

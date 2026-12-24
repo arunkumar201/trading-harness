@@ -355,7 +355,12 @@ function Look() {
         </div>
         <div className="flex items-center justify-between gap-2">
           <Label htmlFor={`${id}-keys`}>Single keys, such as B and ?</Label>
-          <Switch id={`${id}-keys`} size="sm" checked={singleKeys} onCheckedChange={setSingleKeys} />
+          <Switch
+            id={`${id}-keys`}
+            size="sm"
+            checked={singleKeys}
+            onCheckedChange={setSingleKeys}
+          />
         </div>
       </div>
     </Group>

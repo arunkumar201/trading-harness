@@ -165,8 +165,8 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
       </div>
       {isNotConnected && (
         <Notice>
-          <strong className="font-medium text-foreground">World news is not connected.</strong>{" "}
-          An admin can turn it on.
+          <strong className="font-medium text-foreground">World news is not connected.</strong> An
+          admin can turn it on.
         </Notice>
       )}
       {news.trouble !== null && (

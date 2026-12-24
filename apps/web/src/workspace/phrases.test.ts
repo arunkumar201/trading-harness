@@ -27,11 +27,12 @@ it.each(["buy", "buy NOSUCH 10", "buy TCS 0", "alert TCS above", "TCS", "please 
   },
 );
 
+const titleOf = (text: string) => {
+  const phrase = read(text);
+  return phrase && phraseTitle(phrase);
+};
+
 it("says what a press will do", () => {
-  const titleOf = (text: string) => {
-    const phrase = read(text);
-    return phrase && phraseTitle(phrase);
-  };
   expect(titleOf("sell INFY 5 limit 1500")).toBe("Fill the ticket: Sell 5 INFY, limit ₹1,500.00");
   expect(titleOf("alert TCS below 90")).toBe("Fill in an alert: TCS below ₹90.00");
 });

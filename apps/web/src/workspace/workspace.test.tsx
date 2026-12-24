@@ -181,15 +181,16 @@ it("shows the market, the account and the AI view when it opens", async () => {
   expect(screen.getByRole("tab", { name: "AI view" })).toHaveAttribute("aria-selected", "true");
 });
 
+const tradingState = () => screen.findByRole("status", { name: "Trading state" });
+
 it("shows over the full width that trading is stopped, also on the assistant's page", async () => {
   wide(true);
   const api = sample();
   await api.setKillSwitch(true, "Prices look wrong");
   const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, api);
-  const bar = () => screen.findByRole("status", { name: "Trading state" });
-  expect(await bar()).toHaveTextContent("Trading is stopped");
+  expect(await tradingState()).toHaveTextContent("Trading is stopped");
   await user.click(screen.getByRole("button", { name: "Assistant" }));
-  expect(await bar()).toHaveTextContent("Prices look wrong");
+  expect(await tradingState()).toHaveTextContent("Prices look wrong");
 });
 
 it("fills the ticket from a phrase and sends nothing", async () => {

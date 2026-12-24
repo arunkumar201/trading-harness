@@ -93,7 +93,8 @@ export function readArrangement(value: unknown): Arrangement | null {
     const ids = given[region];
     if (!Array.isArray(ids)) return [];
     return ids.filter((id: unknown): id is SectionId => {
-      if (!isSection(id) || seen.has(id) || isColumnSection(id) === (region === "top")) return false;
+      if (!isSection(id) || seen.has(id) || isColumnSection(id) === (region === "top"))
+        return false;
       seen.add(id);
       return true;
     });

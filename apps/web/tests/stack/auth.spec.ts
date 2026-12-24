@@ -10,8 +10,8 @@ const OTHER = "seven loud blue kites";
 function codeFor(secret: string, stepsAhead = 0): string {
   // The base32 alphabet.
   const bits = [...secret]
-    .map((letter) =>
-      "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(letter).toString(2).padStart(5, "0"), // pragma: allowlist secret
+    .map(
+      (letter) => "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567".indexOf(letter).toString(2).padStart(5, "0"), // pragma: allowlist secret
     )
     .join("");
   const key = Buffer.from((bits.match(/.{8}/g) ?? []).map((byte) => Number.parseInt(byte, 2)));

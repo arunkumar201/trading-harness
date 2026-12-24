@@ -39,9 +39,7 @@ it("goes to a panel with Alt and a digit, and brings a hidden section back", asy
   const { user } = await open();
   await user.keyboard("{Alt>}6{/Alt}");
   await waitFor(() => expect(screen.getByRole("tab", { name: "Chat" })).toHaveFocus());
-  act(() =>
-    usePreferences.getState().arrange((now) => ({ ...now, right: ["ai"] })),
-  );
+  act(() => usePreferences.getState().arrange((now) => ({ ...now, right: ["ai"] })));
   expect(screen.queryByRole("region", { name: "Trade" })).toBeNull();
   await user.keyboard("{Alt>}4{/Alt}");
   await waitFor(() => expect(screen.getByRole("region", { name: "Trade" })).toHaveFocus());
@@ -76,7 +74,10 @@ it("hides and moves sections from the Customize window", async () => {
   await screen.findByRole("dialog", { name: "Customize" });
   await user.click(screen.getByRole("switch", { name: "Show Movers and sectors" }));
   expect(usePreferences.getState().sections.left).toEqual(["markets"]);
-  await user.selectOptions(screen.getByRole("combobox", { name: "Column of Order ticket" }), "Left");
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Column of Order ticket" }),
+    "Left",
+  );
   expect(usePreferences.getState().sections).toMatchObject({
     left: ["markets", "trade"],
     right: ["ai"],

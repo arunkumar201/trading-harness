@@ -1,6 +1,15 @@
 import { expect, type Page } from "@playwright/test";
 
-import { banner, buy, checkAccessibility, open, showTab, signIn, test, chooseTheme } from "./fixtures";
+import {
+  banner,
+  buy,
+  checkAccessibility,
+  open,
+  showTab,
+  signIn,
+  test,
+  chooseTheme,
+} from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -10,7 +19,10 @@ const ticket = (page: Page) => page.getByRole("region", { name: "Trade" });
 const view = (page: Page, name: string) =>
   page.getByRole("tabpanel", { name: "Positions" }).getByRole("radio", { name });
 const figure = (page: Page, name: string) =>
-  page.getByRole("region", { name: "Account figures" }).locator("dl > div").filter({ hasText: name });
+  page
+    .getByRole("region", { name: "Account figures" })
+    .locator("dl > div")
+    .filter({ hasText: name });
 
 /** As the web app does it: the session's cookie, and the page's own origin. */
 const post = (page: Page, path: string, data: object) =>

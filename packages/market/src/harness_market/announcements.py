@@ -11,8 +11,8 @@ import heapq
 import threading
 from collections import defaultdict
 from collections.abc import Callable, Iterable
-from itertools import islice
 from dataclasses import dataclass
+from itertools import islice
 from pathlib import Path
 from typing import Annotated
 
