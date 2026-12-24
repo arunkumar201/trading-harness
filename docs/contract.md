@@ -377,7 +377,14 @@ sends a `: still working` comment line every 15 seconds.
   don't compare the two. `start_backtest` and `get_backtest` are the background run.
 - `figures` and `run_card` come from `packages/backtest`; its README says what is in them. `dp` is the depository charge.
   The web app reads `orders_filled`, `orders_refused` and `orders_cancelled` (a count for each reason) and `stopped_on`
-  of `figures`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
+  of `figures`, its `whole_period`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
+- If a risk limit stops a run before its last session, `metrics` and `folds` (and `from`, `to`, `sessions` and the other
+  figures of `figures`) end on `stopped_on`. `figures.whole_period` then has every session, held stocks included:
+  `{"from","to","sessions","metrics","not_defined","before_costs","benchmark","sharpe_interval"}`. It is null for any
+  other run, and missing from runs saved before this. `equity` always has every session. `replay_backtest` has
+  the same `whole_period`, and `get_backtest` gives `stopped_on` and `whole_period` beside its metrics.
+- `figures.lookahead` says whether the strategy version reads future prices: `[]` when nothing was found, null when there
+  were too few prices to check, else `[{"day","scrambled_after","symbols","error"}]` and the first of `warnings` says so.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),
