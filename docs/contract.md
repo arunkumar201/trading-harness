@@ -89,7 +89,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/data/backfills/{id}/cancel` | `Backfill`, for an operator. A running one stops within seconds and keeps the days it has |
 | `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&country=IN&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
-| `GET /api/v1/macro/series` | `{"series":[MacroSeries],"meta":{"source","notice","terms_url"}}`: the macro series that an operator chose. Show the notice and the link with them. 409 `integration_off` while OpenBB is off |
+| `GET /api/v1/macro/series` | `{"series":[MacroSeries],"meta":{"source","notice","terms_url","synthetic":bool}}`: the macro series that an operator chose. Show the notice and the link with them. `meta.synthetic` says that all of them are made up, see [Integrations](#integrations). 409 `integration_off` while OpenBB is off |
 | `GET /api/v1/macro/series/{id}?days=365` | `{"series":MacroSeries,"points":[{"date","value"}],"corrected":0,"links":[{"symbol"\|"sector","when_up":"up\|down\|unclear","strength","reason","source_url"}],"meta"}`. `links` are hand-written rules about a rise of the series, not forecasts. `days` is 30 to 3650 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
@@ -659,7 +659,7 @@ An integration is an open source project or an outside service that an operator 
 | `GET /api/v1/integrations/summary` | `{"integrations":[{"id","title","on":bool,"state":State}]}`, for every role. `on` is whether its screens and tools work now |
 | `GET /api/v1/integrations` | `{"integrations":[Integration]}`, for an operator |
 | `PATCH /api/v1/integrations/{id}` body `{"revision":int,"enabled"?:bool,"settings"?:{}}` | `Integration`. `settings` has only the fields to change. 409 `conflict` when `revision` isn't the newest, 422 when a setting doesn't fit |
-| `POST /api/v1/integrations/{id}/test` body `{"settings"?:{}}` | `{"ok":bool,"health":Health,"detail"}`: asks the service, with these settings if there are any. Nothing is saved |
+| `POST /api/v1/integrations/{id}/test` body `{"settings"?:{}}` | `{"ok":bool,"health":Health,"detail"}`: asks the service, with these settings if there are any. Nothing is saved. `ok` is true for `ok` and `degraded`: it can be turned on. With a value missing in `.env` it is `not_configured`, and `detail` names it |
 
 ```jsonc
 // State = "off" | "needs_setup" | "starting" | "live" | "degraded" | "error". The operator picks on or off; the app works out the rest.
@@ -680,6 +680,8 @@ An integration is an open source project or an outside service that an operator 
   `GEMINI_API_KEY`, and the NSE and BSE prices named in
   `DAILY_PRICES`. `MARKET_PROVIDER=bhavcopy` turns the NSE prices on too, unless `MARKET_SYNC` is false. LightGBM, AI research and live analysis are on too, because
   what they do is older than their switches. Everything else is off.
+- OpenBB and WorldMonitor need an address. Without one, and while the app's prices are made up too, they show made-up figures instead of
+  `needs_setup`: `degraded`, with `synthetic:true` in what they send. Nothing of it is stored, and beside real prices there is no sample.
 - While it is off, its tools are in neither `/tools` nor the chat, its jobs don't run, and its own routes answer 409 `integration_off`.
   `/intelligence/events` is older than this and stays 200 with what is stored.
 

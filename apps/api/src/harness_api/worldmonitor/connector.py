@@ -265,7 +265,8 @@ class WorldMonitorConnector:
 
     async def events(self, *, patient: bool = False) -> Reading[EventsSnapshot]:
         if self._client is None:
-            return Reading(value=None, health=Health.NOT_CONFIGURED, detail=NOT_CONFIGURED)
+            detail = sample.NO_NEWS if self.on_sample else NOT_CONFIGURED
+            return Reading(value=None, health=Health.NOT_CONFIGURED, detail=detail)
         return await self._events.get(patient=patient)
 
     async def close(self) -> None:
