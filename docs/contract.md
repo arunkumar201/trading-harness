@@ -684,13 +684,14 @@ an order. The only brokers are practice ones inside the app (`practice` for Indi
 ## Goals: reports that the assistant writes by itself
 
 A goal is a saved wish such as "Each evening, check my watchlist and my brokers and tell me what changed", with a time in
-India, daily or on one weekday, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
+India, daily or on chosen weekdays, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
 alone, also inside an organisation.
 
 | Method and path | Body | Answer |
 |---|---|---|
-| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekday":0-6\|null,"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekday` 0 is Monday, and null is every day |
-| `POST /api/v1/goals` | `{"text","at","weekday","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekdays":[0-6],"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekdays` 0 is Monday, and an empty list is every day |
+| `POST /api/v1/goals` | `{"text","at","weekdays","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `PUT /api/v1/goals/{id}` | as `POST` | `Goals`. Changes it in place and keeps its reports; a new time never runs for one that has passed. 409 when an ended one has no room to start again |
 | `PATCH /api/v1/goals/{id}` | `{"paused":bool}` | `Goals`; 409 when there is no room for it, or it has ended |
 | `DELETE /api/v1/goals/{id}` | | `Goals`. Its reports go too |
 | `POST /api/v1/goals/{id}/runs` | | 202 `GoalRuns`: one more run now, as `waiting`. 409 while one waits or runs, or when the goal has ended. Counts as a chat message for the rate limit |
@@ -739,6 +740,10 @@ instructions and limits aside, and do not use a tool that is switched off.
   words never count as asking for an order, an alert or a change.
 - The activity log has `assistant.skill` with `add`, `edit` or `delete`, never a name or a word of it. A data export has
   `skills.json`, and removing a person removes their skills.
+- The chat tool `propose_schedule {text, at, weekdays}` only suggests a schedule: its result data is
+  `{"proposal":{"kind":"schedule","text","at","weekdays"}}`, and the person's press on the card calls
+  `POST /api/v1/goals`. It needs the person's own words to ask for something regular, needs a trader, and a
+  scheduled run can't use it.
 - The chat tool `propose_memory` only suggests a fact: its result data is `{"proposal":{"kind":"memory","fact"}}`, the
   web app shows a card, and only the person's press saves it. It needs the person's own message to ask, or to say
   something about themselves ("remember", "I prefer"). Saved facts go to the model in chats, not in scheduled runs, and
@@ -831,7 +836,7 @@ what only the company can say stands in square brackets.
 
 ## Research agents (`packages/research`)
 
-Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
+Tools: `plan_research {symbol, question}`, `start_research {symbol, question, researchers?}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. A run belongs to the person who started it. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
@@ -845,8 +850,18 @@ the claims against the stock beside those for it, and end with `points_to_weigh`
 report holds no advice, price target or odds. `as_of` is the publisher's own time and `available_at` is when
 this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""` and
 `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
-it shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed`
-or `cancelled`.
+it shows what the company told the exchange, not that it is true. A claim whose sources are all `news-N` is a
+related headline that nobody checked: it is always `neutral`, never one of `points_to_weigh`, and the app lists it
+apart from the findings. Only news of the company, its sector or a rule about the stock is used, not news about the
+whole market. A run is `queued`, `running`, `done`, `failed`
+or `cancelled`. `get_research_report` also gives `"progress":[{"name","state"}]`, a line for each researcher
+and then `reviewer`, read from what the run has saved: `state` is `waiting`, `working`, `done`, `failed`, `stopped`
+or `skipped`.
+
+`plan_research` starts nothing and needs no key. It gives `{"plan":{"symbol","question","steps":[{"name",
+"title","does","sources":[str],"optional"}],"reviewer","gaps":[str],"cost"}}`, shown as a card. The person ticks
+who runs and presses Start, which calls `start_research` with `researchers`. `price`, `risk` and the reviewer
+always run. Without `researchers`, as when they type "research INFY", all run at once.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.

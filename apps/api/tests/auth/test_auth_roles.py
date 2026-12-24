@@ -359,6 +359,7 @@ async def test_a_script_is_a_trader(connect: Connect) -> None:
 # Every tool the app has is in one of these two. A new one fails the test until someone decides.
 READS: dict[str, dict[str, Any]] = {
     "list_instruments": {},
+    "plan_research": {"symbol": "ZELQORA"},
     "get_price_history": {"symbol": "ZELQORA"},
     "get_market_overview": {},
     "get_market_regime": {},
@@ -401,6 +402,7 @@ WRITES: dict[str, dict[str, Any]] = {
     "propose_watchlist_change": {},
     "load_skill": {"name": "none"},
     "propose_memory": {"fact": "I am patient."},
+    "propose_schedule": {"text": "Check my watchlist"},
 }
 
 

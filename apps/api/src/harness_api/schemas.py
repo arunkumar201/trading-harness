@@ -1479,7 +1479,7 @@ class GoalView(BaseModel):
     id: str
     text: str
     at: str = Field(description="India time, such as `18:00`.")
-    weekday: int | None = Field(description="0 is Monday. Null: every day.")
+    weekdays: list[int] = Field(description="0 is Monday. Empty: every day.")
     ends_on: date = Field(description="The last day it runs.")
     created_at: datetime
     state: Literal["active", "paused", "ended"]
@@ -1495,7 +1495,9 @@ class GoalList(BaseModel):
 class GoalRequest(_Body):
     text: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=1000)]
     at: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$", description="India time.")
-    weekday: int | None = Field(ge=0, le=6, description="0 is Monday. Null: every day.")
+    weekdays: list[Annotated[int, Field(ge=0, le=6)]] = Field(
+        max_length=7, description="0 is Monday. Empty: every day."
+    )
     ends_on: date = Field(description="At most 90 days from today.")
 
 

@@ -2,7 +2,14 @@ import { formatDate, formatInr, formatPercent } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
 import { ApiError } from "../../client";
-import type { ResearchReport, ResearchSide, ResearchStatus, ToolResult } from "../../types";
+import type {
+  ResearchPlan,
+  ResearchReport,
+  ResearchSide,
+  ResearchStatus,
+  ResearchStep,
+  ToolResult,
+} from "../../types";
 import { sampleEvents } from "../events";
 import { newId } from "../ids";
 import type { SampleMarket } from "../market/market";
@@ -21,6 +28,8 @@ interface SavedRun {
   question: string;
   created_at: string;
   cancelled: boolean;
+  /** Researchers the person left out. */
+  skip?: string[];
 }
 
 const QUEUED_MS = 1000;
@@ -31,6 +40,8 @@ const SOURCE = "Research agents";
 const areRuns = (value: unknown): value is SavedRun[] =>
   Array.isArray(value) && value.every((run) => isRecord(run) && typeof run["run_id"] === "string");
 
+const RESEARCHERS = ["price", "market", "company", "news", "risk"];
+const ALWAYS = new Set(["price", "risk"]);
 const refused = (message: string): ApiError => new ApiError("tool_error", message, 400);
 
 export class SampleResearch {
@@ -47,14 +58,44 @@ export class SampleResearch {
     this.runs = this.store.load() ?? [];
   }
 
-  start({ symbol, question = "" }: { symbol: string; question?: string }): ToolResult {
-    if (!this.market.has(symbol)) throw refused(`There is no stock called ${symbol} here.`);
+  plan({ symbol, question = "" }: { symbol: string; question?: string }): ToolResult {
+    this.check(symbol);
+    const plan: ResearchPlan = {
+      symbol,
+      question: question.trim(),
+      steps: RESEARCHERS.map((name) => ({
+        name,
+        title: `${name.charAt(0).toUpperCase()}${name.slice(1)}`,
+        does: "Reads the sample data",
+        sources: ["Simulated prices"],
+        optional: !ALWAYS.has(name),
+      })),
+      reviewer: "A reviewer then checks every claim.",
+      gaps: ["This sample uses made-up data and no AI model."],
+      cost: "Free: no AI model is used.",
+    };
+    return { ...this.result(`A research plan for ${labelOf(symbol)}.`), data: { plan } };
+  }
+
+  start({
+    symbol,
+    question = "",
+    researchers,
+  }: {
+    symbol: string;
+    question?: string;
+    researchers?: string[];
+  }): ToolResult {
+    this.check(symbol);
     const run: SavedRun = {
       run_id: newId("sample-research"),
       symbol,
       question: question.trim(),
       created_at: new Date(this.now()).toISOString(),
       cancelled: false,
+      skip: researchers
+        ? RESEARCHERS.filter((name) => !ALWAYS.has(name) && !researchers.includes(name))
+        : [],
     };
     this.save([run, ...this.runs].slice(0, MAX_RUNS));
     return this.answer(`Research on ${labelOf(symbol)} started. Run id ${run.run_id}.`, run);
@@ -75,7 +116,8 @@ export class SampleResearch {
     const run = this.require(run_id);
     const status = this.status(run_id);
     if (status !== "done") {
-      return this.answer(`Research on ${labelOf(run.symbol)} is ${status}.`, run);
+      const answer = this.answer(`Research on ${labelOf(run.symbol)} is ${status}.`, run);
+      return { ...answer, data: { ...answer.data, progress: this.progress(run) } };
     }
     const report = this.write(run);
     const { data, ...rest } = this.answer(
@@ -101,6 +143,25 @@ export class SampleResearch {
     const age = this.now() - Date.parse(created_at);
     if (age < QUEUED_MS) return "queued";
     return age < DONE_MS ? "running" : "done";
+  }
+
+  /** One researcher a second finishes, so the list is seen to move. */
+  private progress({ run_id, created_at, skip = [] }: SavedRun): ResearchStep[] {
+    const status = this.status(run_id);
+    const done = Math.floor((this.now() - Date.parse(created_at) - QUEUED_MS) / 1000);
+    const unfinished = status === "running" ? "working" : "waiting";
+    const steps: ResearchStep[] = RESEARCHERS.map((name, index) => ({
+      name,
+      state: skip.includes(name)
+        ? "skipped"
+        : status === "cancelled"
+          ? "stopped"
+          : index < done
+            ? "done"
+            : unfinished,
+    }));
+    const review = status === "cancelled" ? "stopped" : "waiting";
+    return [...steps, { name: "reviewer", state: review }];
   }
 
   private write({ symbol, question, created_at }: SavedRun): ResearchReport {
@@ -178,6 +239,10 @@ export class SampleResearch {
       points_to_weigh: points,
       synthetic: true,
     };
+  }
+
+  private check(symbol: string): void {
+    if (!this.market.has(symbol)) throw refused(`There is no stock called ${symbol} here.`);
   }
 
   private require(id: string): SavedRun {

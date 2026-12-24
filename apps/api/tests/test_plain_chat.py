@@ -305,3 +305,12 @@ async def test_a_retry_takes_the_place_of_the_last_answer(client: Client) -> Non
     assert await retry("/portfolio") == ["/market", "/portfolio"]
     # Not the last question, so nothing is forgotten.
     assert await retry("/market") == ["/market", "/portfolio", "/market"]
+
+
+async def test_a_schedule_is_only_suggested(client: Client) -> None:
+    events = await client.ask("Every weekday at 6pm check my watchlist and tell me what changed")
+    (end,) = [data for kind, data in events if kind == "tool_end"]
+    proposal = end["result"]["data"]["proposal"]  # type: ignore[index]
+    assert end["ok"] is True and proposal["kind"] == "schedule"
+    assert (proposal["at"], proposal["weekdays"]) == ("18:00", [0, 1, 2, 3, 4])
+    assert (await client.get("/api/v1/goals")).json()["goals"] == []

@@ -19,8 +19,9 @@ from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import Specialist
 from harness_research.checkpoint import Checkpoint, Journal, LostRun, RunTool
 from harness_research.model import Model
-from harness_research.news import NewsSource
+from harness_research.news import NewsSource, SampleNews
 from harness_research.orchestrator import Orchestrator, build_report
+from harness_research.plan import ALWAYS, research_plan
 from harness_research.store_interface import Isolation, RunStore
 from harness_research.types import Limits, Report, RunRecord, RunRequest, RunStatus
 
@@ -86,13 +87,37 @@ class ResearchService:
         self._isolation = isolation or Isolation()
         self._use = use
 
-    async def start(self, symbol: str, question: str = "") -> tuple[RunRecord, bool]:
-        """Queue research on one stock. ``(run, False)`` if this caller's same request
-        is already waiting."""
+    async def _known(self, symbol: str) -> str:
         symbol = symbol.strip().upper()
         found = await self._run_tool("list_instruments", {"query": symbol, "limit": 5000})
         if not any(row["symbol"] == symbol for row in found.data["instruments"]):
             raise ToolError(f"There is no stock called {symbol} here. list_instruments lists them.")
+        return symbol
+
+    async def plan(self, symbol: str, question: str = "") -> dict[str, Any]:
+        """What :meth:`start` would do. Nothing is started or counted."""
+        return {
+            "symbol": await self._known(symbol),
+            "question": " ".join(question.split()),
+            **research_plan(
+                self._names,
+                self.limits,
+                has_model=self.model is not None,
+                sample_news=isinstance(self.news, SampleNews),
+            ),
+        }
+
+    async def start(
+        self, symbol: str, question: str = "", researchers: Sequence[str] | None = None
+    ) -> tuple[RunRecord, bool]:
+        """Queue research on one stock. ``(run, False)`` if this caller's same request
+        is already waiting. ``researchers`` leaves the others out; price and risk always run."""
+        symbol = await self._known(symbol)
+        skip = [
+            name
+            for name in self._names
+            if researchers is not None and name not in researchers and name not in ALWAYS
+        ]
         async with self._use() as use:
             record, created = await self.store.create(
                 RunRequest(symbol=symbol, question=" ".join(question.split())),
@@ -100,9 +125,33 @@ class ResearchService:
                 max_per_day=self._max_per_day,
                 trace_id=self._trace_id(),
                 requested_by=self.requester(),
+                skip=skip,
             )
             use.counts = created
         return record, created
+
+    def progress(self, record: RunRecord) -> list[dict[str, str]]:
+        """How far each researcher and the reviewer are, from what the run has saved."""
+        checkpoint = Checkpoint.model_validate(record.state)
+        running = record.status is RunStatus.RUNNING
+        unfinished = "stopped" if record.status.finished else "working" if running else "waiting"
+
+        def state(name: str) -> str:
+            if name in checkpoint.skip:
+                return "skipped"
+            found = checkpoint.findings.get(name)
+            if found is None:
+                return unfinished
+            return "failed" if found.failed else "done"
+
+        rows = [{"name": name, "state": state(name)} for name in self._names]
+        # The reviewer only starts once every researcher is in.
+        reviewing = all(n in checkpoint.findings or n in checkpoint.skip for n in self._names)
+        if checkpoint.review is not None:
+            review = "done"
+        else:
+            review = unfinished if reviewing or record.status.finished else "waiting"
+        return [*rows, {"name": "reviewer", "state": review}]
 
     async def work(self, stop: asyncio.Event, *, concurrency: int = 2, idle: float = 1.0) -> None:
         """Run queued research until ``stop`` is set. The app's worker process calls this.

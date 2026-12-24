@@ -4,7 +4,11 @@ import { ApiError } from "./client";
 import { useApi } from "./context";
 import { researchAnswer, researchRuns, researchState } from "./http/analyst-shapes";
 import { runTool } from "./tool-queries";
-import type { ResearchStatus } from "./types";
+import type { ResearchClaim, ResearchStatus } from "./types";
+
+/** A claim that rests on headlines alone. It is shown apart and never as a finding. */
+export const isHeadline = ({ sources }: ResearchClaim): boolean =>
+  sources.length > 0 && sources.every((id) => id.startsWith("news-"));
 
 /** Research has no endpoints of its own. It is four tools, run by name. */
 
@@ -62,7 +66,7 @@ export const useStartResearch = () => {
   const api = useApi();
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (args: { symbol: string; question: string }) =>
+    mutationFn: (args: { symbol: string; question: string; researchers?: string[] }) =>
       runTool(api, "start_research", args, researchState, {}),
     onSettled: () => client.invalidateQueries({ queryKey: keys.runs }),
   });

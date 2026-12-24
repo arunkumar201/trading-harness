@@ -2,7 +2,9 @@ import {
   RESEARCH_CONFIDENCES,
   RESEARCH_SIDES,
   RESEARCH_STATUSES,
+  RESEARCH_STEP_STATES,
   type ResearchAnswer,
+  type ResearchPlan,
   type ResearchReport,
   type ResearchRun,
   type ResearchStatus,
@@ -20,6 +22,15 @@ export const researchRuns = object<{ runs: ResearchRun[] }>({
 export const researchState = object<{ run_id: string; status: ResearchStatus }>({
   run_id: text,
   status,
+});
+
+export const researchPlan = object<ResearchPlan>({
+  symbol: text,
+  question: text,
+  steps: list(object({ name: text, title: text, does: text, sources: list(text), optional: flag })),
+  reviewer: text,
+  gaps: list(text),
+  cost: text,
 });
 
 const report = object<ResearchReport>({
@@ -56,7 +67,10 @@ const report = object<ResearchReport>({
   synthetic: flag,
 });
 
+const progress = withDefault(list(object({ name: text, state: oneOf(RESEARCH_STEP_STATES) })), []);
+
 export const researchAnswer: Decode<ResearchAnswer> = (value, path) => {
   const state = researchState(value, path);
-  return { ...state, report: state.status === "done" ? report(value, path) : null };
+  const steps = object<Pick<ResearchAnswer, "progress">>({ progress })(value, path);
+  return { ...state, ...steps, report: state.status === "done" ? report(value, path) : null };
 };

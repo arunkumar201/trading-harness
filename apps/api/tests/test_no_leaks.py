@@ -35,6 +35,12 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /alert-targets/{channel}/test": {},
     "POST /brokers/{broker}/connect": {},
     "POST /brokers/{broker}/callback": {"state": "x", "code": "x"},
+    "PUT /goals/{goal_id}": {
+        "text": "Check it",
+        "at": "18:00",
+        "weekdays": [],
+        "ends_on": "2099-01-01",
+    },
     "PATCH /goals/{goal_id}": {"paused": True},
     "POST /goals/{goal_id}/runs": {},
 }
@@ -80,7 +86,7 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     login = await post("/brokers/practice/connect", {})
     await post("/brokers/practice/callback", {"state": login["state"], "code": "practice"})
     today = client.services.goals._clock().date().isoformat()
-    goal = {"text": f"{MARK} my watchlist", "at": "18:00", "weekday": None, "ends_on": today}
+    goal = {"text": f"{MARK} my watchlist", "at": "18:00", "weekdays": [], "ends_on": today}
     goals = (await post("/goals", goal))["goals"]
     sessions = (await client.get(f"{V1}/account/sessions")).json()["sessions"]
     addresses = {

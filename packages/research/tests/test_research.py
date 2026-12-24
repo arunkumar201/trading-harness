@@ -34,6 +34,7 @@ from harness_research import (
 )
 from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import Desk, Specialist
+from harness_research.asked import read_permission
 from harness_research.checkpoint import Findings
 from harness_research.claims import unsupported_figure
 from harness_research.news import NewsFeed, NewsItem
@@ -657,6 +658,7 @@ async def test_research_tools_through_the_registry(store: SqlRunStore) -> None:
     assert "simulate" not in effects.values()
 
     calls: dict[str, dict[str, Any]] = {
+        "plan_research": {"symbol": SYMBOL},
         "start_research": {"symbol": SYMBOL},
         "get_research_report": {"run_id": run_id},
         "list_research_runs": {},
@@ -929,3 +931,67 @@ async def test_the_right_digits_in_the_wrong_unit_are_a_wrong_number(claim: str)
 )
 async def test_the_same_amount_in_another_unit_is_right(claim: str) -> None:
     assert unsupported_figure(claim, [MONEY]) is None
+
+
+# --- progress ---------------------------------------------------------------------------------
+
+
+async def test_a_runs_progress_is_read_from_what_was_saved(store: SqlRunStore) -> None:
+    research = service(store, None)
+    connector = AnalystConnector(research, Tools().run)
+    registry = ToolRegistry([connector])
+    record, _ = await research.start(SYMBOL)
+
+    waiting = await registry.run("get_research_report", {"run_id": record.id})
+    assert {s["state"] for s in waiting.data["progress"]} == {"waiting"}
+    assert [s["name"] for s in waiting.data["progress"]] == [
+        "price", "market", "company", "news", "risk", "reviewer",
+    ]  # fmt: skip
+
+    claimed = await store.claim("worker-1", lease_seconds=30)
+    assert claimed
+    assert await store.save_state(
+        record.id, "worker-1", {"findings": {"price": {}, "news": {"failed": "No news."}}}
+    )
+    running = await registry.run("get_research_report", {"run_id": record.id})
+    states = {s["name"]: s["state"] for s in running.data["progress"]}
+    assert states == {
+        "price": "done", "news": "failed", "market": "working", "company": "working",
+        "risk": "working", "reviewer": "waiting",
+    }  # fmt: skip
+
+
+# --- a plan the person approves ---------------------------------------------------------------
+
+
+async def test_a_plan_starts_nothing_and_names_steps_gaps_and_cost(store: SqlRunStore) -> None:
+    research = service(store, None)
+    registry = ToolRegistry([AnalystConnector(research, Tools().run)])
+
+    plan = (await registry.run("plan_research", {"symbol": "zelqora"})).data["plan"]
+
+    assert [s["name"] for s in plan["steps"]] == ["price", "market", "company", "news", "risk"]
+    assert [s["name"] for s in plan["steps"] if not s["optional"]] == ["price", "risk"]
+    assert plan["cost"].startswith("Free") and any("No AI model" in g for g in plan["gaps"])
+    assert not await store.list_recent()
+
+
+async def test_only_the_chosen_researchers_run_and_price_and_risk_always_do(
+    store: SqlRunStore,
+) -> None:
+    research = service(store, None)
+    record, _ = await research.start(SYMBOL, researchers=["news"])
+    assert await research.run_one("worker-1")
+    done = await store.get(record.id)
+
+    assert done and done.status is RunStatus.DONE and done.report
+    assert {c.agent for c in done.report.claims} == {"price", "news", "risk"}
+    assert "Left out of this run, as you chose: market, company." in done.report.warnings
+    assert not any("did not finish" in w for w in done.report.warnings)
+    skipped = {s["name"] for s in research.progress(done) if s["state"] == "skipped"}
+    assert skipped == {"market", "company"}
+
+
+def test_asking_for_a_plan_starts_nothing() -> None:
+    for words in ("plan research on ZELQORA", "research plan for ZELQORA"):
+        assert not read_permission(words, {"ZELQORA": ""}).starts

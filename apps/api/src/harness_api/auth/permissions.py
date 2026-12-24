@@ -88,6 +88,7 @@ PERMISSIONS: tuple[Permission, ...] = (
         _T,
         (
             "POST /goals",
+            "PUT /goals/{goal_id}",
             "PATCH /goals/{goal_id}",
             "DELETE /goals/{goal_id}",
             "POST /goals/{goal_id}/runs",

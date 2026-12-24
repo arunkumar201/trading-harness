@@ -2,7 +2,7 @@ import { PanelRightOpenIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import { errorMessage } from "@/api/client";
-import { isActive, useCancelResearch, useResearchReport } from "@/api/research-queries";
+import { isActive, isHeadline, useCancelResearch, useResearchReport } from "@/api/research-queries";
 import { useRefusal } from "@/api/roles";
 import type { ResearchClaim, ResearchReport, ResearchSide, ResearchSource } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
@@ -15,6 +15,7 @@ import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 import { openDrawer } from "@/workspace/drawer-store";
 
+import { ResearchProgress } from "./progress";
 import { STATUS_WORDS } from "./status-words";
 
 /** What the backend and the sample write in place of a model's name. */
@@ -48,6 +49,7 @@ export function ReportView({ id }: { id: string }) {
           <p className="max-w-prose break-words text-muted-foreground">
             <bdi>{withPlainDates(data.summary)}</bdi>
           </p>
+          <ResearchProgress steps={data.data.progress} />
           {isActive(status) && <StopButton id={id} />}
         </div>
       )}
@@ -94,7 +96,9 @@ function Report({ runId, report }: { runId: string; report: ResearchReport }) {
   // The note says it already, in the same words.
   const noModelWarning = hasModel ? undefined : report.warnings.find(isAboutNoModel);
   const limits = report.warnings.filter((warning) => warning !== noModelWarning);
-  const claimsOn = (side: ResearchSide) => report.claims.filter((claim) => claim.side === side);
+  const headlines = report.claims.filter(isHeadline);
+  const claimsOn = (side: ResearchSide) =>
+    report.claims.filter((claim) => claim.side === side && !isHeadline(claim));
   const other = claimsOn("neutral");
   const shared = { sources: report.sources, sourceId };
   return (
@@ -152,6 +156,11 @@ function Report({ runId, report }: { runId: string; report: ResearchReport }) {
       {other.length > 0 && (
         <Section title="Neither for nor against">
           <Claims label="Other claims" claims={other} {...shared} />
+        </Section>
+      )}
+      {headlines.length > 0 && (
+        <Section title="Related headlines, not checked">
+          <Claims label="Related headlines" claims={headlines} {...shared} />
         </Section>
       )}
       {report.points_to_weigh.length > 0 && (
