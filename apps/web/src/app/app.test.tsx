@@ -52,7 +52,7 @@ it("shows the landing page to signed-out visitors at / and routes /workspace to 
     .mockResolvedValueOnce(LOCKED)
     .mockResolvedValue({ required: true, authenticated: true, role: "trader", name: "asha" });
   const user = open({ getSession, signIn: async () => {} });
-  expect(await screen.findByRole("heading", { name: /AI market intelligence/i })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: /Test a trade idea/i })).toBeVisible();
   const signInLink = screen.getAllByRole("link", { name: "Sign in" })[0];
   expect(signInLink).toBeDefined();
   if (signInLink) await user.click(signInLink);
@@ -332,4 +332,15 @@ it("opens the address that was asked for after the sign-in, and never puts the p
     screen_text: "tata",
   });
   expect(window.location.href).not.toContain("secret");
+});
+
+it("shows the public pages without a sign-in, and a 404 for an address no screen has", async () => {
+  history.replaceState(null, "", "/pricing");
+  open({ getSession: async () => LOCKED });
+  expect(await screen.findByRole("heading", { level: 1, name: /pric|plan/i })).toBeVisible();
+  cleanup();
+  history.replaceState(null, "", "/no-such-page");
+  open({ getSession: async () => LOCKED });
+  expect(await screen.findByRole("heading", { level: 1 })).toBeVisible();
+  expect(window.location.pathname).toBe("/no-such-page");
 });
