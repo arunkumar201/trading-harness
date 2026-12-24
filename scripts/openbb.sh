@@ -39,6 +39,7 @@ case "${1:-start}" in
   start)
     install
     check
+    scripts/setup.sh --env-only
     env_fill "$ROOT/.env" OPENBB_URL "http://127.0.0.1:$PORT"
     env_fill "$ROOT/.env" OPENBB_USERNAME harness
     env_fill "$ROOT/.env" OPENBB_PASSWORD "$(random_secret)"
