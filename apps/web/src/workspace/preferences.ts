@@ -243,6 +243,8 @@ interface Intents {
   alertDraft: { id: number; symbol: string; side: "above" | "below"; level: number } | null;
   /** The view of Positions to open. It lives in the address, so `use-url-sync.ts` puts it there. */
   portfolio: { view: PortfolioView } | null;
+  /** The screen of the Integrations panel to open. Its place is in the address too. */
+  integration: { id: string } | null;
   /** The drawing tool in hand. The next press on the chart places a point with it. */
   drawTool: DrawingKind | null;
   openPanel: (id: AnyPanel | OldPanel) => void;
@@ -252,6 +254,7 @@ interface Intents {
   openAlert: (alert: { symbol: string; side: "above" | "below"; level: number }) => void;
   openBacktest: (id: string) => void;
   openResearch: (id: string) => void;
+  openIntegration: (id: string) => void;
 }
 
 let nextId = 1;
@@ -264,6 +267,7 @@ export const useIntents = create<Intents>()((set) => ({
   panel: null,
   alertDraft: null,
   portfolio: null,
+  integration: null,
   drawTool: null,
   openPanel: (asked) => {
     const { panel: id, portfolio: view } = placeOf(asked);
@@ -295,5 +299,9 @@ export const useIntents = create<Intents>()((set) => ({
   openResearch: (researchId) => {
     set({ researchId, panel: { id: "research" } });
     reveal("research");
+  },
+  openIntegration: (id) => {
+    set({ integration: { id }, panel: { id: "integrations" } });
+    reveal("integrations");
   },
 }));

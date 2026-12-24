@@ -1,5 +1,6 @@
 import { cleanName, LAYOUT_VERSION } from "@/api/layout";
 import type { Layout } from "@/api/types";
+import { PANEL_PARAM as INTEGRATION_PANEL_PARAM } from "@/features/integrations/url-params";
 import { INDICATORS, useChartSettings, type IndicatorSettings } from "@/features/chart/settings";
 
 import { isPanelId } from "../panels";
@@ -24,10 +25,17 @@ const byPlace =
   (a: string, b: string): number =>
     order.indexOf(a) - order.indexOf(b);
 
+/** The screen that the Integrations panel shows. It is kept in the address alone. */
+const integrationNow = (): string | null =>
+  INTEGRATION_PANEL_PARAM.parse(
+    new URLSearchParams(window.location.search).get("integration_panel") ?? "",
+  );
+
 /** The screen as it is now. */
 export function currentLayout(name: string): Layout {
   const { leftTab, dockTab, rightTab, dockPinned, sections, timeframe } = usePreferences.getState();
   const { style, indicators } = useChartSettings.getState();
+  const integration = integrationNow();
   return {
     version: LAYOUT_VERSION,
     name: cleanName(name),
@@ -35,7 +43,7 @@ export function currentLayout(name: string): Layout {
     sizes: readSizes(),
     chart: { timeframe, style, indicators },
     // The tabs of the dock are a place too: which ones stand in the row, and in which order.
-    sections: { ...sections, dock: dockPinned },
+    sections: { ...sections, dock: dockPinned, ...(integration && { integration: [integration] }) },
   };
 }
 
@@ -57,6 +65,8 @@ export function applyLayout({ panels, sizes, chart, sections }: Layout): string[
     style: chart.style ?? style,
     indicators: { ...indicators, ...wanted },
   }));
+  const integration = sections?.["integration"]?.[0];
+  if (integration) useIntents.setState({ integration: { id: integration } });
   const arrangement = readArrangement(sections);
   const pinned = sections?.["dock"];
   usePreferences.setState({

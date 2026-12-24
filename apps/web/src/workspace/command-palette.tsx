@@ -4,7 +4,7 @@ import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
-import { useInstruments, useLayouts, useSession } from "@/api/queries";
+import { useInstruments, useIntegrations, useLayouts, useSession } from "@/api/queries";
 import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
@@ -14,6 +14,7 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { INTEGRATION_PANELS } from "@/features/integrations/panels";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat, useAssistantView } from "@/features/chat";
 import { navigate } from "@/lib/route";
@@ -210,7 +211,8 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const removeFromWatchlist = usePreferences((state) => state.removeFromWatchlist);
   const { style, indicators, setStyle, setIndicator } = useChartSettings();
   const layouts = useLayouts().data ?? [];
-  const { openPanel, openTicket, startDrawing } = useIntents();
+  const { openPanel, openTicket, startDrawing, openIntegration } = useIntents();
+  const integrations = useIntegrations().data;
   const canSignOut = useSession().data?.required;
   const isAllowed = useIsAllowed();
   const openAssistant = useAssistantView().open;
@@ -226,6 +228,16 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       () => {
         openPanel(id);
         focusPanel(placeOf(id).panel);
+      },
+    ]),
+    // One that is off is found through Integrations, where its screen says what to do about it.
+    ...INTEGRATION_PANELS.filter(({ id }) =>
+      integrations?.some((item) => item.id === id && item.on),
+    ).map(({ id, title }): [string, () => void] => [
+      `Open ${title}`,
+      () => {
+        openIntegration(id);
+        focusPanel("integrations");
       },
     ]),
     ...DRAW.map(([kind, title]): [string, () => void] => [title, () => startDrawing(kind)]),
