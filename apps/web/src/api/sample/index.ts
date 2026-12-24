@@ -219,6 +219,13 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     listIntegrations: noAdmin,
     changeIntegration: noAdmin,
     testIntegration: noAdmin,
+    listModels: noAdmin,
+    getModel: noAdmin,
+    trainModel: noAdmin,
+    cancelTraining: noAdmin,
+    moveModel: noAdmin,
+    listExperiments: noAdmin,
+    getExperiment: noAdmin,
   };
   return api;
 }
