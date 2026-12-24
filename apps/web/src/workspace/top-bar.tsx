@@ -3,7 +3,7 @@ import { LayoutDashboardIcon, MoonIcon, SearchIcon, SparklesIcon, SunIcon } from
 import { Button } from "@/components/ui/button";
 import { useAssistantView } from "@/features/chat";
 import { SignedInAs } from "@/features/session/signed-in-as";
-import { AccountStrip } from "@/features/trading";
+import { TradingControls } from "@/features/trading";
 
 import { openLayouts } from "./layouts/dialog-store";
 import { openPalette } from "./palette-store";
@@ -18,8 +18,9 @@ export function TopBar() {
   const assistant = useAssistantView();
   const setTheme = usePreferences((state) => state.setTheme);
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-3">
-      <h1 className="hidden font-semibold whitespace-nowrap lg:block">Trading harness</h1>
+    <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-3">
+      {/* Only for a screen reader on a phone, which has no room for it. */}
+      <h1 className="sr-only font-semibold whitespace-nowrap lg:not-sr-only">Trading harness</h1>
       <Button
         variant="outline"
         size="sm"
@@ -45,7 +46,7 @@ export function TopBar() {
       <StatusMenu />
       <SignedInAs className="hidden max-w-40 truncate whitespace-nowrap sm:block" />
       <div className="ml-auto min-w-0">
-        <AccountStrip />
+        <TradingControls />
       </div>
       <Button
         variant="ghost"

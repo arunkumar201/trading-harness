@@ -3,10 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 
 import { SpacerRow } from "@/components/spacer-row";
 import { useWatchSymbols } from "@/live/hooks";
+import { useRowHeight } from "@/workspace/density";
 import { usePreferences } from "@/workspace/preferences";
 
 import type { ScreenerItem, Sort } from "./screen";
-import { ROW_HEIGHT, ScreenerTableRow } from "./screener-row";
+import { ScreenerTableRow } from "./screener-row";
 import { TableHeader } from "./table-header";
 import { useDebounced } from "./use-debounced";
 
@@ -36,17 +37,21 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
   const watchlist = usePreferences((state) => state.watchlist);
   const watched = useMemo(() => new Set(watchlist), [watchlist]);
 
+  const rowHeight = useRowHeight();
+
   // Its functions go only to handlers and effects here, never to a memoised row.
   // oxlint-disable-next-line react/incompatible-library
   const virtualizer = useVirtualizer({
     count: items.length,
     getScrollElement: () => scroller.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
     getItemKey: (index) => items[index]?.symbol ?? index,
     overscan: 8,
     // The header stays on top and covers this much of the list.
     scrollPaddingEnd: HEADER_HEIGHT,
   });
+  // It keeps the heights that it knew. Ask again when the person chooses another density.
+  useEffect(() => virtualizer.measure(), [virtualizer, rowHeight]);
   const rows = virtualizer.getVirtualItems();
   const visible = rows.flatMap(({ index }) => items[index]?.symbol ?? []);
 
@@ -71,7 +76,7 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
 
   const onKeyDown = useCallback(
     (event: KeyboardEvent, index: number) => {
-      const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / ROW_HEIGHT) - 1);
+      const page = Math.max(1, Math.floor((scroller.current?.clientHeight ?? 0) / rowHeight) - 1);
       const last = items.length - 1;
       const targets: Record<string, number> = {
         ArrowUp: index - 1,
@@ -92,7 +97,7 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
       pendingFocus.current = symbol;
       setFocused(symbol);
     },
-    [items, virtualizer],
+    [items, rowHeight, virtualizer],
   );
 
   const tabbable =

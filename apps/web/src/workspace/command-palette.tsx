@@ -27,28 +27,29 @@ import { closePalette, openPalette, usePalette } from "./palette-store";
 import {
   useIntents,
   usePreferences,
-  type DockTab,
+  placeOf,
+  type AnyPanel,
   type DrawingKind,
-  type FixedPanel,
-  type LeftTab,
+  type OldPanel,
 } from "./preferences";
 
-const PANELS: [LeftTab | DockTab | FixedPanel, string][] = [
+const PANELS: [AnyPanel | OldPanel, string][] = [
   ["chart", "Chart"],
   ["trade", "Trade"],
   ["chat", "Chat"],
   ["watchlist", "Watchlist"],
   ["screener", "Screener"],
+  ["movers", "Movers"],
   ["positions", "Positions"],
   ["performance", "Performance"],
   ["orders", "Orders"],
-  ["risk", "Risk"],
+  ["risk", "Limits"],
   ["alerts", "Alerts"],
-  ["predictions", "Predictions"],
+  ["predictions", "AI view"],
   ["backtests", "Backtests"],
   ["research", "Research"],
   ["news", "News"],
-  ["audit", "Audit"],
+  ["audit", "Activity"],
   ["data", "Data"],
 ];
 
@@ -120,7 +121,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
         `Open ${title}`,
         () => {
           openPanel(id);
-          focusPanel(id);
+          focusPanel(placeOf(id).panel);
         },
       ],
     ),

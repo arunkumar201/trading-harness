@@ -1,13 +1,12 @@
 import { useCallback, useMemo } from "react";
 
-import { useInstruments } from "@/api/queries";
+import { useAccountIsSample, useInstruments } from "@/api/queries";
 import { EmptyState } from "@/components/panel-states";
+import { SamplePricesBadge } from "@/components/sample-prices-badge";
 import { useWatchSymbols } from "@/live/hooks";
 import { usePreferences } from "@/workspace/preferences";
 
 import { AddSymbol } from "./add-symbol";
-import { MarketLine } from "./market-line";
-import { RegimeLine } from "./regime-line";
 import { useRowControls } from "./use-row-controls";
 import { WatchlistRow } from "./watchlist-row";
 
@@ -16,6 +15,7 @@ export function WatchlistPanel() {
   const selected = usePreferences((state) => state.symbol);
   const setSymbol = usePreferences((state) => state.setSymbol);
   const addToWatchlist = usePreferences((state) => state.addToWatchlist);
+  const saidAbove = useAccountIsSample();
   const { data } = useInstruments();
   const names = useMemo(
     () => new Map(data?.instruments.map(({ symbol, name }) => [symbol, name])),
@@ -38,9 +38,8 @@ export function WatchlistPanel() {
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <MarketLine />
-      <RegimeLine />
       <AddSymbol watchlist={watchlist} inputRef={rows.addRef} onPick={pick} />
+      {!saidAbove && <SamplePricesBadge className="mx-3 my-0.5 self-start" />}
       {watchlist.length ? (
         <ul
           ref={rows.listRef}

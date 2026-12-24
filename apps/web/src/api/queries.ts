@@ -200,6 +200,14 @@ export const useAccount = <T = AccountSnapshot>(select?: (account: AccountSnapsh
   });
 };
 
+const selectSynthetic = (account: AccountSnapshot) => account.synthetic;
+
+/**
+ * Whether the account strip already says that everything is a sample. A panel with sample data then
+ * needs no badge of its own.
+ */
+export const useAccountIsSample = (): boolean => useAccount(selectSynthetic).data === true;
+
 /**
  * Orders from before the ones that the account carries. The account is what follows a waiting order
  * closely, so this looks again only now and then.

@@ -45,12 +45,13 @@ export const WatchlistRow = memo(function WatchlistRow({
         onClick={() => onSelect(symbol)}
         onFocus={() => onFocus(symbol)}
         onKeyDown={(event) => onKeyDown(event, symbol)}
-        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] gap-x-2 py-1 pr-1 pl-3 text-left outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+        className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 py-1 pr-1 pl-3 text-left outline-none compact:min-h-(--row) compact:grid-cols-[minmax(0,1fr)_auto_3.75rem] compact:py-0 compact:text-xs focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
       >
         <SymbolName symbol={symbol} className="font-semibold" />
         <LivePrice symbol={symbol} className="text-right" />
-        <span className="flex min-w-0 items-center gap-1.5">
-          <span className="truncate text-xs text-muted-foreground">{name}</span>
+        {/* Close together, the marks have a line of their own, and only while there are any. */}
+        <span className="flex min-w-0 items-center gap-1.5 compact:col-span-3 compact:row-start-2">
+          <span className="truncate text-xs text-muted-foreground compact:sr-only">{name}</span>
           <PriceMarks symbol={symbol} className="ml-auto" />
           <CloseNote symbol={symbol} className="ml-auto shrink-0" />
         </span>

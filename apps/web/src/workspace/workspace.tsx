@@ -2,8 +2,10 @@ import { useEffect } from "react";
 
 import { AlertWatcher } from "@/features/alerts";
 import { AssistantPage, useAssistantView } from "@/features/chat";
+import { AccountFigures, StopBar } from "@/features/trading";
 
 import { CommandPalette } from "./command-palette";
+import { useDensity } from "./density";
 import { DesktopLayout } from "./desktop-layout";
 import { LayoutsDialog } from "./layouts/layouts-dialog";
 import { NarrowLayout } from "./narrow-layout";
@@ -16,11 +18,15 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const wide = useMediaQuery("(min-width: 1024px)");
   const isReady = useUrlSync(wide);
   useEffect(followOtherTabs, []);
+  useDensity();
   const assistant = useAssistantView();
   if (!isReady) return null;
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
       <TopBar />
+      {/* What the money does stands over every view, the assistant included. */}
+      <AccountFigures className="shrink-0" />
+      <StopBar />
       <main className="min-h-0 flex-1">
         {assistant.isOpen ? <AssistantPage /> : wide ? <DesktopLayout /> : <NarrowLayout />}
       </main>
