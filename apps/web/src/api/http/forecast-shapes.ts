@@ -16,6 +16,15 @@ const model = object<ForecastModel>({
   approved: flag,
   trained_until: text,
   synthetic: flag,
+  test: nullable(
+    object({
+      sessions: number,
+      net_per_period: nullable(number),
+      low: nullable(number),
+      high: nullable(number),
+      failed_checks: number,
+    }),
+  ),
   track_record: object({
     finished: number,
     right: number,
@@ -60,6 +69,9 @@ const forecast = object<ForecastView>({
   expected_return: number,
   round_trip_cost: number,
   net_expected_return: number,
+  reasons: nullable(list(object({ measure: text, effect: oneOf(["raised", "lowered"]) }))),
+  breaks_at: number,
+  watched: flag,
   left_out: nullable(text),
   result: oneOf(["waiting", "right", "wrong", "none"]),
   actual_return: nullable(number),

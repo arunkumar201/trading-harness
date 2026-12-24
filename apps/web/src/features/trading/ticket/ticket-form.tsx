@@ -215,7 +215,7 @@ export function TicketForm({ symbol, seed, account, placement, refused }: Props)
                     type="button"
                     variant="secondary"
                     size="xs"
-                    className="flex-1"
+                    className="min-w-0 flex-1 px-0"
                     aria-label={`${percent}% of what you can ${draft.side === "BUY" ? "buy" : "sell"}`}
                     onClick={() => pick(percent)}
                   >

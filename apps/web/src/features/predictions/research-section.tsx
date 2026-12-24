@@ -54,7 +54,7 @@ export function ResearchSection({ symbol, runs, newest, report, sample }: Props)
       }
     >
       <p className="text-xs text-muted-foreground">
-        Evidence beside the forecast. The model gives no reasons of its own.
+        Evidence from research, beside the forecast. The model did not use it.
       </p>
       <QueryNote query={runs} what="research" />
       {runs.data && (

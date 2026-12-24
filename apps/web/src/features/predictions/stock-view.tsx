@@ -15,7 +15,7 @@ import { formatChance } from "@/lib/forecast-words";
 
 /**
  * Everything about one stock, each source in its own block. They are never joined into one verdict,
- * and what stands beside the forecast is never called its reason: the backend sends none.
+ * and what stands beside the forecast is never called its reason: only the model's own inputs are.
  */
 export function StockView({ symbol }: { symbol: string }) {
   const [horizon] = useHorizon();

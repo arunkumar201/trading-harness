@@ -14,6 +14,7 @@ export const COMMANDS: readonly Command[] = [
   { usage: "/backtest momentum", help: "Test a strategy on past prices" },
   { usage: "/replay momentum", help: "Test it order by order, as paper trading would" },
   { usage: "/forecast SYMBOL", help: "Newest forecast, with how often such ones were right" },
+  { usage: "/forecast", help: "Which stocks the model expects to rise or fall" },
   { usage: "/analyze SYMBOL", help: "Live technical reading of a stock" },
   { usage: "/scan", help: "Watched stocks ranked by that reading" },
   { usage: "/portfolio", help: "Paper cash, holdings and profit" },
@@ -78,6 +79,7 @@ export function starterGroups(symbol: string, isSample: boolean): StarterGroup[]
       questions: [
         "How is the market today?",
         "Which stocks look strongest now?",
+        "Which stocks does the model expect to rise?",
         "What is in the news, and which stocks could it touch?",
       ],
     },

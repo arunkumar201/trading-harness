@@ -54,6 +54,7 @@ from harness_api.db import (
     UsageRow,
     UserRow,
     WatchlistRow,
+    WorkspaceRow,
     WorldEventImpactRow,
     WorldEventRow,
 )
@@ -92,6 +93,7 @@ Made {at} IST for {who}.
 profile.json        your login: name, e-mail address, role and dates
 sessions.json       where you are signed in now
 watchlist.json      the stocks you watch
+workspace.json      your other watchlists, saved screens, and how you arranged the workspace
 layouts.json        the screens you saved
 chats.json          your conversations with the assistant, every message
 backtests.json      your finished backtests, with their full reports
@@ -186,12 +188,17 @@ class DataExport:
         async with self._sessions() as session:
             user = await session.get(UserRow, mine) if mine else None
             watched = await session.get(WatchlistRow, mine)
+            workspace = await session.get(WorkspaceRow, mine)
         await archive.one("profile.json", _profile(user) if user else {"login": "owner"})
         await archive.one(
             "watchlist.json",
             {"symbols": watched.symbols, "updated_at": watched.updated_at}
             if watched
             else {"symbols": None},
+        )
+        await archive.one(
+            "workspace.json",
+            _columns(workspace, "workspace", "updated_at") if workspace else {"workspace": None},
         )
         of_session = LoginSessionRow.user_id == mine if mine else LoginSessionRow.user_id.is_(None)
         await archive.rows(

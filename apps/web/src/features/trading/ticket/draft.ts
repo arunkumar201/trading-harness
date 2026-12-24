@@ -16,6 +16,8 @@ export interface TicketSeed {
   side: Side;
   quantity?: number;
   price?: number;
+  type?: OrderType;
+  trigger?: number;
 }
 
 /** The order without its id. */
@@ -75,10 +77,10 @@ export function toTickText(
 export function draftFrom(seed: TicketSeed | null, exchange: Exchange = "NSE", least = 0): Draft {
   return {
     side: seed?.side ?? "BUY",
-    type: seed?.price ? "LIMIT" : "MARKET",
+    type: seed?.type ?? (seed?.price ? "LIMIT" : "MARKET"),
     quantity: String(seed?.quantity ?? 1),
     price: toTickText(seed?.price, exchange, least),
-    trigger: "",
+    trigger: toTickText(seed?.trigger, exchange, least),
   };
 }
 
