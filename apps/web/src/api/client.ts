@@ -7,6 +7,8 @@ import type {
   AuditPage,
   BacktestJob,
   Billing,
+  DailySource,
+  PlatformPage,
   Role,
   Offer,
   NewLink,
@@ -95,6 +97,8 @@ export interface HarnessApi {
   getServices(options?: CallOptions): Promise<ServicesData>;
   /** Each part of the app and the age of its data, in words for a customer. */
   getStatus(options?: CallOptions): Promise<StatusData>;
+  /** What was collected from each source of daily prices. */
+  getDailySources(options?: CallOptions): Promise<DailySource[]>;
   /** The first steps, and which of them are done. */
   getGuide(options?: CallOptions): Promise<GuideData>;
   /** Closes the guide for this person on every computer, or brings it back. */
@@ -288,6 +292,8 @@ export interface HarnessApi {
     change: { name?: string; suspended?: boolean; closed?: boolean },
   ): Promise<Customer>;
   inviteAdmin(slug: string): Promise<NewLink>;
+  /** `before` is the `next` of the page before this one, and null for the newest. */
+  listPlatformActivity(before: number | null, options?: CallOptions): Promise<PlatformPage>;
   /** The plan of one customer, and numbers of what it uses. */
   getCustomerPlan(slug: string, options?: CallOptions): Promise<Billing>;
   setCustomerPlan(slug: string, change: CustomerPlan): Promise<Billing>;

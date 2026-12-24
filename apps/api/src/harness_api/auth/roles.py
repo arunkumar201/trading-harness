@@ -36,10 +36,6 @@ VIEWER_TOOLS = frozenset(
         "get_service_status",
         "list_alerts",
         "list_notifications",
-        "list_forecasts",
-        "get_forecast",
-        "get_forecast_scorecard",
-        "list_model_states",
         "get_stock_forecast",
         "get_broker_holdings",  # the caller's own brokers only
     }

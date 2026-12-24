@@ -64,6 +64,12 @@ const ACTIONS: Record<string, string> = {
   "goal.delete": "Deleted a goal and its reports",
   "goal.run_now": "Asked for a goal to run now",
   "goal.run": "Ran a goal and saved its report",
+  "organisation.add": "Added an organisation",
+  "organisation.change": "Changed an organisation",
+  "organisation.plan": "Set the plan or its limits of an organisation",
+  "organisation.export": "Took a copy of an organisation’s data",
+  "organisation.delete": "Deleted an organisation’s data",
+  "organisation.restore": "Brought back an organisation’s data",
   "model.added": "Added a forecast model",
   "model.stage": "Changed the stage of a forecast model",
 };

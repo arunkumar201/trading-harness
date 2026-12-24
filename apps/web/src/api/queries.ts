@@ -32,6 +32,7 @@ export const keys = {
   session: ["session"],
   services: ["services"],
   status: ["status"],
+  dailySources: ["daily-sources"],
   guide: ["guide"],
   instruments: ["market", "instruments"],
   overview: ["market", "overview"],
@@ -59,6 +60,7 @@ export const keys = {
   permissions: ["permissions"],
   invitations: ["invitations"],
   organisations: ["organisations"],
+  platformActivity: ["organisations", "activity"],
   companyLogin: ["company-login"],
   signInWays: ["sign-in-ways"],
   billing: ["billing"],
@@ -171,6 +173,17 @@ export const useOrganisations = () => {
   });
 };
 
+/** What was done to the organisations as such, for an operator. */
+export const usePlatformActivity = () => {
+  const api = useApi();
+  return useInfiniteQuery({
+    queryKey: keys.platformActivity,
+    queryFn: ({ pageParam, signal }) => api.listPlatformActivity(pageParam, { signal }),
+    initialPageParam: null as number | null,
+    getNextPageParam: (page) => page.next,
+  });
+};
+
 /** One customer's plan, for an operator. */
 export const useCustomerPlan = (slug: string) => {
   const api = useApi();
@@ -268,6 +281,16 @@ export const useStatus = () => {
     queryKey: keys.status,
     queryFn: ({ signal }) => api.getStatus({ signal }),
     refetchInterval: 30 * SECOND,
+  });
+};
+
+/** The worker looks for new prices every 15 minutes. */
+export const useDailySources = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.dailySources,
+    queryFn: ({ signal }) => api.getDailySources({ signal }),
+    refetchInterval: 5 * MINUTE,
   });
 };
 

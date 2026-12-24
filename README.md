@@ -2,6 +2,10 @@
 
 A research and paper-trading app for NSE and BSE: a web workspace, a FastAPI backend with a chat agent, and Python packages for market data, backtests, research, forecasts and alerts. It places no real orders.
 
+[![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://codespaces.new/arunkumar201/trading-harness?quickstart=1)
+
+The button runs the whole app on GitHub's computers, also from a phone: see [Open it in a codespace](docs/codespaces.md). To run it on your own computer, go on here.
+
 You need Git, uv, Node.js and pnpm first. [Working on it](CONTRIBUTING.md#start) has the versions.
 
 ```bash
