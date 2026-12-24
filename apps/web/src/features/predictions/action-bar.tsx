@@ -22,8 +22,8 @@ export function ActionBar({ symbol }: { symbol: string }) {
       : `What speaks for and against ${name}?`;
   const off = { disabled: refusal !== null, "aria-describedby": refusal ? `${id}-why` : undefined };
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t px-2.5 py-1.5">
-      <div role="group" aria-label={`Next steps for ${name}`} className="flex flex-wrap gap-1">
+    <div className="@container flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t px-2.5 py-1.5">
+      <div role="group" aria-label={`Next steps for ${name}`} className="flex gap-1">
         {(["BUY", "SELL"] as const).map((side) => (
           <Button
             key={side}
@@ -32,7 +32,9 @@ export function ActionBar({ symbol }: { symbol: string }) {
             {...off}
             onClick={() => openTicket({ symbol, side })}
           >
-            {side === "BUY" ? "Buy" : "Sell"} ticket
+            {side === "BUY" ? "Buy" : "Sell"}{" "}
+            {/* In a narrow panel all four must fit in one row. */}
+            <span className="sr-only @sm:not-sr-only">ticket</span>
             <span className="sr-only">for {name}, to fill in</span>
           </Button>
         ))}
