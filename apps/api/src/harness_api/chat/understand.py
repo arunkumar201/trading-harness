@@ -45,7 +45,7 @@ Topic = Literal[
     "help",
     "meaning",
     "limits",
-    "forecasts",
+    "rankings",
     "stop",
     "sell_all",
     "thanks",
@@ -102,6 +102,11 @@ _PORTFOLIO = _any(
 _FORECAST = _any(
     "forecasts?", "predict(?:ion|ions|s|ed)?", "chances?", "probabilit(?:y|ies)", "likely", "odds",
     "next (?:week|month|few days)", "outlook",
+)  # fmt: skip
+# A question about what comes, for all stocks. "Which stocks look strongest" reads past prices.
+_EXPECTED = _any(
+    _FORECAST.pattern, "tomorrow", "expect(?:s|ed)?", "rankings?",
+    "(?:will|going to|might|could) (?:rise|fall|go)",
 )  # fmt: skip
 _NEWS = _any(
     "news", "headlines?", "events?", "announce(?:d|ments?)?", "filings?", "impacts?", "happened to"
@@ -269,6 +274,17 @@ def _about_stocks(text: str, stocks: list[str]) -> Request:
     return Request("stock", [(name, one) for name in whole], stocks)
 
 
+def _sessions_ahead(text: str) -> int:
+    """The horizon that the words mean, of those the models have. A week when they name none."""
+    if re.search(r"\btomorrow\b|\bnext (?:day|session)\b|\b(?:1|one) (?:day|session)\b", text):
+        return 1
+    if re.search(r"\b(?:2|two) weeks\b|\bfortnight\b|\b(?:10|ten) (?:days|sessions)\b", text):
+        return 10
+    if re.search(r"\bmonth\b|\b(?:4|four) weeks\b|\b(?:20|twenty) (?:days|sessions)\b", text):
+        return 20
+    return 5
+
+
 def _about_everything(message: str, text: str, names: Mapping[str, str]) -> Request:
     if _HELP.search(text) or text in ("hi", "hello", "hey"):
         return Request("help")
@@ -286,11 +302,11 @@ def _about_everything(message: str, text: str, names: Mapping[str, str]) -> Requ
         return Request("news", [("get_event_impacts", {"limit": 10})])
     if sector:
         return Request("sector", [("list_instruments", {"sector": sector, "limit": 50})])
+    if _EXPECTED.search(text) and not _SECTORS.search(text):
+        return Request("rankings", [("get_forecast_rankings", {"horizon": _sessions_ahead(text)})])
     if _SCAN.search(text) and not _SECTORS.search(text):
         order = "lowest" if _WEAK.search(text) else "highest"
         return Request("scan", [("scan_live_analysis", {"order": order, "limit": 10})])
-    if _FORECAST.search(text):
-        return Request("forecasts")
     if _MARKET.search(text):
         return Request("market", [("get_market_overview", {}), ("get_market_regime", {})])
     if _SERVICES.search(text):

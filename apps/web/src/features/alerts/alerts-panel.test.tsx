@@ -197,6 +197,13 @@ it("shows outside text as text and marks messages as read", async () => {
   });
 });
 
+it("leads from a message to its stock", async () => {
+  usePreferences.setState({ symbol: "TCS" });
+  const { user } = setup({ runTool: inbox("ITC is up") });
+  await user.click(await screen.findByRole("button", { name: "Show ITC" }));
+  expect(usePreferences.getState().symbol).toBe("ITC");
+});
+
 it("sets, pauses and deletes an alert on an indicator", async () => {
   let alerts: Record<string, unknown>[] = [];
   const runTool = vi.fn<HarnessApi["runTool"]>(async (name, args) => {

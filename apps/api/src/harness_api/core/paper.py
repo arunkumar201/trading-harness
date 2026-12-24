@@ -29,13 +29,10 @@ log = structlog.get_logger("harness_api.core")
 _READS = frozenset({"account.refresh", "account.recover"})
 
 
-class CorePaperService(PaperService):
-    """Reads don't need ``core``. They show the saved account at today's prices and save nothing,
-    so an order can show as filled a moment before ``core`` books it."""
-
-    def __init__(self, *args: Any, core: CoreClient, **options: Any) -> None:
-        super().__init__(*args, **options)
-        self._core = core
+class ReadPaperService(PaperService):
+    """For a process that must not write the account, such as the worker. It shows the saved account
+    at today's prices and saves nothing, so an order can show as filled a moment before it is
+    booked."""
 
     async def _apply[R](
         self,
@@ -57,6 +54,14 @@ class CorePaperService(PaperService):
         self, limit: int, before: str | None = None
     ) -> tuple[list[OrderView], str | None]:
         return await self._saved_orders(limit, before)
+
+
+class CorePaperService(ReadPaperService):
+    """Reads don't need ``core``. Every change is sent to it."""
+
+    def __init__(self, *args: Any, core: CoreClient, **options: Any) -> None:
+        super().__init__(*args, **options)
+        self._core = core
 
     async def place(self, ticket: OrderTicket) -> OrderView:
         return OrderView.model_validate(

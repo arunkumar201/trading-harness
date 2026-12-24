@@ -72,7 +72,7 @@ export async function* streamChat(
   }
 }
 
-async function runTool(
+export async function runTool(
   tool: ToolAnswer,
   call_id: string,
   signal: AbortSignal | undefined,

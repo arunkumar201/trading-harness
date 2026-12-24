@@ -2,14 +2,19 @@
 
 A new route with an id in its address must get an id of the other customer in ``their_ids``, or
 this fails. So must a new route that needs a body, in ``BODIES``.
+
+On SQLite only the filter in the code keeps them apart. On PostgreSQL row security does too, as on
+a server.
 """
 
 from __future__ import annotations
 
 import re
 import uuid
+from pathlib import Path
 from typing import Any
 
+import pytest
 from api_support import Client, Connect
 from harness_api.context import Caller, Role, acting_as
 from test_organisations import BETA, ORDER, OTHER_PASSWORD, two
@@ -28,7 +33,18 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /research/backtests/{run_id}/cancel": {},
     "PATCH /alert-targets/{channel}": {"enabled": False},
     "POST /alert-targets/{channel}/test": {},
+    "POST /brokers/{broker}/connect": {},
+    "POST /brokers/{broker}/callback": {"state": "x", "code": "x"},
+    "PATCH /goals/{goal_id}": {"paused": True},
+    "POST /goals/{goal_id}/runs": {},
 }
+
+
+@pytest.fixture(params=["sqlite", pytest.param("postgres", marks=pytest.mark.integration)])
+def database_url(request: pytest.FixtureRequest, tmp_path: Path) -> str:
+    if request.param == "postgres":
+        return str(request.getfixturevalue("postgres_as_app"))
+    return f"sqlite+aiosqlite:///{tmp_path / 'data' / 'test.db'}"
 
 
 async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
@@ -60,6 +76,12 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     link = await post("/invitations", {"role": "viewer"})
     bot = {"bot_token": f"99999:{MARK}{'x' * 30}", "chat_id": f"@{MARK}"}
     assert (await client.put(f"{V1}/alert-targets/telegram", json=bot)).is_success
+    key = await post("/mcp-keys", {"name": MARK})
+    login = await post("/brokers/practice/connect", {})
+    await post("/brokers/practice/callback", {"state": login["state"], "code": "practice"})
+    today = client.services.goals._clock().date().isoformat()
+    goal = {"text": f"{MARK} my watchlist", "at": "18:00", "weekday": None, "ends_on": today}
+    goals = (await post("/goals", goal))["goals"]
     sessions = (await client.get(f"{V1}/account/sessions")).json()["sessions"]
     addresses = {
         "conversation_id": chat["conversation"]["id"],
@@ -70,6 +92,9 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "session_id": sessions[0]["id"],
         "name": PERSON,
         "channel": "telegram",
+        "goal_id": goals[0]["id"],
+        "broker": "practice",
+        "key_id": key["id"],
     }
     tools = {
         "alert_id": alert["alert"]["id"],
@@ -87,8 +112,9 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
     ):
         first.services.limits._message = 1000  # each route is called, one after the other
         addresses, for_tools = await their_ids(other)
-        # The name of a channel is the same for everyone.
-        theirs = {*addresses.values(), *for_tools.values(), MARK, BETA} - {addresses["channel"]}
+        # The names of a channel and of a broker are the same for everyone.
+        theirs = {*addresses.values(), *for_tools.values(), MARK, BETA}
+        theirs -= {addresses["channel"], addresses["broker"]}
 
         async def seen_by_them() -> list[Any]:
             paths = (
@@ -98,6 +124,9 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
                 "chat/conversations",
                 "audit",
                 "alert-targets",
+                "goals",
+                "brokers",
+                "mcp-keys",
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 
@@ -123,7 +152,9 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
                 body = None if method in {"GET", "DELETE"} else BODIES.get(key, {})
                 answer = await first.request(method, address, json=body)
                 look(key, (address, body), answer.text)
-                if names:
+                if names == {"broker"}:  # about the caller's own link to that broker
+                    assert answer.status_code in (200, 404, 409), (key, answer.text)
+                elif names:
                     assert answer.status_code == 404, (key, answer.text)
 
         look("search", MARK, (await first.get(f"{V1}/chat/conversations?search={MARK}")).text)

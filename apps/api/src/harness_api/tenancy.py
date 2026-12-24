@@ -26,12 +26,12 @@ from sqlalchemy.orm import Mapped, ORMExecuteState, Session, mapped_column, with
 
 from harness_api.context import FIRST_ORGANISATION, caller
 
-Purpose = Literal["sign_in", "jobs", "research", "outbox", "audit", "invitation"]
+Purpose = Literal["sign_in", "jobs", "research", "outbox", "audit", "invitation", "goals"]
 """Why a piece of work may see more than one organisation."""
 
 OPENS: dict[Purpose, frozenset[str]] = {
     # A cookie or a ticket says who someone is, before it is known where they belong.
-    "sign_in": frozenset({"users", "login_sessions", "company_login_steps"}),
+    "sign_in": frozenset({"users", "login_sessions", "company_login_steps", "mcp_keys"}),
     # A worker takes the next job, whoever asked for it, and then works as that organisation.
     "jobs": frozenset({"jobs"}),
     "research": frozenset({"research_runs"}),
@@ -41,6 +41,8 @@ OPENS: dict[Purpose, frozenset[str]] = {
     "audit": frozenset({"audit_log"}),
     # A link says which organisation it is for only once it is found by its secret.
     "invitation": frozenset({"invitations"}),
+    # The worker finds out whose goals are due, and then works as each of them.
+    "goals": frozenset({"goals"}),
 }
 
 SHARED = frozenset(

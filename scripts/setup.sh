@@ -26,7 +26,8 @@ fi
 # The login too: in Docker the browser reaches the API through nginx, which the API doesn't treat
 # as this computer, so with no password every call from the web app is refused.
 for name in POSTGRES_PASSWORD APP_DB_PASSWORD MIGRATION_DB_PASSWORD MONITOR_DB_PASSWORD REDIS_PASSWORD GRAFANA_ADMIN_PASSWORD \
-  HARNESS_PASSWORD HARNESS_API_TOKEN CORE_SECRET TWO_STEP_SECRET ALERT_TARGETS_SECRET; do
+  HARNESS_PASSWORD HARNESS_API_TOKEN CORE_SECRET TWO_STEP_SECRET ALERT_TARGETS_SECRET \
+  BROKER_TOKENS_SECRET; do
   env_fill "$ENV_FILE" "$name" "$(random_secret)"
 done
 say "Passwords are in .env, which git ignores. Sign in to the app with HARNESS_PASSWORD"

@@ -282,12 +282,14 @@ class MonitoringService:
         """Runs inside the change's transaction, so both are saved or neither."""
         symbol = change.instrument_id.partition(":")[2]
         broken = change.status == "broken"
+        forecast = self._live_ledger.require(change.forecast_id).forecast
+        ahead = f"{forecast.horizon_sessions} session" + "s" * (forecast.horizon_sessions != 1)
         self._outbox.enqueue(
             dedupe_key=f"thesis:{change.dedupe_key}",
             kind="thesis",
             title=f"{symbol}: the reason behind a forecast "
             + ("no longer holds" if broken else "got weaker"),
-            body=change.reason,
+            body=f"A {forecast.direction.value} forecast over {ahead}. {change.reason}",
             severity="warning" if broken else "info",
             channels=self._thesis_channels,
             instrument_id=change.instrument_id,

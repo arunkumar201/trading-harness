@@ -1,7 +1,7 @@
 import { LoaderCircle } from "lucide-react";
 import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
-import { errorMessage } from "@/api/client";
+import { ApiError, errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import type { Offer } from "@/api/types";
 import { LoadingState } from "@/components/panel-states";
@@ -66,7 +66,10 @@ function Accept({
   const nameField = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
-  const [problem, setProblem] = useState<{ in: "name" | "password" | "again"; text: string }>();
+  const [problem, setProblem] = useState<{
+    in: "name" | "password" | "again" | "form";
+    text: string;
+  }>();
   const [busy, setBusy] = useState(false);
   useEffect(() => (nameField.current ?? password.current)?.focus(), []);
 
@@ -88,7 +91,10 @@ function Accept({
       await api.acceptLink({ secret, password: chosen, ...(!offer.user && { name }) });
     } catch (error) {
       setBusy(false);
-      return fail(offer.user ? "password" : "name", errorMessage(error));
+      const refused = error instanceof ApiError ? error.code : null;
+      if (refused === "conflict" && !offer.user) return fail("name", errorMessage(error));
+      if (refused === "invalid_request") return fail("password", errorMessage(error));
+      return setProblem({ in: "form", text: errorMessage(error) });
     }
     const { slug } = offer.organisation;
     try {
@@ -100,7 +106,7 @@ function Accept({
     navigate(slug === "default" ? "/sign-in" : `/o/${slug}`, { replace: true });
   };
 
-  const errorIn = (where: "name" | "password" | "again") =>
+  const errorIn = (where: "name" | "password" | "again" | "form") =>
     problem?.in === where ? problem.text : null;
   const { name: organisation } = offer.organisation;
   return (
@@ -132,11 +138,16 @@ function Accept({
               maxLength={32}
               readOnly={busy}
               aria-invalid={errorIn("name") !== null}
-              aria-describedby={errorIn("name") ? `${id}-name-error` : undefined}
+              aria-describedby={errorIn("name") ? `${id}-name-error` : `${id}-name-hint`}
             />
             {errorIn("name") && (
               <p id={`${id}-name-error`} role="alert" className="text-destructive">
                 {errorIn("name")}
+              </p>
+            )}
+            {!errorIn("name") && (
+              <p id={`${id}-name-hint`} className="text-muted-foreground">
+                You sign in with it. No spaces, such as asha.rao.
               </p>
             )}
           </div>
@@ -156,6 +167,11 @@ function Accept({
           readOnly={busy}
           error={errorIn("again")}
         />
+        {errorIn("form") && (
+          <p role="alert" className="text-destructive">
+            {errorIn("form")}
+          </p>
+        )}
         <Button type="submit" disabled={busy}>
           {busy && <LoaderCircle className="animate-spin" aria-hidden />}
           {busy ? "One moment" : offer.user ? "Save and sign in" : "Join"}
