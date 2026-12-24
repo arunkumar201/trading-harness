@@ -53,7 +53,7 @@ tests/            browser tests against the production build
 
 The top bar shows who is signed in and their role. A viewer reads; a trader also trades, stops trading,
 and uses the chat, backtests and research; an admin also allows trading again and has the Admin panel, with users
-and risk limits. The sample has no roles, so nothing is off there and there is no Admin panel.
+and risk limits. The sample has no roles, so nothing is off there. Its Admin panel only shows the roles and the fixed limits.
 
 Changing users or limits needs a sign-in from the last few minutes. When it is older the panel asks for
 the password again and keeps what was typed. Passwords stay in their fields: never put one in React
@@ -72,8 +72,8 @@ state, a query or mutation, storage or a log.
 
 ## News that isn't ours
 
-The news panel has three views: headlines, the stocks that headlines could touch, and what the company on
-the chart told NSE. All of that text comes from outside, so it is shown as plain text. A link needs https,
+The news panel is one list of three kinds: headlines, the stocks that headlines could touch, and what companies
+told NSE. It covers every stock, the watchlist or the stock on the chart. All of that text comes from outside, so it is shown as plain text. A link needs https,
 and a file of an announcement also has to be on `nseindia.com`. Links between headlines and stocks come from
 rules written by hand, and the view always says so.
 
@@ -88,15 +88,16 @@ needs https and shows its host, and a claim that its sources don't prove is mark
 The address of the page holds the view, so a reload or a link that someone pastes shows the same. It uses
 [nuqs](https://github.com/47ng/nuqs), and every value is checked: a wrong one counts as missing.
 
-| In the address                                                                     | Holds                                                |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `symbol`                                                                           | the stock on the chart, if this market has it        |
-| `interval`                                                                         | the chart's bars                                     |
-| `left`, `dock`                                                                     | the open tabs of a wide window                       |
-| `panel`                                                                            | the open panel of a narrow window                    |
-| `news`, `news_category`, `news_stocks`                                             | the news view and its filters                        |
-| `screen_exchange`, `screen_text`, `screen_sector`, `screen_presets`, `screen_sort` | the screener's filters and order                     |
-| `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows |
+| In the address                                                                     | Holds                                                      |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `symbol`                                                                           | the stock on the chart, if this market has it              |
+| `interval`                                                                         | the chart's bars                                           |
+| `left`, `dock`                                                                     | the open tabs of a wide window                             |
+| `panel`                                                                            | the open panel of a narrow window                          |
+| `news`, `news_category`, `news_stocks`                                             | the news view and its filters                              |
+| `screen_exchange`, `screen_text`, `screen_sector`, `screen_presets`, `screen_sort` | the screener's filters and order                           |
+| `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows       |
+| `activity`, `activity_details`                                                     | the kind of activity in the log, and its technical details |
 
 - Never put a secret, a draft, an order's numbers or a chat in it. Addresses end up in histories and logs.
 - Back and Forward step through stocks, tabs and news views. Anything else replaces the entry.

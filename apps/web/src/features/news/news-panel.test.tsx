@@ -1,5 +1,5 @@
 import { screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { ApiError } from "@/api/client";
 import type { EventsData, WorldEvent } from "@/api/types";
@@ -28,15 +28,15 @@ const backend = (events: WorldEvent[], meta: Partial<EventsData["meta"]> = {}) =
     }),
 });
 
+beforeEach(() => window.history.replaceState(null, "", "/?news=headlines"));
 afterEach(() => useIntents.setState({ chatDraft: null }));
 
 it("shows the title, source, time, country and severity in words", async () => {
   renderPanel(<NewsPanel />, backend([event("a", { severity: "high" })]));
   const item = (await screen.findByText("Title a")).closest("li") as HTMLElement;
-  for (const text of ["High", "News", "India", "Test Wire", "22 Dec, 10:30"]) {
+  for (const text of ["High", "News", "India", "Test Wire", "22 Dec, 10:30 IST"]) {
     expect(within(item).getByText(text)).toBeVisible();
   }
-  expect(screen.getByText("Working")).toBeVisible();
   expect(screen.getByText("Sample data")).toBeVisible();
 });
 
@@ -96,14 +96,13 @@ it("says when WorldMonitor isn't connected, is down, or can't be asked", async (
     <NewsPanel />,
     backend([], { health: "not_configured", detail: "Set WORLDMONITOR_URL." }),
   );
-  expect(await screen.findByText("WorldMonitor isn't connected")).toBeVisible();
+  expect(await screen.findByText("World news is not connected")).toBeVisible();
   expect(screen.getByText("Set WORLDMONITOR_URL.")).toBeVisible();
   off.unmount();
 
   const down = renderPanel(<NewsPanel />, backend([], { health: "down", detail: "Timed out." }));
-  expect(await screen.findByText("News isn't coming through")).toBeVisible();
-  expect(screen.getByText("Down")).toBeVisible();
-  expect(screen.getByText("Timed out.")).toBeVisible();
+  expect(await screen.findByText(/World news isn't coming through in full/)).toBeVisible();
+  expect(screen.getByText(/Timed out\./)).toBeVisible();
   down.unmount();
 
   renderPanel(<NewsPanel />, {

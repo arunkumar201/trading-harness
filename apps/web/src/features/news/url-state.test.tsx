@@ -24,13 +24,13 @@ it("opens the view and the filter of the address", async () => {
 });
 
 it("opens the category of the address, and forgets it with all of them", async () => {
-  const { user } = openAt("?news_category=economic");
+  const { user } = openAt("?news=headlines&news_category=economic");
   const category = await screen.findByRole("combobox", { name: "Category" });
   expect(category).toHaveTextContent("Economy");
   const entries = window.history.length;
   await user.click(category);
   await user.click(await screen.findByRole("option", { name: "All categories" }));
-  await waitFor(() => expect(params()).toEqual({}));
+  await waitFor(() => expect(params()).toEqual({ news: "headlines" }));
   expect(window.history.length).toBe(entries);
 });
 
@@ -43,13 +43,11 @@ it("goes back to the view before", async () => {
     window.history.back();
     await moved;
   });
-  expect(screen.getByRole("radio", { name: "Headlines" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
 });
 
 it("falls back for values it doesn't know", async () => {
   openAt("?news=__proto__&news_category=toString&news_stocks=%3Cb%3E");
-  expect(screen.getByRole("radio", { name: "Headlines" })).toBeChecked();
-  expect(await screen.findByRole("combobox", { name: "Category" })).toHaveTextContent(
-    "All categories",
-  );
+  expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
+  expect(screen.getByRole("combobox", { name: "Stocks" })).toHaveTextContent("All stocks");
 });

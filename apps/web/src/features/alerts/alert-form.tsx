@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 
+import type { AlertInterval } from "@/api/http/tool-shapes";
 import type { Quote } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,9 +11,44 @@ import { useFeed, useQuoteValue } from "@/live/hooks";
 export interface AlertChoice<Id extends string> {
   id: Id;
   label: string;
-  /** Otherwise the level is in percent. */
-  isPrice: boolean;
+  /** Choices with the same group stand together under its name. */
+  group?: string;
+  /** What the number is, as the label of its box. Null for a condition without one. */
+  level: string | null;
+  /** How many bars the condition looks back over, to start with. Left out where nobody may choose. */
+  period?: string;
+  /** The bars it can look at, the usual one first. Left out for a condition on the price itself. */
+  intervals?: readonly [AlertInterval, ...AlertInterval[]];
+  /** When it is judged, in a sentence. */
+  help?: string;
 }
+
+/** What the person typed. */
+export interface AlertInput {
+  level: string;
+  period: string;
+  interval: AlertInterval;
+}
+
+/** Why the alert can't be added, and the box to put right. */
+export interface AlertProblem {
+  field: "level" | "period";
+  message: string;
+}
+
+/** The label of a box that holds a price in rupees. */
+export const PRICE = "Price, ₹";
+export const PERCENT = "Change, %";
+
+const INTERVAL_WORDS: Record<AlertInterval, string> = {
+  "1m": "1 minute",
+  "5m": "5 minutes",
+  "15m": "15 minutes",
+  "1h": "1 hour",
+  "1d": "1 day",
+};
+const SELECT_CLASS =
+  "h-8 rounded-md border border-input bg-card px-2 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50";
 
 interface Props<Id extends string> {
   symbol: string;
@@ -20,7 +56,7 @@ interface Props<Id extends string> {
   /** What the level box starts with. Empty while there is no price to start from. */
   startLevel: (id: Id, quote: Quote | undefined) => string;
   /** Adds the alert, or says why it can't. */
-  onAdd: (id: Id, level: string, quote: Quote | undefined) => string | null;
+  onAdd: (id: Id, input: AlertInput, quote: Quote | undefined) => AlertProblem | null;
   adding?: boolean;
   /** Why the last one was not added, when that came later. */
   failure?: string | null;
@@ -34,7 +70,11 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
   const { quotes } = useFeed();
   const [choice, setChoice] = useState(choices[0]);
   const [level, setLevel] = useState(() => startLevel(choices[0].id, quotes.get(symbol)));
-  const [problem, setProblem] = useState<string | null>(null);
+  const [period, setPeriod] = useState(choices[0].period ?? "");
+  const [picked, setPicked] = useState<AlertInterval | null>(null);
+  const [problem, setProblem] = useState<AlertProblem | null>(null);
+  const usual = choice.intervals?.[0] ?? "5m";
+  const interval = picked && choice.intervals?.includes(picked) ? picked : usual;
   const hasPrice = useQuoteValue(symbol, selectHasPrice);
   const [hadPrice, setHadPrice] = useState(hasPrice);
   if (hasPrice !== hadPrice) {
@@ -42,7 +82,12 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
     if (hasPrice && !level) setLevel(startLevel(choice.id, quotes.get(symbol)));
   }
   const id = useId();
-  const error = problem ?? failure;
+  const error = problem?.message ?? failure;
+  const invalid = (field: AlertProblem["field"]) =>
+    problem?.field === field
+      ? ({ "aria-invalid": true, "aria-describedby": `${id}-error` } as const)
+      : {};
+  const groups = [...new Set(choices.map(({ group }) => group))];
 
   return (
     <form
@@ -51,7 +96,9 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
       className="flex flex-col gap-1.5 border-b px-2.5 py-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!adding) setProblem(onAdd(choice.id, level, quotes.get(symbol)));
+        if (!adding) {
+          setProblem(onAdd(choice.id, { level, period, interval }, quotes.get(symbol)));
+        }
       }}
     >
       <div className="flex flex-wrap items-end gap-2">
@@ -60,44 +107,97 @@ export function AlertForm<Id extends string>(props: Props<Id>) {
           <select
             id={`${id}-condition`}
             value={choice.id}
-            className="h-8 rounded-md border border-input bg-card px-2 outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+            className={SELECT_CLASS}
             onChange={(event) => {
               const next = choices.find((item) => item.id === event.target.value) ?? choice;
-              if (next.isPrice !== choice.isPrice) {
-                setLevel(startLevel(next.id, quotes.get(symbol)));
+              const quote = quotes.get(symbol);
+              const start = startLevel(next.id, quote);
+              // The same kind of number keeps what was typed.
+              if (next.level !== choice.level || start !== startLevel(choice.id, quote)) {
+                setLevel(start);
               }
+              setPeriod(next.period ?? "");
               setChoice(next);
               setProblem(null);
             }}
           >
-            {choices.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
+            {groups.map((group) => {
+              const options = choices
+                .filter((item) => item.group === group)
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ));
+              if (!group) return options;
+              return (
+                <optgroup key={group} label={group}>
+                  {options}
+                </optgroup>
+              );
+            })}
           </select>
         </div>
-        <div className="flex w-28 flex-col gap-1.5">
-          <Label htmlFor={`${id}-level`}>{choice.isPrice ? "Price, ₹" : "Change, %"}</Label>
-          <Input
-            id={`${id}-level`}
-            value={level}
-            inputMode={choice.isPrice ? "decimal" : "text"}
-            autoComplete="off"
-            className="h-8 text-right shadow-none"
-            aria-invalid={error ? true : undefined}
-            aria-describedby={error ? `${id}-error` : undefined}
-            onFocus={(event) => event.target.select()}
-            onChange={(event) => {
-              setLevel(event.target.value);
-              setProblem(null);
-            }}
-          />
-        </div>
+        {choice.period !== undefined && (
+          <div className="flex w-16 flex-col gap-1.5">
+            <Label htmlFor={`${id}-period`}>Bars</Label>
+            <Input
+              id={`${id}-period`}
+              value={period}
+              inputMode="numeric"
+              autoComplete="off"
+              className="h-8 text-right shadow-none"
+              {...invalid("period")}
+              onFocus={(event) => event.target.select()}
+              onChange={(event) => {
+                setPeriod(event.target.value);
+                setProblem(null);
+              }}
+            />
+          </div>
+        )}
+        {choice.level !== null && (
+          <div className="flex w-28 flex-col gap-1.5">
+            <Label htmlFor={`${id}-level`}>{choice.level}</Label>
+            <Input
+              id={`${id}-level`}
+              value={level}
+              inputMode={choice.level === PRICE ? "decimal" : "text"}
+              autoComplete="off"
+              className="h-8 text-right shadow-none"
+              {...invalid("level")}
+              onFocus={(event) => event.target.select()}
+              onChange={(event) => {
+                setLevel(event.target.value);
+                setProblem(null);
+              }}
+            />
+          </div>
+        )}
+        {choice.intervals && (
+          <div className="flex w-28 flex-col gap-1.5">
+            <Label htmlFor={`${id}-interval`}>Length of a bar</Label>
+            <select
+              id={`${id}-interval`}
+              value={interval}
+              className={SELECT_CLASS}
+              onChange={(event) =>
+                setPicked(choice.intervals?.find((item) => item === event.target.value) ?? null)
+              }
+            >
+              {choice.intervals.map((item) => (
+                <option key={item} value={item}>
+                  {INTERVAL_WORDS[item]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <Button type="submit" size="sm" disabled={adding}>
           Add alert
         </Button>
       </div>
+      {choice.help && <p className="text-xs text-muted-foreground">{choice.help}</p>}
       {error && (
         <p id={`${id}-error`} role="alert" className="text-xs text-destructive">
           {error}

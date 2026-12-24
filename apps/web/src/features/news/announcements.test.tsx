@@ -38,7 +38,10 @@ async function open(getAnnouncements: HarnessApi["getAnnouncements"]) {
   return view;
 }
 
-beforeEach(() => usePreferences.setState(usePreferences.getInitialState(), true));
+beforeEach(() => {
+  window.history.replaceState(null, "", "/");
+  usePreferences.setState({ ...usePreferences.getInitialState(), watchlist: [] }, true);
+});
 
 it("shows what the company on the chart told NSE, also for its BSE listing", async () => {
   usePreferences.setState({ symbol: "BSE:TCS" });
@@ -46,11 +49,14 @@ it("shows what the company on the chart told NSE, also for its BSE listing", asy
     Promise.resolve(answer([item("Results on Friday")])),
   );
   await open(getAnnouncements);
-  const list = await screen.findByRole("region", { name: "Announcements by TCS" });
+  const list = await screen.findByRole("region", {
+    name: "Announcements by TCS and your watchlist",
+  });
   expect(getAnnouncements).toHaveBeenCalledWith("TCS", expect.anything());
-  for (const text of ["Results on Friday", "Board Meeting", "21 Dec 2026"]) {
+  for (const text of ["Results on Friday", "Board Meeting"]) {
     expect(within(list).getByText(text)).toBeVisible();
   }
+  expect(within(list).getByRole("region", { name: "21 Dec 2026" })).toBeVisible();
   expect(screen.queryByText("Sample data")).not.toBeInTheDocument();
 });
 
@@ -75,7 +81,7 @@ it("shows outside text as text, and links only to NSE", async () => {
 
 it("marks sample data and says what is wrong with it", async () => {
   await open(() => Promise.resolve(answer([], { synthetic: true, issues: ["Made up."] })));
-  expect(await screen.findByText("No announcements by RELIANCE")).toBeVisible();
+  expect(await screen.findByText("No announcements by RELIANCE or your watchlist")).toBeVisible();
   expect(screen.getByText("Sample data")).toBeVisible();
   expect(screen.getByText("Made up.")).toBeVisible();
 });
