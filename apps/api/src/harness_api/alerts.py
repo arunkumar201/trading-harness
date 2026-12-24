@@ -140,7 +140,7 @@ def to_quote(quote: LiveQuote) -> Quote:
     )
 
 
-def _channels(settings: NotifySettings) -> tuple[Channel, ...]:
+def outside_channels(settings: NotifySettings) -> tuple[Channel, ...]:
     """Web push is left out: it has no sender yet. The inbox is always there."""
     for name, missing in settings.describe_missing().items():
         if getattr(settings, name).enabled and missing:
@@ -165,6 +165,6 @@ def open_alerts(
         HarnessCalendar(SessionCalendar()),
         ProviderHistory(provider),
         clock=FeedClock(prices.clock) if prices is not None else None,
-        channels=_channels(notify),
+        channels=outside_channels(notify),
     )
     return Alerts(path, service, prices)

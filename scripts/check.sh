@@ -68,6 +68,20 @@ expect "live trading is off" 200 "$web/api/v1/services" '"live_trading": *false'
 expect "metrics are hidden from the web address" 404 "$web/metrics"
 expect "the API has metrics" 200 "$api/metrics" http_request_duration_seconds
 
+if [ -n "$(docker compose --profile https ps --quiet https)" ]; then
+  domain="$(setting HTTPS_DOMAIN localhost)"
+  port="$(setting HTTPS_PORT 443)"
+  # From here, whatever address the name has. Only a certificate for localhost or "internal" is unknown to curl.
+  trust=(--resolve "$domain:$port:127.0.0.1")
+  case "$domain $(setting HTTPS_CERTIFICATE auto)" in localhost* | *internal) trust+=(--insecure) ;; esac
+  if curl --silent --fail --max-time 20 "${trust[@]}" "https://$domain:$port/readyz" --output /dev/null; then
+    echo "ok    the app answers over https"
+  else
+    echo "FAIL  https://$domain:$port does not work. Look at: docker compose logs https"
+    failed=1
+  fi
+fi
+
 stopped="$(docker compose --profile '*' ps --all --format '{{.Service}} {{.State}} {{.Health}}' |
   awk '$2 != "running" || ($3 != "" && $3 != "healthy")')"
 if [ -z "$stopped" ]; then

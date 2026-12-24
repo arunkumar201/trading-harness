@@ -40,8 +40,33 @@ def test_a_release_runs_no_locally_built_app_image() -> None:
     release = _services("infra/deploy/compose.release.yaml")
     base = _services("compose.yaml")
     built = [n for n, s in base.items() if s.get("image", "").startswith("trading-harness/api:")]
-    assert set(built) == {"api", "core", "market", "worker"}
+    assert set(built) == {"api", "core", "market", "worker", "notifier"}
     for name in built:
         assert release[name]["image"].startswith("${API_IMAGE:?"), name
     deploy = (ROOT / "infra/deploy/deploy.sh").read_text()
-    assert "for service in api web market core worker; do" in deploy
+    assert "for service in api web market core worker notifier; do" in deploy
+
+
+def test_only_the_https_container_may_say_who_the_caller_is() -> None:
+    # nginx believes X-Forwarded-For on port 8081, so nothing outside Docker may reach that port.
+    services = _services("compose.yaml")
+    assert all(not port.endswith(":8081") for port in services["web"]["ports"])
+    caddy = (ROOT / "infra/https/Caddyfile").read_text()
+    assert "reverse_proxy web:8081" in caddy
+    assert "header_up X-Forwarded-For {client_ip}" in caddy
+
+
+def test_only_the_backup_reaches_the_socket_of_the_superuser() -> None:
+    services = _services("compose.yaml")
+    using = {n for n, s in services.items() if "postgres-socket:" in str(s.get("volumes"))}
+    assert using == {"postgres", "backup"}
+
+
+def test_every_alert_has_a_page_and_every_process_is_watched() -> None:
+    rules = yaml.safe_load((ROOT / "infra/observability/alerts.yml").read_text())
+    for rule in (rule for group in rules["groups"] for rule in group["rules"]):
+        page = rule["annotations"]["runbook_url"].rpartition("/")[2]
+        assert (ROOT / "docs/runbooks" / page).is_file(), rule["alert"]
+    prometheus = yaml.safe_load((ROOT / "infra/observability/prometheus.yml").read_text())
+    jobs = {job["job_name"] for job in prometheus["scrape_configs"]}
+    assert jobs >= {"api", "core", "market", "worker", "notifier", "backup", "postgres", "redis"}
