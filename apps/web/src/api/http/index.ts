@@ -16,6 +16,12 @@ import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
 import { DailyQuotes } from "./daily-quotes";
 import { forecastHistory, forecastRankings, stockForecasts } from "./forecast-shapes";
+import {
+  integration,
+  integrationList,
+  integrationSummaries,
+  testResult,
+} from "./integration-shapes";
 import { layout, layoutList } from "./layout-shapes";
 import {
   announcementFeed,
@@ -48,6 +54,8 @@ import { getSession, signIn, signOut } from "./session";
 import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
+/** The backend asks the service, which may take its time. */
+const INTEGRATION_TIMEOUT_MS = 30_000;
 const MAX_EVENTS = 100;
 const ANNOUNCEMENTS = 30;
 const ANNOUNCEMENT_FEED = 100;
@@ -272,6 +280,25 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeUser: (name) => http.send(`/api/v1/users/${id(name)}`, { method: "DELETE" }),
     signOutUser: (name) => http.send(`/api/v1/users/${id(name)}/sessions`, { method: "DELETE" }),
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
+
+    getIntegrations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/integrations/summary", integrationSummaries, { signal }))
+        .integrations,
+    listIntegrations: async ({ signal } = {}) =>
+      (await http.json("/api/v1/integrations", integrationList, { signal })).integrations,
+    changeIntegration: (name, change) =>
+      http.json(`/api/v1/integrations/${id(name)}`, integration, {
+        method: "PATCH",
+        body: change satisfies RequestBody<"IntegrationChange">,
+        timeoutMs: INTEGRATION_TIMEOUT_MS,
+      }),
+    testIntegration: (name, settings) =>
+      http.json(`/api/v1/integrations/${id(name)}/test`, testResult, {
+        method: "POST",
+        body: { settings } satisfies RequestBody<"IntegrationTest">,
+        timeoutMs: INTEGRATION_TIMEOUT_MS,
+      }),
+
     getLimits: ({ signal } = {}) => http.json("/api/v1/paper/account", limitsOf, { signal }),
     setLimits: (limits, reason) =>
       http.json("/api/v1/paper/limits", limitsOf, { method: "POST", body: { limits, reason } }),

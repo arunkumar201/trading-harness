@@ -64,6 +64,8 @@ export const keys = {
   backtest: (id: string) => ["backtests", id],
   runBacktest: ["run-backtest"],
   layouts: ["layouts"],
+  integrations: ["integrations"],
+  integrationList: ["integrations", "all"],
   conversations: ["conversations"],
   conversation: (id: string) => ["conversations", id],
 } as const;
@@ -140,6 +142,26 @@ export const useServices = () => {
     queryKey: keys.services,
     queryFn: ({ signal }) => api.getServices({ signal }),
     refetchInterval: MINUTE,
+  });
+};
+
+/** Which integrations are on. Often enough that a screen follows an admin's switch in seconds. */
+export const useIntegrations = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.integrations,
+    queryFn: ({ signal }) => api.getIntegrations({ signal }),
+    refetchInterval: 15 * SECOND,
+  });
+};
+
+/** All about each. Only an admin may ask. */
+export const useIntegrationList = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.integrationList,
+    queryFn: ({ signal }) => api.listIntegrations({ signal }),
+    refetchInterval: 15 * SECOND,
   });
 };
 

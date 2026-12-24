@@ -1,7 +1,6 @@
 import { ChevronDownIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { useIsAdmin } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -11,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { MarketStrip } from "@/features/market";
 
+import { useIsAllowed } from "./allowed";
 import { focusPanel } from "./focus-panel";
 import { PanelTabs } from "./panel-tabs";
 import { panelTitle, PanelView, type PanelId } from "./panels";
@@ -70,8 +70,7 @@ function ChartSection() {
 
 function Dock() {
   const { dockTab, setDockTab, dockPinned } = usePreferences();
-  const isAdmin = useIsAdmin();
-  const allowed = DOCK_TABS.filter((id) => id !== "admin" || isAdmin);
+  const allowed = DOCK_TABS.filter(useIsAllowed());
   const pinned = dockPinned.filter((id) => allowed.includes(id));
   const first = pinned[0] ?? "positions";
   // The browser may remember a tab from another version, or from someone who was an admin.

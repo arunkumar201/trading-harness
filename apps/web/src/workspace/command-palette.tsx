@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 import { useInstruments, useLayouts, useSession } from "@/api/queries";
-import { useIsAdmin } from "@/api/roles";
 import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
@@ -20,6 +19,7 @@ import { resetChat, useAssistantView } from "@/features/chat";
 import { navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
+import { useIsAllowed } from "./allowed";
 import { openDialog } from "./dialogs";
 import { focusPanel } from "./focus-panel";
 import { openLayout } from "./layouts/open-layout";
@@ -55,6 +55,8 @@ const PANELS: [AnyPanel | OldPanel, string][] = [
   ["news", "News"],
   ["audit", "Activity"],
   ["data", "Data"],
+  ["integrations", "Integrations"],
+  ["admin", "Admin"],
 ];
 
 /** The values of the two entries that follow what is typed. */
@@ -191,7 +193,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const layouts = useLayouts().data ?? [];
   const { openPanel, openTicket, startDrawing } = useIntents();
   const canSignOut = useSession().data?.required;
-  const isAdmin = useIsAdmin();
+  const isAllowed = useIsAllowed();
   const openAssistant = useAssistantView().open;
   const actions: [string, () => void][] = [
     [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
@@ -200,15 +202,13 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       ? [`Remove ${labelOf(symbol)} from the watchlist`, () => removeFromWatchlist(symbol)]
       : [`Add ${labelOf(symbol)} to the watchlist`, () => addToWatchlist(symbol)],
     ["Open the assistant", openAssistant],
-    ...[...PANELS, ...(isAdmin ? [["admin", "Admin"] as const] : [])].map(
-      ([id, title]): [string, () => void] => [
-        `Open ${title}`,
-        () => {
-          openPanel(id);
-          focusPanel(placeOf(id).panel);
-        },
-      ],
-    ),
+    ...PANELS.filter(([id]) => isAllowed(id)).map(([id, title]): [string, () => void] => [
+      `Open ${title}`,
+      () => {
+        openPanel(id);
+        focusPanel(placeOf(id).panel);
+      },
+    ]),
     ...DRAW.map(([kind, title]): [string, () => void] => [title, () => startDrawing(kind)]),
     ...TIMEFRAMES.map((timeframe): [string, () => void] => [
       `Chart in ${timeframe} bars`,

@@ -20,6 +20,10 @@ import type {
   FeedState,
   ImpactsData,
   InstrumentList,
+  Integration,
+  IntegrationChange,
+  IntegrationSummary,
+  IntegrationTestResult,
   Layout,
   LimitSet,
   MarketOverview,
@@ -33,6 +37,7 @@ import type {
   RiskData,
   ScreenerData,
   ServicesData,
+  SettingValue,
   OwnAccount,
   OwnSession,
   Permission,
@@ -188,6 +193,9 @@ export interface HarnessApi {
   /** What each role may do. */
   listPermissions(options?: CallOptions): Promise<Permission[]>;
 
+  /** Which integrations are on, for every role. */
+  getIntegrations(options?: CallOptions): Promise<IntegrationSummary[]>;
+
   // For admins only. A change rejects with code "fresh_login_required" when the sign-in is too old.
   listUsers(options?: CallOptions): Promise<User[]>;
   addUser(user: NewUser): Promise<User>;
@@ -198,6 +206,14 @@ export interface HarnessApi {
   signOutUser(name: string): Promise<void>;
   /** For someone who lost the phone and the recovery codes. */
   resetTwoStep(name: string): Promise<void>;
+  listIntegrations(options?: CallOptions): Promise<Integration[]>;
+  /** Rejects with status 409 when someone else changed it since `change.revision`. */
+  changeIntegration(id: string, change: IntegrationChange): Promise<Integration>;
+  /** Asks the service behind it, with these settings. Saves nothing. */
+  testIntegration(
+    id: string,
+    settings: Record<string, SettingValue>,
+  ): Promise<IntegrationTestResult>;
   getLimits(options?: CallOptions): Promise<LimitSet>;
   /** Rejects with status 409 when someone else changed the limits since `limits.version`. */
   setLimits(limits: LimitSet, reason: string): Promise<LimitSet>;

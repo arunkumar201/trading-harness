@@ -212,6 +212,13 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     resetTwoStep: noAdmin,
     getLimits: noAdmin,
     setLimits: noAdmin,
+    // Its headlines are among the samples. Add an integration here once the sample has data for it.
+    getIntegrations: read(() => [
+      { id: "worldmonitor", title: "WorldMonitor", on: true, state: "live" },
+    ]),
+    listIntegrations: noAdmin,
+    changeIntegration: noAdmin,
+    testIntegration: noAdmin,
   };
   return api;
 }

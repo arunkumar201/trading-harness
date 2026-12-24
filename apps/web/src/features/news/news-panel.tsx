@@ -6,6 +6,8 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states"
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
+import { OpenIntegration } from "@/features/integrations";
+
 import type { NewsEntry } from "./entries";
 import { HeadlineFilters, StocksFilter } from "./news-filters";
 import { NewsList } from "./news-list";
@@ -118,9 +120,12 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
         <EmptyState
           title="World news is not connected"
           action={
-            <Button size="sm" variant="outline" onClick={() => onShow("announcements")}>
-              Show announcements
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <OpenIntegration id="worldmonitor">Connect it</OpenIntegration>
+              <Button size="sm" variant="outline" onClick={() => onShow("announcements")}>
+                Show announcements
+              </Button>
+            </div>
           }
         >
           An admin can turn it on. Announcements don&apos;t need it.

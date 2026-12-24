@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 import { AlertWatcher } from "@/features/alerts";
 import { AssistantPage, useAssistantView } from "@/features/chat";
+import { IntegrationWatcher } from "@/features/integrations/integration-watcher";
 import { AccountFigures, StopBar } from "@/features/trading";
 
 import { CommandPalette } from "./command-palette";
@@ -39,6 +40,7 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
       <CustomizeDialog />
       <ShortcutsDialog />
       <AlertWatcher />
+      <IntegrationWatcher />
     </div>
   );
 }

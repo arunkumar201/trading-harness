@@ -838,6 +838,57 @@ export type AuditEntry = From<
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
+// Integrations -----------------------------------------------------------------------------------
+
+export type IntegrationState = Api["IntegrationSummary"]["state"];
+
+/** `on`: its screens and tools work now. */
+export type IntegrationSummary = From<"IntegrationSummary", "id" | "title" | "on" | "state">;
+
+export type SettingValue = boolean | number | string | string[];
+
+/** One field of the settings, from the JSON Schema that the backend sends. */
+export interface SettingField {
+  name: string;
+  title: string;
+  description: string | null;
+  type: "string" | "integer" | "number" | "boolean" | "array";
+  choices: string[] | null;
+  minimum: number | null;
+  maximum: number | null;
+}
+
+export type Integration = From<
+  "IntegrationView",
+  | "id"
+  | "title"
+  | "summary"
+  | "category"
+  | "licence"
+  | "setup"
+  | "adds"
+  | "enabled"
+  | "state"
+  | "detail"
+  | "checked_at"
+  | "revision"
+  | "updated_by"
+  | "updated_at",
+  {
+    settings: Record<string, SettingValue>;
+    env: From<"EnvValueView", "name" | "label" | "required" | "set">[];
+    processes: From<"IntegrationProcess", "process" | "state" | "detail" | "checked_at">[];
+  }
+> & { fields: SettingField[] };
+
+export type IntegrationChange = {
+  revision: number;
+  enabled?: boolean;
+  settings?: Record<string, SettingValue>;
+};
+
+export type IntegrationTestResult = From<"IntegrationTestResult", "ok" | "detail">;
+
 // Layouts ----------------------------------------------------------------------------------------
 
 /**

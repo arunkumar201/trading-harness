@@ -26,6 +26,7 @@ export const DOCK_TABS = [
   "alerts",
   "audit",
   "data",
+  "integrations",
   "admin",
 ] as const;
 export type DockTab = (typeof DOCK_TABS)[number];

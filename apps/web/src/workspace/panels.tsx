@@ -27,6 +27,10 @@ const DataStatusPanel = lazy(async () => ({
   default: (await import("@/features/data-status")).DataStatusPanel,
 }));
 
+const IntegrationPanels = lazy(async () => ({
+  default: (await import("@/features/integrations")).IntegrationPanels,
+}));
+
 const PANELS = {
   watchlist: { title: "Watchlist", content: <WatchlistPanel /> },
   screener: { title: "Screener", content: <ScreenerPanel /> },
@@ -41,6 +45,7 @@ const PANELS = {
   news: { title: "News", content: <NewsPanel /> },
   audit: { title: "Activity", content: <AuditPanel /> },
   data: { title: "Data", content: <DataStatusPanel /> },
+  integrations: { title: "Integrations", content: <IntegrationPanels /> },
   admin: { title: "Admin", content: <AdminPanel /> },
   trade: { title: "Trade", content: <OrderTicketPanel /> },
   chat: { title: "Chat", content: <ChatPanel /> },
