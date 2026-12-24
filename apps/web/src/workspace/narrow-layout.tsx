@@ -79,7 +79,8 @@ export function NarrowLayout() {
           <PanelTabs label={place.name} ids={panels} value={open} onChange={setOpen} />
         ) : (
           <section
-            aria-label={place.name}
+            // The chart is a region by that name itself.
+            aria-label={open === "chart" ? undefined : place.name}
             data-panel={open}
             tabIndex={-1}
             className="h-full bg-card outline-none"

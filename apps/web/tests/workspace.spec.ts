@@ -222,7 +222,9 @@ test("saves a layout and draws a level without a mouse, and keeps both after a r
     await page.getByPlaceholder("Stock, panel or action").fill(action);
     // Saved layouts come from the backend, so their entries can be a moment late.
     // Exact, because the question for the assistant repeats what was typed.
-    await expect(page.getByRole("option", { name: action, exact: true })).toBeVisible();
+    const entry = page.getByRole("option", { name: action, exact: true });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press("Enter");
   };
   await run("Open Orders");

@@ -144,11 +144,14 @@ export async function buy(page: Page, quantity: number) {
 
 export async function showTab(page: Page, name: string) {
   const tab = page.getByRole("tab", { name });
+  const more = page.getByRole("button", { name: "More", exact: true });
+  // Both come with the workspace, which may still be loading.
+  await expect(tab.or(more).first()).toBeVisible();
   if (await tab.count()) {
     await tab.click();
   } else {
     // The tabs that are not for every day: in a menu, or on a phone in a place of their own.
-    await page.getByRole("button", { name: "More", exact: true }).click();
+    await more.click();
     await page.getByRole("menuitem", { name }).or(tab).click();
   }
   const panel = page.getByRole("tabpanel", { name });
