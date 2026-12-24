@@ -8,7 +8,7 @@ import logging
 import socket
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from typing import Any
 
@@ -16,12 +16,22 @@ from harness.tools import ToolError
 
 from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import Specialist
+from harness_research.budget import Purse
 from harness_research.checkpoint import Checkpoint, Journal, LostRun, RunTool
 from harness_research.model import Model
 from harness_research.news import NewsSource
 from harness_research.orchestrator import Orchestrator, build_report
 from harness_research.store_interface import RunStore
-from harness_research.types import Limits, Report, RunRecord, RunRequest, RunStatus
+from harness_research.types import (
+    Depth,
+    Limits,
+    Report,
+    RunRecord,
+    RunRequest,
+    RunRules,
+    RunStatus,
+    StepState,
+)
 
 log = logging.getLogger("harness_research")
 
@@ -49,6 +59,10 @@ class ResearchService:
         specialists: Sequence[Specialist] = SPECIALISTS,
         max_active: int = 3,
         max_per_day: int = 20,
+        rules: Callable[[Depth], RunRules] | None = None,
+        closed: Callable[[Depth], str | None] = lambda depth: None,
+        before: Callable[[Depth], Awaitable[None]] | None = None,
+        purse: Callable[[RunRecord], Purse] | None = None,
         lease_seconds: float = 30.0,
         heartbeat_seconds: float = 0.5,
         trace_id: Callable[[], str] = str,
@@ -58,33 +72,50 @@ class ResearchService:
         """``heartbeat_seconds`` is how often a worker looks whether its run was cancelled.
 
         Calls must stop within 2 seconds of a cancel, so it leaves room for a slow or failed look.
+
+        ``rules`` is asked at each start and each run, since an admin can change them. Without it
+        ``limits``, ``max_active`` and ``max_per_day`` hold. ``closed`` says why no research of a
+        depth may run now, or None: then nothing starts, and what runs is stopped. ``before``
+        may refuse a start with a ``ToolError``, such as when the money is used up. ``purse`` pays
+        for the model calls of a run.
         """
         self.store = store
         self.news = news
         self.model = model
         self.limits = limits or Limits()
+        usual = RunRules(limits=self.limits, max_active=max_active, max_per_day=max_per_day)
+        self.rules = rules or (lambda depth: usual)
+        self.closed = closed
+        self._before = before
+        self._purse = purse
         self._run_tool = run_tool
         self._names = tuple(s.name for s in specialists)
-        self._orchestrator = Orchestrator(run_tool, news, model, self.limits, specialists)
-        self._max_active = max_active
-        self._max_per_day = max_per_day
+        self._orchestrator = Orchestrator(run_tool, news, model, specialists)
         self._lease = lease_seconds
         self._heartbeat = heartbeat_seconds
         self._trace_id = trace_id
         self._traced = traced
         self.requester = requester
 
-    async def start(self, symbol: str, question: str = "") -> tuple[RunRecord, bool]:
+    async def start(
+        self, symbol: str, question: str = "", depth: Depth = "standard"
+    ) -> tuple[RunRecord, bool]:
         """Queue research on one stock. ``(run, False)`` if this caller's same request
         is already waiting."""
+        if reason := self.closed(depth):
+            raise ToolError(reason)
         symbol = symbol.strip().upper()
         found = await self._run_tool("list_instruments", {"query": symbol, "limit": 5000})
         if not any(row["symbol"] == symbol for row in found.data["instruments"]):
             raise ToolError(f"There is no stock called {symbol} here. list_instruments lists them.")
+        if self._before is not None:
+            await self._before(depth)
+        rules = self.rules(depth)
         return await self.store.create(
-            RunRequest(symbol=symbol, question=" ".join(question.split())),
-            max_active=self._max_active,
-            max_per_day=self._max_per_day,
+            RunRequest(symbol=symbol, question=" ".join(question.split()), depth=depth),
+            max_active=rules.max_active,
+            max_per_day=rules.max_per_day,
+            max_active_all=rules.max_active_all,
             trace_id=self._trace_id(),
             requested_by=self.requester(),
         )
@@ -117,6 +148,8 @@ class ResearchService:
 
     async def run_one(self, owner: str) -> bool:
         """Claim and finish one run. False when nothing is waiting."""
+        if self.closed("standard"):  # queued runs wait until it is open again
+            return False
         record = await self.store.claim(owner, lease_seconds=self._lease)
         if record is None:
             return False
@@ -134,12 +167,22 @@ class ResearchService:
             if not held:
                 raise LostRun
 
-        journal = Journal(checkpoint, save)
-        task = asyncio.create_task(self._research(record, journal))
+        async def tell(step: str, state: StepState, detail: str) -> None:
+            try:
+                held = await self.store.add_step(record.id, owner, step, state, detail)
+            except Exception:  # the timeline is for watching: a run goes on without a line of it
+                log.warning("research_step_not_saved", extra={"run": record.id})
+                return
+            if not held:
+                raise LostRun
+
+        journal = Journal(checkpoint, save, tell)
+        rules = self.rules(record.request.depth)
+        task = asyncio.create_task(self._research(record, journal, rules))
         try:
             if await self._watch(record, owner, task):
                 await task
-                await self._finish(record, owner, journal)
+                await self._finish(record, owner, journal, rules)
         except BaseException as error:
             if isinstance(error, asyncio.CancelledError):
                 raise
@@ -166,6 +209,11 @@ class ResearchService:
             await asyncio.wait({task}, timeout=self._heartbeat)
             if task.done():
                 break
+            if reason := self.closed(record.request.depth):
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+                await self._end(record, owner, RunStatus.CANCELLED, error=reason)
+                return False
             try:
                 beat = await self.store.heartbeat(record.id, owner, lease_seconds=self._lease)
             except Exception:
@@ -182,23 +230,26 @@ class ResearchService:
                 return False
         return True
 
-    async def _research(self, record: RunRecord, journal: Journal) -> None:
+    async def _research(self, record: RunRecord, journal: Journal, rules: RunRules) -> None:
         """Run the graph in the time the run has left, counting time across restarts."""
-        remaining = self.limits.max_seconds - journal.checkpoint.elapsed_seconds
+        remaining = rules.limits.max_seconds - journal.checkpoint.elapsed_seconds
         limit = asyncio.timeout(max(remaining, 0))
+        purse = self._purse(record) if self._purse else None
         try:
             async with limit:
-                await self._orchestrator.run(record.request, journal)
+                await self._orchestrator.run(record.request, journal, rules, purse)
         except TimeoutError:
             if not limit.expired():  # something else timed out; it is not the run's time limit
                 raise
             log.warning("research_time_limit", extra={"run": record.id})
 
-    async def _finish(self, record: RunRecord, owner: str, journal: Journal) -> None:
+    async def _finish(
+        self, record: RunRecord, owner: str, journal: Journal, rules: RunRules
+    ) -> None:
         report = build_report(record.id, record.request, journal, self._names)
         if journal.checkpoint.review is None:
             report.warnings.append(
-                f"Stopped at the time limit of {self.limits.max_seconds:g} seconds."
+                f"Stopped at the time limit of {rules.limits.max_seconds:g} seconds."
             )
         if report.claims:
             await self._end(record, owner, RunStatus.DONE, report=report)

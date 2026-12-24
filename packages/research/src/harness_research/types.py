@@ -11,6 +11,9 @@ from pydantic import AliasChoices, AwareDatetime, BaseModel, BeforeValidator, Co
 
 _MAX_QUOTE = 200
 
+Depth = Literal["standard", "committee"]
+"""``committee`` adds a debate and a risk review to the standard research."""
+
 
 class RunRequest(BaseModel):
     """What to research."""
@@ -19,6 +22,7 @@ class RunRequest(BaseModel):
 
     symbol: str = Field(min_length=1, max_length=32)
     question: str = Field(default="", max_length=300)
+    depth: Depth = "standard"
 
 
 class RunStatus(StrEnum):
@@ -108,6 +112,47 @@ class ReportClaim(Claim):
     note: str | None = None
 
 
+class Cited(BaseModel):
+    """One sentence and what it rests on. ``claims`` are places in the report's claims, from 1."""
+
+    text: str
+    claims: list[int] = Field(default_factory=list)
+    sources: list[str] = Field(default_factory=list)
+
+
+class Point(Cited):
+    """What the bull or the bear said."""
+
+    id: str
+    side: Literal["for", "against"]
+    round: int
+    answers: str | None = None
+    """The id of the other side's point that this one replies to."""
+
+
+Balance = Literal["leans_for", "leans_against", "mixed", "too_little"]
+
+
+class Debate(BaseModel):
+    """The committee's part of a report. It weighs the evidence and never says buy or sell."""
+
+    points: list[Point] = Field(default_factory=list)
+    risks: list[Cited] = Field(default_factory=list)
+    unsettled: list[Cited] = Field(default_factory=list)
+    """What the two sides could not settle."""
+    invalidation: list[Cited] = Field(default_factory=list)
+    """What would change this view."""
+    balance: Balance | None = None
+    """Which way the evidence leans. None when the risk review did not finish."""
+    sources: list[Source] = Field(default_factory=list)
+    """Figures that code worked out for the risk review."""
+    removed: list[str] = Field(default_factory=list)
+    prompts: list[str] = Field(default_factory=list)
+    turns: list[str] = Field(default_factory=list)
+    """The parts that are over, so that a restarted run repeats none."""
+    failed: str | None = None
+
+
 class Usage(BaseModel):
     model_calls: int = 0
     tool_calls: int = 0
@@ -134,6 +179,8 @@ class Report(BaseModel):
     """The prompt files that were used, with their versions."""
     unknown: list[str] = Field(default_factory=list)
     """What matters here and could not be read from the sources."""
+    depth: Depth = "standard"
+    debate: Debate | None = None
     points_to_weigh: list[str] = Field(default_factory=list)
     """The end of the report. It leaves the decision to the person."""
 
@@ -148,6 +195,7 @@ class RunRecord(BaseModel):
     report: Report | None = None
     error: str | None = None
     owner: str | None = None
+    requested_by: str = ""
     attempts: int = 0
     cancel_requested: bool = False
     created_at: datetime
@@ -166,6 +214,36 @@ class Limits(BaseModel):
     max_output_tokens: int = Field(default=1500, ge=1)
     input_usd_per_million: float = Field(default=2.0, ge=0)
     output_usd_per_million: float = Field(default=12.0, ge=0)
+
+
+class RunRules(BaseModel):
+    """What a run of one depth may use, and how many of them there may be."""
+
+    model_config = ConfigDict(frozen=True)
+
+    limits: Limits = Field(default_factory=Limits)
+    rounds: int = Field(default=1, ge=1, le=2)
+    """Of the debate."""
+    max_active: int = 3
+    """For one person."""
+    max_per_day: int = 20
+    """For one person."""
+    max_active_all: int | None = None
+    """For everybody together."""
+
+
+StepState = Literal["working", "done", "failed"]
+
+
+class StepEvent(BaseModel):
+    """One line of a run's timeline. ``step`` is a researcher, ``review``, ``bull``, ``bear`` or
+    ``risk_review``. The newest event of a step says how it is."""
+
+    id: int
+    step: str
+    state: StepState
+    detail: str = ""
+    at: AwareDatetime
 
 
 Heartbeat = Literal["ok", "cancel", "lost"]

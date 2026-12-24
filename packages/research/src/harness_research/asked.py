@@ -66,6 +66,8 @@ class Permission:
     starts: set[str] = field(default_factory=set)
     cancel: bool = False
     run_ids: frozenset[str] = frozenset()
+    committee: bool = False
+    """Whether the person asked for the dearer kind of research."""
 
     def take(self, tool: str, arguments: Mapping[str, Any]) -> Callable[[], None]:
         """Use up the permission for this call, or raise ``ToolError``.
@@ -73,6 +75,8 @@ class Permission:
         Returns how to give it back, for a call that then fails and may be tried again.
         """
         if tool == "start_research":
+            if arguments.get("depth") == "committee" and not self.committee:
+                raise ToolError("Nothing was started. The person has to ask for the committee.")
             asked = str(arguments.get("symbol", "")).strip().upper()
             symbol = asked if asked in self.starts else None
             if symbol is None:
@@ -104,7 +108,11 @@ class Permission:
 
 def read_permission(message: str, names: Mapping[str, str]) -> Permission:
     """``names`` maps each symbol with prices to its company name."""
-    permission = Permission(names, run_ids=frozenset(_RUN_ID.findall(message.lower())))
+    permission = Permission(
+        names,
+        run_ids=frozenset(_RUN_ID.findall(message.lower())),
+        committee="committee" in message.lower(),
+    )
     command, _, rest = message.strip().partition(" ")
     if command.lower() == "/research":
         permission.starts = {rest.split()[0].upper()} if rest.split() else set()

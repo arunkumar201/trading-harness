@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Protocol
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import HumanMessage, SystemMessage
+from pydantic import BaseModel
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,3 +37,11 @@ class LangChainModel:
         message = await self._chat.ainvoke([SystemMessage(system), HumanMessage(prompt)])
         usage = getattr(message, "usage_metadata", None) or {}
         return Reply(str(message.text), usage.get("input_tokens"), usage.get("output_tokens"))
+
+
+def parse_json[T: BaseModel](text: str, shape: type[T]) -> T:
+    """The JSON object in a model's reply, which may sit inside a code fence."""
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("no JSON object in the reply")
+    return shape.model_validate(json.loads(text[start : end + 1]))

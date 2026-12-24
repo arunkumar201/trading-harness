@@ -1,6 +1,6 @@
 """Research agents and news for NSE and BSE stocks. They read and report; they can't act."""
 
-from harness_research.connector import AnalystConnector
+from harness_research.connector import AnalystConnector, StartConnector
 from harness_research.model import LangChainModel, Model, Reply
 from harness_research.news import SampleNews, ToolNews, match_news
 from harness_research.service import ResearchService
@@ -19,6 +19,7 @@ __all__ = [
     "ResearchService",
     "SampleNews",
     "SqlRunStore",
+    "StartConnector",
     "ToolNews",
     "build_research",
     "match_news",

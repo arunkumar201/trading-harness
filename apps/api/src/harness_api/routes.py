@@ -115,7 +115,7 @@ async def _trading(app: Services) -> dict[str, Any]:
     }
 
 
-def _event_stream(
+def event_stream(
     app: Services, request: Request, needed: Role, body: AsyncGenerator[bytes]
 ) -> Response:
     """Server-sent events that stop within seconds of a sign-out or a lost role."""
@@ -357,7 +357,7 @@ async def quotes(app: App, symbols: Symbols) -> Response:
 async def quote_stream(app: App, request: Request, symbols: Symbols) -> Response:
     """Live prices: all of ``symbols`` first, then each change."""
     live = _live(app)
-    return _event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
+    return event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
 
 
 @api.get(
@@ -734,7 +734,7 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         body.conversation_id
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
-    return _event_stream(
+    return event_stream(
         app,
         request,
         Role.TRADER,
@@ -810,4 +810,4 @@ async def analysis_stream(
             names = [await app.analysis.ensure(s) for s in symbols.split(",")[:100] if s.strip()]
         except UnknownSymbol as error:
             raise ApiError(404, "not_found", str(error)) from None
-    return _event_stream(app, request, Role.VIEWER, analysis_events(app.analysis.updates(names)))
+    return event_stream(app, request, Role.VIEWER, analysis_events(app.analysis.updates(names)))

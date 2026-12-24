@@ -44,6 +44,8 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /forecasts/stocks/{symbol}",
             "GET /forecasts/stocks/{symbol}/history",
             "GET /analysis/stream",
+            "GET /research/options",
+            "GET /research/runs/{run_id}/events",
         ),
     ),
     Permission(
@@ -131,6 +133,7 @@ PERMISSIONS: tuple[Permission, ...] = (
         ),
         recent_login=True,
     ),
+    Permission("ai.usage", "Administration", "See what the AI costs", _A, ("GET /admin/ai-usage",)),
     Permission(
         "integrations.read",
         "Administration",
