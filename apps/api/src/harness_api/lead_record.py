@@ -15,9 +15,9 @@ from decimal import Decimal
 
 import numpy as np
 import pandas as pd
+from harness.charges import broker_charges
 from harness.market import MarketDataProvider, UnknownSymbol
 from harness_analysis.leads import Lead, shares
-from harness_backtest.charges import broker_charges
 
 from harness_api import schemas
 from harness_api.leads import SavedDay

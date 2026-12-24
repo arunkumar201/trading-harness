@@ -24,6 +24,7 @@ from harness_api.db import DailyPriceDayRow, Sessions
 SAMPLE = "sample"
 ANNOUNCEMENTS = "announcements"
 """What companies told NSE. Not prices, but it comes each session evening in the same way."""
+SOURCES = (SAMPLE, "nse", "bse")
 FILE_FROM = time(18, 0)
 """IST. The exchanges publish a day's file in the evening."""
 LATE_FROM = time(8, 0)
@@ -131,6 +132,11 @@ class PriceDays:
                 )
             )
             return first
+
+
+async def sources_with_days(sessions: Sessions) -> set[str]:
+    async with sessions() as session:
+        return set(await session.scalars(select(DailyPriceDayRow.source).distinct()))
 
 
 async def daily_status(

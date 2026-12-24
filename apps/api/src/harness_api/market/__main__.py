@@ -1,13 +1,21 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 import structlog
 from harness.market import SyntheticProvider
+from harness.tools import Health
 from harness_market import MarketFeed
 from prometheus_client import Gauge
 from redis.asyncio import Redis
+from sqlalchemy.exc import SQLAlchemyError
 
+from harness_api.db import create_engine, create_sessions
+from harness_api.integrations.spec import AnySpec, IntegrationSettings
+from harness_api.integrations.switches import Parts, Switches
 from harness_api.market.channel import QuoteSender, connect
 from harness_api.market.feed import sample_feed
 from harness_api.runtime import Process, run
@@ -16,34 +24,97 @@ from harness_api.settings import Settings
 log = structlog.get_logger("harness_api.market")
 
 FEED_AGE = Gauge("market_feed_age_seconds", "Time since the last price from the provider")
+_FIRST_LOOK_SECONDS = 5.0
+
+
+class Feeds(Parts):
+    """The live prices of the integrations that are on. ``work`` streams the first one."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._settings = settings
+        self._feeds: dict[str, MarketFeed] = {}
+
+    def first(self) -> MarketFeed | None:
+        return next(iter(self._feeds.values()), None)
+
+    async def start(self, spec: AnySpec, settings: IntegrationSettings) -> None:
+        if spec.feed is not None:
+            self._feeds[spec.id] = await spec.feed(self._settings, settings)
+
+    async def stop(self, spec: AnySpec) -> None:
+        self._feeds.pop(spec.id, None)
+
+    async def health(self, spec: AnySpec) -> tuple[Health, str]:
+        feed = self._feeds.get(spec.id)
+        if feed is None:
+            return Health.OK, "Running."
+        if feed is not self.first():
+            return Health.DEGRADED, "Another integration's prices are in use."
+        return (Health.OK, "Prices come in.") if feed.connected else (Health.DOWN, "No prices.")
 
 
 async def work(process: Process) -> None:
     settings = process.settings
-    feed = None
     if settings.redis_url is None:
-        reason = "no Redis, so the API makes its own live prices"
-    elif settings.market_provider != "synthetic" or settings.live_sample_ticks_per_second == 0:
-        reason = "no live provider for these settings"
-    else:
-        reason = "no sample feed"
-        feed = await asyncio.to_thread(
-            sample_feed, SyntheticProvider(), settings.live_sample_ticks_per_second
-        )
-    if feed is None or settings.redis_url is None:
-        log.info("market_idle", reason=reason)
+        log.info("market_idle", reason="no Redis, so the API makes its own live prices")
         process.ready()
         await process.stop.wait()
         return
+    feeds = Feeds(settings)
     redis = connect(settings.redis_url.get_secret_value())
     try:
-        await stream_prices(process, feed, redis)
+        async with _following(settings, feeds) as switches:
+            while not process.stop.is_set():
+                changed = switches.changed
+                feed = feeds.first() or await _sample(settings)
+                if feed is None:
+                    log.info("market_idle", reason="no live provider for these settings")
+                    process.ready()
+                    await _first_of(process.stop, changed)
+                else:
+                    await stream_prices(process, feed, redis, until=changed)
     finally:
         await redis.aclose()
 
 
-async def stream_prices(process: Process, feed: MarketFeed, redis: Redis) -> None:
-    """Until asked to stop. Ready while prices come in and go out.
+async def _sample(settings: Settings) -> MarketFeed | None:
+    if settings.market_provider != "synthetic" or settings.live_sample_ticks_per_second == 0:
+        return None
+    return await asyncio.to_thread(
+        sample_feed, SyntheticProvider(), settings.live_sample_ticks_per_second
+    )
+
+
+@asynccontextmanager
+async def _following(settings: Settings, feeds: Feeds) -> AsyncIterator[Switches]:
+    engine = create_engine(settings.database_url.get_secret_value(), 2)
+    switches = Switches("market", create_sessions(engine), settings, feeds)
+    with contextlib.suppress(SQLAlchemyError, OSError, TimeoutError):
+        # So that it starts with the right prices. If the database is away, those come later.
+        async with asyncio.timeout(_FIRST_LOOK_SECONDS):
+            await switches.apply()
+    task = asyncio.create_task(switches.run(engine))
+    try:
+        yield switches
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await engine.dispose()
+
+
+async def _first_of(*events: asyncio.Event) -> None:
+    waiting = [asyncio.create_task(event.wait()) for event in events]
+    try:
+        await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for task in waiting:
+            task.cancel()
+
+
+async def stream_prices(
+    process: Process, feed: MarketFeed, redis: Redis, *, until: asyncio.Event | None = None
+) -> None:
+    """Until asked to stop, or ``until`` is set. Ready while prices come in and go out.
 
     Closed bars and feed events are on ``feed.hub`` too. To put them on the event bus (issue #40),
     start one more task here that reads its own ``feed.hub.subscribe()``.
@@ -58,7 +129,7 @@ async def stream_prices(process: Process, feed: MarketFeed, redis: Redis) -> Non
     process.ready(ready)
     async with asyncio.TaskGroup() as tasks:
         running = [tasks.create_task(feed.run()), tasks.create_task(sender.run())]
-        await process.stop.wait()
+        await _first_of(process.stop, *([until] if until else []))
         for task in running:
             task.cancel()
 

@@ -15,6 +15,7 @@ from sqlalchemy import (
     ColumnElement,
     DateTime,
     Dialect,
+    ForeignKey,
     Index,
     Integer,
     MetaData,
@@ -35,7 +36,15 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from harness_research.store_interface import Isolation, QueueFull
-from harness_research.types import Heartbeat, Report, RunRecord, RunRequest, RunStatus
+from harness_research.types import (
+    Heartbeat,
+    Report,
+    RunRecord,
+    RunRequest,
+    RunStatus,
+    StepEvent,
+    StepState,
+)
 
 _CREATE_LOCK = 7_203_115  # any number no other advisory lock in the database uses
 
@@ -68,6 +77,7 @@ runs = Table(
     Column("organisation_id", String(32), nullable=False, server_default="default"),
     Column("symbol", String(32), nullable=False),
     Column("question", String(300), nullable=False),
+    Column("depth", String(16), nullable=False, server_default="standard"),
     Column("status", String(16), nullable=False),
     Column("state", JsonColumn, nullable=False),
     Column("report", JsonColumn),
@@ -85,9 +95,25 @@ Index(
     runs.c.requested_by,
     runs.c.symbol,
     runs.c.question,
+    runs.c.depth,
     unique=True,
     sqlite_where=_is_active,
     postgresql_where=_is_active,
+)
+
+events = Table(
+    "research_events",
+    metadata,
+    Column("id", Integer, primary_key=True, autoincrement=True),
+    Column("organisation_id", String(32), nullable=False, server_default="default"),
+    Column(
+        "run_id", String(32), ForeignKey("research_runs.id", ondelete="CASCADE"), nullable=False
+    ),
+    Column("step", String(32), nullable=False),
+    Column("state", String(16), nullable=False),
+    Column("detail", String(300), nullable=False),
+    Column("at", UtcDateTime, nullable=False),
+    Index("ix_research_events_run", "run_id", "id"),
 )
 
 
@@ -107,7 +133,7 @@ def _without_nul(value: Any) -> Any:
 
 
 def _record(row: Mapping[Any, Any]) -> RunRecord:
-    request = {"symbol": row["symbol"], "question": row["question"]}
+    request = {"symbol": row["symbol"], "question": row["question"], "depth": row["depth"]}
     return RunRecord.model_validate({**row, "request": request})
 
 
@@ -162,6 +188,7 @@ class SqlRunStore:
         *,
         max_active: int,
         max_per_day: int,
+        max_active_all: int | None = None,
         trace_id: str = "",
         requested_by: str = "",
     ) -> tuple[RunRecord, bool]:
@@ -184,13 +211,17 @@ class SqlRunStore:
                 return _record(row), False
 
             count = select(func.count()).select_from(runs).where(self._ours())
-            if (await connection.scalar(count.where(_is_active)) or 0) >= max_active:
+            active = count.where(_is_active)
+            if max_active_all and (await connection.scalar(active) or 0) >= max_active_all:
+                raise QueueFull("The researchers are busy. Try again in a few minutes.")
+            mine = runs.c.requested_by == requested_by
+            if (await connection.scalar(active.where(mine)) or 0) >= max_active:
                 raise QueueFull(
                     f"{max_active} research runs are already waiting or running. "
                     "Try again when one has finished."
                 )
             midnight = now.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-            today = await connection.scalar(count.where(runs.c.created_at >= midnight))
+            today = await connection.scalar(count.where(mine, runs.c.created_at >= midnight))
             if (today or 0) >= max_per_day:
                 raise QueueFull(
                     f"Today's limit of {max_per_day} research runs is used up. "
@@ -307,6 +338,41 @@ class SqlRunStore:
 
     async def save_state(self, run_id: str, owner: str, state: dict[str, Any]) -> bool:
         return await self._write_as(run_id, owner, state=_without_nul(state)) is not None
+
+    async def add_step(
+        self, run_id: str, owner: str, step: str, state: StepState, detail: str = ""
+    ) -> bool:
+        held = select(runs.c.id).where(
+            runs.c.id == run_id, runs.c.owner == owner, runs.c.status == "running"
+        )
+        async with self._write_first() as connection:
+            if await connection.scalar(held.with_for_update()) is None:
+                return False
+            await connection.execute(
+                insert(events).values(
+                    organisation_id=self._isolation.organisation(),
+                    run_id=run_id,
+                    step=step,
+                    state=state,
+                    detail=_without_nul(detail)[:300],
+                    at=self._clock(),
+                )
+            )
+        return True
+
+    async def steps(self, run_id: str, *, after: int = 0) -> list[StepEvent]:
+        wanted = (
+            select(events)
+            .where(
+                events.c.organisation_id == self._isolation.organisation(),
+                events.c.run_id == run_id,
+                events.c.id > after,
+            )
+            .order_by(events.c.id)
+        )
+        async with self._begin() as connection:
+            rows = (await connection.execute(wanted)).mappings()
+            return [StepEvent.model_validate(dict(row)) for row in rows]
 
     async def finish(
         self,

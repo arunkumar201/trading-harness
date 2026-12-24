@@ -33,6 +33,19 @@ MacdState = Literal[
 ]
 RsiState = Literal["overbought", "strong", "neutral", "weak", "oversold"]
 
+VERSION = "1"
+"""Change it with any rule or point below. Scores of two versions are never one series."""
+
+# The bands are named after buying and selling, as in the original. People read these words
+# instead: the score reads past prices, so it must not sound like advice.
+SIGNAL_WORDS: dict[Signal, str] = {
+    "strong_buy": "strong up reading",
+    "buy": "up reading",
+    "wait": "no clear reading",
+    "sell": "down reading",
+    "strong_sell": "strong down reading",
+}
+
 BIAS_LIMIT_PCT = 5.0
 SUPPORT_TOLERANCE = 0.02
 
@@ -172,7 +185,7 @@ def read(v: DailyValues, volume: VolumeState | None) -> Reading:
     if trend in ("strong_up", "up"):
         reasons.append("Averages are stacked upward (MA5 above MA10 above MA20).")
     elif trend in ("down", "strong_down"):
-        risks.append("Averages are stacked downward. Buying goes against the trend.")
+        risks.append("Averages are stacked downward.")
 
     price = v.price
     bias = (price - v.ma5) / v.ma5 * 100
@@ -197,7 +210,7 @@ def read(v: DailyValues, volume: VolumeState | None) -> Reading:
         reasons.append(f"Price is {bias:.1f}% above MA5 in a strong trend.")
     else:
         score += 4
-        risks.append(f"Price is {bias:.1f}% above MA5. Don't chase it.")
+        risks.append(f"Price is {bias:.1f}% above MA5. That is stretched.")
 
     if volume is not None:
         score += _VOLUME_POINTS[volume]

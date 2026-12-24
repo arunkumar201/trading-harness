@@ -18,7 +18,7 @@ from harness_market import AnnouncementStore
 
 from harness_api.backtests import ProviderFactory, Worker, loaded
 from harness_api.lead_tests import ANNOUNCEMENT, shown
-from harness_api.worker.jobs.backtest import _limit_memory
+from harness_api.worker.jobs.backtest import limit_memory
 from harness_api.worker.runner import Failed, NotYet, Run, in_thread
 
 _LOOK_AGAIN = timedelta(seconds=3)
@@ -56,7 +56,7 @@ class LeadTestJob:
 
 def _test(rule: str, memory_mb: int) -> Report:
     """Runs in the other process."""
-    _limit_memory(memory_mb)
+    limit_memory(memory_mb)
     provider = loaded()
     panel, meta = provider.panel(shares(provider, gone=True)), provider.meta()
     alone = partial(pick, only=(rule,))

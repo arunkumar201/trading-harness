@@ -39,7 +39,7 @@ In tests, take one from `harness.events.examples.EXAMPLES["order.accepted.v1"]`.
 
 ## Between processes
 
-`harness_api.bus` carries events over Redis Streams (8.2 or newer). Topics: `orders`, `market`, `alerts` and `jobs`. Quotes don't go this way, because only the newest one matters.
+`harness_api.bus` carries events over Redis Streams (6.2 or newer, or Valkey). Topics: `orders`, `market`, `alerts` and `jobs`. Quotes don't go this way, because only the newest one matters.
 
 ```python
 bus = RedisBus.from_url(url)

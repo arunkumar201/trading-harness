@@ -3,7 +3,7 @@ import { lazy, Suspense, useMemo, type ReactNode } from "react";
 import { liveAnalysis } from "@/api/http/analysis-shapes";
 import { researchRuns } from "@/api/http/analyst-shapes";
 import type { Decode } from "@/api/http/decode";
-import { forecastRankings, stockForecasts } from "@/api/http/forecast-shapes";
+import { forecastRankings } from "@/api/http/forecast-shapes";
 import {
   announcementsData,
   impactsData,
@@ -27,6 +27,7 @@ import { MarketView, RegimeView, SectorView } from "./market";
 import { AnnouncementsView, EventsView, ImpactsView, StockNewsView } from "./news";
 import { ResultCard } from "./parts";
 import {
+  chatForecasts,
   measures,
   priceHistory,
   quoteView,
@@ -124,7 +125,7 @@ function draw(tool: ToolCallView): Drawn | null {
       return data && { title: "Screener filters", body: <ScreenCard data={data} /> };
     }
     case "get_stock_forecast": {
-      const data = read(tool, stockForecasts);
+      const data = read(tool, chatForecasts);
       return data?.forecasts.length
         ? { title: `Forecasts for ${labelOf(data.symbol)}`, body: <ForecastView data={data} /> }
         : null;

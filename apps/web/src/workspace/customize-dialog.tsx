@@ -2,7 +2,6 @@ import { ArrowDownIcon, ArrowUpIcon } from "lucide-react";
 import { useId, type ReactNode } from "react";
 
 import { useApi } from "@/api/context";
-import { useIsAdmin } from "@/api/roles";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,6 +19,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { OffMark } from "@/features/integrations";
 
 import { closeDialog, useDialogs } from "./dialogs";
 import { returnFocus } from "./focus-return";
@@ -27,6 +27,7 @@ import { openLayouts } from "./layouts/dialog-store";
 import { openLayout } from "./layouts/open-layout";
 import { PRESETS } from "./layouts/presets";
 import { panelTitle } from "./panels";
+import { useIsAllowed } from "./allowed";
 import { DOCK_TABS, PINNED_TABS, usePreferences, type DockTab } from "./preferences";
 import {
   COLUMNS,
@@ -237,8 +238,7 @@ function Rows({
 /** The tabs under the chart. One that is off stands under More. */
 function DockTabs() {
   const { dockPinned, setDockPinned } = usePreferences();
-  const isAdmin = useIsAdmin();
-  const allowed = DOCK_TABS.filter((id) => id !== "admin" || isAdmin);
+  const allowed = DOCK_TABS.filter(useIsAllowed());
   const pinned = dockPinned.filter((id) => allowed.includes(id));
   const rows = [...pinned, ...allowed.filter((id) => !pinned.includes(id))];
 
@@ -268,7 +268,10 @@ function DockTabs() {
                   keepFocus(`${id} show`);
                 }}
               />
-              <span className="min-w-0 flex-1 truncate">{panelTitle(id)}</span>
+              <span className="min-w-0 flex-1 truncate">
+                {panelTitle(id)}
+                <OffMark panel={id} />
+              </span>
               {isPinned ? (
                 <Movers
                   id={id}

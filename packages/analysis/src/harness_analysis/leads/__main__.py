@@ -6,12 +6,15 @@ Without ``--data`` it runs on made-up prices, which proves nothing about the rul
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from collections.abc import Sequence
 from datetime import date
+from pathlib import Path
 
-from harness.market import BhavcopyProvider, SyntheticProvider
+from harness.market import SyntheticProvider
 from harness.tools import ToolError
+from harness_market import BarStore, NamesFile, ShareActionFile, StoredHistory
 from harness_market.announcements import Announcement, AnnouncementStore
 
 from harness_analysis.leads import rules, shares
@@ -23,8 +26,22 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser.add_argument("--data", choices=("synthetic", "bhavcopy"), default="synthetic")
     parser.add_argument("--start", type=date.fromisoformat, help="first session to test")
     parser.add_argument("--end", type=date.fromisoformat, help="last session to test")
+    parser.add_argument(
+        "--folder",
+        type=Path,
+        default=os.environ.get("MARKET_DATA_DIR") or "data/market",
+        help="where the app keeps the NSE prices",
+    )
     args = parser.parse_args(argv)
-    provider = BhavcopyProvider() if args.data == "bhavcopy" else SyntheticProvider()
+    provider = (
+        StoredHistory(
+            BarStore(args.folder, synthetic=False),
+            actions=ShareActionFile(args.folder),
+            instruments=NamesFile(args.folder),
+        )
+        if args.data == "bhavcopy"
+        else SyntheticProvider()
+    )
     try:
         panel = provider.panel(shares(provider, gone=True))
         meta = provider.meta()

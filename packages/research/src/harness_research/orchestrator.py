@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from collections.abc import Sequence
 from dataclasses import replace
@@ -12,7 +11,6 @@ from typing import Any, TypedDict
 
 from harness.tools import ToolError
 from langgraph.graph import END, START, StateGraph
-from pydantic import BaseModel
 
 from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import Desk, Specialist, Work
@@ -20,15 +18,16 @@ from harness_research.agents.reviewer import Verdicts, judge, not_reviewed
 from harness_research.budget import Budget, LimitReached
 from harness_research.checkpoint import Findings, Journal, Review, RunTool
 from harness_research.claims import check_claims, check_unknown, figures
-from harness_research.model import Model
+from harness_research.committee import hold_debate
+from harness_research.model import Model, parse_json
 from harness_research.news import NewsSource
 from harness_research.prompts import RESEARCH, REVIEWER, RULES, research_prompt, review_prompt
 from harness_research.types import (
     Claim,
-    Limits,
     Report,
     ReportClaim,
     RunRequest,
+    RunRules,
     Side,
     Source,
 )
@@ -38,20 +37,12 @@ log = logging.getLogger("harness_research")
 NO_MODEL = "facts only (no AI model)"
 
 
-class _ModelFailed(Exception):
+class ModelFailed(Exception):
     pass
 
 
 class _State(TypedDict):
     pass
-
-
-def parse_json[T: BaseModel](text: str, shape: type[T]) -> T:
-    """The JSON object in a model's reply, which may sit inside a code fence."""
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end < start:
-        raise ValueError("no JSON object in the reply")
-    return shape.model_validate(json.loads(text[start : end + 1]))
 
 
 class Orchestrator:
@@ -60,23 +51,26 @@ class Orchestrator:
         run_tool: RunTool,
         news: NewsSource,
         model: Model | None,
-        limits: Limits,
         specialists: Sequence[Specialist] = SPECIALISTS,
     ) -> None:
         self._run_tool = run_tool
         self._news = news
         self._model = model
-        self.limits = limits
         self._specialists = tuple(specialists)
 
-    async def run(self, request: RunRequest, journal: Journal) -> None:
+    async def run(
+        self,
+        request: RunRequest,
+        journal: Journal,
+        rules: RunRules,
+    ) -> None:
         """Fill the journal's checkpoint. Work already in it is not done again."""
         desk = Desk(
             symbol=request.symbol,
             run_tool=self._run_tool,
             news_source=self._news,
             journal=journal,
-            budget=Budget(self.limits, journal.checkpoint.usage),
+            budget=Budget(rules.limits, journal.checkpoint.usage),
         )
         journal.checkpoint.model = self._model.name if self._model else NO_MODEL
         graph = StateGraph(_State)
@@ -97,7 +91,17 @@ class Orchestrator:
             graph.add_node(specialist.name, node(specialist))
             graph.add_edge(START, specialist.name)
         graph.add_edge([s.name for s in self._specialists], "review")
-        graph.add_edge("review", END)
+        if request.depth == "committee":
+
+            async def debate(state: _State) -> dict[str, Any]:
+                await self._debate(desk, rules.rounds)
+                return {}
+
+            graph.add_node("debate", debate)
+            graph.add_edge("review", "debate")
+            graph.add_edge("debate", END)
+        else:
+            graph.add_edge("review", END)
         await graph.compile().ainvoke(_State())
 
     async def _research(self, specialist: Specialist, request: RunRequest, desk: Desk) -> None:
@@ -106,6 +110,7 @@ class Orchestrator:
         before = done.get(specialist.name)
         if before and (not before.failed or desk.journal.checkpoint.review is not None):
             return
+        await desk.journal.step(specialist.name, "working")
         findings = Findings()
         limit = asyncio.timeout(specialist.max_seconds)
         try:
@@ -126,6 +131,10 @@ class Orchestrator:
             findings.failed = "The data came back in a form this app can't read."
         done[specialist.name] = findings
         await desk.journal.save()
+        if findings.failed:
+            await desk.journal.step(specialist.name, "failed", findings.failed)
+        else:
+            await desk.journal.step(specialist.name, "done", counted(findings.claims, "claim"))
 
     async def _ask(
         self, specialist: Specialist, request: RunRequest, desk: Desk, findings: Findings
@@ -145,7 +154,7 @@ class Orchestrator:
             work = parse_json(await self._complete(desk, system, prompt), Work)
         except LimitReached as limit:
             findings.failed = f"Stopped at {limit}."
-        except _ModelFailed:
+        except ModelFailed:
             findings.failed = "The AI model could not be reached."
         except ValueError:
             findings.failed = "The AI model's reply could not be read."
@@ -159,11 +168,12 @@ class Orchestrator:
         await desk.journal.save()
         try:
             reply = await self._model.complete(system, prompt)
-        except LimitReached:  # the app's own budget, which refused the call before it was made
+        except LimitReached:  # a limit of the app's, which refused the call before it was made
+            desk.budget.refund(estimate)
             raise
         except Exception as error:  # whatever the provider raises
             log.exception("research_model_failed")
-            raise _ModelFailed from error
+            raise ModelFailed from error
         desk.budget.after_model(estimate, reply.input_tokens, reply.output_tokens)
         await desk.journal.save()
         return reply.text
@@ -172,6 +182,7 @@ class Orchestrator:
         checkpoint = desk.journal.checkpoint
         if checkpoint.review is not None:
             return
+        await desk.journal.step("review", "working")
         claims, sources, removed = gathered(checkpoint.findings)
         review = Review(claims=claims, removed=removed)
         if claims and self._model is not None:
@@ -181,13 +192,36 @@ class Orchestrator:
                 reply = await self._complete(desk, system, prompt)
                 review.claims, rejected = judge(claims, parse_json(reply, Verdicts))
                 review.removed += rejected
-            except (LimitReached, _ModelFailed, ValueError):  # unreviewed claims are opinions
+            except (LimitReached, ModelFailed, ValueError):  # unreviewed claims are opinions
                 review.claims = [not_reviewed(c) for c in claims]
                 review.warnings.append(
                     "The reviewer could not check these claims, so treat them as opinions."
                 )
         checkpoint.review = review
         await desk.journal.save()
+        kept = f"{counted(review.claims, 'claim')} left"
+        if review.warnings:
+            await desk.journal.step("review", "failed", review.warnings[0])
+        else:
+            await desk.journal.step("review", "done", kept)
+
+    async def _debate(self, desk: Desk, rounds: int) -> None:
+        """The report stands without it, so nothing in it can fail the run."""
+        checkpoint = desk.journal.checkpoint
+        review = checkpoint.review
+        if self._model is None or review is None or not review.claims:
+            return
+
+        async def say(system: str, prompt: str) -> str:
+            return await self._complete(desk, system, prompt)
+
+        claims = as_shown(review.claims)
+        _, sources, _ = gathered(checkpoint.findings)
+        await hold_debate(desk, claims, sources, say, rounds, (ModelFailed,))
+
+
+def counted(things: Sequence[object], one: str) -> str:
+    return f"{len(things)} {one}{'' if len(things) == 1 else 's'}"
 
 
 def _facts(agent: str, symbol: str, sources: Sequence[Source]) -> list[Claim]:
@@ -241,6 +275,18 @@ def gathered(
         sources |= own
         removed += dropped
     return claims, sources, removed
+
+
+def as_shown(claims: Sequence[ReportClaim]) -> list[ReportClaim]:
+    """A headline is what a publisher said. No reviewer can turn it into a fact."""
+    headline = "Rests on headlines only, which are not checked facts."
+    return [
+        # A reviewer's own note says more, so it stays.
+        c.model_copy(update={"opinion": True, "note": c.note or headline, "confidence": "low"})
+        if all(i.startswith("news-") for i in c.sources)
+        else c
+        for c in claims
+    ]
 
 
 def _case_against(symbol: str, findings: dict[str, Findings]) -> list[ReportClaim]:
@@ -309,18 +355,21 @@ def build_report(
         warnings.insert(
             0, "No AI model is connected, so this lists what was found without analysing it."
         )
-    # A headline is what a publisher said. No reviewer can turn it into a fact.
-    headline = "Rests on headlines only, which are not checked facts."
-    claims = [
-        # A reviewer's own note says more, so it stays.
-        c.model_copy(update={"opinion": True, "note": c.note or headline, "confidence": "low"})
-        if all(i.startswith("news-") for i in c.sources)
-        else c
-        for c in claims
-    ]
+    claims = as_shown(claims)
     if claims and not any(c.side == "against" for c in claims):
         claims += _case_against(request.symbol, checkpoint.findings)
     unknown = list(dict.fromkeys(unknown))
+    debate = checkpoint.debate
+    if request.depth == "committee":
+        over = debate is not None and "risk_review-1" in debate.turns
+        if debate is None or not over:
+            why = (debate.failed if debate else None) or "It was cut short."
+            warnings.append(
+                f"The committee did not finish. {why} The research itself was reviewed as usual."
+            )
+        if debate is not None:
+            prompts.update(debate.prompts)
+            removed = [*removed, *debate.removed]
     cited = {i for c in claims for i in c.sources}
     used = [s for i, s in sources.items() if i in cited]
     synthetic = any(s.synthetic for s in used)
@@ -340,5 +389,7 @@ def build_report(
         usage=checkpoint.usage,
         prompts=sorted(prompts),
         unknown=unknown,
+        depth=request.depth,
+        debate=debate if debate and debate.points else None,
         points_to_weigh=_points(request.symbol, claims, missing, unknown) if claims else [],
     )

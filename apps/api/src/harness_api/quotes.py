@@ -26,7 +26,10 @@ from harness_api.market.channel import QuoteReader
 
 KEEP_ALIVE_SECONDS = 15.0
 _CHECK_SECONDS = 1.0  # how often a stream looks for prices that have grown old
-_TOGETHER = 0.05  # changes within this many seconds share an event
+_TOGETHER = 1 / 50
+"""Changes within this many seconds of the last event share the next one. More often than this a
+person sees no difference, and each event costs every open screen some work. After a quiet moment a
+change goes out at once."""
 _MINUTES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60}
 _SINCE_START = "Open, high, low and volume count from when the live feed started."
 

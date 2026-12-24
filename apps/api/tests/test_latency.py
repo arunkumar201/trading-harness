@@ -6,6 +6,7 @@ The limits are the agreed ones. LATENCY_FACTOR loosens them on slow shared machi
 from __future__ import annotations
 
 import asyncio
+import gc
 import os
 import time
 from collections.abc import Awaitable, Callable
@@ -74,3 +75,10 @@ async def test_backtests_do_not_slow_other_requests(connect: Connect) -> None:
         print({"healthz p95 with two backtests": round(slow, 2), "backtests": finished})
         assert finished >= 2
         assert slow < 10 * FACTOR
+
+
+async def test_what_is_loaded_at_the_start_is_not_searched_for_garbage(connect: Connect) -> None:
+    before = gc.get_freeze_count()
+    async with connect():
+        assert gc.get_freeze_count() > before
+    assert gc.get_freeze_count() == 0  # or each app of a test run would stay in memory

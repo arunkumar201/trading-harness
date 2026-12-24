@@ -352,19 +352,13 @@ def _to_tick(prices: np.ndarray) -> np.ndarray:
     return cast("np.ndarray", np.round(ticks * _TICK, 2))
 
 
-def instruments_csv(paths: DataPaths) -> Path:
-    """The instrument list beside the prices, which holds the names and sectors."""
-    folder: Path = paths.reference
-    return folder / "instruments.csv"
-
-
 class BhavcopyProvider(_FrameProvider):
     """Reads NSE end-of-day files already loaded into the ``oq_data`` Parquet store.
 
     Prices are back-adjusted for the corporate actions in the store, apart from ``raw_closes``,
     which paper trading uses. If none are loaded, the meta says the prices are not adjusted. NSE's
-    price file has no company name or sector, so both are blank until ``instruments_csv`` is
-    there. Only the EQ series is read.
+    file has no company name or sector, so both are blank unless ``details`` supplies them. Only
+    the EQ series is read.
     """
 
     name = "bhavcopy"
@@ -374,19 +368,21 @@ class BhavcopyProvider(_FrameProvider):
         self,
         paths: DataPaths | Path | str | None = None,
         calendar: SessionCalendar | None = None,
+        details: dict[str, tuple[str, str]] | None = None,
     ) -> None:
         self._paths = paths if isinstance(paths, DataPaths) else get_paths(paths)
         self._calendar = calendar or SessionCalendar()
+        self._details = details or {}
         self._lock = threading.Lock()
         self._cached: _Loaded | None = None
 
     def instruments(self) -> list[Instrument]:
         """Stocks that traded in the newest session. Older bars of others can still be read."""
         close = self._panel()["close"]
-        isins, details = self._load()[2], self._load()[6]
+        isins = self._load()[2]
         out = []
         for symbol in close.columns[np.isfinite(close.to_numpy()[-1])]:
-            name, sector = details.get(symbol, ("", ""))
+            name, sector = self._details.get(symbol, ("", ""))
             out.append(
                 Instrument(symbol=symbol, name=name, sector=sector, isin=isins.get(symbol) or None)
             )
@@ -433,8 +429,8 @@ class BhavcopyProvider(_FrameProvider):
                 "No NSE prices are loaded yet, so there is nothing to show. "
                 "Whoever runs this server can load them."
             )
-        also = (self._paths.corporate_actions, instruments_csv(self._paths))
-        files += [file for file in also if file.exists()]
+        if self._paths.corporate_actions.exists():
+            files.append(self._paths.corporate_actions)
         stats = [(str(f), f.stat()) for f in files]
         return tuple((name, s.st_mtime_ns, s.st_size) for name, s in stats)
 
@@ -448,12 +444,13 @@ class BhavcopyProvider(_FrameProvider):
                     cached = self._cached = (stamp, *self._read())
         return cached
 
-    def _read(self) -> _Read:
+    def _read(self) -> tuple[Panel, dict[str, str], bool, pd.DataFrame, list[ShareAction]]:
         long = storage.read_prices(paths=self._paths)
         actions = corporate_actions.load_actions(paths=self._paths)
         adjusted = not actions.empty
         traded = long
-        long = _adjusted(long, actions)
+        if adjusted:
+            long = corporate_actions.adjust_prices(long, actions)
         long = long.dropna(subset=["open", "high", "low", "close"])
         if long.empty:
             raise ToolError("The price store has no rows for the EQ series.")
@@ -461,52 +458,19 @@ class BhavcopyProvider(_FrameProvider):
         long["volume"] = long["volume"].astype("Float64").fillna(0.0).astype(float)
         long = long.drop_duplicates(["date", "symbol"], keep="last")
         wide = long.pivot(index="date", columns="symbol", values=list(FIELDS)).sort_index()
-        panel = {f: cast("pd.DataFrame", wide[f]).astype(float) for f in FIELDS}
+        panel = {f: wide[f].astype(float) for f in FIELDS}
         newest = long.sort_values("date").drop_duplicates("symbol", keep="last")
         isins = dict(zip(newest["symbol"], newest["isin"].fillna(""), strict=True))
         traded = traded.dropna(subset=["open", "high", "low", "close"])
         traded = traded.assign(date=pd.to_datetime(traded["date"]).dt.normalize())
         traded = traded.drop_duplicates(["date", "symbol"], keep="last")
         raw = traded.pivot(index="date", columns="symbol", values="close").sort_index()
-        shares = splits_and_bonuses(actions)
-        return panel, isins, adjusted, raw.astype(float), shares, _details(self._paths)
+        return panel, isins, adjusted, raw.astype(float), splits_and_bonuses(actions)
 
 
 _Stamp = tuple[tuple[str, int, int], ...]
-_Details = dict[str, tuple[str, str]]
-# Adjusted panel, ISINs, whether it is adjusted, traded closes, splits and bonuses, details.
-_Read = tuple[Panel, dict[str, str], bool, pd.DataFrame, list[ShareAction], _Details]
-_Loaded = tuple[_Stamp, Panel, dict[str, str], bool, pd.DataFrame, list[ShareAction], _Details]
-
-
-def _adjusted(long: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
-    """``long`` with the actions that have gone ex by its newest day applied."""
-    if actions.empty or long.empty:
-        return long
-    # NSE lists a split weeks ahead, and the prices of today don't have it yet.
-    actions = actions[pd.to_datetime(actions["ex_date"]) <= pd.to_datetime(long["date"]).max()]
-    moved = long["symbol"].isin(set(actions["symbol"]))
-    # One stock at a time: adjust_prices looks through its whole frame for each of them.
-    parts = [
-        corporate_actions.adjust_prices(rows, actions[actions["symbol"] == symbol])
-        for symbol, rows in long[moved].groupby("symbol", sort=False)
-    ]
-    return pd.concat([long[~moved], *parts]) if parts else long
-
-
-def _details(paths: DataPaths) -> _Details:
-    """Each NSE stock's name and sector, from its newest record."""
-    file = instruments_csv(paths)
-    if not file.exists():
-        return {}
-    columns = ["exchange", "symbol", "name", "sector", "valid_from"]
-    try:  # as text, because a stock may be called NA
-        rows = pd.read_csv(file, usecols=columns, dtype=str, keep_default_na=False)
-    except ValueError:
-        raise ToolError("The list of names beside the NSE prices can't be read.") from None
-    rows = rows[rows["exchange"] == "NSE"].sort_values("valid_from", kind="stable")
-    names = zip(rows["name"], rows["sector"], strict=True)
-    return dict(zip(rows["symbol"], names, strict=True))
+# Stamp, adjusted panel, ISINs, whether it is adjusted, traded closes, splits and bonuses.
+_Loaded = tuple[_Stamp, Panel, dict[str, str], bool, pd.DataFrame, list[ShareAction]]
 
 
 def splits_and_bonuses(actions: pd.DataFrame) -> list[ShareAction]:
@@ -647,7 +611,6 @@ __all__ = [
     "UnknownSymbol",
     "daily_moves",
     "index_level",
-    "instruments_csv",
     "listings",
     "market_overview",
     "splits_and_bonuses",

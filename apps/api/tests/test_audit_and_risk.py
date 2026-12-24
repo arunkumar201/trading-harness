@@ -54,6 +54,7 @@ async def test_the_audit_log_is_read_in_pages(client: Client) -> None:
         "orders": [],
         "user": None,
         "user_change": None,
+        "integration": None,
     }
     (order,) = first["entries"][1]["orders"]
     assert order.pop("id")

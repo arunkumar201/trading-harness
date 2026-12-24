@@ -38,6 +38,21 @@ class _NotifySource(PydanticBaseSettingsSource):
         return {"notify": NotifySettings.from_env(found)}
 
 
+class _IntegrationSource(_NotifySource):
+    """Hands over what the integrations ask of ``.env``, so that none of it needs a field here."""
+
+    def __call__(self) -> dict[str, dict[str, SecretStr]]:  # type: ignore[override]  # its field
+        from harness_api.integrations.catalogue import catalogue  # its files import settings too
+
+        found: dict[str, SecretStr] = {}
+        names = {value.name for spec in catalogue().values() for value in spec.env}
+        for source in reversed(self._sources):
+            for name in names:
+                if value := source.env_vars.get(name.lower()):
+                    found[name] = SecretStr(value)
+        return {"integration_env": found}
+
+
 class Settings(BaseSettings):
     # env_ignore_empty: compose files pass unset variables as empty strings.
     model_config = SettingsConfigDict(
@@ -134,7 +149,7 @@ class Settings(BaseSettings):
     # Whose daily prices the worker keeps up to date. nse and bse download the exchange's files.
     daily_prices: Annotated[list[Literal["sample", "nse", "bse"]], NoDecode] = ["sample"]
     market_data_dir: Path = Path("data/market")
-    # Load each session's NSE file for the app's own prices, when MARKET_PROVIDER is bhavcopy.
+    # With MARKET_PROVIDER=bhavcopy, the integration nse_prices is on until an operator changes it.
     market_sync: bool = True
     # Load what companies told NSE each session evening. Off until someone has read NSE's terms.
     announcements_sync: bool = False
@@ -146,8 +161,9 @@ class Settings(BaseSettings):
     chat_max_tokens: int = Field(default=200_000, ge=1)
     # The longest single reply. With it, a call can be charged before it is made.
     chat_max_output_tokens: int = Field(default=8192, ge=256)
-    # What the model costs, in US dollars for a million tokens. The budget of each organisation
-    # counts with these. They are assumed ceilings: set the real ones of GEMINI_MODEL.
+    # What the model costs, in US dollars for a million tokens. The budget of each organisation and
+    # the spending limits in Admin count with these. They are assumed ceilings: set the real ones of
+    # GEMINI_MODEL.
     ai_input_usd_per_million: float = Field(default=2.0, ge=0)
     ai_output_usd_per_million: float = Field(default=12.0, ge=0)
     chat_tool_timeout_seconds: float = Field(default=30.0, gt=0)
@@ -182,6 +198,9 @@ class Settings(BaseSettings):
     worldmonitor_page_wait_seconds: float = Field(default=2.5, gt=0)
     worldmonitor_cache_seconds: float = Field(default=60.0, ge=0)
 
+    # What the files in integrations/catalogue ask for, by name. Read it with env_value.
+    integration_env: dict[str, SecretStr] = {}
+
     @classmethod
     def settings_customise_sources(
         cls,
@@ -192,7 +211,15 @@ class Settings(BaseSettings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         notify = _NotifySource(settings_cls, env_settings, dotenv_settings)
-        return init_settings, notify, env_settings, dotenv_settings, file_secret_settings
+        integrations = _IntegrationSource(settings_cls, env_settings, dotenv_settings)
+        return (
+            init_settings,
+            notify,
+            integrations,
+            env_settings,
+            dotenv_settings,
+            file_secret_settings,
+        )
 
     @field_validator("cors_origins", mode="before")
     @classmethod
@@ -302,6 +329,15 @@ class Settings(BaseSettings):
             raise ValueError("CORS_ORIGINS must list exact origins, not *")
         return self
 
+    def env_value(self, name: str) -> str | None:
+        """What ``.env`` holds for an integration, by the name in its ``EnvValue``."""
+        field = name.lower()
+        known = field in type(self).model_fields
+        value = getattr(self, field) if known else self.integration_env.get(name)
+        if isinstance(value, SecretStr):
+            value = value.get_secret_value()
+        return str(value) if value else None
+
     @property
     def alert_mail(self) -> EmailSettings:
         """The mail server for the alerts of all organisations: the one of the alerts if it is on,
@@ -320,6 +356,9 @@ class Settings(BaseSettings):
 
     def secret_values(self) -> list[str]:
         """Strings the logger must never print."""
+        from harness_api.integrations.catalogue import catalogue
+
+        keys = {value.name for spec in catalogue().values() for value in spec.env if value.secret}
         secrets = [
             self.harness_password,
             self.harness_api_token,
@@ -337,5 +376,6 @@ class Settings(BaseSettings):
             self.notify.webpush.vapid_private_key,
             self.notify.webhook.url,
             self.notify.webhook.signing_key,
+            *(value for name, value in self.integration_env.items() if name in keys),
         ]
         return [s.get_secret_value() for s in secrets if s is not None and s.get_secret_value()]

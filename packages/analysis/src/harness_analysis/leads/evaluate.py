@@ -13,7 +13,7 @@ from __future__ import annotations
 import hashlib
 from bisect import bisect_left
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import date
 from decimal import Decimal
 from itertools import groupby
@@ -22,6 +22,7 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
+from harness.charges import SCHEDULES, charges_for, earliest_day
 from harness.domain import (
     ChargeableTrade,
     ChargeBreakdown,
@@ -43,26 +44,15 @@ HORIZONS = (5, 20)
 ORDER_VALUE = Decimal(100_000)
 """Rupees put in each lead. Only the fixed charge for a sale depends on it."""
 
-# A test compares every rate here with the sourced table in harness_backtest.charges, which this
-# package may not import. Fractions of the traded value.
-_STT = Decimal("0.001")
-_SEBI = Decimal("0.000001")
-_STAMP_BUY = Decimal("0.00015")
-_GST = Decimal("0.18")
-_DP_PER_SELL = Money("15.34")
-_NSE_FEES = (
-    (date(2024, 10, 1), Decimal("0.0000307")),
-    (date(2024, 4, 1), Decimal("0.0000332")),
-    (date(2023, 4, 1), Decimal("0.0000335")),  # and every day before it
-)
 # One price all day, at least this far above the last close: nobody was selling.
 _LOCKED_MOVE = 0.019
 
 
+_NOW = SCHEDULES["NSE"][-1]
 CHARGES = (
-    f"NSE delivery charges as they were on each day, without brokerage: {_STT:.1%} transaction tax "
-    f"on both sides, {_STAMP_BUY:.3%} stamp duty on the way in, exchange and SEBI fees with "
-    f"{_GST:.0%} GST, and ₹{_DP_PER_SELL} for each stock on the way out."
+    f"NSE delivery charges as they were on each day, without brokerage: {_NOW.stt_buy:.1%} "
+    f"transaction tax on both sides, {_NOW.stamp_buy:.3%} stamp duty on the way in, exchange and "
+    f"SEBI fees with {_NOW.gst:.0%} GST, and ₹{_NOW.dp_per_sell} for each stock on the way out."
 )
 """What ``DeliveryCharges`` takes, in words."""
 
@@ -76,23 +66,18 @@ class NotBought(ValueError):
 
 
 class DeliveryCharges:
-    """What a delivery trade on NSE costs on its day, at a broker that takes no brokerage."""
+    """What a delivery trade on NSE costs on its day, at a broker that takes no brokerage.
+
+    A day before the table of rates starts pays its first row.
+    """
 
     def charges(self, trade: ChargeableTrade, /) -> ChargeBreakdown:
         if trade.instrument_id.exchange != "NSE":
             raise ValueError(f"There are no charge rates here for {trade.instrument_id}.")
-        rate = next((r for since, r in _NSE_FEES if since <= trade.day), _NSE_FEES[-1][1])
+        day = max(trade.day, earliest_day("NSE"))
         value = Decimal(trade.price) * int(trade.quantity)
-        exchange, sebi = money(value * rate), money(value * _SEBI)
-        buying = trade.side == "BUY"
-        return ChargeBreakdown(
-            stt=Money(money(value * _STT)),
-            exchange=Money(exchange),
-            sebi=Money(sebi),
-            gst=Money(money((exchange + sebi) * _GST)),
-            stamp_duty=Money(money(value * _STAMP_BUY)) if buying else Money("0"),
-            dp=Money("0") if buying else _DP_PER_SELL,
-        )
+        parts = charges_for(day, trade.side, value)
+        return ChargeBreakdown(**{name: Money(part) for name, part in asdict(parts).items()})
 
 
 _DELIVERY = DeliveryCharges()

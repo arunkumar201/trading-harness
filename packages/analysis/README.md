@@ -39,12 +39,16 @@ stock's history is prepared once: about 1 second for all 500.
 | `scan_live_analysis` | `/scan` | Watched stocks ranked by score |
 | `get_analysis_events` | | Recent changes |
 
-`GET /api/v1/analysis/stream?symbols=A,B` pushes changes as server-sent events.
+`GET /api/v1/analysis/scan` gives every stock's reading, filtered, sorted and paged. The table behind it is
+made at most once a second. `GET /api/v1/analysis/stream?symbols=A,B` pushes changes as server-sent events.
+
+An operator can turn all of this off under Integrations. `get_quote` and prices stay.
 
 ## The score
 
 0 to 100: trend 30, distance from the 5-day average 20, volume 15, support 10, MACD 15, RSI 10.
-The signal is the score's band, held back when the trend disagrees. It describes past prices.
+The signal is the score's band, held back when the trend disagrees. The bands keep their original names in the
+data (`strong_buy`), and people read neutral words (`SIGNAL_WORDS`), such as "strong up reading". It describes past prices.
 It is not a forecast or advice, and nobody has tested whether acting on it makes money.
 
 ## Daily leads

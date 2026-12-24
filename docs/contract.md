@@ -27,7 +27,7 @@ class MarketDataProvider(Protocol):
     def last_session(self) -> date
 class ShareAction(BaseModel): symbol, ex_date, ratio   # one share held before is `ratio` shares
 class SyntheticProvider    # seeded, repeatable, labelled synthetic
-class BhavcopyProvider     # reads the oq_data Parquet store; empty store -> ToolError that says so
+class BhavcopyProvider     # reads the old oq_data store. The app reads harness_market.StoredHistory (harness_api/prices.py)
 class UnknownSymbol(ToolError)
 
 # harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
@@ -43,7 +43,8 @@ class UnknownSymbol(ToolError)
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
 `replay_backtest`, `start_backtest`, `get_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
-`get_stock_forecast` and `get_forecast_rankings`, which read the saved forecasts, and `get_paper_performance`, which reads the saved history.
+`get_stock_forecast`, which reads the saved forecasts (with real prices only those of a model in use; the others stand in `held_back`
+without figures), `get_forecast_rankings`, which ranks them, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
 
 ## `apps/api` (FastAPI, port 8000)
@@ -82,15 +83,27 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/market/screener?limit=500&offset=0` | `ScreenerData` below, one row a stock in the order of `/market/instruments`. `limit` is at most 5000 |
 | `GET /api/v1/market/announcements?symbols=TCS,INFY&limit=50` | `AnnouncementFeed` below: several companies in one list, newest first. Without `symbols`, every company. `limit` is at most 200 |
 | `GET /api/v1/market/announcements/{symbol}?limit=10&as_of=2026-12-21` | `AnnouncementList` below, newest first. `limit` is at most 50. `as_of` is optional: only what was public by the end of that day in India |
-| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source in `DAILY_PRICES`, and `announcements` when `ANNOUNCEMENTS_SYNC` is on |
-| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
+| `GET /api/v1/data/status` | `{"sources":[DailySourceStatus]}`, one for each source that is collected or was, and `announcements` when `ANNOUNCEMENTS_SYNC` is on or was |
+| `GET /api/v1/data/backfills` | `{"backfills":[Backfill]}`: past days being loaded, the newest 20 requests first |
+| `POST /api/v1/data/backfills` body `{"source":"sample\|nse\|bse","start":"2026-01-01","end":"2026-12-18"}` | `Backfill`, for an operator. Complete days are left alone, so asking again is safe, and one day as both dates retries it. 409 `integration_off` while the source is off, 422 for days without a holiday list or file |
+| `POST /api/v1/data/backfills/{id}/cancel` | `Backfill`, for an operator. A running one stops within seconds and keeps the days it has |
+| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&country=IN&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
+| `GET /api/v1/macro/series` | `{"series":[MacroSeries],"meta":{"source","notice","terms_url","synthetic":bool}}`: the macro series that an operator chose. Show the notice and the link with them. `meta.synthetic` says that all of them are made up, see [Integrations](#integrations). 409 `integration_off` while OpenBB is off |
+| `GET /api/v1/macro/series/{id}?days=365` | `{"series":MacroSeries,"points":[{"date","value"}],"corrected":0,"links":[{"symbol"\|"sector","when_up":"up\|down\|unclear","strength","reason","source_url"}],"meta"}`. `links` are hand-written rules about a rise of the series, not forecasts. `days` is 30 to 3650 |
 | `GET /api/v1/forecasts/stocks/{symbol}?horizon=5` | `StockForecasts`: the newest answer for each horizon, or for one. Nothing saved -> 200 with empty lists |
 | `GET /api/v1/forecasts/stocks/{symbol}/history?horizon=5&limit=60` | `ForecastHistory`, newest first, each with what followed. `limit` is at most 250 |
 | `GET /api/v1/forecasts/rankings?horizon=5&allow_experimental=false` | `ForecastRankings` of the newest session. Without `allow_experimental` only an `active` model is ranked |
 | `POST /api/v1/research/backtests` body `BacktestSpec`, and `"strategy_version":int\|null,"force":bool` | 202 `BacktestRun`, `queued`; 200 when the same run is done already; 400 when it can't work, 429 when too many wait |
 | `GET /api/v1/research/backtests` / `/{id}` | `{"runs":[BacktestRunSummary],"jobs":[BacktestJob]}` / `BacktestRun`. Only your own. `engine` of a summary is `paper` (with the risk limits of the paper account) or `quick` (an estimate without them) |
 | `POST /api/v1/research/backtests/{id}/cancel` | `BacktestRun`; 409 if it is done or has failed |
+| `GET /api/v1/research/options` | `{"model":str\|null,"depths":[{"depth":"standard"\|"committee","open":bool,"reason":str\|null,"max_cost_usd","rounds","runs_per_day"}]}`: what research may be started now, and the most it can cost |
+| `GET /api/v1/research/runs/{run_id}/events?after=0` | Server-sent events. `run` at the start and at each change: `{"run_id","symbol","question","depth","status","error","created_at","updated_at","steps":[names in order]}`. `step`: `{"id","step","state":"working"\|"done"\|"failed","detail","at"}`, every one behind the id `after`. The stream closes once the run has ended. Only your own runs; another's is 404 |
+| `GET /api/v1/factors` | `{"factors":[{"id","name","themes","formula"}],"sectors":[str],"horizons":[int],"max_stocks":int}`. Like the four below, 409 `integration_off` while `vibe_factors` is off |
+| `POST /api/v1/factor-runs` body `{"factor":"roc20","horizon":5,"sector":str\|null,"years":3}` | 202 `FactorRun`, `queued`, for a trader. 400 when it can't work, 429 at the person's limit |
+| `GET /api/v1/factor-runs` / `/{run_id}` | `{"runs":[FactorRun],"tried":int}`, newest first and without results / `FactorRun` with its `result`. `tried` is how many different factors this person has tested. Only your own |
+| `POST /api/v1/factor-runs/{run_id}/cancel` | `FactorRun`; 409 when it has ended |
+| `GET /api/v1/admin/ai-usage?days=30` | For an admin, about their own organisation: `{"model","input_usd_per_million","output_usd_per_million","days","features":[{"feature","integration","title","state","month_usd","monthly_cap_usd","daily_cap_usd_per_person"}],"rows":[{"day","owner","name","feature","calls","failed","input_tokens","output_tokens","cost_usd"}],"budget_used_usd","budget_usd":number|null}`. The budget is `ai_cost` of `GET /billing`. Days are in UTC, and `days` is at most 90 |
 | `GET /api/v1/paper/account` | `AccountSnapshot` |
 | `GET /api/v1/paper/risk` | `RiskView`: every limit and how much of it is used |
 | `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
@@ -104,7 +117,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/paper/drafts` | `{"drafts":[Draft],"synthetic":bool}`: the caller's own that still wait; see drafts below |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
-| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
+| `GET /api/v1/analysis/scan?signal&trend&pattern&sector&text&sort&descending&offset&limit` | `Scan`: `{"rows":[ScanRow],"total","read","stocks","loading","sectors","session","price_time","live","synthetic","source","score_version","score_tested"}`. Filtered, sorted (`score`, `change_pct`, `rsi`, `volume_ratio`, `symbol`) and paged (`limit` up to 200) on the server. `total` counts what fits. Its shape is in `harness_analysis/scan.py`. 409 `integration_off` while Live analysis is off |
+| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404. 409 `integration_off` while Live analysis is off, and an open stream then ends |
 | `GET /api/v1/preferences/layouts` | `{"layouts":[Layout]}`, by name: the caller's own |
 | `POST /api/v1/preferences/layouts` body `Layout` | `Layout`. Replaces the one of the same name, whatever its capitals; 409 with 30 already |
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
@@ -144,7 +158,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // price. A price that grows old is sent again with `quality:"stale"`. A comment line comes at least every 15 seconds.
 // Intraday bars are {"time":"ISO, UTC","open","high","low","close","volume"}, counted from 09:15 IST, the last one still
 // open. They cover the newest day the feed saw and `days` is ignored. They start with the feed, or with the API where
-// prices come over Redis, and there a high or low that lasted under 0.05 seconds can be missing. `meta.issues` says when
+// prices come over Redis, and there a high or low that lasted under 0.005 seconds can be missing. `meta.issues` says when
 // the first bar is after the open and when trades may be missing.
 // LinkedEvent  the headline as in Event ("title" and "source" are untrusted text) and its links:
 {"id","title","source","url":null,"country":null,"occurred_at":null,"links":[{"basis":"rule","rule_ids":["crude-ioc"],
@@ -156,17 +170,26 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // DailySourceStatus: the daily prices that the worker collects. Dates are sessions. One is expected from 08:00 IST
 // the next day, and "late" means that the expected one is not complete. "rows" and the rejected rows are those of
 // the last complete session. "problem" is set when a year has no holiday list, and then the gaps are not known.
-{"source":"sample|nse|bse|announcements","synthetic":false,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
+{"source":"sample|nse|bse|announcements","synthetic":false,"collecting":true,"on_screen":true,"last_complete_session":"2026-12-21"|null,"expected_session":"2026-12-22"|null,
  "late":true,"gap_count":1,"gaps":[{"day":"2026-12-22","status":"waiting|missing|failed","detail":str|null}],"rows":2100,
  "rejected_rows":1,"rejected":[{"line":7,"symbol":"INFY","reason":"..."}],"updated_at":"ISO"|null,"problem":str|null}
+// "collecting": the worker asks for each new day. "on_screen": these are the prices that the app shows.
+// MacroSeries. "day" and "value" are null before the first collection. "old": there should be a newer value by now.
+// "known_at" is when this app got the newest value, not when it was published, so never backtest with these.
+{"id":"DGS10","title","group":"rates|commodities|currency|inflation|india","unit":"%","every":"day|month","owner","day":"date"|null,
+ "value":4.1|null,"previous":4.0|null,"recent":[4.0,4.1],"known_at":"ISO"|null,"old":false}
+// Backfill. "sessions" is null until the worker has looked, and "not_ok" counts the days without a good file.
+{"id","source":"sample|nse|bse","start":"date","end":"date","status":"queued|running|done|failed|cancelled","stopping":false,
+ "sessions":240|null,"done":60,"not_ok":1,"error":str|null,"created_at","updated_at"}
 
 // Layout: a saved screen, without stocks or orders. "panels" may name one that this version lacks: skip it and say so.
 // Null in "chart" keeps what is on the screen. A share is a percent of its group.
 {"version":1,"name":"Morning","panels":["watchlist","orders"],"sizes":{"columns":{"left":19,"centre":58,"right":23}},
  "chart":{"timeframe":"1d"|null,"style":"candles|line"|null,"indicators":{"rsi":true}},
  "sections":null|{"left":["markets","movers"],"dock":["positions","orders"]}}
+// "sections" may hold "integration": ["vibe_factors"], the screen that the Integrations panel opens on.
 // "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
-// this field has none, or null: the places stay as they are.
+// this field has none, or null: the places stay as they are. The screen of an integration is a tab named "integration_<id>".
 
 // Workspace: how one person arranged the app. Other people of the organisation never see it
 {"arrangement":null|{"sections":{"left":["markets"],"dock":["orders"]},"sizes":{"columns":{"left":19,"centre":58,"right":23}}},
@@ -266,9 +289,11 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // "actor" of a sign-in or sign-out is the session it began or ended, "session:asha:1a2b3c4d". A refused one is "anonymous", or
 // "anonymous:asha" when that name exists.
 // AuditEntry {"seq","at","actor":"session:1a2b3c4d/chat","action":"order.place","reason":null,"limits_version":1|null,"trace_id":null,"orders":[AuditOrder],
-//   "user":"ravi"|null,"user_change":{"role_before":"viewer"|null,"role_after":"trader"|null,"done":["turned_off|turned_on|new_password|temporary_password"]}|null}
+//   "user":"ravi"|null,"user_change":{"role_before":"viewer"|null,"role_after":"trader"|null,"done":["turned_off|turned_on|new_password|temporary_password|new_email"]}|null,
+//   "integration":"Factor lab"|null}
 // "user" is whose account or sign-in it is about. "user_change" is there when an admin asks and a user was added, changed or
 //   removed: a role is null on the side that has none, and on both when it stayed the same.
+// "integration" is the title of the one that was turned on or off or got new settings.
 // AuditOrder {"id":str|null,"symbol","side","quantity"}: what the entry is about, as it was after the change. `id` is null for
 //   a draft, whose order only an admin sees. A sign-in, a stop and a change of limits have none.
 // Books = "ok|pending|differences|unreadable|unknown"
@@ -385,7 +410,7 @@ sends a `: still working` comment line every 15 seconds.
 
 ## Real-time analysis (`packages/analysis`)
 
-Tools: `get_quote`, `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
+Tools: `get_quote`, always there, and while the integration `live_analysis` is on `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
 The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
 The summary of `get_live_analysis` names the newest candlestick pattern, if there is one.
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.
@@ -529,10 +554,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions","email":str|null}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users` and `/billing`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users`, `/billing`, `/integrations`, `/admin/...` and `/platform/...`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
-- **admin** also changes limits, sets trading back to `ACTIVE`, manages users and chooses the plan.
+- **admin** also changes limits, sets trading back to `ACTIVE`, manages users, chooses the plan and sees what the AI costs, all of their own organisation.
 
 A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
 
@@ -624,8 +649,59 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
   `WEB_REQUESTS_PER_SECOND` from one address, 413 for a body over 1 MB, and 503 `unavailable` while the API starts.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
   So does every WebSocket handshake, with or without a cookie, unless it brings the token.
-- Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old
+- Changing limits, users or integrations, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
+
+## Platform health
+
+For an operator only. Its jobs and events are those of every customer. A retry and a cancel need a recent sign-in and are in the audit log as `job.retry` and `job.cancel`, in the same
+transaction. The payload of a job or an event is never sent. Shapes: `harness_api/platform_health.py`.
+`Level = "ok"|"warning"|"down"|"not_configured"`.
+
+| Endpoint | Result |
+|---|---|
+| `GET /api/v1/platform/health` | `{"at","parts":[{"name","level","detail"}],"processes":[{"process","level","instances","heard_at"}]}`. A process is `ok` when it was heard from in the last minute |
+| `GET /api/v1/platform/jobs?status&kind&offset&limit` | `{"jobs":[JobView],"total","counts","kinds"}`, the last changed first |
+| `POST /api/v1/platform/jobs/{key}/retry` | `JobView`. A failed or cancelled job starts from the beginning. 409 for any other |
+| `POST /api/v1/platform/jobs/{key}/cancel` | `JobView`. 409 when it has ended |
+| `GET /api/v1/platform/events?waiting&limit` | `{"relay","detail","waiting","lag_seconds","events":[EventView]}` |
+| `GET /api/v1/platform/backups` | `{"level","detail","archiving","last_archived_at","last_failed_at","failed_count","runs":[BackupRun]}`. `infra/backup/take.sh` writes a run when it has finished |
+
+## Integrations
+
+An integration is an open source project or an outside service that an operator turns on and off for every customer while the app runs. Each is one file in
+`apps/api/src/harness_api/integrations/catalogue/`.
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/integrations/summary` | `{"integrations":[{"id","title","on":bool,"state":State}]}`, for every role. `on` is whether its screens and tools work now |
+| `GET /api/v1/integrations` | `{"integrations":[Integration]}`, for an operator |
+| `PATCH /api/v1/integrations/{id}` body `{"revision":int,"enabled"?:bool,"settings"?:{}}` | `Integration`. `settings` has only the fields to change. 409 `conflict` when `revision` isn't the newest, 422 when a setting doesn't fit |
+| `POST /api/v1/integrations/{id}/test` body `{"settings"?:{}}` | `{"ok":bool,"health":Health,"detail"}`: asks the service, with these settings if there are any. Nothing is saved. `ok` is true for `ok`, and for `degraded` while it shows a sample: it can be turned on. With a value missing in `.env` it is `not_configured`, and `detail` names it |
+
+```jsonc
+// State = "off" | "needs_setup" | "starting" | "live" | "degraded" | "error". The operator picks on or off; the app works out the rest.
+// Integration
+{"id":"worldmonitor","title","summary","category","licence","setup":"what to do on the server first","adds":["what stops when it is off"],
+ "enabled":true,"state":State,"detail","checked_at":"ISO"|null,"revision":3,
+ "settings":{"cache_seconds":60},"settings_schema":{/* JSON Schema of settings */},
+ "env":[{"name":"WORLDMONITOR_API_KEY","label","required":false,"set":true}],
+ "processes":[{"process":"api|worker|market","state":State,"detail","checked_at"}],"updated_by":str|null,"updated_at":"ISO"|null}
+```
+
+- The last three routes need an operator at the screen, and the last two a recent sign-in. A token and the chat can't call them. Each change is in the audit
+  log as `integration.on`, `integration.off` or `integration.settings`, in the same transaction.
+- Keys and addresses stay in `.env`. `env` says only whether each is set.
+- Every process takes a change over within 15 seconds, or at once with PostgreSQL. It is `live` only when each process it needs has the
+  newest revision and says that it works.
+- Until an operator first uses the switch, what `.env` sets up is on: WorldMonitor with `WORLDMONITOR_URL`, AI chat with
+  `GEMINI_API_KEY`, and the NSE and BSE prices named in
+  `DAILY_PRICES`. `MARKET_PROVIDER=bhavcopy` turns the NSE prices on too, unless `MARKET_SYNC` is false. LightGBM, AI research and live analysis are on too, because
+  what they do is older than their switches. Everything else is off.
+- OpenBB and WorldMonitor need an address. Without one, and while the app's prices are made up too, they show made-up figures instead of
+  `needs_setup`: `degraded`, with `synthetic:true` in what they send. Nothing of it is stored, and beside real prices there is no sample.
+- While it is off, its tools are in neither `/tools` nor the chat, its jobs don't run, and its own routes answer 409 `integration_off`.
+  `/intelligence/events` is older than this and stays 200 with what is stored.
 
 ## Data and closing an account
 
@@ -634,12 +710,13 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
-- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, research, order drafts and what the activity log says about you.
+- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research, order drafts and what the activity log says about you.
 - The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
-- Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
-  stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
+- Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, factor tests, research and drafts at once. Paper orders and alerts
+  stay, because they are shared,
+  and so do the costs of AI calls, because the month's cap of the organisation counts them. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
 
 Both hold only the caller's organisation, and the public news, models and forecasts. `tenancy` picks the rows, as for every other query.
@@ -888,13 +965,20 @@ An order that was on its way when `core` stopped is never sent again. It ends `R
 In development Vite proxies `/api` to `http://localhost:8000`. In production FastAPI serves the built files from the same origin.
 The browser calls `/api/v1/*` with `credentials: "include"` and holds no secret.
 
+## Factor lab
+
+`FactorRun`: `{"id","factor","horizon","sector","years","stocks":int,"state":"queued"|"running"|"done"|"failed"|"canceled","error":str|null,
+"created_at","updated_at","result":null|{"report":FactorICReport,"coverage":0..1,"days":[{"date","ic","average":float|null}]}}`. A
+worker does the test, so it survives a restart of the API. Judge a factor by `t_stat_non_overlapping`: `t_stat` counts overlapping
+returns as if each were new. `average` is over 60 sessions.
+
 Screens with an address of their own: `/account/...`, `/start` (first steps), `/help` and `/help/<topic>`, `/status`, and
 `/legal/risk`, `/legal/terms` and `/legal/privacy`, which open without a sign-in. The three notices are drafts for a lawyer:
 what only the company can say stands in square brackets.
 
 ## Research agents (`packages/research`)
 
-Tools: `start_research {symbol, question}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
+Tools: `start_research {symbol, question, depth?}`, `get_research_report {run_id}`, `list_research_runs {limit}`,
 `cancel_research {run_id}`, `get_stock_news {symbol, limit}`, `get_event_impacts {symbol?, limit}`. None touches the paper account.
 `start_research` and `cancel_research` have the effect `act`. A run belongs to the person who started it. Chat allows them only on the person's own
 plain command: one start for each stock it names ("research INFY", `/research INFY`), one cancel ("stop
@@ -910,6 +994,27 @@ this app first had the source. `title` and `quote` are untrusted web text. `quot
 `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
 it shows what the company told the exchange, not that it is true. A run is `queued`, `running`, `done`, `failed`
 or `cancelled`.
+
+`depth` is `standard` (the default) or `committee`, which the chat starts only when the person's message says
+"committee". A committee run adds a debate and a risk review after the reviewer, and its report has
+`"debate":{"points":[{"id","side","round","text","claims":[places in claims, from 1],"sources","answers":id|null}],
+"risks","unsettled","invalidation":[{"text","claims","sources"}],"balance":"leans_for"|"leans_against"|"mixed"|
+"too_little"|null,"sources",...}`, or `null` when the debate broke off, which `warnings` then says. `balance` weighs the evidence and
+is never advice.
+
+Three switches rule the AI: `ai_chat`, `ai_research` and `research_committee` (which needs `ai_research` too). Off means: the chat
+takes commands only, `start_research` is refused, a run under way ends as `cancelled` with the reason, and finished reports stay
+readable. `ai_chat` is on by itself where `GEMINI_API_KEY` is set, and `ai_research` is on until an operator turns it off, since without a
+key it costs nothing.
+
+One meter hangs on the model and counts every call once, for all limits: the most it can cost before it is made and the real cost
+after, at `AI_INPUT_USD_PER_MILLION` and `AI_OUTPUT_USD_PER_MILLION`. A call has to fit all of these, or it is not made:
+
+- the AI budget of the organisation for the month (`ai_cost`, see Plans and usage), for all uses together. It is set by the plan or an operator.
+- the caps in the settings of each switch: one person's day (UTC) and the organisation's month (India), each for that use alone.
+
+`ai_usage` keeps each call with its person, use and cost. A call that the provider refused costs nothing, and one that was cut off stays
+counted in full. New research is refused at once when the budget or a cap is used up.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.
@@ -932,3 +1037,24 @@ the stocks it bears on. The API stores new events too when someone opens the new
 | `GET /healthz` | 200 `{"status":"ok"}`, process is up |
 | `GET /readyz` | `{"ready": bool}`: 200 when it can do its job, else 503. `market` is ready while prices come in and go out, or when it has no feed to run. `core` is ready only after recovery |
 | `GET /metrics` | Prometheus text |
+
+## Forecast models
+
+What the Models screen of the admin uses. Every route needs an operator and the integration `lightgbm`. Those that change something also need
+a recent sign-in. They show how a model was tested, and never a forecast.
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/admin/models` | `{"models":[Model],"trainings":[Training],"stage_changes":[...],"prices":{"ready","is_sample","source","as_of","detail"},"specs":[{"spec","horizon","target","loss"}]}`, newest first |
+| `GET /api/v1/admin/models/{id}` | `{"model":Model,"report":Report\|null}`: checks, the simple rules on the same sessions, calibration and test periods. Null for a model from before migration 0083 |
+| `POST /api/v1/admin/models/trainings` body `{"spec","features"?:"core"\|"core+alpha158"}` | 202 `Training`. The larger set needs the integration `qlib`, else 409 `integration_off`. 409 `conflict` when the same one waits or runs, or when the prices can't be used |
+| `POST /api/v1/admin/models/trainings/{id}/cancel` | `Training`. 409 `conflict` when it has ended |
+| `POST /api/v1/admin/models/{id}/stage` body `{"stage":"shadow"\|"active"\|"retired","reason"}` | 202 with the model, whose `moving_to` is set until the worker is done. 409 `conflict` for `active` while a check fails |
+| `GET /api/v1/admin/experiments` | `{"experiment","runs":[Run],"attempts":{spec:int},"is_complete":bool,"read_at","problem":str\|null}` from MLflow, newest first, 200 at most. Needs the integration `mlflow`. While its server is down, the last answer with `problem`, or 503 |
+| `GET /api/v1/admin/experiments/{run_id}` | `{"run":Run,"settings":{},"calibration_error":{}}` |
+
+- A training runs in the worker, in a process with a time and a memory limit. Its model starts as a `candidate`. Nothing promotes one by itself.
+- With made-up prices a training works too, and the check `real_data` fails, so such a model can't be promoted.
+- With real prices the universe is the most traded stocks of each past quarter, with those that left later. The check `no_survivorship_bias`
+  fails when the price store didn't keep enough of them.
+- MLflow only keeps and compares runs. Which model is in use stands in the app's own table, and an answer never holds the server's address.

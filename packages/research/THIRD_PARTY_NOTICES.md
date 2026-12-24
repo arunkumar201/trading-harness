@@ -5,7 +5,7 @@ projects, rewritten in our own words:
 
 | Project | License | What we took |
 |---|---|---|
-| [TradingAgents](https://github.com/TauricResearch/TradingAgents), Python version v0.7.1 | Apache-2.0 | Separate analysts (market, news) feeding a challenger that argues against them |
+| [TradingAgents](https://github.com/TauricResearch/TradingAgents), Python version v0.7.1 | Apache-2.0 | Separate analysts (market, news) feeding a challenger that argues against them, and the committee: a bull and a bear who debate, then a risk review |
 | [Vibe-Trading](https://github.com/HKUDS/Vibe-Trading), commit 5dc5c03 | MIT | The independent reviewer role (`agent/src/desk/roles/independent_review.yaml`) and charging a model call before it is made (`agent/src/desk/lead_budget.py`) |
 
 Vibe-Trading's desk engine is not used: it brings its own orchestrator, model providers and run

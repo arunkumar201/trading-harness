@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pandas as pd
 import pytest
+from harness.charges import SCHEDULES, charges_for
 from harness.domain import ChargeableTrade, InstrumentId, Price, Quantity
 from harness.market import DataMeta, Panel, SyntheticProvider
 from harness_analysis.leads import Lead, Picks
@@ -19,7 +20,6 @@ from harness_analysis.leads.evaluate import (
     lead_return,
     report_text,
 )
-from harness_backtest.charges import SCHEDULES, charges_for
 from harness_market.announcements import Announcement
 
 NAN = float("nan")

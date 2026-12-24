@@ -3,8 +3,7 @@
 NSE and BSE publish a daily security file in one shared layout (``NSE_CM_security_*.csv.gz``
 and ``BSE_EQ_SCRIP_*.csv``): symbol, series, ISIN, lot, tick size in paise and whether the
 stock is in the closing auction. NSE's circuit bands are in a second file, ``sec_list.csv``.
-Neither gives a sector: that comes from a list of ``Symbol`` and ``Industry``. Splits and bonuses
-come from the corporate actions list that NSE's website offers as CSV.
+Neither gives a sector: that comes from a list of ``Symbol`` and ``Industry``.
 
 Nothing is downloaded. The NSE columns come from other people's code and test files, not from a
 file we fetched, and BSE's header has not been seen at all, so try a real file of each first. A
@@ -15,7 +14,6 @@ from __future__ import annotations
 
 import csv
 import io
-import json
 from collections.abc import Callable, Collection, Iterator, Sequence
 from dataclasses import dataclass, replace
 from datetime import date
@@ -23,7 +21,6 @@ from decimal import Decimal, InvalidOperation
 
 from harness_market.ids import InstrumentId
 from harness_market.providers.exchange_files import ISIN, FileFormatError, RejectedRow, file_text
-from harness_market.providers.nse_actions import ActionList, read_actions
 from harness_market.reference import InstrumentMaster, InstrumentVersion
 
 NSE_SERIES = ("EQ", "BE", "BZ")
@@ -142,15 +139,6 @@ def sectors(blob: bytes) -> dict[str, str]:
     """Each symbol's sector, from any CSV with the columns ``Symbol`` and ``Industry``."""
     rows = _table(blob, ("Symbol", "Industry"), "sector file")
     return {row["Symbol"].upper(): row["Industry"] for _, row in rows if row["Industry"]}
-
-
-def nse_share_actions(blob: bytes) -> ActionList:
-    """The splits and bonuses in NSE's corporate actions list, saved from its website as CSV."""
-    columns = {"SYMBOL": "symbol", "SERIES": "series", "PURPOSE": "subject", "EX-DATE": "exDate"}
-    rows = _table(blob, tuple(columns), "NSE corporate actions file")
-    # The website sends the same rows as JSON, so one reader knows the words of both.
-    named = [{columns[name]: cell for name, cell in row.items()} for _, row in rows]
-    return read_actions(json.dumps(named).encode())
 
 
 def _listing(

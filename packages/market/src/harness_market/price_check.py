@@ -8,8 +8,8 @@ from typing import cast
 
 import numpy as np
 import pandas as pd
-from harness.market import BhavcopyProvider
 
+from harness_market.history import StoredHistory
 from harness_market.session import IST, MarketCalendar
 
 JUMP_PCT = 20.0
@@ -61,12 +61,13 @@ class PriceCheck:
 
 
 def check_prices(
-    provider: BhavcopyProvider,
+    provider: StoredHistory,
     *,
     calendar: MarketCalendar | None = None,
     now: datetime | None = None,
 ) -> PriceCheck:
     calendar, now = calendar or MarketCalendar(), (now or datetime.now(IST)).astimezone(IST)
+    provider.last_session()  # says so when nothing is stored
     symbols = provider.every_symbol()
     frame = provider.panel(symbols)["close"]
     close = frame.to_numpy(dtype=float)

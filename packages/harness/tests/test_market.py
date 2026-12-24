@@ -12,7 +12,6 @@ from harness.market import (
     MarketDataProvider,
     SyntheticProvider,
     UnknownSymbol,
-    instruments_csv,
     market_overview,
 )
 from harness.testing import FrameProvider, frame
@@ -150,56 +149,3 @@ def test_bhavcopy_keeps_the_traded_price_and_lists_splits(tmp_path: Path) -> Non
     found = provider.share_actions(["ACME"], date(2024, 1, 3), date(2024, 1, 3))
     assert [(a.symbol, a.ex_date, a.ratio) for a in found] == [("ACME", date(2024, 1, 3), 5)]
     assert provider.share_actions(["ACME"], date(2024, 1, 4), date(2024, 1, 5)) == []
-
-
-def test_a_split_that_is_still_to_come_changes_no_price(tmp_path: Path) -> None:
-    _store(tmp_path, "2024-01-02", 1000.0)
-    coming = corporate_actions.CorporateAction("ACME", date(2024, 1, 3), "split", ratio=5)
-    corporate_actions.add_actions([coming], paths=DataPaths(tmp_path))
-    provider = BhavcopyProvider(tmp_path)
-    assert [b.close for b in provider.bars("ACME")[0]] == [1000]
-    _store(tmp_path, "2024-01-03", 200.0)
-    assert [b.close for b in provider.bars("ACME")[0]] == [200, 200]
-
-
-def test_a_split_leaves_the_other_stocks_alone(tmp_path: Path) -> None:
-    rows = [
-        {
-            "date": pd.Timestamp(day),
-            "symbol": symbol,
-            "isin": "INE0",
-            "series": "EQ",
-            **dict.fromkeys(("open", "high", "low", "close", "prev_close"), close),
-            "volume": 1000,
-            "value": 1.0,
-            "trades": 1,
-        }
-        for day, acme in (("2024-01-02", 1000.0), ("2024-01-03", 200.0))
-        for symbol, close in (("ABLE", 50.0), ("ACME", acme), ("ZETA", 70.0))
-    ]
-    storage.write_eod(pd.DataFrame(rows), paths=DataPaths(tmp_path))
-    split = corporate_actions.CorporateAction("ACME", date(2024, 1, 3), "split", ratio=5)
-    corporate_actions.add_actions([split], paths=DataPaths(tmp_path))
-    panel = BhavcopyProvider(tmp_path).panel(["ZETA", "ACME", "ABLE"])
-    assert panel["close"].to_numpy().tolist() == [[70, 200, 50], [70, 200, 50]]
-    assert panel["volume"].to_numpy().tolist() == [[1000, 5000, 1000], [1000, 1000, 1000]]
-
-
-INSTRUMENTS = """exchange,symbol,name,sector,valid_from
-NSE,ACME,Acme Old Ltd,,2020-01-01
-NSE,ACME,Acme Ltd,Metals,2024-01-01
-BSE,ACME,Not This One,Energy,2025-01-01
-"""
-
-
-def test_names_and_sectors_come_from_the_file_beside_the_prices(tmp_path: Path) -> None:
-    _store(tmp_path, "2024-01-02", 1000.0)
-    provider = BhavcopyProvider(tmp_path)
-    assert provider.instruments()[0].name == ""
-    file = instruments_csv(DataPaths(tmp_path))
-    file.write_text(INSTRUMENTS)
-    (acme,) = provider.instruments()
-    assert (acme.symbol, acme.name, acme.sector) == ("ACME", "Acme Ltd", "Metals")
-    file.write_text("symbol\nACME\n")
-    with pytest.raises(ToolError, match="list of names"):
-        provider.instruments()

@@ -22,6 +22,7 @@ The rules every person and every agent follows in this repo. CI enforces the one
 
 - A package never imports an app, and packages never import each other's private modules (names that start with `_`).
 - A new outside service is a new adapter behind the existing interface, with a sample-data version beside it.
+- An operator can turn such a service off, for every customer at once. Describe it in one file in `apps/api/src/harness_api/integrations/catalogue/`, and put its screen, if it has one, in `apps/web/src/integrations/<id>/`. `integrations/spec.py` says what the file holds.
 - One file does one job. Split it when you need the word "and" to say what it does.
 - Tests sit in a `tests` folder next to the code they test. Web tests sit beside the component.
 
