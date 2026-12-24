@@ -5,7 +5,7 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
-from harness.market import SyntheticProvider, listings
+from harness.market import Instrument, SyntheticProvider, listings
 from harness.research import BacktestReport, BacktestSpec
 from harness.strategy import BarView, PortfolioView, Signal
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
@@ -192,6 +192,32 @@ def test_a_bse_listing_passes_the_check() -> None:
     assert len(symbols) == 3
     done = run_spec(source, SPEC.model_copy(update={"symbols": symbols, "top_n": 1}))
     assert done.figures and done.figures["lookahead"] == []
+
+
+class NoLongerListed(SyntheticProvider):
+    """As with real prices: a stock that stopped trading keeps its bars and leaves the list."""
+
+    def instruments(self) -> list[Instrument]:
+        return [i for i in super().instruments() if i.symbol != "ZELQORA"]
+
+
+def test_a_stock_that_stopped_trading_is_no_reason_to_blame_the_strategy() -> None:
+    source = NoLongerListed(seed=11, end=date(2025, 6, 30), years=1)
+    spec = SPEC.model_copy(update={"symbols": ["ZELQORA", "NIMBRASK"], "top_n": 1})
+    done = run_spec(source, spec)
+    assert done.figures and done.figures["lookahead"] == []
+
+
+def test_prices_that_change_during_the_check_do_not_blame_the_strategy() -> None:
+    source = SyntheticProvider(seed=11, end=date(2025, 7, 3), years=2)
+
+    def new_session(done: int, total: int) -> None:
+        if done == total:
+            source._end = date(2025, 7, 4)  # which also drops the oldest one
+
+    done = run_spec(source, SPEC, on_session=new_session)
+    assert done.figures and done.figures["lookahead"] is None
+    assert "Nobody checked" in done.warnings[0]
 
 
 def test_the_same_run_has_the_same_fingerprint(source: SyntheticProvider) -> None:

@@ -235,7 +235,8 @@ async def test_a_killed_worker_leads_to_one_finished_run(
         first.kill()
         first.wait()
         others = [worker(), worker()]
-        job = await ended(queue, job_key("one"))
+        # As long as the job itself may take: the run is slow here, and a check follows it.
+        job = await ended(queue, job_key("one"), seconds=60)
     finally:
         for process in (first, *others):
             process.kill()

@@ -10,7 +10,7 @@ before the check started is not caught, and neither is today's stock list from `
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
@@ -41,10 +41,16 @@ class ScrambledFuture:
     """``source`` up to ``after``, then noise, or nothing at all if ``seed`` is ``None``.
 
     Noise keeps the later dates and gaps. Cutting them off also hides when the data ends and which
-    stocks stop trading.
+    stocks stop trading. ``also`` names stocks that the source has prices for but no longer lists.
     """
 
-    def __init__(self, source: MarketDataProvider, after: date, seed: int | None = 0) -> None:
+    def __init__(
+        self,
+        source: MarketDataProvider,
+        after: date,
+        seed: int | None = 0,
+        also: Iterable[str] = (),
+    ) -> None:
         self._source = source
         # Kept, as the source is stood in for later.
         self._share_actions, self._meta = source.share_actions, source.meta
@@ -52,7 +58,7 @@ class ScrambledFuture:
         self.after = after
         self.name = source.name
         self.synthetic = source.synthetic
-        symbols = [i.symbol for i in listings(source)]
+        symbols = list(dict.fromkeys([*(i.symbol for i in listings(source)), *also]))
         panel = source.panel(symbols)
         raw = source.raw_closes(symbols)
         if seed is None:
@@ -218,6 +224,7 @@ def check_lookahead(
     seeds: tuple[int, ...] = (1, 2),
     real: RunResult | None = None,
     replay: Callable[..., RunResult] = run_backtest,
+    also: Iterable[str] = (),
 ) -> list[Lookahead]:
     """Decisions that changed when the future did. An empty list means none were found.
 
@@ -227,6 +234,7 @@ def check_lookahead(
 
     ``replay`` is :func:`run_backtest` with settings of its own, such as the charges. ``real`` is a
     run that was already done with the same settings, which saves doing it again.
+    ``also`` names the stocks the strategy reads that ``source`` no longer lists.
     """
     if real is None:
         real = replay(source, make_strategy(source), sizing=sizing, start=start, end=end)
@@ -237,7 +245,7 @@ def check_lookahead(
     found = []
     for day in picked:
         for seed in (*seeds, None):
-            future = ScrambledFuture(source, day, seed)
+            future = ScrambledFuture(source, day, seed, also)
             strategy = _UntilItBreaks(partial(make_strategy, future))
             with _standing_in(source, future):
                 again = replay(future, strategy, sizing=sizing, start=start, end=day).decisions

@@ -209,7 +209,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "trades_left_out":0}. "trades" are in the order they ended, and those still held at the end come last with no exit. A
 //   sale of part of a holding is a trade of its own. At most the newest 1,000; "trades_left_out" counts the others. Null for "quick".
 //   "figures"."lookahead" is what the check for the use of later prices found: [] is nothing, null is not checked (a warning says
-//   so, as when the time limit was near), else [{"day","scrambled_after","symbols","error"}] and the first warning says it.
+//   so, as when the time limit was near or new prices came in meanwhile),
+//   else [{"day","scrambled_after","symbols","error"}] and the first warning says it.
 //   While a job checks, its progress stays at "done" equal to "total" and its state "running".
 // BacktestJob = {"id","created_at","state":"queued|running|done|failed|canceled","strategy","progress":{"done","total"},
 //   "cancel_requested":false,"error":null}

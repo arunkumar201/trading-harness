@@ -17,6 +17,7 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
+from backtest.models import TradeRecord
 from harness.market import MarketDataProvider
 from harness.research import (
     MIN_SESSIONS,
@@ -36,7 +37,7 @@ from harness_backtest.charges import Charges, Side, broker_charges
 from harness_backtest.engine import OnSession, RunResult, run_backtest
 from harness_backtest.metrics import before_costs
 from harness_backtest.replay import sessions
-from harness_backtest.report import build_report, trades_and_held
+from harness_backtest.report import Held, build_report, trades_and_held
 from harness_backtest.run_card import run_card
 from harness_backtest.strategy import RankedStrategy
 from harness_backtest.versions import code_version, data_version, digest
@@ -133,6 +134,7 @@ def run_spec(
     # Fewer days and one kind of noise, where the check of our own strategies in the tests has
     # more: the person is waiting.
     with suppress(_OutOfTime, MemoryError):
+        still_checking(0, 0)  # before anything is built for it
         if result.decisions:  # else there is nothing to check
             lookahead = check_lookahead(
                 source,
@@ -143,7 +145,14 @@ def run_spec(
                 seeds=(1,),
                 real=result,
                 replay=partial(replay, on_session=still_checking),
+                also=plan.spec.symbols or (),
             )
+        if lookahead and plan_run(source, spec, version, strategies).fingerprint != (
+            plan.fingerprint
+        ):
+            # New prices came in since the run, as every evening. They can change a decision too,
+            # so this says nothing about the strategy.
+            lookahead = None
     return _report(source, plan, result, lookahead)
 
 
@@ -177,7 +186,8 @@ def _report(
     net = metrics["annual_return"]
     index = cast("pd.DatetimeIndex", result.equity.index)
     benchmark = result.starting_cash * (1 + result.benchmark).cumprod()
-    traded = _trades(result)
+    closed, still_held = trades_and_held(result)
+    left_out = max(0, len(closed) + len(still_held) - MOST_TRADES)
     return BacktestReport(
         spec=spec,
         metrics=BacktestMetrics(
@@ -208,13 +218,12 @@ def _report(
         strategy_version=plan.strategy.version,
         figures=figures,
         run_card=_card(result),
-        trades=traded[-MOST_TRADES:],
-        trades_left_out=max(0, len(traded) - MOST_TRADES),
+        trades=_trades(closed, still_held)[-MOST_TRADES:],
+        trades_left_out=left_out,
     )
 
 
-def _trades(result: RunResult) -> list[BacktestTrade]:
-    closed, held = trades_and_held(result)
+def _trades(closed: list[TradeRecord], held: dict[str, Held]) -> list[BacktestTrade]:
     return [
         BacktestTrade(
             symbol=trade.symbol,
@@ -226,7 +235,7 @@ def _trades(result: RunResult) -> list[BacktestTrade]:
             charges=round(trade.commission, 2),
             net_profit=round(trade.pnl, 2),
         )
-        for trade in closed
+        for trade in closed[-MOST_TRADES:]
     ] + [
         BacktestTrade(
             symbol=symbol,
