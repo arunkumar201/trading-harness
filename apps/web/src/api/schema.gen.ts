@@ -7791,6 +7791,7 @@ export interface operations {
             };
             /**
              * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
              *     - `wrong_password`: the name or the password isn't right
              */
             401: {
@@ -7802,8 +7803,10 @@ export interface operations {
                 };
             };
             /**
-             * @description - `forbidden`: the role is too low, or the request came from another site
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
              *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
              */
             403: {
                 headers: {
