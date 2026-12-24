@@ -1,6 +1,6 @@
 import type { Announcement } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
-import { formatDate } from "@/lib/format";
+import { formatSession } from "@/lib/format";
 
 import { nseUrl } from "./event-text";
 import { Row } from "./row";
@@ -32,7 +32,7 @@ export function AnnouncementRow({
           </li>
         )}
         <li>
-          <time dateTime={item.date}>{formatDate(item.date)}</time>
+          <time dateTime={item.date}>{formatSession(item.date)}</time>
         </li>
         {file && (
           <li>

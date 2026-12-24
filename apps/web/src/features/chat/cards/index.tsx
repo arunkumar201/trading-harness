@@ -20,6 +20,7 @@ import { LeadCard } from "@/features/leads";
 import { ScreenCard } from "@/features/screener/screen-card";
 import { screenResult } from "@/features/screener/screen-result";
 import { TimelineList } from "@/features/timeline/stock-timeline";
+import { useDisplay } from "@/lib/display";
 import { formatDate } from "@/lib/format";
 import { sessionsText } from "@/lib/forecast-words";
 import { labelOf, toKey } from "@/lib/instrument";
@@ -302,6 +303,7 @@ function Runs({ runs }: { runs: ReturnType<typeof researchRuns>["runs"] }) {
 
 /** Tables and charts under an answer. Stocks that were looked at together stand in one table. */
 export function ResultCards({ tools }: { tools: readonly ToolCallView[] }) {
+  const { zone, numbers } = useDisplay();
   const cards = useMemo(() => {
     const done = tools.filter(({ state }) => state === "done");
     const readings = done.filter(({ name }) => baseName(name) === "get_live_analysis");
@@ -327,7 +329,8 @@ export function ResultCards({ tools }: { tools: readonly ToolCallView[] }) {
     ];
   }, [tools]);
   return cards.map(({ id, title, synthetic, body }) => (
-    <ErrorBoundary key={id} name={title}>
+    // The bodies are kept, so another zone or number style needs new ones.
+    <ErrorBoundary key={`${id} ${zone} ${numbers}`} name={title}>
       <ResultCard title={title} synthetic={synthetic}>
         {body}
       </ResultCard>

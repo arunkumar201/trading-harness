@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
+from zoneinfo import ZoneInfo
 
 from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
@@ -1304,6 +1305,29 @@ class SavedScreen(_Body):
     descending: bool
 
 
+def _known_zone(value: str) -> str:
+    try:
+        ZoneInfo(value)
+    # OSError: a folder of zones, such as "America".
+    except (KeyError, ValueError, OSError):
+        raise ValueError("there is no such time zone") from None
+    return value
+
+
+class WorkspaceDisplay(_Body):
+    """How a person reads times and numbers. Null takes the value of their company."""
+
+    time_zone: Annotated[str, Field(max_length=64), AfterValidator(_known_zone)] | None = Field(
+        default=None, description="Such as Asia/Kolkata."
+    )
+    numbers: Literal["indian", "western"] | None = Field(
+        default=None, description="1,00,000 and 12.4 L, or 100,000 and 1.2 M."
+    )
+    first_market: Literal["NSE", "BSE"] | None = Field(
+        default=None, description="The market that opens first."
+    )
+
+
 class Workspace(_Body):
     """What a person set up. A null or missing part is as the app has it at first."""
 
@@ -1313,6 +1337,7 @@ class Workspace(_Body):
     )
     watchlists: list[NamedWatchlist] = Field(max_length=20)
     screens: list[SavedScreen] = Field(max_length=30)
+    display: WorkspaceDisplay | None = None
 
     @field_validator("watchlists", "screens")
     @classmethod

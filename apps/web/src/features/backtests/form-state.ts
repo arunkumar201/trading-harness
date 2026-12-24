@@ -11,6 +11,8 @@ import {
   type NumberRule,
   type Strategy,
 } from "@/api/types";
+import { formatUnits } from "@/lib/format";
+import { indiaDay } from "@/lib/india-day";
 
 export type Field = BacktestNumber | "start" | "end";
 
@@ -54,8 +56,6 @@ export function formValues(changes: Partial<FormValues>, rules: BacktestRules): 
   };
 }
 
-const numberFormat = new Intl.NumberFormat("en-IN");
-
 /** Accepts 10,00,000 as well as 1000000. */
 const toNumber = (text: string): number => {
   const plain = text.replace(/[,\s]/g, "");
@@ -66,7 +66,7 @@ function numberError(text: string, { min, max, whole }: NumberRule): string | un
   const value = toNumber(text);
   if (value >= min && value <= max && (!whole || Number.isInteger(value))) return undefined;
   const kind = whole ? "a whole number" : "a number";
-  return `Enter ${kind} from ${numberFormat.format(min)} to ${numberFormat.format(max)}.`;
+  return `Enter ${kind} from ${formatUnits(min)} to ${formatUnits(max)}.`;
 }
 
 /** `today` is YYYY-MM-DD, which sorts as text. */
@@ -103,5 +103,4 @@ export function toSpec(values: FormValues): BacktestSpec {
 }
 
 /** The calendar day in India, where the market is. */
-export const todayInIndia = (): string =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+export const todayInIndia = (): string => indiaDay(Date.now());

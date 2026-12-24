@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/dialog";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
+import { zoneTitle } from "@/lib/display";
 import { formatDateTime, formatQuantity } from "@/lib/format";
 
 import { useJobParams } from "./url-params";
@@ -175,7 +176,7 @@ function JobTable({
             Tries
           </th>
           <th scope="col" className="hidden w-px @xl:table-cell">
-            Changed, IST
+            Changed, {zoneTitle()}
           </th>
           <th scope="col" className="w-px">
             <span className="sr-only">Actions</span>
@@ -193,7 +194,7 @@ function JobTable({
                 <span className="text-xs wrap-anywhere text-muted-foreground">{key}</span>
                 {error && <span className="block text-xs wrap-anywhere">{error}</span>}
                 <span className="block text-xs text-muted-foreground @xl:hidden">
-                  {formatDateTime(updated_at)} IST
+                  {formatDateTime(updated_at, { zoneName: true })}
                 </span>
               </th>
               <td>{job.cancel_requested && status === "running" ? "Stopping" : STATUS[status]}</td>

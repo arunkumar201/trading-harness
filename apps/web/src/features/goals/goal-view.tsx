@@ -164,7 +164,9 @@ function Summary({
         <span>
           {isOver ? "Ended" : "Until"} {formatDate(goal.ends_on)}
         </span>
-        {goal.next_run_at && <span>Next run: {formatDateTime(goal.next_run_at)} IST</span>}
+        {goal.next_run_at && (
+          <span>Next run: {formatDateTime(goal.next_run_at, { zoneName: true })}</span>
+        )}
       </p>
       {canChange && (
         <div className="flex flex-wrap gap-2">

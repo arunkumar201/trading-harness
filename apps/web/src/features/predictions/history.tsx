@@ -1,6 +1,6 @@
 import type { ForecastHistory, ForecastView } from "@/api/types";
 import { formatChance, formatReturn } from "@/lib/forecast-words";
-import { formatDate, toneClass } from "@/lib/format";
+import { formatSession, toneClass } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
 import { StageBadge } from "./experimental-switch";
@@ -50,7 +50,7 @@ export function History({ name, data }: { name: string; data: ForecastHistory })
               {shown.map((forecast) => (
                 <tr key={forecast.id}>
                   <td className="whitespace-normal!">
-                    {formatDate(forecast.as_of)} <StageBadge stage={stageOf(forecast)} />
+                    {formatSession(forecast.as_of)} <StageBadge stage={stageOf(forecast)} />
                     {forecast.late && (
                       <span className="text-xs text-muted-foreground"> Made late</span>
                     )}

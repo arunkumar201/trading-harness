@@ -6,7 +6,7 @@ import type { LimitUse, RiskData } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
-import { formatDate, formatPercent } from "@/lib/format";
+import { formatPercent, formatSession } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 
@@ -43,7 +43,7 @@ export function RiskPanel({ actions }: { actions?: ReactNode }) {
           {STATE[data.trading_state]}
         </Badge>
         <span className="font-mono text-xs">Limits version {data.limits_version}</span>
-        <span className="text-muted-foreground">Prices of {formatDate(data.as_of)}</span>
+        <span className="text-muted-foreground">Prices of {formatSession(data.as_of)}</span>
         {actions && <span className="ml-auto">{actions}</span>}
         {data.trading_state_reason && <span className="w-full">{data.trading_state_reason}</span>}
         {isRefetchError && (

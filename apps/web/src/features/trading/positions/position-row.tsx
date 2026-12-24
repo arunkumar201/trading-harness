@@ -5,6 +5,7 @@ import type { Money, Position } from "@/api/types";
 import { PriceMarks } from "@/components/live-price";
 import { SymbolName } from "@/components/symbol-name";
 import { Button } from "@/components/ui/button";
+import { useDisplay } from "@/lib/display";
 import { formatPrice, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
@@ -32,6 +33,7 @@ export const PositionRow = memo(function PositionRow({
   isChosen,
   noteId,
 }: Props) {
+  useDisplay(); // drawn again when the person chooses another zone or number style
   const { symbol, quantity, average_price, sellable_quantity } = position;
   const isSelected = usePreferences((state) => state.symbol === symbol);
   const selectSymbol = usePreferences((state) => state.setSymbol);

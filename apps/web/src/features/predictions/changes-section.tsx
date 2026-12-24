@@ -3,7 +3,7 @@ import type { EventLink } from "@/api/types";
 import { OutsideLink } from "@/components/outside-link";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatSession, formatDateTime } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 import { useIntents } from "@/workspace/preferences";
 
@@ -72,7 +72,7 @@ export function ChangesSection({ ticker, impacts, announcements, mark }: Props) 
                 <bdi>{event.source}</bdi>
                 <span>
                   {event.occurred_at
-                    ? `${formatDateTime(event.occurred_at)} IST`
+                    ? `${formatDateTime(event.occurred_at, { zoneName: true })}`
                     : "Time not given"}
                 </span>
               </p>
@@ -102,7 +102,7 @@ export function ChangesSection({ ticker, impacts, announcements, mark }: Props) 
                 dateTime={item.date}
                 className="w-20 shrink-0 text-xs leading-[1.1875rem] text-muted-foreground"
               >
-                {formatDate(item.date)}
+                {formatSession(item.date)}
               </time>
               <bdi className="min-w-0 break-words">{item.subject}</bdi>
             </li>

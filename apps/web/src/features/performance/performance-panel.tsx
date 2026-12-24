@@ -1,7 +1,13 @@
 import { usePerformance } from "@/api/queries";
 import type { Metric, PaperPerformance } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
-import { formatDate, formatPercent, formatPrice, formatQuantity } from "@/lib/format";
+import {
+  formatDate,
+  formatSession,
+  formatPercent,
+  formatPrice,
+  formatQuantity,
+} from "@/lib/format";
 
 import { EquityChart } from "./equity-chart";
 
@@ -27,7 +33,7 @@ export function PerformancePanel() {
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex min-h-8 shrink-0 flex-wrap items-center gap-x-3 gap-y-0.5 border-b px-3 py-1 text-xs">
         <span>
-          {formatDate(data.since)} to {formatDate(data.as_of)}
+          {formatDate(data.since)} to {formatSession(data.as_of)}
         </span>
         <span className="text-muted-foreground">
           {formatQuantity(data.sessions)} {data.sessions === 1 ? "session" : "sessions"}
