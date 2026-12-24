@@ -1283,6 +1283,11 @@ class ChatRequest(_Body):
         default=False,
         description="Answer the last question of this chat again, in place of its first answer.",
     )
+    replaces: str | None = Field(
+        default=None,
+        max_length=8000,
+        description="The last question of this chat, to be replaced by this message.",
+    )
 
     @field_validator("message")
     @classmethod

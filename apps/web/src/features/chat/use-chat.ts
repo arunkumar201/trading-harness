@@ -5,7 +5,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
 
-import { openConversation, reopenChat, resetChat, retryAnswer, sendMessage } from "./run";
+import {
+  editQuestion,
+  openConversation,
+  reopenChat,
+  resetChat,
+  retryAnswer,
+  sendMessage,
+} from "./run";
 import { rememberChat, useChatStore } from "./store";
 import { CHAT_PARAM } from "./url-params";
 import { useStickToBottom } from "./use-stick-to-bottom";
@@ -93,6 +100,14 @@ export function useChat() {
     },
     [backend, toMessages],
   );
+  const edit = useCallback(
+    (questionId: string, text: string) => {
+      editQuestion(backend, questionId, text);
+      jump();
+      toMessages();
+    },
+    [backend, jump, toMessages],
+  );
   const open = useCallback(
     (id: string) => {
       setOpenError(null);
@@ -109,7 +124,7 @@ export function useChat() {
     toMessages();
   }, [jump, toMessages]);
 
-  return { viewport, onScroll, away, jump, openError, send, pick, retry, open, startNew };
+  return { viewport, onScroll, away, jump, openError, send, pick, retry, edit, open, startNew };
 }
 
 export type Chat = ReturnType<typeof useChat>;

@@ -2807,6 +2807,11 @@ export interface components {
              * @default false
              */
             retry: boolean;
+            /**
+             * Replaces
+             * @description The last question of this chat, to be replaced by this message.
+             */
+            replaces?: string | null;
         };
         /** ChatToolCall */
         ChatToolCall: {
@@ -17804,6 +17809,19 @@ export interface operations {
              *     - `unknown_symbol`: there is no such stock
              */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

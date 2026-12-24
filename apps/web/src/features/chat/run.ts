@@ -1,6 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 
-import { ApiError, errorMessage, isAbort, type HarnessApi } from "@/api/client";
+import { ApiError, errorMessage, isAbort, type ChatQuestion, type HarnessApi } from "@/api/client";
 import { keys, refreshBacktests } from "@/api/queries";
 import type { ChatEvent } from "@/api/types";
 
@@ -43,7 +43,11 @@ let current: Run | null = null;
 let loading = 0;
 
 /** Sends a message. Returns false when there is nothing to send or an answer is still coming. */
-export function sendMessage(backend: Backend, input: string, retry = false): boolean {
+export function sendMessage(
+  backend: Backend,
+  input: string,
+  again: Pick<ChatQuestion, "retry" | "replaces"> = {},
+): boolean {
   const text = input.trim();
   if (!text || current) return false;
   loading += 1;
@@ -61,7 +65,7 @@ export function sendMessage(backend: Backend, input: string, retry = false): boo
     running: true,
     announcement: "",
   }));
-  void consume(run, backend.api, text, retry);
+  void consume(run, backend.api, text, again);
   return true;
 }
 
@@ -108,7 +112,19 @@ export function retryAnswer(backend: Backend, answerId: string): void {
   const question = messages[at - 1];
   if (question?.role !== "user") return;
   useChatStore.setState({ messages: messages.toSpliced(at - 1, 2) });
-  sendMessage(backend, question.content, true);
+  sendMessage(backend, question.content, { retry: true });
+}
+
+/** Sends the last question again with other words. It and its answer take the place of the first. */
+export function editQuestion(backend: Backend, questionId: string, input: string): void {
+  const text = input.trim();
+  if (current || !text) return;
+  const { messages } = useChatStore.getState();
+  const at = messages.findIndex((message) => message.id === questionId);
+  const question = messages[at];
+  if (question?.role !== "user") return;
+  useChatStore.setState({ messages: messages.slice(0, at) });
+  sendMessage(backend, text, { replaces: question.content });
 }
 
 /**
@@ -178,14 +194,13 @@ async function consume(
   run: Run,
   api: HarnessApi,
   message: string,
-  isRetry: boolean,
+  again: Pick<ChatQuestion, "retry" | "replaces">,
 ): Promise<void> {
   try {
     const { conversationId: conversation_id } = useChatStore.getState();
     const { signal } = run.controller;
     // With no chat yet, the first try never reached the backend.
-    const retry = isRetry && conversation_id !== null ? { retry: true } : {};
-    const question = { conversation_id, message, ...retry };
+    const question = { conversation_id, message, ...(conversation_id === null ? {} : again) };
     for await (const event of api.streamChat(question, { signal })) {
       if (current !== run) return;
       if (event.type === "done") return finish(run, "done", null);

@@ -113,6 +113,21 @@ class ConversationStore:
             )
         return True
 
+    async def last_turn(self, conversation_id: str) -> tuple[str, list[str]] | None:
+        """The last question, and the names of the tools that its answer ran."""
+        query = (
+            select(MessageRow.role, MessageRow.content, MessageRow.tool_calls)
+            .where(MessageRow.conversation_id == conversation_id)
+            .order_by(MessageRow.seq.desc())
+        )
+        tools: list[str] = []
+        async with self._sessions() as session:
+            for role, content, calls in await session.execute(query.limit(8)):
+                if role == "user":
+                    return content, tools
+                tools += [call["name"] for call in calls]
+        return None
+
     async def drop_last_turn(self, conversation_id: str, question: str) -> None:
         """Forget the last question and its answer, for a retry. Leaves another question alone."""
         newest = (

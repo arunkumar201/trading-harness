@@ -373,6 +373,8 @@ export interface ChatQuestion {
   message: string;
   /** Answers the last question of the chat again, in place of its first answer. */
   retry?: boolean;
+  /** The text of the last question, when this message is that question edited. */
+  replaces?: string;
 }
 
 export class ApiError extends Error {

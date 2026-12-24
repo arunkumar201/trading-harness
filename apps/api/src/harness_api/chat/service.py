@@ -26,6 +26,7 @@ _HISTORY_CHARS = 4000
 FAILED = "The assistant ran into a problem. Try again in a moment."
 
 STOPPED = "This answer was stopped before it was finished."
+_ORDER_TOOLS = frozenset({"draft_paper_order", "place_paper_order", "cancel_paper_order"})
 
 Item = tuple[str, dict[str, Any]]
 Facts = Callable[[], Awaitable[Mapping[str, str]]]
@@ -67,13 +68,21 @@ class ChatService:
         self._saving: set[asyncio.Task[str]] = set()
 
     async def stream(
-        self, conversation_id: str | None, message: str, *, retry: bool = False
+        self,
+        conversation_id: str | None,
+        message: str,
+        *,
+        retry: bool = False,
+        replaces: str | None = None,
     ) -> AsyncGenerator[bytes]:
         """One turn as server-sent events. Closing the stream early stops the turn.
 
-        ``retry`` puts this answer in place of the last one, if that was to the same question."""
+        ``retry`` puts this answer in place of the last one, if that was to the same question.
+        ``replaces`` does so for an edited question: the text that the last one had."""
         queue: asyncio.Queue[Item | None] = asyncio.Queue()
-        task = asyncio.create_task(self._turn(conversation_id, message, queue, retry))
+        task = asyncio.create_task(
+            self._turn(conversation_id, message, queue, replaces or (message if retry else None))
+        )
         try:
             while True:
                 try:
@@ -93,7 +102,7 @@ class ChatService:
         conversation_id: str | None,
         message: str,
         queue: asyncio.Queue[Item | None],
-        retry: bool,
+        dropped: str | None,
     ) -> None:
         def emit(event: str, data: dict[str, Any]) -> None:
             queue.put_nowait((event, data))
@@ -105,8 +114,8 @@ class ChatService:
                 conversation_id = await self._store.create(_title(message))
             act_for_chat(conversation_id)
             emit("conversation", {"id": conversation_id})
-            if retry:
-                await self._store.drop_last_turn(conversation_id, message)
+            if dropped is not None:
+                await self._store.drop_last_turn(conversation_id, dropped)
             history = await self._store.history(conversation_id, self._history)
             await self._store.add_message(conversation_id, "user", message)
             turn = Turn(message, self._runner, await self._gate(message), emit)
@@ -160,6 +169,14 @@ class ChatService:
         self._saving.discard(saving)
         if not saving.cancelled() and (error := saving.exception()) is not None:
             log.error("chat_save_failed", exc_info=error)
+
+    async def keeps(self, conversation_id: str, question: str) -> bool:
+        """Whether the answer to ``question``, if it is the last, has to stay: it made a draft or
+        a suggestion that may have been used, or it ran an order tool."""
+        last = await self._store.last_turn(conversation_id)
+        if last is None or last[0] != question:
+            return False
+        return any(name in _ORDER_TOOLS or name.startswith("propose_") for name in last[1])
 
     def asks_the_model(self, message: str) -> bool:
         return self._agent is not None and not is_command(message)

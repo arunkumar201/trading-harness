@@ -21,6 +21,7 @@ import { Message } from "./message";
 import { ModeNote } from "./mode-note";
 import { useChatRuntime } from "./runtime";
 import { useChatStore, type MessageView } from "./store";
+import { isOrderTool, resultDraft, resultProposal } from "./tool-info";
 import type { Chat } from "./use-chat";
 
 /** The messages and the box to write in. `wide` is the full page, which has room for more. */
@@ -28,7 +29,7 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
   const messages = useChatStore((state) => state.messages);
   const announcement = useChatStore((state) => state.announcement);
   const column = wide && "mx-auto w-full max-w-3xl";
-  const { viewport, onScroll, away, jump, openError, send, pick, retry } = chat;
+  const { viewport, onScroll, away, jump, openError, send, pick, retry, edit } = chat;
   const last = messages.at(-1);
   const runtime = useChatRuntime(send);
   return (
@@ -58,7 +59,7 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
             >
               {messages.length ? (
                 <ThreadPrimitive.Messages>
-                  {() => <ThreadMessage onRetry={retry} />}
+                  {() => <ThreadMessage onRetry={retry} onEdit={edit} />}
                 </ThreadPrimitive.Messages>
               ) : (
                 <Starters wide={wide} onPick={pick} />
@@ -97,12 +98,37 @@ export function Thread({ chat, wide = false }: { chat: Chat; wide?: boolean }) {
   );
 }
 
-function ThreadMessage({ onRetry }: { onRetry: (answerId: string) => void }) {
+type ThreadMessageProps = Pick<Chat, "edit" | "retry">;
+
+function ThreadMessage({
+  onRetry,
+  onEdit,
+}: {
+  onRetry: ThreadMessageProps["retry"];
+  onEdit: ThreadMessageProps["edit"];
+}) {
   const view = useAuiState((state) => state.message.metadata.custom.view) as MessageView;
   const isLast = useAuiState((state) => state.message.isLast);
+  // The last question only, and not while its answer comes or holds something that was acted on.
+  const canEdit = useChatStore(({ messages, running }) => {
+    const answer = messages.at(-1);
+    return (
+      !running &&
+      messages.at(-2)?.id === view.id &&
+      view.role === "user" &&
+      !answer?.tools.some(
+        (tool) => resultDraft(tool) || resultProposal(tool) || isOrderTool(tool.name),
+      )
+    );
+  });
   return (
     <MessagePrimitive.Root className="flex min-w-0 flex-col">
-      <Message message={view} isLast={isLast} onRetry={onRetry} />
+      <Message
+        message={view}
+        isLast={isLast}
+        onRetry={onRetry}
+        onEdit={canEdit ? onEdit : undefined}
+      />
     </MessagePrimitive.Root>
   );
 }

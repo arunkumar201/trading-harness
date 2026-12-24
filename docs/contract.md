@@ -110,7 +110,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
 | `GET /api/v1/preferences/watchlist` | `{"symbols":["RELIANCE"]\|null,"version":0}`: the caller's own, in their order. Null until one was saved |
 | `POST /api/v1/preferences/watchlist` body `{"symbols":[..500 at most],"version":int}` | the saved list with its new `version`. Send the `version` you changed, 0 for the first; 409 when it isn't the newest: read it again and put your change on top. Any role may |
-| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one |
+| `POST /api/v1/chat` body `{"conversation_id":str\|null,"message":str,"retry":false,"replaces":null}` | server-sent events, below. `retry` answers the last question of the chat again, in place of its first answer. It does nothing when the message is another one. `replaces` is the text of the last question, to edit it: the new one and its answer take their place; 409 when that answer made a draft or a suggestion, or ran an order tool |
 | `GET /api/v1/chat/conversations` / `/{id}` | list / `{"id","title","messages":[ChatMessage]}`. Only your own. The list has the newest 100; `?search=` looks in the titles and in what was written |
 | `PATCH /api/v1/chat/conversations/{id}` body `{"title":str}` | the conversation, as in the list |
 | `DELETE /api/v1/chat/conversations/{id}` | 204. Its messages go with it; orders, alerts and runs that came from it stay |

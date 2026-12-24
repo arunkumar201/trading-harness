@@ -548,3 +548,20 @@ it("offers a way back down only when the reader has scrolled up", async () => {
   expect(list.scrollTop).toBe(1000);
   expect(screen.queryByRole("button", { name: "Jump to latest" })).toBeNull();
 });
+
+it("edits the last question and sends it in place of the first", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "How is TCS?{Enter}");
+  await chat.emit({ type: "conversation", id: "c1" }, { type: "done", message_id: "m1" });
+  await user.click(screen.getByRole("button", { name: "Edit question" }));
+  const edit = screen.getByRole("textbox", { name: "Your question" });
+  await user.clear(edit);
+  await user.type(edit, "How is INFY?{Enter}");
+  expect(chat.requests.at(-1)).toEqual({
+    conversation_id: "c1",
+    message: "How is INFY?",
+    replaces: "How is TCS?",
+  });
+  expect(log().queryByText("How is TCS?")).toBeNull();
+});

@@ -24,7 +24,9 @@ export async function* streamChat(
 ): AsyncGenerator<ChatEvent> {
   throwIfAborted(signal);
   const id = conversations.open(request.conversation_id, request.message);
-  if (request.retry) conversations.dropLastTurn(id, request.message);
+  if (request.replaces ?? request.retry) {
+    conversations.dropLastTurn(id, request.replaces ?? request.message);
+  }
   conversations.add(id, { role: "user", content: request.message, tool_calls: [] });
   const toolCalls: ChatToolCall[] = [];
   let written = "";

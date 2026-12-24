@@ -1,4 +1,4 @@
-import { CheckIcon, CopyIcon, RotateCcwIcon } from "lucide-react";
+import { CheckIcon, CopyIcon, PencilIcon, RotateCcwIcon } from "lucide-react";
 import { memo, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -15,21 +15,14 @@ interface MessageProps {
   message: MessageView;
   isLast: boolean;
   onRetry: (answerId: string) => void;
+  /** Set only on the last question, while it may be changed. */
+  onEdit?: ((questionId: string, text: string) => void) | undefined;
 }
 
 /** Drawn again only when its message object changes, which stops once an answer is finished. */
-export const Message = memo(function Message({ message, isLast, onRetry }: MessageProps) {
-  if (message.role === "user") {
-    return (
-      <div
-        data-question
-        className="ml-6 max-w-[85%] self-end rounded-2xl rounded-br-sm border border-border/60 bg-muted px-4 py-2.5 break-words whitespace-pre-wrap"
-      >
-        <span className="sr-only">You: </span>
-        {message.content}
-      </div>
-    );
-  }
+export const Message = memo(function Message(props: MessageProps) {
+  const { message, isLast, onRetry, onEdit } = props;
+  if (message.role === "user") return <Question message={message} onEdit={onEdit} />;
   const { content, tools, state } = message;
   const toolRuns = tools.some((tool) => tool.state === "running");
   const isOver = state === "done" || state === "stopped";
@@ -80,6 +73,79 @@ export const Message = memo(function Message({ message, isLast, onRetry }: Messa
     </div>
   );
 });
+
+function Question({ message, onEdit }: Pick<MessageProps, "message" | "onEdit">) {
+  const [text, setText] = useState<string | null>(null);
+  if (text !== null && onEdit) {
+    const send = () => {
+      if (!text.trim()) return;
+      setText(null);
+      onEdit(message.id, text);
+    };
+    return (
+      <form
+        data-question
+        className="ml-6 flex w-[85%] flex-col gap-2 self-end rounded-2xl border border-input bg-background p-2 focus-within:border-ring"
+        onSubmit={(event) => {
+          event.preventDefault();
+          send();
+        }}
+      >
+        <textarea
+          // The person asked to change the words, so this is where they type.
+          // oxlint-disable-next-line jsx-a11y/no-autofocus
+          autoFocus
+          value={text}
+          maxLength={8000}
+          aria-label="Your question"
+          className="field-sizing-content max-h-48 min-h-8 w-full resize-none bg-transparent px-2 py-1 outline-none"
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setText(null);
+            } else if (event.key === "Enter" && !event.shiftKey) {
+              event.preventDefault();
+              send();
+            }
+          }}
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" size="xs" variant="ghost" onClick={() => setText(null)}>
+            Cancel
+          </Button>
+          <Button type="submit" size="xs" disabled={!text.trim()}>
+            Send
+          </Button>
+        </div>
+      </form>
+    );
+  }
+  return (
+    <div className="ml-6 flex max-w-[85%] flex-col items-end gap-1 self-end">
+      <div
+        data-question
+        className="max-w-full rounded-2xl rounded-br-sm border border-border/60 bg-muted px-4 py-2.5 break-words whitespace-pre-wrap"
+      >
+        <span className="sr-only">You: </span>
+        {message.content}
+      </div>
+      {onEdit && (
+        <Button
+          size="icon-xs"
+          variant="ghost"
+          className="text-muted-foreground"
+          aria-label="Edit question"
+          title="Edit question"
+          onClick={() => setText(message.content)}
+        >
+          <PencilIcon aria-hidden />
+        </Button>
+      )}
+    </div>
+  );
+}
 
 function Copy({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);

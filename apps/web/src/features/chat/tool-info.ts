@@ -177,3 +177,7 @@ export const resultResearchId = (tool: ToolCallView): string | null =>
 /** Whether the AI view of the stock shows the same, with its track record and the evidence beside it. */
 export const isInAiView = (name: string): boolean =>
   /(^|[._/])(get_stock_forecast|get_live_analysis)$/.test(name);
+
+/** A tool that drafts, places or cancels a paper order. The question that ran it stays as it was. */
+export const isOrderTool = (name: string): boolean =>
+  ["draft_paper_order", "place_paper_order", "cancel_paper_order"].includes(baseName(name));

@@ -819,7 +819,10 @@ async def dismiss_draft(app: App, draft_id: Id) -> Response:
     "/chat",
     tags=["chat"],
     response_class=StreamingResponse,
-    responses={200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"}},
+    responses={
+        200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"},
+        **CONFLICT,
+    },
     dependencies=[TRADER],
 )
 async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Response:
@@ -828,6 +831,14 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         body.conversation_id
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
+    if (
+        body.conversation_id is not None
+        and body.replaces is not None
+        and await app.chat.keeps(body.conversation_id, body.replaces)
+    ):
+        raise ApiError(
+            409, "conflict", "That answer made a draft or ran an order tool, so it stays."
+        )
     if app.chat.asks_the_model(body.message):
         await app.billing.check_ai()
     async with app.billing.use(Meter.ASSISTANT_MESSAGES):
@@ -836,7 +847,9 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         app,
         request,
         Role.TRADER,
-        app.chat.stream(body.conversation_id, body.message, retry=body.retry),
+        app.chat.stream(
+            body.conversation_id, body.message, retry=body.retry, replaces=body.replaces
+        ),
     )
 
 
