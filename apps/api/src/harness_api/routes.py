@@ -95,6 +95,13 @@ _BOOKS_DETAIL = {
     "unreadable": "The paper account can't be read, so paper trading is stopped.",
     "unknown": DATABASE_DOWN,
 }
+# The same about the account of another organisation. It doesn't say which one, or how many there are.
+_OTHERS_DETAIL = {
+    "pending": "The books of an account on this server are still being checked.",
+    "differences": "The books of an account on this server don't match, so its trading is stopped.",
+    "unreadable": "An account on this server can't be read, so its trading is stopped.",
+    "unknown": "The accounts on this server could not be checked in time.",
+}
 
 
 async def trading_now(app: Services) -> dict[str, Any]:
@@ -137,11 +144,12 @@ async def healthz() -> Response:
 
 @health.get("/readyz", response_model=schemas.Ready)
 async def readyz(app: App) -> Response:
-    database_up, redis_state, trading = await asyncio.gather(
-        is_up(app.engine), app.cache.state(), trading_now(app)
+    database_up, redis_state, trading, others = await asyncio.gather(
+        is_up(app.engine), app.cache.state(), trading_now(app), app.other_accounts.worst()
     )
     database_state = "ok" if database_up else "down"
-    ready = database_state == "ok" and redis_state != "down" and trading["books"] == "ok"
+    ready = database_up and redis_state != "down" and trading["books"] == others == "ok"
+    detail = _BOOKS_DETAIL.get(trading["books"]) or _OTHERS_DETAIL.get(others)
     return json_response(
         {
             "status": "ok" if ready else "degraded",
@@ -149,8 +157,9 @@ async def readyz(app: App) -> Response:
                 "database": database_state,
                 "redis": redis_state,
                 "books": trading["books"],
+                "accounts": others,
             },
-            "detail": _BOOKS_DETAIL.get(trading["books"]),
+            "detail": detail,
         },
         # Redis is optional, so only a missing database takes the app out of rotation.
         200 if database_state == "ok" else 503,
@@ -787,6 +796,8 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         body.conversation_id
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
+    if app.chat.asks_the_model(body.message):
+        await app.billing.check_ai()
     async with app.billing.use(Meter.ASSISTANT_MESSAGES):
         pass  # counted when it is sent, whatever becomes of the answer
     return _event_stream(

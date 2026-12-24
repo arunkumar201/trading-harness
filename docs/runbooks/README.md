@@ -28,6 +28,7 @@ docker compose exec -T prometheus promtool query instant http://localhost:9090 '
 | [BackupArchiveFailing](backup-late.md) | PostgreSQL can't archive its changes |
 | [BackupCopyLate](backup-late.md) | No copy to the other place for 6 hours |
 | [BooksDiffer](books-differ.md) | The paper account doesn't match its trades |
+| [AccountsNotReady](books-differ.md#accountsnotready) | Accounts of later organisations take no orders |
 | [OutboxLate](outbox-late.md) | Order events wait over 30 seconds |
 
 ## Not watched yet

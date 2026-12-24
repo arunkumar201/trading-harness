@@ -31,7 +31,7 @@ Purpose = Literal["sign_in", "jobs", "research", "outbox", "audit", "invitation"
 
 OPENS: dict[Purpose, frozenset[str]] = {
     # A cookie or a ticket says who someone is, before it is known where they belong.
-    "sign_in": frozenset({"users", "login_sessions"}),
+    "sign_in": frozenset({"users", "login_sessions", "company_login_steps"}),
     # A worker takes the next job, whoever asked for it, and then works as that organisation.
     "jobs": frozenset({"jobs"}),
     "research": frozenset({"research_runs"}),

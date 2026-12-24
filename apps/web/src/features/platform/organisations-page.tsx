@@ -1,4 +1,5 @@
 import { Building2Icon } from "lucide-react";
+import { useQueryState } from "nuqs";
 import { type SubmitEvent, useId, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
@@ -24,6 +25,8 @@ import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
 import { formatDate } from "@/lib/format";
 
+import { CustomerPlanDialog } from "./customer-plan-dialog";
+
 const SLUG = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
 /** The customers on this server. An operator sees that they are there, and nothing inside them. */
@@ -46,11 +49,13 @@ function Organisations() {
   const button = useRef<HTMLButtonElement>(null);
   const [made, setMade] = useState<{ link: NewLink; title: string } | null>(null);
   const [suspending, setSuspending] = useState<Customer | null>(null);
+  const [planOf, setPlanOf] = useQueryState("plan");
   const [closing, setClosing] = useState<Customer | null>(null);
   if (!data) {
     if (error) return <ErrorState error={error} onRetry={() => void refetch()} />;
     return <LoadingState label="Loading organisations" />;
   }
+  const planned = data.organisations.find((one) => one.slug === planOf);
   const act = async (work: () => Promise<unknown>) => {
     setMade(null);
     const done = await action.run(work);
@@ -85,7 +90,10 @@ function Organisations() {
                 <span className="font-mono text-xs break-all">{signInAt(one.slug)}</span>
               </p>
             </div>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => void setPlanOf(one.slug)}>
+                Plan and limits
+              </Button>
               <Button
                 variant="outline"
                 size="sm"
@@ -122,6 +130,13 @@ function Organisations() {
           </li>
         ))}
       </ul>
+      {planned && (
+        <CustomerPlanDialog
+          key={planned.slug}
+          customer={planned}
+          onClose={() => void setPlanOf(null)}
+        />
+      )}
       {data.why_no_more ? (
         <EmptyState title="No other organisation can be added yet">{data.why_no_more}</EmptyState>
       ) : (

@@ -326,11 +326,16 @@ class Core:
 
 
 def create_app(
-    core: Core, secret: str, find: Callable[[str], Core | None] | None = None
+    core: Core,
+    secret: str,
+    find: Callable[[str], Core | None] | None = None,
+    not_ready: Callable[[], int] = lambda: 0,
 ) -> FastAPI:
     """The internal port: ``POST /commands``, and health checks without the secret.
 
-    ``find`` gives the ``Core`` of an organisation. The health checks are about the first one.
+    ``find`` gives the ``Core`` of an organisation. Whether this process is ready is up to the first
+    one, because another customer's account must not get it restarted. ``not_ready`` counts the others
+    that take no commands or whose books don't match, and the readiness answer says how many.
     """
     ours = find or (lambda organisation: core if organisation == core.organisation_id else None)
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -348,6 +353,7 @@ def create_app(
             "state": core.phase,
             "books": core.paper.books.status,
             "limits_version": core.limits_version,
+            "accounts_not_ready": not_ready(),
         }
         return json_response(body, 200 if ready else 503)
 
@@ -484,7 +490,7 @@ async def serve(
 
         core = open_account(FIRST_ORGANISATION)
         fleet = Fleet(core, open_account, Organisations(sessions).active)
-        app = create_app(core, settings.core_secret.get_secret_value(), fleet.find)
+        app = create_app(core, settings.core_secret.get_secret_value(), fleet.find, fleet.not_ready)
         extend(app, core)
         server = _Server(
             uvicorn.Config(

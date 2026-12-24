@@ -29,8 +29,31 @@ export function NewLinkBox({
       () => {},
     );
   };
+  if (link.secret === null) {
+    return (
+      <section
+        aria-label={title}
+        className="flex flex-wrap items-start justify-between gap-2 rounded-md border bg-background p-3"
+      >
+        <div role="status" className="grid min-w-0 gap-1">
+          <p className="font-medium">{title}</p>
+          <p className="break-words text-muted-foreground">
+            Sent to {link.sent_to}. It works once, until {formatDateTime(link.expires_at)}.
+          </p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onClose}>
+          Close
+        </Button>
+      </section>
+    );
+  }
   return (
     <section aria-label={title} className="grid gap-3 rounded-md border bg-background p-3">
+      {link.mail_failed && (
+        <p role="alert" className="text-destructive">
+          The e-mail couldn’t be sent. Pass the link on yourself, and tell whoever runs the server.
+        </p>
+      )}
       <div className="grid gap-1">
         <Label htmlFor={id}>{title}</Label>
         <p id={`${id}-hint`} className="text-muted-foreground">

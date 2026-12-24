@@ -29,6 +29,8 @@ dependencies = [
     "uvicorn[standard]>=0.34",
     "opentelemetry-sdk>=1.46.2",
     "opentelemetry-exporter-otlp-proto-http>=1.46.2",
+    "httpcore>=1.0",
+    "pyjwt>=2.10",
 ]
 
 [tool.uv.sources]

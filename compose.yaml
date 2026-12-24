@@ -27,7 +27,12 @@ x-backend: &backend
       required: false
   # These win over .env, where the same names point at a local file for scripts/dev.sh.
   environment: &backend-env
+    # It may read and write rows and owns no table. Only `migrate` signs in as the owner.
     DATABASE_URL: postgresql://harness_app:${APP_DB_PASSWORD:?run scripts/setup.sh first}@postgres:5432/harness
+    AUTO_MIGRATE: "false"
+    # .env has these too, and nothing here may sign in as the owner or the superuser.
+    MIGRATION_DB_PASSWORD: ""
+    POSTGRES_PASSWORD: ""
     REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/setup.sh first}@redis:6379/0
     # Where MARKET_PROVIDER=bhavcopy keeps the exchange's price files. The rest of the disk is read-only.
     OPENQUANT_DATA_DIR: /data/openquant
@@ -49,6 +54,7 @@ x-backend: &backend
   depends_on:
     postgres: { condition: service_healthy }
     redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
   networks: [data, app, integrations]
   stop_grace_period: 30s
 
@@ -114,6 +120,18 @@ services:
       timeout: 3s
       retries: 5
 
+  # Applies the database migrations and ends. The only one with the login that owns the tables.
+  migrate:
+    <<: *backend
+    command: [python, -m, harness_api.migrations]
+    environment:
+      <<: *backend-env
+      DATABASE_URL: postgresql://harness_migrate:${MIGRATION_DB_PASSWORD:?run scripts/setup.sh first}@postgres:5432/harness
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [data]
+
   api:
     <<: *backend
     # Only core writes the account. The API sends it each change, signed with CORE_SECRET from .env.
@@ -158,7 +176,7 @@ services:
       <<: *backend-env
       HEALTH_HOST: 0.0.0.0 # Prometheus reads its metrics
     depends_on:
-      api: { condition: service_healthy } # the API applies the database migrations
+      api: { condition: service_healthy }
     healthcheck:
       <<: *health
       test: [CMD, python, -c, "import urllib.request as u; u.urlopen('http://127.0.0.1:8003/readyz', timeout=3)"]
@@ -175,6 +193,7 @@ services:
       POSTGRES_DB: harness
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/setup.sh first}
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?run scripts/setup.sh first}
+      MIGRATION_DB_PASSWORD: ${MIGRATION_DB_PASSWORD:?run scripts/setup.sh first}
       MONITOR_DB_PASSWORD: ${MONITOR_DB_PASSWORD:?run scripts/setup.sh first}
     volumes:
       - postgres-data:/var/lib/postgresql
@@ -284,6 +303,8 @@ services:
       NOTIFIER_PORT: 8004
       # .env may name a database for scripts/dev.sh. This process opens none.
       DATABASE_URL: sqlite:////tmp/unused.db
+      MIGRATION_DB_PASSWORD: ""
+      POSTGRES_PASSWORD: ""
     volumes: []
     depends_on: []
     networks: [app]

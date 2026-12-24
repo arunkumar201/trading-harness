@@ -18,7 +18,7 @@ async def test_health(client: Client) -> None:
     assert (await client.get("/healthz")).json() == {"status": "ok"}
     assert (await client.get("/readyz")).json() == {
         "status": "ok",
-        "checks": {"database": "ok", "redis": "not_configured", "books": "ok"},
+        "checks": {"database": "ok", "redis": "not_configured", "books": "ok", "accounts": "ok"},
         "detail": None,
     }
 
@@ -533,6 +533,35 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/analysis/stream",
+        "GET /api/v1/billing",
+        "POST /api/v1/billing/plan",
+        "GET /api/v1/invitations",
+        "POST /api/v1/invitations",
+        "DELETE /api/v1/invitations/{invitation_id}",
+        "POST /api/v1/users/{name}/link",
+        "POST /api/v1/join/look",
+        "POST /api/v1/join",
+        "GET /api/v1/platform/organisations",
+        "POST /api/v1/platform/organisations",
+        "PATCH /api/v1/platform/organisations/{slug}",
+        "POST /api/v1/platform/organisations/{slug}/invitation",
+        "GET /api/v1/platform/organisations/{slug}/plan",
+        "PUT /api/v1/platform/organisations/{slug}/plan",
+        "GET /api/v1/platform/activity",
+        "GET /api/v1/alert-targets",
+        "PUT /api/v1/alert-targets/email",
+        "POST /api/v1/alert-targets/email/confirm",
+        "PUT /api/v1/alert-targets/webhook",
+        "PUT /api/v1/alert-targets/telegram",
+        "PATCH /api/v1/alert-targets/{channel}",
+        "DELETE /api/v1/alert-targets/{channel}",
+        "POST /api/v1/alert-targets/{channel}/test",
+        "GET /api/v1/status",
+        "GET /api/v1/guide",
+        "POST /api/v1/guide",
+        "POST /api/v1/account/export",
+        "POST /api/v1/account/close",
+        "POST /api/v1/admin/export",
     }
 
 
@@ -540,7 +569,7 @@ def test_the_contract_lists_every_route() -> None:
     text = (Path(__file__).parents[3] / "docs/contract.md").read_text()
     written = set()
     for method, path, more in re.findall(
-        r"^\| `(GET|POST|PATCH|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
+        r"^\| `(GET|POST|PUT|PATCH|DELETE) ([^` ?]+)[^`]*`(?: / `([^`]+)`)?", text, re.MULTILINE
     ):
         written |= {f"{method} {path}"} | ({f"{method} {path}{more}"} if more else set())
     paths = create_app(Settings()).openapi()["paths"]

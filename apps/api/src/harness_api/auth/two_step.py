@@ -60,11 +60,10 @@ class Seal:
     One that was saved before that stays readable. It is encrypted at the next setup.
     """
 
-    def __init__(self, key: SecretStr | None) -> None:
+    def __init__(self, key: SecretStr | None, use: bytes = b"two-step:") -> None:
+        """``use`` gives each kind of secret a key of its own."""
         given = key.get_secret_value().encode() if key else None
-        self._cipher = (
-            AESGCM(hashlib.sha256(b"two-step:" + given).digest()) if given is not None else None
-        )
+        self._cipher = AESGCM(hashlib.sha256(use + given).digest()) if given is not None else None
 
     def close(self, secret: str, user_id: str) -> str:
         if self._cipher is None:

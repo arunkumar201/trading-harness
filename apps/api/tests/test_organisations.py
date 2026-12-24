@@ -19,6 +19,7 @@ from api_support import Client, Connect, client_for
 from harness_api.audit import verify
 from harness_api.context import FIRST_ORGANISATION, Caller, Role, acting_as, caller
 from harness_api.db import Base, OrganisationRow
+from harness_api.paper import Books
 from harness_api.tenancy import ELSEWHERE, OPENS, SHARED, Tenant
 from harness_api.worker.queue import JobQueue, NewJob
 from harness_api.worker.runner import JobRunner, Run
@@ -71,6 +72,22 @@ async def two(connect: Connect, **options: Any) -> AsyncIterator[tuple[Client, C
         for one in (first, other):
             one.headers.update(OWN)
         yield first, other
+
+
+async def test_ready_means_the_books_of_every_organisation(connect: Connect) -> None:
+    async with two(connect) as (first, _):
+        services = first.services
+        ready = (await first.get("/readyz")).json()
+        assert (ready["status"], ready["checks"]["accounts"]) == ("ok", "ok")
+        with acting_as(Caller(organisation_id=BETA)):
+            services.papers.ours().books = Books("differences", "They differ.", ("one",))
+        services.other_accounts._found = None  # an answer is kept for some seconds
+        answer = await first.get("/readyz")
+        assert answer.status_code == 200
+        assert (answer.json()["status"], answer.json()["checks"]["books"]) == ("degraded", "ok")
+        assert answer.json()["checks"]["accounts"] == "differences"
+        # Anybody may ask, so it doesn't say whose.
+        assert BETA not in answer.text and "Beta" not in answer.text
 
 
 def test_every_table_is_shared_or_a_customers() -> None:

@@ -12,6 +12,7 @@ import {
   userList,
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
+import { alertTargets, newSigningKey } from "./alert-target-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
@@ -36,7 +37,14 @@ import {
   paperPerformance,
   riskData,
 } from "./paper-shapes";
-import { customer, customerList, invitationList, newLink, offer } from "./organisation-shapes";
+import {
+  companyLogin,
+  customer,
+  customerList,
+  invitationList,
+  newLink,
+  offer,
+} from "./organisation-shapes";
 import { guideData, statusData } from "./status-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
@@ -47,7 +55,14 @@ import {
   backtestStarted,
 } from "./research-shapes";
 import { fetchScreener } from "./screener";
-import { getSession, signIn, signOut } from "./session";
+import {
+  finishCompanySignIn,
+  getSession,
+  getSignInWays,
+  signIn,
+  signOut,
+  startCompanySignIn,
+} from "./session";
 import { Transport } from "./transport";
 
 const BACKTEST_TIMEOUT_MS = 120_000;
@@ -85,6 +100,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   );
   const daily = new DailyQuotes(http);
   const id = encodeURIComponent;
+  const TARGETS = "/api/v1/alert-targets";
 
   const download = async (path: string, name: string): Promise<DownloadedFile> => {
     const file = await http.file(path, {
@@ -264,6 +280,14 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getSession: (call) => getSession(http, call),
     signIn: (password, name, organisation) => signIn(http, password, name, organisation),
     signInWithCode: (code) => http.send("/api/v1/session/code", { method: "POST", body: { code } }),
+    getSignInWays: (organisation, call) => getSignInWays(http, organisation, call),
+    forgotPassword: (who, organisation) =>
+      http.send("/api/v1/session/forgot", {
+        method: "POST",
+        body: { who, organisation } satisfies RequestBody<"ForgotRequest">,
+      }),
+    startCompanySignIn: (organisation, again) => startCompanySignIn(http, organisation, again),
+    finishCompanySignIn: (answer) => finishCompanySignIn(http, answer),
     signOut: () => signOut(http),
 
     getOwnAccount: ({ signal } = {}) => http.json("/api/v1/account", ownAccount, { signal }),
@@ -299,10 +323,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
 
     listUsers: async ({ signal } = {}) =>
       (await http.json("/api/v1/users", userList, { signal })).users,
-    addUser: ({ name, role, password, temporary = true }) =>
+    addUser: ({ name, role, password, temporary = true, email = null }) =>
       http.json("/api/v1/users", user, {
         method: "POST",
-        body: { name, role, password, temporary } satisfies RequestBody<"NewUserRequest">,
+        body: { name, role, password, temporary, email } satisfies RequestBody<"NewUserRequest">,
       }),
     changeUser: (name, change) =>
       http.json(`/api/v1/users/${id(name)}`, user, { method: "PATCH", body: change }),
@@ -311,10 +335,10 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     resetTwoStep: (name) => http.send(`/api/v1/users/${id(name)}/two-step`, { method: "DELETE" }),
     listInvitations: async ({ signal } = {}) =>
       (await http.json("/api/v1/invitations", invitationList, { signal })).invitations,
-    invite: (role) =>
+    invite: (role, email) =>
       http.json("/api/v1/invitations", newLink, {
         method: "POST",
-        body: { role } satisfies RequestBody<"InviteRequest">,
+        body: { role, ...(email && { email }) } satisfies RequestBody<"InviteRequest">,
       }),
     makePasswordLink: (name) =>
       http.json(`/api/v1/users/${id(name)}/link`, newLink, { method: "POST" }),
@@ -330,6 +354,14 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: answer satisfies RequestBody<"JoinRequest">,
       }),
+    getCompanyLogin: ({ signal } = {}) =>
+      http.json("/api/v1/company-sign-in", companyLogin, { signal }),
+    setCompanyLogin: (settings) =>
+      http.json("/api/v1/company-sign-in", companyLogin, {
+        method: "POST",
+        body: settings satisfies RequestBody<"CompanyLoginRequest">,
+      }),
+    removeCompanyLogin: () => http.send("/api/v1/company-sign-in", { method: "DELETE" }),
     listOrganisations: ({ signal } = {}) =>
       http.json("/api/v1/platform/organisations", customerList, { signal }),
     addOrganisation: (organisation) =>
@@ -346,6 +378,45 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(`/api/v1/platform/organisations/${id(slug)}/invitation`, newLink, {
         method: "POST",
       }),
+    getCustomerPlan: (slug, { signal } = {}) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}/plan`, billing, { signal }),
+    setCustomerPlan: (slug, change) =>
+      http.json(`/api/v1/platform/organisations/${id(slug)}/plan`, billing, {
+        method: "PUT",
+        body: change,
+      }),
+    listAlertTargets: async ({ signal } = {}) =>
+      (await http.json(TARGETS, alertTargets, { signal })).targets,
+    setAlertEmail: async (address) =>
+      (await http.json(`${TARGETS}/email`, alertTargets, { method: "PUT", body: { address } }))
+        .targets,
+    confirmAlertEmail: async (code) =>
+      (
+        await http.json(`${TARGETS}/email/confirm`, alertTargets, {
+          method: "POST",
+          body: { code },
+        })
+      ).targets,
+    setAlertWebhook: async (url) =>
+      (await http.json(`${TARGETS}/webhook`, newSigningKey, { method: "PUT", body: { url } }))
+        .signing_key,
+    setAlertTelegram: async (botToken, chatId) =>
+      (
+        await http.json(`${TARGETS}/telegram`, alertTargets, {
+          method: "PUT",
+          body: { bot_token: botToken, chat_id: chatId },
+        })
+      ).targets,
+    switchAlertTarget: async (channel, enabled) =>
+      (
+        await http.json(`${TARGETS}/${channel}`, alertTargets, {
+          method: "PATCH",
+          body: { enabled },
+        })
+      ).targets,
+    removeAlertTarget: async (channel) =>
+      (await http.json(`${TARGETS}/${channel}`, alertTargets, { method: "DELETE" })).targets,
+    testAlertTarget: (channel) => http.send(`${TARGETS}/${channel}/test`, { method: "POST" }),
     getBilling: ({ signal } = {}) => http.json("/api/v1/billing", billing, { signal }),
     changePlan: (plan) =>
       http.json("/api/v1/billing/plan", billing, {

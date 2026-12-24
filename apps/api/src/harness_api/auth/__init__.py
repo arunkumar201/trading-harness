@@ -60,6 +60,15 @@ SESSION_PATH = "/api/v1/session"
 CODE_PATH = f"{SESSION_PATH}/code"
 LINK_PATHS = ("/api/v1/join/look", "/api/v1/join")
 """For whoever has an invitation link, and no account yet."""
+WAYS_PATH = f"{SESSION_PATH}/ways"
+FORGOT_PATH = f"{SESSION_PATH}/forgot"
+COMPANY_PATH = f"{SESSION_PATH}/company"
+COMPANY_DONE_PATH = f"{COMPANY_PATH}/finish"
+OPEN_PATHS = frozenset(
+    (SESSION_PATH, CODE_PATH, *LINK_PATHS)
+    + (WAYS_PATH, FORGOT_PATH, COMPANY_PATH, COMPANY_DONE_PATH)
+)
+"""They answer before anyone has signed in, and never look at who asks."""
 STEP_MINUTES = 5
 """How long the second step may take after the password."""
 IDLE_HEADER = "x-user-idle"
@@ -90,6 +99,9 @@ class Login:
     slug: str
     operator: bool = False
     step: Step | None = None
+    company: bool = False
+    proved_at: datetime | None = None
+    """When this person last showed who they are, if we know. What needs a recent sign-in asks."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,11 +120,23 @@ class Device:
     agent: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class Proof:
+    """How somebody showed who they are. ``at`` is for a company's provider: when, if it said."""
+
+    company: bool = False
+    at: datetime | None = None
+
+
+PASSWORD = Proof()
+Notice = Callable[[UserRow, Device], None]
+
+
 NO_ORGANISATION = "?"
 """Stands for a sign-in address that is nobody's, so that it answers like a wrong password."""
 
 
-def _within(organisation: str) -> AbstractContextManager[None]:
+def within(organisation: str) -> AbstractContextManager[None]:
     """Work on this organisation's rows. Only for one that a login, a cookie or a link gave."""
     return acting_as(replace(caller(), organisation_id=organisation))
 
@@ -155,6 +179,8 @@ class Logins:
         self._per_client = settings.login_attempts_per_client
         self._in_total = settings.login_attempts_total
         self.organisations = Organisations(sessions)
+        self.on_new_device: Notice = lambda user, device: None
+        """Called after somebody signed in from where they have no other session."""
         self._known: OrderedDict[str, tuple[float, Login]] = OrderedDict()
         self.users = Users(
             sessions,
@@ -166,6 +192,10 @@ class Logins:
 
     def _hash(self, session_id: str) -> str:
         return hmac.new(self._key, session_id.encode(), hashlib.sha256).hexdigest()
+
+    def hashed(self, secret: str) -> str:
+        """Of a random secret that a browser keeps, to find what it belongs to."""
+        return self._hash(secret)
 
     def _name_hash(self, name: str) -> str:
         """Of the name in its organisation: another customer may have someone of that name."""
@@ -211,7 +241,7 @@ class Logins:
         if name is None and slug is not None:
             raise ApiError(422, "invalid_request", "Enter your name too.")
         organisation = await self.organisations.by_slug(slug)
-        with _within(organisation.id if organisation is not None else NO_ORGANISATION):
+        with within(organisation.id if organisation is not None else NO_ORGANISATION):
             opened = await self._login(password, device, old_id, name, organisation)
         if opened.session is not None and old_id:
             await self.logout(old_id)  # one of another organisation is still there
@@ -239,21 +269,34 @@ class Logins:
             right = same_secret(password, self._password or "")
         if not right:
             # The name is only noted when it exists: people type a password there by mistake.
-            with _within(PLATFORM if organisation is None else organisation.id):
+            with within(PLATFORM if organisation is None else organisation.id):
                 await self.note_refusal("session.refused", device.client, user, last)
             what = "password" if name is None else "name or password"
             raise ApiError(401, "wrong_password", f"That {what} isn't right.")
         _check_open(user)
         if organisation is None or organisation.suspended_at is not None:
-            raise _suspended()
+            raise suspended()
         async with self._sessions.begin() as session:
             if user is not None and not await self.users.unchanged(session, user):
                 raise ApiError(401, "wrong_password", "That name or password isn't right.")
             # Only this try, or signing in would give any user new guesses at another's password.
             await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
             if user is not None and two_step.enabled_now(user):
-                return Opened(step=await self._open_step(session, user))
-            return Opened(session=await self.open_session(session, user, device, old_id))
+                return Opened(step=await self.open_step(session, user))
+            new = user is not None and await self.is_new_device(session, user, device)
+            opened = await self.open_session(session, user, device, old_id)
+        if new and user is not None:
+            self.on_new_device(user, device)
+        return Opened(session=opened)
+
+    async def is_new_device(self, session: AsyncSession, user: UserRow, device: Device) -> bool:
+        """Whether none of this person's sessions is from this address and browser."""
+        same = select(LoginSessionRow.id_hash).where(
+            LoginSessionRow.user_id == user.id,
+            LoginSessionRow.client == device.client[:64],
+            LoginSessionRow.agent == device.agent[:200],
+        )
+        return await session.scalar(same.limit(1)) is None
 
     async def second_step(
         self, code: str, step_id: str | None, device: Device, old_id: str | None
@@ -264,7 +307,7 @@ class Logins:
             raise ApiError(
                 401, "unauthorized", "The sign-in took too long. Enter your password again."
             )
-        with _within(user.organisation_id):
+        with within(user.organisation_id):
             opened = await self._second_step(code, step_id, user, device, old_id)
         if old_id:
             await self.logout(old_id)
@@ -276,14 +319,24 @@ class Logins:
         attempt, last = await self.count_attempt(device.client, user.name)
         _check_open(user)
         async with self._sessions.begin() as session:
-            right = await self.use_code(session, user, code)
-            if right:
+            step = None
+            if await self.use_code(session, user, code):
                 gone = delete(LoginStepRow).where(LoginStepRow.id_hash == self._hash(step_id))
                 # Deleted once, so two answers to one password can't open two sessions.
-                right = await session.scalar(gone.returning(LoginStepRow.id_hash)) is not None
-            if right:
+                step = (
+                    await session.execute(
+                        gone.returning(LoginStepRow.company, LoginStepRow.proved_at)
+                    )
+                ).first()
+            if step is not None:
                 await session.execute(delete(LoginAttemptRow).where(LoginAttemptRow.id == attempt))
-                return await self.open_session(session, user, device, old_id)
+                new = await self.is_new_device(session, user, device)
+                proof = Proof(step.company, step.proved_at)
+                opened = await self.open_session(session, user, device, old_id, proof)
+        if step is not None:
+            if new:
+                self.on_new_device(user, device)
+            return opened
         await self.note_refusal("session.code_refused", device.client, user, last)
         raise ApiError(
             401,
@@ -310,7 +363,7 @@ class Logins:
         )
         return True
 
-    async def _open_step(self, session: AsyncSession, user: UserRow) -> str:
+    async def open_step(self, session: AsyncSession, user: UserRow, proof: Proof = PASSWORD) -> str:
         now, step_id = datetime.now(UTC), secrets.token_urlsafe(32)
         await session.execute(delete(LoginStepRow).where(LoginStepRow.expires_at <= now))
         await session.execute(
@@ -318,6 +371,8 @@ class Logins:
                 id_hash=self._hash(step_id),
                 user_id=user.id,
                 expires_at=now + timedelta(minutes=STEP_MINUTES),
+                company=proof.company,
+                proved_at=proof.at,
             )
         )
         return step_id
@@ -340,7 +395,12 @@ class Logins:
         return user
 
     async def open_session(
-        self, session: AsyncSession, user: UserRow | None, device: Device, old_id: str | None
+        self,
+        session: AsyncSession,
+        user: UserRow | None,
+        device: Device,
+        old_id: str | None,
+        proof: Proof = PASSWORD,
     ) -> str:
         now, session_id = datetime.now(UTC), secrets.token_urlsafe(32)
         id_hash = self._hash(session_id)
@@ -361,6 +421,8 @@ class Logins:
                 expires_at=now + self.lifetime,
                 client=device.client[:64],
                 agent=device.agent[:200],
+                company=proof.company,
+                proved_at=proof.at,
             )
         )
         if user is not None:
@@ -372,7 +434,9 @@ class Logins:
             session,
             "session.login",
             target=id_hash[:8],
-            after=who | ({"user": user.name} if user else {}),
+            after=who
+            | ({"user": user.name} if user else {})
+            | ({"company": True} if proof.company else {}),
         )
         for old in gone:
             self._known.pop(old, None)
@@ -520,12 +584,15 @@ class Logins:
                 slug=organisation.slug,
                 # The password from the settings is the way in when nobody else can manage things.
                 operator=organisation.id == FIRST_ORGANISATION and (user is None or user.operator),
-                step=self._step_of(user) if user else None,
+                step=self._step_of(user, row.company) if user else None,
+                company=row.company,
+                # For a company's provider it is when that says so. Its own session may be older.
+                proved_at=row.proved_at if row.company else row.created_at,
             )
 
-    def _step_of(self, user: UserRow) -> Step | None:
+    def _step_of(self, user: UserRow, company: bool) -> Step | None:
         """What this person has to do before anything else."""
-        if user.must_change_password:
+        if user.must_change_password and not company:  # they didn't use the temporary one
             return "change_password"
         if self.must_have_two_step(user) and not two_step.enabled_now(user):
             return "set_up_two_step"
@@ -553,7 +620,7 @@ class Logins:
                     )
                 )
         if where is not None:
-            with _within(where):
+            with within(where):
                 await self._logout(id_hash)
 
     async def _logout(self, id_hash: str) -> None:
@@ -577,7 +644,7 @@ class Logins:
                 )
 
 
-def _suspended() -> ApiError:
+def suspended() -> ApiError:
     return ApiError(403, "account_off", "This organisation is suspended. Ask who runs this app.")
 
 
@@ -678,7 +745,7 @@ class Access:
         reading = not socket and scope["method"] in SAFE_METHODS
         if not reading:
             self._check_origin(scope, headers, needed=socket or cookie is not None)
-        if route_path(scope) in (SESSION_PATH, CODE_PATH, *LINK_PATHS):
+        if route_path(scope) in OPEN_PATHS:
             return Caller("anonymous", client)
         # Screens ask for news all the time. Only a person at the screen puts off the idle end.
         touch = IDLE_HEADER not in headers
@@ -719,7 +786,8 @@ class Access:
         login = await logins.find(cookie, reading=reading, touch=touch) if cookie else None
         if login is None:
             raise _unauthorized()
-        fresh = datetime.now(UTC) - login.created_at <= self._fresh
+        proved = login.proved_at
+        fresh = proved is not None and datetime.now(UTC) - proved <= self._fresh
         return Caller(
             "session",
             client,

@@ -126,6 +126,14 @@ groups:
         annotations:
           summary: "{{ $value }} stored values of the paper account don't match its trades"
           runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
+      # Of customers after the first one. /readyz of the API says "degraded" too.
+      - alert: AccountsNotReady
+        expr: core_accounts_not_ready > 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $value }} accounts of other organisations take no orders"
+          runbook_url: https://github.com/arunkumar201/trading-harness/blob/main/docs/runbooks/books-differ.md
       - alert: OutboxLate
         expr: outbox_lag_seconds > 30
         for: 1m

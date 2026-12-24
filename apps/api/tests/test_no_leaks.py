@@ -26,6 +26,8 @@ BODIES: dict[str, dict[str, Any]] = {
     "POST /paper/drafts/{draft_id}/confirm": {"draft_hash": "0" * 64},
     "POST /users/{name}/link": {},
     "POST /research/backtests/{run_id}/cancel": {},
+    "PATCH /alert-targets/{channel}": {"enabled": False},
+    "POST /alert-targets/{channel}/test": {},
 }
 
 
@@ -56,6 +58,8 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
     alert = await tool("create_alert", name=MARK, instrument_id="NSE:ZELQORA", trigger=level)
     draft = await tool("draft_paper_order", **ORDER)
     link = await post("/invitations", {"role": "viewer"})
+    bot = {"bot_token": f"99999:{MARK}{'x' * 30}", "chat_id": f"@{MARK}"}
+    assert (await client.put(f"{V1}/alert-targets/telegram", json=bot)).is_success
     sessions = (await client.get(f"{V1}/account/sessions")).json()["sessions"]
     addresses = {
         "conversation_id": chat["conversation"]["id"],
@@ -65,6 +69,7 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "invitation_id": link["id"],
         "session_id": sessions[0]["id"],
         "name": PERSON,
+        "channel": "telegram",
     }
     tools = {
         "alert_id": alert["alert"]["id"],
@@ -75,12 +80,22 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
 
 
 async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect) -> None:
-    async with two(connect) as (first, other):
+    secret = "k" * 40
+    async with two(connect, alert_targets_secret=secret) as (first, other):
+        first.services.limits._message = 1000  # each route is called, one after the other
         addresses, for_tools = await their_ids(other)
-        theirs = {*addresses.values(), *for_tools.values(), MARK, BETA}
+        # The name of a channel is the same for everyone.
+        theirs = {*addresses.values(), *for_tools.values(), MARK, BETA} - {addresses["channel"]}
 
         async def seen_by_them() -> list[Any]:
-            paths = ("paper/orders", "users", "invitations", "chat/conversations", "audit")
+            paths = (
+                "paper/orders",
+                "users",
+                "invitations",
+                "chat/conversations",
+                "audit",
+                "alert-targets",
+            )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 
         before = await seen_by_them()

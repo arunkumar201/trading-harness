@@ -1,5 +1,6 @@
 import type {
   AccountSnapshot,
+  AlertTarget,
   AnnouncementFeed,
   AnnouncementsData,
   AuditFilter,
@@ -9,8 +10,13 @@ import type {
   Role,
   Offer,
   NewLink,
+  CompanyAnswer,
+  CompanyLogin,
+  CompanyLoginChange,
+  SignInWays,
   Invitation,
   Customer,
+  CustomerPlan,
   BacktestRun,
   BacktestRunSummary,
   BacktestRules,
@@ -193,6 +199,12 @@ export interface HarnessApi {
   signIn(password: string, name?: string, organisation?: string): Promise<SignInAnswer>;
   /** The second step: a code from the authenticator app, or a recovery code. */
   signInWithCode(code: string): Promise<void>;
+  getSignInWays(organisation: string | null, options?: CallOptions): Promise<SignInWays>;
+  /** Resolves the same whether or not there is such an account. */
+  forgotPassword(who: string, organisation: string | null): Promise<void>;
+  /** The address of the company's sign-in. `again` asks there who they are, even if they are in. */
+  startCompanySignIn(organisation: string | null, again?: boolean): Promise<string>;
+  finishCompanySignIn(answer: CompanyAnswer): Promise<SignInAnswer>;
   signOut(): Promise<void>;
 
   // Your own login. "fresh_login_required" as below, for everything about two-step sign-in.
@@ -230,12 +242,18 @@ export interface HarnessApi {
   /** The customer's plan and what is used of it. */
   // Links that let one person in. The first four are for an admin.
   listInvitations(options?: CallOptions): Promise<Invitation[]>;
-  invite(role: Role): Promise<NewLink>;
+  /** With an address, on a server that sends e-mail, the link goes there and isn't in the answer. */
+  invite(role: Role, email?: string): Promise<NewLink>;
   makePasswordLink(name: string): Promise<NewLink>;
   withdrawInvitation(id: string): Promise<void>;
   /** Nobody has to be signed in for these two. The secret is what stands after `#` in the link. */
   lookAtLink(secret: string): Promise<Offer>;
   acceptLink(answer: { secret: string; password: string; name?: string }): Promise<Offer>;
+
+  /** Null settings: the admin hasn't set one up. */
+  getCompanyLogin(options?: CallOptions): Promise<CompanyLogin>;
+  setCompanyLogin(settings: CompanyLoginChange): Promise<CompanyLogin>;
+  removeCompanyLogin(): Promise<void>;
 
   // For an operator of the server.
   listOrganisations(
@@ -247,6 +265,22 @@ export interface HarnessApi {
     change: { name?: string; suspended?: boolean; closed?: boolean },
   ): Promise<Customer>;
   inviteAdmin(slug: string): Promise<NewLink>;
+  /** The plan of one customer, and numbers of what it uses. */
+  getCustomerPlan(slug: string, options?: CallOptions): Promise<Billing>;
+  setCustomerPlan(slug: string, change: CustomerPlan): Promise<Billing>;
+
+  // Where the organisation's alerts go, for an admin. No answer has a secret again.
+  listAlertTargets(options?: CallOptions): Promise<AlertTarget[]>;
+  /** Mails a code there. The address counts once `confirmAlertEmail` had it. */
+  setAlertEmail(address: string): Promise<AlertTarget[]>;
+  confirmAlertEmail(code: string): Promise<AlertTarget[]>;
+  /** Resolves to the key that signs each message. It can't be read again. */
+  setAlertWebhook(url: string): Promise<string>;
+  setAlertTelegram(botToken: string, chatId: string): Promise<AlertTarget[]>;
+  switchAlertTarget(channel: AlertTarget["channel"], enabled: boolean): Promise<AlertTarget[]>;
+  removeAlertTarget(channel: AlertTarget["channel"]): Promise<AlertTarget[]>;
+  /** Rejects with the reason when the message did not arrive. */
+  testAlertTarget(channel: AlertTarget["channel"]): Promise<void>;
 
   getBilling(options?: CallOptions): Promise<Billing>;
   /** The answer still has the old plan while the billing provider has to confirm the change. */
