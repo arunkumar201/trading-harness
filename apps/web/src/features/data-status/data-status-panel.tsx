@@ -169,7 +169,7 @@ function Services() {
                 state={data.live_trading ? "On" : "Off"}
                 detail={
                   data.live_trading
-                    ? "The backend says that real orders are possible. This app is made for paper money only, so stop and ask whoever runs it."
+                    ? "The server says that real orders are possible. This app is made for paper money only, so stop and ask whoever runs it."
                     : "Paper money only. Nothing here can reach a broker."
                 }
               />

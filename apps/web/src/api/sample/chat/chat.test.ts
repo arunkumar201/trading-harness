@@ -146,11 +146,11 @@ it.each([
 ])("does not trade on %s", (message) => expect(parseCommand(message).kind).toBe("wrong"));
 
 it.each(["/analyze TCS", "/scan", "/replay momentum"])(
-  "says that %s needs the backend",
+  "says that %s needs the full app",
   async (message) => {
     const { end, text } = await ask(testApi(), message);
     expect(end).toBeUndefined();
-    expect(text).toMatch(/needs the backend/);
+    expect(text).toMatch(/needs the full app/);
   },
 );
 

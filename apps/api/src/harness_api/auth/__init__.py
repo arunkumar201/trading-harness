@@ -166,7 +166,9 @@ class Logins:
         if name is None and self._password is None:
             if await self.users.exist():
                 raise ApiError(409, "login_off", "Enter your name too. No owner password is set.")
-            raise ApiError(409, "login_off", "Login is off. Set HARNESS_PASSWORD to turn it on.")
+            raise ApiError(
+                409, "login_off", "Nobody can sign in yet. The first account is still to be made."
+            )
         attempt, last = await self.count_attempt(device.client, name)
         user = await self.users.find(name) if name is not None else None
         if name is not None:
@@ -657,9 +659,8 @@ class Access:
         if local:
             return None
         return (
-            "No password or token is set, so the API only answers this machine. "
-            "Set HARNESS_PASSWORD or HARNESS_API_TOKEN, or set ALLOW_OPEN_API=true to let "
-            "anyone who can reach it in."
+            "This app isn't set up for other computers yet, so it only answers the one it runs "
+            "on. Its README says how to make the first account."
         )
 
 

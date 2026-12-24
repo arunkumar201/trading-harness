@@ -100,7 +100,7 @@ export function parseCommand(message: string): Command {
     case "/impacts":
     case "/scan":
     case "/replay":
-      return wrong(`${name} needs the backend. This sample in your browser doesn't have it.`);
+      return wrong(`${name} needs the full app. This sample in your browser doesn't have it.`);
     default:
       return wrong(`I don't know ${name}. These work:\n\n${HELP}`);
   }

@@ -400,7 +400,7 @@ describe("the technical reading", () => {
   it("says so plainly when the backend has no such tool", async () => {
     show({ runTool: () => Promise.reject(new ApiError("not_found", "No tool.", 404)) });
     expect(
-      await screen.findByText("This backend doesn't have the technical reading."),
+      await screen.findByText("This server doesn't have the technical reading yet."),
     ).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
   });

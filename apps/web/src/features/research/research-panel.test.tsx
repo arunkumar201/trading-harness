@@ -295,7 +295,7 @@ it("says when the backend has no research, or sends what this app can't read", a
   const { unmount } = renderPanel(<ResearchPanel />, {
     runTool: () => Promise.reject(new ApiError("not_found", "There is no such tool.", 404)),
   });
-  expect(await screen.findByText("The backend doesn't have research yet.")).toBeVisible();
+  expect(await screen.findByText("Research isn't available here yet.")).toBeVisible();
   unmount();
 
   renderPanel(<ResearchPanel />, withReport({ claims: "none" }));
