@@ -18,6 +18,7 @@ from harness_api.db import (
     UserRow,
     WatchlistRow,
 )
+from harness_api.organisations import SETTINGS_CHANGED
 from harness_api.schemas import GuideKey, GuideStep, GuideView
 
 
@@ -55,6 +56,7 @@ class Guide:
             if who.organisation_id == FIRST_ORGANISATION:
                 everyone["admin"] = exists().where(on, admin)
             everyone |= {
+                "company": exists().where(AuditRow.action == SETTINGS_CHANGED),
                 "admins_two_step": exists().where(on, admin)
                 & ~exists().where(on, admin, UserRow.totp_enabled_at.is_(None)),
                 "people": people >= 2,

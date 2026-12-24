@@ -17,6 +17,8 @@ import type {
   CompanyAnswer,
   CompanyLogin,
   CompanyLoginChange,
+  CompanySettings,
+  CompanySettingsChange,
   Conversation,
   ConversationSummary,
   Customer,
@@ -260,6 +262,9 @@ export interface HarnessApi {
   getCompanyLogin(options?: CallOptions): Promise<CompanyLogin>;
   setCompanyLogin(settings: CompanyLoginChange): Promise<CompanyLogin>;
   removeCompanyLogin(): Promise<void>;
+  /** Any role may read them, and only an admin may change them. */
+  getCompanySettings(options?: CallOptions): Promise<CompanySettings>;
+  setCompanySettings(settings: CompanySettingsChange): Promise<CompanySettings>;
 
   // For an operator of the server.
   listOrganisations(

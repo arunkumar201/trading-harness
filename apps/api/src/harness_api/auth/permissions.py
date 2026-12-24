@@ -166,6 +166,21 @@ PERMISSIONS: tuple[Permission, ...] = (
         ("GET /invitations",),
     ),
     Permission(
+        "company_settings.read",
+        "Administration",
+        "See the company's country, home market, currency and time zone",
+        _V,
+        ("GET /company-settings",),
+    ),
+    Permission(
+        "company_settings.change",
+        "Administration",
+        "Change the company's country, home market, currency and time zone",
+        _A,
+        ("POST /company-settings",),
+        recent_login=True,
+    ),
+    Permission(
         "company.read",
         "Administration",
         "See how your company's own sign-in is set up",

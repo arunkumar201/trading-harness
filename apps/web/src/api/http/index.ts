@@ -39,6 +39,7 @@ import {
 } from "./paper-shapes";
 import {
   companyLogin,
+  companySettings,
   customer,
   customerList,
   invitationList,
@@ -367,6 +368,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/company-sign-in", companyLogin, {
         method: "POST",
         body: settings satisfies RequestBody<"CompanyLoginRequest">,
+      }),
+    getCompanySettings: ({ signal } = {}) =>
+      http.json("/api/v1/company-settings", companySettings, { signal }),
+    setCompanySettings: (settings) =>
+      http.json("/api/v1/company-settings", companySettings, {
+        method: "POST",
+        body: settings satisfies RequestBody<"CompanySettingsRequest">,
       }),
     removeCompanyLogin: () => http.send("/api/v1/company-sign-in", { method: "DELETE" }),
     listOrganisations: ({ signal } = {}) =>

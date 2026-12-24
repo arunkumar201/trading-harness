@@ -111,6 +111,9 @@ export type SignInWays = Required<Api["SignInWays"]>;
 export type CompanyLogin = Required<Api["CompanyLoginView"]>;
 export type CompanyLoginSettings = Required<Api["CompanyLoginSettings"]>;
 export type CompanyLoginChange = Api["CompanyLoginRequest"];
+/** Where the company is and what it trades: the defaults of everyone there. */
+export type CompanySettings = Required<Api["CompanySettingsView"]>;
+export type CompanySettingsChange = Api["CompanySettingsRequest"];
 /** What the provider added to the address of the page that the browser came back to. */
 export interface CompanyAnswer {
   organisation: string;

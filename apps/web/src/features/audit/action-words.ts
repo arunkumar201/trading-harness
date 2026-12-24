@@ -30,6 +30,7 @@ const ACTIONS: Record<string, string> = {
   "invitation.make": "Made a link to join or for a new password",
   "invitation.use": "Used a link to join or for a new password",
   "invitation.withdraw": "Withdrew a link",
+  "organisation.settings": "Set the company’s country, market, currency and time zone",
   "company.change": "Changed the company sign-in",
   "company.remove": "Removed the company sign-in",
   "company.connect": "Signed in with the company for the first time",

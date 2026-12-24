@@ -18,6 +18,12 @@ export const STEPS: Record<GuideStep["key"], Words> = {
     action: "Make the account",
     to: "/account/users",
   },
+  company: {
+    title: "Say where your company is",
+    why: "Its country, home market, currency and time zone are the defaults for everyone here.",
+    action: "Answer",
+    to: "/account/market",
+  },
   admins_two_step: {
     title: "Protect every admin with two-step sign-in",
     why: "Then a stolen password alone opens nothing. It counts once every admin has it on.",
