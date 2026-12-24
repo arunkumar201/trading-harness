@@ -1,3 +1,4 @@
+import type { Scan, ScanQuery } from "./http/analysis-shapes";
 import type {
   AccountSnapshot,
   AnnouncementFeed,
@@ -80,6 +81,8 @@ export interface HarnessApi {
   /** Oldest bar first. Rejects with code "unsupported_timeframe" when the backend has no such bars. */
   getBars(symbol: string, timeframe: Timeframe, options?: CallOptions): Promise<BarSeries>;
   getScreener(options?: CallOptions): Promise<ScreenerData>;
+  /** One page of the technical readings. Status 409 while Live analysis is switched off. */
+  scanReadings(query: ScanQuery, options?: CallOptions): Promise<Scan>;
   /** Sends a first price for every symbol, then changes, until the returned function is called. */
   streamQuotes(symbols: readonly string[], handlers: QuoteStreamHandlers): () => void;
 

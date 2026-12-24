@@ -11,6 +11,7 @@ import {
   user,
   userList,
 } from "./admin-shapes";
+import { scan } from "./analysis-shapes";
 import { fetchBars } from "./bars";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
@@ -107,6 +108,13 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getRegime: ({ signal } = {}) => http.json("/api/v1/market/regime", marketRegime, { signal }),
     getBars: (symbol, timeframe, call) => fetchBars(http, symbol, timeframe, call),
     getScreener: (call) => fetchScreener(http, call),
+    scanReadings: (query, { signal } = {}) => {
+      const params = new URLSearchParams();
+      for (const [name, value] of Object.entries(query)) {
+        if (value !== null && value !== "") params.set(name, `${value}`);
+      }
+      return http.json(`/api/v1/analysis/scan?${params}`, scan, { signal });
+    },
     streamQuotes: (symbols, handlers) => {
       if (!symbols.length) return () => {};
       const subscription = new QuoteSubscription(http, daily, symbols, handlers);

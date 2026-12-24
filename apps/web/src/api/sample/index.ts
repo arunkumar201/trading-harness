@@ -22,6 +22,7 @@ import { sampleMeta } from "./meta";
 import { SAMPLE_SERVICES } from "./services";
 import { browserStorage, JsonStore } from "./storage";
 import { sampleTools } from "./tools";
+import { SampleAnalysis } from "./tools/analysis";
 import { SampleMonitoring } from "./tools/monitoring";
 import { SampleResearch } from "./tools/research";
 
@@ -88,6 +89,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getOverview: read(({ views }) => views.overview()),
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
+    scanReadings: (query, { signal } = {}) =>
+      respond(({ market }) => new SampleAnalysis(market).scan(query), signal),
     getBars: (symbol, timeframe, { signal } = {}) =>
       respond(({ market }) => {
         if (!market.has(symbol)) {
@@ -214,6 +217,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     setLimits: noAdmin,
     // Its headlines are among the samples. Add an integration here once the sample has data for it.
     getIntegrations: read(() => [
+      { id: "live_analysis", title: "Live analysis", on: true, state: "live" },
       { id: "worldmonitor", title: "WorldMonitor", on: true, state: "live" },
     ]),
     listIntegrations: noAdmin,

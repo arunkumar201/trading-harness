@@ -47,6 +47,7 @@ async def test_services_and_tools(client: Client) -> None:
         "worldmonitor",
         "announcements",
         "analysis",
+        "quotes",
         "analyst",
         "app",
         "monitoring",
@@ -535,7 +536,6 @@ def test_openapi_covers_the_contract() -> None:
         "PATCH /api/v1/chat/conversations/{conversation_id}",
         "DELETE /api/v1/chat/conversations/{conversation_id}",
         "GET /api/v1/chat/conversations/{conversation_id}",
-        "GET /api/v1/analysis/stream",
     }
 
 

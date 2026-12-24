@@ -97,7 +97,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
-| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
+| `GET /api/v1/analysis/scan?signal&trend&pattern&sector&text&sort&descending&offset&limit` | `Scan`: `{"rows":[ScanRow],"total","read","stocks","loading","sectors","session","price_time","live","synthetic","source","score_version","score_tested"}`. Filtered, sorted (`score`, `change_pct`, `rsi`, `volume_ratio`, `symbol`) and paged (`limit` up to 200) on the server. `total` counts what fits. Its shape is in `harness_analysis/scan.py`. 409 `integration_off` while Live analysis is off |
+| `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404. 409 `integration_off` while Live analysis is off, and an open stream then ends |
 | `GET /api/v1/preferences/layouts` | `{"layouts":[Layout]}`, by name: the caller's own |
 | `POST /api/v1/preferences/layouts` body `Layout` | `Layout`. Replaces the one of the same name, whatever its capitals; 409 with 30 already |
 | `DELETE /api/v1/preferences/layouts?name=` | 204; 404 unknown |
@@ -338,7 +339,7 @@ sends a `: still working` comment line every 15 seconds.
 
 ## Real-time analysis (`packages/analysis`)
 
-Tools: `get_quote`, `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
+Tools: `get_quote`, always there, and while the integration `live_analysis` is on `get_live_analysis`, `scan_live_analysis`, `get_analysis_events`. Chat commands `/analyze SYMBOL` and `/scan`.
 The fields of `Analysis` and `Event` are in `harness_analysis/types.py`. `status` is `live`, `stale` or `closed`.
 The summary of `get_live_analysis` names the newest candlestick pattern, if there is one.
 A score describes past prices. It is not a forecast, not advice, and never places or drafts an order.

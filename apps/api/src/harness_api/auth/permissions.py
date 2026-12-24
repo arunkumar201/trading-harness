@@ -43,6 +43,7 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /forecasts/rankings",
             "GET /forecasts/stocks/{symbol}",
             "GET /forecasts/stocks/{symbol}/history",
+            "GET /analysis/scan",
             "GET /analysis/stream",
         ),
     ),

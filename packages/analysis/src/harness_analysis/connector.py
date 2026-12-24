@@ -8,7 +8,7 @@ from typing import Literal
 from harness.tools import Health, Tool, ToolInput, ToolResult
 from pydantic import Field
 
-from harness_analysis.score import Signal
+from harness_analysis.score import SIGNAL_WORDS, Signal
 from harness_analysis.service import AnalysisService
 from harness_analysis.types import Analysis
 
@@ -48,7 +48,7 @@ def describe(a: Analysis) -> str:
     t = a.technicals
     if t is None:
         return f"{text} There is too little history to score it."
-    text += f" Score {t.score}/100: {_words(t.signal)}, trend {_words(t.trend)}."
+    text += f" Score {t.score}/100: {SIGNAL_WORDS[t.signal]}, trend {_words(t.trend)}."
     if t.risks:
         text += f" Main risk: {t.risks[0]}"
     elif t.reasons:
@@ -61,12 +61,42 @@ def describe(a: Analysis) -> str:
     return text
 
 
-class AnalysisConnector:
-    name = "analysis"
-    title = "Real-time analysis"
-
+class _Reads:
     def __init__(self, service: AnalysisService) -> None:
         self._service = service
+
+    async def status(self) -> tuple[Health, str]:
+        service = self._service
+        now = [service.engine.status_of(name) for name in service.engine.instruments()]
+        if service.feed_error:
+            return Health.DOWN, service.feed_error
+        kind = "made-up sample prices" if service.provider.synthetic else "live prices"
+        if live := now.count("live"):
+            return Health.OK, f"Following {live} of {len(now)} stocks on {kind}."
+        if late := now.count("stale"):
+            return Health.DEGRADED, f"No price for {late} stocks lately. The feed may have stopped."
+        if service.feed_running:
+            return Health.OK, f"Waiting for {kind}. Figures are for the last finished day."
+        return Health.DEGRADED, "No live prices. Figures are for the last finished day."
+
+    def _result(self, summary: str, data: dict[str, object], views: list[Analysis]) -> ToolResult:
+        synthetic = any(v.synthetic for v in views) or self._service.provider.synthetic
+        times = [v.price_time or v.session for v in views]
+        source = "Sample prices" if synthetic else self._service.provider.name
+        return ToolResult(
+            summary=summary,
+            data=data,
+            source=source,
+            as_of=max(t.isoformat() for t in times) if times else None,
+            synthetic=synthetic,
+        )
+
+
+class QuoteConnector(_Reads):
+    """The newest price. Always there, also when the analysis is switched off."""
+
+    name = "quotes"
+    title = "Newest prices"
 
     def tools(self) -> Iterable[Tool]:
         return [
@@ -78,40 +108,7 @@ class AnalysisConnector:
                 SymbolInput,
                 self._quote,
             ),
-            Tool(
-                "get_live_analysis",
-                "Up-to-the-second technical analysis of one NSE or BSE stock: price, score out "
-                "of 100, trend, moving averages, MACD, RSI, volume against usual, support, "
-                "resistance, VWAP and candlestick patterns. Not a forecast or advice.",
-                SymbolInput,
-                self._one,
-            ),
-            Tool(
-                "scan_live_analysis",
-                "Rank the watched stocks by their current technical score, strongest or weakest "
-                "first, optionally only one signal.",
-                ScanInput,
-                self._scan,
-            ),
-            Tool(
-                "get_analysis_events",
-                "Recent changes in the live analysis: a new signal, a 20-day breakout, a move "
-                "across the 20-day average or unusual volume.",
-                EventsInput,
-                self._events,
-            ),
         ]
-
-    async def status(self) -> tuple[Health, str]:
-        service = self._service
-        watched = service.engine.instruments()
-        live = sum(service.engine.is_live(n) for n in watched)
-        if service.feed_error:
-            return Health.DOWN, service.feed_error
-        if live:
-            kind = "made-up sample prices" if service.provider.synthetic else "live prices"
-            return Health.OK, f"Following {live} stocks on {kind}."
-        return Health.DEGRADED, "No live prices. Figures are for the last finished day."
 
     async def _quote(self, args: SymbolInput) -> ToolResult:
         view = self._service.engine.view(await self._service.ensure(args.symbol))
@@ -130,6 +127,37 @@ class AnalysisConnector:
         data = view.model_dump(mode="json", include=fields)
         symbol = view.instrument.partition(":")[2]
         return self._result(describe_price(view), {"symbol": symbol, **data}, [view])
+
+
+class AnalysisConnector(_Reads):
+    name = "analysis"
+    title = "Real-time analysis"
+
+    def tools(self) -> Iterable[Tool]:
+        return [
+            Tool(
+                "get_live_analysis",
+                "Up-to-the-second technical analysis of one NSE or BSE stock: price, score out "
+                "of 100, trend, moving averages, MACD, RSI, volume against usual, support, "
+                "resistance, VWAP and candlestick patterns. Not a forecast or advice.",
+                SymbolInput,
+                self._one,
+            ),
+            Tool(
+                "scan_live_analysis",
+                "Rank the watched stocks by their current technical score, strongest or weakest "
+                "first, optionally only one signal.",
+                ScanInput,
+                self._scan,
+            ),
+            Tool(
+                "get_analysis_events",
+                "Recent changes in the live analysis: a new reading, a 20-day breakout, a move "
+                "across the 20-day average or unusual volume.",
+                EventsInput,
+                self._events,
+            ),
+        ]
 
     async def _one(self, args: SymbolInput) -> ToolResult:
         name = await self._service.ensure(args.symbol)
@@ -162,7 +190,7 @@ class AnalysisConnector:
         listed = ", ".join(
             f"{v.instrument.partition(':')[2]} {t.score}" for v, t in scored[: min(args.limit, 5)]
         )
-        what = f"with signal {_words(args.signal)}" if args.signal else f"{args.order} score first"
+        what = f"with {SIGNAL_WORDS[args.signal]}" if args.signal else f"{args.order} score first"
         summary = (
             f"{len(scored)} of {len(views)} watched stocks, {what}: {listed}. {NOT_ADVICE}"
             if rows
@@ -185,15 +213,3 @@ class AnalysisConnector:
         )
         views = [self._service.engine.view(e.instrument) for e in events[-1:]]
         return self._result(summary, {"events": [e.model_dump(mode="json") for e in events]}, views)
-
-    def _result(self, summary: str, data: dict[str, object], views: list[Analysis]) -> ToolResult:
-        synthetic = any(v.synthetic for v in views) or self._service.provider.synthetic
-        times = [v.price_time or v.session for v in views]
-        source = "Sample prices" if synthetic else self._service.provider.name
-        return ToolResult(
-            summary=summary,
-            data=data,
-            source=source,
-            as_of=max(t.isoformat() for t in times) if times else None,
-            synthetic=synthetic,
-        )

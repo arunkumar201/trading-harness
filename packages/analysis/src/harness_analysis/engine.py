@@ -109,7 +109,7 @@ class _Book:
     ema9: _Ema = field(default_factory=lambda: _Ema(9))
     ema21: _Ema = field(default_factory=lambda: _Ema(21))
     # What was true when the last minute ended, to report changes once.
-    signal: str | None = None
+    signal: scoring.Signal | None = None
     above_ma20: bool | None = None
     broke_out: bool = False
     surged: bool = False
@@ -125,11 +125,23 @@ class LiveAnalysisEngine:
         keep_events: int = 500,
     ) -> None:
         self._clock = clock
-        self._stale_after = stale_after
+        self.stale_after = stale_after
         self._books: dict[str, _Book] = {}
+        self.surge_ratio = SURGE_RATIO
+        self.watching = True
+        """Whether it looks for events. Without it, prices are still followed."""
         self._events: deque[Event] = deque(maxlen=keep_events)
         self._seq = 0
         self.rejected = 0
+
+    def watch(self, on: bool) -> None:
+        """Start or stop looking for events. What changed in between is not told afterwards."""
+        self.watching = on
+        for book in self._books.values():
+            book.signal, book.above_ma20 = None, None
+
+    def status_of(self, instrument: str) -> Status:
+        return self._status(self._books[instrument])
 
     def instruments(self) -> list[str]:
         return list(self._books)
@@ -328,7 +340,7 @@ class LiveAnalysisEngine:
     def _status(self, book: _Book) -> Status:
         if not book.live or book.minute >= SESSION_MINUTES:
             return "closed"
-        if self._clock() - book.received <= self._stale_after:
+        if self._clock() - book.received <= self.stale_after:
             return "live"
         # Quiet after a price in the last minute means the session ended.
         return "closed" if book.minute >= SESSION_MINUTES - 1 else "stale"
@@ -413,7 +425,7 @@ class LiveAnalysisEngine:
     def _end_of_minute(self, instrument: str, book: _Book) -> None:
         state, day = book.state, book.day
         values = state.at(day.close, day.high) if state else None
-        if state is None or values is None or book.price_time is None:
+        if not self.watching or state is None or values is None or book.price_time is None:
             return
         symbol, price, at = instrument.partition(":")[2], day.close, book.price_time
         volume = self._volume(book)
@@ -434,8 +446,8 @@ class LiveAnalysisEngine:
         if book.signal is not None and signal != book.signal:
             add(
                 "signal_changed",
-                f"{symbol} moved from {book.signal.replace('_', ' ')} to "
-                f"{signal.replace('_', ' ')} at {price:.2f}.",
+                f"{symbol} moved from {scoring.SIGNAL_WORDS[book.signal]} to "
+                f"{scoring.SIGNAL_WORDS[signal]} at {price:.2f}.",
             )
         book.signal = signal
         above = price >= values.ma20
@@ -448,7 +460,7 @@ class LiveAnalysisEngine:
         if not book.broke_out and price > state.prior_high20:
             book.broke_out = True
             add("breakout", f"{symbol} crossed its 20-day high of {state.prior_high20:.2f}.")
-        if not book.surged and volume.ratio is not None and volume.ratio >= SURGE_RATIO:
+        if not book.surged and volume.ratio is not None and volume.ratio >= self.surge_ratio:
             book.surged = True
             add("volume_surge", f"{symbol} has traded {volume.ratio:.1f} times its usual volume.")
 
