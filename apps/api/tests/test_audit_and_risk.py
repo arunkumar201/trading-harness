@@ -136,3 +136,20 @@ async def test_the_audit_log_is_searched_by_days_in_india(client: Client) -> Non
     assert await _found(client, until=str(today - day)) == []
     for wrong in ("0001-01-01", "9999-12-31", "today"):
         assert (await client.get(AUDIT, params={"since": wrong})).status_code == 422
+
+
+async def test_the_audit_log_is_read_by_kind(client: Client) -> None:
+    for state in ("HALTED", "ACTIVE"):
+        change = {"state": state, "reason": "Lunch"}
+        assert (await client.post("/api/v1/paper/trading-state", json=change)).status_code == 200
+    await client.post(ORDERS, json=ORDER)
+    every = await _found(client)
+    found = {
+        kind: await _found(client, kind=kind) for kind in ("orders", "safety", "people", "system")
+    }
+    assert found["orders"] == [("order.place", None)]
+    assert {action for action, _ in found["safety"]} == {"trading.halted", "trading.active"}
+    assert found["people"] == []
+    # Each entry is of one kind, so none is lost and none shows twice.
+    assert sorted(entry for entries in found.values() for entry in entries) == sorted(every)
+    assert (await client.get(AUDIT, params={"kind": "other"})).status_code == 422
