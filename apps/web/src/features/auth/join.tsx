@@ -127,7 +127,7 @@ function Accept({
       title={offer.user ? "Choose a new password" : `Join ${organisation}`}
       lead={
         offer.user
-          ? `For ${offer.user} in ${organisation}. You are then signed out everywhere else.`
+          ? `For ${offer.user} in ${organisation}. You are then signed out everywhere else, and your brokers are disconnected.`
           : `You were invited as ${offer.role === "admin" ? "an admin" : `a ${offer.role}`}. Choose a name and a password that only you know.`
       }
       footer="This link works once. If someone you don’t know sent it, close this page."

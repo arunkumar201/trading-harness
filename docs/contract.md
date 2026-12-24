@@ -650,14 +650,14 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `GET /api/v1/permissions` | | `{"permissions":[{"key","area","label","roles":[Role],"recent_login":bool}]}`: what each role may do |
 | `GET /api/v1/users` | | `{"users":[User]}` |
 | `POST /api/v1/users` | `{"name","role":Role,"password","temporary"?:true,"email"?}` | 201 `User`; 409 when the name is taken |
-| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?,"temporary"?:true,"disabled"?,"email"?:str\|null}` | `User`. A new password or `disabled: true` signs them out |
+| `PATCH /api/v1/users/{name}` | `{"role"?,"password"?,"temporary"?:true,"disabled"?,"email"?:str\|null}` | `User`. A new password or `disabled: true` signs them out. A new password for somebody else also disconnects their brokers |
 | `DELETE /api/v1/users/{name}` | | 204, and they are signed out |
 | `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
-| `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
+| `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, signed out, and their brokers disconnected |
 | `GET /api/v1/invitations` | | `{"invitations":[{"id","role":Role\|null,"user":str\|null,"email":str\|null,"created_at","expires_at"}]}`: the links that still work. `user` is set on one for a new password |
 | `POST /api/v1/invitations` | `{"role":Role,"email"?}` | 201 `{"id","secret":str\|null,"expires_at","sent_to":str\|null,"mail_failed":bool}`: a link for one new person. The secret is shown this once, and is null when the link went to `sent_to` by e-mail |
 | `DELETE /api/v1/invitations/{id}` | | 204: the link stops working |
-| `POST /api/v1/users/{name}/link` | | 201 as above: a link with which they choose a new password. An earlier one stops working |
+| `POST /api/v1/users/{name}/link` | | 201 as above: a link with which they choose a new password, which also disconnects their brokers. An earlier one stops working |
 | `POST /api/v1/join/look` | `{"secret"}` | `Offer = {"organisation":{"slug","name"},"role":Role\|null,"user":str\|null}`; 404 when the link doesn't work any more. No sign-in needed |
 | `POST /api/v1/join` | `{"secret","name"?,"password"}` | `Offer`. Makes the account, or sets the new password of `user`. Then sign in. 409 when the name is taken, and the link still works |
 | `GET /api/v1/company-sign-in` | | admin: `{"available":bool,"redirect_uri":str\|null,"settings":CompanyLogin\|null}` |
@@ -895,6 +895,7 @@ screen says "Price not set". No call takes a card.
 A person connects their own broker to see what they hold. It reads only: no address here places, changes or cancels
 an order. The only brokers are practice ones inside the app (`practice` for India, `practice-global`,
 `practice-currency`), so no real account is reached. A connection is its owner's alone, also inside an organisation.
+So it ends when somebody else sets its owner's password or resets their two-step sign-in, and when a password is chosen by a link.
 
 | Method and path | Body | Answer |
 |---|---|---|

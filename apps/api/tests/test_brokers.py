@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from api_support import Connect
-from auth.test_auth_roles import PASSWORD, code, make_logins_old, people
+import pytest
+from api_support import Connect, client_for
+from auth.test_auth_roles import PASSWORD, code, make_logins_old, people, sign_in
 from harness.brokers import next_login_end
+from harness_api.auth import two_step
 from harness_api.db import BrokerConnectionRow
 from sqlalchemy import select
 
@@ -135,3 +138,54 @@ async def test_removing_a_person_removes_their_connection(connect: Connect) -> N
         assert (await owner.delete("/api/v1/users/a-trader")).status_code in (200, 204)
         async with client.services.sessions() as session:
             assert await session.scalar(select(BrokerConnectionRow)) is None
+
+
+@pytest.mark.parametrize("way", ["password", "link", "two_step"])
+async def test_a_way_in_from_somebody_else_ends_the_connections(connect: Connect, way: str) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        three = await people(client)
+        await link(three["trader"])
+        await link(three["admin"])
+        user, chosen = "/api/v1/users/a-trader", "chosen by the admin 1"
+        if way == "password":
+            new = {"password": chosen, "temporary": False}
+            assert (await three["admin"].patch(user, json=new)).status_code == 200
+        elif way == "link":
+            secret = (await three["admin"].post(f"{user}/link")).json()["secret"]
+            joined = await client.post(
+                "/api/v1/join", json={"secret": secret, "name": None, "password": chosen}
+            )
+            assert joined.status_code == 200, joined.text
+        else:
+            chosen = PASSWORD
+            assert (await three["admin"].delete(f"{user}/two-step")).status_code == 200
+        as_trader = await sign_in(client_for(client), "a-trader", chosen)
+        assert states(await as_trader.get(BROKERS))["practice"] == "not_connected"
+        assert code(await as_trader.get(f"{PRACTICE}/portfolio")) == (409, "conflict")
+        assert states(await three["admin"].get(BROKERS))["practice"] == "connected"
+
+
+async def test_changing_your_own_login_keeps_your_connections(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        three = await people(client)
+        admin = three["admin"]
+        await link(admin)
+        new = {"current": PASSWORD, "new": "quite another long password"}
+        assert (await admin.post("/api/v1/account/password", json=new)).status_code == 204
+        assert states(await admin.get(BROKERS))["practice"] == "connected"
+
+        secret = (await admin.post("/api/v1/account/two-step")).json()["secret"]
+        right = {"code": two_step.code_at(secret, int(time.time()) // 30)}
+        assert (await admin.post("/api/v1/account/two-step/confirm", json=right)).status_code == 200
+        assert (await admin.delete("/api/v1/account/two-step")).status_code == 204
+        assert states(await admin.get(BROKERS))["practice"] == "connected"
+
+        # The same from the list of users.
+        own = {"password": "a third long password", "temporary": False}
+        assert (await admin.patch("/api/v1/users/a-admin", json=own)).status_code == 200
+        again = await sign_in(client_for(client), "a-admin", own["password"])
+        assert states(await again.get(BROKERS))["practice"] == "connected"
+        assert (
+            await again.patch("/api/v1/users/a-admin", json={"role": "admin"})
+        ).status_code == 200
+        assert states(await again.get(BROKERS))["practice"] == "connected"

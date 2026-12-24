@@ -82,7 +82,7 @@ export function UserDialog({ user, isSelf = false, first = false, onDone }: Prop
           <DialogTitle>{user ? `Change ${user.name}` : "Add a user"}</DialogTitle>
           <DialogDescription>
             {user
-              ? "A new role counts from their next click. A new password signs them out everywhere."
+              ? "A new role counts from their next click. A new password signs them out everywhere and disconnects their brokers."
               : "Give them the password yourself. It is temporary: they choose their own at the first sign-in, within 7 days."}
           </DialogDescription>
         </DialogHeader>

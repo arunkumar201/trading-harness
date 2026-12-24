@@ -289,7 +289,8 @@ export interface paths {
         post?: never;
         /**
          * Reset Two Step
-         * @description For someone who lost the phone and the recovery codes. Signs them out too.
+         * @description For someone who lost the phone and the recovery codes. Signs them out and
+         *     disconnects their brokers.
          */
         delete: operations["reset_two_step_api_v1_users__name__two_step_delete"];
         options?: never;
