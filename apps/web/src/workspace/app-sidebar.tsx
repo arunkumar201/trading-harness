@@ -63,7 +63,7 @@ import { useGoalsView } from "@/features/goals";
 import { navigate, usePath } from "@/lib/route";
 
 import { focusPanel } from "./focus-panel";
-import { placeOf, useIntents, usePreferences, type AnyPanel } from "./preferences";
+import { placeOf, useIntents, type AnyPanel } from "./preferences";
 
 const isWorkspacePath = (path: string) =>
   path === "/" || path === "/workspace" || path.startsWith("/workspace/");
@@ -138,15 +138,8 @@ export function AppSidebar() {
   const goals = useGoalsView();
   const [, setView] = useQueryState("view");
 
-  const leftTab = usePreferences((state) => state.leftTab);
-  const dockTab = usePreferences((state) => state.dockTab);
-  const rightTab = usePreferences((state) => state.rightTab);
-
   const onWorkspace = isWorkspacePath(path);
   const onDesk = onWorkspace && !assistant.isOpen && !goals.isOpen;
-
-  const isPanelActive = (panel: AnyPanel) =>
-    onDesk && (leftTab === panel || dockTab === panel || rightTab === panel);
 
   const handleRouteClick = (
     event: MouseEvent<HTMLAnchorElement>,
@@ -281,11 +274,7 @@ export function AppSidebar() {
             <SidebarMenu>
               {MARKETS_AND_TRADING.map(({ panel, label, icon: Icon }) => (
                 <SidebarMenuItem key={panel}>
-                  <SidebarMenuButton
-                    isActive={isPanelActive(panel)}
-                    tooltip={label}
-                    onClick={() => handlePanelClick(panel)}
-                  >
+                  <SidebarMenuButton tooltip={label} onClick={() => handlePanelClick(panel)}>
                     <Icon aria-hidden />
                     <span>{label}</span>
                   </SidebarMenuButton>
@@ -307,11 +296,7 @@ export function AppSidebar() {
               {INTELLIGENCE_AND_OPS.filter((item) => !item.adminOnly || isAdmin).map(
                 ({ panel, label, icon: Icon }) => (
                   <SidebarMenuItem key={panel}>
-                    <SidebarMenuButton
-                      isActive={isPanelActive(panel)}
-                      tooltip={label}
-                      onClick={() => handlePanelClick(panel)}
-                    >
+                    <SidebarMenuButton tooltip={label} onClick={() => handlePanelClick(panel)}>
                       <Icon aria-hidden />
                       <span>{label}</span>
                     </SidebarMenuButton>

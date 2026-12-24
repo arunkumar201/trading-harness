@@ -1,3 +1,4 @@
+import { LoaderCircleIcon } from "lucide-react";
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 
 import type { AccountSnapshot, OrderTicket } from "@/api/types";
@@ -90,6 +91,7 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
             else backOnEscape(event);
           }}
         >
+          {isPending && <LoaderCircleIcon aria-hidden className="animate-spin" />}
           <span className="truncate">
             {isPending ? "Sending paper order" : orderName(ticket)}
             {/* The description below says it to a screen reader. */}

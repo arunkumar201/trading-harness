@@ -43,7 +43,7 @@ export function SegmentedControl<T extends string>({
           <label
             key={option.value}
             className={cn(
-              "relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center border-l border-input px-1 font-medium text-muted-foreground first:rounded-l-sm first:border-l-0 last:rounded-r-sm hover:text-foreground has-focus-visible:z-10 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed has-disabled:opacity-50 compact:h-7",
+              "relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center border-l border-input px-1 font-medium text-muted-foreground transition-[color,background-color,scale] duration-100 select-none first:rounded-l-sm first:border-l-0 last:rounded-r-sm hover:text-foreground not-has-checked:not-has-disabled:hover:bg-muted active:scale-[0.97] has-checked:font-semibold has-focus-visible:z-10 has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-disabled:cursor-not-allowed has-disabled:opacity-50 has-disabled:active:scale-100 motion-reduce:active:scale-100 compact:h-7",
               CHOSEN[option.tone ?? "plain"],
             )}
           >

@@ -43,7 +43,12 @@ export function StatusMenu() {
         <PopoverTrigger asChild>
           <Button variant="ghost" size="sm" className="h-8 gap-1.5 px-2 font-normal">
             <span aria-hidden className={cn("size-2 shrink-0 rounded-full", DOT_CLASS[state])} />
-            <span className={cn("text-xs whitespace-nowrap", broken && "text-destructive")}>
+            <span
+              className={cn(
+                "text-xs whitespace-nowrap max-sm:sr-only",
+                broken && "text-destructive",
+              )}
+            >
               {FEED_WORD[state]}
             </span>
             <ChevronDownIcon aria-hidden className="size-3.5 text-muted-foreground" />
