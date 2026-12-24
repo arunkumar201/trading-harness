@@ -6,7 +6,6 @@ import { makeAccount, makeQuote, renderPanel } from "@/test/render";
 
 import { makeOrder, makePosition } from "../test-data";
 import { AccountFigures } from "./account-figures";
-import { AccountStrip } from "./account-strip";
 
 const figure = (name: string) =>
   screen.getByText(name, { selector: "dt" }).parentElement as HTMLElement;
@@ -17,7 +16,7 @@ it("shows live equity and profit since the start, and counts held cash once", as
     positions: [makePosition()],
     orders: [makeOrder()],
   });
-  const { tick } = renderPanel(<AccountStrip />, { getAccount: async () => account });
+  const { tick } = renderPanel(<AccountFigures />, { getAccount: async () => account });
   expect(await screen.findByText("₹10,00,000")).toBeInTheDocument();
   tick(makeQuote("RELIANCE", 150));
   expect(screen.getByText("₹10,00,500")).toBeInTheDocument();
@@ -27,7 +26,7 @@ it("shows live equity and profit since the start, and counts held cash once", as
 
 it("shows a large amount with its last digit right", async () => {
   const account = makeAccount({ cash: "100000000.01", starting_cash: "100000000.00" });
-  renderPanel(<AccountStrip />, { getAccount: async () => account });
+  renderPanel(<AccountFigures />, { getAccount: async () => account });
   // Equity and cash.
   expect(await screen.findAllByTitle(/^₹10,00,00,000\.01\./)).toHaveLength(2);
   expect(screen.getByText(/^\+₹0\.01/)).toBeInTheDocument();

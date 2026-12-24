@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-import { banner, buy, checkAccessibility, open, say, showTab, signIn, test } from "./fixtures";
+import { buy, checkAccessibility, open, say, showTab, signIn, test } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -13,7 +13,7 @@ test("sign-in: refuses a wrong password and opens with the right one", async ({ 
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page.getByRole("alert")).toContainText("wasn't accepted");
   await signIn(page);
-  await expect(banner(page)).toContainText("Sample market");
+  await expect(page.getByRole("region", { name: "Account figures" })).toContainText("Sample");
 });
 
 test("sign-in: opens the address that was asked for", async ({ page }) => {
@@ -44,10 +44,10 @@ test("market regime: says what the market is doing and that it is sample data", 
   page,
 }) => {
   await open(page);
-  const regime = page.getByRole("region", { name: "Market regime" });
+  const regime = page.getByRole("region", { name: "Market summary" });
   await expect(regime).toContainText(/Market (Bullish|Bearish|Sideways|Volatile)/);
   await expect(regime).toContainText("Close of 18 Dec 2026");
-  await expect(regime).toContainText("Sample");
+  await expect(page.getByRole("region", { name: "Account figures" })).toContainText("Sample");
 });
 
 test("screener: filters the stocks and adds one to the watchlist", async ({ page }) => {
@@ -106,11 +106,12 @@ test("positions: shows the shares once the order fills", async ({ page, stack })
 
 test("performance: explains what is missing, then draws the curve", async ({ page, stack }) => {
   await open(page);
-  const performance = await showTab(page, "Performance");
+  const performance = await showTab(page, "Positions");
+  await performance.getByRole("radio", { name: "Performance" }).click();
   await expect(performance).toContainText("Needs 2 sessions, and there is 1.");
   await stack.command("next-session");
   await page.reload();
-  await expect(await showTab(page, "Performance")).toContainText("2 sessions");
+  await expect(page.getByRole("tabpanel", { name: "Positions" })).toContainText("2 sessions");
   await expect(
     page.getByRole("figure", { name: "Value of the paper account over time" }),
   ).toBeVisible();
@@ -135,7 +136,7 @@ test("alerts: keeps an alert and refuses one that is already true", async ({ pag
 
 test("predictions: says that no model has made a forecast yet", async ({ page }) => {
   await open(page);
-  const predictions = await showTab(page, "Predictions");
+  const predictions = await showTab(page, "AI view");
   await expect(predictions).toContainText("No model has saved a forecast this far ahead yet.");
   await checkAccessibility(page);
 });
@@ -205,7 +206,7 @@ test("news: shows a company's announcements as plain text", async ({ page }) => 
 test("chat: answers a command and keeps the conversation", async ({ page }) => {
   await open(page);
   await say(page, "/price ZELQORA");
-  const chat = page.getByRole("region", { name: "Chat" });
+  const chat = page.getByRole("tabpanel", { name: "Chat" });
   await expect(chat.getByRole("log")).toContainText("synthetic demo data");
   await checkAccessibility(page);
   await page.reload();

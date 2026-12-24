@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
@@ -26,6 +26,9 @@ const setWide = (matches: boolean) =>
 const sample = () => createSampleApi({ storage: null, latencyMs: 0, tickMs: 60_000 });
 const params = () => Object.fromEntries(new URLSearchParams(window.location.search));
 const tab = (name: string) => screen.getByRole("tab", { name });
+/** A place at the foot of a narrow window. */
+const place = (name: string) =>
+  within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", { name });
 /** A tab opens with the focus. jsdom has no layout, so a press lands on the handle that resizes. */
 const openTab = (name: string) => act(() => tab(name).focus());
 const { getState: preferences } = usePreferences;
@@ -77,6 +80,7 @@ describe("a pasted link", () => {
       interval: "1w",
       left: "watchlist",
       dock: "orders",
+      right: "predictions",
     });
     // Only the one of the test itself, which opened the page.
     expect(push).toHaveBeenCalledOnce();
@@ -192,6 +196,45 @@ describe("Back and Forward", () => {
   });
 });
 
+describe("a link from before a panel moved", () => {
+  it.each([
+    ["?dock=risk", "limits", "Limits"],
+    ["?dock=performance", "performance", "Performance"],
+  ])("opens the view of Positions for %s", async (search, portfolio, view) => {
+    await openAt(search);
+    await waitFor(() => expect(params()).toMatchObject({ dock: "positions", portfolio }));
+    expect(tab("Positions")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("radio", { name: view })).toBeChecked();
+  });
+
+  it("opens the same view in a narrow window", async () => {
+    await openAt("?panel=risk", {}, false);
+    await waitFor(() =>
+      expect(params()).toMatchObject({ panel: "positions", portfolio: "limits" }),
+    );
+    expect(tab("Positions")).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("opens the AI view, and leaves a tab open under the chart", async () => {
+    usePreferences.setState({ rightTab: "chat" });
+    await openAt("?dock=predictions");
+    expect(tab("AI view")).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(params()).toMatchObject({ dock: "positions" }));
+  });
+});
+
+describe("hidden sections", () => {
+  it("are in the address, and a link hides the same ones", async () => {
+    await openAt("?hide=movers,nonsense");
+    expect(screen.queryByRole("region", { name: "Movers" })).toBeNull();
+    await waitFor(() => expect(params()["hide"]).toBe("movers"));
+    // Asking for a hidden panel brings its section back.
+    act(() => useIntents.getState().openPanel("movers"));
+    expect(screen.getByRole("region", { name: "Movers" })).toBeVisible();
+    await waitFor(() => expect(params()).not.toHaveProperty("hide"));
+  });
+});
+
 describe("an open run", () => {
   it.each([
     ["backtest", "backtestId", "backtests"],
@@ -208,22 +251,26 @@ describe("a narrow window", () => {
   it("opens the panel of the address, and steps back through panels", async () => {
     const { user } = await openAt("?panel=news", {}, false);
     expect(tab("News")).toHaveAttribute("aria-selected", "true");
+    await user.click(tab("Research"));
+    await user.click(place("Portfolio"));
     await user.click(tab("Orders"));
     await waitFor(() => expect(params()).toMatchObject({ panel: "orders", dock: "orders" }));
     // One press, one step: the stock and the chart in front of it.
     act(() => preferences().setSymbol("TCS"));
     await waitFor(() => expect(params()).toMatchObject({ symbol: "TCS" }));
-    expect(tab("Chart")).toHaveAttribute("aria-selected", "true");
+    expect(place("Chart")).toHaveAttribute("aria-current", "page");
     await go(-1);
     expect(tab("Orders")).toHaveAttribute("aria-selected", "true");
     expect(preferences().symbol).toBe("RELIANCE");
     await go(-1);
-    expect(tab("News")).toHaveAttribute("aria-selected", "true");
+    expect(tab("Positions")).toHaveAttribute("aria-selected", "true");
+    await go(-1);
+    expect(tab("Research")).toHaveAttribute("aria-selected", "true");
   });
 
   it("opens the chart for a panel that doesn't exist", async () => {
     await openAt("?panel=toString", {}, false);
-    expect(tab("Chart")).toHaveAttribute("aria-selected", "true");
+    expect(place("Chart")).toHaveAttribute("aria-current", "page");
   });
 
   it("gives a wide window the same panel", async () => {
@@ -242,7 +289,8 @@ describe("the admin panel in the address", () => {
     const listUsers = vi.fn(async () => []);
     await openAt(`?${param}=admin`, { ...signedInAs(role), listUsers }, wide);
     await screen.findByText(`asha, ${role}`);
-    expect(tab(shown)).toHaveAttribute("aria-selected", "true");
+    if (wide) expect(tab(shown)).toHaveAttribute("aria-selected", "true");
+    else expect(place(shown)).toHaveAttribute("aria-current", "page");
     expect(screen.queryByRole("tab", { name: "Admin" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(listUsers).not.toHaveBeenCalled();

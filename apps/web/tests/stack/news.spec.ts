@@ -5,7 +5,7 @@ import { open, showTab, signIn, test } from "./fixtures";
 
 /** News, research, alerts, activity, data and admin, as the backend serves them with no key. */
 
-const PANELS = ["News", "Research", "Alerts", "Audit", "Data", "Admin"];
+const PANELS = ["News", "Research", "Alerts", "Activity", "Data", "Admin"];
 
 const pickStocks = async (page: Page, option: string) => {
   await page.getByRole("combobox", { name: "Stocks" }).click();
@@ -75,7 +75,7 @@ test("research: sets for beside against, and says that no AI model wrote it", as
 
 test("activity: says in plain words who did what", async ({ page }) => {
   await open(page);
-  const activity = await showTab(page, "Audit");
+  const activity = await showTab(page, "Activity");
   await expect(activity.getByRole("row", { name: /Owner.*Signed in/ }).first()).toBeVisible();
   await expect(activity).not.toContainText("session.login");
   await activity.getByRole("checkbox", { name: "Technical details" }).check();

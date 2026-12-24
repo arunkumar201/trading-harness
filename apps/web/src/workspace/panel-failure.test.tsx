@@ -21,11 +21,10 @@ vi.mock("@/features/news", () => ({
 const IDS = [
   "watchlist",
   "screener",
+  "movers",
   "chart",
   "positions",
-  "performance",
   "orders",
-  "risk",
   "alerts",
   "predictions",
   "backtests",
@@ -69,10 +68,6 @@ it("keeps every other panel when one crashes, and brings it back on a retry", as
   const { user } = await openAll();
   expect(panel("news")).toHaveTextContent("Something went wrong here.");
   await waitFor(() => expect(panel("orders")).toHaveTextContent("Filled"), SLOW);
-  await waitFor(
-    () => expect(within(panel("risk")).getAllByRole("meter")).not.toHaveLength(0),
-    SLOW,
-  );
   expect(failed()).toEqual(["news"]);
   crash.on = false;
   await user.click(within(panel("news")).getByRole("button", { name: "Try again" }));
@@ -81,12 +76,10 @@ it("keeps every other panel when one crashes, and brings it back on a retry", as
 }, 30_000);
 
 it.each([
-  ["getRisk", ["risk"]],
-  ["getPerformance", ["performance"]],
+  ["getOverview", ["movers"]],
   ["getAudit", ["audit"]],
   ["getAccount", ["positions", "orders", "trade"]],
   ["getScreener", ["screener"]],
-  ["getRegime", ["watchlist"]],
   ["getEvents", ["data"]],
   ["listBacktests", ["backtests"]],
   ["runTool", ["alerts", "predictions", "research"]],

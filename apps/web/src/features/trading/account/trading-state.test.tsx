@@ -6,7 +6,8 @@ import { useAccount } from "@/api/queries";
 import type { AccountSnapshot, Session, TradingState } from "@/api/types";
 import { makeAccount, makeAccountIn, renderPanel } from "@/test/render";
 
-import { AccountStrip } from "./account-strip";
+import { AccountFigures } from "./account-figures";
+import { TradingControls } from "./trading-controls";
 
 type SetKillSwitch = HarnessApi["setKillSwitch"];
 
@@ -14,7 +15,8 @@ function Strip() {
   const { refetch } = useAccount();
   return (
     <>
-      <AccountStrip />
+      <TradingControls />
+      <AccountFigures />
       <button onClick={() => void refetch()}>Look again</button>
       <input aria-label="Elsewhere" onKeyDown={(event) => event.stopPropagation()} />
     </>

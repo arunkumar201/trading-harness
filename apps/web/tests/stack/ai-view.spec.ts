@@ -106,7 +106,7 @@ async function withForecast(page: Page) {
 
 test("AI view: reads the prices with no key and no forecast", async ({ page }) => {
   await open(page);
-  await showTab(page, "Predictions");
+  await showTab(page, "AI view");
   await expect(view(page)).toContainText("No model has saved a forecast this far ahead yet.");
   await expect(reading(page)).toContainText(/Score \d+ \/ 100/);
   await expect(reading(page)).toContainText("Closed. Close of 18 Dec 2026");
@@ -200,13 +200,14 @@ test("AI view: its buttons fill in forms and send no order", async ({ page }) =>
     }
   });
   await open(page);
-  await showTab(page, "Predictions");
+  await showTab(page, "AI view");
   const steps = page.getByRole("group", { name: "Next steps for ZELQORA" });
   await steps.getByRole("button", { name: /^Sell ticket/ }).click();
   const ticket = page.getByRole("region", { name: "Trade" });
   await expect(ticket.getByRole("radio", { name: "Sell" })).toBeChecked();
   await steps.getByRole("button", { name: "Ask about this" }).click();
   await expect(page.getByRole("textbox", { name: "Message" })).toHaveValue("/analyze ZELQORA");
+  await showTab(page, "AI view");
   await steps.getByRole("button", { name: "Set an alert" }).click();
   await expect(page.getByRole("tabpanel", { name: "Alerts" })).toContainText("When ZELQORA");
   expect(orders).toEqual([]);
@@ -230,7 +231,7 @@ test("chat: reads a stock and the headlines, and opens the AI view from there", 
   page,
 }) => {
   await open(page);
-  const log = page.getByRole("region", { name: "Chat" }).getByRole("log");
+  const log = page.getByRole("tabpanel", { name: "Chat" }).getByRole("log");
   await say(page, "/impacts ZELQORA");
   await expect(log).toContainText("Matched headlines to stocks");
   await say(page, "/analyze ZELQORA");

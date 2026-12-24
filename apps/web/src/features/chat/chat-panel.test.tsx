@@ -292,7 +292,7 @@ it("opens the AI view of a stock from its forecast", async () => {
     { type: "tool_end", ...call, ok: true, result: result({ data: { symbol: "INFY" } }) },
   );
   await user.click(screen.getByRole("button", { name: "Open AI view of INFY" }));
-  expect(usePreferences.getState()).toMatchObject({ symbol: "INFY", dockTab: "predictions" });
+  expect(usePreferences.getState()).toMatchObject({ symbol: "INFY", rightTab: "predictions" });
   expect(useIntents.getState().panel).toEqual({ id: "predictions" });
 });
 

@@ -41,7 +41,7 @@ src/
     http/         the adapter that talks to FastAPI
     sample/       the simulated market and paper account
   live/           live prices outside React: one stream, one store, a hook per value
-  workspace/      layout, top bar, command palette, saved preferences
+  workspace/      sections, top bar, search box, shortcuts, saved preferences and layouts
   features/       one folder per panel; panels never import each other
   components/     shared pieces; components/ui is shadcn/ui, copied in
   lib/            formatting, order words and indicators, no React
@@ -126,7 +126,9 @@ The address of the page holds the view, so a reload or a link that someone paste
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `symbol`                                                                           | the stock on the chart, if this market has it                       |
 | `interval`                                                                         | the chart's bars                                                    |
-| `left`, `dock`                                                                     | the open tabs of a wide window                                      |
+| `left`, `dock`, `right`                                                            | the open tabs of a wide window                                      |
+| `hide`                                                                             | the hidden sections of a wide window                                |
+| `movers`                                                                           | gainers and losers, or sectors                                      |
 | `panel`                                                                            | the open panel of a narrow window                                   |
 | `news`, `news_category`, `news_severity`, `news_stocks`                            | the news view and its filters                                       |
 | `screen_exchange`, `screen_text`, `screen_sector`, `screen_presets`, `screen_sort` | the screener's filters and order                                    |
@@ -143,11 +145,27 @@ The address of the page holds the view, so a reload or a link that someone paste
 - `workspace/use-url-sync.ts` keeps the shared part and the stores the same. The address wins over what this
   browser remembers. A panel's own filters are read from it directly, in the `url-params.ts` of that panel.
 - A tab that the person's role doesn't have shows the first one instead.
+- `dock=risk` and `dock=performance` from old links open those views of Positions, and `dock=predictions` opens the AI view.
+
+## The workspace
+
+From top to bottom: the top bar, the account strip, a bar while trading is stopped or only sells are allowed, and the
+sections. The first three always show, also over the assistant, and nobody can hide them. The market summary is a section.
+
+- `workspace/sections.ts` says which sections there are and how they are hidden, moved and read back. It has no React.
+  `section-view.tsx` draws one, and `desktop-layout.tsx` puts them in up to three columns that can be resized.
+- People arrange them with the menu on a section or under Customize, which also sets the tabs under the chart, the
+  density and the theme. Asking for a panel in a hidden section brings the section back.
+- A new section needs its id and title in `sections.ts` and its view in `section-view.tsx`. A new panel needs an entry in
+  `panels.tsx`, and a place in `DOCK_TABS` (or one of the other lists) and in `narrow-layout.tsx`.
+- A list or table takes the height of its rows from `--row`, or from `useRowHeight` when it draws only what fits.
+- Under 1024 px there are no sections: five places and More at the foot of the screen, with one panel at a time.
+- Dark is the usual theme. Someone who chose another one keeps it.
 
 ## Layouts, drawings and keys
 
-- A layout (`workspace/layouts`) is JSON with a `version`: the open tabs, the panel sizes and how the
-  chart looks. It holds no stock, watchlist or order. A panel that this version doesn't have is skipped
+- A layout (`workspace/layouts`) is JSON with a `version`: which sections show, where and how
+  large, the open tabs and how the chart looks. It holds no stock, watchlist or order. A panel that this version doesn't have is skipped
   with a notice. A layout from a newer `version` is refused.
 - Drawings (`features/chart/drawings`) are kept by symbol with time and price, never pixels, so they stay
   in place at any zoom and on every timeframe. A trend line shows only where both its points are loaded.
@@ -155,7 +173,9 @@ The address of the page holds the view, so a reload or a link that someone paste
   browser. A layout can also be downloaded as a file and added elsewhere.
 - <kbd>Ctrl K</kbd> finds stocks, panels, layouts and chart actions. <kbd>B</kbd> and <kbd>S</kbd> on the
   chart or a watchlist row fill in the ticket. No key and no entry of the search box may send an order:
-  that takes Review, and then a second press. `workspace/one-press.test.tsx` checks it.
+  that takes Review, and then a second press. `workspace/shortcuts.ts` has the other keys, and <kbd>?</kbd> lists them.
+  The search box also understands `buy TCS 10` or `alert TCS above 4200`, and fills in the form.
+  `workspace/one-press.test.tsx` checks it.
 
 ## NSE and BSE
 

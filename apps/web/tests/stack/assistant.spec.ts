@@ -99,7 +99,8 @@ test("Assistant: changes wait for a press", async ({ page }) => {
   await expect(page.getByRole("tabpanel", { name: "Watchlist" })).toBeVisible();
   await expect(page.getByRole("tabpanel", { name: "Watchlist" })).not.toContainText("NIMBRASK");
   // The docked panel has the same chat.
-  await expect(page.getByRole("region", { name: "Chat" })).toContainText("Remove NIMBRASK");
+  await page.getByRole("tab", { name: "Chat" }).click();
+  await expect(page.getByRole("tabpanel", { name: "Chat" })).toContainText("Remove NIMBRASK");
 });
 
 test("Assistant: research and backtests run from the chat and open in the workspace", async ({

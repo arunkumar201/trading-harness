@@ -4,7 +4,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import type { HarnessApi } from "@/api/client";
 import { createSampleApi } from "@/api/sample";
 import type { Role } from "@/api/types";
-import { AccountStrip, OrdersPanel, OrderTicketPanel } from "@/features/trading";
+import { OrdersPanel, OrderTicketPanel, TradingControls } from "@/features/trading";
 import { makeOrder } from "@/features/trading/test-data";
 import { BacktestsPanel } from "@/features/backtests";
 import { ChatPanel, resetChat } from "@/features/chat";
@@ -37,7 +37,7 @@ it("lets a viewer look and says why the rest is off", async () => {
   const methods = { ...as("viewer"), getAccount: account(false), setKillSwitch: vi.fn() };
   const { user } = renderPanel(
     <>
-      <AccountStrip />
+      <TradingControls />
       <OrderTicketPanel />
       <OrdersPanel />
       <BacktestsPanel />
@@ -91,7 +91,7 @@ it("shows a viewer an open draft without a way to confirm it", async () => {
 it("lets a trader trade and stop, but not start again", async () => {
   const first = renderPanel(
     <>
-      <AccountStrip />
+      <TradingControls />
       <OrderTicketPanel />
       <OrdersPanel />
       <BacktestsPanel />
@@ -111,7 +111,7 @@ it("lets a trader trade and stop, but not start again", async () => {
 
   renderPanel(
     <>
-      <AccountStrip />
+      <TradingControls />
       <OrderTicketPanel />
     </>,
     { ...as("trader"), getAccount: account(true) },
@@ -162,7 +162,7 @@ it("shows the role, and the admin panel to an admin only", async () => {
 it("holds nothing back in the sample, which has no roles", async () => {
   renderPanel(
     <>
-      <AccountStrip />
+      <TradingControls />
       <OrderTicketPanel />
     </>,
     createSampleApi({ storage: null, latencyMs: 0, tickMs: 60_000 }),

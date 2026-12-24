@@ -1,7 +1,6 @@
-import { AxeBuilder } from "@axe-core/playwright";
 import { expect, type Page } from "@playwright/test";
 
-import { banner, buy, checkAccessibility, open, showTab, signIn, test } from "./fixtures";
+import { banner, buy, checkAccessibility, open, showTab, signIn, test, useTheme } from "./fixtures";
 
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -11,20 +10,11 @@ const ticket = (page: Page) => page.getByRole("region", { name: "Trade" });
 const view = (page: Page, name: string) =>
   page.getByRole("tabpanel", { name: "Positions" }).getByRole("radio", { name });
 const figure = (page: Page, name: string) =>
-  banner(page).locator("dl > div").filter({ hasText: name });
+  page.getByRole("region", { name: "Account figures" }).locator("dl > div").filter({ hasText: name });
 
 /** As the web app does it: the session's cookie, and the page's own origin. */
 const post = (page: Page, path: string, data: object) =>
   page.request.post(path, { data, headers: { Origin: new URL(page.url()).origin } });
-
-/** The top bar has no heading on a phone, so the page has none of the first level. That is its job. */
-async function checkOnPhone(page: Page) {
-  await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);
-  const { violations } = await new AxeBuilder({ page })
-    .disableRules(["page-has-heading-one"])
-    .analyze();
-  expect(violations.map(({ id, nodes }) => [id, nodes[0]?.html])).toEqual([]);
-}
 
 const rupees = (text: string | null) => Number((text ?? "").replaceAll(/[^\d.-]/g, ""));
 
@@ -227,13 +217,13 @@ test("a viewer sees the whole account and can change nothing", async ({ page, br
 for (const theme of ["dark", "light"] as const) {
   test(`phone: fits every screen of the account, ${theme}`, async ({ page, stack }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await useTheme(page, theme);
     await page.goto("/?panel=trade");
     await signIn(page);
     await page.getByRole("textbox", { name: /Quantity/ }).fill("5");
     await page.getByRole("button", { name: "Review order" }).click();
     await expect(page.getByRole("row", { name: /ZELQORA, of equity/ })).toBeInViewport();
-    await checkOnPhone(page);
+    await checkAccessibility(page);
     await page.getByRole("button", { name: /^Buy 5 ZELQORA/ }).click();
     await expect(page.getByText("Waiting: Buy 5 ZELQORA")).toBeVisible();
     await stack.command("next-session");
@@ -248,7 +238,7 @@ for (const theme of ["dark", "light"] as const) {
     ]) {
       await page.goto(`/?${address}`);
       await expect(banner(page).getByRole("button", { name: "Allow trading again" })).toBeVisible();
-      await checkOnPhone(page);
+      await checkAccessibility(page);
       const right = await banner(page)
         .getByRole("button", { name: "Allow trading again" })
         .evaluate((button) => button.getBoundingClientRect().right);

@@ -128,7 +128,7 @@ export async function open(page: Page) {
 }
 
 export async function say(page: Page, message: string) {
-  const chat = page.getByRole("region", { name: "Chat" });
+  const chat = await showTab(page, "Chat");
   const box = chat.getByRole("combobox").or(chat.getByRole("textbox")).first();
   await box.fill(message);
   await box.press("Escape");
@@ -143,11 +143,27 @@ export async function buy(page: Page, quantity: number) {
 }
 
 export async function showTab(page: Page, name: string) {
-  await page.getByRole("tab", { name }).click();
+  const tab = page.getByRole("tab", { name });
+  if (await tab.count()) {
+    await tab.click();
+  } else {
+    // The tabs that are not for every day.
+    await page.getByRole("button", { name: "More", exact: true }).click();
+    await page.getByRole("menuitem", { name }).click();
+  }
   const panel = page.getByRole("tabpanel", { name });
   await expect(panel).toBeVisible();
   return panel;
 }
+
+/** Dark is the usual theme, whatever the device says. So a test of the other one chooses it. */
+export const useTheme = (page: Page, theme: "dark" | "light") =>
+  page.addInitScript((value) => {
+    const kept = JSON.stringify({ state: { theme: value }, version: 1 });
+    if (!localStorage.getItem("harness.preferences")) {
+      localStorage.setItem("harness.preferences", kept);
+    }
+  }, theme);
 
 export async function checkAccessibility(page: Page) {
   await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);

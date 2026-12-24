@@ -27,6 +27,11 @@ const wide = (matches: boolean) =>
 const sample = () => createSampleApi({ storage: null, latencyMs: 0, tickMs: 60_000 });
 
 const openTab = () => screen.getByRole("tab", { selected: true });
+/** The place at the foot of a phone that is open. */
+const openPlace = () =>
+  within(screen.getByRole("navigation", { name: "Places" })).getByRole("button", {
+    current: "page",
+  });
 
 beforeEach(() => {
   usePreferences.setState(usePreferences.getInitialState(), true);
@@ -56,22 +61,25 @@ it("finds a stock from the keyboard", async () => {
 it("shows one panel at a time on a phone and follows a Buy press to the ticket", async () => {
   wide(false);
   const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());
-  expect(screen.getByRole("tab", { name: "Chart" })).toHaveAttribute("aria-selected", "true");
+  expect(openPlace()).toHaveAccessibleName("Chart");
   await user.keyboard("{Control>}k{/Control}");
   await user.keyboard("Buy RELIANCE{Enter}");
-  expect(screen.getByRole("tab", { name: "Trade" })).toHaveAttribute("aria-selected", "true");
+  expect(openPlace()).toHaveAccessibleName("Trade");
   await user.keyboard("{Control>}k{/Control}");
   await user.keyboard("Open News{Enter}");
-  expect(screen.getByRole("tab", { name: "News" })).toHaveAttribute("aria-selected", "true");
+  expect(openTab()).toHaveAccessibleName("News");
+  expect(openPlace()).toHaveAccessibleName("More");
+  await user.click(screen.getByRole("button", { name: "Portfolio" }));
+  expect(openTab()).toHaveAccessibleName("Positions");
 });
 
 it("follows every tap on a phone, also for the stock or backtest that is open", async () => {
   wide(false);
   renderPanel(<Workspace onSignedOut={() => {}} />, sample());
   act(() => useIntents.getState().openTicket({ symbol: "ITC", side: "SELL" }));
-  expect(openTab()).toHaveAccessibleName("Trade");
+  expect(openPlace()).toHaveAccessibleName("Trade");
   act(() => usePreferences.getState().setSymbol("ITC"));
-  expect(openTab()).toHaveAccessibleName("Chart");
+  expect(openPlace()).toHaveAccessibleName("Chart");
   for (let i = 0; i < 2; i++) {
     act(() => useIntents.getState().openBacktest("b1"));
     expect(openTab()).toHaveAccessibleName("Backtests");
@@ -86,7 +94,8 @@ it("offers to sign out only where a sign-in is needed", async () => {
   await user.keyboard("{Control>}k{/Control}");
   await screen.findByRole("option", { name: "Theme: dark" });
   await user.keyboard("Sign out");
-  expect(await screen.findByText(/Nothing matches/)).toBeVisible();
+  expect(await screen.findByRole("option", { name: "Ask the assistant: Sign out" })).toBeVisible();
+  expect(screen.queryByRole("option", { name: "Sign out" })).toBeNull();
 });
 
 it("doesn't look signed out when signing out failed", async () => {
@@ -158,4 +167,42 @@ it("opens the first panel when the kept one is not in this version", async () =>
   for (const name of ["Watchlist", "Positions"]) {
     expect(screen.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true");
   }
+});
+
+it("shows the market, the account and the AI view when it opens", async () => {
+  wide(true);
+  renderPanel(<Workspace onSignedOut={() => {}} />, sample());
+  const market = await screen.findByRole("region", { name: "Market summary" });
+  expect(await within(market).findByText("Universe index")).toBeVisible();
+  expect(market).not.toHaveTextContent(/nifty|sensex/i);
+  expect(screen.getByRole("region", { name: "Account figures" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Movers" })).toBeVisible();
+  expect(screen.getByRole("region", { name: "Trade" })).toBeVisible();
+  expect(screen.getByRole("tab", { name: "AI view" })).toHaveAttribute("aria-selected", "true");
+});
+
+it("shows over the full width that trading is stopped, also on the assistant's page", async () => {
+  wide(true);
+  const api = sample();
+  await api.setKillSwitch(true, "Prices look wrong");
+  const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, api);
+  const bar = () => screen.findByRole("status", { name: "Trading state" });
+  expect(await bar()).toHaveTextContent("Trading is stopped");
+  await user.click(screen.getByRole("button", { name: "Assistant" }));
+  expect(await bar()).toHaveTextContent("Prices look wrong");
+});
+
+it("fills the ticket from a phrase and sends nothing", async () => {
+  wide(true);
+  const api = sample();
+  const placeOrder = vi.fn(api.placeOrder);
+  const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, { ...api, placeOrder });
+  await user.keyboard("{Control>}k{/Control}");
+  await screen.findByRole("option", { name: /TCS NSE/ });
+  await user.keyboard("buy TCS 10");
+  expect(await screen.findByRole("option", { name: "Fill the ticket: Buy 10 TCS" })).toBeVisible();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByRole("textbox", { name: "Quantity" })).toHaveValue("10");
+  expect(usePreferences.getState().symbol).toBe("TCS");
+  expect(placeOrder).not.toHaveBeenCalled();
 });

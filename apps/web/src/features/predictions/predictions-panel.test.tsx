@@ -11,7 +11,7 @@ import { useIntents, usePreferences } from "@/workspace/preferences";
 import { PredictionsPanel } from "./index";
 
 beforeEach(() => {
-  usePreferences.setState({ symbol: "TCS", dockTab: "predictions" });
+  usePreferences.setState({ symbol: "TCS", rightTab: "predictions" });
   useIntents.setState({ ticket: null, chatDraft: null, researchId: null, panel: null });
 });
 

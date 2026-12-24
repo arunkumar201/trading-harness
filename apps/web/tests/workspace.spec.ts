@@ -26,7 +26,8 @@ test("places a paper order from the ticket and shows it in orders and positions"
 
 test("trades from the chat only after Confirm, and tests a strategy there", async ({ page }) => {
   await open(page);
-  const chat = page.getByRole("region", { name: "Chat" });
+  await page.getByRole("tab", { name: "Chat" }).click();
+  const chat = page.getByRole("tabpanel", { name: "Chat" });
   const box = chat.getByRole("combobox").or(chat.getByRole("textbox")).first();
   await box.fill("/buy TCS 2");
   await box.press("Escape");
@@ -111,23 +112,34 @@ test("stops trading and refuses orders until it is allowed again", async ({ page
 for (const theme of ["dark", "light"] as const) {
   test(`has no accessibility faults that a checker can find, ${theme}`, async ({ page }) => {
     test.setTimeout(60_000);
-    await page.emulateMedia({ colorScheme: theme, reducedMotion: "reduce" });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // Dark is the usual theme, whatever the device says.
+    await page.addInitScript((value) => {
+      localStorage.setItem(
+        "harness.preferences",
+        JSON.stringify({ state: { theme: value }, version: 1 }),
+      );
+    }, theme);
     await open(page);
     for (const tab of [
       "Positions",
-      "Performance",
       "Orders",
-      "Risk",
       "Alerts",
-      "Predictions",
+      "AI view",
+      "Chat",
       "Backtests",
       "Research",
       "News",
-      "Audit",
-      "Data",
       "Screener",
+      "Activity",
+      "Data",
     ]) {
-      await page.getByRole("tab", { name: tab }).click();
+      if (tab === "Activity" || tab === "Data") {
+        await page.getByRole("button", { name: "More", exact: true }).click();
+        await page.getByRole("menuitem", { name: tab }).click();
+      } else {
+        await page.getByRole("tab", { name: tab }).click();
+      }
       await expect(page.getByRole("tabpanel", { name: tab })).toBeVisible();
       await expect(page.getByRole("status").filter({ hasText: /^Loading/ })).toHaveCount(0);
       const { violations } = await new AxeBuilder({ page }).analyze();
@@ -139,23 +151,22 @@ for (const theme of ["dark", "light"] as const) {
 test("fits a phone without scrolling sideways", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await open(page);
-  for (const tab of [
-    "Watchlist",
-    "Trade",
-    "Positions",
-    "Performance",
-    "News",
-    "Risk",
-    "Audit",
-    "Data",
-    "Chat",
-    "Screener",
-    "Alerts",
-    "Predictions",
-    "Backtests",
-    "Research",
-  ]) {
-    await page.getByRole("tab", { name: tab }).click();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Trading harness");
+  const places: [string, string[]][] = [
+    ["Market", ["Watchlist", "Movers", "Screener"]],
+    ["Chart", []],
+    ["Trade", []],
+    ["Portfolio", ["Positions", "Orders"]],
+    ["AI", ["AI view", "Chat"]],
+    ["More", ["Alerts", "News", "Research", "Backtests", "Activity", "Data"]],
+  ];
+  const steps = places.flatMap(([place, tabs]) => [
+    { role: "button" as const, name: place },
+    ...tabs.map((name) => ({ role: "tab" as const, name })),
+  ]);
+  for (const { role, name: tab } of steps) {
+    const within = role === "button" ? page.getByRole("navigation", { name: "Places" }) : page;
+    await within.getByRole(role, { name: tab, exact: true }).click();
     const extra = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
     );
@@ -296,4 +307,32 @@ test("opens as usual for an address with values it doesn't know", async ({ page 
   await expect(page.getByRole("tab", { name: "Admin" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("tab", { name: "Positions" })).toBeVisible();
   expect(failures).toEqual([]);
+});
+
+test("arranges the sections, saves them as a layout and has them back after a reload", async ({
+  page,
+}) => {
+  await open(page);
+  const movers = page.getByRole("region", { name: "Movers" });
+  await expect(movers).toBeVisible();
+  await page.getByRole("button", { name: "Arrange Movers and sectors" }).click();
+  await page.getByRole("menuitem", { name: "Hide" }).click();
+  await expect(movers).toHaveCount(0);
+  await expect(page).toHaveURL(/hide=movers/);
+
+  await page.getByRole("button", { name: "Customize" }).click();
+  const dialog = page.getByRole("dialog", { name: "Customize" });
+  await dialog.getByLabel("Column of AI view and chat").selectOption("Left");
+  await dialog.getByRole("button", { name: "Save as a layout" }).click();
+  await page.getByRole("textbox", { name: "Save this layout as" }).fill("Mine");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Saved Mine.")).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.reload();
+  await expect(movers).toHaveCount(0);
+  const trade = page.getByRole("region", { name: "Trade" });
+  const ai = page.getByRole("tab", { name: "AI view" });
+  const x = async (target: typeof trade) => (await target.boundingBox())?.x ?? 0;
+  expect(await x(ai)).toBeLessThan(await x(trade));
 });

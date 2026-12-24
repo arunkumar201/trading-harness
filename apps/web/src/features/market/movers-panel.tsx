@@ -102,11 +102,14 @@ function MoverList({ title, movers }: { title: string; movers: readonly Mover[] 
                 aria-current={symbol === selected || undefined}
                 onClick={() => setSymbol(symbol)}
                 className={cn(
-                  "grid h-(--row) w-full grid-cols-[minmax(0,1fr)_auto_4.75rem] items-center gap-x-2 px-3 text-left text-xs outline-none hover:bg-accent focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+                  "relative grid h-(--row) w-full grid-cols-[minmax(0,1fr)_auto_4.75rem] items-center gap-x-2 px-3 text-left text-xs outline-none hover:bg-accent focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
                   symbol === selected && "bg-accent",
                 )}
               >
-                <SymbolName symbol={symbol} className="font-semibold" />
+                <span className="min-w-0">
+                  <span className="sr-only">Show </span>
+                  <SymbolName symbol={symbol} className="font-semibold" />
+                </span>
                 <span className="text-right">{formatPrice(close)}</span>
                 <ChangePct value={change_pct} className="justify-self-end" />
               </button>
