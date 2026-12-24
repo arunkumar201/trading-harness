@@ -723,7 +723,13 @@ async def list_orders(
     return json_response(schemas.OrderList(orders=found, next_cursor=following))
 
 
-@api.post("/paper/orders", response_model=OrderView, tags=["paper"], dependencies=[TRADER])
+@api.post(
+    "/paper/orders",
+    response_model=OrderView,
+    responses=CONFLICT,
+    tags=["paper"],
+    dependencies=[TRADER],
+)
 async def place_order(app: App, ticket: schemas.PlaceOrderRequest) -> Response:
     try:
         return json_response(await app.paper.place(ticket))

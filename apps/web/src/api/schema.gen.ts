@@ -18407,6 +18407,20 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description - `payload_too_large`: the body is too large */
             413: {
                 headers: {

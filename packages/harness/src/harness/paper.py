@@ -10,8 +10,9 @@ How it behaves:
 * Market orders pay slippage, rounded to the next tick against you. Limits never fill worse than
   the limit. An order fills in full or not at all. A stock that closed at its circuit limit doesn't
   fill on the side that would have had nobody to trade with.
-* Shares bought in a session can't be sold until the next session (T+1). Shares and cash promised
-  to waiting orders can't be used twice.
+* Shares bought in a session can't be sold on that day. With exchange rules an order from the next
+  day on can sell them, also before that day's close (T+1). Shares and cash promised to waiting
+  orders can't be used twice.
 * With :class:`~harness.exchange.ExchangeRules`, tick, lot, price band and charges are those of the
   day, an order on a day without a session is refused, and an order ends with the session it was
   placed for. A split or bonus then counts from the morning of its ``ex_date``.
@@ -198,6 +199,15 @@ class OrderRefused(ToolError):
         self.code = code
 
 
+class OrderIdReused(ToolError):
+    """A ``client_order_id`` came again with another order. Nothing was placed."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "That client_order_id was already used for another order. Nothing was placed."
+        )
+
+
 @dataclass(slots=True)
 class _Position:
     quantity: int = 0
@@ -346,7 +356,10 @@ class PaperAccount:
                 "That client_order_id was already used for an older order. Nothing was placed."
             )
         if ticket.client_order_id in self._by_client_id:
-            return self._view(self._book.orders[self._by_client_id[ticket.client_order_id]])
+            first = self._book.orders[self._by_client_id[ticket.client_order_id]]
+            if not first.is_for(ticket):
+                raise OrderIdReused
+            return self._view(first)
         now = self._now()
         self._go_ex(_symbol(ticket))
         self._use_day_of(now)
@@ -625,6 +638,8 @@ class PaperAccount:
 
     def _snapshot(self) -> AccountSnapshot:
         book = self._book
+        now = self._now()
+        day = self._settled_on(now, self._order_day(now)[0])
         positions = [
             PositionView(
                 symbol=symbol,
@@ -633,7 +648,7 @@ class PaperAccount:
                 last_price=p.last_price,
                 market_value=p.value,
                 unrealised_pnl=p.value - p.cost,
-                sellable_quantity=self._sellable(symbol),
+                sellable_quantity=self._sellable(symbol, day),
             )
             for symbol, p in sorted(book.positions.items())
         ]
@@ -767,15 +782,20 @@ class PaperAccount:
 
     def _use_day_of(self, now: datetime) -> None:
         """Set the day an order placed now is for, and whether it can be placed at all."""
+        self._day, self._shut = self._order_day(now)
+
+    def _order_day(self, now: datetime) -> tuple[date, str | None]:
+        """The day an order placed at ``now`` is for, and why it can't be placed, if it can't."""
         if self._rules is None:
-            return
-        self._day = now.astimezone(IST).date()
-        self._shut = self._rules.shut(self._day)
-        if self._shut is None and now >= self._known_from(self._day):
+            return self._book.session, None
+        day = now.astimezone(IST).date()
+        shut = self._rules.shut(day)
+        if shut is None and now >= self._known_from(day):
             try:
-                self._day = self._rules.calendar.add_sessions(self._day, 1)
+                day = self._rules.calendar.add_sessions(day, 1)
             except ToolError as error:
-                self._shut = str(error)
+                shut = str(error)
+        return day, shut
 
     # --- splits and bonuses -----------------------------------------------------------------------
 
@@ -1073,6 +1093,7 @@ class PaperAccount:
     ) -> RiskContext:
         """The facts for ``order``, leaving the order itself out of what is already committed."""
         book, symbol = self._book, order.symbol
+        settled_on = self._settled_on(now, self._day)
         price = price or self._expected_price(order)
         value = price * order.remaining
         exposure, sectors, reserved = self._committed(order)
@@ -1100,8 +1121,8 @@ class PaperAccount:
             peak_equity=book.peak_equity,
             free_cash=book.cash - reserved,
             held=held.quantity if held else 0,
-            sellable=self._sellable(symbol) if held else 0,
-            bought_this_session=held.bought_this_session if held else 0,
+            sellable=self._sellable(symbol, settled_on) if held else 0,
+            bought_this_session=self._unsettled(held, settled_on) if held else 0,
             sector=order.sector,
             # NSE and BSE shares of one company count together, or a second listing would double
             # the limit.
@@ -1144,13 +1165,22 @@ class PaperAccount:
     def _working(self) -> list[Order]:
         return [o for o in self._book.orders.values() if o.working]
 
-    def _sellable(self, symbol: str) -> int:
-        """Settled shares not already promised to a waiting sell."""
+    def _settled_on(self, now: datetime, day: date) -> date:
+        """The day whose settled shares an order for ``day`` can sell. An order from the evening is
+        for the next session, but the shares bought that day haven't settled yet."""
+        return day if self._rules is None else min(day, now.astimezone(IST).date())
+
+    def _unsettled(self, position: _Position, day: date) -> int:
+        """Shares that can't be sold on ``day``, because they were bought on it."""
+        return position.bought_this_session if day <= self._book.session else 0
+
+    def _sellable(self, symbol: str, day: date) -> int:
+        """Shares settled by ``day`` and not already promised to a waiting sell."""
         position = self._book.positions[symbol]
         promised = sum(
             o.remaining for o in self._working() if o.side == "SELL" and o.symbol == symbol
         )
-        return position.quantity - position.bought_this_session - promised
+        return position.quantity - self._unsettled(position, day) - promised
 
     def _equity(self) -> Decimal:
         return self._book.cash + sum((p.value for p in self._book.positions.values()), ZERO)
@@ -1607,6 +1637,7 @@ __all__ = [
     "IllegalTransition",
     "InstrumentRule",
     "KillSwitchView",
+    "OrderIdReused",
     "OrderPreview",
     "OrderRefused",
     "OrderTicket",

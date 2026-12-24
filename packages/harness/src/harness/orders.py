@@ -373,6 +373,16 @@ class Order:
         self.last_fill = sequence
         self.filled_at = None if session is None else close_of(session)
 
+    def is_for(self, ticket: OrderTicket) -> bool:
+        """Whether ``ticket`` asks for this same order, whatever its id."""
+        prices = [None if p is None else exact(p) for p in (ticket.price, ticket.trigger_price)]
+        return (self.symbol, self.side, self.quantity, self.order_type) == (
+            ticket.symbol.strip().upper(),
+            ticket.side,
+            ticket.quantity,
+            ticket.order_type,
+        ) and [self.price, self.trigger_price] == prices
+
     @property
     def working(self) -> bool:
         return self.state in WORKING

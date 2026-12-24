@@ -289,7 +289,7 @@ class Core:
         command, who = request.command, request.sender.caller()
         set_caller(who)
         if isinstance(command, PlaceOrder):
-            if (first := await self.paper.placed(command.ticket.client_order_id)) is not None:
+            if (first := await self.paper.placed(command.ticket)) is not None:
                 return first
             return await self.paper.place(command.ticket)
         if isinstance(command, CancelOrder):

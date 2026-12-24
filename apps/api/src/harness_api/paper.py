@@ -29,6 +29,7 @@ from harness.paper import (
     Clock,
     DomainEvent,
     FinishedOrders,
+    OrderIdReused,
     OrderTicket,
     OrderView,
     PaperAccount,
@@ -254,7 +255,10 @@ class PaperService:
         )
 
     async def place(self, ticket: OrderTicket) -> OrderView:
-        return await self.apply(lambda account: account.place_order(ticket), "order.place")
+        try:
+            return await self.apply(lambda account: account.place_order(ticket), "order.place")
+        except OrderIdReused as error:
+            raise ApiError(409, "conflict", str(error)) from error
 
     async def orders(
         self, limit: int, before: str | None = None
@@ -284,13 +288,18 @@ class PaperService:
         page = found[:limit]
         return page, page[-1].id if len(found) > limit else None
 
-    async def placed(self, key: str | None) -> OrderView | None:
+    async def placed(self, ticket: OrderTicket) -> OrderView | None:
         """The order that this idempotency key placed, also one the account has forgotten."""
+        key = ticket.client_order_id
         if self.repository is None or key is None:
             return None
         async with self._sessions() as session:
             order = await self.repository.placed(session, key)
-        return None if order is None else order.view(synthetic=self.provider.synthetic)
+        if order is None:
+            return None
+        if not order.is_for(ticket):
+            raise ApiError(409, "conflict", str(OrderIdReused()))
+        return order.view(synthetic=self.provider.synthetic)
 
     async def has_order(self, order_id: str) -> bool:
         async with self._sessions() as session:
