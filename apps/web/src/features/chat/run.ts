@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 
 import { ApiError, errorMessage, isAbort, type HarnessApi } from "@/api/client";
-import { keys } from "@/api/queries";
+import { keys, refreshBacktests } from "@/api/queries";
 import type { ChatEvent } from "@/api/types";
 
 import {
@@ -250,6 +250,6 @@ function announce(answer: MessageView | undefined): string {
 function refresh(queries: QueryClient, toolName: string): void {
   if (changesAccount(toolName)) void queries.invalidateQueries({ queryKey: keys.account });
   if (changesBacktests(toolName)) {
-    void queries.invalidateQueries({ queryKey: keys.backtests, exact: true });
+    void refreshBacktests(queries);
   }
 }

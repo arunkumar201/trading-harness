@@ -153,6 +153,17 @@ class Desk:
 
         await until(check)
 
+    async def rests(self, key: str) -> None:
+        """Until the job has ended or waits. Moving the clock during a look loses the next one."""
+
+        async def check() -> bool:
+            job = await self.queue.get(key)
+            if job is None or job.status is JobStatus.RUNNING:
+                return False
+            return job.status is not JobStatus.QUEUED or job.run_after > self.clock.now
+
+        await until(check)
+
     async def status(self) -> dict[str, Any]:
         (status,) = await daily_status(self.sessions, ["nse"], self.clock.now)
         return status
@@ -266,14 +277,17 @@ async def test_a_file_still_missing_at_8_the_next_day_raises_one_alert(desk: Des
         return LATE.labels("nse")._value.get()
 
     before = alerts()
-    desk.exchange.publish(*trading_days("nse", date(2026, 12, 14), date(2026, 12, 18)))
+    earlier = trading_days("nse", date(2026, 12, 14), date(2026, 12, 18))
+    desk.exchange.publish(*earlier)
     desk.at(MONDAY, 18)
     await desk.plan()
     desk.start_worker()
     desk.start_worker()
     await desk.waits("nse_daily:2026-12-21", "There is no file yet.")
     # The older sessions were all due as well. Their files are there, so they raise nothing.
-    await ended(desk.queue, "nse_daily:2026-12-18")
+    for day in earlier:  # two workers share them, so the last one may end first
+        await ended(desk.queue, f"nse_daily:{day}")
+        await desk.rests(f"nse_late:{day}")
     desk.clock.forward(minutes=1)
     assert (await ended(desk.queue, "nse_late:2026-12-18")).progress == {"late": False}
     assert alerts() == before
@@ -289,6 +303,7 @@ async def test_a_file_still_missing_at_8_the_next_day_raises_one_alert(desk: Des
     assert [(gap["day"], gap["status"]) for gap in status["gaps"]] == [(MONDAY, "missing")]
 
     # It goes on looking, and the alert stays a single one.
+    await desk.waits("nse_daily:2026-12-21", "There is no file yet.")
     desk.exchange.publish(MONDAY)
     desk.clock.forward(minutes=15)
     assert (await ended(desk.queue, "nse_daily:2026-12-21")).status is JobStatus.DONE

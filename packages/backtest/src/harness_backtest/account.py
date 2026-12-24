@@ -15,11 +15,12 @@ from harness.paper import PaperAccount
 from harness.risk import RiskContext
 
 from harness_backtest.bands import PriceBands
-from harness_backtest.charges import charges_for, earliest_day
+from harness_backtest.charges import broker_charges
 
 
 class DatedPaperAccount(PaperAccount):
-    """Charges by :mod:`harness_backtest.charges` (NSE delivery), whatever ``costs`` says.
+    """Charges by :mod:`harness_backtest.charges` (NSE delivery). ``costs`` only decides the
+    brokerage on top of them, and ``zero`` leaves out everything.
 
     Days before the table starts pay its first row, and the backtest report says so. The DP charge
     is taken once per stock per day, so a sale sent in parts pays it on the first part only.
@@ -44,9 +45,8 @@ class DatedPaperAccount(PaperAccount):
         return super()._context(order, *args, **kwargs)
 
     def _charges(self, side: Side, value: Decimal) -> Decimal:
-        day = max(self._book.session, earliest_day())
         dp = side == "SELL" and not self._sold_today(self._symbol)
-        return charges_for(day, side, value, dp=dp).total
+        return broker_charges(self._book.session, side, value, self.costs, dp=dp).total
 
     def _sold_today(self, symbol: str) -> bool:
         return any(

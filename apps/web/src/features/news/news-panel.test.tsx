@@ -1,13 +1,14 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ApiError } from "@/api/client";
-import type { EventsData, WorldEvent } from "@/api/types";
-import { renderPanel } from "@/test/render";
-import { useIntents } from "@/workspace/preferences";
+import type { EventFilter, EventImpact, EventsData, WorldEvent } from "@/api/types";
+import { renderPanel, SAMPLE_META } from "@/test/render";
+import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { chatQuestion, quotable } from "./event-text";
 import { NewsPanel } from "./index";
+import { useNewsSettings } from "./settings";
 
 const event = (id: string, extra: Partial<WorldEvent> = {}): WorldEvent => ({
   id,
@@ -18,17 +19,48 @@ const event = (id: string, extra: Partial<WorldEvent> = {}): WorldEvent => ({
   source: "Test Wire",
   url: `https://example.com/${id}`,
   occurred_at: "2026-12-22T05:00:00Z",
+  available_at: "2026-12-22T05:02:00Z",
+  linked_stocks: extra.impacts?.length ?? 0,
+  impacts: [],
   ...extra,
 });
+const impact = (symbol: string, extra: Partial<EventImpact> = {}): EventImpact => ({
+  symbol,
+  direction: "up",
+  strength: "medium",
+  reason: `Reason for ${symbol}`,
+  source_url: null,
+  ...extra,
+});
+const instruments = [
+  { symbol: "TCS", name: "TCS", sector: "IT", exchange: "NSE", isin: null },
+  { symbol: "ONGC", name: "ONGC", sector: "Energy", exchange: "NSE", isin: null },
+];
+const titles = () => screen.queryAllByText(/^Title /).map(({ textContent }) => textContent);
+/** Filters as the real one does. A sector is that of the stocks above. */
 const backend = (events: WorldEvent[], meta: Partial<EventsData["meta"]> = {}) => ({
-  getEvents: () =>
+  listInstruments: () => Promise.resolve({ instruments, meta: SAMPLE_META }),
+  getEvents: (_limit: number, filter: EventFilter = {}) =>
     Promise.resolve({
-      events,
+      events: events.filter(({ category, severity, impacts }) => {
+        const { symbols, sector } = filter;
+        const inSector = instruments.filter((stock) => stock.sector === sector);
+        return (
+          (!filter.category || category === filter.category) &&
+          (!filter.severity || severity === filter.severity) &&
+          (!symbols || impacts.some(({ symbol }) => symbols.includes(symbol))) &&
+          (!sector || impacts.some(({ symbol }) => inSector.some((s) => s.symbol === symbol)))
+        );
+      }),
       meta: { source: "WorldMonitor", as_of: null, health: "ok" as const, detail: "", ...meta },
     }),
 });
 
-afterEach(() => useIntents.setState({ chatDraft: null }));
+afterEach(() => {
+  useIntents.setState({ chatDraft: null });
+  useNewsSettings.setState({ stocks: "all" });
+  usePreferences.setState(usePreferences.getInitialState(), true);
+});
 
 it("shows the title, source, time, country and severity in words", async () => {
   renderPanel(<NewsPanel />, backend([event("a", { severity: "high" })]));
@@ -87,8 +119,103 @@ it("filters by category", async () => {
   expect(screen.getByText("Title b")).toBeVisible();
   await user.click(screen.getByRole("combobox", { name: "Category" }));
   await user.click(await screen.findByRole("option", { name: "Disaster" }));
-  await user.click(screen.getByRole("button", { name: "Show all categories" }));
+  await user.click(screen.getByRole("button", { name: "Show all news" }));
   expect(screen.getByText("Title a")).toBeVisible();
+});
+
+it("shows each linked stock with its reason, direction and strength", async () => {
+  const impacts = [
+    impact("TCS", { strength: "high", source_url: "https://example.com/why" }),
+    impact("ONGC", { direction: "down", source_url: "javascript:alert(1)" }),
+    impact("ITC", { direction: "unclear", strength: "low" }),
+  ];
+  const { user } = renderPanel(
+    <NewsPanel />,
+    backend([event("a", { impacts, linked_stocks: 1203, url: null }), event("b", { url: null })]),
+  );
+  const list = await screen.findByRole("list", { name: "Linked stocks: Title a" });
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map(({ textContent }) => textContent),
+  ).toEqual([
+    "TCS NSE Positive, strong link. Reason for TCS Source of this link (opens in a new tab)",
+    "ONGC NSE Negative, medium link. Reason for ONGC",
+    "ITC NSE Direction unclear, weak link. Reason for ITC",
+    "and 1,200 more stocks",
+  ]);
+  const link = screen.getByRole("link");
+  expect(link).toHaveAttribute("href", "https://example.com/why");
+  expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.queryByRole("list", { name: "Linked stocks: Title b" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show the ONGC NSE chart" }));
+  expect(usePreferences.getState().symbol).toBe("ONGC");
+});
+
+it.each([
+  `<script>alert(1)</script>`,
+  `<img src=x onerror="alert(1)">`,
+  `"><svg onload=alert(1)>`,
+  `</p></li></ul><iframe src="https://evil.example"></iframe>`,
+  `[click](javascript:alert(1)) &lt;b&gt;`,
+  `{{constructor.constructor("alert(1)")()}}`,
+])("shows a hostile title, source and reason as they are: %s", async (hostile) => {
+  const { container } = renderPanel(
+    <NewsPanel />,
+    backend([
+      event("a", {
+        title: hostile,
+        source: hostile,
+        country: hostile,
+        url: null,
+        impacts: [impact("TCS", { reason: hostile })],
+      }),
+    ]),
+  );
+  expect(await screen.findAllByText(hostile)).toHaveLength(4);
+  expect(container.querySelector("script, img, iframe, a, b, [onload], [onerror]")).toBeNull();
+});
+
+it("filters by my stocks, a sector and severity, and remembers the stocks", async () => {
+  usePreferences.setState({ watchlist: ["BSE:TCS"] });
+  const { user, unmount } = renderPanel(
+    <NewsPanel />,
+    backend([
+      event("tech", { impacts: [impact("TCS")] }),
+      event("oil", { impacts: [impact("ONGC")], severity: "high" }),
+      event("none"),
+    ]),
+  );
+  const pick = async (filter: string, option: string) => {
+    await user.click(screen.getByRole("combobox", { name: filter }));
+    await user.click(await screen.findByRole("option", { name: option }));
+  };
+  await screen.findByText("Title none");
+  await pick("Stocks", "My stocks");
+  await waitFor(() => expect(titles()).toEqual(["Title tech"]));
+  await pick("Stocks", "Energy");
+  await waitFor(() => expect(titles()).toEqual(["Title oil"]));
+  await pick("Severity", "Low");
+  expect(await screen.findByText("No news fits these filters")).toBeVisible();
+  unmount();
+  renderPanel(<NewsPanel />, backend([event("oil", { impacts: [impact("ONGC")] })]));
+  expect(await screen.findByRole("combobox", { name: "Stocks" })).toHaveTextContent("Energy");
+});
+
+it("says that the watchlist is empty instead of showing all news", async () => {
+  usePreferences.setState({ watchlist: [] });
+  useNewsSettings.setState({ stocks: "mine" });
+  const { user } = renderPanel(<NewsPanel />, backend([event("a")]));
+  expect(await screen.findByText("Your watchlist is empty")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Show all news" }));
+  expect(await screen.findByText("Title a")).toBeVisible();
+});
+
+it("goes on showing stored news while WorldMonitor is down", async () => {
+  renderPanel(<NewsPanel />, backend([event("a")], { health: "down", detail: "Timed out." }));
+  expect(await screen.findByText("Title a")).toBeVisible();
+  expect(screen.getByText("Down")).toBeVisible();
+  expect(screen.getByText("Timed out.")).toBeVisible();
 });
 
 it("says when WorldMonitor isn't connected, is down, or can't be asked", async () => {

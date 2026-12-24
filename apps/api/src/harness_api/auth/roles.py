@@ -29,6 +29,7 @@ VIEWER_TOOLS = frozenset(
         "get_stock_news",
         "get_event_impacts",
         "get_research_report",
+        "get_backtest",
         "list_research_runs",
         "get_paper_account",
         "get_paper_performance",

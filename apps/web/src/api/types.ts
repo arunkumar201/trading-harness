@@ -145,10 +145,36 @@ export type ScreenerData = From<"ScreenerData", never, { rows: ScreenerRow[]; me
 
 // News and events --------------------------------------------------------------------------------
 
-export type WorldEvent = From<
-  "Event",
-  "id" | "title" | "category" | "severity" | "country" | "source" | "url" | "occurred_at"
+/** Why an event bears on a stock. `reason` may quote the title, so it is untrusted text too. */
+export type EventImpact = From<
+  "EventImpactView",
+  "symbol" | "direction" | "strength" | "reason" | "source_url"
 >;
+
+export type WorldEvent = From<
+  "StoredEvent",
+  | "id"
+  | "title"
+  | "category"
+  | "severity"
+  | "country"
+  | "source"
+  | "url"
+  | "occurred_at"
+  | "available_at"
+  | "linked_stocks",
+  /** At most 8, the strongest first. `linked_stocks` counts them all. */
+  { impacts: EventImpact[] }
+>;
+
+/** What is left out isn't filtered. An empty list of symbols fits no event. */
+export interface EventFilter {
+  /** NSE tickers. News is about the company, so its BSE listing goes by the same ticker. */
+  symbols?: readonly string[] | undefined;
+  sector?: string | undefined;
+  category?: WorldEvent["category"] | undefined;
+  severity?: WorldEvent["severity"] | undefined;
+}
 
 export type EventsData = From<
   "EventList",
@@ -534,7 +560,10 @@ export type BacktestMetrics = From<
 export type CostBreakdown = From<
   "CostTotals",
   "brokerage" | "stt" | "exchange" | "sebi" | "gst" | "stamp_duty" | "slippage"
->;
+> & {
+  /** The depository charge on sales. Only runs through the paper account have it. */
+  dp?: number;
+};
 
 /** A day that lacks a value is left out before it gets here. */
 export type EquityPoint = From<
@@ -548,6 +577,36 @@ export type Fold = From<
   "fold" | "test_start" | "test_end" | "net_return" | "benchmark_return" | "net_sharpe"
 >;
 
+/** What happened to the orders of a run. The counts are by reason, in the backend's own words. */
+export interface BacktestFigures {
+  orders_filled: number;
+  orders_refused: Record<string, number>;
+  /** Accepted first, but never filled. */
+  orders_cancelled: Record<string, number>;
+  /** The day a risk limit stopped trading. */
+  stopped_on: string | null;
+}
+
+/** What a run was made of. Two runs with the same version of something used the same content. */
+export interface BacktestRunCard {
+  versions: { data: string; code: string; limits: string; charges: string };
+  /** The git commit of the backend. Null outside a clone. */
+  commit: string | null;
+  uncommitted: boolean | null;
+  result_hash: string;
+  spec: {
+    limits: From<
+      "RiskLimits-Output",
+      | "max_order_value"
+      | "max_position_pct"
+      | "max_sector_pct"
+      | "max_open_positions"
+      | "max_daily_loss"
+      | "max_drawdown_pct"
+    >;
+  };
+}
+
 export type BacktestReport = From<
   "BacktestReport",
   "warnings",
@@ -559,9 +618,39 @@ export type BacktestReport = From<
     folds: Fold[];
     meta: DataMeta;
   }
->;
+> & {
+  /** `paper` sent orders through the paper account. `quick`, or none, is the fast estimate. */
+  engine?: Api["BacktestReport"]["engine"];
+  /** The quick estimate has none of these three. */
+  strategy_version?: number | null;
+  figures?: BacktestFigures | null;
+  run_card?: BacktestRunCard | null;
+};
 
 export type BacktestRun = From<"BacktestRun", "id" | "created_at", { report: BacktestReport }>;
+
+/** What the backend answers when a run is asked for: the finished one, or none yet. */
+export interface BacktestStarted {
+  id: string;
+  run: BacktestRun | null;
+}
+
+export type BacktestState = Api["BacktestJob"]["state"];
+export const BACKTEST_STATES = [
+  "queued",
+  "running",
+  "done",
+  "failed",
+  "canceled",
+] as const satisfies readonly BacktestState[];
+
+/** A run without a report: it waits, runs, failed or was cancelled. */
+export type BacktestJob = From<
+  "BacktestJob",
+  "id" | "created_at" | "state" | "cancel_requested" | "error",
+  /** In sessions. */
+  { strategy: Strategy; progress: { done: number; total: number } }
+>;
 
 export type BacktestRunSummary = From<
   "BacktestRunSummary",
@@ -711,6 +800,18 @@ export type AuditEntry = From<
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
+
+// Layouts ----------------------------------------------------------------------------------------
+
+/**
+ * A saved screen. It holds no stock, watchlist or order. `panels` may name one that this version
+ * doesn't have. Read one from outside with `api/layout.ts`.
+ */
+export type Layout = From<
+  "Layout",
+  "version" | "name" | "panels" | "sizes",
+  { chart: From<"LayoutChart", "timeframe" | "style" | "indicators"> }
+>;
 
 // Chat -------------------------------------------------------------------------------------------
 

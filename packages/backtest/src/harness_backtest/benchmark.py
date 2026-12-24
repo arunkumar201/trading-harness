@@ -12,7 +12,7 @@ from datetime import date
 import numpy as np
 import pandas as pd
 
-from harness_backtest.charges import earliest_day, rates_on
+from harness_backtest.charges import BROKERAGE, earliest_day, rates_on
 
 REBALANCE = 21
 
@@ -24,6 +24,7 @@ def equal_parts(
     *,
     cash: float,
     slippage_bps: float,
+    costs: str = "zerodha",
 ) -> pd.Series[float]:
     """Daily returns of an even split of ``choices``, the stocks to choose from on each day.
 
@@ -48,7 +49,7 @@ def equal_parts(
         if wanted is not None and money > 0:
             buy = wanted & now
             target = np.where(buy, money / max(int(buy.sum()), 1), 0.0)
-            cost = _cost(day, target - worth, slippage_bps)
+            cost = _cost(day, target - worth, slippage_bps, costs)
             # The costs come out of what is bought. With nothing to buy they come out of the cash.
             kept = target * (1 - cost / money) if buy.any() else target
             cash = money - cost - kept.sum()
@@ -61,13 +62,16 @@ def equal_parts(
     return returns.fillna(0.0)
 
 
-def _cost(day: date, change: np.ndarray, slippage_bps: float) -> float:
+def _cost(day: date, change: np.ndarray, slippage_bps: float, costs: str) -> float:
+    slippage = float(np.abs(change).sum()) * slippage_bps / 10_000
+    if costs == "zero":
+        return slippage
     rates = rates_on(max(day, earliest_day()))
-    levies = (rates.exchange + rates.sebi) * (1 + rates.gst)
+    levies = (rates.exchange + rates.sebi + BROKERAGE[costs]) * (1 + rates.gst)
     bought, sold = change[change > 0].sum(), -change[change < 0].sum()
     return float(
         bought * float(rates.stt_buy + levies + rates.stamp_buy)
         + sold * float(rates.stt_sell + levies)
-        + (bought + sold) * slippage_bps / 10_000
+        + slippage
         + np.count_nonzero(change < 0) * float(rates.dp_per_sell)
     )

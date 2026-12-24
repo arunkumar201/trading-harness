@@ -5,10 +5,12 @@ import { setupOf } from "./setup";
 
 /** Everything needed to run the same test again. */
 export function RunCard({ run }: { run: BacktestRun }) {
+  const card = run.report.run_card;
   const rows = [
     ...setupOf(run.report).map(({ name, value }) => [name, value]),
     ["Run at", `${formatDateTime(run.created_at)} IST`],
     ["Run id", run.id],
+    ...(card ? [["Result hash", card.result_hash]] : []),
   ];
   return (
     <table className="data-table">

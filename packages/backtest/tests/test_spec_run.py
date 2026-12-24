@@ -1,0 +1,105 @@
+"""A spec run through the paper account, with the shape of the quick backtest's report."""
+
+from datetime import date
+from decimal import Decimal
+
+import pytest
+from harness.market import SyntheticProvider
+from harness.research import BacktestReport, BacktestSpec
+from harness.strategy.registry import StrategyEntry, StrategyRegistry
+from harness.tools import ToolError
+from harness_backtest import RankedStrategy, plan_run, run_spec
+from harness_backtest.charges import BROKERAGE, broker_charges
+from oq_backtest.costs import resolve_config
+
+SPEC = BacktestSpec(lookback=60)
+
+
+@pytest.fixture(scope="module")
+def report(source: SyntheticProvider) -> BacktestReport:
+    return run_spec(source, SPEC)
+
+
+def test_the_parts_of_the_report_agree(source: SyntheticProvider, report: BacktestReport) -> None:
+    assert (report.engine, report.strategy_version) == ("paper", 1)
+    costs = report.costs.model_dump()
+    assert report.metrics.total_cost_inr
+    assert sum(costs.values()) == pytest.approx(report.metrics.total_cost_inr, abs=0.01)
+    assert costs["dp"] > 0 and costs["brokerage"] == 0
+    last = report.equity[-1]
+    assert last.net == report.metrics.final_net_value
+    assert last.gross is not None and last.net is not None
+    assert last.gross - last.net == pytest.approx(report.metrics.total_cost_inr, abs=0.02)
+    assert report.folds and report.figures and report.run_card
+    assert BacktestReport.model_validate_json(report.model_dump_json()) == report
+
+
+def test_the_days_before_the_first_ranking_are_not_in_the_result(
+    source: SyntheticProvider, report: BacktestReport
+) -> None:
+    days = source.panel(["ZELQORA"])["close"].index
+    assert report.equity[0].date == days[60].date()
+    plan = plan_run(source, SPEC)
+    assert (plan.start, plan.sessions) == (report.equity[0].date, len(report.equity))
+    asked = run_spec(source, SPEC.model_copy(update={"start": days[0].date()}))
+    assert any("Trading starts on" in w for w in asked.warnings)
+
+
+def test_it_tells_how_far_it_is_and_can_be_stopped(source: SyntheticProvider) -> None:
+    seen: list[tuple[int, int]] = []
+
+    def tell(done: int, total: int) -> None:
+        seen.append((done, total))
+        if done == 5:
+            raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        run_spec(source, SPEC, on_session=tell)
+    total = plan_run(source, SPEC).sessions
+    assert seen == [(n, total) for n in range(1, 6)]
+
+
+def test_the_charges_are_those_of_the_broker(
+    source: SyntheticProvider, report: BacktestReport
+) -> None:
+    free = run_spec(source, SPEC.model_copy(update={"costs": "zero", "slippage_bps": 0}))
+    assert sum(free.costs.model_dump().values()) == 0
+    assert free.equity[-1].net == free.equity[-1].gross
+    assert any("Charges are turned off" in w for w in free.warnings)
+    assert any("Slippage is turned off" in w for w in free.warnings)
+    dear = run_spec(source, SPEC.model_copy(update={"costs": "full_service"}))
+    assert dear.costs.brokerage > 0
+    assert dear.metrics.total_cost_inr
+    assert sum(dear.costs.model_dump().values()) == pytest.approx(
+        dear.metrics.total_cost_inr, abs=0.01
+    )
+    first = [r.equity[1].benchmark for r in (free, report, dear)]
+    assert first == sorted(first, key=lambda value: -(value or 0)) and len(set(first)) == 3
+    # The same brokerage as the quick backtest.
+    for name, rate in BROKERAGE.items():
+        assert float(rate) == resolve_config(name).brokerage_rate
+    old = broker_charges(date(2020, 1, 1), "BUY", Decimal(100_000), "full_service")
+    assert old.brokerage == 500
+
+
+def test_the_same_run_has_the_same_fingerprint(source: SyntheticProvider) -> None:
+    first = plan_run(source, SPEC.model_copy(update={"symbols": ["zelqora ", "NIMBRASK"]}))
+    again = plan_run(source, SPEC.model_copy(update={"symbols": ["NIMBRASK", "ZELQORA"]}))
+    assert first.fingerprint == again.fingerprint
+    others = [SPEC, SPEC.model_copy(update={"top_n": 4}), SPEC.model_copy(update={"costs": "dhan"})]
+    assert len({first.fingerprint, *(plan_run(source, s).fingerprint for s in others)}) == 4
+    newer = StrategyRegistry(StrategyEntry("momentum", v, RankedStrategy) for v in (1, 2))
+    assert plan_run(source, SPEC, 1, newer).fingerprint == plan_run(source, SPEC).fingerprint
+    assert plan_run(source, SPEC, None, newer).fingerprint != plan_run(source, SPEC).fingerprint
+
+
+def test_a_large_account_is_told_that_its_money_stays_in_cash(source: SyntheticProvider) -> None:
+    large = run_spec(source, SPEC.model_copy(update={"initial_capital": 1e8}))
+    assert any("much of the money stayed in cash" in w for w in large.warnings)
+
+
+def test_a_spec_that_cannot_run_is_refused_before_the_run(source: SyntheticProvider) -> None:
+    with pytest.raises(ToolError, match="NOSUCH"):
+        plan_run(source, SPEC.model_copy(update={"symbols": ["NOSUCH"]}))
+    with pytest.raises(ToolError, match="earlier start"):
+        plan_run(source, SPEC.model_copy(update={"start": date(2025, 6, 20)}))

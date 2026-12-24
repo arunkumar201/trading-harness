@@ -1,8 +1,11 @@
 from datetime import timedelta
 
 import pytest
-from harness.strategy import BarView, LaterBar
+from harness.research import BacktestSpec
+from harness.strategy import BarView, LaterBar, Strategy
+from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.testing import FrameProvider, frame
+from harness.tools import ToolError
 
 PRICES = {"A": [100.0, 101.0, 102.0, 103.0]}
 
@@ -36,3 +39,20 @@ def test_a_view_that_is_kept_does_not_show_later_bars() -> None:
 
     assert bars.panel(["A"])["close"]["A"].tolist() == [100.0, 101.0]
     assert BarView(provider).panel(["A"])["close"]["A"].tolist() == [100.0, 101.0, 102.0]
+
+
+def test_a_strategy_is_found_by_name_and_version() -> None:
+    def make(spec: BacktestSpec) -> Strategy:
+        raise NotImplementedError
+
+    old, new = StrategyEntry("trend", 1, make), StrategyEntry("trend", 3, make)
+    registry = StrategyRegistry([new, old])
+    assert registry.get("trend") is new and registry.get("trend", 1) is old
+    with pytest.raises(ToolError, match=r"no version 2 of trend\. The newest is 3"):
+        registry.get("trend", 2)
+    with pytest.raises(ToolError, match="no strategy named magic"):
+        registry.get("magic")
+    with pytest.raises(ValueError, match="already registered"):
+        registry.register(StrategyEntry("trend", 1, make))
+    with pytest.raises(ValueError, match="1 or more"):
+        registry.register(StrategyEntry("trend", 0, make))

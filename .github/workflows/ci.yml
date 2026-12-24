@@ -19,7 +19,7 @@ env:
 jobs:
   python:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -106,6 +106,29 @@ jobs:
           name: browser-test-traces
           path: apps/web/test-results
           retention-days: 7
+
+  # A tenth of the full load for 30 seconds. Shared runners vary, so only a step that takes three
+  # times as long as in the stored run fails. docs/performance.md says how to read the table.
+  # The stored run is not from one of GitHub's machines, so a failure here doesn't stop a merge yet.
+  speed:
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+      - run: uv sync --locked --all-packages
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends postgresql redis-server
+      - run: uv run --locked --all-packages pytest -rs tests/load
+      - run: >-
+          uv run --locked --all-packages python tests/load/run.py --seconds 30 --scale 0.1
+          --check tests/load/baseline.json
 
   # Builds both images, starts the whole app with no keys and uses it.
   app:
