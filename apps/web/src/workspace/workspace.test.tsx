@@ -225,6 +225,22 @@ it("fills the ticket from a phrase and sends nothing", async () => {
   expect(placeOrder).not.toHaveBeenCalled();
 });
 
+const view = () => new URLSearchParams(location.search).get("view");
+const pages = () => within(screen.getByRole("navigation", { name: "Assistant pages" }));
+
+it("moves between the assistant's own pages", async () => {
+  wide(true);
+  const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());
+  await user.click(await screen.findByRole("button", { name: "Goals" }));
+  await user.click(pages().getByRole("button", { name: "Instructions" }));
+  expect(await screen.findByLabelText("Instructions")).toBeVisible();
+  expect(view()).toBe("assistant");
+  await user.click(pages().getByRole("button", { name: "Schedules" }));
+  expect(await screen.findByLabelText("What should it look at?")).toBeVisible();
+  await user.click(pages().getByRole("button", { name: "Chat" }));
+  expect(await screen.findByRole("region", { name: "Assistant" })).toBeVisible();
+});
+
 it("gives the window to the goals, from a new one to its first report", async () => {
   wide(true);
   const { user } = renderPanel(<Workspace onSignedOut={() => {}} />, sample());

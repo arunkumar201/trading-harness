@@ -35,6 +35,7 @@ class Turn:
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
     used_synthetic: bool = False
     results: list[ToolResult] = field(default_factory=list)
+    off: frozenset[str] = frozenset()  # tools the person switched off
 
     def say(self, text: str) -> None:
         if text:
@@ -57,6 +58,8 @@ class Turn:
             tool = self.runner.registry.get(call.name)
             if (why := refusal(caller(), tool)) is not None:
                 raise ToolError(why)
+            if call.name in self.off:
+                raise ToolError(f"You switched {call.name} off, under Assistant, Tools.")
             if self.gate.guards(tool):
                 give_back = self.gate.check(tool, call.arguments)
             outcome = await self.runner.run(call.name, call.arguments)

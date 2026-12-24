@@ -1,15 +1,15 @@
 import {
-  CheckIcon,
+  ChevronDownIcon,
   ChevronRightIcon,
-  CircleAlertIcon,
+  CircleCheckIcon,
+  CirclePauseIcon,
+  CircleXIcon,
   LoaderCircleIcon,
-  SquareIcon,
 } from "lucide-react";
 import { Fragment, useEffect, useId, useState } from "react";
 
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -20,9 +20,9 @@ import { isDraftTool, resultDraft, stepText, toolTitle } from "./tool-info";
 const MAX_RAW = 4000;
 const ICONS = {
   running: LoaderCircleIcon,
-  done: CheckIcon,
-  failed: CircleAlertIcon,
-  stopped: SquareIcon,
+  done: CircleCheckIcon,
+  failed: CircleXIcon,
+  stopped: CirclePauseIcon,
 } as const;
 const STATE_WORDS = {
   running: "Running",
@@ -41,51 +41,50 @@ export function ToolRow({
   isSaidBelow: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const detailsId = useId();
   const { result, state } = tool;
   const draft = resultDraft(tool);
   const Icon = ICONS[state];
   return (
     <li className="flex flex-col gap-1.5 py-0.5">
-      <Collapsible open={open} onOpenChange={setOpen}>
-        <CollapsibleTrigger asChild>
-          <button
-            type="button"
-            className="group flex min-h-6 w-full min-w-0 items-center gap-2 rounded-xs text-left text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <Icon
-              aria-hidden
-              className={cn(
-                "size-3.5 shrink-0",
-                state === "running" && "animate-spin text-primary",
-                state === "done" && "text-up",
-                state === "failed" && "text-destructive",
-              )}
-            />
-            <span className="min-w-0 truncate">{stepText(tool)}</span>{" "}
-            {state === "running" && <Elapsed />}
-            <span
-              className={cn(
-                state === "done" ? "sr-only" : state === "failed" && "text-destructive",
-              )}
-            >
-              {draft ? "Drafted" : STATE_WORDS[state]}
-            </span>
-            <ChevronRightIcon
-              aria-hidden
-              className={cn("size-3.5 shrink-0 transition-transform", open && "rotate-90")}
-            />
-          </button>
-        </CollapsibleTrigger>
-        {tool.error && <p className="pl-5.5 break-words text-destructive">{tool.error}</p>}
-        {state === "stopped" && (
-          <p className="pl-5.5 text-xs text-muted-foreground">
-            You stopped waiting. It may still have finished.
-          </p>
-        )}
-        <CollapsibleContent>
-          <Details tool={tool} isSaidBelow={isSaidBelow} />
-        </CollapsibleContent>
-      </Collapsible>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={open ? detailsId : undefined}
+        onClick={() => setOpen(!open)}
+        // Zelvara's tool row (tool-fallback.tsx).
+        className="group flex min-h-7 max-w-full min-w-0 items-center gap-2 self-start rounded-xs text-left text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Icon
+          aria-hidden
+          className={cn(
+            "size-4 shrink-0",
+            state === "running" && "animate-spin text-primary",
+            state === "done" && "text-up",
+            state === "failed" && "text-destructive",
+          )}
+        />
+        <span className={cn("min-w-0 truncate", state === "running" && "animate-pulse")}>
+          {stepText(tool)}
+        </span>{" "}
+        {state === "running" && <Elapsed />}
+        <span
+          className={cn(state === "done" ? "sr-only" : state === "failed" && "text-destructive")}
+        >
+          {draft ? "Drafted" : STATE_WORDS[state]}
+        </span>
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-4 shrink-0 transition-transform", !open && "-rotate-90")}
+        />
+      </button>
+      {tool.error && <p className="pl-5.5 break-words text-destructive">{tool.error}</p>}
+      {state === "stopped" && (
+        <p className="pl-5.5 text-xs text-muted-foreground">
+          You stopped waiting. It may still have finished.
+        </p>
+      )}
+      {open && <Details id={detailsId} tool={tool} isSaidBelow={isSaidBelow} />}
       {draft && <DraftCard draft={draft} synthetic={result?.synthetic ?? false} />}
       {result && !draft && isDraftTool(tool.name) && (
         <p className="text-destructive">
@@ -108,7 +107,15 @@ function Elapsed() {
 
 const SOURCES: Record<string, string> = { "harness-monitoring": "Your alerts" };
 
-function Details({ tool, isSaidBelow }: { tool: ToolCallView; isSaidBelow: boolean }) {
+function Details({
+  id,
+  tool,
+  isSaidBelow,
+}: {
+  id: string;
+  tool: ToolCallView;
+  isSaidBelow: boolean;
+}) {
   const [showRaw, setShowRaw] = useState(false);
   const rawId = useId();
   const { result } = tool;
@@ -116,7 +123,7 @@ function Details({ tool, isSaidBelow }: { tool: ToolCallView; isSaidBelow: boole
     ([, value]) => typeof value === "string" || typeof value === "number",
   );
   return (
-    <div className="mt-1 ml-1.5 flex flex-col gap-1.5 border-l pl-3.5 text-xs">
+    <div id={id} className="ml-1.5 flex flex-col gap-1.5 border-l pl-3.5 text-xs">
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5">
         <dt className="text-muted-foreground">Tool</dt>
         <dd>{toolTitle(tool.name)}</dd>

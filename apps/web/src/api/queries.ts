@@ -14,6 +14,7 @@ import type { HarnessApi } from "./client";
 import { useApi } from "./context";
 import type {
   AccountSnapshot,
+  AssistantWishes,
   AuditFilter,
   BacktestJob,
   BacktestSpec,
@@ -70,6 +71,7 @@ export const keys = {
   // Not under "brokers", which is asked again every minute.
   brokerPortfolio: (broker: string) => ["broker-portfolio", broker] as const,
   mcpKeys: ["mcp-keys"],
+  assistantSettings: ["assistant-settings"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -219,6 +221,23 @@ export const useBrokerPortfolio = (broker: string) => {
   return useQuery({
     queryKey: keys.brokerPortfolio(broker),
     queryFn: ({ signal }) => api.getBrokerPortfolio(broker, { signal }),
+  });
+};
+
+export const useAssistantSettings = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.assistantSettings,
+    queryFn: ({ signal }) => api.getAssistantSettings({ signal }),
+  });
+};
+
+export const useSaveAssistantSettings = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (wishes: AssistantWishes) => api.saveAssistantSettings(wishes),
+    onSuccess: (saved) => client.setQueryData(keys.assistantSettings, saved),
   });
 };
 
