@@ -20,6 +20,7 @@ from harness_api.audit import Audit
 from harness_api.forecasts import Models
 from harness_api.training.jobs import Asked, ModelJobs, first_day, training_data
 from harness_api.training.settings import LightGbmIntegration, read_moves
+from harness_api.worker.jobs.forecast import trading_days
 from harness_api.worker.queue import JobQueue, JobStatus, NewJob
 from harness_api.worker.runner import JobRunner
 from harness_market.session import EXTRA_HOLIDAYS, SPECIAL
@@ -289,6 +290,13 @@ def test_real_training_data_holds_the_stocks_that_left_and_the_special_sessions(
     assert data.survivorship_warning() is None
     assert len(data.delistings) > 0
     assert pd.Timestamp("2024-11-01") in data.sessions
+
+
+def test_a_special_session_without_prices_does_not_count() -> None:
+    priced = [date(2026, 1, 30), date(2026, 2, 2), date(2026, 11, 6)]
+    days = trading_days(SessionCalendar(), pd.DatetimeIndex(priced), date(2026, 11, 8))
+    assert date(2026, 2, 1) not in days
+    assert days[-2:] == [date(2026, 11, 6), date(2026, 11, 8)]  # the next one is still to come
 
 
 def test_prices_without_splits_are_refused() -> None:

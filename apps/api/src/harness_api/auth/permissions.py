@@ -28,6 +28,7 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /market/quotes",
             "GET /market/stream",
             "GET /market/announcements/{symbol}",
+            "GET /market/timeline/{symbol}",
             "GET /data/status",
             "GET /data/backfills",
             "GET /intelligence/events",
@@ -44,12 +45,20 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "backtest.run",
         "Markets and research",
-        "Run and stop backtests and research, and manage alerts",
+        "Run and stop backtests, research and lead rule tests, and manage alerts",
         _T,
         (
             "POST /research/backtests",
             "POST /research/backtests/{run_id}/cancel",
+            "POST /leads/rule-tests",
         ),
+    ),
+    Permission(
+        "lead_messages.change",
+        "Markets and research",
+        "Get the evening's stock leads by e-mail",
+        _T,
+        ("PUT /lead-messages",),
     ),
     Permission(
         "chat.use",
@@ -108,10 +117,11 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "order.place",
         "Paper trading",
-        "Place and cancel paper orders",
+        "Place, change and cancel paper orders",
         _T,
         (
             "POST /paper/orders",
+            "PATCH /paper/orders/{order_id}",
             "DELETE /paper/orders/{order_id}",
             "POST /paper/drafts/{draft_id}/confirm",
             "DELETE /paper/drafts/{draft_id}",
@@ -132,6 +142,14 @@ PERMISSIONS: tuple[Permission, ...] = (
         "Change the risk limits",
         _A,
         ("POST /paper/limits",),
+        recent_login=True,
+    ),
+    Permission(
+        "account.reset",
+        "Paper trading",
+        "Reset the practice account with other starting cash",
+        _A,
+        ("POST /paper/reset",),
         recent_login=True,
     ),
     Permission(

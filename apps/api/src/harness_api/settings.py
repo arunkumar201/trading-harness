@@ -135,6 +135,9 @@ class Settings(BaseSettings):
     # Made-up live prices for the real-time analysis, across all stocks. 0 turns them off.
     # Only used with the synthetic market provider. With Redis the market process makes them.
     live_sample_ticks_per_second: float = Field(default=40.0, ge=0, le=5000)
+    # Paper orders fill at those prices within seconds, also while the market is shut. Without it,
+    # or with real prices, they wait for the next close.
+    practice_fills: bool = True
 
     # Alerts, their messages and the forecast record: one SQLite file, whatever DATABASE_URL says.
     monitoring_db: Path = Path("data/monitoring.db")
@@ -151,6 +154,11 @@ class Settings(BaseSettings):
     market_data_dir: Path = Path("data/market")
     # With MARKET_PROVIDER=bhavcopy, the integration nse_prices is on until an operator changes it.
     market_sync: bool = True
+    # Load what companies told NSE each session evening. Off until someone has read NSE's terms.
+    announcements_sync: bool = False
+    # How many of the evening's leads are researched for each organisation. 0 turns it off.
+    # Not set: 3, and 0 where plans are sold, because each run counts in the customer's plan.
+    idea_desk_stocks: int | None = Field(default=None, ge=0, le=10)
 
     gemini_api_key: SecretStr | None = None
     gemini_model: str = "gemini-3.8-flash"
@@ -341,6 +349,12 @@ class Settings(BaseSettings):
         if isinstance(value, SecretStr):
             value = value.get_secret_value()
         return str(value) if value else None
+
+    @property
+    def idea_desk_runs(self) -> int:
+        if self.idea_desk_stocks is not None:
+            return self.idea_desk_stocks
+        return 3 if self.billing_provider == "none" else 0
 
     @property
     def alert_mail(self) -> EmailSettings:

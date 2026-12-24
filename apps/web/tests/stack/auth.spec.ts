@@ -392,7 +392,7 @@ for (const theme of ["light", "dark"] as const) {
         ["/account", "Two-step sign-in"],
         ["/account/sessions", "This browser"],
         ["/account/users", "asha (you)"],
-        ["/account/roles", "Place and cancel paper orders"],
+        ["/account/roles", "Place, change and cancel paper orders"],
       ] as const) {
         await page.goto(path);
         await expect(page.getByText(text).first()).toBeVisible();

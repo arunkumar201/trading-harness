@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness.connectors import MarketConnector
 from harness.market import DataMeta, SyntheticProvider
 from harness.tools import Tool, ToolError, ToolInput, ToolRegistry, ToolResult
 from harness.tools.testing import assert_tool_contract
@@ -41,13 +40,15 @@ from harness_research.news import NewsFeed, NewsItem
 from harness_research.types import RunRecord, RunStatus, Source
 from hostile_news import NewsWithOrders
 from langchain_core.language_models.fake_chat_models import FakeListChatModel
+from research_tools import app_tools
 from sqlalchemy.ext.asyncio import create_async_engine
 
 pytestmark = pytest.mark.asyncio
 
 PROVIDER = SyntheticProvider(end=date(2026, 12, 18))
 NEWS = SampleNews(today=date(2026, 12, 22))
-AGENTS = {"price", "market", "company", "news", "risk"}
+AGENTS = {s.name for s in SPECIALISTS}
+TEAM = len(AGENTS)
 SYMBOL = "ZELQORA"
 
 Answer = Callable[[str, list[dict[str, Any]]], str]
@@ -98,9 +99,7 @@ async def until(condition: Callable[[], bool]) -> None:
 class Tools:
     """The real registry, with a note of every call."""
 
-    registry: ToolRegistry = field(
-        default_factory=lambda: ToolRegistry([MarketConnector(PROVIDER)])
-    )
+    registry: ToolRegistry = field(default_factory=lambda: app_tools(PROVIDER))
     calls: list[str] = field(default_factory=list)
 
     async def run(self, name: str, arguments: dict[str, Any]) -> ToolResult:
@@ -164,21 +163,21 @@ async def test_without_a_model_the_report_lists_cited_facts(store: SqlRunStore) 
 async def test_researchers_run_side_by_side_and_the_reviewer_comes_last(
     store: SqlRunStore,
 ) -> None:
-    all_of_them = asyncio.Barrier(5)
+    all_of_them = asyncio.Barrier(TEAM)
 
     class Together(FakeModel):
         async def complete(self, system: str, prompt: str) -> Reply:
             if "You are the reviewer" not in system:
                 async with asyncio.timeout(5):
-                    await all_of_them.wait()  # only opens if all five are waiting at once
+                    await all_of_them.wait()  # only opens if all of them are waiting at once
             return await super().complete(system, prompt)
 
     model = Together()
     record = await finished(service(store, model))
-    assert record.report and len(record.report.claims) == 5
+    assert record.report and len(record.report.claims) == TEAM
     assert "You are the reviewer" in model.prompts[-1][0]
-    assert record.report.usage.model_calls == 6
-    assert record.report.usage.input_tokens == 600
+    assert record.report.usage.model_calls == TEAM + 1
+    assert record.report.usage.input_tokens == 100 * (TEAM + 1)
 
 
 async def test_the_question_reaches_the_researchers(store: SqlRunStore) -> None:
@@ -206,8 +205,8 @@ async def test_claims_without_a_real_source_or_figure_are_removed(store: SqlRunS
     report = record.report
     assert report and cited_ids_exist(record)
     assert {c.text for c in report.claims} == {"See this for more."}
-    assert sum("No source" in r for r in report.removed) == 10
-    assert sum("98765" in r for r in report.removed) == 5
+    assert sum("No source" in r for r in report.removed) == 2 * TEAM
+    assert sum("98765" in r for r in report.removed) == TEAM
     assert "evil.example" not in report.model_dump_json()
 
 
@@ -218,7 +217,7 @@ async def test_the_reviewer_can_drop_or_downgrade_but_not_add(store: SqlRunStore
                 {
                     "verdicts": [
                         {"claim": 1, "verdict": "unsupported"},
-                        {"claim": 2, "verdict": "opinion", "reason": "one day only"},
+                        {"claim": 3, "verdict": "opinion", "reason": "one day only"},
                         {"claim": 99, "verdict": "supported"},
                     ]
                 }
@@ -228,8 +227,9 @@ async def test_the_reviewer_can_drop_or_downgrade_but_not_add(store: SqlRunStore
     report = (await finished(service(store, FakeModel(strict)))).report
     assert report
     assert [(c.opinion, c.note) for c in report.claims] == [
-        (True, "one day only"),  # claim 2
-        *[(True, "Not reviewed.")] * 3,  # the others got no verdict
+        (True, "Rests on a forecast that is not proven. Not reviewed."),  # claim 2
+        (True, "one day only"),  # claim 3
+        *[(True, "Not reviewed.")] * (TEAM - 3),  # the others got no verdict
     ]
     assert any(r.startswith("The reviewer rejected it") for r in report.removed)
 
@@ -287,6 +287,8 @@ async def test_research_only_ever_calls_read_tools(store: SqlRunStore) -> None:
         "get_price_history",
         "get_market_overview",
         "get_company_announcements",
+        "run_backtest",
+        "get_stock_forecast",
     }
 
 
@@ -439,7 +441,7 @@ async def test_a_run_stops_at_its_limits(store: SqlRunStore, limits: Limits, wor
 
 
 async def test_calls_made_together_cannot_pass_the_token_limit(store: SqlRunStore) -> None:
-    model = FakeModel(wait=0.5)  # long enough for all five to ask while one call is out
+    model = FakeModel(wait=0.5)  # long enough for all of them to ask while one call is out
     limits = Limits(max_tokens=2500, max_output_tokens=1500)  # room for one call at a time
     record = await finished(service(store, model, limits=limits))
     assert len(model.prompts) <= 2
@@ -494,7 +496,7 @@ async def test_cancel_a_running_run(store: SqlRunStore) -> None:
     research = service(store, model)
     record, _ = await research.start(SYMBOL)
     worker = asyncio.create_task(research.run_one("worker-1"))
-    await until(lambda: len(model.prompts) == 5)
+    await until(lambda: len(model.prompts) == TEAM)
     await research.store.cancel(record.id)
     assert await asyncio.wait_for(worker, 2)
     ended = await research.store.get(record.id)
@@ -587,7 +589,7 @@ async def test_a_dead_workers_run_is_finished_without_repeating_work(store: SqlR
     research = service(store, first, lease_seconds=0.3)
     record, _ = await research.start(SYMBOL)
     worker = asyncio.create_task(research.run_one("worker-1"))
-    await until(lambda: len(first.prompts) == 6)
+    await until(lambda: len(first.prompts) == TEAM + 1)
     worker.cancel()
     await asyncio.gather(worker, return_exceptions=True)
     await asyncio.sleep(0.4)  # the lease lapses
@@ -599,7 +601,7 @@ async def test_a_dead_workers_run_is_finished_without_repeating_work(store: SqlR
     assert done and done.status is RunStatus.DONE and done.attempts == 2
     assert len(second.prompts) == 1 and "You are the reviewer" in second.prompts[0][0]
     assert tools.calls == []  # every fact came from the checkpoint
-    assert done.report and len(done.report.claims) == 5
+    assert done.report and len(done.report.claims) == TEAM
 
 
 async def test_the_worker_loop_runs_queued_work_until_stopped(store: SqlRunStore) -> None:
@@ -694,13 +696,24 @@ async def test_research_does_not_use_a_model_without_a_reply_cap(tmp_path: Path)
 async def test_build_research_with_a_langchain_model(tmp_path: Path) -> None:
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'wired.db'}")
     answer = claims(
-        ("The stock has price data.", ["price-1", "market-1", "company-1", "news-1", "risk-1"])
+        (
+            "The stock has price data.",
+            [
+                "price-1",
+                "market-1",
+                "company-1",
+                "news-1",
+                "risk-1",
+                "strategy-1",
+                "forecast-unproven-5",
+            ],
+        )
     )
     tools = Tools()
     research = build_research(
         engine,
         tools.run,
-        chat_model=CappedModel(responses=[answer] * 5 + ["not a review"]),
+        chat_model=CappedModel(responses=[answer] * TEAM + ["not a review"]),
         model_name="scripted",
         live_news=lambda: False,
     )
@@ -768,6 +781,8 @@ async def test_headline_claims_stay_opinions_even_when_the_reviewer_agrees(
         "company": False,
         "news": True,
         "risk": False,
+        "strategy": False,
+        "forecast": True,
     }
 
 
@@ -792,7 +807,7 @@ async def test_unadjusted_prices_give_no_changes_over_time(store: SqlRunStore) -
                 )
             )
 
-    registry = ToolRegistry([MarketConnector(Unadjusted(end=date(2026, 12, 18)))])
+    registry = app_tools(Unadjusted(end=date(2026, 12, 18)))
     record = await finished(service(store, None, tools=Tools(registry)))
     report = record.report
     assert report
@@ -838,7 +853,7 @@ async def test_a_resumed_run_asks_again_where_the_model_failed(store: SqlRunStor
     research = service(store, model, lease_seconds=0.3)
     record, _ = await research.start(SYMBOL)
     worker = asyncio.create_task(research.run_one("worker-1"))
-    await until(lambda: len(model.prompts) == 5)
+    await until(lambda: len(model.prompts) == TEAM)
     worker.cancel()
     await asyncio.gather(worker, return_exceptions=True)
     await asyncio.sleep(0.4)

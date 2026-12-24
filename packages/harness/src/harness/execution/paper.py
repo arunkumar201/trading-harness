@@ -7,9 +7,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import Decimal
 
-from oq_core.calendar import NSE_CLOSE, NSE_OPEN
-
-from harness.calendar import IST, SessionCalendar
+from harness.calendar import IST, SessionCalendar, close_of, open_of
 from harness.domain import Clock, InstrumentId, Price, Quality, Quantity, Quote, as_utc
 from harness.execution.adapter import (
     BlockedFill,
@@ -222,12 +220,11 @@ class PaperExecution:
 
     def _session_of(self, placed_at: datetime) -> tuple[datetime, datetime]:
         """Opening and closing time of the session an order placed then is for, in UTC."""
-        local = as_utc(placed_at).astimezone(IST)
-        day = local.date()
-        if local.time() >= NSE_CLOSE or not self._calendar.is_session(day):
+        placed_at = as_utc(placed_at)
+        day = placed_at.astimezone(IST).date()
+        if not self._calendar.is_session(day) or placed_at >= close_of(day):
             day = self._calendar.next_session(day)
-        opens, closes = (datetime.combine(day, at, IST) for at in (NSE_OPEN, NSE_CLOSE))
-        return as_utc(opens), as_utc(closes)
+        return as_utc(open_of(day)), as_utc(close_of(day))
 
 
 def _plain(ask: Ask) -> Answer:

@@ -32,6 +32,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from harness_api.ai.ledger import Ledger, Prices, paid_by
 from harness_api.ai.research import ResearchPolicy, feature_of
 from harness_api.ai.tracing import keep_in_house
+from harness_api.alert_events import AlertEvents
 from harness_api.alert_targets import AlertTargets
 from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
 from harness_api.assistant_memory import AssistantMemory
@@ -54,7 +55,9 @@ from harness_api.chat.agent import Agent
 from harness_api.chat.attachments import AttachmentStore, FileLimits
 from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
+from harness_api.chat.leads_tool import LeadConnector
 from harness_api.chat.proposals import ProposalConnector
+from harness_api.chat.screen_tool import ScreenConnector
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller, set_caller
@@ -77,8 +80,13 @@ from harness_api.goal_runs import RULES, GoalRuns, GoalTools
 from harness_api.goals import Goals
 from harness_api.guide import Guide
 from harness_api.http import dumps
+from harness_api.ideas import IdeaStore
 from harness_api.integrations.parts import Connectors
 from harness_api.integrations.switches import Switches
+from harness_api.intraday import fill_orders, sample_trades
+from harness_api.lead_messages import LeadMessages
+from harness_api.lead_tests import LeadTests
+from harness_api.leads import LeadStore
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.mail import Mail
@@ -96,6 +104,7 @@ from harness_api.settings import Settings
 from harness_api.store import BacktestStore, ConversationStore
 from harness_api.telemetry import trace_id, traced
 from harness_api.tenancy import across, current_organisation, enter
+from harness_api.timeline import StockTimeline
 from harness_api.worker.queue import JobQueue
 from harness_api.world_events import EventStore
 from harness_api.worldmonitor.connector import WorldMonitorConnector
@@ -154,6 +163,10 @@ class Services:
     runner: ToolRunner
     brokers: BrokerConnections
     goals: Goals
+    leads: LeadStore
+    ideas: IdeaStore
+    lead_tests: LeadTests
+    lead_messages: LeadMessages
     goal_runs: GoalRuns
     mcp_keys: McpKeys
     mcp: StreamableHTTPSessionManager
@@ -294,7 +307,14 @@ async def build_services(
         if settings.redis_url
         else None
     )
+    prices = await live_prices(
+        provider,
+        settings.live_sample_ticks_per_second,
+        settings.redis_url.get_secret_value() if settings.redis_url else None,
+    )
+    trades = sample_trades(provider, settings, prices, overrides.clock)
     paper_options: dict[str, Any] = {
+        "trades": trades,
         "clock": overrides.clock,
         "draft_minutes": settings.draft_minutes,
         "on_commit": relay.wake if relay is not None else lambda: None,
@@ -350,15 +370,16 @@ async def build_services(
     registry.register(StoredPaperConnector(papers.ours, provider))
     registry.register(worldmonitor)
     registry.switch_off(worldmonitor.name)
-    announcements = AnnouncementStore(clock=overrides.clock)
+    announcements = AnnouncementStore(clock=overrides.clock, samples=provider.synthetic)
     registry.register(AnnouncementsConnector(announcements))
-    prices = await live_prices(
-        provider,
-        settings.live_sample_ticks_per_second,
-        settings.redis_url.get_secret_value() if settings.redis_url else None,
-    )
     analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(QuoteConnector(analysis))
+    world_events = EventStore(sessions, provider)
+    registry.register(
+        StockTimeline(
+            provider, announcements, worldmonitor, world_events, live=live, clock=overrides.clock
+        )
+    )
     # Off until its switch says otherwise. ``get_quote`` above stays.
     registry.register(AnalysisConnector(analysis))
     registry.switch_off(AnalysisConnector.name)
@@ -386,6 +407,9 @@ async def build_services(
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
     registry.register(ProposalConnector(provider))
+    registry.register(ScreenConnector(provider))
+    leads = LeadStore(sessions)
+    registry.register(LeadConnector(leads, provider))
     brokers = BrokerConnections(
         sessions,
         audit,
@@ -418,6 +442,7 @@ async def build_services(
         chat_model=model,
         model_name=settings.gemini_model,
         live_news=lambda: integrations.is_on("worldmonitor") and not worldmonitor.on_sample,
+        sample_news=provider.synthetic,
         trace_id=trace_id,
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,
@@ -485,6 +510,19 @@ async def build_services(
             more_rules=rules,
         )
 
+    async def goal_agent(off: frozenset[str]) -> Agent:
+        """With the goal owner's instructions and facts. The rules of a goal come last and win."""
+        assert model is not None  # noqa: S101 - only offered with a model, below
+        user = caller().user
+        own = await assistant_settings.tailored(user)
+        words = (own[2] if own else "") + await assistant_memory.rules(user)
+        return Agent(
+            model,
+            lambda: [tool for tool in goal_tools.tools() if tool.name not in off],
+            **agent_options,
+            more_rules=words + RULES,
+        )
+
     attachments = AttachmentStore(
         sessions,
         FileLimits(
@@ -545,21 +583,31 @@ async def build_services(
         runner=runner,
         brokers=brokers,
         goals=Goals(sessions, audit, clock=overrides.clock),
+        leads=leads,
+        ideas=IdeaStore(sessions),
+        lead_tests=LeadTests(
+            JobQueue(sessions),
+            provider,
+            announcements,
+            before_run=limits.backtest,
+            code_version=settings.code_version,
+        ),
+        lead_messages=LeadMessages(
+            sessions,
+            audit,
+            logins,
+            leads,
+            mail,
+            synthetic=provider.synthetic,
+            app_url=settings.public_url,
+            clock=overrides.clock,
+        ),
         goal_runs=GoalRuns(
             sessions,
             audit,
             billing,
             goal_tools,
-            (
-                lambda off: Agent(
-                    model,
-                    lambda: [tool for tool in goal_tools.tools() if tool.name not in off],
-                    **agent_options,
-                    more_rules=RULES,
-                )
-            )
-            if model is not None
-            else None,
+            goal_agent if model is not None else None,
             tools_off=tools_off,
             seconds=settings.chat_total_timeout_seconds,
             needs_two_step=logins.needs_two_step,
@@ -570,7 +618,7 @@ async def build_services(
         mcp=mcp_sessions(runner, limits, result_chars=settings.chat_tool_result_chars),
         announcements=announcements,
         worldmonitor=worldmonitor,
-        world_events=EventStore(sessions, provider),
+        world_events=world_events,
         papers=papers,
         other_accounts=OtherAccounts(papers, organisations),
         backtests=backtests,
@@ -595,10 +643,23 @@ async def build_services(
         _warm_up(services)
     if feeding is not None:
         _in_background(services, feeding)
+    if trading and core is None and trades is not None:
+        _in_background(services, fill_orders(papers.opened))
     if alerts is not None:
         await alerts.start()
         watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)
         _in_background(services, watch.run())
+        events = AlertEvents(
+            alerts,
+            sessions,
+            announcements=announcements,
+            papers=papers,
+            synthetic=provider.synthetic,
+            clock=overrides.clock,
+        )
+        _in_background(services, events.run())
+    if trading and mail.on:
+        _in_background(services, services.lead_messages.run())
     return services
 
 

@@ -42,6 +42,7 @@ import {
   testResult,
 } from "./integration-shapes";
 import { goalList, goalReport, goalRuns } from "./goal-shapes";
+import { ideaBriefs, leadRecord, leadRuleTest, leads, leadMessages } from "./lead-shapes";
 import { layout, layoutList, savedWatchlist, workspaceState } from "./layout-shapes";
 import { macroDetail, macroList } from "./macro-shapes";
 import {
@@ -60,6 +61,7 @@ import {
   marketOverview,
   marketRegime,
   servicesData,
+  stockTimeline,
 } from "./market-shapes";
 import {
   accountSnapshot,
@@ -238,6 +240,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       if (tickers) query.set("symbols", tickers.join(","));
       return http.json(`/api/v1/market/announcements?${query}`, announcementFeed, { signal });
     },
+    getTimeline: (symbol, { signal } = {}) =>
+      http.json(`/api/v1/market/timeline/${id(symbol)}`, stockTimeline, { signal }),
     getImpacts: (ticker, { signal } = {}) =>
       http.json(
         `/api/v1/intelligence/impacts?limit=${IMPACTS}${ticker === null ? "" : `&symbol=${id(ticker)}`}`,
@@ -306,6 +310,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       }),
     getDrafts: ({ signal } = {}) => http.json("/api/v1/paper/drafts", draftList, { signal }),
     dismissDraft: (draft) => http.send(`/api/v1/paper/drafts/${id(draft)}`, { method: "DELETE" }),
+    modifyOrder: (order, change) =>
+      http.json(`/api/v1/paper/orders/${id(order)}`, orderView, {
+        method: "PATCH",
+        body: change satisfies RequestBody<"ModifyOrderRequest">,
+      }),
     cancelOrder: (order) =>
       http.json(`/api/v1/paper/orders/${id(order)}`, orderView, { method: "DELETE" }),
     setKillSwitch: (engaged, reason) =>
@@ -317,6 +326,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/paper/trading-state", accountSnapshot, {
         method: "POST",
         body: { state, reason } satisfies RequestBody<"TradingStateRequest">,
+      }),
+    resetAccount: (startingCash, reason) =>
+      http.json("/api/v1/paper/reset", accountSnapshot, {
+        method: "POST",
+        body: { starting_cash: startingCash, reason } satisfies RequestBody<"ResetAccountRequest">,
       }),
 
     listLayouts: async ({ signal } = {}) =>
@@ -369,6 +383,23 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getConversation: (chat, { signal } = {}) =>
       http.json(`/api/v1/chat/conversations/${id(chat)}`, conversation, { signal }),
 
+    getLeads: ({ signal } = {}) => http.json("/api/v1/leads", leads, { signal }),
+    getIdeas: ({ signal } = {}) => http.json("/api/v1/ideas", ideaBriefs, { signal }),
+    getLeadRecord: ({ signal } = {}) => http.json("/api/v1/leads/record", leadRecord, { signal }),
+    getLeadMessages: ({ signal } = {}) =>
+      http.json("/api/v1/lead-messages", leadMessages, { signal }),
+    setLeadMessages: (choice) =>
+      http.json("/api/v1/lead-messages", leadMessages, {
+        method: "PUT",
+        body: choice satisfies RequestBody<"LeadMessagesRequest">,
+      }),
+    testLeadRule: (rule) =>
+      http.json("/api/v1/leads/rule-tests", leadRuleTest, {
+        method: "POST",
+        body: { rule } satisfies RequestBody<"LeadRuleRequest">,
+      }),
+    getLeadRuleTest: (test, { signal } = {}) =>
+      http.json(`/api/v1/leads/rule-tests/${id(test)}`, leadRuleTest, { signal }),
     listGoals: ({ signal } = {}) => http.json("/api/v1/goals", goalList, { signal }),
     createGoal: (goal) =>
       http.json("/api/v1/goals", goalList, {

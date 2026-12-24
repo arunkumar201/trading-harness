@@ -305,13 +305,23 @@ export type ScreenerRow = From<
   | "last"
   | "change_pct"
   | "volume"
+  | "volume_ratio"
+  | "delivery_pct"
   | "rsi_14"
   | "sma_50"
   | "high_52w"
   | "low_52w"
 >;
 
-export type ScreenerData = From<"ScreenerData", never, { rows: ScreenerRow[]; meta: DataMeta }>;
+/** What institutions bought less what they sold in the whole market, in crore rupees. */
+export type MarketFlows = From<"MarketFlows", "fii_net_cr" | "dii_net_cr">;
+
+/** `flows` is null when none are loaded. */
+export type ScreenerData = From<
+  "ScreenerData",
+  never,
+  { rows: ScreenerRow[]; flows: MarketFlows | null; meta: DataMeta }
+>;
 
 // News and events --------------------------------------------------------------------------------
 
@@ -351,7 +361,11 @@ export interface EventFilter {
 export type EventsData = From<
   "EventList",
   never,
-  { events: WorldEvent[]; meta: From<"EventsMeta", "source" | "as_of" | "health" | "detail"> }
+  {
+    events: WorldEvent[];
+    // Every answer of the backend must have `synthetic`: http/market-shapes.ts refuses one without.
+    meta: From<"EventsMeta", "source" | "as_of" | "health" | "detail"> & { synthetic?: boolean };
+  }
 >;
 
 /** `category`, `subject` and `attachment` are outside text: show them as plain text only. */
@@ -366,7 +380,10 @@ export type AnnouncementsData = From<
   "symbol",
   {
     announcements: Announcement[];
-    meta: From<"AnnouncementsMeta", "source" | "as_of" | "synthetic" | "rejected" | "issues">;
+    meta: From<
+      "AnnouncementsMeta",
+      "source" | "as_of" | "synthetic" | "rejected" | "issues" | "loaded"
+    >;
   }
 >;
 
@@ -377,6 +394,22 @@ export type AnnouncementFeed = From<
   "AnnouncementFeed",
   "more",
   { announcements: FeedAnnouncement[]; meta: AnnouncementsData["meta"] }
+>;
+
+/** `title`, `detail`, `source` and `url` are outside text: show them as plain text only. */
+export type TimelineItem = From<
+  "TimelineItem",
+  "id" | "kind" | "date" | "time" | "title" | "detail" | "source" | "url" | "synthetic"
+>;
+
+/** Announcements, linked news and large price moves of one stock, newest first. */
+export type StockTimeline = From<
+  "StockTimeline",
+  "symbol" | "more",
+  {
+    items: TimelineItem[];
+    meta: From<"TimelineMeta", "as_of" | "days" | "large_move_pct" | "synthetic" | "issues">;
+  }
 >;
 
 /** One rule, written by hand, that ties a headline to stocks. `direction` 0 is unclear. */
@@ -880,6 +913,23 @@ export interface BacktestFigures {
   orders_cancelled: Record<string, number>;
   /** The day a risk limit stopped trading. */
   stopped_on: string | null;
+  /**
+   * Every session, if a risk limit stopped the run before its end. The report's `metrics` are then
+   * about the days up to `stopped_on` only. Runs from before this was told apart have none.
+   */
+  whole_period?: BacktestPeriod | null;
+}
+
+export interface BacktestPeriod {
+  from: string;
+  to: string;
+  sessions: number;
+  metrics: {
+    annual_return: number | null;
+    sharpe: number | null;
+    max_drawdown: number | null;
+    final_value: number | null;
+  };
 }
 
 /** What a run was made of. Two runs with the same version of something used the same content. */
@@ -998,7 +1048,15 @@ export interface OrderView extends From<
 > {
   /** The exact state behind `status`, from a backend that sends it. */
   state?: Api["OrderState"] | null;
+  /** Where it is tried next, or where it filled, and on which day. Null when that isn't known. */
+  fills_in?: FillsIn | null;
+  fills_on?: string | null;
+  /** True when its prices are made up. */
+  synthetic?: boolean | null;
 }
+
+/** At a session's close, at a trade during the day, or in a practice session of sample prices. */
+export type FillsIn = NonNullable<Api["OrderView"]["fills_in"]>;
 
 /** Newest first. `next_cursor` asks for the page after this one, and is null on the last. */
 export type OrderPage = From<"OrderList", "next_cursor", { orders: OrderView[] }>;
@@ -1018,6 +1076,13 @@ export interface OrderDraft {
 export interface DraftList {
   drafts: OrderDraft[];
   synthetic: boolean;
+}
+
+/** What to change of a waiting order. */
+export interface OrderChange {
+  quantity?: number;
+  price?: Money;
+  trigger_price?: Money;
 }
 
 /** Shares bought today can't be sold until the next session (T+1): see `sellable_quantity`. */
@@ -1055,6 +1120,10 @@ export type AccountSnapshot = From<
   | "synthetic"
   | "as_of",
   {
+    /** Where an order placed now is tried first. */
+    fills_in?: FillsIn;
+    /** When the account last started again. Null when it never did. */
+    reset_at?: string | null;
     positions: Position[];
     orders: OrderView[];
     limits: RiskLimits;
@@ -1449,3 +1518,151 @@ export type Goal = From<
 export type GoalList = From<"GoalList", "most_active", { goals: Goal[] }>;
 
 export type NewGoal = From<"GoalRequest", "text" | "at" | "weekdays" | "ends_on">;
+
+// Daily leads ------------------------------------------------------------------------------------
+
+export type LeadSource = From<"Source", "title" | "url">;
+
+export type Lead = From<
+  "LeadView",
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "rank"
+  | "rules"
+  | "reasons"
+  | "against"
+  | "close"
+  | "invalid_below",
+  { sources: LeadSource[] }
+>;
+
+/** `day` is the session the list was picked from. Null: nothing is saved yet. */
+export type Leads = From<
+  "LeadsView",
+  "day" | "synthetic" | "recorded_at" | "unlisted_day" | "issues",
+  { leads: Lead[] }
+>;
+
+export type LeadResult = From<
+  "LeadResult",
+  "horizon" | "status" | "ended_on" | "return_pct" | "average_pct"
+>;
+
+export type LeadRecordRow = From<
+  "LeadRecordRow",
+  | "day"
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "rank"
+  | "rules"
+  | "close"
+  | "invalid_below"
+  | "broken",
+  { results: LeadResult[] }
+>;
+
+export type LeadRule = Api["LeadRuleRequest"]["rule"];
+
+export type LeadRuleResult = From<
+  "LeadRuleResult",
+  | "horizon"
+  | "leads"
+  | "lead_days"
+  | "open"
+  | "without_result"
+  | "beat_average_pct"
+  | "mean_return_pct"
+  | "mean_average_pct"
+  | "difference_pct"
+  | "error_pct"
+>;
+
+export type LeadRuleReport = From<
+  "LeadRuleReport",
+  | "synthetic"
+  | "first"
+  | "last"
+  | "days"
+  | "quiet_days"
+  | "stocks"
+  | "charges"
+  | "needed"
+  | "cautions",
+  { results: LeadRuleResult[] }
+>;
+
+/** How a rule did on past prices. `report` is there once `state` is done. */
+export type LeadRuleTest = From<
+  "LeadRuleTest",
+  "id" | "rule" | "state" | "error",
+  { report: LeadRuleReport | null }
+>;
+
+export type LeadTotal = From<
+  "LeadTotal",
+  | "horizon"
+  | "finished"
+  | "open"
+  | "without_result"
+  | "beat_average"
+  | "mean_return_pct"
+  | "mean_average_pct"
+  | "enough"
+>;
+
+export type LeadRecord = From<
+  "LeadRecordView",
+  "synthetic" | "needed" | "count",
+  { totals: LeadTotal[]; rows: LeadRecordRow[] }
+>;
+
+export type IdeaPoint = From<
+  "IdeaPoint",
+  "text" | "opinion" | "synthetic",
+  { sources: LeadSource[] }
+>;
+
+/** One of the top leads with what its research found. `why_not` says why there is none. */
+export type Idea = From<
+  "Idea",
+  | "rank"
+  | "lead_rank"
+  | "instrument_id"
+  | "symbol"
+  | "name"
+  | "close"
+  | "invalid_below"
+  | "reasons"
+  | "against"
+  | "why_not"
+  | "proven_for"
+  | "proven_against"
+  | "unknown"
+  | "notes"
+  | "synthetic",
+  { speaks_for: IdeaPoint[]; speaks_against: IdeaPoint[]; facts: IdeaPoint[] }
+>;
+
+/** The evening brief. `stocks` is how many leads are researched, and 0 means that none are. */
+export type IdeaBriefs = From<
+  "IdeaBriefView",
+  "synthetic" | "stocks" | "waiting_day",
+  {
+    brief: From<
+      "IdeaBrief",
+      "day" | "synthetic" | "made_at" | "analysed",
+      { ideas: Idea[] }
+    > | null;
+  }
+>;
+
+/** Whether this person gets the evening's leads by e-mail. */
+export type LeadMessages = From<
+  "LeadMessagesView",
+  "on" | "when_empty" | "available" | "email",
+  { last: From<"LeadMessage", "day" | "sent"> | null }
+>;
+
+export type LeadMessagesChoice = RequestBody<"LeadMessagesRequest">;

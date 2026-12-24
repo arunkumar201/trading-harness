@@ -46,6 +46,7 @@ async def test_services_and_tools(client: Client) -> None:
         "paper",
         "worldmonitor",
         "announcements",
+        "timeline",
         "analysis",
         "quotes",
         "analyst",
@@ -55,6 +56,8 @@ async def test_services_and_tools(client: Client) -> None:
         "forecasts",
         "models",
         "proposals",
+        "screener",
+        "leads",
         "brokers",
         "skills",
     }
@@ -86,6 +89,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_stock_news",
         "get_event_impacts",
         "get_company_announcements",
+        "get_stock_timeline",
         "get_quote",
         "get_stock_forecast",
         "get_forecast_rankings",
@@ -95,6 +99,9 @@ async def test_services_and_tools(client: Client) -> None:
         "get_analysis_events",
         "propose_alert",
         "propose_watchlist_change",
+        "screen_stocks",
+        "get_daily_leads",
+        "get_lead_record",
         "load_skill",
         "propose_schedule",
         "propose_memory",
@@ -171,7 +178,7 @@ async def test_market_screener(client: Client) -> None:
     row = found["rows"][0]
     assert set(row) == {
         *("symbol", "name", "sector", "last", "change_pct", "volume"),
-        *("rsi_14", "sma_50", "high_52w", "low_52w"),
+        *("volume_ratio", "delivery_pct", "rsi_14", "sma_50", "high_52w", "low_52w"),
     }
     bars = (await client.get(f"/api/v1/market/bars/{row['symbol']}?days=30")).json()["bars"]
     assert (row["last"], row["volume"]) == (bars[-1]["close"], bars[-1]["volume"])
@@ -223,8 +230,8 @@ async def test_errors_have_one_shape(client: Client, path: str, status: int, cod
 
 async def test_events_without_worldmonitor(client: Client) -> None:
     body = (await client.get("/api/v1/intelligence/events")).json()
-    assert body["events"] == []
-    assert body["meta"]["health"] == "not_configured" and body["meta"]["as_of"] is None
+    assert body["events"] and body["meta"]["synthetic"] is True
+    assert body["meta"]["health"] == "not_configured" and "made up" in body["meta"]["source"]
 
 
 async def test_events(connect: Connect) -> None:
@@ -236,6 +243,7 @@ async def test_events(connect: Connect) -> None:
             "as_of": "2026-12-22T09:01:00+00:00",
             "health": "ok",
             "detail": "Connected.",
+            "synthetic": False,
         }
 
 
@@ -545,6 +553,13 @@ def test_openapi_covers_the_contract() -> None:
         "POST /api/v1/preferences/layouts",
         "DELETE /api/v1/preferences/layouts",
         "GET /api/v1/preferences/watchlist",
+        "GET /api/v1/leads",
+        "GET /api/v1/leads/record",
+        "GET /api/v1/ideas",
+        "POST /api/v1/leads/rule-tests",
+        "GET /api/v1/leads/rule-tests/{test_id}",
+        "GET /api/v1/lead-messages",
+        "PUT /api/v1/lead-messages",
         "POST /api/v1/preferences/watchlist",
         "GET /api/v1/preferences/workspace",
         "POST /api/v1/preferences/workspace",
@@ -564,6 +579,7 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/market/stream",
         "GET /api/v1/market/announcements",
         "GET /api/v1/market/announcements/{symbol}",
+        "GET /api/v1/market/timeline/{symbol}",
         "GET /api/v1/intelligence/events",
         "GET /api/v1/intelligence/impacts",
         "POST /api/v1/research/backtests",
@@ -583,10 +599,12 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/paper/orders",
         "GET /api/v1/paper/drafts",
         "POST /api/v1/paper/orders",
+        "PATCH /api/v1/paper/orders/{order_id}",
         "DELETE /api/v1/paper/orders/{order_id}",
         "POST /api/v1/paper/kill-switch",
         "POST /api/v1/paper/trading-state",
         "POST /api/v1/paper/limits",
+        "POST /api/v1/paper/reset",
         "POST /api/v1/paper/drafts/{draft_id}/confirm",
         "DELETE /api/v1/paper/drafts/{draft_id}",
         "POST /api/v1/chat",

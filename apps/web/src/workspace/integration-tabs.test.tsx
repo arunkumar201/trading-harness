@@ -106,7 +106,16 @@ it("is pinned, moved and hidden like any other tab, and a layout keeps that", as
   const list = within(await screen.findByRole("list", { name: "Tabs under the chart" }));
   await user.click(list.getByRole("switch", { name: "Show Macro as a tab" }));
   await user.click(list.getByRole("button", { name: "Move Macro up" }));
-  const pinned = ["Positions", "Orders", "News", "Research", "Backtests", "Macro", "Alerts"];
+  const pinned = [
+    "Positions",
+    "Orders",
+    "Leads",
+    "News",
+    "Research",
+    "Backtests",
+    "Macro",
+    "Alerts",
+  ];
   act(() => closeDialog());
   await waitFor(() => expect(tabs()).toEqual(pinned));
   act(() => screen.getByRole("tab", { name: "Macro" }).focus());

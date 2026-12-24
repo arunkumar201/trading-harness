@@ -1,5 +1,5 @@
 import { isAccountPath } from "@/features/account";
-import { isInfoPath, isPublicPath } from "@/features/info";
+import { isPublicPath } from "@/features/info";
 import { isOnTheWayIn, isWorkspacePath, WELCOME_PATH } from "@/lib/route";
 
 const PAGES = [
@@ -16,12 +16,17 @@ const PAGES = [
 ];
 const GROUPS = ["/features/", "/solutions/"];
 
+/** Screens of the app that somebody who isn't signed in is sent to the sign-in for. */
+const APP_PAGES = ["/start", "/help"];
+
 /**
- * Whether the public site answers this address. It does for its own pages, for the status page and the
- * notices when nobody is signed in, and for an address that no screen has.
+ * Whether the public site answers this address. It does for its own pages, and, when nobody is signed
+ * in, for the status page, the notices and an address that no screen has.
  */
 export function isSitePage(path: string, isOutside: boolean): boolean {
   if (PAGES.includes(path) || GROUPS.some((group) => path.startsWith(group))) return true;
-  if (path === "/status" || isPublicPath(path)) return isOutside;
-  return !(isWorkspacePath(path) || isAccountPath(path) || isInfoPath(path) || isOnTheWayIn(path));
+  if (!isOutside) return false;
+  if (path === "/status" || isPublicPath(path)) return true;
+  const isHelp = APP_PAGES.some((page) => path === page || path.startsWith(`${page}/`));
+  return !(isWorkspacePath(path) || isAccountPath(path) || isHelp || isOnTheWayIn(path));
 }

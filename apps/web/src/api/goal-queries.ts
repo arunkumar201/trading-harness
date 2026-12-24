@@ -66,5 +66,15 @@ export const usePauseGoal = () =>
   useGoalChange<{ id: string; paused: boolean }, GoalList>((api, { id, paused }) =>
     api.pauseGoal(id, paused),
   );
-export const useDeleteGoal = () => useGoalChange<string, GoalList>((api, id) => api.deleteGoal(id));
+/** Asks for the list alone: the goal may still be open, and its reports would answer 404. */
+export const useDeleteGoal = () => {
+  const api = useApi();
+  const client = useQueryClient();
+  const list = [...ALL, "list"];
+  return useMutation({
+    mutationFn: (id: string) => api.deleteGoal(id),
+    onSuccess: (left) => client.setQueryData(list, left),
+    onSettled: () => client.invalidateQueries({ queryKey: list }),
+  });
+};
 export const useRunGoal = () => useGoalChange<string, GoalRun[]>((api, id) => api.runGoal(id));

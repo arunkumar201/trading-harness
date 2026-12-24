@@ -28,7 +28,7 @@ interface Place {
 }
 const CHART: Place = { name: "Chart", icon: ChartCandlestickIcon, panels: ["chart"] };
 const PLACES: readonly Place[] = [
-  { name: "Market", icon: ListIcon, panels: ["watchlist", "movers", "screener"] },
+  { name: "Market", icon: ListIcon, panels: ["watchlist", "movers", "screener", "leads"] },
   CHART,
   { name: "Trade", icon: ReceiptTextIcon, panels: ["trade"] },
   { name: "Portfolio", icon: BriefcaseIcon, panels: ["positions", "orders"] },
@@ -114,7 +114,7 @@ export function NarrowLayout() {
               onClick={() => !isOpen && setOpen(inside[0])}
               className={cn(
                 "relative flex h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 text-2xs text-muted-foreground outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
-                isOpen && "font-semibold text-primary",
+                isOpen && "font-semibold text-link",
               )}
             >
               {isOpen && (

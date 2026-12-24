@@ -4,16 +4,23 @@ import { liveAnalysis } from "@/api/http/analysis-shapes";
 import { researchPlan, researchRuns } from "@/api/http/analyst-shapes";
 import { type Decode, list, number, object, text } from "@/api/http/decode";
 import { forecastRankings } from "@/api/http/forecast-shapes";
+import { leads } from "@/api/http/lead-shapes";
 import {
   announcementsData,
   impactsData,
   marketOverview,
   marketRegime,
+  stockTimeline,
 } from "@/api/http/market-shapes";
 import { accountSnapshot } from "@/api/http/paper-shapes";
 import { backtestMetrics, backtestRun } from "@/api/http/research-shapes";
 import { serverAlerts } from "@/api/http/tool-shapes";
 import { ErrorBoundary } from "@/components/error-boundary";
+import { LeadCard } from "@/features/leads";
+import { ScreenCard } from "@/features/screener/screen-card";
+import { screenResult } from "@/features/screener/screen-result";
+import { TimelineList } from "@/features/timeline/stock-timeline";
+import { formatDate } from "@/lib/format";
 import { sessionsText } from "@/lib/forecast-words";
 import { labelOf, toKey } from "@/lib/instrument";
 import { useIntents } from "@/workspace/preferences";
@@ -121,6 +128,10 @@ function draw(tool: ToolCallView): Drawn | null {
       const rows = read(tool, scanRows)?.rows;
       return rows?.length ? { title: "By technical score", body: <ScanView rows={rows} /> } : null;
     }
+    case "screen_stocks": {
+      const data = read(tool, screenResult);
+      return data && { title: "Screener filters", body: <ScreenCard data={data} /> };
+    }
     case "get_stock_forecast": {
       const data = read(tool, chatForecasts);
       return data?.forecasts.length
@@ -133,6 +144,22 @@ function draw(tool: ToolCallView): Drawn | null {
         ? {
             title: `Forecast ranking, ${sessionsText(data.horizon)} ahead`,
             body: <RankingsView data={data} />,
+          }
+        : null;
+    }
+    case "get_daily_leads": {
+      const data = read(tool, leads);
+      const day = data?.day;
+      return day && data.leads.length
+        ? {
+            title: `Stock leads of ${formatDate(day)}`,
+            body: (
+              <div className="grid gap-2 p-2">
+                {data.leads.map((lead) => (
+                  <LeadCard key={lead.instrument_id} lead={lead} day={day} />
+                ))}
+              </div>
+            ),
           }
         : null;
     }
@@ -213,6 +240,15 @@ function draw(tool: ToolCallView): Drawn | null {
         ? {
             title: `Announcements of ${labelOf(data.symbol)}`,
             body: <AnnouncementsView data={data.announcements} />,
+          }
+        : null;
+    }
+    case "get_stock_timeline": {
+      const data = read(tool, stockTimeline);
+      return data?.items.length
+        ? {
+            title: `What happened to ${labelOf(data.symbol)}`,
+            body: <TimelineList items={data.items} />,
           }
         : null;
     }

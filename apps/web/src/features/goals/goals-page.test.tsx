@@ -169,6 +169,27 @@ it("pauses, takes up again and deletes after a question", async () => {
   expect(deleteGoal).toHaveBeenCalledExactlyOnceWith("g1");
 });
 
+it("asks nothing more about a goal that it deleted", async () => {
+  let goals = [goal("g1"), goal("g2")];
+  const asked: string[] = [];
+  const { user } = open("/?view=goals&goal=g1", {
+    listGoals: async () => ({ goals, most_active: 5 }),
+    listGoalRuns: async (id) => {
+      if (!goals.some((one) => one.id === id)) asked.push(id);
+      return [];
+    },
+    deleteGoal: async (id) => {
+      goals = goals.filter((one) => one.id !== id);
+      return { goals, most_active: 5 };
+    },
+  });
+  await user.click(await button("Delete"));
+  await user.click(await button("Delete goal"));
+  await waitFor(() => expect(query("goal")).toBeNull());
+  expect(await screen.findByLabelText("What should it look at?")).toBeVisible();
+  expect(asked).toEqual([]);
+});
+
 it("lets a viewer read and change nothing", async () => {
   const { user } = open("/?view=goals&goal=g1", signedInAs("viewer"));
   expect(await screen.findByRole("heading", { name: "Check my watchlist" })).toBeVisible();

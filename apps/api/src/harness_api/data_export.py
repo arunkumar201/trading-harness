@@ -44,6 +44,7 @@ from harness_api.db import (
     ForecastRow,
     GoalRow,
     GoalRunRow,
+    IdeaBriefRow,
     JobRow,
     LayoutRow,
     LedgerEntryRow,
@@ -97,6 +98,7 @@ _SHARED: Sequence[tuple[str, type[Base]]] = (
     ("research/news.json", WorldEventRow),
     ("research/news_impacts.json", WorldEventImpactRow),
     ("research/price_days.json", DailyPriceDayRow),
+    ("research/idea_briefs.json", IdeaBriefRow),
 )
 
 _OWN_README = """Your data from Trading harness
@@ -139,7 +141,8 @@ paper/              the paper account. account_now.json has all of it: cash, hol
                     the app runs without a separate order process
 plan/               the plan of the workspace and what was used of it each month, with
                     what each call of an AI model cost
-research/           forecast models, forecasts, news with the stocks it bears on, and price days
+research/           forecast models, forecasts, news with the stocks it bears on, price days and
+                    the evening briefs on the leads
 alerts.json         price and indicator alerts, at most the newest 200
 private.json        how many private items each person has, not what is in them
 

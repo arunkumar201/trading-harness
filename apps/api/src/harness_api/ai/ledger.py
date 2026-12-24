@@ -28,7 +28,7 @@ from harness.tools import ToolError
 from sqlalchemy import ColumnElement, case, false, func, select, text, update
 
 from harness_api.ai.caps import SWITCHES, Feature, SpendingSettings
-from harness_api.context import OWNER, caller
+from harness_api.context import IDEA_DESK, OWNER, caller
 from harness_api.db import AiUsageRow, Sessions, UserRow
 from harness_api.integrations.switches import Switches
 from harness_api.telemetry import trace_id
@@ -262,7 +262,7 @@ class Ledger:
             rows = await session.execute(
                 select(UserRow.id, UserRow.name).where(UserRow.id.in_(owners))
             )
-            known = {row.id: row.name for row in rows}
+            known = {IDEA_DESK: "Idea desk"} | {row.id: row.name for row in rows}
         return {o: known.get(o, "App owner" if o == OWNER else "Removed user") for o in owners}
 
 

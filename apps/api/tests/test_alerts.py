@@ -71,24 +71,16 @@ async def test_a_live_price_becomes_a_message_in_the_app(connect: Connect) -> No
         assert (await call(client, "list_alerts"))["alerts"][0]["id"] == made["id"]
 
 
-@pytest.mark.parametrize(
-    ("ticks", "trigger", "missing"),
-    [
-        (0, ABOVE, "live prices"),
-        (50, {"kind": "daily_loss"}, "results of the paper account"),
-        (50, {"kind": "event", "keywords": ["merger"]}, "news"),
-    ],
-)
-async def test_an_alert_that_could_never_fire_is_refused(
-    connect: Connect, ticks: int, trigger: dict[str, Any], missing: str
-) -> None:
-    alert = {"name": "x", "trigger": trigger}
-    if trigger["kind"] != "daily_loss":
-        alert["instrument_id"] = f"NSE:{SYMBOL}"
-    async with connect(live_sample_ticks_per_second=ticks) as client:
-        reply = await client.post("/api/v1/tools/create_alert", json={"arguments": alert})
+async def test_an_alert_that_could_never_fire_is_refused(connect: Connect) -> None:
+    async with connect(live_sample_ticks_per_second=0) as client:
+        reply = await client.post("/api/v1/tools/create_alert", json={"arguments": ALERT})
         assert reply.status_code == 400
-        assert missing in reply.json()["error"]["message"]
+        assert "live prices" in reply.json()["error"]["message"]
+        # News and the account need no live price.
+        loss = {"kind": "daily_loss"}
+        assert (await call(client, "create_alert", name="x", trigger=loss))["alert"]
+        news = {"kind": "event", "keywords": ["merger"]}
+        assert (await call(client, "create_alert", name="x", trigger=news))["alert"]
 
 
 @pytest.mark.parametrize(("ticks", "on_server"), [(0, False), (50, True)])

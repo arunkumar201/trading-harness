@@ -222,6 +222,7 @@ def test_what_needs_a_recent_login() -> None:
     # Starting trading again needs one too, but stopping doesn't, and they share a route.
     assert fresh - added == {
         "POST /api/v1/paper/limits",
+        "POST /api/v1/paper/reset",
         "POST /api/v1/users",
         "PATCH /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}",
@@ -401,6 +402,7 @@ READS: dict[str, dict[str, Any]] = {
     "scan_live_analysis": {},
     "get_analysis_events": {},
     "get_company_announcements": {"symbol": "ZELQORA"},
+    "get_stock_timeline": {"symbol": "ZELQORA"},
     "get_world_events": {},
     "get_world_market_data": {},
     "get_stock_news": {"symbol": "ZELQORA"},
@@ -416,6 +418,9 @@ READS: dict[str, dict[str, Any]] = {
     "get_stock_forecast": {"symbol": "ZELQORA"},
     "get_broker_holdings": {},
     "get_forecast_rankings": {},
+    "get_daily_leads": {},
+    "get_lead_record": {},
+    "screen_stocks": {"presets": ["near_high"]},
 }
 WRITES: dict[str, dict[str, Any]] = {
     "run_backtest": {},

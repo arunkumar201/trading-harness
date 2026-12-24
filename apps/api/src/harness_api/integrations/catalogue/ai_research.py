@@ -21,7 +21,7 @@ async def _connect(services: Services, chosen: ResearchSettings) -> Connector:
 SPEC = IntegrationSpec(
     id="ai_research",
     title="AI research",
-    summary="Five researchers study one stock side by side and a reviewer argues against them.",
+    summary="Seven researchers study one stock side by side and a reviewer argues against them.",
     category="research",
     licence=f"LangGraph runs it (MIT). Ideas from TradingAgents, no code. {DATA_TERMS}",
     adds=(

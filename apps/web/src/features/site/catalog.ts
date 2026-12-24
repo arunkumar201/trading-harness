@@ -15,7 +15,7 @@ import {
   UsersIcon,
 } from "lucide-react";
 
-/** "now" works on the main branch today. "soon" is built in an open change that isn't released. */
+/** "now" works on the main branch today. "soon" is for a feature that isn't released yet. */
 export type Status = "now" | "soon";
 
 export interface Feature {
@@ -110,14 +110,14 @@ export const FEATURES: readonly Feature[] = [
     slug: "daily-leads",
     title: "Daily leads",
     blurb: "A short list of shares to look at, with reasons.",
-    status: "soon",
+    status: "now",
     icon: ListOrderedIcon,
   },
   {
     slug: "stock-timeline",
     title: "Stock timeline",
     blurb: "Events for each share, and an evening brief.",
-    status: "soon",
+    status: "now",
     icon: CalendarClockIcon,
   },
 ];

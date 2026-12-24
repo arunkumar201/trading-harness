@@ -11,6 +11,7 @@ from typing import Any
 
 from api_support import Client, Connect, backtest_in, backtest_worker
 from harness_api.analysis_stream import events
+from lead_test_support import lead_test_in, lead_test_worker
 
 SYMBOL = "ZELQORA"
 
@@ -23,7 +24,7 @@ NO_PRICES = {
     "DELETE /api/v1/session",
     "GET /api/v1/services",
     "GET /api/v1/tools",
-    "GET /api/v1/intelligence/events",
+    "GET /api/v1/intelligence/events",  # marks its own headlines: test_sample_events.py
     "GET /api/v1/intelligence/impacts",  # marks its own headlines and stocks: test_api.py
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
@@ -48,9 +49,9 @@ NO_PRICES = {
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
     "GET /api/v1/permissions",
-    "GET /api/v1/assistant/settings",
+    "GET /api/v1/assistant/settings",  # the person's own words and limits
     "PUT /api/v1/assistant/settings",
-    "GET /api/v1/assistant/tools",
+    "GET /api/v1/assistant/tools",  # names of tools
     "PUT /api/v1/assistant/tools/{name}",
     "GET /api/v1/assistant/skills",
     "POST /api/v1/assistant/skills",
@@ -152,6 +153,8 @@ NO_PRICES = {
     "DELETE /api/v1/goals/{goal_id}",
     "POST /api/v1/goals/{goal_id}/runs",
     "GET /api/v1/goals/{goal_id}/runs",
+    "GET /api/v1/lead-messages",  # what the mail itself says: test_lead_messages.py
+    "PUT /api/v1/lead-messages",
 }
 # ZIP files. An account made with sample prices says so in its id, a backtest and a forecast in a
 # field, and the README explains it.
@@ -208,8 +211,12 @@ TOOLS: dict[str, dict[str, Any]] = {
     "get_stock_news": {"symbol": SYMBOL},
     "get_event_impacts": {},
     "get_company_announcements": {"symbol": SYMBOL},
+    "get_stock_timeline": {"symbol": SYMBOL},
     "get_stock_forecast": {"symbol": SYMBOL},
     "get_forecast_rankings": {},
+    "screen_stocks": {"presets": ["near_high"]},
+    "get_daily_leads": {},
+    "get_lead_record": {},
 }
 
 
@@ -235,9 +242,20 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
         "announcements": (await ask("GET", "/api/v1/market/announcements/{symbol}", symbol=SYMBOL))[
             "meta"
         ],
+        "timeline": (await ask("GET", "/api/v1/market/timeline/{symbol}", symbol=SYMBOL))["meta"],
     }
 
     (found["daily prices"],) = (await ask("GET", "/api/v1/data/status"))["sources"]
+    found["leads"] = await ask("GET", "/api/v1/leads")
+    found["ideas"] = await ask("GET", "/api/v1/ideas")
+    found["lead record"] = await ask("GET", "/api/v1/leads/record")
+    tests = "/api/v1/leads/rule-tests"
+    started = (await client.post(tests, json={"rule": "breakout"})).json()
+    async with lead_test_worker(client):
+        await lead_test_in(client, started["id"], "done")
+    found["rule test"] = await ask("POST", tests, {"rule": "breakout"})
+    found["saved rule test"] = await ask("GET", tests + "/{test_id}", test_id=started["id"])
+    found["rule test's report"] = found["saved rule test"]["report"]
 
     runs = "/api/v1/research/backtests"
     run = (await client.post(runs, json={})).json()
@@ -250,6 +268,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     (found["backtest list"],) = (await ask("GET", runs))["runs"]
 
     found["order"] = placed = await ask("POST", paper + "/orders", order)
+    found["changed"] = await ask(
+        "PATCH", paper + "/orders/{order_id}", {"quantity": 2}, order_id=placed["id"]
+    )
     found["cancelled"] = await ask("DELETE", paper + "/orders/{order_id}", order_id=placed["id"])
     forecasts = "/api/v1/forecasts"
     found["ranked forecasts"] = await ask("GET", forecasts + "/rankings")
@@ -283,6 +304,9 @@ async def test_every_answer_with_sample_prices_says_so(client: Client) -> None:
     found["kill switch"] = await ask("POST", paper + "/kill-switch", stop)
     state = {"state": "HALTED", "reason": "test"}
     found["trading state"] = await ask("POST", paper + "/trading-state", state)
+
+    again = {"starting_cash": 500_000, "reason": "test"}
+    found["reset"] = await ask("POST", paper + "/reset", again)
 
     refused = await client.post(paper + "/orders", json=order)
     found["refused order"] = refused.json()

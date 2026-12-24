@@ -276,3 +276,20 @@ it("keeps the books balanced to the paisa through random trading", () => {
   }
   expect(filled).toBeGreaterThan(100);
 });
+
+it("changes a waiting order after the same checks as a new one", () => {
+  const { id } = order({ order_type: "LIMIT", price: "990", quantity: 10 });
+  expect(account.modify(id, { quantity: 200, price: "985" })).toMatchObject({
+    id,
+    status: "OPEN",
+    quantity: 200,
+    price: "985.00",
+  });
+  expect(() => account.modify(id, { quantity: 250 })).toThrow(
+    /limit for one order.*waits as it was/,
+  );
+  expect(now(id)).toMatchObject({ quantity: 200, price: "985.00" });
+  trade("AAA", 985);
+  expect(now(id)?.status).toBe("COMPLETE");
+  expect(() => account.modify(id, { quantity: 5 })).toThrow(/no longer waiting/);
+});

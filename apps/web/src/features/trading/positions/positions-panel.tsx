@@ -9,6 +9,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { RiskPanel } from "@/features/risk";
 
 import { OnlySells } from "../account/only-sells";
+import { ResetAccount } from "../account/reset-account";
 import { PORTFOLIO_PARAM, PORTFOLIO_VIEWS, type PortfolioView } from "../url-params";
 import { HOLDING_COLUMNS } from "./columns";
 import { Holdings } from "./holdings";
@@ -55,6 +56,7 @@ export function PositionsPanel() {
             {!saidAbove && <SamplePricesBadge />}
             <ColumnPicker table="holdings" columns={HOLDING_COLUMNS} />
             <HoldingsExport />
+            <ResetAccount />
           </span>
         )}
       </div>

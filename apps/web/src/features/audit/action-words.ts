@@ -12,8 +12,10 @@ export type Group = keyof typeof GROUPS;
 
 const ACTIONS: Record<string, string> = {
   "order.place": "Sent a paper order",
+  "order.modify": "Changed a waiting paper order",
   "order.cancel": "Cancelled a paper order",
   "order.report": "Recorded what became of a paper order",
+  "order.fill": "Filled a paper order at a sample price",
   "order.settle": "Settled a paper order whose result was not known",
   "draft.create": "Drafted a paper order in the chat",
   "draft.confirm": "Confirmed a drafted paper order",
@@ -21,6 +23,7 @@ const ACTIONS: Record<string, string> = {
   "trading.halted": "Stopped trading",
   "trading.reducing": "Allowed only sells",
   "trading.active": "Allowed trading again",
+  "trading.reset": "Reset the practice account",
   "limits.change": "Changed the risk limits",
   "limits.load": "Loaded the risk limits",
   "user.add": "Added a user",
@@ -66,6 +69,7 @@ const ACTIONS: Record<string, string> = {
   "alert_target.confirm": "Confirmed the e-mail address for alerts",
   "alert_target.switch": "Turned a place where alerts go on or off",
   "alert_target.remove": "Removed a place where alerts go",
+  "lead_messages.change": "Changed their evening stock leads e-mail",
   "goal.create": "Gave the assistant a goal",
   "goal.change": "Paused a goal or took it up again",
   "goal.delete": "Deleted a goal and its reports",

@@ -26,10 +26,11 @@ PERSON = f"{MARK}-person"
 V1 = "/api/v1"
 
 # Streams never end, and the rest would end this session or belongs to whoever runs the server:
-# ``test_auth_roles.OPERATORS`` lists those, which no customer's admin may call.
+# ``test_auth_roles.OPERATORS`` lists those, which no customer's admin may call. A test of a lead
+# rule is the same for every organisation: market prices and no customer's data.
 NOT_HERE = re.compile(
     r"/stream$|/session$|/platform/|/tools/\{name\}$|/account/(sessions|close)$"
-    r"|/integrations/\{id\}|/data/backfills/\{id\}|/admin/(models|experiments)/"
+    r"|/integrations/\{id\}|/data/backfills/\{id\}|/admin/(models|experiments)/|/leads/rule-tests/"
 )
 # Several kinds of things are called ``run_id``. Any other path means a backtest.
 RUNS = {"/research/runs/": "research_run", "/factor-runs/": "factor_run"}
@@ -53,6 +54,7 @@ BODIES: dict[str, dict[str, Any]] = {
         "ends_on": "2099-01-01",
     },
     "PATCH /goals/{goal_id}": {"paused": True},
+    "PATCH /paper/orders/{order_id}": {"quantity": 1},
     "PUT /assistant/skills/{skill_id}": {"name": "x", "description": "x", "body": "x"},
     "POST /goals/{goal_id}/runs": {},
 }
@@ -138,11 +140,11 @@ async def their_ids(client: Client) -> tuple[dict[str, str], dict[str, str]]:
         "name": PERSON,
         "channel": "telegram",
         "goal_id": goals[0]["id"],
+        "skill_id": skills[0]["id"],
+        "fact_id": facts[0]["id"],
         "attachment_id": attachment["id"],
         "broker": "practice",
         "key_id": key["id"],
-        "skill_id": skills[0]["id"],
-        "fact_id": facts[0]["id"],
     }
     tools = {
         "alert_id": alert["alert"]["id"],
@@ -170,7 +172,7 @@ async def test_no_route_and_no_tool_shows_or_changes_the_others(connect: Connect
             paths = (
                 *("paper/orders", "users", "invitations", "chat/conversations", "audit"),
                 *("alert-targets", "factor-runs", "admin/ai-usage"),
-                *("goals", "brokers", "mcp-keys"),
+                *("goals", "brokers", "mcp-keys", "assistant/skills", "assistant/memory"),
             )
             return [(await other.get(f"{V1}/{path}")).json() for path in paths]
 

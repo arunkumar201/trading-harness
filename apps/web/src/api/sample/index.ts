@@ -21,6 +21,7 @@ import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
 import { SampleGoals } from "./goals";
 import { SampleLayouts } from "./layouts";
+import { sampleIdeas, sampleLeadRecord, sampleLeads, sampleRuleTest } from "./leads";
 import { sampleMacroDetail, sampleMacroList } from "./macro";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
@@ -28,6 +29,7 @@ import { MarketViews } from "./market/views";
 import { sampleMeta } from "./meta";
 import { SAMPLE_SERVICES, sampleStatus } from "./services";
 import { browserStorage, JsonStore } from "./storage";
+import { sampleTimeline } from "./timeline";
 import { sampleTools } from "./tools";
 import { SampleAnalysis } from "./tools/analysis";
 import { SampleMonitoring } from "./tools/monitoring";
@@ -117,6 +119,16 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     getOverview: read(({ views }) => views.overview()),
     getRegime: read(({ views }) => views.regime()),
     getScreener: read(({ views }) => views.screener()),
+    getLeads: read(({ market }) => sampleLeads(market)),
+    getIdeas: read(({ market }) => sampleIdeas(market)),
+    getLeadRecord: read(({ market }) => sampleLeadRecord(market)),
+    // No accounts and no mail in the browser, so there is nothing to turn on.
+    getLeadMessages: () =>
+      Promise.resolve({ on: false, when_empty: false, available: false, email: null, last: null }),
+    setLeadMessages: noAccount,
+    testLeadRule: (rule) => respond(({ market }) => sampleRuleTest(market, rule)),
+    getLeadRuleTest: (id, { signal } = {}) =>
+      respond(({ market }) => sampleRuleTest(market, id), signal),
     scanReadings: (query, { signal } = {}) =>
       respond(({ market }) => new SampleAnalysis(market).scan(query), signal),
     getBars: (symbol, timeframe, { signal } = {}) =>
@@ -128,7 +140,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
         return { symbol, timeframe, bars, meta: sampleMeta(market.session) };
       }, signal),
 
-    streamQuotes: (symbols, { onQuotes, onState }) => {
+    streamQuotes: (symbols, { onQuotes, onAlive, onState }) => {
       const { market } = world();
       market.sync();
       const wanted = [...new Set(symbols)].filter((symbol) => market.has(symbol));
@@ -139,7 +151,10 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       };
       onState("live");
       send(wanted);
-      return market.stream((changed) => send(wanted.filter((symbol) => changed.has(symbol))));
+      return market.stream((changed) => {
+        onAlive?.();
+        send(wanted.filter((symbol) => changed.has(symbol)));
+      });
     },
 
     getEvents: (limit, { signal, ...filter } = {}) =>
@@ -149,6 +164,8 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ market }) => sampleAnnouncements(market, ticker), signal),
     getAnnouncementFeed: (tickers, { signal } = {}) =>
       respond(({ market }) => sampleAnnouncementFeed(market, tickers), signal),
+    getTimeline: (symbol, { signal } = {}) =>
+      respond(({ market }) => sampleTimeline(market, symbol), signal),
     getImpacts: (ticker, { signal } = {}) =>
       respond(({ market }) => {
         if (ticker !== null && !market.has(ticker)) {
@@ -189,6 +206,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     confirmDraft: (id, draftHash) => respond(({ drafts }) => drafts.confirm(id, draftHash)),
     getDrafts: read(({ drafts }) => ({ drafts: drafts.waiting(), synthetic: true })),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
+    modifyOrder: (id, change) => respond(({ account }) => account.modify(id, change)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>
       respond(({ account }) => account.setKillSwitch(engaged, reason)),
@@ -321,6 +339,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     changePlan: noPlans,
     getLimits: noAdmin,
     setLimits: noAdmin,
+    resetAccount: noAdmin,
     getMacroSeries: read(() => sampleMacroList(now())),
     getMacroDetail: (id, days, { signal } = {}) =>
       respond(() => {

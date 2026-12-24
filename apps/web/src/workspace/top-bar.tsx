@@ -35,7 +35,14 @@ import { useGoTo } from "./use-go-to";
 
 const MODIFIER = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl ";
 
-export function TopBar({ brandAs = "h1" }: { brandAs?: "h1" | "span" }) {
+export function TopBar({
+  brandAs = "h1",
+  accountBelow = false,
+}: {
+  brandAs?: "h1" | "span";
+  /** The account strip is under this bar, and says itself when everything is a sample. */
+  accountBelow?: boolean;
+}) {
   const dark = useDark();
   const assistant = useAssistantView();
   const goals = useGoalsView();
@@ -92,7 +99,7 @@ export function TopBar({ brandAs = "h1" }: { brandAs?: "h1" | "span" }) {
         <span className="sr-only xl:not-sr-only">Goals</span>
       </Button>
       <Divider />
-      <StatusMenu />
+      <StatusMenu accountBelow={accountBelow} />
       <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-1.5">
         <Divider />
         <TradingControls />

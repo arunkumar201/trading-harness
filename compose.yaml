@@ -36,7 +36,7 @@ x-backend: &backend
     REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/setup.sh first}@redis:6379/0
     # Where the oq command keeps company announcements. The rest of the disk is read-only.
     OPENQUANT_DATA_DIR: /data/openquant
-    # Alerts, their messages and the forecast record. Only `api` opens it.
+    # Alerts, their messages and the forecast record. `api` opens it, and `worker` for alerts on daily prices.
     MONITORING_DB: /data/monitoring.db
     # The forecast models, and the prices behind each forecast.
     FORECAST_DIR: /data/forecasts
