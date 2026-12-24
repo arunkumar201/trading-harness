@@ -12,6 +12,7 @@ import { DraftCard } from "./draft-card";
 import type { ToolCallView } from "./store";
 import {
   isDraftTool,
+  isInAiView,
   resultBacktestId,
   resultDraft,
   resultResearchId,
@@ -27,7 +28,14 @@ const STATE_WORDS = {
   stopped: "Stopped",
 } as const;
 
-export function ToolRow({ tool }: { tool: ToolCallView }) {
+export function ToolRow({
+  tool,
+  isSaidBelow,
+}: {
+  tool: ToolCallView;
+  /** The answer under the tools holds the same words as the summary. */
+  isSaidBelow: boolean;
+}) {
   const { result } = tool;
   const draft = resultDraft(tool);
   const input = Object.values(tool.arguments)
@@ -48,7 +56,7 @@ export function ToolRow({ tool }: { tool: ToolCallView }) {
           {draft ? "Drafted" : STATE_WORDS[tool.state]}
         </span>
       </div>
-      {result && <p className="break-words">{result.summary}</p>}
+      {result && !isSaidBelow && <p className="break-words">{result.summary}</p>}
       {draft && <DraftCard draft={draft} synthetic={result?.synthetic ?? false} />}
       {result && !draft && isDraftTool(tool.name) && (
         <p className="text-destructive">
@@ -82,6 +90,7 @@ function ToolActions({ tool }: { tool: ToolCallView }) {
   const setSymbol = usePreferences((state) => state.setSymbol);
   const openBacktest = useIntents((state) => state.openBacktest);
   const openResearch = useIntents((state) => state.openResearch);
+  const openPanel = useIntents((state) => state.openPanel);
   const instruments = useInstruments().data?.instruments;
   const named = resultSymbol(tool);
   // A chart of a symbol the backend doesn't know would only show an error.
@@ -95,6 +104,18 @@ function ToolActions({ tool }: { tool: ToolCallView }) {
         {symbol && (
           <Button size="xs" variant="outline" onClick={() => setSymbol(symbol)}>
             Open chart <span className="sr-only">of {symbol}</span>
+          </Button>
+        )}
+        {symbol && isInAiView(tool.name) && (
+          <Button
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              setSymbol(symbol);
+              openPanel("predictions");
+            }}
+          >
+            Open AI view <span className="sr-only">of {symbol}</span>
           </Button>
         )}
         {backtestId && (

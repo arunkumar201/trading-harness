@@ -2,12 +2,14 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
+import { useAccount } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
-import type { OrderDraft, OrderType } from "@/api/types";
+import type { AccountSnapshot, OrderDraft, OrderType } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatInr, formatQuantity, formatTime } from "@/lib/format";
+import { formatInr, formatInrWhole, formatPercent, formatQuantity, formatTime } from "@/lib/format";
 import { exchangeOf, tickerOf } from "@/lib/instrument";
+import { toNumber } from "@/lib/money";
 import { orderName, outcomeText, SIDE_WORD, statusWord } from "@/lib/order-words";
 import { cn } from "@/lib/utils";
 import { useIntents } from "@/workspace/preferences";
@@ -87,7 +89,7 @@ export function DraftCard({ draft, synthetic }: { draft: OrderDraft; synthetic: 
           >
             {/* The order is named on the button: in a short panel the details can be scrolled away. */}
             <span className="truncate">
-              {sending ? "Sending" : "Confirm"} {orderName(ticket)}
+              {sending ? "Sending" : "Confirm"} {orderName(ticket)}, paper
             </span>
           </Button>
           <Button
@@ -127,6 +129,7 @@ function Details({
   open: boolean;
 }) {
   const { ticket } = draft;
+  const account = useAccount().data;
   const lines: [string, ReactNode][] = [
     ["Account", "Paper account"],
     ["Side", SIDE_WORD[ticket.side]],
@@ -146,6 +149,8 @@ function Details({
     ["Charges, about", formatInr(draft.estimated_charges)],
     ["Price data", synthetic ? "Sample data, not a real market" : "From the market"],
   );
+  // Once it is decided, the account moves on and these would be about another moment.
+  if (open) lines.push(...effect(draft, account));
   // The backend never fills at the moment an order is placed. The sample market does.
   if (atClose) lines.push(["Fills", "At the next session's close or later"]);
   // Not in the status line below, which a screen reader would read out each second.
@@ -160,6 +165,39 @@ function Details({
       ))}
     </dl>
   );
+}
+
+const share = (part: number, of: number): string =>
+  of > 0 ? formatPercent((part / of) * 100, { signed: false }) : "–";
+
+/** What the order would do to the account. Worked out here to read, and booked nowhere. */
+function effect(
+  { ticket, estimated_value, estimated_charges }: OrderDraft,
+  account: AccountSnapshot | undefined,
+): [string, ReactNode][] {
+  if (!account || estimated_value === null || estimated_charges === null) {
+    return [["Cash after, about", "–"]];
+  }
+  const { cash, equity, limits, positions } = account;
+  const value = toNumber(estimated_value);
+  const isBuy = ticket.side === "BUY";
+  const cashAfter = toNumber(cash) + (isBuy ? -value : value) - toNumber(estimated_charges);
+  const lines: [string, ReactNode][] = [
+    ["Cash after, about", formatInr(cashAfter)],
+    [
+      "Order size limit",
+      `${share(value, toNumber(limits.max_order_value))} of ${formatInrWhole(limits.max_order_value)}`,
+    ],
+  ];
+  if (isBuy) {
+    const held = positions.find(({ symbol }) => symbol === ticket.symbol);
+    const after = toNumber(held?.market_value ?? "0") + value;
+    lines.push([
+      "Of the account after",
+      `${share(after, toNumber(equity))}, limit ${limits.max_position_pct}%`,
+    ]);
+  }
+  return lines;
 }
 
 function TimeLeft({ until }: { until: string }) {

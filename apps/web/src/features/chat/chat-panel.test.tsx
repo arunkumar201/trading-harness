@@ -254,6 +254,45 @@ it("opens a backtest, and says why a tool failed", async () => {
   expect(useIntents.getState().backtestId).toBe("bt-7");
 });
 
+it("offers the forecast and the linked headlines of the stock on the chart", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/fo{Enter}{Enter}");
+  expect(chat.requests[0]?.message).toBe("/forecast TCS");
+  await chat.emit({ type: "done", message_id: null });
+  await user.type(box(), "/im{Enter}{Enter}");
+  expect(chat.requests[1]?.message).toBe("/impacts TCS");
+});
+
+it("says a tool's summary once when the answer repeats it", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/quote RELIANCE{Enter}");
+  const call = { call_id: "1", name: "get_quote" };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: {} },
+    { type: "tool_end", ...call, ok: true, result: result() },
+  );
+  expect(log().getByText("RELIANCE is at 2,900.00")).toBeVisible();
+  await chat.emit({ type: "token", text: "RELIANCE is at 2,900.00\n\nSource: Test." });
+  expect(log().getAllByText("RELIANCE is at 2,900.00")).toHaveLength(1);
+  expect(screen.getByText("Simulated market, 22 Dec 2026")).toBeVisible();
+});
+
+it("opens the AI view of a stock from its forecast", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/forecast INFY{Enter}");
+  const call = { call_id: "1", name: "get_stock_forecast" };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: { symbol: "INFY" } },
+    { type: "tool_end", ...call, ok: true, result: result({ data: { symbol: "INFY" } }) },
+  );
+  await user.click(screen.getByRole("button", { name: "Open AI view of INFY" }));
+  expect(usePreferences.getState()).toMatchObject({ symbol: "INFY", dockTab: "predictions" });
+  expect(useIntents.getState().panel).toEqual({ id: "predictions" });
+});
+
 it("opens a research run in its own panel, and not as a backtest", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
@@ -297,7 +336,7 @@ it("works the command menu from the keyboard", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
   await user.type(box(), "/");
-  expect(screen.getAllByRole("option")).toHaveLength(14);
+  expect(screen.getAllByRole("option")).toHaveLength(16);
   await user.type(box(), "p");
   await user.keyboard("{ArrowDown}");
   const active = screen.getByRole("option", { selected: true });
@@ -326,6 +365,11 @@ it.each([
   ["get_live_analysis", "Live analysis"],
   ["scan_live_analysis", "Live analysis ranking"],
   ["get_analysis_events", "Live analysis changes"],
+  ["get_stock_forecast", "Model forecast"],
+  ["get_event_impacts", "Headlines linked by a rule"],
+  ["get_company_announcements", "Company announcements"],
+  ["get_forecast_scorecard", "Forecast track record"],
+  ["list_audit_log", "Alert changes"],
 ])("names %s in plain words and never takes it for a trade", (name, title) => {
   expect(toolTitle(name)).toBe(title);
   expect(changesAccount(name)).toBe(false);

@@ -95,15 +95,16 @@ needs https and shows its host, and a claim that its sources don't prove is mark
 The address of the page holds the view, so a reload or a link that someone pastes shows the same. It uses
 [nuqs](https://github.com/47ng/nuqs), and every value is checked: a wrong one counts as missing.
 
-| In the address                                                                     | Holds                                                |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| `symbol`                                                                           | the stock on the chart, if this market has it        |
-| `interval`                                                                         | the chart's bars                                     |
-| `left`, `dock`                                                                     | the open tabs of a wide window                       |
-| `panel`                                                                            | the open panel of a narrow window                    |
-| `news`, `news_category`, `news_severity`, `news_stocks`                            | the news view and its filters                        |
-| `screen_exchange`, `screen_text`, `screen_sector`, `screen_presets`, `screen_sort` | the screener's filters and order                     |
-| `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows |
+| In the address                                                                     | Holds                                                               |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `symbol`                                                                           | the stock on the chart, if this market has it                       |
+| `interval`                                                                         | the chart's bars                                                    |
+| `left`, `dock`                                                                     | the open tabs of a wide window                                      |
+| `panel`                                                                            | the open panel of a narrow window                                   |
+| `news`, `news_category`, `news_severity`, `news_stocks`                            | the news view and its filters                                       |
+| `screen_exchange`, `screen_text`, `screen_sector`, `screen_presets`, `screen_sort` | the screener's filters and order                                    |
+| `ai`, `ai_horizon`, `ai_experimental`                                              | the AI view: one stock or rankings, sessions ahead, models on trial |
+| `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows                |
 
 - Never put a secret, a draft, an order's numbers or a chat in it. Addresses end up in histories and logs.
 - Back and Forward step through stocks, tabs and news views. Anything else replaces the entry.
