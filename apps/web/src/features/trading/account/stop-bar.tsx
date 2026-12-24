@@ -45,9 +45,12 @@ export function StopBar() {
         {asSentence(account.trading_state_reason ?? "No reason was given")} {limited.effect}
       </span>
       <span className="ml-auto flex items-center gap-3">
-        {mayNotAllow
-          ? "An admin can allow trading again."
-          : 'Use "Allow trading again" at the top to go on.'}
+        {/* On a phone the button is just above this bar, and the words cost a line. */}
+        <span className={cn(!mayNotAllow && "max-sm:sr-only")}>
+          {mayNotAllow
+            ? "An admin can allow trading again."
+            : 'Use "Allow trading again" at the top to go on.'}
+        </span>
         {halted && (
           <span className="text-foreground">
             <OnlySells />

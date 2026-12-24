@@ -42,7 +42,7 @@ export function MarketStrip() {
           onRetry={() => void overview.refetch()}
         />
       )}
-      <span className="ml-auto flex shrink-0 items-center gap-2 text-muted-foreground">
+      <span className="ml-auto flex shrink-0 items-center gap-2 text-muted-foreground max-lg:order-1">
         {meta && (meta.as_of ? `Close of ${formatDate(meta.as_of)}` : "No session yet")}
         {meta?.synthetic && !saidAbove && <SampleBadge label="Sample" />}
       </span>
@@ -98,7 +98,10 @@ function Overview({ overview, failed }: { overview: MarketOverview; failed: bool
   const worst = ranked.at(-1);
   const change = lastChange(index.points);
   return (
-    <dl aria-label="Market today" className="flex flex-wrap items-center gap-x-5 lg:flex-nowrap">
+    <dl
+      aria-label="Market today"
+      className="flex flex-wrap items-center gap-x-5 max-lg:order-2 lg:flex-nowrap"
+    >
       <Figure
         name="Universe index"
         note={
