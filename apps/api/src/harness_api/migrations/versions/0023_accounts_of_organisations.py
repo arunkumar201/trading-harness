@@ -5,7 +5,7 @@ its own organisation, and row security covers these tables too. ``outbox`` may b
 for everybody.
 
 Revision ID: 0023
-Revises: 0022
+Revises: 0040
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from harness_api.migrations.isolation import (
 )
 
 revision = "0023"
-down_revision = "0022"
+down_revision = "0040"
 branch_labels = None
 depends_on = None
 
