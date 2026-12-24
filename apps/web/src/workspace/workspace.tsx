@@ -6,16 +6,16 @@ import { GoalsPage, useGoalsView } from "@/features/goals";
 import { GuideBar } from "@/features/guide";
 import { AccountFigures, StopBar } from "@/features/trading";
 
+import { AppShell } from "./app-shell";
 import { CommandPalette } from "./command-palette";
 import { CustomizeDialog } from "./customize-dialog";
 import { useDensity } from "./density";
 import { DesktopLayout } from "./desktop-layout";
 import { LayoutsDialog } from "./layouts/layouts-dialog";
 import { NarrowLayout } from "./narrow-layout";
-import { ShortcutsDialog } from "./shortcuts-dialog";
-import { useShortcuts } from "./shortcuts";
-import { TopBar } from "./top-bar";
 import { followOtherTabs } from "./preferences";
+import { useShortcuts } from "./shortcuts";
+import { ShortcutsDialog } from "./shortcuts-dialog";
 import { useMediaQuery } from "./use-media-query";
 import { useUrlSync } from "./use-url-sync";
 import { useWatchlistSync } from "./use-watchlist-sync";
@@ -33,29 +33,36 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
   const goals = useGoalsView();
   if (!isReady) return null;
   return (
-    // Clipped and not hidden: a hidden overflow still scrolls when something inside gets focus.
-    <div className="flex h-dvh flex-col overflow-clip">
-      <TopBar />
-      {/* What the money does stands over every view, the assistant included. */}
-      <AccountFigures className="shrink-0" />
-      <StopBar />
-      <GuideBar />
-      <main className="min-h-0 flex-1">
-        {assistant.isOpen ? (
-          <AssistantPage />
-        ) : goals.isOpen ? (
-          <GoalsPage />
-        ) : wide ? (
-          <DesktopLayout />
-        ) : (
-          <NarrowLayout />
-        )}
-      </main>
-      <CommandPalette onSignedOut={onSignedOut} />
-      <LayoutsDialog />
-      <CustomizeDialog />
-      <ShortcutsDialog />
-      <AlertWatcher />
-    </div>
+    <AppShell
+      inWorkspace
+      brandAs="h1"
+      banners={
+        <>
+          {/* What the money does stands over every view, the assistant included. */}
+          <AccountFigures className="shrink-0" />
+          <StopBar />
+          <GuideBar />
+        </>
+      }
+      overlays={
+        <>
+          <CommandPalette onSignedOut={onSignedOut} />
+          <LayoutsDialog />
+          <CustomizeDialog />
+          <ShortcutsDialog />
+          <AlertWatcher />
+        </>
+      }
+    >
+      {assistant.isOpen ? (
+        <AssistantPage />
+      ) : goals.isOpen ? (
+        <GoalsPage />
+      ) : wide ? (
+        <DesktopLayout />
+      ) : (
+        <NarrowLayout />
+      )}
+    </AppShell>
   );
 }

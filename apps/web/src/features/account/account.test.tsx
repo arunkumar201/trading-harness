@@ -6,7 +6,7 @@ import { ApiError, type HarnessApi } from "@/api/client";
 import type { OwnAccount, OwnSession } from "@/api/types";
 import { renderPanel, signedInAs } from "@/test/render";
 
-import { AccountScreen } from ".";
+import { AccountScreen, isAccountPath, normalizeSettingsPath } from ".";
 import { agentWords } from "./agent-words";
 
 afterEach(() => history.replaceState(null, "", "/"));
@@ -191,4 +191,75 @@ it("offers the owner no account to close", async () => {
 it("keeps the data of the workspace for admins", async () => {
   show("/account/export");
   expect(await screen.findByText("For admins only")).toBeVisible();
+});
+
+it("maps /settings and /settings/* aliases onto /account paths", () => {
+  expect(normalizeSettingsPath("/settings")).toBe("/account");
+  expect(normalizeSettingsPath("/settings/")).toBe("/account");
+  expect(normalizeSettingsPath("/settings/brokers")).toBe("/account/brokers");
+  expect(normalizeSettingsPath("/settings/users")).toBe("/account/users");
+  expect(normalizeSettingsPath("/settings/roles")).toBe("/account/roles");
+  expect(normalizeSettingsPath("/settings/company")).toBe("/account/company");
+  expect(normalizeSettingsPath("/settings/plan")).toBe("/account/plan");
+  expect(normalizeSettingsPath("/settings/alerts")).toBe("/account/alerts");
+  expect(normalizeSettingsPath("/settings/assistants")).toBe("/account/assistants");
+  expect(normalizeSettingsPath("/settings/sessions")).toBe("/account/sessions");
+  expect(normalizeSettingsPath("/settings/data")).toBe("/account/data");
+  expect(normalizeSettingsPath("/settings/export")).toBe("/account/export");
+  expect(normalizeSettingsPath("/settings/organisations")).toBe("/account/organisations");
+  expect(normalizeSettingsPath("/account/roles")).toBe("/account/roles");
+
+  expect(isAccountPath("/settings")).toBe(true);
+  expect(isAccountPath("/settings/brokers")).toBe(true);
+  expect(isAccountPath("/account")).toBe(true);
+  expect(isAccountPath("/setting")).toBe(false);
+  expect(isAccountPath("/settings-other")).toBe(false);
+});
+
+it("renders /settings/roles through the same account screen", async () => {
+  show("/settings/roles", { listPermissions });
+  expect(
+    await screen.findByRole("heading", { name: "What each role can do", level: 1 }),
+  ).toBeVisible();
+  expect(await screen.findByRole("row", { name: "Add people * no no yes" })).toBeVisible();
+});
+
+it("saves company sign-in role via the shadcn Select", async () => {
+  const setCompanyLogin = vi.fn(async () => ({
+    available: true,
+    redirect_uri: "https://app.example/o/acme/company",
+    settings: {
+      issuer: "https://accounts.google.com",
+      client_id: "cid-1",
+      has_secret: false,
+      label: "Google",
+      domains: ["example.com"],
+      new_role: "trader" as const,
+      enabled: true,
+      changed_at: "2026-12-24T00:00:00Z",
+    },
+  }));
+  const { user } = renderPanel(<AccountScreen path="/settings/company" />, {
+    ...signedInAs("admin"),
+    getCompanyLogin: async () => ({
+      available: true,
+      redirect_uri: "https://app.example/o/acme/company",
+      settings: null,
+    }),
+    setCompanyLogin,
+  });
+  await user.type(await screen.findByLabelText("Issuer address"), "https://accounts.google.com");
+  await user.type(screen.getByLabelText("Client id"), "cid-1");
+  await user.type(screen.getByLabelText("E-mail domains of your company"), "example.com");
+  await user.click(screen.getByRole("combobox", { name: "Someone who has no account here" }));
+  await user.click(screen.getByRole("option", { name: "They join as a trader" }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  expect(setCompanyLogin).toHaveBeenCalledWith(
+    expect.objectContaining({
+      issuer: "https://accounts.google.com",
+      client_id: "cid-1",
+      domains: ["example.com"],
+      new_role: "trader",
+    }),
+  );
 });

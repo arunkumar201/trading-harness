@@ -16,7 +16,7 @@ const badgeVariants = cva(
         outline:
           "border-border bg-card/60 text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
         ghost: "[a&]:hover:bg-accent [a&]:hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 [a&]:hover:underline",
+        link: "text-foreground underline decoration-primary underline-offset-4 dark:text-primary dark:no-underline [a&]:hover:decoration-2 dark:[a&]:hover:underline",
         up: "border-up/25 bg-up-fill text-up",
         down: "border-down/25 bg-down-fill text-down",
         warning: "border-warning/25 bg-warning-fill text-warning",

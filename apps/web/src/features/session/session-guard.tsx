@@ -1,4 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { ClockAlertIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -12,8 +13,10 @@ import {
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogMedia,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { Progress } from "@/components/ui/progress";
 import { markActive } from "@/lib/activity";
 import { formatTime } from "@/lib/format";
 
@@ -90,6 +93,7 @@ export function SessionGuard() {
     queries.setQueryData(keys.session, await api.getSession());
     setLeft(null);
   };
+  const progressPct = Math.max(0, Math.min(100, Math.round((left / 60) * 100)));
   return (
     <AlertDialog open>
       <AlertDialogContent
@@ -100,15 +104,23 @@ export function SessionGuard() {
         }}
       >
         <AlertDialogHeader>
+          <AlertDialogMedia className="size-11 bg-warning-fill text-warning">
+            <ClockAlertIcon aria-hidden className="size-5!" />
+          </AlertDialogMedia>
           <AlertDialogTitle>Still there?</AlertDialogTitle>
           <AlertDialogDescription>
             Nobody has used this page for a while, so you will be signed out in{" "}
-            <span className="font-medium text-foreground">
+            <span className="num font-medium text-foreground">
               {left} {left === 1 ? "second" : "seconds"}
             </span>
             . Orders and alerts carry on without you.
           </AlertDialogDescription>
         </AlertDialogHeader>
+        <Progress
+          value={progressPct}
+          aria-label="Seconds remaining before sign-out"
+          indicatorClassName="bg-warning"
+        />
         <AlertDialogFooter>
           <AlertDialogCancel onClick={() => void signOut().catch(() => {})}>
             Sign out now

@@ -1,6 +1,15 @@
 import type { Billing } from "@/api/types";
+import { Badge } from "@/components/ui/badge";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Progress } from "@/components/ui/progress";
 import { formatDate } from "@/lib/format";
-import { cn } from "@/lib/utils";
 
 import { amountOf, METER_NAME, METERS } from "./words";
 
@@ -21,16 +30,24 @@ export function UsageList({ billing: { usage, resets_on } }: { billing: Billing 
 
 function Group({ title, about, rows }: { title: string; about: string; rows: Usage[] }) {
   return (
-    <section aria-label={title} className="grid gap-3 rounded-lg border bg-card p-4 sm:p-5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3">
-        <h2 className="font-medium">{title}</h2>
-        <p className="text-muted-foreground">{about}</p>
-      </div>
-      <ul className="grid gap-4">
-        {rows.map((one) => (
-          <Row key={one.meter} usage={one} />
-        ))}
-      </ul>
+    <section aria-label={title}>
+      <Card className="gap-4 py-5">
+        <CardHeader className="border-b border-border pb-3.5">
+          <CardTitle>
+            <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+          </CardTitle>
+          <CardAction>
+            <CardDescription className="tabular-nums">{about}</CardDescription>
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          <ul className="grid gap-4">
+            {rows.map((one) => (
+              <Row key={one.meter} usage={one} />
+            ))}
+          </ul>
+        </CardContent>
+      </Card>
     </section>
   );
 }
@@ -39,10 +56,10 @@ function Row({ usage: { meter, used, limit, monthly } }: { usage: Usage }) {
   const name = METER_NAME[meter];
   if (used === null || limit === null) {
     return (
-      <li className="flex flex-wrap justify-between gap-x-3">
-        <span>{name}</span>
-        <span>
-          <span className="font-medium tabular-nums">
+      <li className="flex flex-wrap items-baseline justify-between gap-x-3 text-sm">
+        <span className="font-medium text-foreground">{name}</span>
+        <span className="tabular-nums">
+          <span className="font-medium text-foreground">
             {used === null ? "Not counted here" : amountOf(meter, used)}
           </span>
           <span className="text-muted-foreground">
@@ -54,39 +71,29 @@ function Row({ usage: { meter, used, limit, monthly } }: { usage: Usage }) {
   }
   const share = limit === 0 ? 100 : Math.min(100, (used / limit) * 100);
   const full = used >= limit;
-  const note = full
-    ? monthly
-      ? "Used up"
-      : "All in use"
-    : share >= CLOSE_PCT
-      ? "Almost full"
-      : null;
+  const close = !full && share >= CLOSE_PCT;
+  const note = full ? (monthly ? "Used up" : "All in use") : close ? "Almost full" : null;
   const amounts = `${amountOf(meter, used)} of ${amountOf(meter, limit)}`;
   return (
-    <li>
-      <p className="flex flex-wrap justify-between gap-x-3">
-        <span>{name}</span>
-        <span className="tabular-nums">
-          {note && (
-            <span className={cn("mr-2 font-medium", full && "text-destructive")}>{note}</span>
-          )}
-          {amounts}
+    <li className="grid gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
+        <span className="font-medium text-foreground">{name}</span>
+        <span className="flex items-center gap-2 tabular-nums">
+          {note && <Badge variant={full ? "destructive" : "warning"}>{note}</Badge>}
+          <span className="font-mono text-xs text-foreground">{amounts}</span>
         </span>
-      </p>
-      <div
+      </div>
+      <Progress
         role="meter"
         aria-label={name}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.floor(share)}
         aria-valuetext={amounts}
-        className="mt-1.5 h-1.5 overflow-hidden rounded-sm bg-muted"
-      >
-        <div
-          className={cn("h-full", full ? "bg-destructive" : "bg-primary")}
-          style={{ width: `${share}%` }}
-        />
-      </div>
+        value={share}
+        indicatorClassName={full ? "bg-destructive" : close ? "bg-warning" : "bg-primary"}
+        className="h-2"
+      />
     </li>
   );
 }

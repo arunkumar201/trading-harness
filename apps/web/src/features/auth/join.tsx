@@ -1,4 +1,4 @@
-import { LoaderCircle } from "lucide-react";
+import { Building2Icon, CircleAlertIcon, LoaderCircle } from "lucide-react";
 import { type SubmitEvent, useEffect, useId, useRef, useState } from "react";
 
 import { ApiError, errorMessage } from "@/api/client";
@@ -7,6 +7,8 @@ import type { Offer } from "@/api/types";
 import { LoadingState } from "@/components/panel-states";
 import { PasswordField } from "@/components/password-field";
 import { PlaceLink } from "@/components/place-link";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,7 +16,14 @@ import { navigate, signInPath } from "@/lib/route";
 
 import { AuthFrame } from "./auth-frame";
 import { USER_NAME, USER_NAME_HELP } from "./gates";
-import { isLongEnough, MIN_PASSWORD } from "./password-form";
+import {
+  checkPasswordPair,
+  EMPTY_PASSWORD_CHECK,
+  isLongEnough,
+  MIN_PASSWORD,
+  type PasswordCheck,
+  PasswordGuidance,
+} from "./password-form";
 
 /** Opened with a link that an admin made: to make an account, or to choose a new password. */
 export function Join({ onSignedIn }: { onSignedIn: () => Promise<void> }) {
@@ -66,12 +75,16 @@ function Accept({
   const nameField = useRef<HTMLInputElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const again = useRef<HTMLInputElement>(null);
+  const [check, setCheck] = useState<PasswordCheck>(EMPTY_PASSWORD_CHECK);
   const [problem, setProblem] = useState<{
     in: "name" | "password" | "again" | "form";
     text: string;
   }>();
   const [busy, setBusy] = useState(false);
   useEffect(() => (nameField.current ?? password.current)?.focus(), []);
+
+  const look = () =>
+    setCheck(checkPasswordPair(password.current?.value ?? "", again.current?.value ?? ""));
 
   const submit = async (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -119,6 +132,15 @@ function Accept({
       }
       footer="This link works once. If someone you don’t know sent it, close this page."
     >
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-xs">
+        <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+          <Building2Icon aria-hidden className="size-3.5 text-primary" />
+          {organisation}
+        </span>
+        <Badge variant="outline">
+          {offer.user ? `Reset for ${offer.user}` : `Role: ${offer.role}`}
+        </Badge>
+      </div>
       <form
         noValidate
         aria-label={offer.user ? "Choose a new password" : `Join ${organisation}`}
@@ -146,7 +168,7 @@ function Accept({
               </p>
             )}
             {!errorIn("name") && (
-              <p id={`${id}-name-hint`} className="text-muted-foreground">
+              <p id={`${id}-name-hint`} className="text-xs text-muted-foreground">
                 You sign in with it. No spaces, such as asha.rao.
               </p>
             )}
@@ -158,7 +180,7 @@ function Accept({
           autoComplete="new-password"
           readOnly={busy}
           error={errorIn("password")}
-          hint={`${MIN_PASSWORD} characters or more. Four random words work well.`}
+          onInput={look}
         />
         <PasswordField
           label="Password again"
@@ -166,11 +188,14 @@ function Accept({
           autoComplete="new-password"
           readOnly={busy}
           error={errorIn("again")}
+          onInput={look}
         />
+        <PasswordGuidance check={check} />
         {errorIn("form") && (
-          <p role="alert" className="text-destructive">
-            {errorIn("form")}
-          </p>
+          <Alert variant="destructive" role="alert">
+            <CircleAlertIcon aria-hidden />
+            <AlertDescription>{errorIn("form")}</AlertDescription>
+          </Alert>
         )}
         <Button type="submit" disabled={busy}>
           {busy && <LoaderCircle className="animate-spin" aria-hidden />}
