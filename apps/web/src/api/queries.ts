@@ -64,6 +64,7 @@ export const keys = {
   billing: ["billing"],
   customerPlan: (slug: string) => ["organisations", slug, "plan"] as const,
   alertTargets: ["alert-targets"],
+  alertChoices: ["my-alerts"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -183,6 +184,17 @@ export const useAlertTargets = () => {
   return useQuery({
     queryKey: keys.alertTargets,
     queryFn: ({ signal }) => api.listAlertTargets({ signal }),
+  });
+};
+
+/** Which alerts reach this person, and how. */
+export const useAlertChoices = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.alertChoices,
+    queryFn: ({ signal }) => api.getAlertChoices({ signal }),
+    // The form keeps what is typed. An answer in between must not take it away.
+    refetchOnWindowFocus: false,
   });
 };
 

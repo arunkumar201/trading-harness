@@ -9,7 +9,7 @@ forecast is not a tool either: only the prediction engine may do that, through
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Annotated, Any, Literal
@@ -107,12 +107,18 @@ class MonitoringTool:
 
 class MonitoringTools:
     def __init__(
-        self, service: MonitoringService, *, not_fed: Mapping[str, str] | None = None
+        self,
+        service: MonitoringService,
+        *,
+        not_fed: Mapping[str, str] | None = None,
+        hidden: Callable[[], Collection[str]] = tuple,
     ) -> None:
-        """``not_fed`` maps each trigger kind that the app sends no data for to what is missing.
-        Such an alert could never fire, so ``create_alert`` refuses it."""
+        """``hidden`` gives the subjects (``notify.subjects``) that whoever calls doesn't want in
+        the app. ``not_fed`` maps each trigger kind that the app sends no data for to what is
+        missing. Such an alert could never fire, so ``create_alert`` refuses it."""
         self._service = service
         self._not_fed = not_fed or {}
+        self._hidden = hidden
         self.all: tuple[MonitoringTool, ...] = (
             MonitoringTool(
                 "create_alert",
@@ -273,14 +279,18 @@ class MonitoringTools:
     # --- notifications
 
     def _notifications(self, query: ListNotificationsInput, actor: str) -> ToolOutput:
+        hidden = self._hidden()
         items = self._service.inbox.list(
-            unread_only=query.unread_only, limit=query.limit, before_seq=query.before_seq
+            unread_only=query.unread_only,
+            limit=query.limit,
+            before_seq=query.before_seq,
+            hidden=hidden,
         )
         return ToolOutput(
             _count(items, "notification"),
             {
                 "notifications": [notification_data(i) for i in items],
-                "unread": self._service.inbox.unread_count(),
+                "unread": self._service.inbox.unread_count(hidden=hidden),
             },
             is_sample=any(i.notification.is_sample for i in items),
         )

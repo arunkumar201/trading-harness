@@ -77,6 +77,7 @@ from harness_api.mail import Mail
 from harness_api.organisations import NotKeptApart, Organisations
 from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
+from harness_api.personal_alerts import PersonalAlerts
 from harness_api.preferences import LayoutStore, WatchlistStore, WorkspaceStore
 from harness_api.quotes import LivePrices
 from harness_api.readiness import OtherAccounts
@@ -134,6 +135,8 @@ class Services:
     analysis: AnalysisService
     alerts_by_organisation: AlertsByOrganisation | None
     alert_targets: AlertTargets
+    personal_alerts: PersonalAlerts
+    alert_mail: Mail
     live: LivePrices | None
     forecasts: ForecastReader
     registry: ToolRegistry
@@ -186,6 +189,7 @@ class Services:
             await self.relay.close()
         await self.worldmonitor.close()
         await self.mail.close()
+        await self.alert_mail.close()
         await self.web.close()
         await self.papers.close()
         await self.cache.close()
@@ -339,6 +343,8 @@ async def build_services(
     alert_targets = AlertTargets(
         sessions, audit, settings.alert_targets_secret, settings.alert_mail
     )
+    alert_mail = Mail(settings, overrides.send_mail, settings.alert_mail)
+    personal_alerts = PersonalAlerts(sessions, alert_mail)
     alerts = None
     if trading:
         home = open_home(settings.database_url.get_secret_value(), settings.monitoring_db)
@@ -354,6 +360,7 @@ async def build_services(
             alerts_of,
             organisations.active,
             alert_targets,
+            personal_alerts,
         )
         registry.register(MeteredAlerts(alerts, billing))
         billing.active_alerts = alerts.active
@@ -444,6 +451,8 @@ async def build_services(
         analysis=analysis,
         alerts_by_organisation=alerts,
         alert_targets=alert_targets,
+        personal_alerts=personal_alerts,
+        alert_mail=alert_mail,
         live=live,
         forecasts=forecasts,
         registry=registry,

@@ -9,20 +9,21 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections import deque
-from collections.abc import AsyncIterator, Iterable, Sequence
+from collections.abc import AsyncIterator, Collection, Iterable, Sequence
 from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from datetime import datetime
 
 from ..clock import Clock, from_us, to_us
-from ..db import Row, Storage, marks
+from ..db import NO_LIMIT, Row, Storage, marks
 from .base import Notification
 from .outbox import notification_from_row
+from .subjects import RULE_OF_MESSAGE, Subject, subject_of, without
 
 IN_APP = "in_app"
 
 _SELECT = (
-    "SELECT i.seq, i.delivered_us, i.read_us, n.*"
+    f"SELECT i.seq, i.delivered_us, i.read_us, n.*, {RULE_OF_MESSAGE}"  # noqa: S608 - our own constant
     " FROM inbox i JOIN notifications n USING (notification_id)"
 )
 _PAGE = 200
@@ -35,6 +36,8 @@ class InboxItem:
     notification: Notification
     delivered_at: datetime
     read_at: datetime | None
+    subject: Subject | None = None
+    """What it is about. Not known for one that came through a ``Subscription`` as it was sent."""
 
 
 class Subscription:
@@ -124,13 +127,20 @@ class InAppChannel:
                 self._subscriptions.discard(subscription)
 
     def list(
-        self, *, unread_only: bool = False, limit: int = 50, before_seq: int | None = None
+        self,
+        *,
+        unread_only: bool = False,
+        limit: int = 50,
+        before_seq: int | None = None,
+        hidden: Collection[str] = (),
     ) -> Sequence[InboxItem]:
-        """Newest first. Pass the last ``seq`` as ``before_seq`` for the next page."""
+        """Newest first. Pass the last ``seq`` as ``before_seq`` for the next page. ``hidden`` are
+        the subjects that this reader doesn't want to see."""
+        unread = " AND i.read_us IS NULL" if unread_only else ""
+        leave_out, values = without(hidden)
         rows = self._db.all(
-            f"{_SELECT} WHERE (?1 = 0 OR i.read_us IS NULL)"
-            " AND (i.seq < ?2 OR ?2 IS NULL) ORDER BY i.seq DESC LIMIT ?3",
-            (int(unread_only), before_seq, max(limit, 0)),
+            f"{_SELECT} WHERE i.seq < ?{unread}{leave_out} ORDER BY i.seq DESC LIMIT ?",
+            (NO_LIMIT if before_seq is None else before_seq, *values, max(limit, 0)),
         )
         return [_item(row) for row in rows]
 
@@ -141,8 +151,18 @@ class InAppChannel:
         )
         return [_item(row) for row in rows]
 
-    def unread_count(self) -> int:
-        row = self._db.one("SELECT COUNT(*) AS n FROM inbox WHERE read_us IS NULL")
+    def newest(self) -> int:
+        """The ``seq`` of the newest item, or 0."""
+        row = self._db.one("SELECT MAX(seq) AS seq FROM inbox")
+        return 0 if row is None else row["seq"] or 0
+
+    def unread_count(self, *, hidden: Collection[str] = ()) -> int:
+        leave_out, values = without(hidden)
+        row = self._db.one(
+            "SELECT COUNT(*) AS n FROM inbox i JOIN notifications n USING (notification_id)"  # noqa: S608 - only question marks
+            f" WHERE i.read_us IS NULL{leave_out}",
+            values,
+        )
         return int(row["n"]) if row else 0
 
     def mark_read(self, notification_ids: Iterable[str]) -> int:
@@ -163,4 +183,5 @@ def _item(row: Row) -> InboxItem:
         notification=notification_from_row(row),
         delivered_at=from_us(row["delivered_us"]),
         read_at=None if row["read_us"] is None else from_us(row["read_us"]),
+        subject=subject_of(row),
     )

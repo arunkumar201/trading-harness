@@ -19,6 +19,7 @@ from harness_api import (
     account_routes,
     alert_target_routes,
     company_routes,
+    personal_alert_routes,
     platform_routes,
     routes,
     trust_routes,
@@ -117,6 +118,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
     app.include_router(billing_routes.api)
     app.include_router(platform_routes.api)
     app.include_router(alert_target_routes.api)
+    app.include_router(personal_alert_routes.api)
     app.include_router(routes.api)
     app.include_router(trust_routes.api)
     if settings.web_dist_dir is not None:

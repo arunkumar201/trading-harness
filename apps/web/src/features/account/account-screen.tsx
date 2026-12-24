@@ -1,5 +1,6 @@
 import {
   BellIcon,
+  BellRingIcon,
   BriefcaseBusinessIcon,
   Building2Icon,
   DatabaseIcon,
@@ -25,6 +26,7 @@ import { OrganisationsPage } from "@/features/platform";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { backToWorkspace } from "@/lib/route";
 
+import { AlertsPage } from "./alerts-page";
 import { CompanyPage } from "./company-page";
 import { ExportPage, OwnDataPage } from "./data-pages";
 import { RolesPage } from "./roles-page";
@@ -55,6 +57,13 @@ const YOURS: Place[] = [
     lead: "Every browser that is signed in as you now. End any that you don’t know.",
     icon: MonitorSmartphoneIcon,
     page: SessionsPage,
+  },
+  {
+    path: "/account/your-alerts",
+    title: "Your alerts",
+    lead: "Which alerts reach you, how, and when it should be quiet. This is for you alone.",
+    icon: BellRingIcon,
+    page: AlertsPage,
   },
   {
     path: "/account/data",

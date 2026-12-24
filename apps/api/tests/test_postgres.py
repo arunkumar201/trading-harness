@@ -361,6 +361,8 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
             "watchlists",
             "workspaces",
             "guides",
+            "personal_alerts",
+            "personal_alert_mail",
             *ALERTS,
         ):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"

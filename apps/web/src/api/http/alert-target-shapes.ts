@@ -1,4 +1,4 @@
-import type { AlertTarget } from "../types";
+import type { AlertChoices, AlertTarget } from "../types";
 import { flag, list, nullable, object, oneOf, text } from "./decode";
 
 const targets = list(
@@ -11,6 +11,18 @@ const targets = list(
     shown: nullable(text),
   }),
 );
+
+const kind = oneOf(["stop", "price", "news", "feed", "account", "forecast"] as const);
+
+export const alertChoices = object<AlertChoices>({
+  kinds: list(object({ kind, in_app: flag, email: flag })),
+  always_in_app: list(kind),
+  quiet: nullable(object({ start: text, end: text })),
+  time_zone: text,
+  address: nullable(text),
+  confirmed: flag,
+  can_mail: flag,
+});
 
 export const alertTargets = object({ targets });
 export const newSigningKey = object({ signing_key: text });

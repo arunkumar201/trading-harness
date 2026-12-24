@@ -18,6 +18,8 @@ from harness_api.auth import two_step
 from harness_api.auth.passwords import hash_password, matches, weakness
 from harness_api.context import Role, caller
 from harness_api.db import (
+    AlertChoiceRow,
+    AlertMailRow,
     CompanyIdentityRow,
     GuideRow,
     InvitationRow,
@@ -287,6 +289,8 @@ class Users:
             await session.execute(delete(LayoutRow).where(LayoutRow.owner == user.id))
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
             await session.execute(delete(WorkspaceRow).where(WorkspaceRow.owner == user.id))
+            await session.execute(delete(AlertChoiceRow).where(AlertChoiceRow.owner == user.id))
+            await session.execute(delete(AlertMailRow).where(AlertMailRow.owner == user.id))
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(
                 delete(CompanyIdentityRow).where(CompanyIdentityRow.user_id == user.id)

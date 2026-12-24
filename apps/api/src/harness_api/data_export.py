@@ -28,6 +28,7 @@ from harness_api.auth.account import public_id
 from harness_api.context import OWNER, Caller
 from harness_api.db import (
     AccountRow,
+    AlertChoiceRow,
     AlertDeliveryRow,
     AlertInboxRow,
     AlertMessageRow,
@@ -103,6 +104,7 @@ profile.json        your login: name, e-mail address, role and dates
 sessions.json       where you are signed in now
 watchlist.json      the stocks you watch
 workspace.json      your other watchlists, saved screens, and how you arranged the workspace
+alerts.json         which alerts you want, how, and your quiet hours
 layouts.json        the screens you saved
 chats.json          your conversations with the assistant, every message
 backtests.json      your finished backtests, with their full reports
@@ -200,6 +202,7 @@ class DataExport:
             user = await session.get(UserRow, mine) if mine else None
             watched = await session.get(WatchlistRow, mine)
             workspace = await session.get(WorkspaceRow, mine)
+            alerts = await session.get(AlertChoiceRow, mine)
         await archive.one("profile.json", _profile(user) if user else {"login": "owner"})
         await archive.one(
             "watchlist.json",
@@ -211,6 +214,8 @@ class DataExport:
             "workspace.json",
             _columns(workspace, "workspace", "updated_at") if workspace else {"workspace": None},
         )
+        chosen = ("choices", "time_zone", "quiet_from", "quiet_until", "confirmed_email")
+        await archive.one("alerts.json", _columns(alerts, *chosen) if alerts else {"choices": None})
         of_session = LoginSessionRow.user_id == mine if mine else LoginSessionRow.user_id.is_(None)
         await archive.rows(
             "sessions.json",

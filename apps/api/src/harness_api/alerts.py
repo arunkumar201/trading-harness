@@ -13,9 +13,10 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Iterable, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any
 
 import structlog
@@ -40,6 +41,7 @@ from harness_api.alert_storage import Background, Home, Turn
 from harness_api.alert_targets import NAMES, AlertTargets, SwitchedChannel
 from harness_api.context import FIRST_ORGANISATION, Caller, acting_as, caller
 from harness_api.live import Feed
+from harness_api.personal_alerts import PersonalAlerts, hidden_now, hiding
 from harness_api.tenancy import current_organisation
 
 log = structlog.get_logger("harness_api.alerts")
@@ -98,12 +100,16 @@ class Alerts:
         self._channels = tuple(channels)
         self._settings = {channel.name: channel for channel in settings}
         self._targets: object = None
+        self.also: Callable[[], Coroutine[Any, Any, None]] | None = None
+        """More work for the process whose turn it is, for as long as it is."""
         not_fed = dict(_NOT_FED)
         if prices is None:
             not_fed |= dict.fromkeys(_FROM_PRICES, "live prices")
         # An alert that can never fire is refused, so that nobody relies on it.
         kind = MonitoringConnector if prices is not None else _NoPrices
-        self.connector = kind(service, actor=lambda: caller().actor, not_fed=not_fed)
+        self.connector = kind(
+            service, actor=lambda: caller().actor, not_fed=not_fed, hidden=hidden_now
+        )
         self.tools = {tool.name: tool for tool in self.connector.tools()}
         self._prices = prices
         self._turn = turn
@@ -167,6 +173,7 @@ class Alerts:
 
         working = asyncio.wrap_future(self._checking.submit(work()))
         feed = asyncio.create_task(self._feed(self._prices)) if self._prices else None
+        also = asyncio.create_task(self.also()) if self.also else None
         kept = asyncio.create_task(self._turn.keep())
         asked = asyncio.create_task(self._stop.wait())
         first: set[asyncio.Future[Any]] = {working, kept, asked}
@@ -177,7 +184,7 @@ class Alerts:
             self._checking.loop.call_soon_threadsafe(stop.set)
             await working
         finally:
-            helpers = [task for task in (feed, kept, asked) if task is not None]
+            helpers = [task for task in (feed, also, kept, asked) if task is not None]
             for task in (working, *helpers):
                 task.cancel()
             await asyncio.gather(*helpers, return_exceptions=True)
@@ -264,6 +271,7 @@ class AlertsByOrganisation:
         make: Callable[[str], Alerts],
         organisations: Callable[[], Awaitable[Iterable[str]]],
         targets: AlertTargets,
+        personal: PersonalAlerts,
         *,
         look_every: float = _LOOK_SECONDS,
     ) -> None:
@@ -274,6 +282,8 @@ class AlertsByOrganisation:
         self._make = make
         self._organisations = organisations
         self._targets = targets
+        self._personal = personal
+        self._pass_on(first, FIRST_ORGANISATION)
         self._look_every = look_every
         self._others: dict[str, Alerts] = {}
         self._opening = asyncio.Lock()
@@ -289,14 +299,22 @@ class AlertsByOrganisation:
         async with self._opening:
             if organisation not in self._others:
                 opened = await asyncio.to_thread(self._make, organisation)
+                self._pass_on(opened, organisation)
                 self._others[organisation] = opened
                 with acting_as(Caller(organisation_id=organisation)):  # and so do its tasks
                     await self._aim(opened)
                     opened.start()
             return self._others[organisation]
 
+    def _pass_on(self, alerts: Alerts, organisation: str) -> None:
+        alerts.also = partial(self._personal.run, organisation, alerts.service.inbox)
+
     async def active(self) -> int:
         return await (await self.ours()).active()
+
+    async def newest_message(self) -> int:
+        """The number of the newest message in the inbox of the caller's organisation."""
+        return await asyncio.to_thread((await self.ours()).service.inbox.newest)
 
     def services(self) -> list[tuple[str, MonitoringService]]:
         """Of each organisation whose alerts run here."""
@@ -320,7 +338,11 @@ class AlertsByOrganisation:
 
     def _ours_of(self, tool: Tool) -> Tool:
         async def run(arguments: Any) -> ToolResult:
-            return await (await self.ours()).tools[tool.name].handler(arguments)
+            ours = (await self.ours()).tools[tool.name]
+            if tool.name != "list_notifications":
+                return await ours.handler(arguments)
+            with hiding(await self._personal.hidden()):
+                return await ours.handler(arguments)
 
         return replace(tool, handler=run)
 

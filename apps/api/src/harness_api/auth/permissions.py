@@ -121,6 +121,18 @@ PERMISSIONS: tuple[Permission, ...] = (
         _V,
         ("POST /preferences/watchlist", "POST /preferences/workspace", "POST /guide"),
     ),
+    Permission(
+        "alerts.own",
+        "Workspace",
+        "Choose which alerts reach them in the app and by e-mail",
+        _V,
+        (
+            "GET /account/alerts",
+            "PUT /account/alerts",
+            "POST /account/alerts/email",
+            "POST /account/alerts/email/confirm",
+        ),
+    ),
     Permission("status.read", "Workspace", "See the status page", _V, ("GET /status",)),
     Permission("audit.read", "Administration", "Read the audit log", _V, ("GET /audit",)),
     Permission("users.read", "Administration", "See who has an account", _A, ("GET /users",)),

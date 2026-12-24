@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
+from zoneinfo import available_timezones
 
 from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
@@ -850,6 +851,59 @@ class TelegramTargetRequest(_Body):
 
 class TargetSwitchRequest(_Body):
     enabled: bool
+
+
+AlertKind = Literal["stop", "price", "news", "feed", "account", "forecast"]
+ClockTime = Annotated[str, Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+
+
+class AlertChoice(_Body):
+    kind: AlertKind
+    in_app: bool
+    email: bool
+
+
+class QuietTime(_Body):
+    """E-mail waits from ``start`` until ``end``, also over midnight."""
+
+    start: ClockTime
+    end: ClockTime
+
+    @model_validator(mode="after")
+    def _differ(self) -> Self:
+        if self.start == self.end:
+            raise ValueError("start and end must differ")
+        return self
+
+
+class AlertChoicesRequest(_Body):
+    kinds: list[AlertChoice] = Field(min_length=6, max_length=6, description="Each kind once.")
+    quiet: QuietTime | None
+    time_zone: str = Field(max_length=64, description="Such as Asia/Kolkata.")
+
+    @field_validator("kinds")
+    @classmethod
+    def _each_once(cls, kinds: list[AlertChoice]) -> list[AlertChoice]:
+        if len({one.kind for one in kinds}) != len(kinds):
+            raise ValueError("name each kind once")
+        return kinds
+
+    @field_validator("time_zone")
+    @classmethod
+    def _known(cls, name: str) -> str:
+        if name not in available_timezones():
+            raise ValueError("no such time zone")
+        return name
+
+
+class AlertChoicesView(BaseModel):
+    kinds: list[AlertChoice]
+    always_in_app: list[AlertKind] = Field(description="Nobody can hide these.")
+    quiet: QuietTime | None
+    time_zone: str
+    address: str | None = Field(description="Of the caller's login. An admin can change it.")
+    confirmed: bool = Field(description="E-mail goes there only once its code came back.")
+    can_mail: bool = Field(description="Whether this server can send mail at all.")
 
 
 class LinkRequest(_Body):

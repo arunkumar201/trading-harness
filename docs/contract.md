@@ -429,6 +429,23 @@ with the routes below. Alerts are tools, run with
   looked at when it is saved and again at every send, which goes to the address that was checked, and redirects are not followed.
 - The first organisation's own target takes the place of the one in the settings.
 - `event` and `daily_loss` alerts are refused (400): alerts get no news and no account results yet. Without live prices, all are, and the `monitoring` service says `not_configured`, so the web app keeps price alerts in the browser.
+
+| What each person chooses: method and path | Body | Returns |
+|---|---|---|
+| `GET /api/v1/account/alerts` | | `Choices = {"kinds":[{"kind":Kind,"in_app":bool,"email":bool}],"always_in_app":[Kind],"quiet":{"start":"22:00","end":"07:00"}\|null,"time_zone":"Asia/Kolkata","address":str\|null,"confirmed":bool,"can_mail":bool}` |
+| `PUT /api/v1/account/alerts` | `{"kinds":[all six],"quiet","time_zone"}` | `Choices`; 422 for hiding `stop` or `account` |
+| `POST /api/v1/account/alerts/email` | | `Choices`. Mails a code to the address of the caller's login. It works for an hour |
+| `POST /api/v1/account/alerts/email/confirm` | `{"code"}` | `Choices`; 409 for a wrong or an old code |
+
+- `Kind` is `stop` (trading was stopped), `price` (price, move, volume and indicator alerts), `news`, `feed` (a price feed went quiet),
+  `account` (the day's loss) or `forecast`. Any role may choose, for themselves alone; 409 for a login without an account of its own.
+- Who chose nothing sees every message and gets no e-mail of their own. What someone hides is left out of their `list_notifications` and
+  its `unread`. Whether a message was read still counts for the whole organisation. The company's own targets above don't change.
+- Only messages of the inbox are mailed, so not those of an alert whose `channels` leave out `in_app`. Someone who has the same address as
+  the company's target gets both.
+- An address counts once its code came back, and has to be confirmed again when an admin changes it. What came before that isn't sent.
+- In quiet hours e-mail waits, also about a stop, and comes in one message afterwards. The app shows everything at once.
+- A failed e-mail is tried 8 times over about 20 minutes. One that was cut off can come twice.
 - One process checks and sends, held by a lock beside the file. On sample prices, times are those of the sample clock.
 - From the chat, alerts can be read but not changed.
 

@@ -66,6 +66,7 @@ _LEFT_OUT = frozenset(
         "jobs",
         "outbox",
         "alert_targets",
+        "personal_alert_mail",
         "alert_numbers",  # the rows that come back are counted again
         "alert_leases",
         "alert_moves",

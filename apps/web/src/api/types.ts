@@ -152,6 +152,14 @@ export type AlertTarget = From<
   "channel" | "available" | "set" | "enabled" | "confirmed" | "shown"
 >;
 
+/** Which alerts reach the person who asks, and how. */
+export type AlertChoices = From<
+  "AlertChoicesView",
+  "kinds" | "always_in_app" | "quiet" | "time_zone" | "address" | "confirmed" | "can_mail"
+>;
+export type AlertChoicesChange = Pick<AlertChoices, "kinds" | "quiet" | "time_zone">;
+export type AlertKind = AlertChoices["kinds"][number]["kind"];
+
 // Market -----------------------------------------------------------------------------------------
 
 export type Instrument = From<"Instrument", "symbol" | "name" | "sector" | "exchange" | "isin">;

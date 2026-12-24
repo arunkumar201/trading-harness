@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import math
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Mapping
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -47,10 +47,11 @@ class MonitoringConnector:
         *,
         actor: str | Callable[[], str] = "app",
         not_fed: Mapping[str, str] | None = None,
+        hidden: Callable[[], Collection[str]] = tuple,
     ) -> None:
-        """``actor`` goes in the audit log. ``not_fed``: see ``MonitoringTools``."""
+        """``actor`` goes in the audit log. ``not_fed`` and ``hidden``: see ``MonitoringTools``."""
         self._service = service
-        self._tools = MonitoringTools(service, not_fed=not_fed)
+        self._tools = MonitoringTools(service, not_fed=not_fed, hidden=hidden)
         self._actor = actor
 
     def tools(self) -> Iterable[Tool]:

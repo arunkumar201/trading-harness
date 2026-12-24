@@ -30,8 +30,14 @@ _FOOTER = "\n\nTrading harness, paper trading only. Nobody reads answers to this
 
 
 class Mail:
-    def __init__(self, settings: Settings, send: SmtpSend = smtp_send) -> None:
-        self._server = EmailSettings(
+    def __init__(
+        self,
+        settings: Settings,
+        send: SmtpSend = smtp_send,
+        server: EmailSettings | None = None,
+    ) -> None:
+        """``server`` is another one than the one of the ``SMTP_`` settings."""
+        self._server = server or EmailSettings(
             enabled=settings.smtp_host is not None,
             host=settings.smtp_host,
             port=settings.smtp_port,
@@ -40,14 +46,15 @@ class Mail:
             password=settings.smtp_password,
             from_address=settings.smtp_from,
         )
-        self.on = settings.smtp_host is not None
+        needed = (self._server.host, self._server.username, self._server.password)
+        self.on = self._server.enabled and None not in (*needed, self._server.from_address)
         self._home = settings.public_url or ""
         self._send = send
         # Its own threads, so that a mail server that hangs can't use up those of the rest.
         self._pool = ThreadPoolExecutor(2, thread_name_prefix="account-mail")
         self._waiting: set[asyncio.Task[Any]] = set()
 
-    async def send(self, to: str, kind: str, subject: str, text: str) -> bool:
+    async def send(self, to: str, kind: str, subject: str, text: str, *, most: int = 4000) -> bool:
         """Whether the mail server took it. ``kind`` is for the log."""
         if not self.on:
             return False
@@ -60,7 +67,7 @@ class Mail:
             message["Date"] = format_datetime(datetime.now(UTC))
             message["Message-ID"] = make_msgid(domain=sender.rpartition("@")[2])
             message["Auto-Submitted"] = "auto-generated"
-            message.set_content(clean_text(text, 4000) + _FOOTER)
+            message.set_content(clean_text(text, most) + _FOOTER)
             await asyncio.get_running_loop().run_in_executor(
                 self._pool, self._send, message, self._server, _SECONDS
             )

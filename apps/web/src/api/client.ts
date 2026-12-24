@@ -1,5 +1,7 @@
 import type {
   AccountSnapshot,
+  AlertChoices,
+  AlertChoicesChange,
   AlertTarget,
   AnnouncementFeed,
   AnnouncementsData,
@@ -275,6 +277,12 @@ export interface HarnessApi {
   getCustomerPlan(slug: string, options?: CallOptions): Promise<Billing>;
   setCustomerPlan(slug: string, change: CustomerPlan): Promise<Billing>;
 
+  // Which alerts reach the person who asks.
+  getAlertChoices(options?: CallOptions): Promise<AlertChoices>;
+  saveAlertChoices(choices: AlertChoicesChange): Promise<AlertChoices>;
+  /** Mails a code to the address of their own login. */
+  sendAlertCode(): Promise<AlertChoices>;
+  confirmAlertCode(code: string): Promise<AlertChoices>;
   // Where the organisation's alerts go, for an admin. No answer has a secret again.
   listAlertTargets(options?: CallOptions): Promise<AlertTarget[]>;
   /** Mails a code there. The address counts once `confirmAlertEmail` had it. */

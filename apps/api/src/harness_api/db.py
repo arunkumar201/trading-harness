@@ -495,6 +495,40 @@ class AlertTargetRow(Tenant, Base):
     changed_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
+class AlertChoiceRow(Tenant, Base):
+    """Which alerts a person wants, see ``personal_alerts``. ``owner`` is the id of a user."""
+
+    __tablename__ = "personal_alerts"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    choices: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # kind: {"in_app", "email"}
+    time_zone: Mapped[str] = mapped_column(String(64))
+    quiet_from: Mapped[str | None] = mapped_column(String(5))  # 22:00, there
+    quiet_until: Mapped[str | None] = mapped_column(String(5))
+    confirmed_email: Mapped[str | None] = mapped_column(String(254))
+    code_hash: Mapped[str | None] = mapped_column(String(64))
+    code_until: Mapped[datetime | None] = mapped_column(UtcDateTime)
+    inbox_seen: Mapped[int] = mapped_column(BigInteger)  # looked at for e-mail up to here
+    stops_seen_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class AlertMailRow(Tenant, Base):
+    """An alert on its way to a person's mailbox. It is deleted once it was sent."""
+
+    __tablename__ = "personal_alert_mail"
+
+    owner: Mapped[str] = mapped_column(String(32), primary_key=True)
+    source: Mapped[str] = mapped_column(String(64), primary_key=True)  # so it is queued once
+    kind: Mapped[str] = mapped_column(String(16))
+    title: Mapped[str] = mapped_column(Text)
+    body: Mapped[str] = mapped_column(Text)
+    at: Mapped[datetime] = mapped_column(UtcDateTime)
+    held: Mapped[bool] = mapped_column()  # it waited for the end of the quiet hours
+    attempts: Mapped[int] = mapped_column()
+    next_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
 # The alerts and forecast tracking of ``packages/monitoring``, on PostgreSQL. With SQLite that
 # package keeps them in a file of its own, and these tables stay empty. It has its own SQL, which
 # finds these tables under its own names in the schema ``alerts`` (migration 0095), and it counts

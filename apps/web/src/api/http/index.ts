@@ -12,7 +12,7 @@ import {
   userList,
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
-import { alertTargets, newSigningKey } from "./alert-target-shapes";
+import { alertChoices, alertTargets, newSigningKey } from "./alert-target-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
@@ -101,6 +101,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   const daily = new DailyQuotes(http);
   const id = encodeURIComponent;
   const TARGETS = "/api/v1/alert-targets";
+  const CHOICES = "/api/v1/account/alerts";
 
   const download = async (path: string, name: string): Promise<DownloadedFile> => {
     const file = await http.file(path, {
@@ -392,6 +393,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "PUT",
         body: change,
       }),
+    getAlertChoices: ({ signal } = {}) => http.json(CHOICES, alertChoices, { signal }),
+    saveAlertChoices: (body) => http.json(CHOICES, alertChoices, { method: "PUT", body }),
+    sendAlertCode: () => http.json(`${CHOICES}/email`, alertChoices, { method: "POST" }),
+    confirmAlertCode: (code) =>
+      http.json(`${CHOICES}/email/confirm`, alertChoices, { method: "POST", body: { code } }),
     listAlertTargets: async ({ signal } = {}) =>
       (await http.json(TARGETS, alertTargets, { signal })).targets,
     setAlertEmail: async (address) =>
