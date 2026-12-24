@@ -132,7 +132,10 @@ describe("requests", () => {
   });
 
   it("escapes ids and keeps the event limit in range", async () => {
-    const events = { events: [], meta: { source: "x", as_of: null, health: "ok", detail: "" } };
+    const events = {
+      events: [],
+      meta: { source: "x", as_of: null, health: "ok", synthetic: false },
+    };
     const { api, paths } = apiWith(({ path }) => json(path.includes("events") ? events : order));
     await api.cancelOrder("a/b?c");
     await api.getEvents(500);
@@ -145,7 +148,7 @@ describe("requests", () => {
   });
 
   it("sends only the event filters that are set", async () => {
-    const meta = { source: "x", as_of: null, health: "ok" };
+    const meta = { source: "x", as_of: null, health: "ok", synthetic: false };
     const { api, paths } = apiWith(() => json({ events: [], meta }));
     await api.getEvents(9, { symbols: ["TCS", "M&M"], severity: "high", category: undefined });
     await api.getEvents(9, { sector: "Oil Gas & Fuels", category: "economic" });
@@ -175,7 +178,7 @@ describe("requests", () => {
       linked_stocks: 1,
       impacts: [{ symbol: "NSE:TCS", direction: "sideways", strength: "huge", reason: "R" }],
     };
-    const meta = { source: "x", as_of: null, health: "ok" };
+    const meta = { source: "x", as_of: null, health: "ok", synthetic: false };
     const { api } = apiWith(() => json({ events: [event], meta }));
     expect((await api.getEvents(10)).events[0]).toMatchObject({
       category: "other",

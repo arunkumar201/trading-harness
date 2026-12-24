@@ -361,7 +361,11 @@ export interface EventFilter {
 export type EventsData = From<
   "EventList",
   never,
-  { events: WorldEvent[]; meta: From<"EventsMeta", "source" | "as_of" | "health" | "detail"> }
+  {
+    events: WorldEvent[];
+    // Every answer of the backend must have `synthetic`: http/market-shapes.ts refuses one without.
+    meta: From<"EventsMeta", "source" | "as_of" | "health" | "detail"> & { synthetic?: boolean };
+  }
 >;
 
 /** `category`, `subject` and `attachment` are outside text: show them as plain text only. */

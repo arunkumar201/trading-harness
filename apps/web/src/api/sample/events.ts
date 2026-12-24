@@ -104,6 +104,7 @@ export function sampleEvents(
       as_of: isoDate(session),
       health: "ok",
       detail: "Invented events for trying the app. None of them happened.",
+      synthetic: true,
     },
   };
 }

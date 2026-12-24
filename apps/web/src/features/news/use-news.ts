@@ -38,6 +38,8 @@ export interface News {
   parts: NewsPart[];
   /** Nothing gives world headlines. */
   isNotConnected: boolean;
+  /** The headlines are made up, to show what the list looks like. */
+  hasSampleHeadlines: boolean;
   /** How the headlines' service is, when it works only in part or not at all. */
   trouble: string | null;
   /** What the impacts are and how many headlines were read. */
@@ -106,6 +108,7 @@ export function useNews({ view, stocks, category, severity, country }: Options):
   const linkedIds = new Set(linked.map(({ id }) => id));
   const headlines = events.data?.events ?? [];
   const isConnected = events.data?.meta.health !== "not_configured";
+  const headlinesAreSample = Boolean(events.data && (isSample || events.data.meta.synthetic));
   // Headlines from before the service was switched off still show, with where they came from.
   const hasSource = isConnected || headlines.length > 0;
 
@@ -135,7 +138,7 @@ export function useNews({ view, stocks, category, severity, country }: Options):
       retry: () => void events.refetch(),
       source: hasSource ? (events.data?.meta.source ?? null) : null,
       asOf: hasSource ? (events.data?.meta.as_of ?? null) : null,
-      samples: isSample && events.data ? ["Sample headlines"] : [],
+      samples: headlinesAreSample ? ["Sample headlines"] : [],
     });
   }
   if (wants("impacts")) {
@@ -181,6 +184,7 @@ export function useNews({ view, stocks, category, severity, country }: Options):
     entries: newestFirst(entries),
     parts,
     isNotConnected: wants("headlines") && !isConnected,
+    hasSampleHeadlines: wants("headlines") && headlinesAreSample && headlines.length > 0,
     trouble:
       wants("headlines") && (health === "down" || health === "degraded")
         ? (events.data?.meta.detail ?? "")

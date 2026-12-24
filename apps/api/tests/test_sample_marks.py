@@ -24,7 +24,7 @@ NO_PRICES = {
     "DELETE /api/v1/session",
     "GET /api/v1/services",
     "GET /api/v1/tools",
-    "GET /api/v1/intelligence/events",
+    "GET /api/v1/intelligence/events",  # marks its own headlines: test_sample_events.py
     "GET /api/v1/intelligence/impacts",  # marks its own headlines and stocks: test_api.py
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
