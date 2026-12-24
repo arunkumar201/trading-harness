@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import numpy as np
 import pandas as pd
+from harness.charges import Charges, Side, broker_charges
 from harness.market import MarketDataProvider
 from harness.research import (
     MIN_SESSIONS,
@@ -27,7 +28,6 @@ from harness.research import (
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.tools import ToolError
 
-from harness_backtest.charges import Charges, Side, broker_charges
 from harness_backtest.engine import OnSession, RunResult, run_backtest
 from harness_backtest.metrics import before_costs
 from harness_backtest.replay import sessions

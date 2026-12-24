@@ -7,6 +7,7 @@ its cash and holdings follow from them.
 
 from __future__ import annotations
 
+from harness_research.store import events as research_steps
 from harness_research.store import runs as research
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -22,8 +23,10 @@ from harness_api.db import (
     UserRow,
 )
 from harness_api.http import ApiError
+from harness_api.vibe_factors.settings import KIND as FACTOR_TEST
 from harness_api.worker.queue import JobStatus
 
+_PRIVATE_JOBS = (KIND, FACTOR_TEST)
 _WORKING = (JobStatus.QUEUED, JobStatus.RUNNING)
 
 
@@ -51,7 +54,7 @@ async def _erase(session: AsyncSession, owner: str) -> None:
     working = await session.scalar(
         select(func.count())
         .select_from(JobRow)
-        .where(JobRow.kind == KIND, job_of, JobRow.status.in_(_WORKING))
+        .where(JobRow.kind.in_(_PRIVATE_JOBS), job_of, JobRow.status.in_(_WORKING))
     )
     working = (working or 0) + (
         await session.scalar(
@@ -66,11 +69,13 @@ async def _erase(session: AsyncSession, owner: str) -> None:
         raise ApiError(
             409,
             "conflict",
-            "A backtest or a research run of yours is still at work. Stop it or wait for it, and "
-            "then close your account.",
+            "A backtest, a factor test or a research run of yours is still at work. Stop it or "
+            "wait for it, and then close your account.",
         )
     await session.execute(delete(ConversationRow).where(ConversationRow.owner_id == owner))
     await session.execute(delete(BacktestRow).where(BacktestRow.owner_id == owner))
     await session.execute(delete(OrderDraftRow).where(OrderDraftRow.owner_id == owner))
+    theirs = select(research.c.id).where(research.c.requested_by == owner)
+    await session.execute(delete(research_steps).where(research_steps.c.run_id.in_(theirs)))
     await session.execute(delete(research).where(research.c.requested_by == owner))
-    await session.execute(delete(JobRow).where(JobRow.kind == KIND, job_of))
+    await session.execute(delete(JobRow).where(JobRow.kind.in_(_PRIVATE_JOBS), job_of))

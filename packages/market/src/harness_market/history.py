@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import difflib
 import hashlib
+import threading
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 
+import numpy as np
 import pandas as pd
 from harness.market import (
     FIELDS,
@@ -31,6 +33,7 @@ from oq_data.corporate_actions import adjust_prices, empty_actions
 from harness_market.ids import InstrumentId
 from harness_market.providers.base import HistorySource
 from harness_market.session import IST, MarketCalendar
+from harness_market.share_actions import ShareActionFile
 from harness_market.store import BarStore
 from harness_market.types import TimeBar
 
@@ -40,6 +43,9 @@ class _Cached:
     by_symbol: dict[str, pd.DataFrame]
     newest: date | None
     sources: list[str]
+    actions: pd.DataFrame
+    wide: Panel
+    """Every stock, with the actions up to ``newest`` applied."""
 
 
 def backfill(
@@ -105,7 +111,7 @@ def _refuse_half_restated(store: BarStore, bars: list[TimeBar], start: date, end
 class StoredHistory:
     """One exchange's daily bars as wide or per-stock frames, keyed by bare symbol.
 
-    ``actions`` must use this exchange's own symbols.
+    ``actions`` must use this exchange's own symbols. A file of them is read again when it changes.
     """
 
     name = "market_store"
@@ -114,7 +120,7 @@ class StoredHistory:
         self,
         store: BarStore,
         *,
-        actions: pd.DataFrame | None = None,
+        actions: pd.DataFrame | ShareActionFile | None = None,
         instruments: dict[str, Instrument] | None = None,
         exchange: str = "NSE",
         calendar: MarketCalendar | None = None,
@@ -124,27 +130,45 @@ class StoredHistory:
         self._version = version
         self.synthetic = store.synthetic
         self._store = store
-        self._actions = empty_actions() if actions is None else actions.copy()
+        self._file = actions if isinstance(actions, ShareActionFile) else None
+        self._given = actions.copy() if isinstance(actions, pd.DataFrame) else empty_actions()
         self._details = instruments or {}
         self._exchange = exchange
         self._calendar = calendar or MarketCalendar()
         self._cache: tuple[object, _Cached] | None = None
+        self._lock = threading.Lock()
+
+    @property
+    def _actions(self) -> pd.DataFrame:
+        return self._load().actions
 
     def adjustment_version(self) -> str:
-        rows = self._actions.sort_values(list(self._actions.columns)).to_csv(index=False)
+        actions = self._actions
+        rows = actions.sort_values(list(actions.columns)).to_csv(index=False)
         return hashlib.sha256(rows.encode()).hexdigest()[:16]
 
     def instruments(self) -> list[Instrument]:
+        """Stocks that traded in the newest session. Older bars of others can still be read."""
+        cached = self._load()
+        newest = pd.Timestamp(cached.newest) if cached.newest else None
         return [
             self._details.get(s)
             or Instrument(symbol=s, name="", sector="", exchange=self._exchange)
-            for s in self._load().by_symbol
+            for s, rows in cached.by_symbol.items()
+            if rows["date"].iloc[-1] == newest
         ]
+
+    def every_symbol(self) -> list[str]:
+        """Also the stocks that no longer trade, which a fair test of the past must hold."""
+        return list(self._load().by_symbol)
 
     def last_session(self) -> date:
         newest = self._load().newest
         if newest is None:
-            raise ToolError("No daily prices are stored yet. Run a backfill first.")
+            raise ToolError(
+                "No daily prices are stored yet, so nothing can be shown. "
+                "Whoever runs this server can load them."
+            )
         return newest
 
     def meta(self) -> DataMeta:
@@ -194,13 +218,40 @@ class StoredHistory:
         self, symbols: list[str], start: date | None = None, end: date | None = None
     ) -> Panel:
         wanted = list(dict.fromkeys(s.strip().upper() for s in symbols))
-        frame = self._frame(wanted, end)
-        if start:
-            frame = frame[frame["date"] >= pd.Timestamp(start)]
+        self._refuse_unknown(wanted)
+        cached = self._load()
+        if self._later_action(cached, wanted, end):
+            frame = self._frame(wanted, end)
+            if start:
+                frame = frame[frame["date"] >= pd.Timestamp(start)]
+            return {
+                f: frame.pivot(index="date", columns="symbol", values=f).reindex(columns=wanted)
+                for f in FIELDS
+            }
+        index = cached.wide["close"].index
+        first = 0 if start is None else index.searchsorted(pd.Timestamp(start), side="left")
+        last = len(index) if end is None else index.searchsorted(pd.Timestamp(end), side="right")
+        places = cached.wide["close"].columns.get_indexer(pd.Index(wanted))
+        close = cached.wide["close"].to_numpy()[first:last][:, places]
+        traded = np.isfinite(close).any(axis=1)
+        columns = pd.Index(wanted, name="symbol")
         return {
-            f: frame.pivot(index="date", columns="symbol", values=f).reindex(columns=wanted)
+            f: pd.DataFrame(
+                cached.wide[f].to_numpy()[first:last][:, places][traded],
+                index=index[first:last][traded],
+                columns=columns,
+            )
             for f in FIELDS
         }
+
+    @staticmethod
+    def _later_action(cached: _Cached, symbols: list[str], end: date | None) -> bool:
+        """Whether a view up to ``end`` must not know of a split that ``cached.wide`` has."""
+        if end is None or cached.actions.empty or cached.newest is None or end >= cached.newest:
+            return False
+        ex_dates = pd.to_datetime(cached.actions["ex_date"])
+        later = (ex_dates > pd.Timestamp(end)) & (ex_dates <= pd.Timestamp(cached.newest))
+        return bool(cached.actions["symbol"][later].isin(symbols).any())
 
     def raw_closes(
         self, symbols: list[str], start: date | None = None, end: date | None = None
@@ -219,28 +270,47 @@ class StoredHistory:
 
     def _load(self) -> _Cached:
         # Paper trading asks for the newest session on every order, so read only after a change.
-        stamp = self._version or self._store.stamp("1d")
-        if self._cache is None or self._cache[0] != stamp:
-            frame = self._store.daily_frame(version=stamp or None)
-            frame = frame[frame["exchange"] == self._exchange]
-            frame = frame.sort_values(["symbol", "date"]).reset_index(drop=True)
-            columns = frame[["date", "symbol", *FIELDS]]
-            by_symbol = {
-                str(symbol): columns.iloc[rows[0] : rows[-1] + 1]
-                for symbol, rows in frame.groupby("symbol").indices.items()
-            }
-            newest = None if frame.empty else frame["date"].max().date()
-            cached = _Cached(by_symbol, newest, sorted(frame["source"].unique()))
-            self._cache = (stamp, cached)
-        return self._cache[1]
+        stamp = (
+            self._version or self._store.stamp("1d"),
+            self._file.stamp() if self._file else None,
+        )
+        cache = self._cache
+        if cache is None or cache[0] != stamp:
+            with self._lock:  # a read takes seconds, so callers wait for one and share it
+                cache = self._cache
+                if cache is None or cache[0] != stamp:
+                    cache = self._cache = (stamp, self._read(stamp[0]))
+        return cache[1]
 
-    def _stored(self, symbols: list[str], end: date | None) -> pd.DataFrame:
+    def _read(self, version: str) -> _Cached:
+        actions = self._file.frame() if self._file else self._given
+        frame = self._store.daily_frame(version=version or None)
+        frame = frame[frame["exchange"] == self._exchange]
+        frame = frame.sort_values(["symbol", "date"]).reset_index(drop=True)
+        columns = frame[["date", "symbol", *FIELDS]]
+        by_symbol = {
+            str(symbol): columns.iloc[rows[0] : rows[-1] + 1]
+            for symbol, rows in frame.groupby("symbol").indices.items()
+        }
+        newest = None if frame.empty else frame["date"].max().date()
+        adjusted = self._adjusted(columns, actions)
+        wide = {
+            f: adjusted.pivot(index="date", columns="symbol", values=f).astype(float)
+            for f in FIELDS
+        }
+        return _Cached(by_symbol, newest, sorted(frame["source"].unique()), actions, wide)
+
+    def _refuse_unknown(self, symbols: list[str]) -> None:
         by_symbol = self._load().by_symbol
         unknown = sorted(set(symbols) - set(by_symbol))
         if unknown:
             near = difflib.get_close_matches(unknown[0], list(by_symbol), n=3)
             hint = f" Did you mean {', '.join(near)}?" if near else ""
             raise UnknownSymbol(f"There are no prices for {', '.join(unknown)}.{hint}")
+
+    def _stored(self, symbols: list[str], end: date | None) -> pd.DataFrame:
+        self._refuse_unknown(symbols)
+        by_symbol = self._load().by_symbol
         frame = pd.concat([by_symbol[s] for s in symbols])
         if end:
             frame = frame[frame["date"] <= pd.Timestamp(end)]
@@ -248,9 +318,19 @@ class StoredHistory:
 
     def _frame(self, symbols: list[str], end: date | None) -> pd.DataFrame:
         """The stored rows with the actions known by then applied."""
-        frame = self._stored(symbols, end)
-        if self._store.adjusted or self._actions.empty or frame.empty:
+        return self._adjusted(self._stored(symbols, end), self._actions)
+
+    def _adjusted(self, frame: pd.DataFrame, actions: pd.DataFrame) -> pd.DataFrame:
+        """``frame`` with the actions up to its newest day applied."""
+        if self._store.adjusted or actions.empty or frame.empty:
             return frame
-        known = self._actions[pd.to_datetime(self._actions["ex_date"]) <= frame["date"].max()]
-        adjusted: pd.DataFrame = adjust_prices(frame, known)
-        return adjusted
+        known = actions[pd.to_datetime(actions["ex_date"]) <= frame["date"].max()]
+        moved = frame["symbol"].isin(set(known["symbol"]))
+        if not moved.any():
+            return frame
+        # One stock at a time: adjust_prices looks through its whole frame for each of them.
+        parts = [
+            adjust_prices(rows, known[known["symbol"] == symbol])
+            for symbol, rows in frame[moved].groupby("symbol", sort=False)
+        ]
+        return pd.concat([frame[~moved], *parts]).sort_values(["symbol", "date"], kind="stable")

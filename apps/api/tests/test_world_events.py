@@ -169,6 +169,9 @@ async def test_filters(store: EventStore) -> None:
     assert len(await titles(store, severity="low")) == 2
     assert await titles(store, severity="low", sector="IT") == ["TCS wins a contract"]
     assert await titles(store, symbols=["TCS"], sector="Energy") == []
+    await store.save([story("A mine reopens", countryCode="AU")])
+    assert await titles(store, country="AU") == ["A mine reopens"]
+    assert len(await titles(store, country="IN")) == 3
 
 
 async def test_newest_first_and_a_wrong_date_does_not_stay_on_top(
@@ -294,12 +297,17 @@ def test_one_job_for_each_five_minutes() -> None:
 
 
 async def test_nothing_is_collected_without_worldmonitor(connect: Connect) -> None:
-    async with connect() as client:
-        _, plans = all_jobs(client.services, JobQueue(client.services.sessions))
-        assert events.plan not in plans
-    async with connect(worldmonitor=FakeWorldMonitor()) as client:
+    def planned(client: Client) -> set[str]:
         functions, plans = all_jobs(client.services, JobQueue(client.services.sessions))
-        assert events.KIND in functions and events.plan in plans
+        assert events.KIND in functions
+        return {job.kind for plan in plans for job in plan(START)}
+
+    async with connect() as client:
+        assert events.KIND not in planned(client)
+        assert not client.services.integrations.job_is_on(events.KIND)
+    async with connect(worldmonitor=FakeWorldMonitor()) as client:
+        assert events.KIND in planned(client)
+        assert client.services.integrations.job_is_on(events.KIND)
 
 
 async def test_the_route_has_reasons_filters_and_a_memory(
@@ -335,7 +343,15 @@ async def listed(client: Client, **filters: str) -> list[dict[str, Any]]:
 
 @pytest.mark.parametrize(
     "query",
-    ["symbols=", "symbols=a b", "symbols=TCS,", "category=space", "severity=extreme", "sector="],
+    [
+        "symbols=",
+        "symbols=a b",
+        "symbols=TCS,",
+        "category=space",
+        "severity=extreme",
+        "country=in",
+        "sector=",
+    ],
 )
 async def test_a_filter_that_makes_no_sense_is_refused(client: Client, query: str) -> None:
     assert (await client.get(f"{URL}?{query}")).status_code == 422

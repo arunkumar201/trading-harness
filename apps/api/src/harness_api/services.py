@@ -14,26 +14,24 @@ import httpx
 import structlog
 from harness.brokers import all_brokers
 from harness.connectors import MarketConnector
-from harness.market import (
-    BhavcopyProvider,
-    MarketDataProvider,
-    SyntheticProvider,
-    listings,
-    market_overview,
-)
+from harness.market import MarketDataProvider, listings, market_overview
 from harness.paper import Clock, utc_now
-from harness.tools import ToolError, ToolRegistry
-from harness_analysis import AnalysisConnector, AnalysisService
+from harness.tools import Tool, ToolError, ToolRegistry
+from harness_analysis import AnalysisConnector, AnalysisService, QuoteConnector, ScanBoard
 from harness_market import AnnouncementsConnector, AnnouncementStore
 from harness_monitoring.notify.email import SmtpSend, smtp_send
 from harness_monitoring.notify.settings import NotifySettings
-from harness_research import Isolation, Limits, Research, build_research
+from harness_research import Isolation, Research, build_research
 from harness_research.india import NSE_LARGE_CAPS
 from langchain_core.language_models import BaseChatModel
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from harness_api.ai.ledger import Ledger, Prices, paid_by
+from harness_api.ai.research import ResearchPolicy, feature_of
+from harness_api.ai.tracing import keep_in_house
 from harness_api.alert_targets import AlertTargets
 from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
 from harness_api.assistant_memory import AssistantMemory
@@ -78,6 +76,8 @@ from harness_api.goal_runs import RULES, GoalRuns, GoalTools
 from harness_api.goals import Goals
 from harness_api.guide import Guide
 from harness_api.http import dumps
+from harness_api.integrations.parts import Connectors
+from harness_api.integrations.switches import Switches
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.mail import Mail
@@ -87,6 +87,7 @@ from harness_api.organisations import NotKeptApart, Organisations
 from harness_api.outbound import PublicWeb
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
 from harness_api.preferences import LayoutStore, WatchlistStore, WorkspaceStore
+from harness_api.prices import price_provider
 from harness_api.quotes import LivePrices
 from harness_api.readiness import OtherAccounts
 from harness_api.runner import ToolRunner
@@ -96,7 +97,6 @@ from harness_api.telemetry import trace_id, traced
 from harness_api.tenancy import across, current_organisation, enter
 from harness_api.worker.queue import JobQueue
 from harness_api.world_events import EventStore
-from harness_api.worldmonitor.client import McpClient
 from harness_api.worldmonitor.connector import WorldMonitorConnector
 
 log = structlog.get_logger("harness_api.services")
@@ -113,7 +113,8 @@ class Overrides:
     clock: Clock = utc_now
     warm_up: bool = True
     chat_model: BaseChatModel | None = None
-    worldmonitor_transport: httpx.AsyncBaseTransport | None = None
+    # In place of the network, by the id of an integration.
+    transports: Mapping[str, httpx.AsyncBaseTransport] = field(default_factory=dict)
     company_transport: httpx.AsyncBaseTransport | None = None  # the internet, for company sign-in
     send_mail: SmtpSend = smtp_send
     core_transport: httpx.AsyncBaseTransport | None = None
@@ -122,6 +123,8 @@ class Overrides:
 @dataclass(slots=True)
 class Services:
     settings: Settings
+    overrides: Overrides
+    integrations: Switches
     engine: AsyncEngine
     sessions: Sessions
     audit: Audit
@@ -141,6 +144,7 @@ class Services:
     provider: MarketDataProvider
     provider_factory: ProviderFactory  # the same prices, for work in another process
     analysis: AnalysisService
+    scan: ScanBoard
     alerts_by_organisation: AlertsByOrganisation | None
     alert_targets: AlertTargets
     live: LivePrices | None
@@ -168,7 +172,8 @@ class Services:
     guide: Guide
     exports: DataExport
     chat: ChatService
-    chat_model_name: str | None
+    model: BaseChatModel | None
+    ledger: Ledger
     research: Research
     background: set[asyncio.Task[None]] = field(default_factory=set)
 
@@ -192,25 +197,29 @@ class Services:
     def overview_json(self) -> bytes:
         return dumps(market_overview(self.provider))
 
+    @property
+    def chat_model_name(self) -> str | None:
+        """None while the chat takes commands only."""
+        on = self.model is not None and self.integrations.is_on("ai_chat")
+        return self.settings.gemini_model if on else None
+
     async def close(self) -> None:
         for task in self.background:
             task.cancel()
         await asyncio.gather(*self.background, return_exceptions=True)
         if self.alerts_by_organisation is not None:
             await self.alerts_by_organisation.close()
+        await self.scan.close()
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
+        await self.integrations.close()
         await self.worldmonitor.close()
         await self.mail.close()
         await self.web.close()
         await self.papers.close()
         await self.cache.close()
         await self.engine.dispose()
-
-
-def _provider(kind: str) -> MarketDataProvider:
-    return BhavcopyProvider() if kind == "bhavcopy" else SyntheticProvider()
 
 
 def _gemini(settings: Settings) -> BaseChatModel | None:
@@ -249,6 +258,10 @@ async def build_services(
 ) -> Services:
     """``trading`` is False in the worker: only the API checks the books, relays events and
     runs the alerts. The worker reads the paper account and never writes it."""
+    if overrides.chat_model is not None and settings.gemini_api_key is None:
+        # The stand-in needs no key, but the switches ask for one.
+        settings = settings.model_copy(update={"gemini_api_key": SecretStr("stand-in")})
+    keep_in_house()
     engine = create_engine(settings.database_url.get_secret_value(), settings.database_pool_size)
     sessions = create_sessions(engine)
     audit = Audit(settings.code_version)
@@ -267,24 +280,13 @@ async def build_services(
     limits = RateLimits(
         cache, chat=settings.chat_per_minute, backtests=settings.backtests_per_minute
     )
-    provider = overrides.provider or _provider(settings.market_provider)
+    prices_from = partial(price_provider, settings.market_provider, settings.market_data_dir)
+    provider = overrides.provider or prices_from()
     market_cache = ComputedCache(settings.market_cache_seconds)
 
-    client = None
-    if settings.worldmonitor_url:
-        key = settings.worldmonitor_api_key
-        client = McpClient(
-            settings.worldmonitor_url,
-            key.get_secret_value() if key else None,
-            timeout=settings.worldmonitor_timeout_seconds,
-            transport=overrides.worldmonitor_transport,
-        )
-    worldmonitor = WorldMonitorConnector(
-        client,
-        cache,
-        ttl=settings.worldmonitor_cache_seconds,
-        page_wait=settings.worldmonitor_page_wait_seconds,
-    )
+    integrations = Switches("api" if trading else "worker", sessions, settings)
+    # Off until its switch says otherwise. The news page reads what it stored all the same.
+    worldmonitor = WorldMonitorConnector(None, cache)
 
     relay = (
         OutboxRelay(sessions, RedisBus.from_url(settings.redis_url.get_secret_value()))
@@ -315,7 +317,7 @@ async def build_services(
 
     # Where there is trading, the first one is checked at the start, before anything is served.
     papers = PaperAccounts(open_account(FIRST_ORGANISATION, check_on_use=not trading), open_account)
-    factory = overrides.provider_factory or partial(_provider, settings.market_provider)
+    factory = overrides.provider_factory or prices_from
     pool = BacktestPool(
         factory,
         workers=settings.backtest_workers,
@@ -331,7 +333,7 @@ async def build_services(
         use=partial(billing.use, Meter.BACKTESTS),
     )
     registry = ToolRegistry(timeout_s=settings.chat_tool_timeout_seconds)
-    # To add a service, write its connector and register it here. Nothing else changes.
+    # To add an outside service, write a file in integrations/catalogue. These are always on.
     known_sectors = {symbol: sector for symbol, (sector, _) in NSE_LARGE_CAPS.items() if sector}
     registry.register(MarketConnector(provider, known_sectors))
     registry.register(
@@ -346,6 +348,7 @@ async def build_services(
     )
     registry.register(StoredPaperConnector(papers.ours, provider))
     registry.register(worldmonitor)
+    registry.switch_off(worldmonitor.name)
     announcements = AnnouncementStore(clock=overrides.clock)
     registry.register(AnnouncementsConnector(announcements))
     prices = await live_prices(
@@ -354,7 +357,11 @@ async def build_services(
         settings.redis_url.get_secret_value() if settings.redis_url else None,
     )
     analysis, live, feeding = await build_analysis(provider, prices)
+    registry.register(QuoteConnector(analysis))
+    # Off until its switch says otherwise. ``get_quote`` above stays.
     registry.register(AnalysisConnector(analysis))
+    registry.switch_off(AnalysisConnector.name)
+    analysis.switch(False)
     alert_targets = AlertTargets(
         sessions, audit, settings.alert_targets_secret, settings.alert_mail
     )
@@ -392,37 +399,47 @@ async def build_services(
 
     runner = ToolRunner(registry)
     model = overrides.chat_model or await asyncio.to_thread(_gemini, settings)
+    prices_of_ai = Prices.of(settings.ai_input_usd_per_million, settings.ai_output_usd_per_million)
+    ledger = Ledger(sessions, integrations, prices_of_ai, settings.gemini_model)
     if model is not None:
+        # The one count of what the AI costs. It hangs on the model, so no call goes past it.
         AiMeter(
             billing,
             input_usd=settings.ai_input_usd_per_million,
             output_usd=settings.ai_output_usd_per_million,
             most_output=settings.chat_max_output_tokens,
+            ledger=ledger,
         ).watch(model)
+    policy = ResearchPolicy(integrations, ledger, billing, lambda: caller().owner)
     research = build_research(
         engine,
         runner.run,
         chat_model=model,
         model_name=settings.gemini_model,
-        live_news=client is not None,
-        limits=Limits(
-            input_usd_per_million=settings.ai_input_usd_per_million,
-            output_usd_per_million=settings.ai_output_usd_per_million,
-        ),
+        live_news=lambda: integrations.is_on("worldmonitor") and not worldmonitor.on_sample,
         trace_id=trace_id,
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,
+        rules=policy.rules,
+        closed=policy.closed,
+        before=policy.before if model is not None else None,
+        paid_by=lambda run: paid_by(feature_of(run.request.depth), run.requested_by),
         isolation=_ResearchIsolation(),
         use=partial(billing.use, Meter.RESEARCH_RUNS),
     )
-    registry.register(research.connector)  # before the agent reads the tool list
+    registry.register(research.connector)
+    registry.register(research.start)
+    registry.switch_off(research.start.name)
     agent_options: dict[str, Any] = {
         "max_steps": settings.chat_max_steps,
         "max_tokens": settings.chat_max_tokens,
         "result_chars": settings.chat_tool_result_chars,
     }
+
     # load_skill is only for someone who has a skill: ``own_agent`` adds it then.
-    usual = [tool for tool in registry.tools() if tool.name != LOAD_SKILL]
+    def usual() -> list[Tool]:
+        return [tool for tool in registry.tools() if tool.name != LOAD_SKILL]
+
     agent = Agent(model, usual, **agent_options) if model is not None else None
     goal_tools = GoalTools(registry)
     conversations = ConversationStore(sessions)
@@ -459,14 +476,19 @@ async def build_services(
         steps, tokens, rules = own or (settings.chat_max_steps, settings.chat_max_tokens, "")
         rules += facts + skills
         hidden = off if skills else off | {LOAD_SKILL}
-        tools = [tool for tool in registry.tools() if tool.name not in hidden]
         options = {**agent_options, "max_steps": steps, "max_tokens": tokens}
-        return Agent(model, tools, **options, more_rules=rules)
+        return Agent(
+            model,
+            lambda: [tool for tool in registry.tools() if tool.name not in hidden],
+            **options,
+            more_rules=rules,
+        )
 
     chat = ChatService(
         conversations,
         runner,
         agent,
+        agent_on=lambda: integrations.is_on("ai_chat"),
         own_agent=own_agent,
         tools_off=tools_off,
         total_timeout=settings.chat_total_timeout_seconds,
@@ -479,6 +501,8 @@ async def build_services(
         logins.on_new_device = _sign_in_notice(mail, organisations)
     services = Services(
         settings=settings,
+        overrides=overrides,
+        integrations=integrations,
         engine=engine,
         sessions=sessions,
         audit=audit,
@@ -500,6 +524,7 @@ async def build_services(
         provider=provider,
         provider_factory=factory,
         analysis=analysis,
+        scan=ScanBoard(analysis),
         alerts_by_organisation=alerts,
         alert_targets=alert_targets,
         live=live,
@@ -516,7 +541,7 @@ async def build_services(
             (
                 lambda off: Agent(
                     model,
-                    [tool for tool in goal_tools.tools() if tool.name not in off],
+                    lambda: [tool for tool in goal_tools.tools() if tool.name not in off],
                     **agent_options,
                     more_rules=RULES,
                 )
@@ -547,10 +572,13 @@ async def build_services(
         guide=Guide(sessions, real_prices=not provider.synthetic, ai_model=model is not None),
         exports=DataExport(sessions, audit, runner),
         chat=chat,
-        chat_model_name=settings.gemini_model if model is not None else None,
+        model=model,
+        ledger=ledger,
         research=research,
     )
+    integrations.parts = Connectors(services)
     await _start(services, trading)
+    _in_background(services, integrations.run(engine))
     if overrides.warm_up:
         _warm_up(services)
     if feeding is not None:
@@ -588,10 +616,10 @@ async def _start(services: Services, trading: bool) -> None:
         if services.settings.auto_migrate:
             await migrate(services.engine)
         await services.organisations.check()
-        if not trading:
-            return
-        await services.paper.recover()
-        if services.relay is not None:
+        if trading:
+            await services.paper.recover()
+        await services.integrations.apply()
+        if trading and services.relay is not None:
             _in_background(services, services.relay.run(services.engine))
 
     async def keep_trying() -> None:

@@ -296,6 +296,36 @@ it("opens the AI view of a stock from its forecast", async () => {
   expect(useIntents.getState().panel).toEqual({ id: "predictions" });
 });
 
+it("draws a forecast from what the backend sends, with the state of its model", async () => {
+  const chat = manualChat();
+  const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });
+  await user.type(box(), "/forecast INFY{Enter}");
+  const call = { call_id: "1", name: "get_stock_forecast" };
+  // The names in harness_api/chat/forecast_tool.py.
+  const forecast = {
+    horizon: 5,
+    target_day: "2026-12-29",
+    probability: 0.52,
+    net_expected_return: -0.001,
+    model: "lgbm-h5-0123",
+    model_stage: "shadow",
+    track_record: "None of this model's forecasts is finished yet, so it has no track record.",
+  };
+  await chat.emit(
+    { type: "tool_start", ...call, arguments: { symbol: "INFY" } },
+    {
+      type: "tool_end",
+      ...call,
+      ok: true,
+      result: result({ data: { symbol: "INFY", forecasts: [forecast], without: [] } }),
+    },
+  );
+  const card = screen.getByRole("region", { name: "Forecasts for INFY" });
+  expect(card).toHaveTextContent("52% chance of a gain over 5 sessions");
+  expect(card).toHaveTextContent("on trial and not proven");
+  expect(card).toHaveTextContent("it has no track record");
+});
+
 it("opens a research run in its own panel, and not as a backtest", async () => {
   const chat = manualChat();
   const { user } = renderPanel(<ChatPanel />, { streamChat: chat.streamChat });

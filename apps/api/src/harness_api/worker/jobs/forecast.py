@@ -10,24 +10,27 @@ before the next open is left out. A forecast made later would know part of its r
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
+import pandas as pd
 import structlog
 from harness.calendar import IST, SessionCalendar
 from harness.market import FIELDS, MarketDataProvider
-from harness_market.session import EXTRA_HOLIDAYS
+from harness_market.session import EXTRA_HOLIDAYS, SPECIAL
 from harness_prediction import FileModelRegistry, MarketData, RankingPolicy, answer
 from harness_prediction.adapters import market_data_from_panel
 from harness_prediction.features import FEATURES
 from harness_prediction.inputs import InputStore
 from harness_prediction.ranking import failed_limits
+from harness_prediction.universe import most_traded
 
 from harness_api.audit import Audit
 from harness_api.db import Sessions
 from harness_api.forecasts import SERVING, ForecastRecord, Judged, Models, Stage, next_open
+from harness_api.training.settings import read_moves
 from harness_api.worker.queue import JobQueue, NewJob, utc_now
 from harness_api.worker.runner import JobFunction, NotYet, Run, in_thread
 
@@ -45,9 +48,26 @@ class Prices:
     calendar: SessionCalendar
     until: Callable[[date], MarketData | None]
     """All prices up to a session, or None when that session's are not there yet. Blocks."""
+    most_traded: Callable[[date, int], MarketData | None] | None = None
+    """The same for a model that was trained on this many of the most traded stocks."""
 
 
-def provider_prices(provider: MarketDataProvider) -> Prices:
+def every_symbol(provider: MarketDataProvider) -> list[str]:
+    """Also the stocks that left, from a source that kept them."""
+    kept: Callable[[], list[str]] | None = getattr(provider, "every_symbol", None)
+    return kept() if kept else [found.symbol for found in provider.instruments()]
+
+
+def trading_days(calendar: SessionCalendar, index: pd.Index, until: date) -> list[date]:
+    """From the first price to ``until``, with the special sessions that there are prices for."""
+    priced = {day.date() for day in pd.DatetimeIndex(index)}
+    return sorted({*calendar.sessions(min(priced), until), *(priced & SPECIAL.keys())})
+
+
+def provider_prices(
+    provider: MarketDataProvider,
+    real_moves: Callable[[], Iterable[str]] = tuple,
+) -> Prices:
     """The prices that the app shows. ``MARKET_PROVIDER`` says which."""
     calendar = SessionCalendar(EXTRA_HOLIDAYS, assume_weekdays=provider.synthetic)
     # Enough sessions for the longest feature. Fewer prices make a smaller input to keep.
@@ -67,10 +87,25 @@ def provider_prices(provider: MarketDataProvider) -> Prices:
             synthetic=meta.synthetic,
             adjusted=meta.adjusted,
             # Up to the next session, so that the forecast knows when it opens.
-            calendar=calendar.sessions(panel["close"].index[0].date(), calendar.next_session(day)),
+            calendar=trading_days(calendar, panel["close"].index, calendar.next_session(day)),
         )
 
-    return Prices(calendar, until)
+    def chosen(day: date, most: int) -> MarketData | None:
+        if provider.last_session() < day:
+            return None
+        panel = provider.panel(every_symbol(provider), day - history, day)
+        meta = provider.meta()
+        return most_traded(
+            panel,
+            most,
+            source=meta.source,
+            synthetic=meta.synthetic,
+            adjusted=meta.adjusted,
+            calendar=trading_days(calendar, panel["close"].index, calendar.next_session(day)),
+            real_moves=read_moves(real_moves()),
+        )
+
+    return Prices(calendar, until, chosen)
 
 
 class NightlyForecasts:
@@ -103,7 +138,7 @@ class NightlyForecasts:
         model = await self._models.get(model_id)
         if model is None or model.stage not in SERVING:
             return {"saved": 0}
-        data = await in_thread(self._prices.until, day)
+        data = await in_thread(self._read, day, model_id)
         if data is None:
             raise NotYet(f"The prices of {day} are not there yet.", _LOOK_AGAIN)
         judged = await in_thread(self._judge, data, day, model_id, model.artifact_hash)
@@ -141,6 +176,12 @@ class NightlyForecasts:
             await run.save({"skipped": "The next session has opened."})
             return
         await run.save(await self.make(day, model_id))
+
+    def _read(self, day: date, model_id: str) -> MarketData | None:
+        most = self._artifacts.card(model_id).settings.get("most_stocks")
+        if most is None or self._prices.most_traded is None:
+            return self._prices.until(day)
+        return self._prices.most_traded(day, most)
 
     def _judge(
         self, data: MarketData, day: date, model_id: str, artifact_hash: str

@@ -336,6 +336,8 @@ async def test_the_activity_log_is_each_organisations_own(connect: Connect) -> N
 
 async def test_a_row_can_not_be_moved_to_another_organisation(connect: Connect) -> None:
     async with two(connect) as (first, _):
+        if first.services.engine.dialect.name != "sqlite":
+            pytest.skip("it takes off the triggers of SQLite")
         async with first.services.sessions.begin() as session:
             for trigger in await session.scalars(
                 text(

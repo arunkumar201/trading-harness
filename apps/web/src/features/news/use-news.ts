@@ -56,12 +56,13 @@ export interface News {
 interface Options {
   view: NewsView;
   stocks: StockFilter;
-  /** These two narrow the headlines view alone, the only one that shows them. */
+  /** These three narrow the headlines view alone, the only one that shows them. */
   category: Category | null;
   severity: Severity | null;
+  country: string | null;
 }
 
-export function useNews({ view, stocks, category, severity }: Options): News {
+export function useNews({ view, stocks, category, severity, country }: Options): News {
   const ticker = usePreferences((state) => tickerOf(state.symbol));
   const watchlist = usePreferences(watchedIn);
   const isSample = useApi().kind === "sample";
@@ -94,6 +95,7 @@ export function useNews({ view, stocks, category, severity }: Options): News {
     sector: sector ?? undefined,
     category: (filtersKinds && category) || undefined,
     severity: (filtersKinds && severity) || undefined,
+    country: (filtersKinds && country) || undefined,
   });
   const impacts = useImpacts(stocks === "one" ? ticker : null);
   const filings = useAnnouncementFeed(asked, wants("announcements") && asked?.length !== 0);

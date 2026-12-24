@@ -4,8 +4,7 @@ import { toast } from "sonner";
 
 import { errorMessage } from "@/api/client";
 import { useApi } from "@/api/context";
-import { useInstruments, useLayouts, useSession } from "@/api/queries";
-import { useIsAdmin } from "@/api/roles";
+import { useInstruments, useIntegrations, useLayouts, useSession } from "@/api/queries";
 import { TIMEFRAMES } from "@/api/types";
 import { SymbolName } from "@/components/symbol-name";
 import {
@@ -17,10 +16,12 @@ import {
 } from "@/components/ui/command";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat, useAssistantView } from "@/features/chat";
+import { INTEGRATION_PANELS } from "@/features/integrations/panels";
 import { useGoalsView } from "@/features/goals";
 import { navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
+import { useIsAllowed } from "./allowed";
 import { openDialog } from "./dialogs";
 import { focusPanel } from "./focus-panel";
 import { openLayout } from "./layouts/open-layout";
@@ -57,6 +58,8 @@ const PANELS: [AnyPanel | OldPanel, string][] = [
   ["news", "News"],
   ["audit", "Activity"],
   ["data", "Data"],
+  ...INTEGRATION_PANELS.map(({ tab, title }): [AnyPanel, string] => [tab, title]),
+  ["admin", "Admin"],
 ];
 
 /** The values of the two entries that follow what is typed. */
@@ -214,8 +217,13 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const { style, indicators, setStyle, setIndicator } = useChartSettings();
   const layouts = useLayouts().data ?? [];
   const { openPanel, openTicket, startDrawing } = useIntents();
+  const integrations = useIntegrations().data;
   const canSignOut = useSession().data?.required;
-  const isAdmin = useIsAdmin();
+  const isAllowed = useIsAllowed();
+  const isOn = (panel: AnyPanel | OldPanel) => {
+    const own = INTEGRATION_PANELS.find(({ tab }) => tab === panel);
+    return !own || integrations?.some((item) => item.id === own.id && item.on) === true;
+  };
   const openAssistant = useAssistantView().open;
   const openGoals = useGoalsView().open;
   const actions: [string, () => void][] = [
@@ -226,7 +234,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       : [`Add ${labelOf(symbol)} to the watchlist`, () => addToWatchlist(symbol)],
     ["Open the assistant", openAssistant],
     ["Open Goals", openGoals],
-    ...[...PANELS, ...(isAdmin ? [["admin", "Admin"] as const] : [])].map(
+    ...PANELS.filter(([id]) => isAllowed(id) && isOn(id)).map(
       ([id, title]): [string, () => void] => [
         `Open ${title}`,
         () => {

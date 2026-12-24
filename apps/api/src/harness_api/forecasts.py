@@ -108,6 +108,7 @@ class Models:
                     train_start=card.train_start,
                     train_end=card.train_end,
                     scores=_scores(card),
+                    card=card.model_dump(mode="json"),
                     approved=card.status is ModelStatus.APPROVED,
                     created_at=card.created_at,
                     stage=Stage.CANDIDATE,
@@ -126,6 +127,14 @@ class Models:
     async def get(self, model_id: str) -> ModelRow | None:
         async with self._sessions() as session:
             return await session.get(ModelRow, model_id)
+
+    async def card(self, model_id: str) -> dict[str, Any] | None:
+        """What was saved of its training and its tests. None for a model from before 0021."""
+        async with self._sessions() as session:
+            found: dict[str, Any] | None = await session.scalar(
+                select(ModelRow.card).where(ModelRow.id == model_id)
+            )
+            return found
 
     async def move(self, model_id: str, stage: Stage, *, person: str, reason: str) -> None:
         """A person changes what a model is used for. Only an approved model can be active.
@@ -183,6 +192,9 @@ def _scores(card: ModelCard) -> dict[str, Any]:
         "test_sessions": card.report.get("test_sessions"),
         "comparison": card.report.get("comparison"),
         "bearish_tested": bearish is not None and bearish > 0,
+        "checks": len(card.checks),
+        "features": card.settings.get("features", "core"),
+        "instruments": card.instruments,
         "failed_checks": [check.name for check in card.checks if not check.passed],
     }
 

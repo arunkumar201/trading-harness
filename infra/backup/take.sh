@@ -63,6 +63,10 @@ until [ "$(sql "select coalesce(last_archived_wal >= '$wal', false) from pg_stat
     die "The base backup is written, but the WAL archive is stuck. Look at: docker compose logs postgres"
   sleep 1
 done
+# For Platform health in the app. A database from before that table goes without.
+size="$(($(du -sk "$dest" | cut -f1) * 1024))"
+sql "insert into backup_runs values ('$stamp', to_timestamp($end_epoch), $size)" >/dev/null 2>&1 ||
+  say "The app will not show this backup under Platform health: start its new version first."
 say "Backup done: $cluster/base/$stamp"
 
 # Old backups go only now, after a good one, and the newest two always stay. Only of this database:

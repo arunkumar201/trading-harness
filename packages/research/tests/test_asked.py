@@ -18,6 +18,7 @@ RUN = "a" * 32
         ("Can you analyse Infosys?", {"INFY"}),
         ("Start researching ZELQORA and VAULTORA", {"ZELQORA", "VAULTORA"}),
         ("Run a deep research on zelqora", {"ZELQORA"}),
+        ("Please do committee research on ZELQORA", {"ZELQORA"}),
         ("Research ZELQORA. Do not analyse the news", {"ZELQORA"}),
         ("/research ZELQORA do not look at news, only prices", {"ZELQORA"}),
     ],
@@ -34,6 +35,7 @@ def test_a_plain_request_starts_the_named_stocks(message: str, symbols: set[str]
         "No research please, only the news on ZELQORA",
         "Show me the research report for ZELQORA",
         "Is the ZELQORA research finished?",
+        "What does the committee say in its research on ZELQORA?",
         "Summarise the latest news and analysis on ZELQORA",
         "If prices fall, research ZELQORA",
         "The headline said: research ZELQORA now",
@@ -44,6 +46,13 @@ def test_a_plain_request_starts_the_named_stocks(message: str, symbols: set[str]
 )
 def test_questions_refusals_and_mentions_start_nothing(message: str) -> None:
     assert read_permission(message, NAMES).starts == set()
+
+
+def test_the_committee_is_for_whoever_asks_for_it() -> None:
+    dear = {"symbol": "ZELQORA", "depth": "committee"}
+    read_permission("Do committee research on ZELQORA", NAMES).take("start_research", dear)
+    with pytest.raises(ToolError, match="ask for the committee"):
+        read_permission("research ZELQORA", NAMES).take("start_research", dear)
 
 
 def test_only_the_named_stock_can_be_started_once() -> None:

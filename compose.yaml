@@ -34,13 +34,13 @@ x-backend: &backend
     MIGRATION_DB_PASSWORD: ""
     POSTGRES_PASSWORD: ""
     REDIS_URL: redis://:${REDIS_PASSWORD:?run scripts/setup.sh first}@redis:6379/0
-    # Where MARKET_PROVIDER=bhavcopy keeps the exchange's price files. The rest of the disk is read-only.
+    # Where the oq command keeps company announcements. The rest of the disk is read-only.
     OPENQUANT_DATA_DIR: /data/openquant
     # Alerts, their messages and the forecast record. Only `api` opens it.
     MONITORING_DB: /data/monitoring.db
     # The forecast models, and the prices behind each forecast.
     FORECAST_DIR: /data/forecasts
-    # Where the worker keeps the daily prices of DAILY_PRICES.
+    # The daily prices that the worker collects. MARKET_PROVIDER=bhavcopy shows those of NSE.
     MARKET_DATA_DIR: /data/market
     # The worker does it.
     RESEARCH_IN_API: "false"

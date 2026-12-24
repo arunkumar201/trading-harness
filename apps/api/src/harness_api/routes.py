@@ -13,33 +13,33 @@ from fastapi.responses import StreamingResponse
 from fastapi.security import HTTPBearer
 from harness.limit_use import RiskView
 from harness.market import OverviewData, UnknownSymbol, listings
-from harness.paper import AccountSnapshot, OrderView, TradingState, utc_now
+from harness.paper import AccountSnapshot, OrderView, TradingState
 from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
 from harness.screener import ScreenerData, screener
-from harness.tools import ToolError, ToolResult
+from harness.tools import ToolError, ToolResult, ToolUnavailable
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
 from harness_api import schemas
-from harness_api.analysis_stream import events as analysis_events
 from harness_api.audit import Kind, actor_of, orders_of, read_page, user_change_of, user_of
 from harness_api.auth import Access
 from harness_api.auth.roles import (
     caller_of,
     check_role,
     require_fresh_login,
+    require_operator,
     require_role,
     role_for,
 )
 from harness_api.auth.streams import while_allowed
 from harness_api.billing import Meter
 from harness_api.context import FIRST_ORGANISATION, Caller, Role
-from harness_api.data_status import daily_status
-from harness_api.db import is_database_down, is_up
+from harness_api.db import AuditRow, is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
+from harness_api.integrations.catalogue import catalogue
 from harness_api.quotes import LivePrices
 from harness_api.services import Services
 from harness_api.setup_hints import setup_hint
@@ -70,6 +70,9 @@ health = APIRouter(tags=["health"])
 # What each route asks for. Only the login itself asks for no role.
 VIEWER, TRADER, ADMIN = (Depends(require_role(role)) for role in Role)
 FRESH = Depends(require_fresh_login)
+# What concerns the whole server, so every customer on it. Any role of their own organisation will
+# do: being an operator is no step above admin.
+OPERATOR = [VIEWER, Depends(require_operator)]
 # The web app reads alerts and their messages through these two tools.
 
 # HTTPBearer only documents the token in the schema.
@@ -125,7 +128,7 @@ async def trading_now(app: Services) -> dict[str, Any]:
     }
 
 
-def _event_stream(
+def event_stream(
     app: Services, request: Request, needed: Role, body: AsyncGenerator[bytes]
 ) -> Response:
     """Server-sent events that stop within seconds of a sign-out or a lost role."""
@@ -283,7 +286,13 @@ async def tools(app: App) -> Response:
 
 def may_run_tool(app: App, name: Id, who: Who) -> None:
     """The role depends on the tool, so the name in the path decides it."""
-    check_role(who, role_for({tool.name: tool for tool in app.registry.tools()}.get(name)))
+    try:
+        tool = app.registry.get(name)
+    except ToolUnavailable:  # it is turned off, whoever asks. Every role may know that
+        raise
+    except ToolError:
+        tool = None
+    check_role(who, role_for(tool))
 
 
 @api.post(
@@ -293,7 +302,7 @@ def may_run_tool(app: App, name: Id, who: Who) -> None:
     dependencies=[VIEWER, Depends(may_run_tool)],  # most tools need more than a viewer
 )
 async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response:
-    if name not in {tool.name for tool in app.registry.tools()}:
+    if not app.registry.knows(name):
         raise ApiError(404, "not_found", "There is no tool with that name.")
     try:
         return json_response(await app.runner.run(name, body.arguments))
@@ -378,18 +387,6 @@ async def bars(
         raise ApiError(404, "unknown_symbol", str(error)) from error
 
 
-@api.get(
-    "/data/status",
-    response_model=schemas.DataStatus,
-    tags=["market"],
-    dependencies=[VIEWER],
-)
-async def data_status(app: App) -> Response:
-    return json_response(
-        {"sources": await daily_status(app.sessions, app.settings.daily_prices, utc_now())}
-    )
-
-
 def _live(app: Services) -> LivePrices:
     if app.live is None:
         raise ApiError(404, "not_found", "There is no live price feed. Daily prices still work.")
@@ -421,7 +418,7 @@ async def quotes(app: App, symbols: Symbols) -> Response:
 async def quote_stream(app: App, request: Request, symbols: Symbols) -> Response:
     """Live prices: all of ``symbols`` first, then each change."""
     live = _live(app)
-    return _event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
+    return event_stream(app, request, Role.VIEWER, live.events(live.named(symbols)))
 
 
 @api.get(
@@ -486,6 +483,7 @@ async def events(
     sector: Annotated[str | None, Query(min_length=1, max_length=80)] = None,
     category: Category | None = None,
     severity: Severity | None = None,
+    country: Annotated[str | None, Query(pattern="^[A-Z]{2}$", description="Such as IN")] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
 ) -> Response:
     reading = await app.worldmonitor.events()
@@ -497,6 +495,7 @@ async def events(
         sector=sector,
         category=category,
         severity=severity,
+        country=country,
     )
     return json_response(
         {
@@ -655,6 +654,14 @@ async def paper_performance(app: App) -> Response:
     return json_response(await app.paper.performance())
 
 
+def _integration_of(row: AuditRow) -> str | None:
+    if row.target is None or not row.action.startswith("integration."):
+        return None
+    name = row.target.removeprefix("integration:")
+    known = catalogue().get(name)
+    return known.title if known else name  # one that this version no longer has
+
+
 @api.get("/audit", response_model=schemas.AuditPage, tags=["audit"], dependencies=[VIEWER])
 async def audit_log(
     app: App,
@@ -695,9 +702,10 @@ async def audit_log(
             else [],
             user=user_of(row),
             # Like the list of users, whose roles only an admin sees.
-            user_change=schemas.AuditUserChange(**change)
+            user_change=schemas.AuditUserChange.model_validate(change)
             if is_admin and (change := user_change_of(row))
             else None,
+            integration=_integration_of(row),
         )
         for row in rows
     ]
@@ -832,7 +840,7 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
         await app.billing.check_ai()
     async with app.billing.use(Meter.ASSISTANT_MESSAGES):
         pass  # counted when it is sent, whatever becomes of the answer
-    return _event_stream(
+    return event_stream(
         app,
         request,
         Role.TRADER,
@@ -889,23 +897,3 @@ async def delete_conversation(app: App, conversation_id: Id) -> Response:
     if not await app.conversations.delete(conversation_id):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
     return Response(status_code=204)
-
-
-@api.get(
-    "/analysis/stream",
-    tags=["analysis"],
-    response_class=StreamingResponse,
-    responses={200: {"content": {"text/event-stream": {}}, "description": "Server-sent events"}},
-    dependencies=[VIEWER],
-)
-async def analysis_stream(
-    app: App, request: Request, symbols: Annotated[str | None, Query(max_length=2000)] = None
-) -> Response:
-    """Live analysis as it changes. ``symbols`` is a comma list; leave it out for all."""
-    names = None
-    if symbols:
-        try:
-            names = [await app.analysis.ensure(s) for s in symbols.split(",")[:100] if s.strip()]
-        except UnknownSymbol as error:
-            raise ApiError(404, "not_found", str(error)) from None
-    return _event_stream(app, request, Role.VIEWER, analysis_events(app.analysis.updates(names)))

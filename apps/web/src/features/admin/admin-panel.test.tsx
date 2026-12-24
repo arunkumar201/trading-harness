@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { ApiError, type HarnessApi } from "@/api/client";
 import type { LimitSet, User } from "@/api/types";
 import { createSampleApi } from "@/api/sample";
-import { renderPanel, signedInAs } from "@/test/render";
+import { renderPanel, signedInAs, signedInAsOperator } from "@/test/render";
 
 import { InvitationsSection } from "@/features/invitations";
 import { AdminPanel } from ".";
@@ -58,6 +58,27 @@ it("is for admins only", async () => {
   expect(screen.getByText(/needs an admin\. You are signed in as a trader/)).toBeVisible();
 });
 
+const tabs = () => screen.getAllByRole("radio").map((tab) => tab.textContent);
+
+it("shows what is the same for every customer to an operator only", async () => {
+  window.history.replaceState(null, "", "/?admin_view=integrations");
+  const { unmount } = setup();
+  expect(await screen.findByRole("row", { name: /ravi viewer/ })).toBeVisible();
+  expect(tabs()).toEqual(["Users and limits", "AI usage"]);
+  unmount();
+  setup(signedInAsOperator());
+  await waitFor(() =>
+    expect(tabs()).toEqual([
+      "Users and limits",
+      "Integrations",
+      "Models",
+      "AI usage",
+      "Platform health",
+    ]),
+  );
+  window.history.replaceState(null, "", "/");
+});
+
 it("adds a user, with a password that is kept nowhere", async () => {
   const log = vi.spyOn(console, "log");
   const addUser = vi.fn(async () => RAVI);
@@ -85,9 +106,9 @@ it("adds a user, with a password that is kept nowhere", async () => {
   await user.type(password, `${PASSWORD}{Enter}`);
   expect(addUser).toHaveBeenCalledExactlyOnceWith({
     name: "meera",
+    email: null,
     role: "trader",
     password: PASSWORD,
-    email: null,
   });
   expect(await screen.findByText("meera was added as trader.")).toBeVisible();
   await waitFor(() => expect(listUsers).toHaveBeenCalledTimes(2));

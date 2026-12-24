@@ -54,12 +54,16 @@ SHARED = frozenset(
         "world_event_impacts",
         "models",
         "forecasts",
+        "macro_values",
         # The platform's own.
         "organisations",
         "login_attempts",
         "audit_head",
         "processed_events",
         "account_leases",
+        "integrations",
+        "integration_status",
+        "backup_runs",
         # Found only by a secret, or by the id of a user who was found first.
         "login_steps",
         "recovery_codes",
@@ -67,7 +71,7 @@ SHARED = frozenset(
 )
 """Tables without an organisation. A test fails on a table that is neither here nor a ``Tenant``."""
 
-ELSEWHERE = frozenset({"research_runs"})
+ELSEWHERE = frozenset({"research_runs", "research_events"})
 """Customers' tables that a package reads with its own SQL. It gets the organisation from us."""
 
 _across: ContextVar[Purpose | Literal[""]] = ContextVar("harness_across", default="")

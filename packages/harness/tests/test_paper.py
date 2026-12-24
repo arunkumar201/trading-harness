@@ -9,7 +9,7 @@ from decimal import Decimal
 import harness.paper
 import pytest
 from harness.market import UnknownSymbol
-from harness.paper import OrderTicket, OrderView, PaperAccount, RiskLimits
+from harness.paper import FinishedOrders, OrderTicket, OrderView, PaperAccount, RiskLimits
 from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, SessionClock, frame
 from harness.tools import ToolError
@@ -78,9 +78,9 @@ def test_buy_pays_slippage_and_charges() -> None:
     order = filled(acc, buy(quantity=100))
     assert order.status == "COMPLETE"
     assert order.average_price == Decimal("100.05")
-    # STT 10.005 + exchange 0.2971 + SEBI 0.01 + GST 0.0553 + stamp 1.5008
-    assert order.charges == Decimal("11.87")
-    assert acc.snapshot().cash == 1_000_000 - 10_005 - Decimal("11.87")
+    # On 2 January 2024: STT 10.01 + exchange 0.34 + SEBI 0.01 + GST 0.06 + stamp 1.50
+    assert order.charges == Decimal("11.92")
+    assert acc.snapshot().cash == 1_000_000 - 10_005 - Decimal("11.92")
     reconcile(acc)
 
 
@@ -367,9 +367,9 @@ def test_money_is_exact_text_in_json() -> None:
     shown = json.loads(acc.snapshot().model_dump_json())
     # A JSON number would arrive as 9007199254729...: a float has no room for these paise.
     assert shown["starting_cash"] == "9007199254740993.01"
-    assert shown["cash"] == "9007199254730976.14"
+    assert shown["cash"] == "9007199254730976.09"
     (order,), (position,) = shown["orders"], shown["positions"]
-    assert (order["average_price"], order["charges"], order["price"]) == ("100.05", "11.87", None)
+    assert (order["average_price"], order["charges"], order["price"]) == ("100.05", "11.92", None)
     assert (position["market_value"], position["unrealised_pnl"]) == ("10000.00", "-5.00")
     assert (shown["limits"]["max_order_value"], shown["limits"]["tick_size"]) == (
         "1000000000.00",
@@ -415,3 +415,72 @@ def test_an_order_filled_before_the_close_was_kept_still_loads_and_saves_the_sam
     again = PaperAccount.from_state(state, acc.provider)
     assert again.snapshot().orders[0].filled_at is None
     assert again.to_state()["orders"] == state["orders"]
+
+
+_STEP = st.tuples(
+    st.sampled_from(["place", "place", "place", "cancel", "next", "limits"]),
+    st.sampled_from(["A", "B"]),
+    st.sampled_from(["BUY", "SELL"]),
+    st.integers(1, 400),
+    st.sampled_from([None, 90, 100, 110]),
+    st.integers(0, 30),
+)
+
+
+@settings(deadline=None, max_examples=60)
+@given(st.lists(_STEP, max_size=25))
+def test_remembering_finished_orders_changes_no_result(steps: list[tuple[object, ...]]) -> None:
+    """The way the app runs it, loading the account for each step, against a full rebuild."""
+    prices = {
+        "A": [100, 104, 91, 112, 99, 100, 95, 108] * 4,
+        "B": [50, 52, 49, 55, 61, 47, 50, 53] * 4,
+    }
+    limits = RiskLimits(max_order_value=30_000, max_position_pct=5, max_daily_loss=1_000)
+    known = FinishedOrders()
+    results = []
+    for finished in (known, None):
+        acc = account(prices, limits=limits)
+        provider, clock, saved = acc.provider, acc._clock, acc.to_state()
+        seen: list[object] = []
+        for n, (what, symbol, side, quantity, price, pick) in enumerate(steps):
+            if finished is None:
+                saved = json.loads(json.dumps(saved))
+            acc = PaperAccount.from_state(saved, provider, clock=clock, finished=finished)
+            try:
+                if what == "place":
+                    ticket = OrderTicket(
+                        symbol=symbol,
+                        side=side,
+                        quantity=quantity,
+                        order_type="LIMIT" if price else "MARKET",
+                        price=price,
+                        client_order_id=f"key-{pick}" if pick % 2 else f"new-{n}",
+                    )
+                    seen.append(acc.place_order(ticket).model_dump(mode="json"))
+                elif what == "cancel" and saved["orders"]:
+                    order_id = saved["orders"][pick % len(saved["orders"])]["id"]
+                    seen.append(acc.cancel_order(order_id).model_dump(mode="json"))
+                elif what == "limits":
+                    looser = limits.model_copy(update={"max_order_value": Decimal(quantity * 100)})
+                    acc.set_limits(looser, operator="arun", reason="test")
+                elif what == "next":
+                    provider.advance()
+            except ToolError as error:
+                seen.append(str(error))
+            seen.append(acc.snapshot().model_dump(mode="json"))
+            saved = acc.to_state()
+            seen += [json.loads(json.dumps(saved)), [e.id for e in acc.drain_events()]]
+            assert acc.reconcile() == []
+        results.append(seen)
+    assert results[0] == results[1]
+
+
+def test_a_finished_order_read_from_elsewhere_is_built_in_full() -> None:
+    known = FinishedOrders()
+    acc = account({"A": [100, 100]}, finished=known)
+    acc.cancel_order(acc.place_order(buy()).id)
+    (saved,) = acc.to_state()["orders"]
+    assert known.order(saved) is known.order(saved)
+    other = known.order({**saved, "reason": "written by another process"})
+    assert other.reason == "written by another process"
+    assert known.order(saved).reason != other.reason

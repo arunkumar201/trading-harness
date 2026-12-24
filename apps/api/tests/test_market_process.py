@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import shutil
 from collections.abc import AsyncIterator, Sequence
@@ -11,6 +12,7 @@ from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
+from typing import Any
 
 import pytest
 from api_support import Connect, until
@@ -286,3 +288,26 @@ async def test_the_api_shows_the_prices_of_the_market_process(
     finally:
         process.stop.set()
         await asyncio.wait_for(market, 10)
+
+
+def test_a_table_is_read_only_where_it_is_new(monkeypatch: pytest.MonkeyPatch) -> None:
+    def table(run: str, *quotes: Quote) -> str:
+        rows = [one.as_json() for one in quotes]
+        return json.dumps({"run": run, "ahead": 0, "stale": [], "quotes": rows})
+
+    read: list[str] = []
+    from_json = Quote.from_json
+
+    def noted(row: dict[str, Any]) -> Quote:
+        read.append(row["instrument"])
+        return from_json(row)
+
+    monkeypatch.setattr(Quote, "from_json", noted)
+    reader = QuoteReader(connect("redis://nowhere"))
+    reader.receive(table("a", quote(ONE, 100, 1), quote(TWO, 5, 1)))
+    reader.receive(table("a", quote(ONE, 100, 1), quote(TWO, 6, 2)))
+    assert read == [ONE, TWO, TWO]
+    assert reader.hub.latest[TWO].seq == 2
+    # The market process started again and counts from 1.
+    reader.receive(table("b", quote(ONE, 100, 1), quote(TWO, 5, 1)))
+    assert read[3:] == [ONE, TWO] and reader.hub.latest[TWO].seq == 1

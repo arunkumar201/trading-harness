@@ -10,14 +10,13 @@ from __future__ import annotations
 from dataclasses import replace
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Query, Request
 from starlette.responses import Response
 
 from harness_api import schemas
 from harness_api.audit import actor_of, read_page
 from harness_api.auth import client_key
 from harness_api.auth.invitations import Made, Offer
-from harness_api.auth.roles import require_operator
 from harness_api.context import PLATFORM, Caller, Role, acting_as, caller
 from harness_api.db import OrganisationRow
 from harness_api.http import json_response
@@ -26,7 +25,7 @@ from harness_api.routes import (
     ADMIN,
     CONFLICT,
     FRESH,
-    VIEWER,
+    OPERATOR,
     App,
     Id,
     api_dependencies,
@@ -34,8 +33,6 @@ from harness_api.routes import (
 )
 
 api = APIRouter(prefix="/api/v1", responses=api_errors, dependencies=api_dependencies)
-# Any role of their own organisation will do: being an operator is no step above admin.
-OPERATOR = [VIEWER, Depends(require_operator)]
 
 
 def _link(made: Made) -> Response:
