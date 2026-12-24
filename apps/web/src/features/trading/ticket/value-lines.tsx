@@ -40,7 +40,7 @@ export function ValueLines({
       </dl>
       {!(brief && held === 0) && (
         <p className="text-xs text-muted-foreground">
-          {!brief && "Charges are added by the backend. "}
+          {!brief && "Charges are added when the order fills. "}
           {held > 0 && `${formatInr(held)} is held for waiting orders.`}
         </p>
       )}
