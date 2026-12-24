@@ -101,6 +101,8 @@ class IdeaDesk:
         started: dict[str, str] = dict(run.progress.get("runs", {}))
         since = datetime.fromisoformat(run.progress.get("since") or self._clock().isoformat())
         progress: dict[str, Any] = {"since": since.isoformat(), "runs": started}
+        if full := run.progress.get("full"):
+            progress["full"] = full
         over = self._clock() >= min(since + _MOST, next_open(self._calendar, day))
 
         why_not: dict[str, str] = {}
@@ -108,13 +110,14 @@ class IdeaDesk:
         for symbol in map(_symbol, top):
             if symbol in started:
                 continue
-            if over:
-                why_not[symbol] = _TOO_LATE
+            if over:  # a used-up daily cap says so itself
+                why_not[symbol] = str(run.progress.get("full") or _TOO_LATE)
                 continue
             try:
                 started[symbol] = await self._start(symbol)
-            except QueueFull:  # someone else's runs, or our own that came before this one
+            except QueueFull as error:  # someone else's runs, or our own that came before this one
                 waits = True
+                progress["full"] = str(error)
             except (ToolError, ApiError) as error:  # turned off, or no budget or plan is left
                 why_not[symbol] = str(getattr(error, "message", error))
             else:
@@ -186,6 +189,6 @@ def idea_desk(services: Services, clock: Callable[[], datetime] = utc_now) -> Id
         services.research.service,
         services.provider,
         services.organisations,
-        stocks=services.settings.idea_desk_stocks,
+        stocks=services.settings.idea_desk_runs,
         clock=clock,
     )

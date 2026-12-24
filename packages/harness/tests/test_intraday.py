@@ -17,9 +17,10 @@ from harness.intraday import OpenSession, Trade
 from harness.market import ShareAction
 from harness.orders import Order, OrderTicket, OrderView, Side
 from harness.paper import PaperAccount
-from harness.risk import InstrumentRule, RiskLimits
+from harness.risk import InstrumentRule, ReasonCode, RiskLimits
 from harness.risk.state import Actor, ActorKind
 from harness.testing import FrameProvider, frame
+from harness.tools import ToolError
 
 MON, TUE, WED = date(2026, 12, 21), date(2026, 12, 22), date(2026, 12, 23)
 SAT = date(2026, 12, 19)
@@ -348,3 +349,31 @@ def test_a_reset_keeps_a_split_that_was_already_made() -> None:
     desk.at(MON, 18, closes=2)
     desk.place()
     assert desk.account.reconcile() == []
+
+
+def test_changing_an_order_is_as_rate_limited_as_placing_one() -> None:
+    desk = Desk()
+    desk.practise(FRI)
+    waiting = desk.place(order_type="LIMIT", price=Decimal(90))
+    desk.now += timedelta(seconds=2)
+    refused = [desk.account.modify_order(waiting.id, quantity=11 + n).refused for n in range(20)]
+    assert any(one is not None and one.code == ReasonCode.ORDER_RATE for one in refused)
+    desk.now += timedelta(seconds=2)
+    assert desk.account.modify_order(waiting.id, quantity=5).refused is None
+
+
+def test_a_reset_does_not_give_back_the_day_of_losses() -> None:
+    desk = Desk(limits=RiskLimits(max_daily_loss=100))
+    desk.practise(FRI)
+    desk.place(quantity=50)
+    desk.trade(100)
+    desk.at(MON, 10)
+    desk.open(MON)
+    desk.place(quantity=1)
+    desk.trade(97)  # 150 lost on the 50 shares held
+    assert desk.account.snapshot().trading_state == "HALTED"
+    desk.account.reset(Decimal(1_000_000), operator="Arun", reason="start again")
+    result = desk.account.day_result()
+    assert result.loss >= result.limit
+    with pytest.raises(ToolError, match="next session"):
+        desk.account.set_kill_switch(False, "go on", actor=PERSON)

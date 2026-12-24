@@ -324,6 +324,7 @@ class PaperAccount:
         self._state: TradingState = "ACTIVE"
         self._state_reason: str | None = None
         self._reset_at: datetime | None = None
+        self._changes: list[datetime] = []  # accepted order changes of the last second
         self._ledger = Ledger.start(self.starting_cash)
         self._book = _Book(
             cash=self.starting_cash,
@@ -532,6 +533,7 @@ class PaperAccount:
                 self._halt(denial.reason, _rule(denial))
             return OrderChange(self._view(order), denial)
         changed.changed_at = now
+        self._changes = [at for at in self._changes if at > now - timedelta(seconds=1)] + [now]
         if self._rules is not None:
             changed.fills_in, changed.fills_on = self._tried_in(changed)
         book.orders[order.id] = changed
@@ -791,8 +793,8 @@ class PaperAccount:
         """Start again with ``starting_cash`` and no shares.
 
         Nothing is deleted: waiting orders are cancelled, and new ledger entries take the shares,
-        profits and charges out. Limits stay, and so does the trading state: a stopped account stays
-        stopped until a person starts it. Books that don't match are refused.
+        profits and charges out. Limits stay, and so do today's loss and the trading state: a
+        stopped account stays stopped until a person starts it. Books that don't match are refused.
         """
         who, why = _signed(operator, reason)
         if not starting_cash.is_finite() or starting_cash <= 0 or starting_cash % PAISE:
@@ -804,6 +806,9 @@ class PaperAccount:
         if differences := self.reconcile():
             raise ToolError(f"The books don't match, so nothing was reset: {differences[0]}.")
         book, ledger = self._book, self._ledger
+        self._use_day_of(self._now())
+        # Today's loss stays counted, or a reset would be a way around the daily loss limit.
+        lost = max(ZERO, book.day_start_equity - self._equity())
         before = {"starting_cash": str(self.starting_cash), "equity": str(self._equity())}
         self._cancel_all(
             self._working(),
@@ -834,7 +839,8 @@ class PaperAccount:
         wanted = {"cash": cash, "charges": ZERO, "realised": ZERO, "capital": -cash}
         moves = {name: amount - now_in.get(name) for name, amount in wanted.items()}
         entry = close({name: amount for name, amount in moves.items() if amount})
-        self.starting_cash = book.cash = book.day_start_equity = book.peak_equity = cash
+        self.starting_cash = book.cash = book.peak_equity = cash
+        book.day_start_equity = cash + lost
         book.realised = book.charges = ZERO
         book.positions, book.auto_fills = {}, {}
         self._reset_at = entry.at
@@ -1400,10 +1406,12 @@ class PaperAccount:
             ),
             gross_exposure=sum(exposure.values(), ZERO),
             # Orders refused for being too fast don't count, or a retry loop would never end.
+            # A change counts as a new order does, or changing one could be done at any speed.
             recent_orders=sum(
                 o.asked_at > second and o.reason_code != ReasonCode.ORDER_RATE
                 for o in book.orders.values()
-            ),
+            )
+            + sum(at > second for at in self._changes),
             strategy_id=order.strategy_id,
             strategy_fills=book.auto_fills.get(order.strategy_id or "", 0),
             names=frozenset(exposure),

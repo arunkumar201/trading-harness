@@ -553,7 +553,8 @@ stays; the stock, side and type never change.
 `POST /api/v1/paper/reset` starts the account of the caller's organisation again with `starting_cash`, from `10000` to
 `100000000` rupees. It needs an admin who signed in a few minutes ago. The API token and the chat get 403.
 
-- Waiting orders are cancelled (`reason_code` `ACCOUNT_RESET`). Shares, profits, charges and the daily loss start at nothing.
+- Waiting orders are cancelled (`reason_code` `ACCOUNT_RESET`). Shares, profits and charges start at nothing. The day's
+  loss stays counted until the next session, so a reset is no way around the daily loss limit.
 - Nothing is deleted. New ledger entries of the kind `RESET` take the old balances out, `GET /paper/orders` and the audit
   log (`trading.reset`) keep what came before, and `reset_at` of `AccountSnapshot` says when it was. `orders` there and
   `GET /paper/performance` begin at the reset.
@@ -906,7 +907,7 @@ the app are tested once, for everyone.
 
 ### The evening brief: the top leads, researched
 
-Once for each session, the worker researches the first `IDEA_DESK_STOCKS` leads (3, and 0 turns it off) for each organisation that is
+Once for each session, the worker researches the first `IDEA_DESK_STOCKS` leads (not set: 3, or 0 where plans are sold; 0 turns it off) for each organisation that is
 not suspended, and saves one ranked brief. It never drafts or places an order.
 
 | Method and path | Returns |
@@ -915,7 +916,7 @@ not suspended, and saves one ranked brief. It never drafts or places an order.
 
 - `IdeaBrief = {"day":date,"synthetic":bool,"made_at":datetime,"analysed":bool,"ideas":[Idea]}`. Without an AI model `analysed` is false, and the facts are listed and not weighed. A day without leads has a brief without ideas.
 - `Idea = {"rank","lead_rank","instrument_id","symbol","name","close":str,"invalid_below":str,"reasons":[str],"against":[str],"why_not":str\|null,"proven_for":int,"proven_against":int,"speaks_for":[IdeaPoint],"speaks_against":[IdeaPoint],"facts":[IdeaPoint],"unknown":[str],"notes":[str],"synthetic":bool}`. `reasons` and `against` are those of the lead. `why_not` says why a stock was not researched.
-- `IdeaPoint = {"text","opinion":bool,"synthetic":bool,"sources":[{"title","url":str\|null}]}`. A model that had read the web may have written the text: show it as plain text. `synthetic` marks what rests on made-up samples, such as sample news beside real prices.
+- `IdeaPoint = {"text","opinion":bool,"synthetic":bool,"sources":[{"title","url":str\|null}]}`. A model that had read the web may have written the text: show it as plain text. `synthetic` marks what rests on made-up samples.
 - Fixed rules make the order: researched stocks first, then how many more proven points speak for a stock than against it, then the order of the leads.
 - The runs are ordinary research runs under the switch `ai_research`. They count in the plan's research runs, in the organisation's AI budget, and in the caps of a person called "Idea desk". What can't be started is in the brief with the reason.
 - The brief is saved when all runs have ended, or after two hours or at the next open with what there is.

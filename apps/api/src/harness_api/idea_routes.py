@@ -19,7 +19,7 @@ api = APIRouter(
 @api.get("", response_model=schemas.IdeaBriefView, dependencies=[VIEWER])
 async def ideas(app: App, day: date | None = None) -> Response:
     """The brief of ``day``, or the newest."""
-    synthetic, stocks = app.provider.synthetic, app.settings.idea_desk_stocks
+    synthetic, stocks = app.provider.synthetic, app.settings.idea_desk_runs
     brief = await app.ideas.read(synthetic, day)
     waiting = None
     if stocks and day is None:
