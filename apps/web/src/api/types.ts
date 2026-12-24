@@ -465,7 +465,13 @@ export type TrackRecord = From<
 export type ForecastModel = From<
   "ForecastModel",
   "id" | "stage" | "approved" | "trained_until" | "synthetic",
-  { track_record: TrackRecord }
+  {
+    test: From<
+      "ModelTest",
+      "sessions" | "net_per_period" | "low" | "high" | "failed_checks"
+    > | null;
+    track_record: TrackRecord;
+  }
 >;
 
 /** `target` and `loss` are both positive: the gain and the fall that count as touched. */
@@ -488,6 +494,9 @@ export type ForecastView = From<
   | "expected_return"
   | "round_trip_cost"
   | "net_expected_return"
+  | "reasons"
+  | "breaks_at"
+  | "watched"
   | "left_out"
   | "result"
   | "actual_return"

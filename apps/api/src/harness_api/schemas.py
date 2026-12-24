@@ -467,13 +467,33 @@ class TrackRecord(BaseModel):
     calibration: list[CalibrationGroup]
 
 
+class ModelTest(BaseModel):
+    """What the model did on past sessions that it was not trained on, before its first forecast."""
+
+    sessions: int
+    net_per_period: float | None = Field(
+        description="What its picks made on average over one horizon, after costs."
+    )
+    low: float | None = Field(description="The low end of that average, with 90% confidence.")
+    high: float | None
+    failed_checks: int = Field(description="Of those that it must all pass to be approved.")
+
+
 class ForecastModel(BaseModel):
     id: str
     stage: Literal["candidate", "shadow", "active", "retired"]
     approved: bool = Field(description="It passed every check of its test report.")
     trained_until: date
     synthetic: bool
+    test: ModelTest | None = Field(description="Null when its results were not kept.")
     track_record: TrackRecord
+
+
+class ForecastReason(BaseModel):
+    """One input that weighed in the chance of a gain. It explains the model, not the market."""
+
+    measure: str = Field(description="What the input measures, in plain words.")
+    effect: Literal["raised", "lowered"] = Field(description="What it did to the chance.")
 
 
 class ForecastView(BaseModel):
@@ -496,6 +516,17 @@ class ForecastView(BaseModel):
     expected_return: float
     round_trip_cost: float
     net_expected_return: float
+    reasons: list[ForecastReason] | None = Field(
+        description="The inputs that weighed most, strongest first. Empty when the model gives "
+        "every stock the same chance. Null on a forecast that didn't keep them."
+    )
+    breaks_at: float = Field(
+        description="The price that would prove it wrong: as far the other way as `loss`, from the "
+        "close that it starts from."
+    )
+    watched: bool = Field(
+        description="Whether the app checks live prices against `breaks_at` and sends a message."
+    )
     left_out: str | None = Field(description="The limit that kept it out of the ranking.")
     result: Literal["waiting", "right", "wrong", "none"]
     actual_return: float | None

@@ -2857,6 +2857,8 @@ export interface components {
             trained_until: string;
             /** Synthetic */
             synthetic: boolean;
+            /** @description Null when its results were not kept. */
+            test: components["schemas"]["ModelTest"] | null;
             track_record: components["schemas"]["TrackRecord"];
         };
         /**
@@ -2901,6 +2903,23 @@ export interface components {
             without_forecast: number;
             /** Synthetic */
             synthetic: boolean;
+        };
+        /**
+         * ForecastReason
+         * @description One input that weighed in the chance of a gain. It explains the model, not the market.
+         */
+        ForecastReason: {
+            /**
+             * Measure
+             * @description What the input measures, in plain words.
+             */
+            measure: string;
+            /**
+             * Effect
+             * @description What it did to the chance.
+             * @enum {string}
+             */
+            effect: "raised" | "lowered";
         };
         /**
          * ForecastView
@@ -2966,6 +2985,21 @@ export interface components {
             round_trip_cost: number;
             /** Net Expected Return */
             net_expected_return: number;
+            /**
+             * Reasons
+             * @description The inputs that weighed most, strongest first. Empty when the model gives every stock the same chance. Null on a forecast that didn't keep them.
+             */
+            reasons: components["schemas"]["ForecastReason"][] | null;
+            /**
+             * Breaks At
+             * @description The price that would prove it wrong: as far the other way as `loss`, from the close that it starts from.
+             */
+            breaks_at: number;
+            /**
+             * Watched
+             * @description Whether the app checks live prices against `breaks_at` and sends a message.
+             */
+            watched: boolean;
             /**
              * Left Out
              * @description The limit that kept it out of the ranking.
@@ -3433,6 +3467,31 @@ export interface components {
             value: number | null;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * ModelTest
+         * @description What the model did on past sessions that it was not trained on, before its first forecast.
+         */
+        ModelTest: {
+            /** Sessions */
+            sessions: number;
+            /**
+             * Net Per Period
+             * @description What its picks made on average over one horizon, after costs.
+             */
+            net_per_period: number | null;
+            /**
+             * Low
+             * @description The low end of that average, with 90% confidence.
+             */
+            low: number | null;
+            /** High */
+            high: number | null;
+            /**
+             * Failed Checks
+             * @description Of those that it must all pass to be approved.
+             */
+            failed_checks: number;
         };
         /** Mover */
         Mover: {

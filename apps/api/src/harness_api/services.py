@@ -67,6 +67,7 @@ from harness_api.db import (
     migrate,
 )
 from harness_api.forecast_reader import ForecastReader
+from harness_api.forecast_watch import ForecastWatch
 from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
@@ -468,6 +469,8 @@ async def build_services(
         _in_background(services, feeding)
     if alerts is not None:
         await alerts.start()
+        watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)
+        _in_background(services, watch.run())
     return services
 
 

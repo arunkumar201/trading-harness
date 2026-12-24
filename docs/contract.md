@@ -43,7 +43,7 @@ class UnknownSymbol(ToolError)
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
 `replay_backtest`, `start_backtest`, `get_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
-`get_stock_forecast`, which reads the saved forecasts, and `get_paper_performance`, which reads the saved history.
+`get_stock_forecast` and `get_forecast_rankings`, which read the saved forecasts, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
 
 ## `apps/api` (FastAPI, port 8000)
@@ -224,8 +224,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "forecast":ForecastView}],"bearish":[..],"nearest":[ForecastView],"considered":40,"left_out":{"direction_unclear":3},"without_forecast":0,"synthetic"}
 // ForecastView {"id","symbol","model_id","model_retired":bool,"horizon":5,"as_of":"date","target_day":"date","made_at","late":bool,
 //   "probability":0.57,"probability_target","probability_loss","target":0.03,"loss":0.03,"expected_return","round_trip_cost",
-//   "net_expected_return","left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
-// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","track_record":TrackRecord}
+//   "net_expected_return","reasons":[{"measure":"The price change over 20 sessions","effect":"raised|lowered"}]|null,"breaks_at":106.0,"watched":true,"left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
+// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","test":ModelTest|null,"track_record":TrackRecord}
+// ModelTest {"sessions":312,"net_per_period":0.001|null,"low":-0.003|null,"high":0.005|null,"failed_checks":9}
 // TrackRecord {"finished":132,"right":71,"right_share":0.54|null,"gain_share":0.52|null,"sessions":14,"since":"date"|null,"needed":100,
 //   "enough":true,"waiting":40,"without_result":1,"late":0,"calibration":[{"low":0.5,"high":0.6,"forecasts":80,"mean_probability",
 //   "gain_share","gain_low","gain_high"}]}
@@ -275,6 +276,13 @@ Forecasts are saved by the worker each evening, and the API only reads them:
 - A track record is of one model. It counts each forecast made in time whose result is known, also those that a limit kept out of
   the ranking. `right`: a gain followed a chance of 50% or more, or none followed a lower one. `gain_share` is how often a gain
   followed at all, so compare `right_share` with it. Many forecasts end on the same day, and `sessions` counts the days.
+- `test` is what the model did on past sessions it was not trained on, before its first forecast: what its picks made on average
+  over one horizon after costs, with 90% confidence, and how many of the checks for approval it failed. It is no track record.
+- `reasons` are the inputs that weighed most in `probability`, strongest first. They say how the model got there, not why the
+  price will move. Empty: the model gives every stock the same chance. Null: the forecast didn't keep them.
+- `breaks_at` is the price that would prove the forecast wrong: `loss` against its direction, from the close it starts from. A
+  `watched` forecast is checked against every live price until its last day, and each organisation gets a message under Alerts
+  when the price has been there. Late ones, those a limit kept out and, with real prices, those of a model on trial aren't.
 - `enough` is false below `needed` (100) finished forecasts. Say then that the track record is too short.
 - Results come from the app's prices at each new session and are not stored. `result` is `none` when nobody could trade the stock
   or a price is missing.

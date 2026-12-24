@@ -23,7 +23,7 @@ import { at, toRupees } from "./money";
 interface SampleModel {
   id: string;
   stage: "shadow" | "retired";
-  horizon: 5 | 20;
+  horizon: 1 | 5 | 10 | 20;
   target: number;
   loss: number;
   /** Its first and last forecast, in sessions before the newest. */
@@ -31,11 +31,15 @@ interface SampleModel {
   last: number;
 }
 
+const DAY = { horizon: 1, target: 0.02, loss: 0.02 } as const;
 const WEEK = { horizon: 5, target: 0.03, loss: 0.03 } as const;
+const FORTNIGHT = { horizon: 10, target: 0.05, loss: 0.05 } as const;
 const MONTH = { horizon: 20, target: 0.08, loss: 0.06 } as const;
 const MODELS: readonly SampleModel[] = [
+  { id: "sample-random-h1-a", stage: "shadow", ...DAY, first: 30, last: 0 },
   { id: "sample-random-h5-a", stage: "retired", ...WEEK, first: 60, last: 31 },
   { id: "sample-random-h5-b", stage: "shadow", ...WEEK, first: 30, last: 0 },
+  { id: "sample-random-h10-a", stage: "shadow", ...FORTNIGHT, first: 30, last: 0 },
   // So young that only one day of it is over: its track record is too short.
   { id: "sample-random-h20-a", stage: "shadow", ...MONTH, first: 20, last: 0 },
 ];
@@ -140,6 +144,13 @@ export function sampleForecasts(market: SampleMarket, seed: number) {
       loss: model.loss,
       round_trip_cost: ROUND_TRIP_COST,
       net_expected_return: round(expected - ROUND_TRIP_COST),
+      // A chance drawn at random has none to give.
+      reasons: null,
+      breaks_at: round(
+        toRupees(at(daily.close, index)) * (expected >= 0 ? 1 - model.loss : 1 + model.loss),
+        2,
+      ),
+      watched: false,
       left_out: failedLimit(made, at(turnover, TURNOVER_SESSIONS / 2)),
       result: change === null ? "waiting" : wasRight(probability, change) ? "right" : "wrong",
       actual_return: change === null ? null : round(change),
@@ -179,6 +190,7 @@ export function sampleForecasts(market: SampleMarket, seed: number) {
       approved: false,
       trained_until: isoDate(at(market.days, from - 1)),
       synthetic: true,
+      test: null,
       track_record: {
         finished: finished.length,
         right,
