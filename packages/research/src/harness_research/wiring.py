@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from harness_research.checkpoint import RunTool
 from harness_research.connector import AnalystConnector
 from harness_research.model import LangChainModel
-from harness_research.news import NewsSource, SampleNews, ToolNews
+from harness_research.news import SampleNews, SwitchedNews, ToolNews
 from harness_research.service import ResearchService, Traced
 from harness_research.store import SqlRunStore
 from harness_research.types import Limits
@@ -34,13 +34,13 @@ def build_research(
     *,
     chat_model: BaseChatModel | None,
     model_name: str,
-    live_news: bool,
+    live_news: Callable[[], bool],
     limits: Limits | None = None,
     trace_id: Callable[[], str] = str,
     traced: Traced = nullcontext,
     requester: Callable[[], str] = str,
 ) -> Research:
-    """``run_tool`` is the app's tool runner. ``live_news`` is whether WorldMonitor is set up:
+    """``run_tool`` is the app's tool runner. ``live_news`` says whether WorldMonitor is on now:
     without it the researchers read made-up sample news, and reports say so.
 
     ``chat_model`` is None when no key is set; reports then list facts without analysis. So do
@@ -60,7 +60,7 @@ def build_research(
         else:
             capped = chat_model.model_copy(update={cap: limits.max_output_tokens})
             model = LangChainModel(capped, model_name)
-    news: NewsSource = ToolNews(run_tool) if live_news else SampleNews()
+    news = SwitchedNews(live_news, ToolNews(run_tool), SampleNews())
     store = SqlRunStore(engine)
     service = ResearchService(
         store,

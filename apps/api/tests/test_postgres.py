@@ -13,12 +13,13 @@ from typing import Any
 
 import httpx
 import pytest
-from api_support import PROVIDER, Client, make_provider
+from api_support import PROVIDER, Client, make_provider, until
 from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.audit import Audit, verify
 from harness_api.auth.two_step import code_at
 from harness_api.db import create_engine, create_sessions, downgrade, migrate
+from harness_api.integrations.switches import Switches
 from harness_api.services import Overrides
 from harness_api.settings import Settings
 from harness_api.world_events import EventStore, Wanted
@@ -384,3 +385,35 @@ async def test_todays_app_works_with_the_rights_of_its_role(
         assert (await client.delete("/api/v1/account/sessions")).json() == {"ended": 0}
         assert (await client.delete("/api/v1/session")).status_code == 204
     assert await run(owner, "SELECT count(*) FROM audit_log")
+
+
+async def test_each_process_sees_a_switch_at_once_and_only_the_api_turns_it(
+    as_role: dict[str, AsyncEngine],
+) -> None:
+    api, worker = as_role["harness_api"], as_role["harness_worker"]
+    env = Settings(worldmonitor_url="http://worldmonitor.test")
+    # Its next look would be in a minute, so what it hears in time came from PostgreSQL.
+    switches = Switches("worker", create_sessions(worker), env, poll_seconds=60)
+    following = asyncio.create_task(switches.run(worker))
+    turned = (
+        "INSERT INTO integrations VALUES ('worldmonitor', false, '{}', 1, 'test', now()); "
+        "NOTIFY integrations"
+    )
+    try:
+        async with asyncio.timeout(10):
+            await switches.changed.wait()
+            assert switches.is_on("worldmonitor")
+
+            async def told() -> bool:
+                rows = "SELECT count(*) FROM integration_status WHERE process = 'worker'"
+                return bool(await run(api, rows))
+
+            await until(told)
+            assert "permission denied" in await refused(worker, turned)
+            changed = switches.changed
+            await run(api, turned)
+            await changed.wait()
+        assert not switches.is_on("worldmonitor")
+    finally:
+        following.cancel()
+        await asyncio.gather(following, return_exceptions=True)

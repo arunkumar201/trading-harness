@@ -9,13 +9,13 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from api_support import Client, Connect, client_for
+from api_support import Client, Connect, FakeWorldMonitor, client_for
 from fastapi import Depends, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import iter_route_contexts
 from harness.tools import Effect, Tool, ToolInput
 from harness_api.app import create_app
-from harness_api.auth.permissions import PERMISSIONS
+from harness_api.auth.permissions import all_permissions
 from harness_api.auth.roles import (
     VIEWER_TOOLS,
     RoleCheck,
@@ -27,6 +27,7 @@ from harness_api.auth.roles import (
 from harness_api.context import Caller, Role, set_caller
 from harness_api.db import AuditRow, LoginSessionRow
 from harness_api.http import ApiError
+from harness_api.integrations.catalogue import catalogue
 from harness_api.routes import may_run_tool
 from harness_api.settings import Settings
 from sqlalchemy import select, update
@@ -147,8 +148,15 @@ def test_no_write_is_open_to_a_viewer() -> None:
 
 def test_what_needs_a_recent_login() -> None:
     fresh = {name for name, checks in routes().items() if require_fresh_login in checks}
+    # What an integration adds is on its own permission line, which the next test compares.
+    added = {
+        route.replace(" ", " /api/v1", 1)
+        for spec in catalogue().values()
+        for line in spec.permissions
+        for route in line.routes
+    }
     # Starting trading again needs one too, but stopping doesn't, and they share a route.
-    assert fresh == {
+    assert fresh - added == {
         "POST /api/v1/paper/limits",
         "POST /api/v1/users",
         "PATCH /api/v1/users/{name}",
@@ -158,6 +166,8 @@ def test_what_needs_a_recent_login() -> None:
         "POST /api/v1/account/two-step",
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
+        "PATCH /api/v1/integrations/{id}",
+        "POST /api/v1/integrations/{id}/test",
     }
 
 
@@ -213,7 +223,9 @@ async def test_every_route_asks_each_role(connect: Connect) -> None:
 def test_the_permission_list_says_what_the_routes_do() -> None:
     found = routes()
     listed = [
-        (route.replace(" ", " /api/v1", 1), one) for one in PERMISSIONS for route in one.routes
+        (route.replace(" ", " /api/v1", 1), one)
+        for one in all_permissions()
+        for route in one.routes
     ]
     assert len({route for route, _ in listed}) == len(listed)
     for route, one in listed:
@@ -332,7 +344,8 @@ WRITES: dict[str, dict[str, Any]] = {
 
 
 async def test_a_viewer_runs_the_tools_that_only_read(connect: Connect) -> None:
-    async with connect(harness_password=PASSWORD, research_in_api=False) as client:
+    options = {"worldmonitor": FakeWorldMonitor("down"), "harness_password": PASSWORD}
+    async with connect(research_in_api=False, **options) as client:
         found = [tool.name for tool in client.services.registry.tools()]
         assert sorted(found) == sorted([*READS, *WRITES])
         assert set(READS) == VIEWER_TOOLS

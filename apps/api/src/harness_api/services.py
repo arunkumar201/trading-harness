@@ -48,6 +48,8 @@ from harness_api.core.relay import OutboxRelay
 from harness_api.db import Sessions, create_engine, create_sessions, is_database_down, migrate
 from harness_api.forecast_reader import ForecastReader
 from harness_api.http import dumps
+from harness_api.integrations.parts import Connectors
+from harness_api.integrations.switches import Switches
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
 from harness_api.paper import PaperService, StoredPaperConnector
@@ -59,7 +61,6 @@ from harness_api.store import BacktestStore, ConversationStore
 from harness_api.telemetry import trace_id, traced
 from harness_api.worker.queue import JobQueue
 from harness_api.world_events import EventStore
-from harness_api.worldmonitor.client import McpClient
 from harness_api.worldmonitor.connector import WorldMonitorConnector
 
 log = structlog.get_logger("harness_api.services")
@@ -76,13 +77,16 @@ class Overrides:
     clock: Clock = utc_now
     warm_up: bool = True
     chat_model: BaseChatModel | None = None
-    worldmonitor_transport: httpx.AsyncBaseTransport | None = None
+    # In place of the network, by the id of an integration.
+    transports: Mapping[str, httpx.AsyncBaseTransport] = field(default_factory=dict)
     core_transport: httpx.AsyncBaseTransport | None = None
 
 
 @dataclass(slots=True)
 class Services:
     settings: Settings
+    overrides: Overrides
+    integrations: Switches
     engine: AsyncEngine
     sessions: Sessions
     audit: Audit
@@ -125,6 +129,7 @@ class Services:
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
+        await self.integrations.close()
         await self.worldmonitor.close()
         await self.paper.close()
         await self.cache.close()
@@ -168,21 +173,9 @@ async def build_services(
     provider = overrides.provider or _provider(settings.market_provider)
     market_cache = ComputedCache(settings.market_cache_seconds)
 
-    client = None
-    if settings.worldmonitor_url:
-        key = settings.worldmonitor_api_key
-        client = McpClient(
-            settings.worldmonitor_url,
-            key.get_secret_value() if key else None,
-            timeout=settings.worldmonitor_timeout_seconds,
-            transport=overrides.worldmonitor_transport,
-        )
-    worldmonitor = WorldMonitorConnector(
-        client,
-        cache,
-        ttl=settings.worldmonitor_cache_seconds,
-        page_wait=settings.worldmonitor_page_wait_seconds,
-    )
+    integrations = Switches("api" if trading else "worker", sessions, settings)
+    # Off until its switch says otherwise. The news page reads what it stored all the same.
+    worldmonitor = WorldMonitorConnector(None, cache)
 
     relay = (
         OutboxRelay(sessions, RedisBus.from_url(settings.redis_url.get_secret_value()))
@@ -218,7 +211,7 @@ async def build_services(
         most_waiting=settings.backtests_waiting,
     )
     registry = ToolRegistry(timeout_s=settings.chat_tool_timeout_seconds)
-    # To add a service, write its connector and register it here. Nothing else changes.
+    # To add an outside service, write a file in integrations/catalogue. These are always on.
     registry.register(MarketConnector(provider))
     registry.register(
         PooledResearchConnector(
@@ -231,6 +224,7 @@ async def build_services(
     )
     registry.register(StoredPaperConnector(paper))
     registry.register(worldmonitor)
+    registry.switch_off(worldmonitor.name)
     announcements = AnnouncementStore(clock=overrides.clock)
     registry.register(AnnouncementsConnector(announcements))
     prices = await live_prices(
@@ -258,16 +252,16 @@ async def build_services(
         runner.run,
         chat_model=model,
         model_name=settings.gemini_model,
-        live_news=client is not None,
+        live_news=lambda: integrations.is_on("worldmonitor"),
         trace_id=trace_id,
         traced=partial(traced, "research"),
         requester=lambda: caller().owner,
     )
-    registry.register(research.connector)  # before the agent reads the tool list
+    registry.register(research.connector)
     agent = (
         Agent(
             model,
-            registry.tools(),
+            registry.tools,
             max_steps=settings.chat_max_steps,
             max_tokens=settings.chat_max_tokens,
             result_chars=settings.chat_tool_result_chars,
@@ -294,6 +288,8 @@ async def build_services(
     logins = Logins(sessions, audit, settings)
     services = Services(
         settings=settings,
+        overrides=overrides,
+        integrations=integrations,
         engine=engine,
         sessions=sessions,
         audit=audit,
@@ -323,7 +319,9 @@ async def build_services(
         chat_model_name=settings.gemini_model if model is not None else None,
         research=research,
     )
+    integrations.parts = Connectors(services)
     await _start(services, trading)
+    _in_background(services, integrations.run(engine))
     if overrides.warm_up:
         _warm_up(services)
     if feeding is not None:
@@ -343,10 +341,10 @@ async def _start(services: Services, trading: bool) -> None:
         set_caller(Caller())  # the app itself, whoever ran in this task before
         if services.settings.auto_migrate:
             await migrate(services.engine)
-        if not trading:
-            return
-        await services.paper.recover()
-        if services.relay is not None:
+        if trading:
+            await services.paper.recover()
+        await services.integrations.apply()
+        if trading and services.relay is not None:
             _in_background(services, services.relay.run(services.engine))
 
     async def keep_trying() -> None:

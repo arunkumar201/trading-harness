@@ -9,6 +9,7 @@ from starlette.requests import HTTPConnection
 
 from harness_api.context import Caller, Role, Step
 from harness_api.http import ApiError
+from harness_api.integrations.catalogue import catalogue
 
 # The tools a viewer may run: they only look something up. Any other tool needs a trader, a new one
 # too until it is added here. ``Effect.READ`` alone is not enough: ``run_backtest`` and
@@ -54,8 +55,10 @@ _STEPS: dict[Step, str] = {
 
 def role_for(tool: Tool | None) -> Role:
     """Who may run ``tool`` by name. A tool that isn't there needs a trader too."""
-    if tool is not None and tool.effect is Effect.READ and tool.name in VIEWER_TOOLS:
-        return Role.VIEWER
+    if tool is not None and tool.effect is Effect.READ:
+        added = (name for spec in catalogue().values() for name in spec.viewer_tools)
+        if tool.name in VIEWER_TOOLS or tool.name in added:
+            return Role.VIEWER
     return Role.TRADER
 
 

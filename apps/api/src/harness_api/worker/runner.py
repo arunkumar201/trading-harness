@@ -87,13 +87,18 @@ class JobRunner:
         slots: int = 4,
         poll_seconds: float = 1.0,
         first_wait: timedelta = _FIRST_WAIT,
+        is_on: Callable[[str], bool] = lambda kind: True,
     ) -> None:
-        """``functions`` is by kind. Jobs of other kinds are left for a worker that knows them."""
+        """``functions`` is by kind. Jobs of other kinds are left for a worker that knows them.
+
+        ``is_on`` is asked about a kind all the time. While it says no, none of that kind starts,
+        and one that runs is cancelled."""
         self._queue = queue
         self._functions = functions
         self._slots = slots
         self._poll = poll_seconds
         self._first_wait = first_wait
+        self._is_on = is_on
 
     async def work(self, stop: asyncio.Event) -> None:
         """Run jobs until ``stop`` is set. Then the running ones go back to the queue."""
@@ -106,7 +111,7 @@ class JobRunner:
                 if len(running) < self._slots:
                     held_at = time.monotonic()
                     try:
-                        job = await self._queue.claim(self._functions)
+                        job = await self._queue.claim([*filter(self._is_on, self._functions)])
                         failing = False
                     except Exception:  # the database may be away; try again rather than die
                         if not failing:  # once per outage, not once a second
@@ -164,6 +169,8 @@ class JobRunner:
             else:
                 held_at = now
                 found = None if beat == "ok" else beat
+            if not self._is_on(job.kind):
+                found = found or "off"
             if stop.is_set():
                 stopped_at = stopped_at or now
                 if now - stopped_at >= _STOP_SECONDS:
@@ -180,6 +187,9 @@ class JobRunner:
             return "lost"
         if task.cancelled() and why == "cancel":
             return "cancelled" if await queue.end(job, JobStatus.CANCELLED) else "lost"
+        if task.cancelled() and why == "off":
+            ended = await queue.end(job, JobStatus.CANCELLED, "An admin turned it off.")
+            return "cancelled" if ended else "lost"
         if task.cancelled() and why == "stop":
             return "put_back" if await queue.put_back(job, timedelta(), count=False) else "lost"
         # A job that was cancelled by something else has failed like any other.

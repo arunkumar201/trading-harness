@@ -234,7 +234,7 @@ def may_run_tool(app: App, name: Id, who: Who) -> None:
     dependencies=[VIEWER, Depends(may_run_tool)],  # most tools need more than a viewer
 )
 async def run_tool(app: App, name: Id, body: schemas.ToolRunRequest) -> Response:
-    if name not in {tool.name for tool in app.registry.tools()}:
+    if not app.registry.knows(name):
         raise ApiError(404, "not_found", "There is no tool with that name.")
     return json_response(await app.runner.run(name, body.arguments))
 

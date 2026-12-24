@@ -959,6 +959,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/integrations/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Integration Summary
+         * @description What is on, as this process has it. It asks no database.
+         */
+        get: operations["integration_summary_api_v1_integrations_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Integrations */
+        get: operations["list_integrations_api_v1_integrations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/integrations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Change Integration */
+        patch: operations["change_integration_api_v1_integrations__id__patch"];
+        trace?: never;
+    };
+    "/api/v1/integrations/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Test Integration
+         * @description Asks the service with these settings. Nothing is saved.
+         */
+        post: operations["test_integration_api_v1_integrations__id__test_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1698,6 +1772,17 @@ export interface components {
             /** Ended */
             ended: number;
         };
+        /** EnvValueView */
+        EnvValueView: {
+            /** Name */
+            name: string;
+            /** Label */
+            label: string;
+            /** Required */
+            required: boolean;
+            /** Set */
+            set: boolean;
+        };
         /** EquityPoint */
         EquityPoint: {
             /**
@@ -1722,7 +1807,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "account_off" | "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "step_required" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_code" | "wrong_password";
+            code: "account_off" | "conflict" | "core_unavailable" | "draft_changed" | "draft_dismissed" | "draft_expired" | "error" | "forbidden" | "fresh_login_required" | "integration_off" | "internal_error" | "invalid_request" | "login_off" | "method_not_allowed" | "not_found" | "not_writer" | "outcome_unknown" | "payload_too_large" | "step_required" | "tool_error" | "too_many_requests" | "unauthorized" | "unavailable" | "unknown_symbol" | "wrong_code" | "wrong_password";
             /** Message */
             message: string;
         };
@@ -2111,6 +2196,143 @@ export interface components {
             lot_size: number;
             /** Circuit Band Pct */
             circuit_band_pct?: number | null;
+        };
+        /** IntegrationChange */
+        IntegrationChange: {
+            /**
+             * Revision
+             * @description Of the version that was changed
+             */
+            revision: number;
+            /** Enabled */
+            enabled?: boolean | null;
+            /**
+             * Settings
+             * @description Only the ones to change
+             */
+            settings?: {
+                [key: string]: components["schemas"]["SettingValue"];
+            } | null;
+        };
+        /** IntegrationList */
+        IntegrationList: {
+            /** Integrations */
+            integrations: components["schemas"]["IntegrationView"][];
+        };
+        /** IntegrationProcess */
+        IntegrationProcess: {
+            /**
+             * Process
+             * @enum {string}
+             */
+            process: "api" | "worker" | "market";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "needs_setup" | "starting" | "live" | "degraded" | "error";
+            /** Detail */
+            detail: string;
+            /** Checked At */
+            checked_at: string | null;
+        };
+        /** IntegrationSummaries */
+        IntegrationSummaries: {
+            /** Integrations */
+            integrations: components["schemas"]["IntegrationSummary"][];
+        };
+        /** IntegrationSummary */
+        IntegrationSummary: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /**
+             * On
+             * @description Whether its screens and tools work now
+             */
+            on: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "needs_setup" | "starting" | "live" | "degraded" | "error";
+        };
+        /** IntegrationTest */
+        IntegrationTest: {
+            /**
+             * Settings
+             * @description To try before they are saved
+             */
+            settings?: {
+                [key: string]: components["schemas"]["SettingValue"];
+            } | null;
+        };
+        /** IntegrationTestResult */
+        IntegrationTestResult: {
+            /** Ok */
+            ok: boolean;
+            health: components["schemas"]["Health"];
+            /** Detail */
+            detail: string;
+        };
+        /** IntegrationView */
+        IntegrationView: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Summary */
+            summary: string;
+            /** Category */
+            category: string;
+            /** Licence */
+            licence: string;
+            /** Setup */
+            setup: string;
+            /**
+             * Adds
+             * @description What people get, and what stops when it is turned off
+             */
+            adds: string[];
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "off" | "needs_setup" | "starting" | "live" | "degraded" | "error";
+            /** Detail */
+            detail: string;
+            /** Checked At */
+            checked_at: string | null;
+            /**
+             * Revision
+             * @description Send it back with a change
+             */
+            revision: number;
+            /** Settings */
+            settings: {
+                [key: string]: components["schemas"]["SettingValue"];
+            };
+            /**
+             * Settings Schema
+             * @description JSON Schema of `settings`
+             */
+            settings_schema: {
+                [key: string]: unknown;
+            };
+            /**
+             * Env
+             * @description What only .env may hold. Never the values
+             */
+            env: components["schemas"]["EnvValueView"][];
+            /** Processes */
+            processes: components["schemas"]["IntegrationProcess"][];
+            /** Updated By */
+            updated_by: string | null;
+            /** Updated At */
+            updated_at: string | null;
         };
         /** IntradayBar */
         IntradayBar: {
@@ -3137,6 +3359,7 @@ export interface components {
              */
             idle_seconds_left?: number | null;
         };
+        SettingValue: boolean | number | string | string[];
         /**
          * StockForecasts
          * @description The newest answer for each horizon.
@@ -3639,6 +3862,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4138,6 +4362,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4393,6 +4618,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4527,6 +4753,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4661,6 +4888,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4793,6 +5021,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -4931,6 +5160,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -5065,6 +5295,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -5445,6 +5676,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -5579,6 +5811,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -5719,6 +5952,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -6222,6 +6456,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -9086,6 +9321,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -9958,6 +10194,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -10096,6 +10333,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -10234,6 +10472,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -10372,6 +10611,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -10512,6 +10752,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -10658,6 +10899,7 @@ export interface operations {
             /**
              * @description - `conflict`: it doesn't fit how things are now, and the message says why
              *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
              *     - `login_off`: there is no password to log in with
              */
             409: {
@@ -11369,6 +11611,516 @@ export interface operations {
                 };
                 content: {
                     "text/event-stream": unknown;
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    integration_summary_api_v1_integrations_summary_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSummaries"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_integrations_api_v1_integrations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    change_integration_api_v1_integrations__id__patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationView"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `conflict`: it doesn't fit how things are now, and the message says why
+             *     - `draft_changed`: the draft is not the order that was shown. Nothing was placed
+             *     - `integration_off`: an admin has not turned this integration on, or it isn't set up
+             *     - `login_off`: there is no password to log in with
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database can't be reached or is busy. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    test_integration_api_v1_integrations__id__test_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationTest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationTestResult"];
                 };
             };
             /**

@@ -154,8 +154,9 @@ async def test_agent_streams_in_order_and_remembers(connect: Connect) -> None:
 
 
 async def test_model_gets_every_registered_tool(connect: Connect) -> None:
-    model = ScriptedModel(steps=[])
+    model = ScriptedModel(steps=[Step("Hello.")])
     async with connect(model) as client:
+        await client.ask("hello")
         assert {t["function"]["name"] for t in model.bound} == {
             t.name for t in client.services.registry.tools()
         }

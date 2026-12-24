@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import sqlite3
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -55,6 +56,8 @@ _MIGRATION_LOCK = 7_203_114
 _BUSY_MS = 5000  # how long SQLite waits for another writer
 NEWS = "outbox"
 """The PostgreSQL channel that says that the outbox has new rows."""
+SWITCHED = "integrations"
+"""The PostgreSQL channel that says that an integration was changed."""
 
 
 class UtcDateTime(TypeDecorator[datetime]):
@@ -302,6 +305,33 @@ class LayoutRow(Base):
     name_key: Mapped[str] = mapped_column(String(200), primary_key=True)  # in lower case
     layout: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # harness_api.schemas.Layout
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class IntegrationRow(Base):
+    """What an admin chose for one integration. Without a row, ``.env`` decides."""
+
+    __tablename__ = "integrations"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    enabled: Mapped[bool]
+    settings: Mapped[dict[str, Any]] = mapped_column(JsonColumn)  # never a secret
+    revision: Mapped[int]  # goes up by one on every change
+    updated_by: Mapped[str] = mapped_column(String(128))
+    updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
+
+
+class IntegrationStatusRow(Base):
+    """How one integration is in one running process. An old row is from a process that ended."""
+
+    __tablename__ = "integration_status"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    process: Mapped[str] = mapped_column(String(16), primary_key=True)
+    instance: Mapped[str] = mapped_column(String(128), primary_key=True)
+    revision: Mapped[int]  # of the integration, as this process has it
+    state: Mapped[str] = mapped_column(String(16))
+    detail: Mapped[str] = mapped_column(Text)
+    checked_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
 class LoginSessionRow(Base):
@@ -718,6 +748,31 @@ def alembic_config(connection: Connection | None = None) -> Config:
     if connection is not None:
         config.attributes["connection"] = connection
     return config
+
+
+@asynccontextmanager
+async def listening(
+    engine: AsyncEngine | None, channel: str, heard: Callable[[], None]
+) -> AsyncIterator[None]:
+    """Call ``heard`` on each message of a PostgreSQL channel. Without PostgreSQL there is none.
+
+    It has a connection of its own and doesn't say when that breaks, so look now and then too.
+    """
+    if engine is None or engine.dialect.name != "postgresql":
+        yield
+        return
+
+    def called(*_: Any) -> None:
+        heard()
+
+    async with engine.connect() as connection:
+        driver: Any = (await connection.get_raw_connection()).driver_connection
+        await driver.add_listener(channel, called)
+        try:
+            yield
+        finally:
+            if not driver.is_closed():
+                await driver.remove_listener(channel, called)
 
 
 async def is_up(engine: AsyncEngine) -> bool:

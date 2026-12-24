@@ -13,7 +13,7 @@ _HINTS = {
     ),
     "worldmonitor": (
         "WORLDMONITOR_URL and WORLDMONITOR_API_KEY in .env connect it. "
-        "scripts/worldmonitor.sh fills in both."
+        "scripts/worldmonitor.sh fills in both. Admin > Integrations turns it on and off."
     ),
     "announcements": "`oq sync-announcements` loads real ones. Check NSE's terms of use first.",
     "analyst": "GEMINI_API_KEY in .env connects an AI model.",

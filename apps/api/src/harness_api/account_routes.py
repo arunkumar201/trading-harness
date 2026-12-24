@@ -26,7 +26,7 @@ from harness_api.auth import (
     wants_secure_cookie,
 )
 from harness_api.auth.account import public_id
-from harness_api.auth.permissions import PERMISSIONS
+from harness_api.auth.permissions import all_permissions
 from harness_api.auth.roles import caller_of, require_person
 from harness_api.context import Caller, Role
 from harness_api.db import UserRow
@@ -303,7 +303,7 @@ async def list_permissions() -> Response:
             roles=[role for role in Role if role.covers(one.needs)],
             recent_login=one.recent_login,
         )
-        for one in PERMISSIONS
+        for one in all_permissions()
     ]
     return json_response(schemas.PermissionList(permissions=found))
 

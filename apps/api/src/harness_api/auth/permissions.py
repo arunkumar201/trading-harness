@@ -6,6 +6,7 @@ than its routes do, and when a route that writes is on no line.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from harness_api.context import Role
@@ -130,4 +131,28 @@ PERMISSIONS: tuple[Permission, ...] = (
         ),
         recent_login=True,
     ),
+    Permission(
+        "integrations.read",
+        "Administration",
+        "See the integrations, their settings and their health",
+        _A,
+        ("GET /integrations",),
+    ),
+    Permission(
+        "integrations.manage",
+        "Administration",
+        "Turn integrations on and off, change their settings and test them",
+        _A,
+        ("PATCH /integrations/{id}", "POST /integrations/{id}/test"),
+        recent_login=True,
+    ),
 )
+
+
+def all_permissions() -> Iterator[Permission]:
+    """These, and what the integrations add."""
+    from harness_api.integrations.catalogue import catalogue  # its files import Permission
+
+    yield from PERMISSIONS
+    for spec in catalogue().values():
+        yield from spec.permissions

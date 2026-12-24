@@ -152,6 +152,10 @@ class SnapshotCache[T: BaseModel]:
         self._refresh = asyncio.create_task(refresh())
         self._refresh.add_done_callback(finished)
 
+    def tune(self, *, ttl: float, page_wait: float) -> None:
+        self._ttl, self._wait = ttl, page_wait
+        self._last_error, self._failed_at = None, -_RETRY_AFTER_FAILURE
+
     async def close(self) -> None:
         if self._refresh is not None:
             self._refresh.cancel()
@@ -223,6 +227,12 @@ class WorldMonitorConnector:
             "wm:quotes:v1", QuotesSnapshot, self._fetch_quotes, cache, ttl=ttl, page_wait=page_wait
         )
 
+    def use(self, client: McpClient, *, ttl: float, page_wait: float) -> None:
+        """Read from this server from now on. ``close`` ends that, and this can follow it again."""
+        self._client = client
+        self._events.tune(ttl=ttl, page_wait=page_wait)
+        self._quotes.tune(ttl=ttl, page_wait=page_wait)
+
     def tools(self) -> Iterable[Tool]:
         return [
             Tool(
@@ -257,8 +267,9 @@ class WorldMonitorConnector:
     async def close(self) -> None:
         await self._events.close()
         await self._quotes.close()
-        if self._client is not None:
-            await self._client.close()
+        client, self._client = self._client, None
+        if client is not None:
+            await client.close()
 
     async def _fetch_events(self) -> EventsSnapshot:
         client = self._client

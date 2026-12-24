@@ -294,12 +294,17 @@ def test_one_job_for_each_five_minutes() -> None:
 
 
 async def test_nothing_is_collected_without_worldmonitor(connect: Connect) -> None:
-    async with connect() as client:
-        _, plans = all_jobs(client.services, JobQueue(client.services.sessions))
-        assert events.plan not in plans
-    async with connect(worldmonitor=FakeWorldMonitor()) as client:
+    def planned(client: Client) -> set[str]:
         functions, plans = all_jobs(client.services, JobQueue(client.services.sessions))
-        assert events.KIND in functions and events.plan in plans
+        assert events.KIND in functions
+        return {job.kind for plan in plans for job in plan(START)}
+
+    async with connect() as client:
+        assert events.KIND not in planned(client)
+        assert not client.services.integrations.job_is_on(events.KIND)
+    async with connect(worldmonitor=FakeWorldMonitor()) as client:
+        assert events.KIND in planned(client)
+        assert client.services.integrations.job_is_on(events.KIND)
 
 
 async def test_the_route_has_reasons_filters_and_a_memory(

@@ -7,8 +7,10 @@ from typing import Any
 
 import pytest
 from api_support import Client, Connect, FakeWorldMonitor, backtest_in, backtest_worker
+from fastapi.routing import iter_route_contexts
 from harness.market import BhavcopyProvider
 from harness_api.app import create_app
+from harness_api.integrations.routes import added_routes
 from harness_api.settings import Settings
 
 ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 2}
@@ -70,14 +72,12 @@ async def test_services_and_tools(client: Client) -> None:
         "get_paper_performance",
         "draft_paper_order",
         "cancel_paper_order",
-        "get_world_events",
         "start_research",
         "get_research_report",
         "list_research_runs",
         "cancel_research",
         "get_stock_news",
         "get_event_impacts",
-        "get_world_market_data",
         "get_company_announcements",
         "get_quote",
         "get_stock_forecast",
@@ -460,7 +460,13 @@ async def test_empty_price_store_is_explained(database_url: str, tmp_path: Path)
 
 def test_openapi_covers_the_contract() -> None:
     schema = create_app(Settings()).openapi()
-    assert {f"{m.upper()} {p}" for p, item in schema["paths"].items() for m in item} == {
+    # Each integration brings its own, and docs/contract.md lists them: see the next test.
+    added = {
+        f"{method} {route.path}"
+        for route in iter_route_contexts(added_routes().routes)
+        for method in route.methods or ()
+    }
+    assert {f"{m.upper()} {p}" for p, item in schema["paths"].items() for m in item} - added == {
         "GET /healthz",
         "GET /readyz",
         "GET /api/v1/session",
@@ -481,6 +487,10 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/account/two-step",
         "POST /api/v1/account/recovery-codes",
         "GET /api/v1/permissions",
+        "GET /api/v1/integrations",
+        "GET /api/v1/integrations/summary",
+        "PATCH /api/v1/integrations/{id}",
+        "POST /api/v1/integrations/{id}/test",
         "DELETE /api/v1/users/{name}/sessions",
         "DELETE /api/v1/users/{name}/two-step",
         "GET /api/v1/preferences/layouts",

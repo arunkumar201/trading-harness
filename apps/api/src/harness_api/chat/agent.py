@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import operator
 import re
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, TypedDict
@@ -67,20 +68,23 @@ class State(TypedDict):
 @dataclass(frozen=True, slots=True)
 class Context:
     turn: Turn
+    model: Runnable[LanguageModelInput, Any]  # with the tools of this turn
 
 
 class Agent:
     def __init__(
         self,
         model: BaseChatModel,
-        tools: list[Tool],
+        tools: Callable[[], Sequence[Tool]],
         *,
         max_steps: int = 6,
         max_tokens: int = 200_000,
         result_chars: int = 6000,
     ) -> None:
-        self._plain: Runnable[LanguageModelInput, Any] = model
-        self._with_tools = model.bind_tools([_declare(tool) for tool in tools]) if tools else model
+        """``tools`` is asked at each turn, since an admin can turn some on or off meanwhile."""
+        self._plain = model
+        self._tools = tools
+        self._bound: tuple[Sequence[Tool], Runnable[LanguageModelInput, Any]] = ((), model)
         self._max_steps = max_steps
         self._max_tokens = max_tokens
         self._result_chars = result_chars
@@ -92,6 +96,13 @@ class Agent:
         graph.add_edge("act", "think")
         self._graph = graph.compile()
 
+    def _with_tools(self) -> Runnable[LanguageModelInput, Any]:
+        tools = self._tools()
+        if tools != self._bound[0]:
+            declared = [_declare(tool) for tool in tools]
+            self._bound = (tools, self._plain.bind_tools(declared) if tools else self._plain)
+        return self._bound[1]
+
     async def run(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         messages: list[AnyMessage] = [
             SystemMessage(SYSTEM_PROMPT.format(today=datetime.now(UTC).date().isoformat()))
@@ -102,7 +113,7 @@ class Agent:
         messages.append(HumanMessage(turn.message))
         await self._graph.ainvoke(
             State(messages=messages, steps=0, tokens=0, done=False),
-            context=Context(turn),
+            context=Context(turn, self._with_tools()),
             config={"recursion_limit": 2 * self._max_steps + 4},
         )
         if not turn.text.strip():
@@ -115,7 +126,7 @@ class Agent:
 
     async def _think(self, state: State, runtime: Runtime[Context]) -> dict[str, Any]:
         last = state["steps"] >= self._max_steps or state["tokens"] >= self._max_tokens
-        model = self._plain if last else self._with_tools
+        model = self._plain if last else runtime.context.model
         messages = state["messages"]
         if last:
             messages = [*messages, HumanMessage(_LAST_STEP)]

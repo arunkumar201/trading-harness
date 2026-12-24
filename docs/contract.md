@@ -432,10 +432,10 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 `User = {"name","role","created_at","disabled","must_change_password","two_step","last_login_at","sessions"}`. Each role may also do what
 the ones before it may, and a role that is too low gets 403 `forbidden`:
 
-- **viewer** reads: every GET but `/users`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
+- **viewer** reads: every GET but `/users` and `/integrations`, and `POST /tools/{name}` for the tools in `VIEWER_TOOLS` (`harness_api/auth/roles.py`).
 - **trader** also writes: orders, drafts, stopping trading, chat, every other tool and backtests. A new tool needs a trader until it is
   added to that list, which holds none that changes or starts something or costs model money. Scripts with the token are traders.
-- **admin** also changes limits, sets trading back to `ACTIVE` and manages users.
+- **admin** also changes limits, sets trading back to `ACTIVE`, and manages users and integrations.
 
 A route that writes must be on a line of `harness_api/auth/permissions.py`, which is what the Roles screen shows. A test compares the two.
 
@@ -476,8 +476,39 @@ Chats, backtests, order drafts and research runs belong to whoever made them:
 - `X-Forwarded-For` counts only from the host in `TRUSTED_PROXY`, which is the web container in Docker.
 - With a cookie, every POST, PATCH and DELETE needs an `Origin` that is the app's own or listed in `CORS_ORIGINS`; otherwise 403.
   So does every WebSocket handshake, with or without a cookie, unless it brings the token.
-- Changing limits or users, and allowing more trading, need a person whose login is under 5 minutes old
+- Changing limits, users or integrations, and allowing more trading, need a person whose login is under 5 minutes old
   (403 `fresh_login_required`). Tokens can't.
+
+## Integrations
+
+An integration is an open source project or an outside service that an admin turns on and off while the app runs. Each is one file in
+`apps/api/src/harness_api/integrations/catalogue/`.
+
+| Method and path | Returns |
+|---|---|
+| `GET /api/v1/integrations/summary` | `{"integrations":[{"id","title","on":bool,"state":State}]}`, for every role. `on` is whether its screens and tools work now |
+| `GET /api/v1/integrations` | `{"integrations":[Integration]}`, for an admin |
+| `PATCH /api/v1/integrations/{id}` body `{"revision":int,"enabled"?:bool,"settings"?:{}}` | `Integration`. `settings` has only the fields to change. 409 `conflict` when `revision` isn't the newest, 422 when a setting doesn't fit |
+| `POST /api/v1/integrations/{id}/test` body `{"settings"?:{}}` | `{"ok":bool,"health":Health,"detail"}`: asks the service, with these settings if there are any. Nothing is saved |
+
+```jsonc
+// State = "off" | "needs_setup" | "starting" | "live" | "degraded" | "error". The admin picks on or off; the app works out the rest.
+// Integration
+{"id":"worldmonitor","title","summary","category","licence","setup":"what to do on the server first","adds":["what stops when it is off"],
+ "enabled":true,"state":State,"detail","checked_at":"ISO"|null,"revision":3,
+ "settings":{"cache_seconds":60},"settings_schema":{/* JSON Schema of settings */},
+ "env":[{"name":"WORLDMONITOR_API_KEY","label","required":false,"set":true}],
+ "processes":[{"process":"api|worker|market","state":State,"detail","checked_at"}],"updated_by":str|null,"updated_at":"ISO"|null}
+```
+
+- The last two routes need an admin at the screen with a recent sign-in. A token and the chat can't call them. Each change is in the audit
+  log as `integration.on`, `integration.off` or `integration.settings`, in the same transaction.
+- Keys and addresses stay in `.env`. `env` says only whether each is set.
+- Every process takes a change over within 15 seconds, or at once with PostgreSQL. It is `live` only when each process it needs has the
+  newest revision and says that it works.
+- Until an admin first uses the switch, what `.env` sets up is on (WorldMonitor with `WORLDMONITOR_URL`) and everything else is off.
+- While it is off, its tools are in neither `/tools` nor the chat, its jobs don't run, and its own routes answer 409 `integration_off`.
+  `/intelligence/events` is older than this and stays 200 with what is stored.
 
 ## Orders from chat: a draft, then a person confirms
 

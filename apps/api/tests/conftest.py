@@ -25,6 +25,7 @@ from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.context import Caller, set_caller
 from harness_api.db import create_engine, create_sessions, migrate
+from harness_api.integrations.catalogue import catalogue
 from harness_api.services import Overrides
 from harness_api.settings import Settings
 from harness_api.worker.queue import JobQueue
@@ -49,6 +50,8 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
         monkeypatch.delenv(name.upper(), raising=False)
     for name in [n for n in os.environ if n.startswith("HARNESS_NOTIFY_")]:
         monkeypatch.delenv(name)
+    for name in (value.name for spec in catalogue().values() for value in spec.env):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("OPENQUANT_DATA_DIR", str(tmp_path / "openquant"))  # nor their data
 
 
@@ -265,7 +268,7 @@ def connect(database_url: str) -> Connect:
                 provider_factory=make_provider,
                 clock=SessionClock(PROVIDER),
                 chat_model=model,
-                worldmonitor_transport=worldmonitor,
+                transports={"worldmonitor": worldmonitor} if worldmonitor else {},
                 core_transport=core,
                 warm_up=False,
             ),

@@ -8,10 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
-from typing import Any
 
 import structlog
 from prometheus_client import Gauge
@@ -23,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from harness_api.bus import Bus
 from harness_api.core.envelopes import to_envelope
 from harness_api.core.points import reach
-from harness_api.db import NEWS, OutboxRow, Sessions
+from harness_api.db import NEWS, OutboxRow, Sessions, listening
 
 log = structlog.get_logger("harness_api.outbox")
 
@@ -52,7 +49,8 @@ class OutboxRelay:
         pause = self._poll
         while True:
             try:
-                async with self._told(engine):
+                # If its connection breaks, the next look at the outbox fails or finds the rows.
+                async with listening(engine, NEWS, self.wake):
                     while True:
                         self._news.clear()
                         LAG.set(await self.lag())
@@ -83,25 +81,6 @@ class OutboxRelay:
                 LAG.set(await self.lag())
             except (SQLAlchemyError, OSError):
                 return
-
-    @asynccontextmanager
-    async def _told(self, engine: AsyncEngine | None) -> AsyncIterator[None]:
-        if engine is None or engine.dialect.name != "postgresql":
-            yield
-            return
-
-        def heard(*_: Any) -> None:
-            self.wake()
-
-        # Its own connection. If it breaks, the next look at the outbox fails or finds the rows.
-        async with engine.connect() as connection:
-            driver: Any = (await connection.get_raw_connection()).driver_connection
-            await driver.add_listener(NEWS, heard)
-            try:
-                yield
-            finally:
-                if not driver.is_closed():
-                    await driver.remove_listener(NEWS, heard)
 
     async def lag(self) -> float:
         """Seconds since the oldest unsent event was saved. 0 when all are sent."""

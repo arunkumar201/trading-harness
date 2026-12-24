@@ -683,7 +683,7 @@ async def test_research_does_not_use_a_model_without_a_reply_cap(tmp_path: Path)
         Tools().run,
         chat_model=FakeListChatModel(responses=[]),
         model_name="endless",
-        live_news=False,
+        live_news=lambda: False,
     )
     await engine.dispose()
     assert research.service.model is None
@@ -700,7 +700,7 @@ async def test_build_research_with_a_langchain_model(tmp_path: Path) -> None:
         tools.run,
         chat_model=CappedModel(responses=[answer] * 5 + ["not a review"]),
         model_name="scripted",
-        live_news=False,
+        live_news=lambda: False,
     )
     await research.store.create_tables()
     record = await finished(research.service)
@@ -711,7 +711,9 @@ async def test_build_research_with_a_langchain_model(tmp_path: Path) -> None:
 
 async def test_live_news_comes_from_the_world_events_tool(tmp_path: Path) -> None:
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'wired.db'}")
-    research = build_research(engine, Tools().run, chat_model=None, model_name="", live_news=True)
+    research = build_research(
+        engine, Tools().run, chat_model=None, model_name="", live_news=lambda: True
+    )
     await research.store.create_tables()
     record = await finished(research.service)  # this registry has no WorldMonitor
     await engine.dispose()
