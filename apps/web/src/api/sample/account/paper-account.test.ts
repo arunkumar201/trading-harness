@@ -90,6 +90,50 @@ it("says when an order filled, not only when it was placed", () => {
   });
 });
 
+it("takes only sells after a change to that, and everything after a change back", () => {
+  order({ quantity: 10 });
+  session += 1;
+  const buy = order({ order_type: "LIMIT", price: "990" });
+  const sell = order({ side: "SELL", quantity: 2, order_type: "LIMIT", price: "1010" });
+  expect(account.setTradingState("REDUCING", "Careful")).toMatchObject({
+    trading_state: "REDUCING",
+    trading_state_reason: "Careful",
+    kill_switch: { engaged: false },
+  });
+  expect(now(buy.id)).toMatchObject({
+    status: "CANCELLED",
+    reason: expect.stringContaining("only sells"),
+  });
+  expect(now(sell.id)?.status).toBe("OPEN");
+  expect(order()).toMatchObject({
+    status: "REJECTED",
+    reason: expect.stringContaining("Only sells are allowed"),
+  });
+  expect(order({ side: "SELL", quantity: 1 }).status).toBe("COMPLETE");
+  expect(account.setKillSwitch(false, "Back").trading_state).toBe("ACTIVE");
+  expect(order().status).toBe("COMPLETE");
+});
+
+it("can go from a stop to only sells, and back to a stop", () => {
+  account.setKillSwitch(true, "Lunch");
+  expect(account.setTradingState("REDUCING", "Back in part").trading_state).toBe("REDUCING");
+  expect(account.setTradingState("HALTED", "Lunch").trading_state_reason).toBe("Lunch");
+  expect(account.setTradingState("ACTIVE", "Back").trading_state).toBe("ACTIVE");
+});
+
+it("gives the orders in pages that join up", () => {
+  for (let i = 0; i < 205; i++) order({ quantity: 0 });
+  const ids: string[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = account.orders(cursor);
+    ids.push(...page.orders.map(({ id }) => id));
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  expect(ids).toEqual(Array.from({ length: 205 }, (_, i) => `S-${205 - i}`));
+  expect(() => account.orders("S-999")).toThrow(/no such cursor/);
+});
+
 it("never sells under a sell limit", () => {
   order();
   session += 1;

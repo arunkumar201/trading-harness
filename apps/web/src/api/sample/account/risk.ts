@@ -2,7 +2,7 @@ import type { LimitUse, RiskData } from "../../types";
 import { isoDate } from "../market/session";
 import { toMoney } from "../money";
 import { committedTo, equityAt, type PriceSource } from "./ledger";
-import { LIMITS, type AccountState } from "./state";
+import { LIMITS, tradingOf, type AccountState } from "./state";
 
 /** Rounded down, as the API does, so a limit never looks reached before it is. */
 const roundDown = (value: number, digits: number): number =>
@@ -66,8 +66,7 @@ export function riskView(state: AccountState, prices: PriceSource): RiskData {
       },
     ],
     exceptions: [],
-    trading_state: state.kill.engaged ? "HALTED" : "ACTIVE",
-    trading_state_reason: state.kill.reason,
+    ...tradingOf(state),
     synthetic: true,
     as_of: isoDate(prices.session),
   };

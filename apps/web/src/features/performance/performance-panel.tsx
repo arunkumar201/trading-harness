@@ -33,8 +33,8 @@ export function PerformancePanel() {
         <span className="text-muted-foreground">
           {formatQuantity(data.sessions)} {data.sessions === 1 ? "session" : "sessions"}
         </span>
-        <SampleBadge label="Paper money" />
-        {data.synthetic && <SampleBadge />}
+        <SampleBadge label="Paper money" className="lg:hidden" />
+        {data.synthetic && <SampleBadge className="lg:hidden" />}
         {isRefetchError && (
           <span role="alert" className="w-full text-destructive">
             Last refresh failed. These figures may be old.
@@ -49,15 +49,17 @@ export function PerformancePanel() {
         tabIndex={0}
         className="min-h-0 flex-1 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
       >
-        <Figures data={data} />
-        {data.points.length > 1 ? (
-          <EquityChart points={data.points} />
-        ) : (
-          <p className="p-3 text-muted-foreground">
-            The curve starts with the account&apos;s second session.
-          </p>
-        )}
-        <p className="border-t px-3 py-2 text-xs text-muted-foreground">
+        <div className="border-b @3xl:grid @3xl:grid-cols-[23rem_minmax(0,1fr)]">
+          <Figures data={data} />
+          {data.points.length > 1 ? (
+            <EquityChart points={data.points} />
+          ) : (
+            <p className="p-3 text-muted-foreground">
+              The curve starts with the account&apos;s second session.
+            </p>
+          )}
+        </div>
+        <p className="px-3 py-2 text-xs text-muted-foreground">
           Returns are after charges. Benchmark: {data.benchmark.name}. {data.benchmark.note} Prices:{" "}
           {data.source}.
         </p>
@@ -84,7 +86,7 @@ function Figures({ data }: { data: PaperPerformance }) {
       name: "Against the benchmark",
       metric: data.excess_return,
       value: percent(data.excess_return),
-      note: "Total return less the benchmark's",
+      note: "The gap between the two",
     },
     {
       name: "Largest fall",
@@ -106,9 +108,9 @@ function Figures({ data }: { data: PaperPerformance }) {
     },
   ];
   return (
-    <dl className="grid grid-cols-2 gap-px border-b bg-border @md:grid-cols-3 @4xl:grid-cols-6">
+    <dl className="grid grid-cols-2 gap-px border-b bg-border @md:grid-cols-3 @3xl:grid-cols-2 @3xl:border-r @3xl:border-b-0">
       {items.map(({ name, metric, value, note }) => (
-        <div key={name} className="flex min-w-0 flex-col bg-card px-3 py-1.5">
+        <div key={name} className="flex min-w-0 flex-col bg-card px-3 py-1">
           <dt className="text-xs text-muted-foreground">{name}</dt>
           <dd className="text-base font-semibold">{value}</dd>
           <dd className="text-xs text-muted-foreground">

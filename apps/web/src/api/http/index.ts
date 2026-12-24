@@ -16,7 +16,14 @@ import {
   marketRegime,
   servicesData,
 } from "./market-shapes";
-import { accountSnapshot, auditPage, orderView, paperPerformance, riskData } from "./paper-shapes";
+import {
+  accountSnapshot,
+  auditPage,
+  orderPage,
+  orderView,
+  paperPerformance,
+  riskData,
+} from "./paper-shapes";
 import { QuoteSubscription } from "./quote-stream";
 import {
   backtestJobs,
@@ -33,6 +40,8 @@ const BACKTEST_TIMEOUT_MS = 120_000;
 const MAX_EVENTS = 100;
 const ANNOUNCEMENTS = 30;
 const IMPACTS = 30;
+/** As many as the account carries, so the second page starts with orders that are new here. */
+const ORDERS = 100;
 
 export interface HttpApiOptions {
   /** Empty for the page's own origin, which the session cookie needs. */
@@ -152,6 +161,12 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json(`/api/v1/audit${before === null ? "" : `?before=${before}`}`, auditPage, {
         signal,
       }),
+    getOrders: (cursor, { signal } = {}) =>
+      http.json(
+        `/api/v1/paper/orders?limit=${ORDERS}${cursor === null ? "" : `&cursor=${id(cursor)}`}`,
+        orderPage,
+        { signal },
+      ),
     placeOrder: (ticket) =>
       http.json("/api/v1/paper/orders", orderView, { method: "POST", body: orderBody(ticket) }),
     confirmDraft: (draft, draftHash) =>
@@ -166,6 +181,11 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
       http.json("/api/v1/paper/kill-switch", accountSnapshot, {
         method: "POST",
         body: { engaged, reason } satisfies RequestBody<"KillSwitchRequest">,
+      }),
+    setTradingState: (state, reason) =>
+      http.json("/api/v1/paper/trading-state", accountSnapshot, {
+        method: "POST",
+        body: { state, reason } satisfies RequestBody<"TradingStateRequest">,
       }),
 
     listLayouts: async ({ signal } = {}) =>

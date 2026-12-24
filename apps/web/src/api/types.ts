@@ -705,6 +705,9 @@ export interface OrderView extends From<
   state?: Api["OrderState"] | null;
 }
 
+/** Newest first. `next_cursor` asks for the page after this one, and is null on the last. */
+export type OrderPage = From<"OrderList", "next_cursor", { orders: OrderView[] }>;
+
 /** An order that the chat prepared. It is placed only when a person confirms it, and only once. */
 export interface OrderDraft {
   id: string;

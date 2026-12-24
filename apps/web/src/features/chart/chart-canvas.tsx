@@ -30,6 +30,7 @@ import type { PaperActivity } from "./trades";
 
 const PAN_BARS = 5;
 const ZOOM_STEP = 1.25;
+const NO_ACTIVITY: PaperActivity = { trades: [], levels: [], notes: [] };
 
 export interface ChartHandle {
   reset: () => void;
@@ -111,7 +112,7 @@ export function ChartCanvas({ series, activity, news, hidden, ref }: ChartCanvas
   }, [series, quotes]);
 
   useEffect(() => {
-    engine.current?.setActivity(activity ?? { trades: [], levels: [] });
+    engine.current?.setActivity(activity ?? NO_ACTIVITY);
   }, [activity]);
 
   useEffect(() => engine.current?.setNews(news ?? []), [news]);
@@ -169,7 +170,7 @@ export function ChartCanvas({ series, activity, news, hidden, ref }: ChartCanvas
         onFocus={() => describe(container.current, series, engine.current)}
         className="absolute inset-0 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       />
-      <ChartLegend store={legend} />
+      <ChartLegend store={legend} notes={(activity ?? NO_ACTIVITY).notes} />
       {series && <PlacingStatus tool={placing.tool} store={placing.store} />}
     </div>
   );

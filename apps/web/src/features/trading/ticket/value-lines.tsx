@@ -9,7 +9,16 @@ import { referencePrice } from "./order-rules";
 import { useHeldCash } from "./use-held-cash";
 
 /** Follows the live price on its own, so a tick never re-renders the fields being typed in. */
-export function ValueLines({ order, account }: { order: OrderFields; account: AccountSnapshot }) {
+export function ValueLines({
+  order,
+  account,
+  brief = false,
+}: {
+  order: OrderFields;
+  account: AccountSnapshot;
+  /** Without the line about charges, for the review, which says it itself. */
+  brief?: boolean;
+}) {
   const last = useQuoteValue(order.symbol, selectLast);
   const price = referencePrice(order, last);
   const value = price !== null && order.quantity > 0 ? price * order.quantity : null;
@@ -19,7 +28,7 @@ export function ValueLines({ order, account }: { order: OrderFields; account: Ac
 
   return (
     <div className="flex flex-col gap-1">
-      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1">
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-0.5">
         <dt className="text-muted-foreground">
           {order.order_type === "MARKET" ? "Order value, about" : "Order value"}
         </dt>
@@ -29,10 +38,12 @@ export function ValueLines({ order, account }: { order: OrderFields; account: Ac
           {formatInr(after)}
         </dd>
       </dl>
-      <p className="text-xs text-muted-foreground">
-        Charges are added by the backend.
-        {held > 0 && ` ${formatInr(held)} is held for waiting orders.`}
-      </p>
+      {!(brief && held === 0) && (
+        <p className="text-xs text-muted-foreground">
+          {!brief && "Charges are added by the backend. "}
+          {held > 0 && `${formatInr(held)} is held for waiting orders.`}
+        </p>
+      )}
     </div>
   );
 }

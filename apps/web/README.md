@@ -104,6 +104,7 @@ The address of the page holds the view, so a reload or a link that someone paste
 | `news`, `news_category`, `news_severity`, `news_stocks`                            | the news view and its filters                                       |
 | `screen_exchange`, `screen_text`, `screen_sector`, `screen_presets`, `screen_sort` | the screener's filters and order                                    |
 | `ai`, `ai_horizon`, `ai_experimental`                                              | the AI view: one stock or rankings, sessions ahead, models on trial |
+| `portfolio`, `orders`                                                              | the view inside Positions, and which orders show                    |
 | `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows                |
 
 - Never put a secret, a draft, an order's numbers or a chat in it. Addresses end up in histories and logs.
