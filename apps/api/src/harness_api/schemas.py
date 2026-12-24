@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, Self
 
 from harness.domain import Quality
 from harness.market import Bar, DataMeta, Instrument
+from harness.money import Rupees
 from harness.paper import OrderTicket, OrderView, TradingState
 from harness.research import BacktestMetrics, BacktestReport, BacktestSpec
 from harness.risk import RiskLimits
@@ -1013,6 +1014,24 @@ class LimitsRequest(_Body):
         if missing := sorted(set(RiskLimits.model_fields) - value.model_fields_set):
             raise ValueError(f"send every limit; missing: {', '.join(missing)}")
         return value
+
+
+class DraftView(BaseModel):
+    """An order waiting for a person's confirm."""
+
+    id: str
+    ticket: OrderTicket
+    estimated_value: Rupees
+    estimated_charges: Rupees
+    draft_hash: str
+    expires_at: datetime
+
+
+class DraftList(BaseModel):
+    """``synthetic``: the estimates come from sample prices."""
+
+    drafts: list[DraftView]
+    synthetic: bool
 
 
 class ConfirmDraftRequest(_Body):

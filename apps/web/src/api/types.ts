@@ -911,6 +911,12 @@ export interface OrderDraft {
   expires_at: string;
 }
 
+/** The caller's drafts that still wait. `synthetic`: their estimates come from sample prices. */
+export interface DraftList {
+  drafts: OrderDraft[];
+  synthetic: boolean;
+}
+
 /** Shares bought today can't be sold until the next session (T+1): see `sellable_quantity`. */
 export type Position = From<
   "PositionView",

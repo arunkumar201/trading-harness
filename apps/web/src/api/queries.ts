@@ -72,6 +72,8 @@ export const keys = {
   brokerPortfolio: (broker: string) => ["broker-portfolio", broker] as const,
   mcpKeys: ["mcp-keys"],
   assistantSettings: ["assistant-settings"],
+  // Not under "paper": a confirm would refetch the list and take the answered card away at once.
+  paperDrafts: ["paper-drafts"],
   me: ["me"],
   mySessions: ["me", "sessions"],
   audit: ["audit"],
@@ -221,6 +223,16 @@ export const useBrokerPortfolio = (broker: string) => {
   return useQuery({
     queryKey: keys.brokerPortfolio(broker),
     queryFn: ({ signal }) => api.getBrokerPortfolio(broker, { signal }),
+  });
+};
+
+export const usePaperDrafts = () => {
+  const api = useApi();
+  return useQuery({
+    queryKey: keys.paperDrafts,
+    queryFn: ({ signal }) => api.getDrafts({ signal }),
+    // The chat drafts while this page is open, and a draft lasts only five minutes.
+    refetchInterval: 10_000,
   });
 };
 

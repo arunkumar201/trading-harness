@@ -101,6 +101,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
 | `POST /api/v1/paper/limits` body `{"limits":RiskLimits,"reason":str}` | `AccountSnapshot`. Send every limit, with the `version` you edited; 409 when that isn't the newest |
+| `GET /api/v1/paper/drafts` | `{"drafts":[Draft],"synthetic":bool}`: the caller's own that still wait; see drafts below |
 | `POST /api/v1/paper/drafts/{id}/confirm` `{"draft_hash"}` | `OrderView`; see drafts below |
 | `DELETE /api/v1/paper/drafts/{id}` | 204; 409 if already confirmed |
 | `GET /api/v1/analysis/stream?symbols=A,B` | server-sent events `update` `{"analyses":[Analysis],"events":[Event]}`: all asked for first, then what changed. No `symbols` means every watched stock. Unknown symbol 404 |
@@ -806,6 +807,10 @@ account, symbol, side, quantity, order type and prices.
 - 409 `draft_changed` when the saved order is not the one that was shown. This press placed nothing.
 - 404 unknown or someone else's, 410 `draft_expired` (after 5 minutes, `DRAFT_MINUTES`) or `draft_dismissed`, 422 without a `draft_hash`.
 - The risk limits are checked again. A refused order comes back with status `REJECTED` and its `reason`.
+
+`GET /api/v1/paper/drafts` lists the caller's own drafts that are not confirmed, dismissed or expired, newest first, for the
+Assistant's Approvals page. Each is the `draft` object above, ready for the same Confirm and Dismiss. `synthetic` is true when
+the prices behind the estimates are sample data. Nobody sees another person's drafts, an admin neither.
 
 A `client_order_id` of your own can't start with `draft-`. `POST /api/v1/paper/orders` stays for the order ticket, where the press is the confirmation.
 

@@ -36,6 +36,7 @@ import {
 } from "./market-shapes";
 import {
   accountSnapshot,
+  draftList,
   auditPage,
   orderPage,
   orderView,
@@ -240,6 +241,7 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
         method: "POST",
         body: { draft_hash: draftHash },
       }),
+    getDrafts: ({ signal } = {}) => http.json("/api/v1/paper/drafts", draftList, { signal }),
     dismissDraft: (draft) => http.send(`/api/v1/paper/drafts/${id(draft)}`, { method: "DELETE" }),
     cancelOrder: (order) =>
       http.json(`/api/v1/paper/orders/${id(order)}`, orderView, { method: "DELETE" }),

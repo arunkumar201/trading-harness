@@ -1372,6 +1372,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/paper/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Drafts */
+        get: operations["list_drafts_api_v1_paper_drafts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/paper/drafts/{draft_id}/confirm": {
         parameters: {
             query?: never;
@@ -3123,6 +3140,36 @@ export interface components {
             sources: components["schemas"]["DailySourceStatus"][];
         };
         /**
+         * DraftList
+         * @description ``synthetic``: the estimates come from sample prices.
+         */
+        DraftList: {
+            /** Drafts */
+            drafts: components["schemas"]["DraftView"][];
+            /** Synthetic */
+            synthetic: boolean;
+        };
+        /**
+         * DraftView
+         * @description An order waiting for a person's confirm.
+         */
+        DraftView: {
+            /** Id */
+            id: string;
+            ticket: components["schemas"]["OrderTicket"];
+            /** Estimated Value */
+            estimated_value: string;
+            /** Estimated Charges */
+            estimated_charges: string;
+            /** Draft Hash */
+            draft_hash: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /**
          * Effect
          * @enum {string}
          */
@@ -4662,6 +4709,50 @@ export interface components {
          * @enum {string}
          */
         OrderState: "INITIALIZED" | "DENIED" | "SUBMITTED" | "ACCEPTED" | "PARTIALLY_FILLED" | "FILLED" | "CANCEL_PENDING" | "CANCELED" | "REJECTED" | "EXPIRED" | "UNKNOWN";
+        /**
+         * OrderTicket
+         * @description An order to simulate.
+         */
+        OrderTicket: {
+            /**
+             * Symbol
+             * @description Stock symbol.
+             */
+            symbol: string;
+            /**
+             * Side
+             * @description BUY or SELL. Only shares already held can be sold.
+             * @enum {string}
+             */
+            side: "BUY" | "SELL";
+            /**
+             * Quantity
+             * @description Number of shares.
+             */
+            quantity: number;
+            /**
+             * Order Type
+             * @description Orders fill at a later session's close, never at one already known. In the app they last for one session. MARKET takes that close. LIMIT waits for price. SL waits for trigger_price, then acts as LIMIT. SL-M waits for trigger_price, then acts as MARKET.
+             * @default MARKET
+             * @enum {string}
+             */
+            order_type: "MARKET" | "LIMIT" | "SL" | "SL-M";
+            /**
+             * Price
+             * @description Limit price in INR. Needed for LIMIT and SL, left out otherwise.
+             */
+            price?: string | null;
+            /**
+             * Trigger Price
+             * @description Trigger price in INR. Needed for SL and SL-M, left out otherwise.
+             */
+            trigger_price?: string | null;
+            /**
+             * Client Order Id
+             * @description Optional id of your own. Sending the same id again returns the first order instead of placing another.
+             */
+            client_order_id?: string | null;
+        };
         /** OrderView */
         OrderView: {
             /** Id */
@@ -17453,6 +17544,128 @@ export interface operations {
              *     - `login_off`: there is no password to log in with
              */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `payload_too_large`: the body is too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `invalid_request`: a field is missing or wrong */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `too_many_requests`: wait as long as Retry-After says */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description - `internal_error`: a fault on our side */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unavailable`: the database or the company's sign-in can't be reached. Nothing was changed
+             *     - `core_unavailable`: the core process can't be reached. Nothing was changed. Reads work
+             *     - `not_writer`: the core process doesn't own the account now. Nothing was changed
+             *     - `outcome_unknown`: it may or may not have happened. Read the account before a repeat
+             */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_drafts_api_v1_paper_drafts_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftList"];
+                };
+            };
+            /**
+             * @description - `tool_error`: it can't be done, and the message says why
+             *     - `invalid_request`: the body can't be read
+             */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `unauthorized`: log in or send a valid token
+             *     - `wrong_code`: the code isn't right, or was used already
+             *     - `wrong_password`: the name or the password isn't right
+             */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `account_off`: an admin turned this account off, or its temporary password ran out
+             *     - `forbidden`: the role is too low, or the request came from another site
+             *     - `plan_limit`: the plan has no room for it, or the trial is over. The message says which
+             *     - `fresh_login_required`: log in again, then repeat it
+             *     - `step_required`: finish signing in first: `next` in the session says what is missing
+             */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /**
+             * @description - `not_found`: there is nothing with that id
+             *     - `unknown_symbol`: there is no such stock
+             */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

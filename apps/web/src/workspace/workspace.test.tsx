@@ -235,6 +235,8 @@ it("moves between the assistant's own pages", async () => {
   await user.click(pages().getByRole("button", { name: "Instructions" }));
   expect(await screen.findByLabelText("Instructions")).toBeVisible();
   expect(view()).toBe("assistant");
+  await user.click(pages().getByRole("button", { name: "Approvals" }));
+  expect(await screen.findByText("Nothing is waiting for you")).toBeVisible();
   await user.click(pages().getByRole("button", { name: "Schedules" }));
   expect(await screen.findByLabelText("What should it look at?")).toBeVisible();
   await user.click(pages().getByRole("button", { name: "Chat" }));

@@ -23,9 +23,9 @@ export function GuideBar() {
   return (
     <section
       aria-label="First steps"
-      className="flex shrink-0 items-center gap-x-3 border-b border-border bg-secondary/80 px-3 py-1.5 text-xs text-secondary-foreground"
+      className="flex h-7 shrink-0 items-center gap-x-3 border-b border-border bg-secondary/80 px-3 text-xs text-secondary-foreground"
     >
-      <ListChecksIcon aria-hidden className="size-4 shrink-0 text-primary" />
+      <ListChecksIcon aria-hidden className="size-3.5 shrink-0 text-primary" />
       <Progress
         aria-hidden
         value={pct}
@@ -41,7 +41,7 @@ export function GuideBar() {
         <Button
           size="xs"
           variant="outline"
-          className="hidden sm:inline-flex"
+          className="hidden h-5 sm:inline-flex"
           onClick={() => navigate(nextTarget)}
         >
           {nextStep.action}

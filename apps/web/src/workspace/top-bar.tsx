@@ -6,10 +6,12 @@ import {
   SparklesIcon,
   SunIcon,
   TargetIcon,
+  type LucideIcon,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useAssistantView } from "@/features/chat";
 import { useGoalsView } from "@/features/goals";
 import { SignedInAs } from "@/features/session/signed-in-as";
@@ -89,42 +91,61 @@ export function TopBar({
           </Button>
         </>
       )}
+      {inWorkspace && <Divider />}
       <StatusMenu />
-      <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+      <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-1.5">
+        <Divider />
         <TradingControls />
         {inWorkspace && (
           <>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="hidden h-8 sm:inline-flex"
+            <IconAction
+              label="Customize"
+              icon={SlidersHorizontalIcon}
               onClick={() => openDialog("customize")}
-            >
-              <SlidersHorizontalIcon aria-hidden />
-              <span className="sr-only min-[1440px]:not-sr-only">Customize</span>
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className="hidden h-8 w-8 sm:inline-flex"
-              onClick={openLayouts}
-              aria-label="Layouts"
-            >
-              <LayoutDashboardIcon aria-hidden />
-            </Button>
+            />
+            <IconAction label="Layouts" icon={LayoutDashboardIcon} onClick={openLayouts} />
           </>
         )}
+        <IconAction
+          label={dark ? "Use the light theme" : "Use the dark theme"}
+          icon={dark ? SunIcon : MoonIcon}
+          onClick={() => setTheme(dark ? "light" : "dark")}
+        />
+        <SignedInAs compact className="shrink-0 whitespace-nowrap" />
+      </div>
+    </header>
+  );
+}
+
+/** Between the three groups of the bar. A phone has no room to spend on it. */
+function Divider() {
+  return <span aria-hidden className="hidden h-5 w-px shrink-0 bg-border sm:block" />;
+}
+
+/** A tool of the bar: an icon, with its name in a tooltip and for a screen reader. */
+function IconAction({
+  label,
+  icon: Icon,
+  onClick,
+}: {
+  label: string;
+  icon: LucideIcon;
+  onClick: () => void;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
         <Button
           variant="ghost"
           size="icon-sm"
-          className="hidden h-8 w-8 sm:inline-flex"
-          onClick={() => setTheme(dark ? "light" : "dark")}
-          aria-label={dark ? "Use the light theme" : "Use the dark theme"}
+          className="hidden sm:inline-flex"
+          aria-label={label}
+          onClick={onClick}
         >
-          {dark ? <SunIcon aria-hidden /> : <MoonIcon aria-hidden />}
+          <Icon aria-hidden />
         </Button>
-        <SignedInAs compact className="max-w-44 truncate whitespace-nowrap" />
-      </div>
-    </header>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">{label}</TooltipContent>
+    </Tooltip>
   );
 }

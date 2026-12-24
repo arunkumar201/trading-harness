@@ -190,6 +190,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
       respond(({ account }) => account.orders(cursor), signal),
     placeOrder: (ticket) => respond(({ account }) => account.place(ticket)),
     confirmDraft: (id, draftHash) => respond(({ drafts }) => drafts.confirm(id, draftHash)),
+    getDrafts: read(({ drafts }) => ({ drafts: drafts.waiting(), synthetic: true })),
     dismissDraft: (id) => respond(({ drafts }) => drafts.dismiss(id)),
     cancelOrder: (id) => respond(({ account }) => account.cancel(id)),
     setKillSwitch: (engaged, reason) =>

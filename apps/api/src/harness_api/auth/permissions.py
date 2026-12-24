@@ -106,6 +106,7 @@ PERMISSIONS: tuple[Permission, ...] = (
             "GET /paper/risk",
             "GET /paper/performance",
             "GET /paper/orders",
+            "GET /paper/drafts",
         ),
     ),
     Permission(

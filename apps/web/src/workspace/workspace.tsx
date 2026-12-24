@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 import { AlertWatcher } from "@/features/alerts";
+import { ApprovalsPage } from "@/features/assistant-approvals";
 import { InstructionsPage } from "@/features/assistant-settings";
 import { AssistantPage, useAssistantView } from "@/features/chat";
 import { GoalsPage, useGoalsView } from "@/features/goals";
@@ -62,6 +63,8 @@ export function Workspace({ onSignedOut }: { onSignedOut: () => void }) {
           <div className="min-h-0 flex-1">
             {goals.isOpen ? (
               <GoalsPage />
+            ) : assistant.page === "approvals" ? (
+              <ApprovalsPage />
             ) : assistant.page === "instructions" ? (
               <InstructionsPage />
             ) : (
