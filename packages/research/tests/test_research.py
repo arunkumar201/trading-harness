@@ -929,3 +929,31 @@ async def test_the_right_digits_in_the_wrong_unit_are_a_wrong_number(claim: str)
 )
 async def test_the_same_amount_in_another_unit_is_right(claim: str) -> None:
     assert unsupported_figure(claim, [MONEY]) is None
+
+
+# --- progress ---------------------------------------------------------------------------------
+
+
+async def test_a_runs_progress_is_read_from_what_was_saved(store: SqlRunStore) -> None:
+    research = service(store, None)
+    connector = AnalystConnector(research, Tools().run)
+    registry = ToolRegistry([connector])
+    record, _ = await research.start(SYMBOL)
+
+    waiting = await registry.run("get_research_report", {"run_id": record.id})
+    assert {s["state"] for s in waiting.data["progress"]} == {"waiting"}
+    assert [s["name"] for s in waiting.data["progress"]] == [
+        "price", "market", "company", "news", "risk", "reviewer",
+    ]  # fmt: skip
+
+    claimed = await store.claim("worker-1", lease_seconds=30)
+    assert claimed
+    assert await store.save_state(
+        record.id, "worker-1", {"findings": {"price": {}, "news": {"failed": "No news."}}}
+    )
+    running = await registry.run("get_research_report", {"run_id": record.id})
+    states = {s["name"]: s["state"] for s in running.data["progress"]}
+    assert states == {
+        "price": "done", "news": "failed", "market": "working", "company": "working",
+        "risk": "working", "reviewer": "waiting",
+    }  # fmt: skip

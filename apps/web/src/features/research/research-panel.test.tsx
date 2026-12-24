@@ -346,3 +346,25 @@ it("lists headlines apart, as not checked, and never as findings", async () => {
   expect(screen.getByRole("heading", { name: "Related headlines, not checked" })).toBeVisible();
   expect(screen.queryByRole("list", { name: "Other claims" })).not.toBeInTheDocument();
 });
+
+it("shows how far each researcher is while a run is under way", async () => {
+  renderPanel(
+    <ResearchPanel />,
+    backend({
+      list_research_runs: () => answer({ runs: [run("a", "running")] }),
+      get_research_report: () =>
+        answer({
+          run_id: "a",
+          status: "running",
+          progress: [
+            { name: "price", state: "done" },
+            { name: "news", state: "working" },
+          ],
+        }),
+    }),
+  );
+
+  const steps = await screen.findByRole("list", { name: "Researchers" });
+  expect(steps).toHaveTextContent("priceDone");
+  expect(steps).toHaveTextContent("newsAt work");
+});

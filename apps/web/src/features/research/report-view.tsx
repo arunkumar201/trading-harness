@@ -15,6 +15,7 @@ import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
 import { openDrawer } from "@/workspace/drawer-store";
 
+import { ResearchProgress } from "./progress";
 import { STATUS_WORDS } from "./status-words";
 
 /** What the backend and the sample write in place of a model's name. */
@@ -48,6 +49,7 @@ export function ReportView({ id }: { id: string }) {
           <p className="max-w-prose break-words text-muted-foreground">
             <bdi>{withPlainDates(data.summary)}</bdi>
           </p>
+          <ResearchProgress steps={data.data.progress} />
           {isActive(status) && <StopButton id={id} />}
         </div>
       )}

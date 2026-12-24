@@ -2,7 +2,13 @@ import { formatDate, formatInr, formatPercent } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
 import { ApiError } from "../../client";
-import type { ResearchReport, ResearchSide, ResearchStatus, ToolResult } from "../../types";
+import type {
+  ResearchReport,
+  ResearchSide,
+  ResearchStatus,
+  ResearchStep,
+  ToolResult,
+} from "../../types";
 import { sampleEvents } from "../events";
 import { newId } from "../ids";
 import type { SampleMarket } from "../market/market";
@@ -31,6 +37,7 @@ const SOURCE = "Research agents";
 const areRuns = (value: unknown): value is SavedRun[] =>
   Array.isArray(value) && value.every((run) => isRecord(run) && typeof run["run_id"] === "string");
 
+const RESEARCHERS = ["price", "market", "company", "news", "risk"];
 const refused = (message: string): ApiError => new ApiError("tool_error", message, 400);
 
 export class SampleResearch {
@@ -75,7 +82,8 @@ export class SampleResearch {
     const run = this.require(run_id);
     const status = this.status(run_id);
     if (status !== "done") {
-      return this.answer(`Research on ${labelOf(run.symbol)} is ${status}.`, run);
+      const answer = this.answer(`Research on ${labelOf(run.symbol)} is ${status}.`, run);
+      return { ...answer, data: { ...answer.data, progress: this.progress(run) } };
     }
     const report = this.write(run);
     const { data, ...rest } = this.answer(
@@ -101,6 +109,19 @@ export class SampleResearch {
     const age = this.now() - Date.parse(created_at);
     if (age < QUEUED_MS) return "queued";
     return age < DONE_MS ? "running" : "done";
+  }
+
+  /** One researcher a second finishes, so the list is seen to move. */
+  private progress({ run_id, created_at }: SavedRun): ResearchStep[] {
+    const status = this.status(run_id);
+    const done = Math.floor((this.now() - Date.parse(created_at) - QUEUED_MS) / 1000);
+    const unfinished = status === "running" ? "working" : "waiting";
+    const steps: ResearchStep[] = RESEARCHERS.map((name, index) => ({
+      name,
+      state: status === "cancelled" ? "stopped" : index < done ? "done" : unfinished,
+    }));
+    const review = status === "cancelled" ? "stopped" : "waiting";
+    return [...steps, { name: "reviewer", state: review }];
   }
 
   private write({ symbol, question, created_at }: SavedRun): ResearchReport {

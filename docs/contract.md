@@ -849,7 +849,9 @@ it shows what the company told the exchange, not that it is true. A claim whose 
 related headline that nobody checked: it is always `neutral`, never one of `points_to_weigh`, and the app lists it
 apart from the findings. Only news of the company, its sector or a rule about the stock is used, not news about the
 whole market. A run is `queued`, `running`, `done`, `failed`
-or `cancelled`.
+or `cancelled`. `get_research_report` also gives `"progress":[{"name","state"}]`, a line for each researcher
+and then `reviewer`, read from what the run has saved: `state` is `waiting`, `working`, `done`, `failed`, `stopped`
+or `skipped`.
 
 The API runs queued research itself. Where `python -m harness_api.worker` runs, set `RESEARCH_IN_API=false`, as
 `compose.yaml` and `scripts/dev.sh` do.

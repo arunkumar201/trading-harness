@@ -2,6 +2,7 @@ import {
   RESEARCH_CONFIDENCES,
   RESEARCH_SIDES,
   RESEARCH_STATUSES,
+  RESEARCH_STEP_STATES,
   type ResearchAnswer,
   type ResearchReport,
   type ResearchRun,
@@ -56,7 +57,10 @@ const report = object<ResearchReport>({
   synthetic: flag,
 });
 
+const progress = withDefault(list(object({ name: text, state: oneOf(RESEARCH_STEP_STATES) })), []);
+
 export const researchAnswer: Decode<ResearchAnswer> = (value, path) => {
   const state = researchState(value, path);
-  return { ...state, report: state.status === "done" ? report(value, path) : null };
+  const steps = object<Pick<ResearchAnswer, "progress">>({ progress })(value, path);
+  return { ...state, ...steps, report: state.status === "done" ? report(value, path) : null };
 };

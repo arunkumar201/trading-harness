@@ -104,6 +104,27 @@ class ResearchService:
             use.counts = created
         return record, created
 
+    def progress(self, record: RunRecord) -> list[dict[str, str]]:
+        """How far each researcher and the reviewer are, from what the run has saved."""
+        checkpoint = Checkpoint.model_validate(record.state)
+        running = record.status is RunStatus.RUNNING
+        unfinished = "stopped" if record.status.finished else "working" if running else "waiting"
+
+        def state(name: str) -> str:
+            found = checkpoint.findings.get(name)
+            if found is None:
+                return unfinished
+            return "failed" if found.failed else "done"
+
+        rows = [{"name": name, "state": state(name)} for name in self._names]
+        # The reviewer only starts once every researcher is in.
+        reviewing = all(name in checkpoint.findings for name in self._names)
+        if checkpoint.review is not None:
+            review = "done"
+        else:
+            review = unfinished if reviewing or record.status.finished else "waiting"
+        return [*rows, {"name": "reviewer", "state": review}]
+
     async def work(self, stop: asyncio.Event, *, concurrency: int = 2, idle: float = 1.0) -> None:
         """Run queued research until ``stop`` is set. The app's worker process calls this.
 
