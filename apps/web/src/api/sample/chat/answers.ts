@@ -38,7 +38,7 @@ export type ChatBackend = Pick<
   | "listInstruments"
 > & { draftOrder: (order: OrderDraft["ticket"]) => Promise<OrderDraft> };
 
-const FREE_CHAT = `No AI model is connected to this sample, so I can only answer simple questions and commands. The backend answers more, and with a Gemini key it talks freely.\n\n${HELP}`;
+const FREE_CHAT = `No AI model is connected to this sample, so I can only answer simple questions and commands. The full app answers more, and with an AI model connected it talks freely.\n\n${HELP}`;
 
 const CHAT_BACKTEST: Omit<BacktestSpec, "strategy"> = {
   symbols: null,
@@ -254,7 +254,7 @@ const proposalTool = (command: Extract<Command, { kind: "alert" | "watchlist" }>
           null,
           "Your request",
         ),
-        text: "Nothing is changed yet. Check the card and press the button to change your watchlist.",
+        text: "Nothing is changed until you press the button on the card.",
       }),
     };
   }
@@ -275,7 +275,7 @@ const proposalTool = (command: Extract<Command, { kind: "alert" | "watchlist" }>
         null,
         "Your request",
       ),
-      text: "Nothing is set yet. Check the alert on the card and press Set alert.",
+      text: "Nothing is set until you press Set alert on the card.",
     }),
   };
 };

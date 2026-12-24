@@ -324,7 +324,10 @@ test.describe("with no password and no account", () => {
     await expect(page.getByLabel("Password again")).toBeVisible();
   });
 
-  test("another computer is told how to set it up", async ({ browser, stack }) => {
+  test("another computer is told where to set it up, without a command or a setting", async ({
+    browser,
+    stack,
+  }) => {
     const context = await browser.newContext({
       baseURL: stack.url,
       extraHTTPHeaders: { "X-Forwarded-For": "203.0.113.7" },
@@ -332,7 +335,8 @@ test.describe("with no password and no account", () => {
     const page = await context.newPage();
     await page.goto("/");
     await expect(page.getByRole("heading", { name: /isn’t set up yet/ })).toBeVisible();
-    await expect(page.getByText("python -m harness_api.auth create-admin")).toBeVisible();
+    await expect(page.getByText(/make the first admin account there/)).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(/HARNESS_|python/);
     await checkAccessibility(page);
   });
 });

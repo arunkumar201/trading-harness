@@ -97,7 +97,7 @@ const NO_INTERVALS = "bar intervals";
 const unsupported = (timeframe: Intraday) =>
   new ApiError(
     "unsupported_timeframe",
-    `This backend has no ${timeframe} bars yet. Choose 1d or 1w.`,
+    `There are no ${timeframe} prices here yet. Choose 1d or 1w.`,
     404,
   );
 

@@ -83,6 +83,7 @@ async function withForecast(page: Page) {
           as_of: "2026-12-18",
           model,
           held_back: false,
+          nearest: [],
           bearish_tested: true,
           bullish: [{ rank: 1, score: 1, forecast }],
           bearish: [],

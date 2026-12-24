@@ -6,7 +6,7 @@ import { useBars, useEvents, useOverview, useServices } from "@/api/queries";
 import type { DataMeta, Health } from "@/api/types";
 import { SampleBadge } from "@/components/sample-badge";
 import { Button } from "@/components/ui/button";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { FEED_WORD, HEALTH_WORD } from "@/lib/status-words";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
@@ -169,7 +169,7 @@ function Services() {
                 state={data.live_trading ? "On" : "Off"}
                 detail={
                   data.live_trading
-                    ? "The backend says that real orders are possible. This app is made for paper money only, so stop and ask whoever runs it."
+                    ? "The server says that real orders are possible. This app is made for paper money only, so stop and ask whoever runs it."
                     : "Paper money only. Nothing here can reach a broker."
                 }
               />
@@ -195,7 +195,7 @@ function ServiceRow({
 }) {
   const says = (
     <>
-      {detail}
+      {withPlainDates(detail)}
       {setup && <span className="block">Setup: {setup}</span>}
     </>
   );

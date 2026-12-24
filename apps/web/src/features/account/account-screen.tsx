@@ -59,7 +59,7 @@ const EVERYONES: Place[] = [
   {
     path: "/account/roles",
     title: "What each role can do",
-    lead: "The backend checks these on every call. The screens only follow them.",
+    lead: "The server checks these every time, whatever a screen shows.",
     icon: TableIcon,
     page: RolesPage,
   },
