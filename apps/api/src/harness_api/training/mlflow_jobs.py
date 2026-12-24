@@ -58,6 +58,8 @@ def send(folder: Path, server: Server, model_id: str) -> bool:
         ("MLFLOW_TRACKING_PASSWORD", server.password),
         ("MLFLOW_HTTP_REQUEST_MAX_RETRIES", "1"),  # the queue tries again
         ("MLFLOW_HTTP_REQUEST_TIMEOUT", "20"),
+        ("MLFLOW_SUPPRESS_PRINTING_URL_TO_STDOUT", "true"),  # its address stays out of our log
+        ("MLFLOW_DISABLE_AGENT_HINT", "1"),  # advice for coding tools
     ):
         if value:
             os.environ[name] = value

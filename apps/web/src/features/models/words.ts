@@ -45,6 +45,13 @@ export function sentence(name: string): string {
 export const sessions = (count: number): string =>
   `${count} ${count === 1 ? "session" : "sessions"}`;
 
+/** `h5_t0.03_l0.03` in the words of the training form. MLflow can also hold a name that isn't ours. */
+export function specName(spec: string | null): string {
+  const [, horizon, target, loss] = /^h(\d+)_t([\d.]+)_l([\d.]+)$/.exec(spec ?? "") ?? [];
+  if (!horizon) return spec ?? "Unknown forecast";
+  return `${sessions(Number(horizon))} ahead, ${share(Number(target))} or ${share(-Number(loss))}`;
+}
+
 /** A fraction as percent: 0.012 gives +1.20% */
 export const share = (value: number | null | undefined, signed = true): string =>
   formatPercent(typeof value === "number" ? value * 100 : null, { signed });

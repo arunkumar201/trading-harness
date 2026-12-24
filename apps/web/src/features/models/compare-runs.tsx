@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { formatDateTime } from "@/lib/format";
 
 import { experimentQuery } from "./queries";
-import { FEATURES, HEADS, score, sentence, share } from "./words";
+import { FEATURES, HEADS, score, sentence, share, specName } from "./words";
 
 interface Props {
   ids: readonly string[];
@@ -25,7 +25,7 @@ export function CompareRuns({ ids, onRemove }: Props) {
     (name) => new Set(found.map(({ settings }) => settings[name])).size > 1,
   );
   const scores: [string, (one: ExperimentDetail) => string][] = [
-    ["Forecast", ({ run }) => run.spec ?? "–"],
+    ["Forecast", ({ run }) => specName(run.spec)],
     ["Inputs", ({ run }) => FEATURES[run.features]],
     ["Trained to", ({ run }) => run.train_end ?? "–"],
     ["Return per trade, after costs", ({ run }) => share(run.net_per_period)],
