@@ -662,6 +662,37 @@ an order. The only brokers are practice ones inside the app (`practice` for Indi
 | `DELETE /api/v1/mcp-keys/{id}` | | `Keys` |
 | `POST /api/v1/mcp` | MCP (JSON-RPC, streamable HTTP, stateless) | Opens with `Authorization: Bearer <key>` and nothing else. Offers the tools that only read, `get_broker_holdings` among them, as its maker. At most 60 tool calls a minute |
 
+## Goals: reports that the assistant writes by itself
+
+A goal is a saved wish such as "Each evening, check my watchlist and my brokers and tell me what changed", with a time in
+India, daily or on one weekday, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
+alone, also inside an organisation.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekday":0-6\|null,"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekday` 0 is Monday, and null is every day |
+| `POST /api/v1/goals` | `{"text","at","weekday","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `PATCH /api/v1/goals/{id}` | `{"paused":bool}` | `Goals`; 409 when there is no room for it, or it has ended |
+| `DELETE /api/v1/goals/{id}` | | `Goals`. Its reports go too |
+| `POST /api/v1/goals/{id}/runs` | | 202 `GoalRuns`: one more run now, as `waiting`. 409 while one waits or runs, or when the goal has ended. Counts as a chat message for the rate limit |
+| `GET /api/v1/goals/{id}/runs` | | `GoalRuns = {"runs":[GoalRun]}`, the newest 100. `GoalRun = {"id","scheduled":bool,"status":"waiting\|running\|done\|failed","error":str\|null,"created_at","finished_at"}` |
+| `GET /api/v1/goals/{id}/runs/{run_id}` | | `GoalRun` with `"report"` (Markdown) and `"tool_calls"`, which are as in a chat message |
+
+- Reading needs a viewer. The rest needs a trader who is a person: a script, the chat and a goal can't do it.
+- **A run only reads.** It has the rights of a viewer, and never counts as a person at the screen. It may use the tools a
+  viewer may, `get_broker_holdings` among them, and `propose_alert` and `propose_watchlist_change`, which change nothing
+  until a person presses the card in the report. The two also need the goal's own words to be about them. Everything else
+  is refused in code, whatever the model asks for: orders, drafts, stops, limits, backtests and research. Slash commands do
+  nothing.
+- A goal runs at most once a day by the clock. A worker that was off runs what it missed in the last 6 hours, and no more.
+- With no AI model the report is a fixed summary of the market, the watchlist, the brokers and the paper account.
+- Each run counts as an assistant message of the plan, and its AI cost counts in the month's budget. `CHAT_TOTAL_TIMEOUT_SECONDS`
+  is its time limit. A failed run says why in `error`. One that is not done after an hour counts as failed.
+- Nothing runs for someone who was turned off, who is no trader any more or who still has to finish their sign-in, nor in an
+  organisation that is suspended or closed. Removing a person removes their goals and reports.
+- The activity log has `goal.create`, `goal.change`, `goal.delete`, `goal.run_now` and `goal.run`, without the words of the goal.
+- The worker is needed: without `python -m harness_api.worker`, a run stays `waiting`.
+
 ## Orders from chat: a draft, then a person confirms
 
 The chat tool is `draft_paper_order`. It checks the order and changes nothing. Its result data is

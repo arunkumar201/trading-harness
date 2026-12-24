@@ -92,6 +92,12 @@ NO_PRICES = {
     "GET /api/v1/mcp-keys",
     "POST /api/v1/mcp-keys",
     "DELETE /api/v1/mcp-keys/{key_id}",
+    "GET /api/v1/goals",
+    "POST /api/v1/goals",
+    "PATCH /api/v1/goals/{goal_id}",
+    "DELETE /api/v1/goals/{goal_id}",
+    "POST /api/v1/goals/{goal_id}/runs",
+    "GET /api/v1/goals/{goal_id}/runs",
     "GET /api/v1/status",  # says of each kind of data whether it is a sample: test_trust.py
     "GET /api/v1/guide",
     "POST /api/v1/guide",
@@ -99,8 +105,13 @@ NO_PRICES = {
 # ZIP files. An account made with sample prices says so in its id, a backtest and a forecast in a
 # field, and the README explains it.
 FILES = {"POST /api/v1/account/export", "POST /api/v1/admin/export"}
-# Chat passes on tool results. Its own words are covered in test_chat.py.
-CHAT = {"POST /api/v1/chat", "GET /api/v1/chat/conversations/{conversation_id}"}
+# Chat passes on tool results, and so does the report of a goal. Its own words are covered in
+# test_chat.py and test_goals.py.
+CHAT = {
+    "POST /api/v1/chat",
+    "GET /api/v1/chat/conversations/{conversation_id}",
+    "GET /api/v1/goals/{goal_id}/runs/{run_id}",
+}
 # These need a live feed, which this app runs without. test_quotes.py checks that they are marked.
 LIVE = {"GET /api/v1/market/quotes", "GET /api/v1/market/stream"}
 

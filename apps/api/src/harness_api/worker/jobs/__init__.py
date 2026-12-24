@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 
+from harness_api import goals
 from harness_api.backtest_runs import KIND
 from harness_api.forecasts import Models
 from harness_api.services import Services
@@ -31,6 +32,11 @@ def backtest_jobs(services: Services) -> Mapping[str, JobFunction]:
     return {KIND: job}
 
 
+def goal_jobs(services: Services) -> Mapping[str, JobFunction]:
+    """A runner of their own too: many are due at the same minute, and each waits for a model."""
+    return {goals.KIND: services.goal_runs.job}
+
+
 def all_jobs(
     services: Services, queue: JobQueue
 ) -> tuple[Mapping[str, JobFunction], Sequence[Plan]]:
@@ -54,7 +60,7 @@ def all_jobs(
         **samples.functions(),
         events.KIND: events.collect(services.worldmonitor, services.world_events),
     }
-    plans: list[Plan] = [forecasts.plan, samples.plan]
+    plans: list[Plan] = [forecasts.plan, samples.plan, services.goals.due]
     if settings.worldmonitor_url:  # without WorldMonitor there is nothing to collect
         plans.append(events.plan)
     if settings.market_provider == "bhavcopy" and settings.market_sync:

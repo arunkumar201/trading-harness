@@ -991,3 +991,24 @@ export type ConversationSummary = From<
 >;
 
 export type Conversation = From<"ConversationView", "id" | "title", { messages: ChatMessage[] }>;
+
+// Goals ------------------------------------------------------------------------------------------
+
+export type GoalRun = From<
+  "GoalRunView",
+  "id" | "scheduled" | "status" | "error" | "created_at" | "finished_at"
+>;
+
+/** One run with what it wrote. The steps are as in a chat, so a suggestion waits on the same card. */
+export type GoalReport = GoalRun & From<"GoalReport", "report", { tool_calls: ChatToolCall[] }>;
+
+/** `at` is the time in India, and `weekday` 0 is Monday. Null: every day. */
+export type Goal = From<
+  "GoalView",
+  "id" | "text" | "at" | "weekday" | "ends_on" | "created_at" | "state" | "next_run_at",
+  { newest_run: GoalRun | null }
+>;
+
+export type GoalList = From<"GoalList", "most_active", { goals: Goal[] }>;
+
+export type NewGoal = From<"GoalRequest", "text" | "at" | "weekday" | "ends_on">;

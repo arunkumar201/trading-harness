@@ -579,6 +579,13 @@ def test_openapi_covers_the_contract() -> None:
         "GET /api/v1/mcp-keys",
         "POST /api/v1/mcp-keys",
         "DELETE /api/v1/mcp-keys/{key_id}",
+        "GET /api/v1/goals",
+        "POST /api/v1/goals",
+        "PATCH /api/v1/goals/{goal_id}",
+        "DELETE /api/v1/goals/{goal_id}",
+        "POST /api/v1/goals/{goal_id}/runs",
+        "GET /api/v1/goals/{goal_id}/runs",
+        "GET /api/v1/goals/{goal_id}/runs/{run_id}",
     }
 
 

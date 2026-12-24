@@ -78,7 +78,10 @@ class Agent:
         max_steps: int = 6,
         max_tokens: int = 200_000,
         result_chars: int = 6000,
+        more_rules: str = "",
     ) -> None:
+        """``more_rules`` go after those of the chat."""
+        self._more_rules = more_rules
         self._plain: Runnable[LanguageModelInput, Any] = model
         self._with_tools = model.bind_tools([_declare(tool) for tool in tools]) if tools else model
         self._max_steps = max_steps
@@ -94,7 +97,9 @@ class Agent:
 
     async def run(self, turn: Turn, history: list[tuple[str, str]]) -> None:
         messages: list[AnyMessage] = [
-            SystemMessage(SYSTEM_PROMPT.format(today=datetime.now(UTC).date().isoformat()))
+            SystemMessage(
+                SYSTEM_PROMPT.format(today=datetime.now(UTC).date().isoformat()) + self._more_rules
+            )
         ]
         messages += [
             HumanMessage(text) if role == "user" else AIMessage(text) for role, text in history

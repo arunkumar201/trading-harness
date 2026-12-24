@@ -8,12 +8,14 @@ import { wait } from "./async";
 import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
 import { SAMPLE_RULES } from "./backtest/spec";
+import type { ChatBackend } from "./chat/answers";
 import { Conversations } from "./chat/conversations";
 import { streamChat } from "./chat/stream";
 import { sampleAnnouncementFeed, sampleAnnouncements } from "./announcements";
 import { sampleEvents } from "./events";
 import { sampleImpacts } from "./impacts";
 import { sampleForecasts } from "./forecasts";
+import { SampleGoals } from "./goals";
 import { SampleLayouts } from "./layouts";
 import { barsFor } from "./market/bars";
 import { SampleMarket } from "./market/market";
@@ -74,6 +76,14 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     <T>(work: (world: World) => T) =>
     ({ signal }: CallOptions = {}) =>
       respond(work, signal);
+
+  let goals: SampleGoals | null = null;
+  const chatBackend = (): ChatBackend => ({
+    ...api,
+    draftOrder: (order) => respond(({ drafts }) => drafts.create(order)),
+  });
+  const withGoals = <T>(work: (goals: SampleGoals) => T | Promise<T>, signal?: AbortSignal) =>
+    respond(() => work((goals ??= new SampleGoals(storage, now, chatBackend()))), signal);
 
   const api: HarnessApi = {
     kind: "sample",
@@ -182,7 +192,7 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     streamChat: (request, { signal } = {}) =>
       streamChat(
         {
-          api: { ...api, draftOrder: (order) => respond(({ drafts }) => drafts.create(order)) },
+          api: chatBackend(),
           conversations: world().conversations,
           pieceMs: Math.min(latencyMs, MAX_PIECE_MS),
         },
@@ -196,6 +206,14 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     deleteConversation: (id) => respond(({ conversations }) => conversations.remove(id)),
     getConversation: (id, { signal } = {}) =>
       respond(({ conversations }) => conversations.get(id), signal),
+
+    listGoals: ({ signal } = {}) => withGoals((goals) => goals.list(), signal),
+    createGoal: (goal) => withGoals((goals) => goals.create(goal)),
+    pauseGoal: (id, paused) => withGoals((goals) => goals.pause(id, paused)),
+    deleteGoal: (id) => withGoals((goals) => goals.remove(id)),
+    runGoal: (id) => withGoals((goals) => goals.run(id)),
+    listGoalRuns: (id, { signal } = {}) => withGoals((goals) => goals.runs(id), signal),
+    getGoalReport: (id, run, { signal } = {}) => withGoals((goals) => goals.get(id, run), signal),
 
     // The sample lives in this browser, so there is nobody to keep out.
     getSession: async () => ({
