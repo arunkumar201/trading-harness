@@ -1,4 +1,10 @@
-import type { ChatEvent, Conversation, ConversationSummary, ToolResult } from "../types";
+import type {
+  ChatEvent,
+  ChatToolCall,
+  Conversation,
+  ConversationSummary,
+  ToolResult,
+} from "../types";
 import {
   type Decode,
   flag,
@@ -30,6 +36,20 @@ export const conversationList = object<{ conversations: ConversationSummary[] }>
   conversations: list(conversationSummary),
 });
 
+export const toolCalls = withDefault(
+  list(
+    object<ChatToolCall>({
+      call_id: text,
+      name: text,
+      arguments: withDefault(record, {}),
+      ok: flag,
+      result: nullable(toolResult),
+      error: nullable(text),
+    }),
+  ),
+  [],
+);
+
 export const conversation = object<Conversation>({
   id: text,
   title: text,
@@ -38,19 +58,7 @@ export const conversation = object<Conversation>({
       id: text,
       role: oneOf(["user", "assistant"]),
       content: text,
-      tool_calls: withDefault(
-        list(
-          object({
-            call_id: text,
-            name: text,
-            arguments: withDefault(record, {}),
-            ok: flag,
-            result: nullable(toolResult),
-            error: nullable(text),
-          }),
-        ),
-        [],
-      ),
+      tool_calls: toolCalls,
       created_at: text,
     }),
   ),

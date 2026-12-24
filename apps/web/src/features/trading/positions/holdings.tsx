@@ -1,8 +1,11 @@
-import { useId } from "react";
+import { useQueryState } from "nuqs";
+import { useId, useMemo } from "react";
 
 import { useAccount } from "@/api/queries";
 import type { AccountSnapshot } from "@/api/types";
+import { useColumns } from "@/components/column-picker";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { SortHeader } from "@/components/sort-header";
 import { formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
@@ -10,6 +13,8 @@ import { useWatchSymbols } from "@/live/hooks";
 import { useMediaQuery } from "@/workspace/use-media-query";
 
 import { AccountSummary } from "../account/account-figures";
+import { HOLDINGS_SORT_PARAM } from "../url-params";
+import { holdingClass, shownHoldings, sortHoldings } from "./columns";
 import { TotalsBar } from "./live-cells";
 import { PositionRow } from "./position-row";
 
@@ -41,6 +46,10 @@ export function Holdings() {
 function PositionsTable({ account }: { account: AccountSnapshot }) {
   const { positions } = account;
   const noteId = useId();
+  const chosen = useColumns("holdings");
+  const columns = useMemo(() => shownHoldings(chosen), [chosen]);
+  const [sort, setSort] = useQueryState("holdings_sort", HOLDINGS_SORT_PARAM);
+  const rows = useMemo(() => sortHoldings(positions, sort), [positions, sort]);
   useWatchSymbols(positions.map((position) => position.symbol));
 
   if (!positions.length) {
@@ -59,39 +68,45 @@ function PositionsTable({ account }: { account: AccountSnapshot }) {
           <caption className="sr-only">Shares you hold on paper</caption>
           <thead>
             <tr>
-              <th scope="col">Symbol</th>
-              <th scope="col" className="num hidden @lg:table-cell">
-                Quantity
-              </th>
-              <th scope="col" className="num hidden @lg:table-cell">
-                Average
-              </th>
-              <th scope="col" className="num hidden @xs:table-cell">
-                Last
-              </th>
-              <th scope="col" className="num hidden @3xl:table-cell">
-                Invested
-              </th>
-              <th scope="col" className="num hidden @xl:table-cell">
-                Value
-              </th>
-              <th scope="col" className="num">
-                P&L
-              </th>
-              <th scope="col" className="num hidden @3xl:table-cell">
-                Of equity
-              </th>
+              <SortHeader
+                id="symbol"
+                label="Symbol"
+                isText
+                sort={sort}
+                onSort={(next) => void setSort(next)}
+              />
+              {columns.map((column) => {
+                const className = holdingClass(column, chosen !== null);
+                const { key, label, title, sortBy } = column;
+                return sortBy ? (
+                  <SortHeader
+                    key={key}
+                    id={key}
+                    label={label}
+                    title={title}
+                    sort={sort}
+                    onSort={(next) => void setSort(next)}
+                    className={className}
+                  />
+                ) : (
+                  <th key={key} scope="col" title={title} data-column={key} className={className}>
+                    {label}
+                  </th>
+                );
+              })}
               <th scope="col">
                 <span className="sr-only">Sell</span>
               </th>
             </tr>
           </thead>
           <tbody>
-            {positions.map((position) => (
+            {rows.map((position) => (
               <PositionRow
                 key={position.symbol}
                 position={position}
                 equity={account.equity}
+                columns={columns}
+                isChosen={chosen !== null}
                 noteId={noteId}
               />
             ))}

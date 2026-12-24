@@ -1,11 +1,14 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 
+import { useColumns } from "@/components/column-picker";
 import { SpacerRow } from "@/components/spacer-row";
+import { cn } from "@/lib/utils";
 import { useWatchSymbols } from "@/live/hooks";
 import { useRowHeight } from "@/workspace/density";
-import { usePreferences } from "@/workspace/preferences";
+import { usePreferences, watchedIn } from "@/workspace/preferences";
 
+import { shownColumns } from "./columns";
 import type { ScreenerItem, Sort } from "./screen";
 import { ScreenerTableRow } from "./screener-row";
 import { TableHeader } from "./table-header";
@@ -23,8 +26,8 @@ interface Props {
 }
 
 function toggleWatch(symbol: string): void {
-  const { watchlist, addToWatchlist, removeFromWatchlist } = usePreferences.getState();
-  if (watchlist.includes(symbol)) removeFromWatchlist(symbol);
+  const { addToWatchlist, removeFromWatchlist } = usePreferences.getState();
+  if (watchedIn(usePreferences.getState()).includes(symbol)) removeFromWatchlist(symbol);
   else addToWatchlist(symbol);
 }
 
@@ -34,8 +37,11 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
   const [focused, setFocused] = useState<string | null>(null);
   const selected = usePreferences((state) => state.symbol);
   const setSymbol = usePreferences((state) => state.setSymbol);
-  const watchlist = usePreferences((state) => state.watchlist);
+  const watchlist = usePreferences(watchedIn);
   const watched = useMemo(() => new Set(watchlist), [watchlist]);
+
+  const chosen = useColumns("screener");
+  const { columns, isChosen, minWidth } = useMemo(() => shownColumns(chosen), [chosen]);
 
   const rowHeight = useRowHeight();
 
@@ -106,14 +112,21 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
   const after = virtualizer.getTotalSize() - (rows.at(-1)?.end ?? 0);
 
   return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+    <div
+      ref={scroller}
+      className={cn(
+        "min-h-0 flex-1 overflow-y-auto",
+        isChosen ? "overflow-x-auto" : "overflow-x-hidden",
+      )}
+    >
       <table
         // Tighter in a narrow panel, so that symbols are not cut short.
         className="data-table table-fixed [&_td]:px-1.5 @sm:[&_td]:px-2.5 [&_th]:px-1.5 @sm:[&_th]:px-2.5"
+        style={{ minWidth }}
         aria-label="Screener results"
         aria-rowcount={items.length + 1}
       >
-        <TableHeader sort={sort} onSort={onSort} />
+        <TableHeader columns={columns} isChosen={isChosen} sort={sort} onSort={onSort} />
         <tbody>
           <SpacerRow height={before} />
           {rows.map(({ index, key }) => {
@@ -124,6 +137,8 @@ export function ScreenerTable({ items, sort, showExchange, onSort }: Props) {
                   key={key}
                   item={item}
                   index={index}
+                  columns={columns}
+                  isChosen={isChosen}
                   sortedBy={sort.key}
                   showExchange={showExchange}
                   selected={item.symbol === selected}

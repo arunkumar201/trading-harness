@@ -43,7 +43,7 @@ class UnknownSymbol(ToolError)
 Tool names: `list_instruments`, `get_price_history`, `get_market_overview`, `get_market_regime`, `run_backtest`,
 `replay_backtest`, `start_backtest`, `get_backtest`, `get_factor_ic`, `get_paper_account`, `draft_paper_order`, `cancel_paper_order`. WorldMonitor's
 connector lives in the API and adds `get_world_events`, `get_world_market_data`. The API also adds `get_service_status`
-`get_stock_forecast`, which reads the saved forecasts, and `get_paper_performance`, which reads the saved history.
+`get_stock_forecast` and `get_forecast_rankings`, which read the saved forecasts, and `get_paper_performance`, which reads the saved history.
 `packages/market` adds `get_company_announcements {symbol, limit, as_of}`: its data is `AnnouncementList` below.
 
 ## `apps/api` (FastAPI, port 8000)
@@ -68,6 +68,8 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/status` | `StatusView` below: each part of the app and the age of its data, in words for a customer. It names no setting |
 | `GET /api/v1/guide` | `GuideView` below: the caller's first steps |
 | `POST /api/v1/guide` body `{"hidden":bool}` | `GuideView`. Closes the guide on every computer of this person, or brings it back. Any role may |
+| `GET /api/v1/preferences/workspace` | `{"workspace":Workspace\|null,"version":0}`: how the caller arranged the app, with their other watchlists and saved screens. Null until one was saved |
+| `POST /api/v1/preferences/workspace` body `{"workspace":Workspace,"version":int}` | the saved one with its new `version`, by the same rule as the watchlist: 409 when `version` isn't the newest. Any role may |
 | `POST /api/v1/admin/export` body `{}` | a ZIP file: what everyone in the caller's organisation shares, and its activity log. An admin with a recent login; see data and closing an account |
 | `GET /api/v1/tools` | `{"tools":[{"name","description","effect","connector","input_schema"}]}` |
 | `POST /api/v1/tools/{name}` body `{"arguments":{}}` | `ToolResult`. A viewer may run the tools whose `effect` is `read`, but not `run_backtest` |
@@ -165,6 +167,13 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 // "sections" says what stands in each place of the screen, in order. What it doesn't name is hidden. A layout from before
 // this field has none, or null: the places stay as they are.
 
+// Workspace: how one person arranged the app. Other people of the organisation never see it
+{"arrangement":null|{"sections":{"left":["markets"],"dock":["orders"]},"sizes":{"columns":{"left":19,"centre":58,"right":23}}},
+ "columns":{"screener":["last","sector"]},                                    // a table that isn't named shows what fits
+ "watchlists":[{"name":"Banks","symbols":["HDFCBANK"]}],                      // 20 at most, with 100 stocks each
+ "screens":[{"name":"Dips","exchange":"NSE"|"BSE"|null,"text":"","sector":"Banks"|null,"presets":["oversold"],"sort":"rsi_14",
+             "descending":false}]}                                            // 30 at most
+
 // OverviewData
 {"meta":DataMeta,"breadth":{"advances":0,"declines":0,"unchanged":0},
  "sectors":[{"sector":"IT","change_pct":0.4,"members":4}],
@@ -215,8 +224,9 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 //   "forecast":ForecastView}],"bearish":[..],"nearest":[ForecastView],"considered":40,"left_out":{"direction_unclear":3},"without_forecast":0,"synthetic"}
 // ForecastView {"id","symbol","model_id","model_retired":bool,"horizon":5,"as_of":"date","target_day":"date","made_at","late":bool,
 //   "probability":0.57,"probability_target","probability_loss","target":0.03,"loss":0.03,"expected_return","round_trip_cost",
-//   "net_expected_return","left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
-// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","track_record":TrackRecord}
+//   "net_expected_return","reasons":[{"measure":"The price change over 20 sessions","effect":"raised|lowered"}]|null,"breaks_at":106.0,"watched":true,"left_out":str|null,"result":"waiting|right|wrong|none","actual_return":null,"synthetic"}
+// ForecastModel {"id","stage":"candidate|shadow|active|retired","approved":bool,"trained_until":"date","synthetic","test":ModelTest|null,"track_record":TrackRecord}
+// ModelTest {"sessions":312,"net_per_period":0.001|null,"low":-0.003|null,"high":0.005|null,"failed_checks":9}
 // TrackRecord {"finished":132,"right":71,"right_share":0.54|null,"gain_share":0.52|null,"sessions":14,"since":"date"|null,"needed":100,
 //   "enough":true,"waiting":40,"without_result":1,"late":0,"calibration":[{"low":0.5,"high":0.6,"forecasts":80,"mean_probability",
 //   "gain_share","gain_low","gain_high"}]}
@@ -266,6 +276,13 @@ Forecasts are saved by the worker each evening, and the API only reads them:
 - A track record is of one model. It counts each forecast made in time whose result is known, also those that a limit kept out of
   the ranking. `right`: a gain followed a chance of 50% or more, or none followed a lower one. `gain_share` is how often a gain
   followed at all, so compare `right_share` with it. Many forecasts end on the same day, and `sessions` counts the days.
+- `test` is what the model did on past sessions it was not trained on, before its first forecast: what its picks made on average
+  over one horizon after costs, with 90% confidence, and how many of the checks for approval it failed. It is no track record.
+- `reasons` are the inputs that weighed most in `probability`, strongest first. They say how the model got there, not why the
+  price will move. Empty: the model gives every stock the same chance. Null: the forecast didn't keep them.
+- `breaks_at` is the price that would prove the forecast wrong: `loss` against its direction, from the close it starts from. A
+  `watched` forecast is checked against every live price until its last day, and each organisation gets a message under Alerts
+  when the price has been there. Late ones, those a limit kept out and, with real prices, those of a model on trial aren't.
 - `enough` is false below `needed` (100) finished forecasts. Say then that the track record is too short.
 - Results come from the app's prices at each new session and are not stored. `result` is `none` when nobody could trade the stock
   or a price is missing.
@@ -539,6 +556,7 @@ E-mail and company sign-in, both off unless the server's settings turn them on:
 - An address belongs to one user of an organisation. Only an admin sets it, or an invitation that had it, because whoever reads its
   mail can choose a new password. A change ends the links that were sent before, and the old address is told.
 - With `SMTP_HOST`, links go by e-mail and are shown to nobody. When one can't be sent, `mail_failed` is true and the secret is shown.
+  A new link to an address ends the earlier one.
   An organisation may make 100 links an hour. Addresses are in no log and not in the activity log.
 - A link for a forgotten password works for one hour, and three are sent an hour. None goes to an account that is off, or to an operator.
   Asking counts apart from the sign-in tries, with the same limits.
@@ -598,11 +616,11 @@ Both exports are ZIP files of JSON lists with a `README.txt`. They are POSTs, be
 organisation; another gets 429.
 
 - No file holds a password hash, an authenticator secret, a recovery code or a session key.
-- Your own: login, sessions, watchlist, layouts, chats, backtests, research, order drafts and what the activity log says about you.
+- Your own: login, sessions, watchlist, workspace, layouts, chats, backtests, research, order drafts and what the activity log says about you.
 - The organisation, for its admin: users, the paper account, its activity log with every hash and its newest entry, forecasts, models, news and
   alerts. Chats, backtests, research and drafts are private to whoever made them, so for them it only has counts. Prices are left out.
   It is a copy to read, and can't be loaded back.
-- Closing deletes the login, sessions, watchlist, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
+- Closing deletes the login, sessions, watchlist, workspace, layouts, chats, backtests, research and drafts at once. Paper orders and alerts
   stay, because they are shared. **The activity log is not touched**: it gets one more entry, `account.close`, and `verify` still passes.
 - When an admin removes a user, their chats, backtests, research and drafts stay in the database and nobody can open them.
 
@@ -643,6 +661,55 @@ screen says "Price not set". No call takes a card.
 - The other three count from the first of the month in India, for everyone in the organisation together. A message counts when it is sent, commands and
   retries too, and deleting a chat gives nothing back. A backtest that was done before, a request for research that is already
   waiting and work that doesn't start are not counted.
+
+## Your brokers and your own assistant
+
+A person connects their own broker to see what they hold. It reads only: no address here places, changes or cancels
+an order. The only brokers are practice ones inside the app (`practice` for India, `practice-global`,
+`practice-currency`), so no real account is reached. A connection is its owner's alone, also inside an organisation.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/brokers` | | `Brokers = {"brokers":[{"id","title","sample":bool,"markets":[str],"currencies":[str],"notice","state":"not_connected\|waiting\|connected\|login_needed","account_label":str\|null,"connected_at","expires_at"}]}` |
+| `POST /api/v1/brokers/{broker}/connect` | | `{"state","login_url":str\|null}`. Trader, a person, signed in a few minutes ago. With no `login_url` the app shows the login itself and the code is `practice` |
+| `POST /api/v1/brokers/{broker}/callback` | `{"state","code"}` | `Brokers`; 409 when `state` ran out (10 minutes) or was used |
+| `DELETE /api/v1/brokers/{broker}` | | `Brokers`; 404 when it isn't connected |
+| `GET /api/v1/brokers/{broker}/portfolio` | | `{"holdings":[{"symbol","market","asset_type":"equity\|etf\|currency_future","currency","quantity","multiplier","average_price","last_price","value","profit"}],"cash":[{"currency","amount"}],"as_of"}`. Amounts are text and stay in their own currency. 409 when a login is needed: each day's ends at 06:00 India time |
+| `GET /api/v1/mcp-keys` | | `Keys = {"path":"/api/v1/mcp","keys":[{"id","name","created_at","expires_at","last_used_at"}]}` |
+| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days. A password change, a forced sign-out or turning the account off removes them |
+| `DELETE /api/v1/mcp-keys/{id}` | | `Keys` |
+| `POST /api/v1/mcp` | MCP (JSON-RPC, streamable HTTP, stateless) | Opens with `Authorization: Bearer <key>` and nothing else. Offers the tools that only read, `get_broker_holdings` among them, as its maker. At most 60 tool calls a minute |
+
+## Goals: reports that the assistant writes by itself
+
+A goal is a saved wish such as "Each evening, check my watchlist and my brokers and tell me what changed", with a time in
+India, daily or on one weekday, and a last day. The worker runs it as its owner and saves a report. A goal is its owner's
+alone, also inside an organisation.
+
+| Method and path | Body | Answer |
+|---|---|---|
+| `GET /api/v1/goals` | | `Goals = {"goals":[{"id","text","at":"18:00","weekday":0-6\|null,"ends_on":date,"created_at","state":"active\|paused\|ended","next_run_at":datetime\|null,"newest_run":GoalRun\|null}],"most_active":5}`. `weekday` 0 is Monday, and null is every day |
+| `POST /api/v1/goals` | `{"text","at","weekday","ends_on"}` | 201 `Goals`; 409 with 5 active ones; 422 for a slash command or a last day more than 90 days ahead |
+| `PATCH /api/v1/goals/{id}` | `{"paused":bool}` | `Goals`; 409 when there is no room for it, or it has ended |
+| `DELETE /api/v1/goals/{id}` | | `Goals`. Its reports go too |
+| `POST /api/v1/goals/{id}/runs` | | 202 `GoalRuns`: one more run now, as `waiting`. 409 while one waits or runs, or when the goal has ended. Counts as a chat message for the rate limit |
+| `GET /api/v1/goals/{id}/runs` | | `GoalRuns = {"runs":[GoalRun]}`, the newest 100. `GoalRun = {"id","scheduled":bool,"status":"waiting\|running\|done\|failed","error":str\|null,"created_at","finished_at"}` |
+| `GET /api/v1/goals/{id}/runs/{run_id}` | | `GoalRun` with `"report"` (Markdown) and `"tool_calls"`, which are as in a chat message |
+
+- Reading needs a viewer. The rest needs a trader who is a person: a script, the chat and a goal can't do it.
+- **A run only reads.** It has the rights of a viewer, and never counts as a person at the screen. It may use the tools a
+  viewer may, `get_broker_holdings` among them, and `propose_alert` and `propose_watchlist_change`, which change nothing
+  until a person presses the card in the report. The two also need the goal's own words to be about them. Everything else
+  is refused in code, whatever the model asks for: orders, drafts, stops, limits, backtests and research. Slash commands do
+  nothing.
+- A goal runs at most once a day by the clock. A worker that was off runs what it missed in the last 6 hours, and no more.
+- With no AI model the report is a fixed summary of the market, the watchlist, the brokers and the paper account.
+- Each run counts as an assistant message of the plan, and its AI cost counts in the month's budget. `CHAT_TOTAL_TIMEOUT_SECONDS`
+  is its time limit. A failed run says why in `error`. One that is not done after an hour counts as failed.
+- Nothing runs for someone who was turned off, who is no trader any more or who still has to finish their sign-in, nor in an
+  organisation that is suspended or closed. Removing a person removes their goals and reports.
+- The activity log has `goal.create`, `goal.change`, `goal.delete`, `goal.run_now` and `goal.run`, without the words of the goal.
+- The worker is needed: without `python -m harness_api.worker`, a run stays `waiting`.
 
 ## Orders from chat: a draft, then a person confirms
 

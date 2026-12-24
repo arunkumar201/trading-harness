@@ -6,10 +6,13 @@ import {
   formatReturn,
   formatShare,
   pastOfChance,
+  sessionsText,
   shortRecord,
 } from "@/lib/forecast-words";
-import { formatDate, formatDateTime, toneClass } from "@/lib/format";
+import { formatDate, formatDateTime, formatInr, toneClass } from "@/lib/format";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
+import { cn } from "@/lib/utils";
+import { useQuoteValue } from "@/live/hooks";
 
 import { Calibration } from "./calibration";
 import { ExperimentalSwitch, StageBadge } from "./experimental-switch";
@@ -49,7 +52,7 @@ export function ForecastSection({ symbol, horizon, query, sample }: Props) {
       title="Model forecast"
       label={`Forecast for ${labelOf(symbol)}`}
       sample={sample}
-      aside={`Next ${horizon} sessions`}
+      aside={horizon === 1 ? "Next session" : `Next ${horizon} sessions`}
     >
       <QueryNote query={query} what="the forecast" rows={3} />
       {data && (
@@ -102,7 +105,7 @@ function Forecast({ forecast, model }: { forecast: ForecastView; model: Forecast
     <div className="flex flex-col gap-2">
       <div>
         <p className={record.enough ? "font-semibold" : "text-muted-foreground"}>
-          Chance of a gain in {forecast.horizon} sessions: {formatChance(probability)}
+          Chance of a gain in {sessionsText(forecast.horizon)}: {formatChance(probability)}
         </p>
         <p>{shortRecord(record)}</p>
         {past && <p className="text-xs text-muted-foreground">{past}</p>}
@@ -122,6 +125,8 @@ function Forecast({ forecast, model }: { forecast: ForecastView; model: Forecast
           value={formatChance(forecast.probability_loss)}
         />
       </dl>
+      <Reasons reasons={forecast.reasons} />
+      <WhatBreaksIt forecast={forecast} />
       <p className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
         <StageBadge stage={model.stage} />
         <span className="wrap-anywhere">
@@ -133,12 +138,71 @@ function Forecast({ forecast, model }: { forecast: ForecastView; model: Forecast
       {forecast.late && <p className="text-xs">Made after the next open, so it is not live.</p>}
       <div>
         <More title="Track record in detail">
-          <Calibration model={model} />
+          <Calibration model={model} horizon={forecast.horizon} />
         </More>
         <More title="Past forecasts for this stock">
           <PastForecasts symbol={forecast.symbol} horizon={forecast.horizon} />
         </More>
       </div>
+    </div>
+  );
+}
+
+/** What weighed most in the chance. It explains the model, which is not the same as the market. */
+function Reasons({ reasons }: { reasons: ForecastView["reasons"] }) {
+  if (!reasons) return null;
+  if (!reasons.length) {
+    return (
+      <p className="text-xs text-muted-foreground">
+        No reasons to show. In its tests the model could not tell stocks apart, so it gives each of
+        them the same chance.
+      </p>
+    );
+  }
+  return (
+    <div>
+      <h4 className="text-xs font-semibold">What weighed most in the chance</h4>
+      <ul className="flex flex-col">
+        {reasons.map(({ measure, effect }) => (
+          <li key={measure} className="flex items-baseline gap-1.5">
+            <span className={cn("shrink-0 text-xs", effect === "raised" ? "text-up" : "text-down")}>
+              <span aria-hidden>{effect === "raised" ? "↑" : "↓"}</span>{" "}
+              {effect === "raised" ? "Raised it" : "Lowered it"}
+            </span>{" "}
+            <span className="min-w-0">{measure}</span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">
+        How the model got to its number, from past prices only. Not why the price will move.
+      </p>
+    </div>
+  );
+}
+
+/** The rule that proves the forecast wrong, and whether somebody has to look out for it. */
+function WhatBreaksIt({ forecast }: { forecast: ForecastView }) {
+  const { symbol, breaks_at, watched, loss, net_expected_return, round_trip_cost } = forecast;
+  const isUp = net_expected_return + round_trip_cost >= 0;
+  const reached = useQuoteValue(
+    symbol,
+    // As a word, because the hook only keeps text and numbers.
+    (quote) =>
+      quote && (isUp ? quote.last <= breaks_at : quote.last >= breaks_at) ? "reached" : null,
+  );
+  return (
+    <div>
+      <h4 className="text-xs font-semibold">What would prove it wrong</h4>
+      <p>
+        A price of {formatInr(breaks_at)} or {isUp ? "lower" : "higher"}, {formatChance(loss)}{" "}
+        {isUp ? "below" : "above"} the close it starts from.{" "}
+        {reached && <span className="font-semibold">The price is there now.</span>}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {watched
+          ? "The app checks live prices for this, and writes to you under Alerts."
+          : "Nobody watches this one for you, because it is late or didn't pass the limits."}
+      </p>
     </div>
   );
 }

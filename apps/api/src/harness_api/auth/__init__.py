@@ -210,6 +210,11 @@ class Logins:
         """Whether the settings have a password that signs in the owner."""
         return self._password is not None
 
+    async def owner_still_signs_in(self) -> bool:
+        """Whether what was made with no account of one's own, by the owner's password or on this
+        machine with no login set up, still stands. The first account ends the second."""
+        return self.has_owner or await self.users.exist() is False
+
     def known(self, session_id: str) -> Login | None:
         """A login that ``find`` returned just now."""
         return self._known.get(self._hash(session_id), (0.0, None))[1]

@@ -7,13 +7,16 @@ import { Button } from "@/components/ui/button";
 import { labelOf, tickerOf } from "@/lib/instrument";
 import { cn } from "@/lib/utils";
 
-import { columnClass, COLUMNS } from "./columns";
+import { columnClass, type Column } from "./columns";
 import type { ScreenerItem, SortKey } from "./screen";
 
 interface Props {
   item: ScreenerItem;
   /** Place in the whole result, from 0. */
   index: number;
+  columns: readonly Column[];
+  /** Someone chose these columns, so all of them show. */
+  isChosen: boolean;
   sortedBy: SortKey;
   showExchange: boolean;
   selected: boolean;
@@ -28,6 +31,8 @@ interface Props {
 export const ScreenerTableRow = memo(function ScreenerTableRow({
   item,
   index,
+  columns,
+  isChosen,
   sortedBy,
   showExchange,
   selected,
@@ -68,8 +73,8 @@ export const ScreenerTableRow = memo(function ScreenerTableRow({
           <PriceMarks symbol={symbol} />
         </span>
       </td>
-      {COLUMNS.map((column) => (
-        <td key={column.key} className={cn(columnClass(column, sortedBy), "px-2!")}>
+      {columns.map((column) => (
+        <td key={column.key} className={cn(columnClass(column, sortedBy, isChosen), "px-2!")}>
           {column.cell(item)}
         </td>
       ))}

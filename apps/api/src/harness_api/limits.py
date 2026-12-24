@@ -8,6 +8,7 @@ from harness_api.http import ApiError
 
 _WINDOW = 60.0
 _STARTS = 30  # of a company sign-in, from one address, where a whole office may be
+_TOOL_CALLS = 60
 
 
 class RateLimits:
@@ -32,6 +33,10 @@ class RateLimits:
                 "Too many sign-ins were started from here. Wait a minute and try again.",
                 headers={"Retry-After": "60"},
             )
+
+    async def tool(self) -> None:
+        """A tool call by a person's own assistant, which can loop."""
+        await self._spend("tool", _TOOL_CALLS, "tool calls")
 
     async def message(self) -> None:
         """Codes and test messages, which leave the server."""

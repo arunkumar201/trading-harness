@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/command";
 import { INDICATORS, useChartSettings } from "@/features/chart/settings";
 import { resetChat, useAssistantView } from "@/features/chat";
+import { useGoalsView } from "@/features/goals";
 import { navigate } from "@/lib/route";
 import { exchangeOf, labelOf, tickerOf } from "@/lib/instrument";
 
@@ -32,6 +33,7 @@ import {
   useIntents,
   usePreferences,
   placeOf,
+  watchedIn,
   type AnyPanel,
   type DrawingKind,
   type OldPanel,
@@ -206,7 +208,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const setTimeframe = usePreferences((state) => state.setTimeframe);
   const setTheme = usePreferences((state) => state.setTheme);
   const setDensity = usePreferences((state) => state.setDensity);
-  const watched = usePreferences((state) => state.watchlist.includes(symbol));
+  const watched = usePreferences((state) => watchedIn(state).includes(symbol));
   const addToWatchlist = usePreferences((state) => state.addToWatchlist);
   const removeFromWatchlist = usePreferences((state) => state.removeFromWatchlist);
   const { style, indicators, setStyle, setIndicator } = useChartSettings();
@@ -215,6 +217,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
   const canSignOut = useSession().data?.required;
   const isAdmin = useIsAdmin();
   const openAssistant = useAssistantView().open;
+  const openGoals = useGoalsView().open;
   const actions: [string, () => void][] = [
     [`Buy ${labelOf(symbol)}`, () => openTicket({ symbol, side: "BUY" })],
     [`Sell ${labelOf(symbol)}`, () => openTicket({ symbol, side: "SELL" })],
@@ -222,6 +225,7 @@ function Actions({ onSignedOut }: { onSignedOut: () => void }) {
       ? [`Remove ${labelOf(symbol)} from the watchlist`, () => removeFromWatchlist(symbol)]
       : [`Add ${labelOf(symbol)} to the watchlist`, () => addToWatchlist(symbol)],
     ["Open the assistant", openAssistant],
+    ["Open Goals", openGoals],
     ...[...PANELS, ...(isAdmin ? [["admin", "Admin"] as const] : [])].map(
       ([id, title]): [string, () => void] => [
         `Open ${title}`,

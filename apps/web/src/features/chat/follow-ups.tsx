@@ -33,10 +33,13 @@ export function nextQuestions(tools: readonly ToolCallView[]): string[] {
       ...(tested.has("momentum") ? [] : ["Backtest momentum"]),
     ];
   }
-  if (has("get_market_overview", "scan_live_analysis", "get_event_impacts")) {
+  if (
+    has("get_market_overview", "scan_live_analysis", "get_event_impacts", "get_forecast_rankings")
+  ) {
     return [
       ...(has("get_market_overview") ? [] : ["How is the market today?"]),
       ...(has("scan_live_analysis") ? [] : ["Which stocks look strongest now?"]),
+      ...(has("get_forecast_rankings") ? [] : ["Which stocks does the model expect to rise?"]),
       ...(has("get_event_impacts") ? [] : ["What is in the news?"]),
       "Which stocks look weakest now?",
     ].slice(0, MOST);

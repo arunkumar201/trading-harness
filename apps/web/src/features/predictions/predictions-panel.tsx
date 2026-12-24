@@ -1,4 +1,5 @@
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { sessionsText } from "@/lib/forecast-words";
 import { usePreferences } from "@/workspace/preferences";
 
 import { RankingsView } from "./rankings-view";
@@ -60,7 +61,7 @@ function Controls() {
             <ToggleGroupItem
               key={item}
               value={String(item)}
-              aria-label={`${item} sessions`}
+              aria-label={sessionsText(item)}
               className="h-7 min-w-7 px-1.5 text-xs text-muted-foreground"
             >
               {item}

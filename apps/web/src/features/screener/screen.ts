@@ -1,5 +1,6 @@
 import type { ScreenerRow } from "@/api/types";
 import { compareKeys, exchangeOf, tickerOf, type Exchange } from "@/lib/instrument";
+import type { SortBy } from "@/lib/sort-param";
 
 /** A row with the two distances traders read, worked out once per snapshot. */
 export interface ScreenerItem extends ScreenerRow {
@@ -17,13 +18,14 @@ export const SORT_KEYS = [
   "rsi_14",
   "vs_sma_50",
   "below_high",
+  "sma_50",
+  "high_52w",
+  "low_52w",
+  "sector",
 ] as const;
 export type SortKey = (typeof SORT_KEYS)[number];
 
-export interface Sort {
-  key: SortKey;
-  descending: boolean;
-}
+export type Sort = SortBy<SortKey>;
 
 export type PresetId = "gainers" | "losers" | "oversold" | "overbought" | "above_sma" | "near_high";
 
@@ -129,7 +131,10 @@ export function sortItems(items: readonly ScreenerItem[], { key, descending }: S
     const left = a[key];
     const right = b[key];
     if (typeof left === "string" || typeof right === "string") {
-      return direction * compareKeys(a.symbol, b.symbol);
+      const order = key === "symbol" ? 0 : String(left).localeCompare(String(right));
+      return (
+        direction * order || (key === "symbol" ? direction : 1) * compareKeys(a.symbol, b.symbol)
+      );
     }
     if (left === null || right === null) {
       if (left !== right) return left === null ? 1 : -1;

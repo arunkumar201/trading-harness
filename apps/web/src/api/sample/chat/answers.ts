@@ -275,7 +275,7 @@ const proposalTool = (command: Extract<Command, { kind: "alert" | "watchlist" }>
         null,
         "Your request",
       ),
-      text: "Nothing is set until you press Set alert on the card.",
+      text: "Nothing is set yet. The card shows the alert, and only your press there sets it.",
     }),
   };
 };

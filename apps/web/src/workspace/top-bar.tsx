@@ -5,10 +5,12 @@ import {
   SlidersHorizontalIcon,
   SparklesIcon,
   SunIcon,
+  TargetIcon,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { useAssistantView } from "@/features/chat";
+import { useGoalsView } from "@/features/goals";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { TradingControls } from "@/features/trading";
 
@@ -24,6 +26,7 @@ const MODIFIER = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl ";
 export function TopBar() {
   const dark = useDark();
   const assistant = useAssistantView();
+  const goals = useGoalsView();
   const setTheme = usePreferences((state) => state.setTheme);
   return (
     <header className="flex h-10 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-3">
@@ -50,6 +53,16 @@ export function TopBar() {
       >
         <SparklesIcon aria-hidden />
         <span className="sr-only xl:not-sr-only">Assistant</span>
+      </Button>
+      <Button
+        variant={goals.isOpen ? "secondary" : "ghost"}
+        size="sm"
+        className="hidden sm:inline-flex"
+        aria-pressed={goals.isOpen}
+        onClick={goals.isOpen ? goals.close : goals.open}
+      >
+        <TargetIcon aria-hidden />
+        <span className="sr-only xl:not-sr-only">Goals</span>
       </Button>
       <StatusMenu />
       <SignedInAs compact className="max-w-40 truncate whitespace-nowrap" />
