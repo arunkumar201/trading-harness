@@ -1132,7 +1132,7 @@ export type Lead = From<
 /** `day` is the session the list was picked from. Null: nothing is saved yet. */
 export type Leads = From<
   "LeadsView",
-  "day" | "synthetic" | "recorded_at" | "issues",
+  "day" | "synthetic" | "recorded_at" | "unlisted_day" | "issues",
   { leads: Lead[] }
 >;
 

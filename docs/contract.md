@@ -719,7 +719,7 @@ these routes answer with the kind that `MARKET_PROVIDER` shows.
 
 | Method and path | Answer |
 |---|---|
-| `GET /api/v1/leads?day=YYYY-MM-DD` | `Leads = {"day":date\|null,"synthetic":bool,"recorded_at":datetime\|null,"leads":[Lead],"issues":[str]}`. Without `day`, the newest list. `day` is null when nothing is saved. An empty `leads` with a `day` means that the rules found nothing that day |
+| `GET /api/v1/leads?day=YYYY-MM-DD` | `Leads = {"day":date\|null,"synthetic":bool,"recorded_at":datetime\|null,"unlisted_day":date\|null,"leads":[Lead],"issues":[str]}`. Without `day`, the newest list. `day` is null when nothing is saved. An empty `leads` with a `day` means that the rules found nothing that day. `unlisted_day`, only without `day`, is a newer session that has prices and no list |
 | `GET /api/v1/leads/record?limit=100&offset=0` | `{"synthetic":bool,"needed":100,"totals":[LeadTotal],"rows":[LeadRecordRow],"count":int}`, newest first. `totals` is over all leads, `rows` is one page |
 
 - `Lead = {"instrument_id","symbol","name","rank":1-10,"rules":[str],"reasons":[str],"against":[str],"close":str,"invalid_below":str,"sources":[{"title","url":str\|null}]}`. `close` is the close of `day`. A source's title is untrusted text.

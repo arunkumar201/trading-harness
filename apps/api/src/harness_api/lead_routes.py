@@ -23,6 +23,10 @@ async def leads(app: App, day: date | None = None) -> Response:
     """The list of ``day``, or the newest. ``day`` is null when nothing is saved."""
     synthetic = app.provider.synthetic
     saved = await app.leads.read(synthetic, day)
+    unlisted = None
+    if saved is not None and day is None:
+        newest = await asyncio.to_thread(app.provider.last_session)
+        unlisted = newest if newest > saved.list.day else None
     if saved is None:
         return json_response(schemas.LeadsView(day=None, synthetic=synthetic))
     names = {i.symbol: i.name for i in await asyncio.to_thread(app.provider.instruments)}
@@ -39,6 +43,7 @@ async def leads(app: App, day: date | None = None) -> Response:
             day=saved.list.day,
             synthetic=synthetic,
             recorded_at=saved.recorded_at,
+            unlisted_day=unlisted,
             leads=found,
             issues=list(saved.list.issues),
         )

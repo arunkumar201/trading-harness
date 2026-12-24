@@ -26,6 +26,7 @@ const makeDay = (extra: Partial<Leads> = {}): Leads => ({
   day: "2026-12-22",
   synthetic: false,
   recorded_at: "2026-12-22T13:00:00Z",
+  unlisted_day: null,
   leads: [makeLead("AAA")],
   issues: [],
   ...extra,
@@ -56,6 +57,11 @@ it("says from which day the prices are, with leads and without", async () => {
   show(makeDay({ leads: [] }));
   expect(await screen.findByText("Prices of 22 Dec 2026")).toBeVisible();
   expect(screen.getByText("No leads that day")).toBeVisible();
+});
+
+it("says so when the list shown is older than the newest prices", async () => {
+  show(makeDay({ unlisted_day: "2026-12-23" }));
+  expect(await screen.findByText(/This is an older list/)).toHaveTextContent("23 Dec 2026");
 });
 
 it("tells a day without leads from having no list at all", async () => {

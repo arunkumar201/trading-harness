@@ -8,7 +8,7 @@ panel already has splits and bonuses applied.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import Decimal
@@ -16,7 +16,7 @@ from decimal import Decimal
 import numpy as np
 import pandas as pd
 from harness.market import MarketDataProvider, UnknownSymbol
-from harness_analysis.leads import Lead
+from harness_analysis.leads import Lead, shares
 from harness_backtest.charges import broker_charges
 
 from harness_api import schemas
@@ -38,7 +38,7 @@ def record(
     """Newest first. Blocks: call it in a thread."""
     names = {i.symbol: i.name for i in provider.instruments()}
     leads = [(saved.list.day, lead) for saved in reversed(days) for lead in saved.list.leads]
-    market = _read(provider, names, leads) if leads else None
+    market = _read(provider, leads) if leads else None
     rows = [
         schemas.LeadRecordRow(
             day=day,
@@ -97,13 +97,8 @@ def _symbol(lead: Lead) -> str:
     return lead.instrument_id.removeprefix("NSE:")
 
 
-def _read(
-    provider: MarketDataProvider, listed: Iterable[str], leads: Sequence[tuple[date, Lead]]
-) -> _Market:
-    # Also the stocks that no longer trade, where the provider can name them: without them the
-    # average looks too good. BSE listings are left out, as the rules pick NSE shares.
-    every: Callable[[], list[str]] | None = getattr(provider, "every_symbol", None)
-    symbols = set(listed) | {s for s in (every() if every else []) if not s.startswith("BSE:")}
+def _read(provider: MarketDataProvider, leads: Sequence[tuple[date, Lead]]) -> _Market:
+    symbols = set(shares(provider, gone=True))
     for symbol in {_symbol(lead) for _, lead in leads} - symbols:
         if _has_prices(provider, symbol):
             symbols.add(symbol)
@@ -147,10 +142,9 @@ def _result(market: _Market, day: date, lead: Lead, horizon: int) -> schemas.Lea
         return schemas.LeadResult(horizon=horizon, status="open")
     if column is None or not market.can_buy[first, column]:
         return schemas.LeadResult(horizon=horizon, status="no_result")
+    # Never sold again (delisted, suspended): it counts at its last price, or losers would vanish.
     sales = np.flatnonzero(market.can_sell[due:, column])
-    if not len(sales):
-        return schemas.LeadResult(horizon=horizon, status="no_result")
-    last = due + int(sales[0])
+    last = due + int(sales[0]) if len(sales) else due
     returns = _returns(market, first, last)
     return schemas.LeadResult(
         horizon=horizon,

@@ -16,7 +16,7 @@ export function TodaysLeads() {
       <LoadingState label="Loading the leads" />
     );
   }
-  const { day, leads, issues, synthetic } = data;
+  const { day, unlisted_day, leads, issues, synthetic } = data;
   return (
     <>
       {/* Stays in view while the cards scroll, so that nobody takes old prices for today's. */}
@@ -29,6 +29,11 @@ export function TodaysLeads() {
           </span>
         )}
       </div>
+      {unlisted_day && (
+        <p className="border-b px-3 py-1 text-xs">
+          This is an older list. None is saved for {formatDate(unlisted_day)} yet.
+        </p>
+      )}
       {leads.length > 0 && day ? (
         <div className="@container">
           <div className="grid gap-2 p-2 @2xl:grid-cols-2">

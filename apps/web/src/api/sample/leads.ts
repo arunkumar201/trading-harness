@@ -15,6 +15,7 @@ export function sampleLeads(market: SampleMarket): Leads {
     day: isoDate(day),
     synthetic: true,
     recorded_at: null,
+    unlisted_day: null,
     issues: [],
     leads: picked(market).map(({ symbol, name, exchange }, i) => {
       const close = market.closeOn(symbol, day);

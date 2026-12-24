@@ -14,7 +14,7 @@ from harness.market import BhavcopyProvider, SyntheticProvider
 from harness.tools import ToolError
 from harness_market.announcements import Announcement, AnnouncementStore
 
-from harness_analysis.leads import rules
+from harness_analysis.leads import rules, shares
 from harness_analysis.leads.evaluate import evaluate, report_text
 
 
@@ -26,7 +26,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     provider = BhavcopyProvider() if args.data == "bhavcopy" else SyntheticProvider()
     try:
-        panel = provider.panel([i.symbol for i in provider.instruments()])
+        panel = provider.panel(shares(provider, gone=True))
         meta = provider.meta()
         found = AnnouncementStore().newest(limit=sys.maxsize - 1)
         news: list[Announcement] = []

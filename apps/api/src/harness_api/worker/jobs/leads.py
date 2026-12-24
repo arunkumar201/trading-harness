@@ -16,7 +16,7 @@ import structlog
 from harness.calendar import IST, SessionCalendar, close_of
 from harness.market import MarketDataProvider, Panel
 from harness.tools import ToolError
-from harness_analysis.leads import LeadDay, PickLeads
+from harness_analysis.leads import LeadDay, PickLeads, shares
 from harness_analysis.leads.rules import pick
 from harness_market import Announcement, AnnouncementStore
 from harness_market.session import EXTRA_HOLIDAYS
@@ -120,8 +120,7 @@ class DailyLeads:
         try:
             if self._provider.last_session() < day:
                 return None
-            stocks = [found.symbol for found in self._provider.instruments()]
-            panel = self._provider.panel(stocks, day - _HISTORY, day)
+            panel = self._provider.panel(shares(self._provider), day - _HISTORY, day)
         except ToolError:  # nothing is loaded at all
             return None
         dates = panel["close"].index

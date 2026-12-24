@@ -7,7 +7,9 @@ from decimal import Decimal
 import numpy as np
 import pandas as pd
 import pytest
+from harness.domain import Instrument
 from harness.market import FIELDS, Panel, SyntheticProvider
+from harness_analysis.leads import shares
 from harness_analysis.leads.rules import pick
 from harness_market.announcements import Announcement
 
@@ -253,3 +255,18 @@ def test_the_same_input_in_any_order_gives_the_same_list(provider: SyntheticProv
     assert pick(provider.panel(names[::-1]), day, said[::-1], unusual_volume=1.2) == first
     recent = provider.panel(names, start=day - timedelta(days=120))  # how much is loaded
     assert pick(recent, day, said, unusual_volume=1.2) == first
+
+
+def test_fund_units_are_not_scanned() -> None:
+    class Listed:
+        def instruments(self) -> list[Instrument]:
+            return [
+                Instrument(symbol="ACME", name="", sector="", isin="INE000A01011"),
+                Instrument(symbol="GOLDBEES", name="", sector="", isin="INF204KB17I5"),
+            ]
+
+        def every_symbol(self) -> list[str]:
+            return ["ACME", "GOLDBEES", "GONE", "BSE:ACME"]
+
+    assert shares(Listed()) == ["ACME"]  # type: ignore[arg-type]
+    assert shares(Listed(), gone=True) == ["ACME", "GONE"]  # type: ignore[arg-type]

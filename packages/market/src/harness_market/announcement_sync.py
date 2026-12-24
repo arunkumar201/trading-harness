@@ -24,13 +24,17 @@ def load_announcements(
     """
     paths = paths or get_paths()
     paths.ensure()
-    # No cache: more is announced during the day, and an error page must not be read again.
-    rows = announcements.download_announcements(day, paths=paths, fetcher=fetch, use_cache=False)
-    if rows.empty:
-        return 0
     file = _year_file(paths, day)
     with TemporaryDirectory(dir=paths.root, prefix="sync-") as folder:
         beside = DataPaths(Path(folder))
+        beside.ensure()
+        # No cache, and none left behind: more is announced during the day, and ``oq
+        # sync-announcements`` must not read a partial answer or an error page from here.
+        rows = announcements.download_announcements(
+            day, paths=beside, fetcher=fetch, use_cache=False
+        )
+        if rows.empty:
+            return 0
         new = _year_file(beside, day)
         new.parent.mkdir(parents=True)
         if file.exists():

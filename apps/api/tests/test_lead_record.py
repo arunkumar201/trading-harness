@@ -169,14 +169,14 @@ def test_every_lead_is_in_the_totals_also_one_with_no_result(store: Store) -> No
     assert {s: r.status for s, r in first.items() if s != "ACME"} == {
         "HALTED": "no_result",
         "LOCKED": "no_result",
-        "DELISTED": "no_result",
+        "DELISTED": "done",  # held to its last price, or a loser would leave the totals
         "BACK": "done",
         "NEVER": "no_result",
     }
     assert first["BACK"].ended_on == DAYS[7]
     assert first["BACK"].return_pct is not None and first["BACK"].return_pct < -40
     five = total(view)
-    assert (five.finished, five.open, five.without_result) == (2, 1, 5)
+    assert (five.finished, five.open, five.without_result) == (3, 1, 4)
     assert view.count == 8 == five.finished + five.open + five.without_result
 
 

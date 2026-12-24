@@ -3905,6 +3905,8 @@ export interface components {
             synthetic: boolean;
             /** Recorded At */
             recorded_at?: string | null;
+            /** Unlisted Day */
+            unlisted_day?: string | null;
             /** Leads */
             leads?: components["schemas"]["LeadView"][];
             /** Issues */

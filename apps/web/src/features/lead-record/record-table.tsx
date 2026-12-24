@@ -59,10 +59,13 @@ export function RecordTable({
 }
 
 /** What became of the price that would prove the lead wrong. */
-function limitText({ broken, invalid_below }: LeadRecordRow): string {
+function limitText({ broken, invalid_below, results }: LeadRecordRow): string {
   const limit = formatInr(invalid_below);
   if (broken === null) return `Wrong under ${limit}, not checked yet`;
-  return broken ? `Fell under ${limit}` : `Stayed over ${limit}`;
+  if (broken) return `Fell under ${limit}`;
+  return results.some(({ status }) => status === "open")
+    ? `Over ${limit} so far`
+    : `Stayed over ${limit}`;
 }
 
 function Result({ result }: { result: LeadResult | undefined }) {

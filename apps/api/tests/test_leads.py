@@ -46,6 +46,8 @@ async def test_a_saved_day_is_read_back_and_never_changed(connect: Connect) -> N
 
         newest = (await client.get("/api/v1/leads")).json()
         assert (newest["day"], newest["leads"]) == ("2026-12-23", [])
+        last = client.services.provider.last_session()
+        assert newest["unlisted_day"] == (str(last) if last > date(2026, 12, 23) else None)
         older = (await client.get("/api/v1/leads", params={"day": "2026-12-22"})).json()
         assert older["leads"][0]["symbol"] == "RELIANCE"
         assert older["leads"][0]["invalid_below"] == "95"

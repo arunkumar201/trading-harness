@@ -5,6 +5,7 @@ export const leads = object<Leads>({
   day: nullable(text),
   synthetic: flag,
   recorded_at: nullable(text),
+  unlisted_day: nullable(text),
   issues: list(text),
   leads: list(
     object<Lead>({

@@ -1430,6 +1430,8 @@ class LeadsView(BaseModel):
     """The session the list was picked from, and the date of its prices. Null: nothing saved."""
     synthetic: bool
     recorded_at: datetime | None = None
+    unlisted_day: date | None = None
+    """A newer session whose prices are in and whose list is not saved, or not yet."""
     leads: list[LeadView] = Field(default_factory=list)
     issues: list[str] = Field(default_factory=list)
 

@@ -14,7 +14,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Self
 
-from harness.market import Panel
+from harness.market import MarketDataProvider, Panel
 from harness_market.announcements import Announcement
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -70,6 +70,21 @@ class LeadDay(Picks):
 
     day: date
     synthetic: bool
+
+
+def shares(provider: MarketDataProvider, *, gone: bool = False) -> list[str]:
+    """The NSE shares to scan and to compare with. Fund units are left out: they are not companies.
+
+    ``gone`` adds the stocks that no longer trade, where the provider can name them. A test of the
+    past needs them, or the losers are missing.
+    """
+    listed = provider.instruments()
+    funds = {i.symbol for i in listed if (i.isin or "").startswith("INF")}
+    every: Callable[[], list[str]] | None = (
+        getattr(provider, "every_symbol", None) if gone else None
+    )
+    found = dict.fromkeys([i.symbol for i in listed] + (every() if every else []))
+    return [s for s in found if s not in funds and not s.startswith("BSE:")]
 
 
 PickLeads = Callable[[Panel, date, Sequence[Announcement]], Picks]
