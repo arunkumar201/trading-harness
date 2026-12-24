@@ -23,7 +23,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from harness_api.audit import Audit
 from harness_api.billing.plans import OFFERED, PLANS, TRIAL, UNLIMITED, Meter, Plan
 from harness_api.billing.provider import BillingProvider
-from harness_api.context import FIRST_ORGANISATION
 from harness_api.db import Sessions, SubscriptionRow, UsageRow, UserRow, is_database_down
 from harness_api.http import ApiError
 from harness_api.tenancy import current_organisation
@@ -72,9 +71,8 @@ class Billing:
         self.active_alerts: Callable[[], Awaitable[int]] | None = None
 
     async def _alerts(self) -> int | None:
-        """None when they aren't counted here. The file is still one for the whole server, so only
-        the first organisation sees its number."""
-        if self.active_alerts is None or current_organisation() != FIRST_ORGANISATION:
+        """Those of the caller's organisation. None in a process that has no alerts."""
+        if self.active_alerts is None:
             return None
         return await self.active_alerts()
 

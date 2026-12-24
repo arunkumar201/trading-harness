@@ -23,13 +23,14 @@ from harness.paper import Clock, utc_now
 from harness.tools import ToolError, ToolRegistry
 from harness_analysis import AnalysisConnector, AnalysisService
 from harness_market import AnnouncementsConnector, AnnouncementStore
+from harness_monitoring.notify.settings import NotifySettings
 from harness_research import Isolation, Research, build_research
 from harness_research.india import NSE_LARGE_CAPS
 from langchain_core.language_models import BaseChatModel
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from harness_api.alerts import Alerts, open_alerts
+from harness_api.alerts import Alerts, AlertsByOrganisation, file_of, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Logins
 from harness_api.auth.account import OwnAccount
@@ -57,6 +58,7 @@ from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.limits import RateLimits
 from harness_api.live import build_analysis, live_prices
+from harness_api.organisations import Organisations
 from harness_api.paper import PaperAccounts, PaperService, StoredPaperConnector
 from harness_api.preferences import LayoutStore, WatchlistStore
 from harness_api.quotes import LivePrices
@@ -105,7 +107,7 @@ class Services:
     provider: MarketDataProvider
     provider_factory: ProviderFactory  # the same prices, for work in another process
     analysis: AnalysisService
-    alerts: Alerts | None
+    alerts_by_organisation: AlertsByOrganisation | None
     live: LivePrices | None
     forecasts: ForecastReader
     registry: ToolRegistry
@@ -130,6 +132,12 @@ class Services:
         """The paper account of the caller's organisation."""
         return self.papers.ours()
 
+    @property
+    def alerts(self) -> Alerts | None:
+        """Those of the first organisation, whose service also counts for the metrics."""
+        every = self.alerts_by_organisation
+        return None if every is None else every.first
+
     def overview_json(self) -> bytes:
         return dumps(market_overview(self.provider))
 
@@ -137,8 +145,8 @@ class Services:
         for task in self.background:
             task.cancel()
         await asyncio.gather(*self.background, return_exceptions=True)
-        if self.alerts is not None:
-            await self.alerts.close()
+        if self.alerts_by_organisation is not None:
+            await self.alerts_by_organisation.close()
         await self.pool.close()
         if self.relay is not None:
             await self.relay.close()
@@ -292,10 +300,19 @@ async def build_services(
     registry.register(AnalysisConnector(analysis))
     alerts = None
     if trading:
-        alerts = await asyncio.to_thread(
-            open_alerts, settings.monitoring_db, provider, prices, settings.notify
+
+        def alerts_of(organisation: str) -> Alerts:
+            file = file_of(settings.monitoring_db, organisation)
+            first = organisation == FIRST_ORGANISATION
+            notify = settings.notify if first else NotifySettings()
+            return open_alerts(file, provider, prices, notify)
+
+        alerts = AlertsByOrganisation(
+            await asyncio.to_thread(alerts_of, FIRST_ORGANISATION),
+            alerts_of,
+            Organisations(sessions).active,
         )
-        registry.register(MeteredAlerts(alerts.connector, billing))
+        registry.register(MeteredAlerts(alerts, billing))
         billing.active_alerts = alerts.active
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
@@ -361,7 +378,7 @@ async def build_services(
         provider=provider,
         provider_factory=factory,
         analysis=analysis,
-        alerts=alerts,
+        alerts_by_organisation=alerts,
         live=live,
         forecasts=forecasts,
         registry=registry,

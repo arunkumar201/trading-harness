@@ -11,6 +11,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -21,6 +22,7 @@ from harness_api.db import Base, OrganisationRow
 from harness_api.tenancy import ELSEWHERE, OPENS, SHARED, Tenant
 from harness_api.worker.queue import JobQueue, NewJob
 from harness_api.worker.runner import JobRunner, Run
+from harness_monitoring.types import Quote
 from harness_research import metadata as research_metadata
 from sqlalchemy import insert, text, update
 
@@ -329,3 +331,55 @@ async def test_a_row_can_not_be_moved_to_another_organisation(connect: Connect) 
                 {"b": BETA},
             )
         assert not (await verify(first.services.sessions)).ok
+
+
+async def run_tool(client: Client, tool: str, **arguments: Any) -> dict[str, Any]:
+    reply = await client.post(f"/api/v1/tools/{tool}", json={"arguments": arguments})
+    assert reply.status_code == 200, reply.text
+    return reply.json()["data"]
+
+
+async def test_alerts_and_their_messages_stay_in_their_organisation(connect: Connect) -> None:
+    async with two(connect) as (first, other):
+        rule = {
+            "name": "Any price",
+            "instrument_id": "NSE:ZELQORA",
+            "trigger": {"kind": "price_level", "side": "above", "level": "0.05"},
+        }
+        mine = (await run_tool(first, "create_alert", **rule))["alert"]["id"]
+        assert (await run_tool(other, "list_alerts"))["alerts"] == []
+        for tool in ("delete_alert", "set_alert_enabled"):
+            arguments = {"alert_id": mine} | ({"enabled": False} if tool[0] == "s" else {})
+            reply = await other.post(f"/api/v1/tools/{tool}", json={"arguments": arguments})
+            assert reply.status_code == 400
+        desk = first.services.alerts_by_organisation
+        assert desk is not None
+        with acting_as(Caller(organisation_id=BETA)):
+            theirs = await desk.ours()
+        assert theirs is not desk.first
+        # It fires where it was made, and the message goes there alone.
+        quote = Quote(
+            instrument_id="NSE:ZELQORA",
+            price=Decimal("100"),
+            exchange_ts=datetime.now(UTC),
+            received_ts=datetime.now(UTC),
+            source="test",
+            is_sample=True,
+        )
+        assert theirs.service.engine.watched_instruments() == ()
+        theirs.service.on_quote(quote)
+        assert (await run_tool(other, "list_notifications"))["notifications"] == []
+        assert [a["id"] for a in (await run_tool(first, "list_alerts"))["alerts"]] == [mine]
+
+
+async def test_only_the_first_organisation_uses_the_channels_of_the_settings(
+    connect: Connect,
+) -> None:
+    async with two(connect) as (first, _):
+        desk = first.services.alerts_by_organisation
+        assert desk is not None
+        with acting_as(Caller(organisation_id=BETA)):
+            theirs = await desk.ours()
+        assert [channel.name for channel in theirs.service.channels if channel.enabled] == [
+            "in_app"
+        ]

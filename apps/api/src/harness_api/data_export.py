@@ -122,8 +122,7 @@ Times are in UTC. Amounts are text, so that no digit is lost. Each file is JSON.
 
 The activity log is a copy. Making this file changed nothing in the log but added one entry that
 says so. Each entry holds the hash of the one before it, so a change to an older entry shows. On a
-server with several customers the numbers have gaps, and alerts.json is left out: those entries and
-alerts can be another customer's.
+server with several customers the numbers have gaps, where the entries are another customer's.
 
 Not in here:
 - passwords, two-step sign-in secrets and sessions
@@ -301,8 +300,7 @@ class DataExport:
         for name, table in _SHARED:
             query = select(table).order_by(*table.__table__.primary_key.columns)
             await archive.rows(name, self._read(query, _all_columns))
-        if not await self._check_apart():  # they are in a file without customers
-            await archive.rows("alerts.json", self._alerts())
+        await archive.rows("alerts.json", self._alerts())
         await archive.rows("private.json", self._private())
 
     async def _alerts(self) -> AsyncIterator[dict[str, Any]]:

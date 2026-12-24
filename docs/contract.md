@@ -363,7 +363,8 @@ A score describes past prices. It is not a forecast, not advice, and never place
 
 ## Alerts (`packages/monitoring`)
 
-The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an SQLite file. They are tools, run with
+The API checks alerts on the live prices and keeps them in `MONITORING_DB`, an SQLite file. Every later organisation has a file
+of its own beside it, `monitoring-<id>.db`, and only the messages in the app: the channels in the settings are the first one's. They are tools, run with
 `POST /api/v1/tools/{name}`; `data` is what the table says. Trader rights, but for the two lists.
 
 | Tool | Arguments | `data` |
@@ -555,8 +556,7 @@ screen says "Price not set". No call takes a card.
 - What goes past the plan is 403 `plan_limit` with a sentence that says what is used up and what to do. In a chat it is the error of
   the tool. After the end of a trial, everything that is counted is refused so. The rest goes on: reading, paper orders, stops.
 - `seats` are the accounts that are turned on; the login without a name takes none. `alerts` are those that are active on the server,
-  not those a browser keeps when there are no live prices; it is null when this process has no alerts, and for every
-  organisation but the first, because the alerts are still one file for the whole server.
+  not those a browser keeps when there are no live prices; it is null when this process has no alerts.
 - The other three count from the first of the month in India, for everyone in the organisation together. A message counts when it is sent, commands and
   retries too, and deleting a chat gives nothing back. A backtest that was done before, a request for research that is already
   waiting and work that doesn't start are not counted.

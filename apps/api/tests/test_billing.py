@@ -237,7 +237,7 @@ async def test_each_organisation_has_a_plan_and_counts_of_its_own(connect: Conne
         assert (await other.get(BILLING)).json()["plan"]["key"] == "trial"
         assert (await usage(other))["assistant_messages"] == (0, 100)
         assert (await usage(other))["seats"] == (1, 3)
-        assert (await usage(other))["alerts"][0] is None
+        assert (await usage(other))["alerts"][0] == 0
 
 
 @pytest.mark.parametrize("role", [Role.VIEWER, Role.TRADER])
