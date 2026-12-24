@@ -10,11 +10,15 @@ function Test({
   test: NonNullable<ForecastModel["test"]>;
   horizon: number;
 }) {
+  // Money that is not used earns nothing, so a model without a single pick made exactly 0.
+  const pickedNothing = net_per_period === 0 && low === 0 && high === 0;
   return (
     <p className="mt-1 text-xs text-muted-foreground">
       Before its first forecast it was tested on {formatQuantity(sessions)} past sessions that it
       had not seen.
-      {net_per_period !== null &&
+      {pickedNothing && " In all of them it found no stock worth buying after costs."}
+      {!pickedNothing &&
+        net_per_period !== null &&
         ` Its picks made ${formatReturn(net_per_period)} over ${sessionsText(horizon)} after costs${
           low !== null && high !== null
             ? `, or somewhere from ${formatReturn(low)} to ${formatReturn(high)} with 90% confidence`

@@ -168,7 +168,7 @@ function Reasons({ reasons }: { reasons: ForecastView["reasons"] }) {
             <span className={cn("shrink-0 text-xs", effect === "raised" ? "text-up" : "text-down")}>
               <span aria-hidden>{effect === "raised" ? "↑" : "↓"}</span>{" "}
               {effect === "raised" ? "Raised it" : "Lowered it"}
-            </span>
+            </span>{" "}
             <span className="min-w-0">{measure}</span>
           </li>
         ))}

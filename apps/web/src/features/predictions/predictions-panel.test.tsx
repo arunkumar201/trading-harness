@@ -221,8 +221,8 @@ describe("the forecast", () => {
     const forecast = await forecastOf("TCS");
     const reasons = await within(forecast).findAllByRole("listitem");
     expect(reasons.map((one) => one.textContent)).toEqual([
-      "↑ Raised itThe price change over 20 sessions",
-      "↓ Lowered itThe distance from the 60-session average",
+      "↑ Raised it The price change over 20 sessions",
+      "↓ Lowered it The distance from the 60-session average",
     ]);
     expect(forecast).toHaveTextContent("Not why the price will move");
   });
@@ -258,6 +258,15 @@ describe("the forecast", () => {
       "Its picks made -0.21% over 5 sessions after costs, or somewhere from -0.60% to +0.12%",
     );
     expect(record).toHaveTextContent("It failed 9 of the checks for approval");
+  });
+
+  it("says that a model found nothing to buy in its test, and not that it made 0%", async () => {
+    const test = { sessions: 473, net_per_period: 0, low: 0, high: 0, failed_checks: 32 };
+    const { user } = show(withModel(makeModel({ test })));
+    await user.click(await screen.findByRole("button", { name: "Track record in detail" }));
+    const record = screen.getByRole("region", { name: "Track record of m1" });
+    expect(record).toHaveTextContent("it found no stock worth buying after costs");
+    expect(record).not.toHaveTextContent("Its picks made");
   });
 
   it("offers a forecast for 1, 5, 10 and 20 sessions", async () => {
