@@ -26,7 +26,7 @@ import { usePlacing } from "./drawings/use-placing";
 import type { NewsItem } from "./news-marks";
 import { useChartSettings } from "./settings";
 import { TIMEFRAME_NAME } from "./time";
-import type { PaperActivity } from "./trades";
+import type { PaperActivity, Trade } from "./trades";
 
 const PAN_BARS = 5;
 const ZOOM_STEP = 1.25;
@@ -42,12 +42,14 @@ interface ChartCanvasProps {
   series: BarSeries | undefined;
   activity: PaperActivity | undefined;
   news: readonly NewsItem[] | undefined;
+  /** A trade to bring into view, once its bars are here. */
+  shown: readonly Trade[] | undefined;
   hidden: boolean;
   ref: Ref<ChartHandle>;
 }
 
 /** The bridge between React and the chart engine. Prices reach the engine without a render. */
-export function ChartCanvas({ series, activity, news, hidden, ref }: ChartCanvasProps) {
+export function ChartCanvas({ series, activity, news, shown, hidden, ref }: ChartCanvasProps) {
   const { quotes } = useFeed();
   const helpId = useId();
   const container = useRef<HTMLDivElement>(null);
@@ -110,6 +112,11 @@ export function ChartCanvas({ series, activity, news, hidden, ref }: ChartCanvas
     ];
     return () => stops.forEach((stop) => stop());
   }, [series, quotes]);
+
+  // After the bars, which put the view on the newest ones.
+  useEffect(() => {
+    if (series && shown) engine.current?.showTrade(shown);
+  }, [series, shown]);
 
   useEffect(() => {
     engine.current?.setActivity(activity ?? NO_ACTIVITY);

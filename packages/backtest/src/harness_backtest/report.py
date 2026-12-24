@@ -40,9 +40,17 @@ FEW_TRADES = 30
 HALF = 0.5
 
 
+Held = tuple[int, float, float, pd.Timestamp]  # quantity, average price, charges, since
+
+
 def trades(result: RunResult) -> list[TradeRecord]:
     """Closed trades at average cost, with both sides' charges taken off."""
-    held: dict[str, tuple[int, float, float, pd.Timestamp]] = {}  # qty, price, charges, since
+    return trades_and_held(result)[0]
+
+
+def trades_and_held(result: RunResult) -> tuple[list[TradeRecord], dict[str, Held]]:
+    """The closed trades, and what was still held at the end by stock."""
+    held: dict[str, Held] = {}
     out = []
     days = list(cast("pd.DatetimeIndex", result.equity.index).date)
     # A session's splits happen before its fills.
@@ -88,7 +96,7 @@ def trades(result: RunResult) -> list[TradeRecord]:
         held[symbol] = (have - quantity, cost, charges - share, since)
         if have == quantity:
             del held[symbol]
-    return out
+    return out, held
 
 
 def build_report(

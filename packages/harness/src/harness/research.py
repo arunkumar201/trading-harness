@@ -125,6 +125,24 @@ class FoldReport(BaseModel):
     net_sharpe: float | None
 
 
+class BacktestTrade(BaseModel):
+    """Shares bought and, unless they were still held at the end, sold again.
+
+    Prices are per share as the paper account filled them, after slippage. ``entry_price`` is the
+    average of all buys, in the shares of the exit when a split came between. A holding that was
+    sold in parts gives one trade for each sale.
+    """
+
+    symbol: str
+    quantity: int
+    entry_day: date = Field(description="The day of the first buy.")
+    entry_price: float
+    exit_day: date | None = Field(description="None while the shares were still held at the end.")
+    exit_price: float | None
+    charges: float = Field(description="Of both sides, in rupees, as far as they were booked.")
+    net_profit: float | None = Field(description="In rupees after charges. None without an exit.")
+
+
 class BacktestReport(BaseModel):
     """``folds`` cover only the test windows of a walk-forward split.
 
@@ -133,7 +151,10 @@ class BacktestReport(BaseModel):
 
     ``engine`` says who worked it out: ``quick`` is :func:`run_backtest` here, and ``paper`` is
     ``harness_backtest``, which sends whole-share orders through the paper account. Their numbers
-    differ, so don't compare one with the other. Only ``paper`` fills in the last three.
+    differ, so don't compare one with the other. Only ``paper`` fills in what follows it.
+
+    ``trades`` are in the order they ended, those still held last. A long list keeps its newest, and
+    ``trades_left_out`` counts the others.
     """
 
     spec: BacktestSpec
@@ -147,6 +168,8 @@ class BacktestReport(BaseModel):
     strategy_version: int | None = None
     figures: dict[str, Any] | None = None
     run_card: dict[str, Any] | None = None
+    trades: list[BacktestTrade] | None = None
+    trades_left_out: int = 0
 
 
 @dataclass(frozen=True, slots=True)

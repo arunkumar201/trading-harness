@@ -1844,7 +1844,10 @@ export interface components {
          *
          *     ``engine`` says who worked it out: ``quick`` is :func:`run_backtest` here, and ``paper`` is
          *     ``harness_backtest``, which sends whole-share orders through the paper account. Their numbers
-         *     differ, so don't compare one with the other. Only ``paper`` fills in the last three.
+         *     differ, so don't compare one with the other. Only ``paper`` fills in what follows it.
+         *
+         *     ``trades`` are in the order they ended, those still held last. A long list keeps its newest, and
+         *     ``trades_left_out`` counts the others.
          */
         BacktestReport: {
             spec: components["schemas"]["BacktestSpec"];
@@ -1873,6 +1876,13 @@ export interface components {
             run_card?: {
                 [key: string]: unknown;
             } | null;
+            /** Trades */
+            trades?: components["schemas"]["BacktestTrade"][] | null;
+            /**
+             * Trades Left Out
+             * @default 0
+             */
+            trades_left_out: number;
         };
         /**
          * BacktestRequest
@@ -2065,6 +2075,45 @@ export interface components {
              * @enum {string}
              */
             costs: "zerodha" | "upstox" | "fyers" | "dhan" | "full_service" | "zero";
+        };
+        /**
+         * BacktestTrade
+         * @description Shares bought and, unless they were still held at the end, sold again.
+         *
+         *     Prices are per share as the paper account filled them, after slippage. ``entry_price`` is the
+         *     average of all buys, in the shares of the exit when a split came between. A holding that was
+         *     sold in parts gives one trade for each sale.
+         */
+        BacktestTrade: {
+            /** Symbol */
+            symbol: string;
+            /** Quantity */
+            quantity: number;
+            /**
+             * Entry Day
+             * Format: date
+             * @description The day of the first buy.
+             */
+            entry_day: string;
+            /** Entry Price */
+            entry_price: number;
+            /**
+             * Exit Day
+             * @description None while the shares were still held at the end.
+             */
+            exit_day: string | null;
+            /** Exit Price */
+            exit_price: number | null;
+            /**
+             * Charges
+             * @description Of both sides, in rupees, as far as they were booked.
+             */
+            charges: number;
+            /**
+             * Net Profit
+             * @description In rupees after charges. None without an exit.
+             */
+            net_profit: number | null;
         };
         /**
          * Bar

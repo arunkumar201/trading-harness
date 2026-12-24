@@ -8,7 +8,7 @@ from harness.market import SyntheticProvider
 from harness.research import BacktestReport, BacktestSpec
 from harness.strategy.registry import StrategyEntry, StrategyRegistry
 from harness.tools import ToolError
-from harness_backtest import RankedStrategy, plan_run, run_spec
+from harness_backtest import RankedStrategy, plan_run, run_spec, spec_run
 from harness_backtest.charges import BROKERAGE, broker_charges
 from oq_backtest.costs import resolve_config
 
@@ -32,6 +32,38 @@ def test_the_parts_of_the_report_agree(source: SyntheticProvider, report: Backte
     assert last.gross - last.net == pytest.approx(report.metrics.total_cost_inr, abs=0.02)
     assert report.folds and report.figures and report.run_card
     assert BacktestReport.model_validate_json(report.model_dump_json()) == report
+
+
+def test_the_report_lists_every_trade(source: SyntheticProvider, report: BacktestReport) -> None:
+    assert report.trades and report.trades_left_out == 0
+    closed = [t for t in report.trades if t.exit_day is not None]
+    held = report.trades[len(closed) :]
+    assert held and all(t.exit_day is None and t.net_profit is None for t in held)
+    assert report.figures and report.figures["metrics"]["trade_count"] == len(closed) > 0
+    assert [t.exit_day for t in closed] == sorted(t.exit_day for t in closed if t.exit_day)
+    for trade in closed:
+        assert trade.exit_day and trade.exit_price and trade.net_profit is not None
+        assert trade.entry_day < trade.exit_day
+        made = (trade.exit_price - trade.entry_price) * trade.quantity - trade.charges
+        # Prices are rounded to paise, so a large holding is off by its share count of half paise.
+        assert trade.net_profit == pytest.approx(made, abs=0.01 * trade.quantity + 0.02)
+    # Every rupee of the charges is in one of them.
+    booked = report.figures["charges_inr"]
+    assert sum(t.charges for t in report.trades) == pytest.approx(
+        booked, abs=0.01 * len(report.trades)
+    )
+    first = closed[0]
+    close = source.raw_closes([first.symbol], start=first.exit_day, end=first.exit_day)
+    assert first.exit_price == pytest.approx(float(close.iloc[0, 0]), rel=0.001)
+
+
+def test_a_long_list_of_trades_keeps_the_newest(
+    source: SyntheticProvider, report: BacktestReport, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(spec_run, "MOST_TRADES", 3)
+    short = run_spec(source, SPEC)
+    assert report.trades and short.trades == report.trades[-3:]
+    assert short.trades_left_out == len(report.trades) - 3
 
 
 def test_the_days_before_the_first_ranking_are_not_in_the_result(

@@ -391,6 +391,58 @@ it("says how many orders were refused and cancelled, and why", async () => {
   }
 });
 
+it("lists the trades newest first and opens one on the chart", async () => {
+  const run = makePaperRun("a");
+  const trade = {
+    symbol: "TCS",
+    quantity: 10,
+    entry_day: "2026-01-05",
+    entry_price: 100,
+    exit_day: "2026-02-09",
+    exit_price: 110,
+    charges: 5,
+    net_profit: 95,
+  };
+  const held = {
+    ...trade,
+    symbol: "BSE:INFY",
+    entry_day: "2026-03-02",
+    exit_day: null,
+    exit_price: null,
+    net_profit: null,
+  };
+  Object.assign(run.report, { trades: [trade, held], trades_left_out: 1234 });
+  const { user } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  const table = within(await screen.findByRole("table", { name: /^Trades, newest first/ }));
+  const [, first, second] = table.getAllByRole("row");
+  expect(first).toHaveTextContent(/INFY BSE.*Still held/);
+  expect(second).toHaveTextContent(/TCS.*100\.00.*110\.00.*95/);
+  expect(screen.getByText("1,234 older trades are not in this list.")).toBeVisible();
+
+  usePreferences.setState({ symbol: "RELIANCE", timeframe: "5m" });
+  await user.click(table.getByRole("button", { name: /^Show the TCS trade of/ }));
+  expect(usePreferences.getState()).toMatchObject({ symbol: "TCS", timeframe: "1d" });
+  expect(useIntents.getState()).toMatchObject({ chartTrade: trade, panel: { id: "chart" } });
+});
+
+it("says why a run has no list of trades", async () => {
+  const run = makePaperRun("a");
+  const { unmount } = renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("a")],
+    getBacktest: async () => run,
+  });
+  expect(await screen.findByText(/did not record its trades/)).toBeVisible();
+  unmount();
+  renderPanel(<BacktestsPanel />, {
+    listBacktests: async () => [summary("b")],
+    getBacktest: async () => makeRun("b"),
+  });
+  expect(await screen.findByText("A quick estimate keeps no list of trades.")).toBeVisible();
+});
+
 it("says that a quick estimate has no orders and no limits", async () => {
   renderPanel(<BacktestsPanel />, {
     listBacktests: async () => [summary("a")],

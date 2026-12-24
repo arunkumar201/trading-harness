@@ -20,6 +20,7 @@ from harness.research import (
     BacktestMetrics,
     BacktestReport,
     BacktestSpec,
+    BacktestTrade,
     CostTotals,
     EquityPoint,
     fold_reports,
@@ -31,7 +32,7 @@ from harness_backtest.charges import Charges, Side, broker_charges
 from harness_backtest.engine import OnSession, RunResult, run_backtest
 from harness_backtest.metrics import before_costs
 from harness_backtest.replay import sessions
-from harness_backtest.report import build_report
+from harness_backtest.report import build_report, trades_and_held
 from harness_backtest.run_card import run_card
 from harness_backtest.strategy import RankedStrategy
 from harness_backtest.versions import code_version, data_version, digest
@@ -40,6 +41,9 @@ STRATEGIES = StrategyRegistry(
     StrategyEntry(name, 1, RankedStrategy)
     for name in ("momentum", "mean_reversion", "equal_weight")
 )
+
+MOST_TRADES = 1000
+"""In a saved report. A daily rebalance of every stock would make hundreds of thousands."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,6 +135,7 @@ def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> Backte
     net = metrics["annual_return"]
     index = cast("pd.DatetimeIndex", result.equity.index)
     benchmark = result.starting_cash * (1 + result.benchmark).cumprod()
+    traded = _trades(result)
     return BacktestReport(
         spec=spec,
         metrics=BacktestMetrics(
@@ -161,7 +166,38 @@ def _report(source: MarketDataProvider, plan: Plan, result: RunResult) -> Backte
         strategy_version=plan.strategy.version,
         figures=figures,
         run_card=_card(result),
+        trades=traded[-MOST_TRADES:],
+        trades_left_out=max(0, len(traded) - MOST_TRADES),
     )
+
+
+def _trades(result: RunResult) -> list[BacktestTrade]:
+    closed, held = trades_and_held(result)
+    return [
+        BacktestTrade(
+            symbol=trade.symbol,
+            quantity=int(trade.size),
+            entry_day=trade.entry_time.date(),
+            entry_price=round(trade.entry_price, 2),
+            exit_day=trade.exit_time.date(),
+            exit_price=round(trade.exit_price, 2),
+            charges=round(trade.commission, 2),
+            net_profit=round(trade.pnl, 2),
+        )
+        for trade in closed
+    ] + [
+        BacktestTrade(
+            symbol=symbol,
+            quantity=quantity,
+            entry_day=since.date(),
+            entry_price=round(price, 2),
+            exit_day=None,
+            exit_price=None,
+            charges=round(charges, 2),
+            net_profit=None,
+        )
+        for symbol, (quantity, price, charges, since) in sorted(held.items())
+    ]
 
 
 def _cost_totals(result: RunResult, costs: str) -> CostTotals:

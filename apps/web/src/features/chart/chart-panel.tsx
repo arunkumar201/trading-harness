@@ -8,12 +8,13 @@ import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states"
 import { Button } from "@/components/ui/button";
 import { labelOf, tickerOf } from "@/lib/instrument";
 import { useFeedStatus, useWatchSymbols } from "@/live/hooks";
-import { usePreferences } from "@/workspace/preferences";
+import { useIntents, usePreferences } from "@/workspace/preferences";
 
 import { ChartCanvas, type ChartHandle } from "./chart-canvas";
 import { ChartHeader } from "./chart-header";
 import { newsItems } from "./news-marks";
-import { paperActivity } from "./trades";
+import { TradeNote } from "./trade-note";
+import { backtestMarks, paperActivity } from "./trades";
 
 /** The most the backend sends at once. */
 const NEWS_ON_CHART = 100;
@@ -26,6 +27,20 @@ export function ChartPanel() {
   const bars = useBars(symbol, timeframe);
   const { data: activity } = useAccount(
     useCallback((account: AccountSnapshot) => paperActivity(account, symbol), [symbol]),
+  );
+  const asked = useIntents((state) => state.chartTrade);
+  const trade = asked?.symbol === symbol ? asked : null;
+  const marks = useMemo(() => (trade ? backtestMarks(trade) : undefined), [trade]);
+  const marked = useMemo(
+    () =>
+      marks
+        ? {
+            levels: activity?.levels ?? [],
+            notes: activity?.notes ?? [],
+            trades: [...(activity?.trades ?? []), ...marks],
+          }
+        : activity,
+    [activity, marks],
   );
   // When this fails the chart goes on without the marks, and the news panel says what is wrong.
   const events = useEvents(NEWS_ON_CHART, { symbols: [tickerOf(symbol)] }).data;
@@ -51,12 +66,14 @@ export function ChartPanel() {
         canShow={(drawing) => chart.current?.canShow(drawing) ?? false}
       />
       {ready && bars.isError && <RefreshFailed onRetry={() => void bars.refetch()} />}
+      {trade && <TradeNote trade={trade} firstBar={bars.data?.bars[0]?.time} />}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <ChartCanvas
           ref={chart}
           series={bars.data}
-          activity={activity}
+          activity={marked}
           news={news}
+          shown={marks}
           hidden={!ready}
         />
         {!ready && (

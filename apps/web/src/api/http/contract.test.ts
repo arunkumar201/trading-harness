@@ -105,6 +105,19 @@ const run: BacktestRun = {
         },
       },
     },
+    trades: [
+      {
+        symbol: "TCS",
+        quantity: 10,
+        entry_day: "2026-03-02",
+        entry_price: 100.5,
+        exit_day: null,
+        exit_price: null,
+        charges: 1.2,
+        net_profit: null,
+      },
+    ],
+    trades_left_out: 4,
   },
 };
 
@@ -336,10 +349,16 @@ describe("answers from the backend", () => {
   });
 
   it("reads a quick estimate, which has no orders and no run card", async () => {
-    const { strategy_version, figures, run_card, ...quick } = run.report;
-    expect([strategy_version, figures, run_card]).not.toContain(undefined);
+    const { strategy_version, figures, run_card, trades, trades_left_out, ...quick } = run.report;
+    expect([strategy_version, figures, run_card, trades, trades_left_out]).not.toContain(undefined);
     const report = { ...quick, engine: "quick" };
-    const none = { strategy_version: null, figures: null, run_card: null };
+    const none = {
+      strategy_version: null,
+      figures: null,
+      run_card: null,
+      trades: null,
+      trades_left_out: 0,
+    };
     for (const answer of [report, { ...report, ...none }]) {
       expect((await apiFor({ ...run, report: answer }).api.getBacktest("r1")).report).toEqual({
         ...report,

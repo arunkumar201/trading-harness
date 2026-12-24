@@ -79,6 +79,7 @@ async def test_a_run_goes_from_queued_to_done_and_is_not_done_twice(client: Clie
         assert (report["engine"], report["strategy_version"]) == ("paper", 1)
         assert len(report["equity"]) == 614 and report["warnings"]
         assert report["run_card"]["spec"]["strategy"]["id"] == "momentum"
+        assert report["trades"][0]["exit_day"] and report["trades_left_out"] == 0
         listed = (await client.get(BACKTESTS)).json()
         assert [r["id"] for r in listed["runs"]] == [run["id"]] and listed["jobs"] == []
 
@@ -284,6 +285,7 @@ async def test_the_chat_tools_keep_the_contract(client: Client) -> None:
             await backtest_in(client, run_id, "done")
         done = await assert_tool_contract(reading, {"run_id": run_id})
         assert "after costs" in done.summary and done.data["warnings"] and "equity" not in done.data
+        assert "trades" not in done.data
         assert (await assert_tool_contract(starting)).summary == done.summary
         missing = await client.post(
             "/api/v1/tools/get_backtest", json={"arguments": {"run_id": "nope"}}
