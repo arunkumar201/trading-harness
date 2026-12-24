@@ -49,7 +49,10 @@ export function SignedInAs({
   compact = false,
   className,
 }: {
-  /** On a phone it shows the avatar alone, where the bar has no room for more. */
+  /**
+   * The avatar alone, for a bar. Who it is stays for a screen reader and heads the menu. "Sample
+   * mode" and "Sign in" are still written out from the tablet up.
+   */
   compact?: boolean;
   className?: string;
 }) {
@@ -79,6 +82,9 @@ export function SignedInAs({
       : isUnauthenticatedLocked
         ? "Sign in"
         : "Local admin";
+
+  // Sample mode marks made-up data, and "Sign in" is a thing to do: neither hides behind a glyph.
+  const worded = !isAuthSession && (sample || isUnauthenticatedLocked);
 
   const avatarGlyph = isAuthSession
     ? (who ?? role).slice(0, 1)
@@ -147,14 +153,11 @@ export function SignedInAs({
               {avatarGlyph}
             </AvatarFallback>
           </Avatar>
-          <span className={cn("truncate", compact && "max-sm:sr-only")}>
+          <span className={cn("truncate", compact && (worded ? "max-sm:sr-only" : "sr-only"))}>
             {isAuthSession && <span className="sr-only">Signed in as </span>}
             {triggerText}
           </span>
-          <ChevronDownIcon
-            aria-hidden
-            className={cn("size-3.5 shrink-0", compact && "max-sm:hidden")}
-          />
+          <ChevronDownIcon aria-hidden className={cn("size-3.5 shrink-0", compact && "hidden")} />
         </span>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-64">
