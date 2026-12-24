@@ -11,7 +11,7 @@ from harness.paper import OrderTicket, TradingState
 from harness.risk import RiskLimits
 from pydantic import BaseModel, ConfigDict, Field
 
-from harness_api.context import Caller, Kind, Role, caller
+from harness_api.context import FIRST_ORGANISATION, Caller, Kind, Role, caller
 from harness_api.core.lease import LeaseLost
 from harness_api.http import ApiError
 
@@ -74,6 +74,7 @@ class Sender(_Model):
     conversation: str = Field(default="", max_length=64)
     trace_id: str = Field(default="", max_length=64)
     user_id: str = Field(default="", max_length=32)
+    organisation_id: str = Field(default=FIRST_ORGANISATION, min_length=1, max_length=32)
 
     def caller(self) -> Caller:
         return Caller(**self.model_dump())
@@ -183,6 +184,7 @@ class CoreClient:
             conversation=who.conversation,
             trace_id=who.trace_id,
             user_id=who.user_id,
+            organisation_id=who.organisation_id,
         )
         try:
             reply = await self._http.post(

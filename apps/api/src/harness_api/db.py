@@ -47,7 +47,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from harness_api.context import OWNER
+from harness_api.context import FIRST_ORGANISATION, OWNER
+from harness_api.tenancy import Tenant, TenantSession
 
 Sessions = async_sessionmaker[AsyncSession]
 
@@ -251,16 +252,29 @@ class AuditHeadRow(Base):
     hash: Mapped[str] = mapped_column(String(64))
 
 
-class UserRow(Base):
+class OrganisationRow(Base):
+    """A customer: the people, the paper account and the records that belong together."""
+
+    __tablename__ = "organisations"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    slug: Mapped[str] = mapped_column(String(32), unique=True)  # in its sign-in address, /o/<slug>
+    name: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(UtcDateTime)
+    suspended_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # nobody there can sign in
+
+
+class UserRow(Tenant, Base):
     """A person with a login of their own. Only the Argon2id hash of the password is kept."""
 
     __tablename__ = "users"
     __table_args__ = (
+        UniqueConstraint("organisation_id", "name", name="uq_users_organisation_name"),
         CheckConstraint("role IN ('viewer', 'trader', 'admin')", name="ck_users_role"),
     )
 
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    name: Mapped[str] = mapped_column(String(32), unique=True)
+    name: Mapped[str] = mapped_column(String(32))
     role: Mapped[str] = mapped_column(String(16))
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(UtcDateTime)
@@ -272,6 +286,8 @@ class UserRow(Base):
     totp_secret: Mapped[str | None] = mapped_column(String(255))  # see auth.two_step.Seal
     totp_enabled_at: Mapped[datetime | None] = mapped_column(UtcDateTime)  # none: not yet proved
     totp_last_step: Mapped[int | None] = mapped_column(BigInteger)  # a code works once
+    operator: Mapped[bool] = mapped_column(server_default=false())
+    """Runs the platform. Only someone in the first organisation can be one."""
 
 
 class RecoveryCodeRow(Base):
@@ -315,7 +331,7 @@ class WatchlistRow(Base):
     updated_at: Mapped[datetime] = mapped_column(UtcDateTime)
 
 
-class LoginSessionRow(Base):
+class LoginSessionRow(Tenant, Base):
     __tablename__ = "login_sessions"
 
     id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -340,6 +356,8 @@ class LoginAttemptRow(Base):
     at: Mapped[datetime] = mapped_column(UtcDateTime)
     # Which name was tried, whether or not it exists. A hash, since people type a password there.
     name_hash: Mapped[str | None] = mapped_column(String(64))
+    # Where it was tried, so that an attack on one customer doesn't lock out the others.
+    organisation_id: Mapped[str] = mapped_column(String(32), server_default=FIRST_ORGANISATION)
 
 
 # The order core. ``harness_core`` writes these and the other roles only read them (migration 0006).
@@ -720,7 +738,8 @@ def create_engine(url: str, pool_size: int = 10) -> AsyncEngine:
 
 
 def create_sessions(engine: AsyncEngine) -> Sessions:
-    return async_sessionmaker(engine, expire_on_commit=False)
+    """Its sessions only find the rows of the caller's organisation, see ``tenancy``."""
+    return async_sessionmaker(engine, expire_on_commit=False, sync_session_class=TenantSession)
 
 
 def alembic_config(connection: Connection | None = None) -> Config:

@@ -2346,6 +2346,11 @@ export interface components {
              * Format: password
              */
             password: string;
+            /**
+             * Organisation
+             * @description From its sign-in address, `/o/<organisation>`. Without one, the first.
+             */
+            organisation?: string | null;
         };
         /**
          * MarketRegime
@@ -2535,6 +2540,19 @@ export interface components {
             filled_at?: string | null;
             /** Synthetic */
             synthetic?: boolean | null;
+        };
+        /**
+         * OrganisationView
+         * @description The organisation of whoever asks.
+         */
+        OrganisationView: {
+            /**
+             * Slug
+             * @description The end of its sign-in address, `/o/<slug>`.
+             */
+            slug: string;
+            /** Name */
+            name: string;
         };
         /**
          * OverviewData
@@ -3170,6 +3188,14 @@ export interface components {
              * @description Null for the owner and for scripts.
              */
             name: string | null;
+            /** @description Where this person belongs. Null for scripts. */
+            organisation?: components["schemas"]["OrganisationView"] | null;
+            /**
+             * Operator
+             * @description May manage the organisations.
+             * @default false
+             */
+            operator: boolean;
             /**
              * Next
              * @description What this person does first. Until then every other call is refused.

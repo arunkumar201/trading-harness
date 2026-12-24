@@ -76,11 +76,22 @@ class ServicesView(BaseModel):
     trading: TradingView
 
 
+class OrganisationView(BaseModel):
+    """The organisation of whoever asks."""
+
+    slug: str = Field(description="The end of its sign-in address, `/o/<slug>`.")
+    name: str
+
+
 class SessionView(BaseModel):
     required: bool
     authenticated: bool = Field(description="Also true while `next` still has to be done.")
     role: Role | None = Field(description="Null while `next` still has to be done.")
     name: str | None = Field(description="Null for the owner and for scripts.")
+    organisation: OrganisationView | None = Field(
+        default=None, description="Where this person belongs. Null for scripts."
+    )
+    operator: bool = Field(default=False, description="May manage the organisations.")
     next: Step | None = Field(
         default=None,
         description="What this person does first. Until then every other call is refused.",
@@ -585,6 +596,11 @@ class LoginRequest(_Body):
     # Any text, so that a wrong name gets the same answer as a wrong password.
     name: Annotated[str, BeforeValidator(_user_name)] | None = Field(default=None, max_length=200)
     password: SecretStr = Field(min_length=1, max_length=1024)
+    organisation: str | None = Field(
+        default=None,
+        max_length=64,
+        description="From its sign-in address, `/o/<organisation>`. Without one, the first.",
+    )
 
 
 class CodeRequest(_Body):

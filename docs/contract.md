@@ -405,7 +405,7 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | Method and path | Body | Returns |
 |---|---|---|
 | `GET /api/v1/session` | | `SessionView`, always open |
-| `POST /api/v1/session` | `{"name":str\|null,"password":str}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 202 `{"next":"code"}` and a cookie `harness_login_step` when a code is needed; 401 `wrong_password`; 403 `account_off`; 429 after too many tries, with `Retry-After`; 409 `login_off` with no password set |
+| `POST /api/v1/session` | `{"name":str\|null,"password":str,"organisation"?:str\|null}` | 204 and an httpOnly, SameSite=Strict cookie `harness_session`; 202 `{"next":"code"}` and a cookie `harness_login_step` when a code is needed; 401 `wrong_password`; 403 `account_off`; 429 after too many tries, with `Retry-After`; 409 `login_off` with no password set |
 | `POST /api/v1/session/code` | `{"code":str}` | 204 and `harness_session`; 401 `wrong_code`, or 401 `unauthorized` when the five minutes after the password are over. The code is six digits from the authenticator app, or a recovery code |
 | `DELETE /api/v1/session` | | 204, cookies cleared |
 | `GET /api/v1/account` | | `AccountView`: your own login |
@@ -425,7 +425,8 @@ No token ever reaches the browser. FastAPI does the login and, when `WEB_DIST_DI
 | `DELETE /api/v1/users/{name}/sessions` | | 204: signed out everywhere |
 | `DELETE /api/v1/users/{name}/two-step` | | `User`: two-step sign-in off, for a lost phone, and signed out |
 
-`SessionView = {"required","authenticated","role":Role|null,"name":str|null,"next","setup","seconds_left","idle_seconds_left"}`:
+`SessionView = {"required","authenticated","role":Role|null,"name":str|null,"organisation":{"slug","name"}|null,"operator":bool,"next","setup",
+"seconds_left","idle_seconds_left"}`:
 
 - `next` is what this person does first: `"code"` (not authenticated yet), `"change_password"` or `"set_up_two_step"`. While it is
   one of the last two, `role` is null and every call but `/session` and `/account` gets 403 `step_required`.
@@ -451,6 +452,17 @@ Who is who:
 - Without a name it is the owner, an admin, with the password in `HARNESS_PASSWORD`. That password can't be changed in the app and has
   no second step, so keep it for emergencies once there are users.
 - A caller on this machine is an admin while there is no password, no token and no user.
+
+Organisations keep customers apart on one installation. Every installation starts with one, `default`, and most never have another:
+
+- `organisation` in the sign-in is the end of the organisation's sign-in address, `/o/<slug>`. Without it, it is the first one. An
+  unknown one gets the same 401 as a wrong password; a suspended one gets 403 `account_off`, after the right password only.
+- A user belongs to one organisation, and names are only taken within it. Whose data a call works with comes from the session and
+  from nothing in the request. Another organisation's id, name or key gets the 404 of one that doesn't exist.
+- The last admin, the user list and `LOGIN_ATTEMPTS_TOTAL` count within an organisation.
+- The nameless login, the token and this machine without a login belong to the first organisation.
+- `operator` says that this person runs the platform. It gives no access to any other organisation's data.
+- In code: every table is a `Tenant` or in `SHARED` (`harness_api/tenancy.py`), which adds the filter to every query.
 
 Passwords and codes:
 

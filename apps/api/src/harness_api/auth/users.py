@@ -1,4 +1,4 @@
-"""The people who may sign in, and their roles."""
+"""The people who may sign in, and their roles: those of the caller's organisation."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from harness_api.audit import Audit
 from harness_api.auth import two_step
 from harness_api.auth.passwords import hash_password, matches, weakness
-from harness_api.context import Role
+from harness_api.context import Role, caller
 from harness_api.db import (
     LayoutRow,
     LoginAttemptRow,
@@ -27,6 +27,7 @@ from harness_api.db import (
     WatchlistRow,
 )
 from harness_api.http import ApiError
+from harness_api.tenancy import across, current_organisation
 
 _LOOK_EVERY = 5.0
 _LAST_ADMIN = "This is the last admin who can sign in. Make another one first."
@@ -77,8 +78,9 @@ class Users:
         recent = time.monotonic() - self._looked <= _LOOK_EVERY
         if self._exist is None or (self._exist is False and not recent):
             try:
-                async with asyncio.timeout(2), self._sessions() as session:
-                    found = await session.scalar(select(UserRow.id).limit(1))
+                with across("sign_in"):  # in any organisation: from then on everyone signs in
+                    async with asyncio.timeout(2), self._sessions() as session:
+                        found = await session.scalar(select(UserRow.id).limit(1))
                 self._exist = found is not None
             except (SQLAlchemyError, OSError, TimeoutError):
                 pass  # down, or the table isn't there yet: keep what we knew
@@ -120,6 +122,8 @@ class Users:
             created_at=now,
             password_set_at=now,
             must_change_password=temporary,
+            organisation_id=current_organisation(),
+            operator=False,
         )
         try:
             async with self._sessions.begin() as session:
@@ -231,6 +235,9 @@ class Users:
         )
         if user is None:
             raise _unknown()
+        who = caller()
+        if user.operator and not who.operator and who.kind != "system":
+            raise ApiError(403, "forbidden", "Only an operator can change an operator's account.")
         return user
 
     async def end_sessions(self, session: AsyncSession, user_id: str) -> None:
