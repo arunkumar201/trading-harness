@@ -102,7 +102,7 @@ const costOf = (option: DepthOption | undefined): string => {
 };
 
 const KINDS: Record<ResearchDepth, { title: string; about: string }> = {
-  standard: { title: "Standard", about: "Five researchers and a reviewer" },
+  standard: { title: "Standard", about: "Seven researchers and a reviewer" },
   committee: { title: "Committee", about: "Also a bull and bear debate and a risk review" },
 };
 
