@@ -75,7 +75,7 @@ export function ReviewStep({ ticket, account, isPending, blocked, onPlace, onBac
           ref={place}
           size="sm"
           className={cn(
-            "min-w-0 flex-1 text-background aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-lg:h-10",
+            "min-w-0 flex-1 font-medium text-white aria-disabled:cursor-not-allowed aria-disabled:opacity-50 max-lg:h-10 dark:text-neutral-950",
             ticket.side === "BUY" ? "bg-up hover:bg-up/90" : "bg-down hover:bg-down/90",
           )}
           aria-disabled={inactive}

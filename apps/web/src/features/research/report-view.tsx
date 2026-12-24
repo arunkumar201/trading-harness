@@ -1,3 +1,4 @@
+import { PanelRightOpenIcon } from "lucide-react";
 import { type ReactNode, useId } from "react";
 
 import { errorMessage } from "@/api/client";
@@ -12,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { formatDate, formatDateTime, withPlainDates } from "@/lib/format";
 import { safeUrl } from "@/lib/safe-url";
+import { openDrawer } from "@/workspace/drawer-store";
 
 import { STATUS_WORDS } from "./status-words";
 
@@ -38,7 +40,7 @@ export function ReportView({ id }: { id: string }) {
         </p>
       )}
       {report ? (
-        <Report report={report} />
+        <Report runId={id} report={report} />
       ) : (
         <div className="flex flex-col items-start gap-1.5 px-3 py-3">
           <p className="font-medium">{STATUS_WORDS[status]}</p>
@@ -85,7 +87,7 @@ function StopButton({ id }: { id: string }) {
 }
 
 /** Every word of a claim or a source is outside text. React shows it as it is, never as markup. */
-function Report({ report }: { report: ResearchReport }) {
+function Report({ runId, report }: { runId: string; report: ResearchReport }) {
   const id = useId();
   const sourceId = (index: number) => `${id}-source-${index}`;
   const hasModel = !NO_MODEL.test(report.model);
@@ -97,24 +99,35 @@ function Report({ report }: { report: ResearchReport }) {
   const shared = { sources: report.sources, sourceId };
   return (
     <article className="flex flex-col gap-3 px-3 py-2">
-      <header>
-        <h3 className="flex flex-wrap items-center gap-2 font-medium">
-          <SymbolName symbol={report.symbol} />
-          {report.synthetic && <SampleBadge />}
-        </h3>
-        {report.question && (
-          <p className="break-words">
-            <bdi>{report.question}</bdi>
-          </p>
-        )}
-        <p className="text-xs text-muted-foreground">
-          {formatDateTime(report.created_at)} IST. {!hasModel && "No AI model"}
-          {hasModel && (
-            <>
-              Written by the AI model <bdi>{report.model}</bdi>
-            </>
+      <header className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="flex flex-wrap items-center gap-2 font-medium">
+            <SymbolName symbol={report.symbol} />
+            {report.synthetic && <SampleBadge />}
+          </h3>
+          {report.question && (
+            <p className="break-words">
+              <bdi>{report.question}</bdi>
+            </p>
           )}
-        </p>
+          <p className="text-xs text-muted-foreground">
+            {formatDateTime(report.created_at)} IST. {!hasModel && "No AI model"}
+            {hasModel && (
+              <>
+                Written by the AI model <bdi>{report.model}</bdi>
+              </>
+            )}
+          </p>
+        </div>
+        <Button
+          size="xs"
+          variant="ghost"
+          className="text-muted-foreground"
+          onClick={() => openDrawer("research", runId)}
+        >
+          <PanelRightOpenIcon aria-hidden />
+          Inspect
+        </Button>
       </header>
       {!hasModel && (
         <p role="note" className="border-l-2 border-foreground/40 pl-2">

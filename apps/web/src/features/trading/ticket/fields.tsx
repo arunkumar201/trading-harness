@@ -15,8 +15,8 @@ interface Choice<T extends string> {
 }
 
 const CHOSEN = {
-  up: "has-checked:bg-up has-checked:text-background",
-  down: "has-checked:bg-down has-checked:text-background",
+  up: "has-checked:bg-up has-checked:text-white dark:has-checked:text-neutral-950",
+  down: "has-checked:bg-down has-checked:text-white dark:has-checked:text-neutral-950",
   // Quiet, so the side stays the only strong colour of an order.
   plain:
     "rounded-md has-checked:bg-card has-checked:text-foreground has-checked:shadow-xs dark:has-checked:bg-foreground/15",
