@@ -5,8 +5,9 @@ const port = process.env.E2E_PORT ?? "3100";
 const url = `http://localhost:${port}`;
 
 /**
- * Two sets of tests, both on production builds and sample data, with no key: `sample` is the web app
- * alone, and `stack` is the web app served by the real backend, which needs scripts/setup.sh.
+ * Sets of tests on production builds and sample data, with no key: `sample` is the web app alone, and
+ * `stack` is the web app served by the real backend, which needs scripts/setup.sh. `speed` is one
+ * measurement on the same backend: `playwright test --project speed --no-deps` runs it alone.
  */
 export default defineConfig({
   testDir: "./tests",
@@ -15,6 +16,13 @@ export default defineConfig({
     { name: "sample", testMatch: "workspace.spec.ts" },
     // Each test starts a backend of its own, which is slow on a busy machine.
     { name: "stack", testMatch: "stack/*.spec.ts", timeout: 90_000 },
+    // After the others, so that they don't share the processors with it.
+    {
+      name: "speed",
+      testMatch: "speed/*.spec.ts",
+      timeout: 120_000,
+      dependencies: ["sample", "stack"],
+    },
   ],
   timeout: 30_000,
   expect: { timeout: 15_000 },
