@@ -14,12 +14,12 @@ import hashlib
 import hmac
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
-from typing import Any
+from typing import Any, Literal
 
 import orjson
 from harness.calendar import IST
 from pydantic import BaseModel
-from sqlalchemy import ColumnElement, and_, func, insert, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, insert, not_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from harness_api.context import OWNER, caller
@@ -226,6 +226,26 @@ def _involves(person: str) -> ColumnElement[bool]:
     return or_(*found)
 
 
+Kind = Literal["orders", "safety", "people", "system"]
+
+
+def _is_kind(kind: Kind) -> ColumnElement[bool]:
+    """Every action is of one kind. One that no other kind has belongs to the app itself."""
+
+    def starts(*groups: str) -> ColumnElement[bool]:
+        return or_(*(AuditRow.action.startswith(f"{group}.") for group in groups))
+
+    found = {
+        "orders": starts("order", "draft"),
+        "safety": starts("trading", "limits"),
+        "people": or_(
+            starts("user", "session"),
+            AuditRow.action.in_((*_ABOUT_ONESELF, "account.refused", "account.sign_out")),
+        ),
+    }
+    return found[kind] if kind != "system" else not_(or_(*found.values()))
+
+
 async def read_page(
     sessions: Sessions,
     *,
@@ -234,6 +254,7 @@ async def read_page(
     person: str = "",
     since: date | None = None,
     until: date | None = None,
+    kind: Kind | None = None,
 ) -> tuple[list[AuditRow], int | None]:
     """Up to ``limit`` rows older than ``before``, newest first, and where the next page starts.
 
@@ -244,6 +265,8 @@ async def read_page(
         query = query.where(AuditRow.seq < before)
     if person.strip():
         query = query.where(_involves(person))
+    if kind is not None:
+        query = query.where(_is_kind(kind))
     if since is not None:
         query = query.where(AuditRow.at >= datetime.combine(since, time.min, IST))
     if until is not None:

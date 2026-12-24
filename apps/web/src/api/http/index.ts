@@ -174,8 +174,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     getPerformance: ({ signal } = {}) =>
       http.json("/api/v1/paper/performance", paperPerformance, { signal }),
     getRisk: ({ signal } = {}) => http.json("/api/v1/paper/risk", riskData, { signal }),
-    getAudit: (before, { signal, person, since, until } = {}) => {
-      const asked = { before: before === null ? "" : String(before), person, since, until };
+    getAudit: (before, { signal, person, since, until, kind } = {}) => {
+      const asked = { before: before === null ? "" : String(before), person, since, until, kind };
       const query = new URLSearchParams();
       for (const [name, value] of Object.entries(asked)) if (value) query.set(name, value);
       return http.json(`/api/v1/audit${query.size ? `?${query}` : ""}`, auditPage, { signal });

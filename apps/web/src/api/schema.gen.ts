@@ -9847,6 +9847,8 @@ export interface operations {
                 person?: string;
                 since?: string | null;
                 until?: string | null;
+                /** @description Only this kind of entries. */
+                kind?: ("orders" | "safety" | "people" | "system") | null;
             };
             header?: never;
             path?: never;

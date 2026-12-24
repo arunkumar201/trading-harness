@@ -845,12 +845,16 @@ export type AuditEntry = From<
   /** Whose account or sign-in it is about, and for an admin what was done to that user. */
   Partial<From<"AuditEntry", "user", { user_change: AuditUserChange | null }>>;
 
+export type AuditKind = "orders" | "safety" | "people" | "system";
+
 /** `since` and `until` are days in India, as 2026-12-22, both included. */
 export interface AuditFilter {
   /** The start of a name. "owner" is whoever signs in without one. */
   person?: string;
   since?: string;
   until?: string;
+  /** Every kind when it is left out. */
+  kind?: AuditKind;
 }
 
 /** Newest first. `next` asks for the page after this one, and is null on the last. */

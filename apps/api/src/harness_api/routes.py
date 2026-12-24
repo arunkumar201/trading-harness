@@ -24,7 +24,7 @@ from starlette.responses import Response
 
 from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
-from harness_api.audit import actor_of, orders_of, read_page, user_change_of, user_of
+from harness_api.audit import Kind, actor_of, orders_of, read_page, user_change_of, user_of
 from harness_api.auth import Access
 from harness_api.auth.roles import (
     caller_of,
@@ -627,10 +627,17 @@ async def audit_log(
     ] = "",
     since: Annotated[date | None, Query(ge=_FIRST_DAY, le=_LAST_DAY)] = None,
     until: Annotated[date | None, Query(ge=_FIRST_DAY, le=_LAST_DAY)] = None,
+    kind: Annotated[Kind | None, Query(description="Only this kind of entries.")] = None,
 ) -> Response:
     """``since`` and ``until`` are days in India, both included."""
     rows, following = await read_page(
-        app.sessions, before=before, limit=limit, person=person, since=since, until=until
+        app.sessions,
+        before=before,
+        limit=limit,
+        person=person,
+        since=since,
+        until=until,
+        kind=kind,
     )
     is_admin = who.role is Role.ADMIN
     entries = [
