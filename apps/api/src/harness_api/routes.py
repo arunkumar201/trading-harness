@@ -25,7 +25,7 @@ from starlette.responses import Response
 from harness_api import schemas
 from harness_api.analysis_stream import events as analysis_events
 from harness_api.audit import actor_of, orders_of, read_page
-from harness_api.auth import COOKIE, Access, client_key, session_cookie, wants_secure_cookie
+from harness_api.auth import Access
 from harness_api.auth.roles import (
     caller_of,
     check_role,
@@ -36,7 +36,7 @@ from harness_api.auth.roles import (
 from harness_api.auth.streams import while_allowed
 from harness_api.context import Caller, Role
 from harness_api.data_status import daily_status
-from harness_api.db import UserRow, is_database_down, is_up
+from harness_api.db import is_database_down, is_up
 from harness_api.errors import describe
 from harness_api.http import DATABASE_DOWN, ApiError, dumps, json_response
 from harness_api.quotes import LivePrices
@@ -62,8 +62,8 @@ def _errors(*statuses: int) -> dict[int | str, dict[str, Any]]:
     }
 
 
-_ERRORS = _errors(400, 401, 403, 404, 413, 422, 429, 500, 503)
-_CONFLICT = _errors(409)
+api_errors = _errors(400, 401, 403, 404, 413, 422, 429, 500, 503)
+CONFLICT = _errors(409)
 health = APIRouter(tags=["health"])
 
 # What each route asks for. Only the login itself asks for no role.
@@ -71,14 +71,15 @@ VIEWER, TRADER, ADMIN = (Depends(require_role(role)) for role in Role)
 FRESH = Depends(require_fresh_login)
 # The web app reads alerts and their messages through these two tools.
 
+# HTTPBearer only documents the token in the schema.
+api_dependencies = [
+    Depends(caller_of),
+    Depends(HTTPBearer(auto_error=False, description="HARNESS_API_TOKEN")),
+]
 api = APIRouter(
     prefix="/api/v1",
-    responses=_ERRORS,
-    # HTTPBearer only documents the token in the schema.
-    dependencies=[
-        Depends(caller_of),
-        Depends(HTTPBearer(auto_error=False, description="HARNESS_API_TOKEN")),
-    ],
+    responses=api_errors,
+    dependencies=api_dependencies,
 )
 
 _SYMBOL = re.compile(r"[A-Z0-9&._-]{1,32}")
@@ -153,109 +154,6 @@ async def readyz(app: App) -> Response:
     )
 
 
-@api.get("/session", response_model=schemas.SessionView, tags=["session"])
-async def session(app: App, request: Request) -> Response:
-    access: Access = request.app.state.access
-    who = request.state.caller
-    try:
-        if who.kind != "token":
-            who = await access.identify(request.scope, request.headers, app.logins)
-    except ApiError:  # not signed in, or the database is down and this login was never seen here
-        who = None
-    return json_response(
-        {
-            "required": await access.login_required(app.logins),
-            "authenticated": who is not None,
-            "role": who.role if who else None,
-            "name": who.user or None if who else None,
-        }
-    )
-
-
-@api.post("/session", status_code=204, responses=_CONFLICT, tags=["session"])
-async def log_in(app: App, request: Request, body: schemas.LoginRequest) -> Response:
-    session_id = await app.logins.login(
-        body.password.get_secret_value(),
-        client_key(request.scope),
-        session_cookie(request.headers),
-        body.name,
-    )
-    response = Response(status_code=204)
-    response.set_cookie(
-        COOKIE,
-        session_id,
-        max_age=int(app.logins.lifetime.total_seconds()),
-        path="/",
-        httponly=True,
-        samesite="strict",
-        secure=wants_secure_cookie(request.headers),
-    )
-    return response
-
-
-@api.delete("/session", status_code=204, tags=["session"])
-async def log_out(app: App, request: Request) -> Response:
-    if (cookie := session_cookie(request.headers)) is not None:
-        await app.logins.logout(cookie)
-    response = Response(status_code=204)
-    response.delete_cookie(
-        COOKIE,
-        path="/",
-        httponly=True,
-        samesite="strict",
-        secure=wants_secure_cookie(request.headers),
-    )
-    return response
-
-
-@api.get("/users", response_model=schemas.UserList, tags=["users"], dependencies=[ADMIN])
-async def list_users(app: App) -> Response:
-    return json_response({"users": [_user(user) for user in await app.logins.users.all()]})
-
-
-@api.post(
-    "/users",
-    status_code=201,
-    response_model=schemas.UserView,
-    responses=_CONFLICT,
-    tags=["users"],
-    dependencies=[ADMIN, FRESH],
-)
-async def add_user(app: App, body: schemas.NewUserRequest) -> Response:
-    password = body.password.get_secret_value()
-    return json_response(_user(await app.logins.users.add(body.name, body.role, password)), 201)
-
-
-@api.patch(
-    "/users/{name}",
-    response_model=schemas.UserView,
-    responses=_CONFLICT,
-    tags=["users"],
-    dependencies=[ADMIN, FRESH],
-)
-async def change_user(app: App, name: Id, body: schemas.UserChangeRequest) -> Response:
-    password = body.password.get_secret_value() if body.password else None
-    return json_response(
-        _user(await app.logins.users.change(name, role=body.role, password=password))
-    )
-
-
-@api.delete(
-    "/users/{name}",
-    status_code=204,
-    responses=_CONFLICT,
-    tags=["users"],
-    dependencies=[ADMIN, FRESH],
-)
-async def remove_user(app: App, name: Id) -> Response:
-    await app.logins.users.remove(name)
-    return Response(status_code=204)
-
-
-def _user(row: UserRow) -> schemas.UserView:
-    return schemas.UserView(name=row.name, role=Role(row.role), created_at=row.created_at)
-
-
 @api.get(
     "/preferences/layouts",
     response_model=schemas.LayoutList,
@@ -269,7 +167,7 @@ async def list_layouts(app: App, request: Request) -> Response:
 @api.post(
     "/preferences/layouts",
     response_model=schemas.Layout,
-    responses=_CONFLICT,
+    responses=CONFLICT,
     tags=["preferences"],
     dependencies=[TRADER],
 )
@@ -668,7 +566,7 @@ async def get_backtest(app: App, run_id: Id) -> Response:
 @api.post(
     "/research/backtests/{run_id}/cancel",
     response_model=schemas.BacktestRun,
-    responses=_CONFLICT,
+    responses=CONFLICT,
     tags=["research"],
     dependencies=[TRADER],
 )
@@ -743,7 +641,7 @@ async def place_order(app: App, ticket: schemas.PlaceOrderRequest) -> Response:
 @api.delete(
     "/paper/orders/{order_id}",
     response_model=OrderView,
-    responses=_CONFLICT,
+    responses=CONFLICT,
     tags=["paper"],
     dependencies=[TRADER],
 )
@@ -759,7 +657,7 @@ async def cancel_order(app: App, order_id: Id) -> Response:
 @api.post(
     "/paper/kill-switch",
     response_model=AccountSnapshot,
-    responses=_CONFLICT,
+    responses=CONFLICT,
     tags=["paper"],
     dependencies=[TRADER],
 )
@@ -771,7 +669,7 @@ async def kill_switch(app: App, body: schemas.KillSwitchRequest) -> Response:
 @api.post(
     "/paper/trading-state",
     response_model=AccountSnapshot,
-    responses=_CONFLICT,
+    responses=CONFLICT,
     tags=["paper"],
     dependencies=[TRADER],
 )
@@ -782,7 +680,7 @@ async def trading_state(app: App, body: schemas.TradingStateRequest) -> Response
 @api.post(
     "/paper/limits",
     response_model=AccountSnapshot,
-    responses=_CONFLICT,
+    responses=CONFLICT,
     tags=["paper"],
     dependencies=[ADMIN, FRESH],
 )
@@ -837,7 +735,10 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
     ):
         raise ApiError(404, "not_found", "There is no conversation with that id.")
     return _event_stream(
-        app, request, Role.TRADER, app.chat.stream(body.conversation_id, body.message)
+        app,
+        request,
+        Role.TRADER,
+        app.chat.stream(body.conversation_id, body.message, retry=body.retry),
     )
 
 
@@ -847,8 +748,9 @@ async def chat(app: App, request: Request, body: schemas.ChatRequest) -> Respons
     tags=["chat"],
     dependencies=[VIEWER],
 )
-async def conversations(app: App) -> Response:
-    return json_response({"conversations": await app.conversations.list_recent()})
+async def conversations(app: App, search: Annotated[str, Query(max_length=100)] = "") -> Response:
+    """The newest 100. ``search`` looks in the titles and in what was written."""
+    return json_response({"conversations": await app.conversations.list_recent(search)})
 
 
 @api.get(
@@ -862,6 +764,33 @@ async def conversation(app: App, conversation_id: Id) -> Response:
     if found is None:
         raise ApiError(404, "not_found", "There is no conversation with that id.")
     return json_response(found)
+
+
+@api.patch(
+    "/chat/conversations/{conversation_id}",
+    response_model=schemas.ConversationSummary,
+    tags=["chat"],
+    dependencies=[TRADER],
+)
+async def rename_conversation(
+    app: App, conversation_id: Id, body: schemas.RenameConversation
+) -> Response:
+    renamed = await app.conversations.rename(conversation_id, body.title)
+    if renamed is None:
+        raise ApiError(404, "not_found", "There is no conversation with that id.")
+    return json_response(renamed)
+
+
+@api.delete(
+    "/chat/conversations/{conversation_id}",
+    status_code=204,
+    tags=["chat"],
+    dependencies=[TRADER],
+)
+async def delete_conversation(app: App, conversation_id: Id) -> Response:
+    if not await app.conversations.delete(conversation_id):
+        raise ApiError(404, "not_found", "There is no conversation with that id.")
+    return Response(status_code=204)
 
 
 @api.get(

@@ -1,14 +1,24 @@
-"""Makes an admin: ``python -m harness_api.auth create-admin``. It asks for name and password."""
+"""For whoever runs the server. Both ask for a name and a password.
+
+    python -m harness_api.auth create-admin
+    python -m harness_api.auth reset
+
+``reset`` is for someone who can't get in and has no admin to ask. It turns the account on, takes
+its two-step sign-in off and sets a temporary password.
+"""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import getpass
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
 from pydantic import ValidationError
 
 from harness_api.audit import Audit
+from harness_api.auth import Logins
 from harness_api.auth.users import Users
 from harness_api.context import Role
 from harness_api.db import create_engine, create_sessions, migrate
@@ -17,22 +27,36 @@ from harness_api.schemas import NewUserRequest
 from harness_api.settings import Settings
 
 
-async def create_admin(settings: Settings, name: str, password: str) -> str:
-    asked = NewUserRequest.model_validate({"name": name, "password": password, "role": "admin"})
+@asynccontextmanager
+async def _users(settings: Settings) -> AsyncIterator[Users]:
     engine = create_engine(settings.database_url.get_secret_value())
     try:
         if settings.auto_migrate:
             await migrate(engine)
-        users = Users(create_sessions(engine), Audit(settings.code_version))
-        return (await users.add(asked.name, Role.ADMIN, asked.password.get_secret_value())).name
+        sessions, audit = create_sessions(engine), Audit(settings.code_version)
+        yield Logins(sessions, audit, settings).users
     finally:
         await engine.dispose()
 
 
+async def create_admin(settings: Settings, name: str, password: str) -> str:
+    asked = NewUserRequest.model_validate({"name": name, "password": password, "role": "admin"})
+    async with _users(settings) as users:
+        return (await users.add(asked.name, Role.ADMIN, asked.password.get_secret_value())).name
+
+
+async def reset(settings: Settings, name: str, password: str) -> str:
+    asked = NewUserRequest.model_validate({"name": name, "password": password, "role": "viewer"})
+    async with _users(settings) as users:
+        given = asked.password.get_secret_value()
+        await users.change(asked.name, password=given, temporary=True, disabled=False)
+        return (await users.reset_two_step(asked.name)).name
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="python -m harness_api.auth")
-    parser.add_argument("command", choices=["create-admin"])
-    parser.parse_args()
+    parser.add_argument("command", choices=["create-admin", "reset"])
+    making = parser.parse_args().command == "create-admin"
     name = input("Name: ")
     # Typed and not an argument, so it is in no shell history and no process list.
     password = getpass.getpass("Password, 12 characters or more: ")
@@ -40,7 +64,7 @@ def main() -> int:
         print("The two passwords differ. Nothing was changed.")
         return 1
     try:
-        made = asyncio.run(create_admin(Settings(), name, password))
+        done = asyncio.run((create_admin if making else reset)(Settings(), name, password))
     except ValidationError as error:
         # Only the reasons: the error itself would repeat what was typed.
         print("; ".join(str(e["msg"]) for e in error.errors(include_input=False)))
@@ -48,7 +72,10 @@ def main() -> int:
     except ApiError as error:
         print(error.message)
         return 1
-    print(f"{made} can sign in as an admin now.")
+    if making:
+        print(f"{done} can sign in as an admin now.")
+    else:
+        print(f"{done} can sign in with this password now, and must choose another one then.")
     return 0
 
 

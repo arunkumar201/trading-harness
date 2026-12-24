@@ -59,7 +59,12 @@ class Settings(BaseSettings):
     # Changing limits or users, or allowing more trading, needs a login younger than this.
     fresh_login_minutes: float = Field(default=5, gt=0)
     login_attempts_per_client: int = Field(default=5, ge=1)  # in 15 minutes
+    login_attempts_per_name: int = Field(default=10, ge=1)  # from all addresses together
     login_attempts_total: int = Field(default=100, ge=1)
+    # Who must use an authenticator app. The others may.
+    two_step_required: Literal["nobody", "admins", "everyone"] = "nobody"
+    # Encrypts the authenticator secrets in the database. Without it they are kept as they are.
+    two_step_secret: SecretStr | None = None
     cors_origins: Annotated[list[str], NoDecode] = [
         "http://localhost:3100",
         "http://127.0.0.1:3100",
@@ -184,11 +189,11 @@ class Settings(BaseSettings):
             raise ValueError("HARNESS_PASSWORD must have at least 12 characters")
         return value
 
-    @field_validator("core_secret")
+    @field_validator("core_secret", "two_step_secret")
     @classmethod
-    def _hard_to_guess(cls, value: SecretStr | None) -> SecretStr | None:
+    def _hard_to_guess(cls, value: SecretStr | None, info: ValidationInfo) -> SecretStr | None:
         if value is not None and len(value.get_secret_value()) < 32:
-            raise ValueError("CORE_SECRET must have at least 32 characters")
+            raise ValueError(f"{str(info.field_name).upper()} must have at least 32 characters")
         return value
 
     @field_validator("web_dist_dir")
@@ -232,6 +237,7 @@ class Settings(BaseSettings):
             self.harness_password,
             self.harness_api_token,
             self.core_secret,
+            self.two_step_secret,
             self.gemini_api_key,
             self.worldmonitor_api_key,
             self.redis_url,

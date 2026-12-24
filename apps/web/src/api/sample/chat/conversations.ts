@@ -64,13 +64,44 @@ export class Conversations {
     return added.id;
   }
 
-  list(): ConversationSummary[] {
-    return this.items.map(({ id, title, created_at, updated_at }) => ({
-      id,
-      title,
-      created_at,
-      updated_at,
-    }));
+  rename(id: string, title: string): ConversationSummary {
+    const { messages: _, ...summary } = this.find(id);
+    const renamed = { ...summary, title: title.trim().replace(/\s+/g, " ").slice(0, 120) };
+    this.items = this.items.map((item) => (item.id === id ? { ...item, ...renamed } : item));
+    this.store.save(this.items);
+    return renamed;
+  }
+
+  remove(id: string): void {
+    this.find(id);
+    this.items = this.items.filter((item) => item.id !== id);
+    this.store.save(this.items);
+  }
+
+  /** Forgets the last question and its answer when a retry asks the same again. */
+  dropLastTurn(id: string, question: string): void {
+    const { messages } = this.find(id);
+    const at = messages.findLastIndex(({ role }) => role === "user");
+    if (messages[at]?.content !== question) return;
+    this.items = this.items.map((item) =>
+      item.id === id ? { ...item, messages: messages.slice(0, at) } : item,
+    );
+  }
+
+  list(search = ""): ConversationSummary[] {
+    const words = search.trim().toLowerCase();
+    const holds = ({ title, messages }: Saved) =>
+      [title, ...messages.map(({ content }) => content)].some((text) =>
+        text.toLowerCase().includes(words),
+      );
+    return this.items
+      .filter((item) => !words || holds(item))
+      .map(({ id, title, created_at, updated_at }) => ({
+        id,
+        title,
+        created_at,
+        updated_at,
+      }));
   }
 
   get(id: string): Conversation {

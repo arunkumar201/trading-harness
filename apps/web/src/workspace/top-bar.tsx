@@ -1,6 +1,7 @@
-import { LayoutDashboardIcon, MoonIcon, SearchIcon, SunIcon } from "lucide-react";
+import { LayoutDashboardIcon, MoonIcon, SearchIcon, SparklesIcon, SunIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { useAssistantView } from "@/features/chat";
 import { SignedInAs } from "@/features/session/signed-in-as";
 import { AccountStrip } from "@/features/trading";
 
@@ -14,6 +15,7 @@ const MODIFIER = navigator.platform.startsWith("Mac") ? "⌘" : "Ctrl ";
 
 export function TopBar() {
   const dark = useDark();
+  const assistant = useAssistantView();
   const setTheme = usePreferences((state) => state.setTheme);
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b bg-card px-2 sm:gap-3 sm:px-3">
@@ -28,6 +30,17 @@ export function TopBar() {
         <SearchIcon aria-hidden />
         <span className="sr-only md:not-sr-only">Search or run</span>
         <kbd className="ml-auto hidden font-sans text-2xs md:inline">{MODIFIER}K</kbd>
+      </Button>
+      <Button
+        variant={assistant.isOpen ? "secondary" : "ghost"}
+        size="sm"
+        // On a phone the room is for Stop trading. The chat panel has a button for the full page there.
+        className="hidden sm:inline-flex"
+        aria-pressed={assistant.isOpen}
+        onClick={assistant.isOpen ? assistant.close : assistant.open}
+      >
+        <SparklesIcon aria-hidden />
+        <span className="sr-only xl:not-sr-only">Assistant</span>
       </Button>
       <StatusMenu />
       <SignedInAs className="hidden max-w-40 truncate whitespace-nowrap sm:block" />

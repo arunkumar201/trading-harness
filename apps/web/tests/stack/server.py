@@ -1,7 +1,8 @@
 """The real API serving the built web app on sample data, for the browser tests.
 
 Prices end on a fixed day, so the run is the same on any date. A test writes a command to stdin:
-``next-session`` closes one more trading day, ``expire`` ages every login past its end.
+``next-session`` closes one more trading day, ``expire`` ages every login past its end, and ``idle``
+leaves each 45 seconds until it ends for lack of use.
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import sys
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import partial
 from pathlib import Path
 
@@ -58,6 +59,13 @@ def obey(provider: Demo, clock: Clock, database: Path) -> None:
         elif command == "expire":
             with sqlite3.connect(database, timeout=10) as db:
                 db.execute("UPDATE login_sessions SET expires_at = '2000-01-01 00:00:00.000000'")
+        elif command == "idle":
+            used = datetime.now(UTC) - timedelta(minutes=59, seconds=15)
+            with sqlite3.connect(database, timeout=10) as db:
+                db.execute(
+                    "UPDATE login_sessions SET last_seen_at = ?",
+                    (used.strftime("%Y-%m-%d %H:%M:%S.%f"),),
+                )
         else:
             raise ValueError(f"unknown command {command}")
         print(f"done {command}", flush=True)

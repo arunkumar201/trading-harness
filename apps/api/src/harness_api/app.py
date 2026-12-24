@@ -15,8 +15,8 @@ from starlette.datastructures import Headers
 from starlette.responses import Response
 from starlette.types import Scope
 
-from harness_api import routes
-from harness_api.auth import Access
+from harness_api import account_routes, routes
+from harness_api.auth import IDLE_HEADER, Access
 from harness_api.context import Caller
 from harness_api.http import RequestMiddleware, install_error_handlers
 from harness_api.metrics import MetricsMiddleware, RequestMetrics
@@ -90,7 +90,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
         allow_origins=settings.cors_origins,
         allow_credentials=True,
         allow_methods=["GET", "POST", "PATCH", "DELETE"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", IDLE_HEADER],
         expose_headers=["Server-Timing", "X-Request-ID"],
     )
     app.add_middleware(MetricsMiddleware, metrics=metrics)
@@ -104,6 +104,7 @@ def create_app(settings: Settings, overrides: Overrides | None = None) -> FastAP
 
     install_error_handlers(app)
     app.include_router(routes.health)
+    app.include_router(account_routes.api)
     app.include_router(routes.api)
     if settings.web_dist_dir is not None:
         app.router.default = WebApp(settings.web_dist_dir)

@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from harness_api.alerts import Alerts, open_alerts
 from harness_api.audit import Audit
 from harness_api.auth import Logins
+from harness_api.auth.account import OwnAccount
 from harness_api.backtest_runs import BacktestRuns, backtest_tools
 from harness_api.backtests import BacktestPool, PooledResearchConnector, ProviderFactory
 from harness_api.bus import RedisBus
@@ -36,6 +37,7 @@ from harness_api.cache import Cache, ComputedCache, MemoryCache, RedisCache
 from harness_api.chat.agent import Agent
 from harness_api.chat.forecast_tool import ForecastConnector
 from harness_api.chat.gate import names_of
+from harness_api.chat.proposals import ProposalConnector
 from harness_api.chat.service import ChatService
 from harness_api.chat.status_tool import ServiceStatusConnector
 from harness_api.context import Caller, caller, set_caller
@@ -85,6 +87,7 @@ class Services:
     sessions: Sessions
     audit: Audit
     logins: Logins
+    account: OwnAccount
     limits: RateLimits
     relay: OutboxRelay | None
     pool: BacktestPool
@@ -245,6 +248,7 @@ async def build_services(
         registry.register(alerts.connector)
     forecasts = ForecastReader(sessions, provider)
     registry.register(ForecastConnector(forecasts))
+    registry.register(ProposalConnector(provider))
     registry.register(ServiceStatusConnector(registry))
 
     runner = ToolRunner(registry)
@@ -287,12 +291,14 @@ async def build_services(
         history_messages=settings.chat_history_messages,
         names=names,
     )
+    logins = Logins(sessions, audit, settings)
     services = Services(
         settings=settings,
         engine=engine,
         sessions=sessions,
         audit=audit,
-        logins=Logins(sessions, audit, settings),
+        logins=logins,
+        account=OwnAccount(sessions, audit, logins),
         limits=limits,
         relay=relay,
         pool=pool,

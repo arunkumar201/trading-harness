@@ -33,7 +33,7 @@ import { dataMeta } from "./market-shapes";
 
 const strategy = oneOf(STRATEGIES);
 
-const metrics = object<BacktestMetrics>({
+export const backtestMetrics = object<BacktestMetrics>({
   net_cagr: nullable(number),
   gross_cagr: nullable(number),
   net_sharpe: nullable(number),
@@ -102,7 +102,7 @@ const report = object<Required<BacktestReport>>({
     costs: oneOf(BROKER_COSTS),
     slippage_bps: number,
   }),
-  metrics,
+  metrics: backtestMetrics,
   costs: object({
     brokerage: number,
     stt: number,
@@ -161,7 +161,15 @@ export const backtestJobs = object<{ jobs: BacktestJob[] }>({
 });
 
 export const backtestRuns = object<{ runs: BacktestRunSummary[] }>({
-  runs: list(object({ id: text, created_at: text, strategy, metrics, synthetic: flag })),
+  runs: list(
+    object({
+      id: text,
+      created_at: text,
+      strategy,
+      metrics: backtestMetrics,
+      synthetic: flag,
+    }),
+  ),
 });
 
 /** The choices of an `enum` that this version knows. */

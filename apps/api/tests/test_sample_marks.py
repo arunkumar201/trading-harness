@@ -27,11 +27,26 @@ NO_PRICES = {
     "GET /api/v1/intelligence/impacts",  # marks its own headlines and stocks: test_api.py
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
+    "PATCH /api/v1/chat/conversations/{conversation_id}",
+    "DELETE /api/v1/chat/conversations/{conversation_id}",
     "GET /api/v1/audit",  # who did what; a price in it is one a person typed, not a market price
     "GET /api/v1/users",
     "POST /api/v1/users",
     "PATCH /api/v1/users/{name}",
     "DELETE /api/v1/users/{name}",
+    "POST /api/v1/session/code",
+    "GET /api/v1/account",
+    "POST /api/v1/account/password",
+    "GET /api/v1/account/sessions",
+    "DELETE /api/v1/account/sessions",
+    "DELETE /api/v1/account/sessions/{session_id}",
+    "POST /api/v1/account/two-step",
+    "POST /api/v1/account/two-step/confirm",
+    "DELETE /api/v1/account/two-step",
+    "POST /api/v1/account/recovery-codes",
+    "GET /api/v1/permissions",
+    "DELETE /api/v1/users/{name}/sessions",
+    "DELETE /api/v1/users/{name}/two-step",
     "GET /api/v1/preferences/layouts",  # panels and chart settings, never a stock
     "POST /api/v1/preferences/layouts",
     "DELETE /api/v1/preferences/layouts",
@@ -62,6 +77,9 @@ NO_PRICE_TOOLS = {
     "get_forecast_scorecard",
     "list_model_states",
     "list_audit_log",
+    # The level is the person's own.
+    "propose_alert",
+    "propose_watchlist_change",
 }
 TOOLS: dict[str, dict[str, Any]] = {
     "list_instruments": {},

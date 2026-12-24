@@ -7,6 +7,7 @@ uv run --all-packages pytest apps/api -m integration
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
@@ -16,6 +17,7 @@ from api_support import PROVIDER, Client, make_provider
 from harness.testing import SessionClock
 from harness_api.app import create_app
 from harness_api.audit import Audit, verify
+from harness_api.auth.two_step import code_at
 from harness_api.db import create_engine, create_sessions, downgrade, migrate
 from harness_api.services import Overrides
 from harness_api.settings import Settings
@@ -293,7 +295,10 @@ async def test_every_table_says_who_may_use_it(owner: AsyncEngine) -> None:
     """
     assert await run(owner, forgotten) is None
     for role in ("harness_core", "harness_worker"):
-        for table in ("users", "login_sessions", "login_attempts", "layouts"):
+        for table in (
+            *("users", "login_sessions", "login_attempts", "login_steps", "recovery_codes"),
+            "layouts",
+        ):
             may_read = f"SELECT has_table_privilege('{role}', '{table}', 'SELECT')"
             assert await run(owner, may_read) is False
 
@@ -362,12 +367,20 @@ async def test_todays_app_works_with_the_rights_of_its_role(
             assert (await client.post("/api/v1/preferences/layouts", json=layout)).is_success
         gone = await client.delete("/api/v1/preferences/layouts", params={"name": "Morning"})
         assert gone.status_code == 204
-        person = {"name": "asha", "role": "admin", "password": password}
+        person = {"name": "asha", "role": "admin", "password": password, "temporary": False}
         assert (await client.post("/api/v1/users", json=person)).status_code == 201
-        assert (await client.patch("/api/v1/users/asha", json={"password": password})).is_success
+        again = {"password": password, "temporary": False}
+        assert (await client.patch("/api/v1/users/asha", json=again)).is_success
         assert (await client.delete("/api/v1/users/asha")).status_code == 409  # the last admin
         named = {"name": "asha", "password": password}
         assert (await client.post("/api/v1/session", json=named)).is_success
         assert (await client.get("/api/v1/session")).json()["name"] == "asha"
+        setup = (await client.post("/api/v1/account/two-step")).json()
+        code = {"code": code_at(setup["secret"], int(time.time()) // 30)}
+        kept = (await client.post("/api/v1/account/two-step/confirm", json=code)).json()
+        assert (await client.post("/api/v1/session", json=named)).status_code == 202
+        spare = {"code": kept["recovery_codes"][0]}
+        assert (await client.post("/api/v1/session/code", json=spare)).status_code == 204
+        assert (await client.delete("/api/v1/account/sessions")).json() == {"ended": 0}
         assert (await client.delete("/api/v1/session")).status_code == 204
     assert await run(owner, "SELECT count(*) FROM audit_log")

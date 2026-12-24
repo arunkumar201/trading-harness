@@ -14,6 +14,8 @@ from harness.risk.state import Actor, ActorKind
 # session: a person who logged in. token: a script. local: this machine, with no login set up.
 # anonymous: only the login endpoints. system: the app itself.
 Kind = Literal["session", "token", "local", "anonymous", "system"]
+# What a person still has to do before their login may do anything else.
+Step = Literal["code", "change_password", "set_up_two_step"]
 
 OWNER = "owner"
 """Whoever runs this app: the login with the password from the settings, or this machine."""
@@ -45,6 +47,7 @@ class Caller:
     trace_id: str = ""
     conversation: str = ""  # set while the chat, and not a button, is acting
     user_id: str = ""  # of the same person. A name can go to someone else later, an id can't
+    step: Step | None = None  # with one of these there is no role, so every other route refuses
 
     @property
     def actor(self) -> str:

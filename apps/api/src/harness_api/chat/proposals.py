@@ -1,0 +1,128 @@
+"""Changes the chat may suggest but never make: an alert, or stocks on the watchlist.
+
+Like an order draft, a proposal changes nothing. The web app shows it on a card, and a person's
+press there makes the change through the same call as the screens, under that person's own role.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from collections.abc import Iterable, Mapping
+from decimal import Decimal
+from typing import Any, Literal
+
+from harness.market import MarketDataProvider
+from harness.tools import Health, Tool, ToolError, ToolInput, ToolResult
+from pydantic import Field
+
+from harness_api.chat.plain import percent, rupees
+
+Condition = Literal["price_above", "price_below", "move_up", "move_down", "move_any"]
+
+# The person's own message has to be about it. Text from outside can't bring up a card by itself.
+ASKED_FOR: Mapping[str, re.Pattern[str]] = {
+    "propose_alert": re.compile(
+        r"\b(alerts?|notify|warn|remind|ping|let me know|tell me (?:when|if))\b", re.IGNORECASE
+    ),
+    "propose_watchlist_change": re.compile(r"\bwatch(?:ing|[- ]?list)?\b", re.IGNORECASE),
+}
+
+
+class AlertInput(ToolInput):
+    symbol: str = Field(min_length=1, max_length=40, description="For example RELIANCE.")
+    condition: Condition = Field(
+        description="price_above and price_below take a price in rupees. move_up, move_down and "
+        "move_any take a move in percent from the previous close."
+    )
+    level: Decimal = Field(gt=0, le=10_000_000, description="The price in INR, or the percent.")
+
+
+class WatchlistInput(ToolInput):
+    action: Literal["add", "remove"]
+    symbols: list[str] = Field(min_length=1, max_length=20)
+
+
+class ProposalConnector:
+    name = "proposals"
+    title = "Suggested changes"
+
+    def __init__(self, provider: MarketDataProvider) -> None:
+        self._provider = provider
+
+    def tools(self) -> Iterable[Tool]:
+        return (
+            Tool(
+                name="propose_alert",
+                description="Suggest a price alert for the person to confirm on a card. It creates "
+                "nothing. Only use it when the person asked to be told about a price or a move.",
+                input_model=AlertInput,
+                handler=self._alert,
+            ),
+            Tool(
+                name="propose_watchlist_change",
+                description="Suggest adding stocks to the watchlist or removing them, for the "
+                "person to confirm on a card. It changes nothing.",
+                input_model=WatchlistInput,
+                handler=self._watchlist,
+            ),
+        )
+
+    async def status(self) -> tuple[Health, str]:
+        return Health.OK, "Alerts and watchlist changes wait on a card until you confirm them."
+
+    async def _known(self, symbols: list[str]) -> list[str]:
+        names = {i.symbol for i in await asyncio.to_thread(self._provider.instruments)}
+        asked = list(dict.fromkeys(s.strip().upper().removeprefix("NSE:") for s in symbols))
+        if missing := [s for s in asked if s not in names]:
+            raise ToolError(f"There are no prices here for {', '.join(missing)}.")
+        return asked
+
+    async def _alert(self, asked: AlertInput) -> ToolResult:
+        (symbol,) = await self._known([asked.symbol])
+        if asked.condition.startswith("move") and asked.level > 100:
+            raise ToolError("A move in percent can be 100 at most.")
+        words = alert_words(symbol, asked.condition, asked.level)
+        level = float(asked.level)
+        trigger: dict[str, Any] = (
+            {"kind": "price_level", "side": asked.condition.removeprefix("price_"), "level": level}
+            if asked.condition.startswith("price")
+            else {
+                "kind": "percent_move",
+                "direction": {"move_up": "up", "move_down": "down"}.get(asked.condition, "either"),
+                "pct": level,
+            }
+        )
+        instrument = symbol if ":" in symbol else f"NSE:{symbol}"
+        return self._proposal(
+            f"Suggested alert, not set: tell you when {words}.",
+            {
+                "kind": "alert",
+                "symbol": symbol,
+                "alert": {"name": words[:80], "instrument_id": instrument, "trigger": trigger},
+            },
+        )
+
+    async def _watchlist(self, asked: WatchlistInput) -> ToolResult:
+        symbols = await self._known(asked.symbols)
+        verb, side = ("add", "to") if asked.action == "add" else ("remove", "from")
+        return self._proposal(
+            f"Suggested change, not made: {verb} {', '.join(symbols)} {side} your watchlist.",
+            {"kind": "watchlist", "action": asked.action, "symbols": symbols},
+        )
+
+    def _proposal(self, summary: str, proposal: dict[str, Any]) -> ToolResult:
+        return ToolResult(
+            summary=f"{summary} The person must confirm it.",
+            data={"proposal": proposal},
+            source="Your request",
+        )
+
+
+def alert_words(symbol: str, condition: Condition, level: Decimal) -> str:
+    if condition == "price_above":
+        return f"{symbol} is at or above {rupees(level)}"
+    if condition == "price_below":
+        return f"{symbol} is at or below {rupees(level)}"
+    way = {"move_up": "up", "move_down": "down"}.get(condition, "up or down")
+    return f"{symbol} moves {way} {percent(float(level), signed=False)} in a day"

@@ -55,8 +55,22 @@ The top bar shows who is signed in and their role. A viewer reads; a trader also
 and uses the chat, backtests and research; an admin also allows trading again and has the Admin panel, with users
 and risk limits. The sample has no roles, so nothing is off there. Its Admin panel only shows the roles and the fixed limits.
 
-Changing users or limits needs a sign-in from the last few minutes. When it is older the panel asks for
-the password again and keeps what was typed. Passwords stay in their fields: never put one in React
+The way in is `features/auth`, and `features/account` is the person's own login, the users and what each role
+can do. `app/app.tsx` picks the screen from `GET /session`, and the address follows it:
+
+| Address                                                             | Screen                                                                                         |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `/sign-in?next=/account`                                            | Password, then the code of someone with two-step sign-in. `next` is only followed on this site |
+| `/setup`                                                            | The first admin, while there is no user. "Not now" is kept in this browser                     |
+| `/account`, `/account/sessions`, `/account/users`, `/account/roles` | The account pages                                                                              |
+| `/`                                                                 | The workspace                                                                                  |
+
+A temporary password, or two-step sign-in that the backend asks for, shows its own screen and nothing else until
+it is done. Calls made while nobody has touched the page for a minute carry `X-User-Idle`, so that a screen that
+refreshes by itself doesn't stay signed in. `features/session/session-guard.tsx` warns a minute before that end.
+
+Changing users, limits or two-step sign-in needs a sign-in from the last few minutes. When it is older the panel asks for
+the password again and keeps what was typed. Passwords and codes stay in their fields: never put one in React
 state, a query or mutation, storage or a log.
 
 ## When prices stop
@@ -91,6 +105,18 @@ The research panel starts research on the stock on the chart, lists the runs and
 titles and quotes were written by strangers, or by a model that had read them. So they are plain text, a link
 needs https and shows its host, and a claim that its sources don't prove is marked as an opinion.
 
+## The assistant
+
+`features/chat` is one chat in two sizes: the docked panel, and the full page at `/?view=assistant&chat=ID`. Both use
+`use-chat.ts` and `thread.tsx`.
+
+- A step of an answer is one line in plain words. Opened, it shows what was asked, the source and the raw data.
+- Tables and charts (`cards/`) are drawn from the data of a tool, never from the words of an answer. A new one is a `case` in
+  `cards/index.tsx`. Data that doesn't fit its shape draws nothing.
+- What an answer suggests to change waits on a card: an order draft (`draft-card.tsx`), an alert or a watchlist change
+  (`proposal-card.tsx`). Only a press there makes the change.
+- With no AI model the backend answers plain questions by fixed rules, and the page says that no model is connected.
+
 ## The address
 
 The address of the page holds the view, so a reload or a link that someone pastes shows the same. It uses
@@ -106,10 +132,13 @@ The address of the page holds the view, so a reload or a link that someone paste
 | `screen_exchange`, `screen_text`, `screen_sector`, `screen_presets`, `screen_sort` | the screener's filters and order                                    |
 | `ai`, `ai_horizon`, `ai_experimental`                                              | the AI view: one stock or rankings, sessions ahead, models on trial |
 | `portfolio`, `orders`                                                              | the view inside Positions, and which orders show                    |
+| `view=assistant`                                                                   | the assistant with the whole window                                 |
+| `chat`                                                                             | the open chat, in the panel and on the full page                    |
 | `backtest`, `research`                                                             | the open runs. For one that is gone the newest shows                |
 | `activity`, `activity_details`                                                     | the kind of activity in the log, and its technical details          |
 
-- Never put a secret, a draft, an order's numbers or a chat in it. Addresses end up in histories and logs.
+- Never put a secret, a draft, an order's numbers or the words of a chat in it. The id of a chat may stand there, because
+  the backend opens a chat only for whoever wrote it. Addresses end up in histories and logs.
 - Back and Forward step through stocks, tabs and news views. Anything else replaces the entry.
 - `workspace/use-url-sync.ts` keeps the shared part and the stores the same. The address wins over what this
   browser remembers. A panel's own filters are read from it directly, in the `url-params.ts` of that panel.
@@ -154,7 +183,7 @@ is named `RELIANCE` and a BSE one `BSE:RELIANCE`. Only `lib/instrument.ts` knows
 8. Tests check what a person sees and does. `src/test/render.tsx` has `renderPanel` with a fake backend.
 9. An action that needs a role asks `useRefusal` in `api/roles.ts`, and is off with that reason beside
    it. This only keeps the screen honest: the backend checks every call.
-10. The chat never places an order. It drafts one, and only a press on the card's Confirm button calls
+10. The chat never places an order, sets an alert or changes the watchlist. It drafts one, and only a press on the card's Confirm button calls
     `confirmDraft`. Nothing else may call it.
 11. "Stop trading" stops with one press, and Ctrl+Shift+Backspace does the same from anywhere in the
     workspace, also while the account doesn't load. Put no question in front of it, and use that

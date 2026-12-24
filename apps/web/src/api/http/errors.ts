@@ -65,6 +65,10 @@ function envelope(body: string): { code: string; message: string } | null {
 /** The ApiError for an answer with an error status. */
 export function fromFailure(status: number, body: string): ApiError {
   const sent = envelope(body);
+  // What was typed is wrong, which says nothing about the session.
+  if (status === 401 && sent && (sent.code === "wrong_password" || sent.code === "wrong_code")) {
+    return new ApiError(sent.code, sent.message, status);
+  }
   if (status === 401) {
     return new ApiError("unauthorized", sent?.message ?? "Sign in to continue.", status);
   }

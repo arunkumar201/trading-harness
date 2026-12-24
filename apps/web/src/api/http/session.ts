@@ -1,16 +1,22 @@
-import { ApiError, type CallOptions } from "../client";
+import { ApiError, type CallOptions, type SignInAnswer } from "../client";
 import { ROLES, type RequestBody, type Session } from "../types";
-import { flag, nullable, object, oneOf, text } from "./decode";
+import { flag, nullable, number, object, oneOf, text } from "./decode";
 import { isStatus } from "./errors";
 import type { Transport } from "./transport";
 
 const PATH = "/api/v1/session";
+const NEXT = ["code", "change_password", "set_up_two_step"] as const;
 const session = object<Session>({
   required: flag,
   authenticated: flag,
   role: nullable(oneOf(ROLES)),
   name: nullable(text),
+  next: nullable(oneOf(NEXT)),
+  setup: nullable(oneOf(["open", "closed"] as const)),
+  seconds_left: nullable(number),
+  idle_seconds_left: nullable(number),
 });
+const secondStep = object({ next: oneOf(["code"] as const) });
 
 export async function getSession(
   transport: Transport,
@@ -29,12 +35,17 @@ export async function getSession(
 }
 
 /** The password is sent once and kept nowhere. The backend answers with an httpOnly cookie. */
-export async function signIn(transport: Transport, password: string, name?: string): Promise<void> {
+export async function signIn(
+  transport: Transport,
+  password: string,
+  name?: string,
+): Promise<SignInAnswer> {
   try {
-    await transport.send(PATH, {
+    const answer = await transport.jsonOrNothing(PATH, secondStep, {
       method: "POST",
       body: (name ? { name, password } : { password }) satisfies RequestBody<"LoginRequest">,
     });
+    return answer?.next;
   } catch (error) {
     if (isStatus(error, 401)) {
       throw new ApiError(

@@ -89,7 +89,7 @@ async function ask(
     ...methods,
   });
   await view.user.type(box(), "/buy TCS 10 limit 3500{Enter}");
-  await screen.findByText("Draft of Buy 10 TCS.");
+  await screen.findByRole("button", { name: /^Checked the order (Drafted|Done)/ });
   return view;
 }
 
@@ -206,6 +206,8 @@ it("works from the keyboard", async () => {
   const confirmDraft = confirms();
   const { user } = await ask({ confirmDraft });
   act(() => screen.getByRole("log").focus());
+  await user.tab();
+  expect(screen.getByRole("button", { name: /^Checked the order/ })).toHaveFocus();
   await user.tab();
   expect(button(/^Confirm/)).toHaveFocus();
   await user.tab();
@@ -339,7 +341,7 @@ async function openLater(draft: OrderDraft) {
   });
   await user.click(screen.getByRole("button", { name: "History" }));
   await user.click(await screen.findByRole("menuitem", { name: /Buy/ }));
-  await screen.findByText("Draft of Buy 10 TCS.");
+  await screen.findByRole("button", { name: /^Checked the order (Drafted|Done)/ });
 }
 
 it("shows an old draft as expired when its chat is opened later", async () => {

@@ -1,8 +1,79 @@
-import { ROLES, type LimitSet, type User } from "../types";
-import { type Decode, list, money, number, object, oneOf, record, text } from "./decode";
+import {
+  ROLES,
+  type LimitSet,
+  type OwnAccount,
+  type OwnSession,
+  type Permission,
+  type TwoStepSetup,
+  type User,
+} from "../types";
+import {
+  type Decode,
+  flag,
+  list,
+  money,
+  nullable,
+  number,
+  object,
+  oneOf,
+  record,
+  text,
+} from "./decode";
 
-export const user = object<User>({ name: text, role: oneOf(ROLES), created_at: text });
+/** A backend from before these fields leaves them out. */
+const since = <T>(decode: Decode<T>, before: T): Decode<T> => {
+  return (value, path) => (value === undefined ? before : decode(value, path));
+};
+
+export const user = object<User>({
+  name: text,
+  role: oneOf(ROLES),
+  created_at: text,
+  disabled: since(flag, false),
+  must_change_password: since(flag, false),
+  two_step: since(flag, false),
+  last_login_at: nullable(text),
+  sessions: since(number, 0),
+});
 export const userList = object({ users: list(user) });
+
+export const ownAccount = object<OwnAccount>({
+  kind: oneOf(["user", "owner", "local"] as const),
+  name: nullable(text),
+  role: nullable(oneOf(ROLES)),
+  created_at: nullable(text),
+  password_set_at: nullable(text),
+  two_step: flag,
+  two_step_required: flag,
+  recovery_codes_left: number,
+});
+export const ownSessions = object({
+  sessions: list(
+    object<OwnSession>({
+      id: text,
+      created_at: text,
+      last_seen_at: text,
+      ends_at: text,
+      client: nullable(text),
+      agent: nullable(text),
+      current: flag,
+    }),
+  ),
+});
+export const endedSessions = object({ ended: number });
+export const twoStepSetup = object<TwoStepSetup>({ secret: text, uri: text });
+export const recoveryCodes = object({ recovery_codes: list(text) });
+export const permissionList = object({
+  permissions: list(
+    object<Permission>({
+      key: text,
+      area: text,
+      label: text,
+      roles: list(oneOf(ROLES)),
+      recent_login: flag,
+    }),
+  ),
+});
 
 const known = object<LimitSet>({
   version: number,

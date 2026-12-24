@@ -15,10 +15,12 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import iter_route_contexts
 from harness.tools import Effect, Tool, ToolInput
 from harness_api.app import create_app
+from harness_api.auth.permissions import PERMISSIONS
 from harness_api.auth.roles import (
     VIEWER_TOOLS,
     RoleCheck,
     require_fresh_login,
+    require_person,
     require_role,
     role_for,
 )
@@ -36,6 +38,7 @@ TOKEN = {"Authorization": "Bearer script-token"}
 ORDER = {"symbol": "ZELQORA", "side": "BUY", "quantity": 1}
 LIMITS = "/api/v1/paper/limits"
 STATE = "/api/v1/paper/trading-state"
+NOTHING_MORE = {"next": None, "setup": None, "seconds_left": None, "idle_seconds_left": None}
 # These answer before anyone has signed in.
 PUBLIC = {
     "GET /healthz",
@@ -44,6 +47,19 @@ PUBLIC = {
     "GET /api/v1/session",
     "POST /api/v1/session",
     "DELETE /api/v1/session",
+    "POST /api/v1/session/code",
+}
+# About the caller's own login. Everyone who is signed in may use them, whatever their role.
+OWN_ACCOUNT = {
+    "GET /api/v1/account",
+    "POST /api/v1/account/password",
+    "GET /api/v1/account/sessions",
+    "DELETE /api/v1/account/sessions",
+    "DELETE /api/v1/account/sessions/{session_id}",
+    "POST /api/v1/account/two-step",
+    "POST /api/v1/account/two-step/confirm",
+    "DELETE /api/v1/account/two-step",
+    "POST /api/v1/account/recovery-codes",
 }
 RUN_TOOL = "POST /api/v1/tools/{name}"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}
@@ -62,7 +78,7 @@ async def people(client: Client) -> dict[str, Client]:
     """One signed-in browser for each role."""
     owner = await sign_in(client)
     for role in ("admin", "trader", "viewer"):
-        person = {"name": f"a-{role}", "role": role, "password": PASSWORD}
+        person = {"name": f"a-{role}", "role": role, "password": PASSWORD, "temporary": False}
         assert (await owner.post("/api/v1/users", json=person)).status_code == 201
     return {
         role: await sign_in(client_for(client), f"a-{role}")
@@ -110,7 +126,11 @@ def roles_in(found: list[Any]) -> list[Role]:
 def test_every_route_names_one_role() -> None:
     found = {name: roles_in(checks) for name, checks in routes().items()}
     assert len(found) > 25
-    assert {name for name, roles in found.items() if not roles} == PUBLIC | ANY_LOGIN
+    assert {name for name, roles in found.items() if not roles} == (
+        PUBLIC | ANY_LOGIN | OWN_ACCOUNT
+    )
+    own = {name for name, checks in routes().items() if require_person in checks}
+    assert own == OWN_ACCOUNT
     assert all(len(roles) <= 1 for roles in found.values())
 
 
@@ -118,7 +138,7 @@ def test_no_write_is_open_to_a_viewer() -> None:
     writes = [
         roles_in(checks)
         for name, checks in routes().items()
-        if name not in PUBLIC | {RUN_TOOL} and not name.startswith(("GET ", "HEAD "))
+        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} and not name.startswith(("GET ", "HEAD "))
     ]
     assert len(writes) > 10
     assert all(Role.VIEWER not in roles for roles in writes)
@@ -133,6 +153,11 @@ def test_what_needs_a_recent_login() -> None:
         "POST /api/v1/users",
         "PATCH /api/v1/users/{name}",
         "DELETE /api/v1/users/{name}",
+        "DELETE /api/v1/users/{name}/sessions",
+        "DELETE /api/v1/users/{name}/two-step",
+        "POST /api/v1/account/two-step",
+        "DELETE /api/v1/account/two-step",
+        "POST /api/v1/account/recovery-codes",
     }
 
 
@@ -150,21 +175,71 @@ async def test_every_write_checks_session_role_and_origin(connect: Connect) -> N
                 continue
             path = re.sub(r"{\w+}", "x", path)
             assert code(await stranger.request(method, path, headers=OWN)) == (401, "unauthorized")
+            if name in OWN_ACCOUNT:
+                foreign = await who["viewer"].request(method, path, headers=FOREIGN)
+                assert code(foreign) == (403, "forbidden") and "another site" in foreign.text
+                continue
             assert code(await who["viewer"].request(method, path)) == (403, "forbidden"), name
             foreign = await who["admin"].request(method, path, headers=FOREIGN)
             assert code(foreign) == (403, "forbidden")
             assert "another site" in foreign.text
 
 
+async def test_every_route_asks_each_role(connect: Connect) -> None:
+    """Every route, called as each role: refused below the role it names and let in from there."""
+    async with connect(harness_password=PASSWORD, research_in_api=False) as client:
+        who = await people(client)
+        asked = 0
+        for name, found in routes().items():
+            method, path = name.split(" ")
+            if not (needed := roles_in(found)) or name == RUN_TOOL:
+                continue
+            path = re.sub(r"{\w+}", "nobody-0", path)
+            for role in Role:
+                allowed = role.covers(needed[0])
+                if allowed and path.endswith("/stream"):
+                    continue  # it would never end. test_auth_streams.py opens them
+                if allowed and name.startswith("POST ") and "kill" not in path:
+                    reply = await who[role].request(method, path, json={"no such field": 1})
+                    assert reply.status_code in (404, 409, 410, 422), (name, role, reply.text)
+                else:
+                    reply = await who[role].request(method, path)
+                refused = reply.status_code == 403 and code(reply)[1] == "forbidden"
+                assert refused is not allowed, (name, role, reply.text)
+                asked += 1
+        assert asked > 120
+
+
+def test_the_permission_list_says_what_the_routes_do() -> None:
+    found = routes()
+    listed = [
+        (route.replace(" ", " /api/v1", 1), one) for one in PERMISSIONS for route in one.routes
+    ]
+    assert len({route for route, _ in listed}) == len(listed)
+    for route, one in listed:
+        assert roles_in(found[route]) == [one.needs], route
+        assert one.recent_login is (require_fresh_login in found[route]), route
+    writes = {
+        name
+        for name in found
+        if name not in PUBLIC | OWN_ACCOUNT | {RUN_TOOL} and not name.startswith(("GET", "HEAD"))
+    }
+    assert writes <= {route for route, _ in listed}
+    assert {route for route in found if "/users" in route} <= {route for route, _ in listed}
+
+
 async def test_a_viewer_reads_and_a_trader_trades(connect: Connect) -> None:
     async with connect(harness_password=PASSWORD) as client:
         who = await people(client)
         viewer, trader = who["viewer"], who["trader"]
-        assert (await viewer.get("/api/v1/session")).json() == {
+        session = (await viewer.get("/api/v1/session")).json()
+        assert session["seconds_left"] > session["idle_seconds_left"]
+        assert session | {"seconds_left": None, "idle_seconds_left": None} == {
             "required": True,
             "authenticated": True,
             "role": "viewer",
             "name": "a-viewer",
+            **NOTHING_MORE,
         }
         assert (await viewer.get("/api/v1/paper/account")).status_code == 200
         assert code(await viewer.get("/api/v1/users")) == (403, "forbidden")
@@ -251,6 +326,8 @@ WRITES: dict[str, dict[str, Any]] = {
     "delete_alert": {},
     "mark_notifications_read": {},
     "list_audit_log": {},
+    "propose_alert": {},
+    "propose_watchlist_change": {},
 }
 
 
@@ -414,9 +491,11 @@ async def test_no_password_or_session_id_is_logged(
     async with connect(harness_password=PASSWORD, log_level="DEBUG") as client:
         await sign_in(client)
         secret, typed = "a quiet new secret", "typed in the wrong box"
-        person = {"name": "asha", "role": "admin", "password": secret}
+        person = {"name": "asha", "role": "admin", "password": secret, "temporary": False}
         assert (await client.post("/api/v1/users", json=person)).status_code == 201
-        await client.patch("/api/v1/users/asha", json={"password": secret + "!"})
+        await client.patch(
+            "/api/v1/users/asha", json={"password": secret + "!", "temporary": False}
+        )
         await client.post("/api/v1/users", json={"name": "x", "role": "none", "password": typed})
         for body in ({"name": typed, "password": typed}, {"name": "asha", "password": typed}):
             assert (await client.post("/api/v1/session", json=body)).status_code == 401

@@ -1,0 +1,450 @@
+"""Answers a plain question with no language model: fixed rules pick the tools and word the result.
+
+Every figure comes from a tool result of this turn. Text that strangers wrote, such as a headline,
+is never repeated in the answer. The app shows it on the card of its tool, as plain text.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections.abc import Callable, Sequence
+from typing import Any
+
+from harness.tools import ToolResult
+
+from harness_api.chat.gate import OrderRequest
+from harness_api.chat.plain import READING, day, moment, percent, rupees, tidy
+from harness_api.chat.turn import Call, Turn
+from harness_api.chat.understand import Request, read_request
+
+NO_MODEL = (
+    "No AI model is connected, so I answer with fixed rules over this app's own data. "
+    "To get free conversation, an administrator sets `GEMINI_API_KEY` in the `.env` file."
+)
+CAN_ASK = """Things you can ask in plain words:
+
+- **Market**: "How is the market today?", "Which stocks look strongest?"
+- **One stock**: "What speaks for and against SYMBOL?", "Is there a forecast for SYMBOL?"
+- **Compare**: "Compare SYMBOL and SYMBOL"
+- **Your account**: "How is my portfolio doing?"
+- **Work for you**: "Research SYMBOL", "Backtest momentum and mean reversion"
+- **Changes you confirm on a card**: "Buy 10 SYMBOL", "Alert me when SYMBOL goes above 120", \
+"Add SYMBOL to my watchlist"
+
+Type `/` to see short commands."""
+NOT_ADVICE = "This describes past prices. It is not a forecast or advice."
+
+# These answers hold no price, so an age or a mark of sample data would be about nothing.
+_NO_FIGURES = frozenset(
+    ("research", "research_runs", "alert", "alerts", "watchlist", "cancel", "services")
+)
+
+Results = dict[str, list[ToolResult]]
+
+
+async def answer(turn: Turn, earlier: Sequence[str]) -> None:
+    request = read_request(turn.message, turn.gate.names, turn.gate, earlier)
+    if request.topic == "order":
+        await _draft_orders(turn, list(turn.gate.orders))
+        return
+    if (words := _WORDS_ONLY.get(request.topic)) is not None:
+        turn.say(words(request))
+        return
+    outcomes = await turn.run_all(
+        [Call(uuid.uuid4().hex, name, arguments) for name, arguments in request.calls]
+    )
+    results: Results = {}
+    problems: list[str] = []
+    for (name, _), outcome in zip(request.calls, outcomes, strict=True):
+        if isinstance(outcome, ToolResult):
+            results.setdefault(name, []).append(outcome)
+        elif str(outcome) not in problems:
+            problems.append(str(outcome))
+    if not results:
+        turn.say("\n\n".join(problems))
+        return
+    said = _TOPICS.get(request.topic, _summaries)(request, results)
+    found = [result for of_one in results.values() for result in of_one]
+    parts = [said, *(f"One step didn't work: {problem}" for problem in problems)]
+    if request.topic not in _NO_FIGURES:
+        parts.append(footer(found))
+    turn.say("\n\n".join(part for part in parts if part))
+
+
+def footer(results: Sequence[ToolResult]) -> str:
+    """How old the figures are, and whether they are made up."""
+    times = [result.as_of for result in results if result.as_of]
+    oldest = min(times, key=lambda at: at[:10]) if times else None
+    age = f"Figures as of {moment(oldest)}." if oldest else ""
+    demo = "This is synthetic demo data, not a real market." if _made_up(results) else ""
+    return " ".join(part for part in (age, demo) if part)
+
+
+def _made_up(results: Sequence[ToolResult]) -> bool:
+    return any(result.synthetic for result in results)
+
+
+async def _draft_orders(turn: Turn, orders: list[OrderRequest]) -> None:
+    calls = []
+    for order in orders[:5]:
+        if order.words & {"stop", "sl", "trigger"} or len(order.prices) > 1:
+            continue
+        arguments: dict[str, Any] = {
+            "symbol": order.symbol,
+            "side": order.side,
+            "quantity": order.quantity,
+        }
+        if order.prices:
+            arguments |= {"order_type": "LIMIT", "price": order.prices[0]}
+        calls.append(Call(uuid.uuid4().hex, "draft_paper_order", arguments))
+    if not calls:
+        turn.say("Use the Trade panel for a stop-loss order. I can draft market and limit orders.")
+        return
+    outcomes = await turn.run_all(calls)
+    drafted = [outcome for outcome in outcomes if isinstance(outcome, ToolResult)]
+    parts = [draft_words(result) for result in drafted]
+    parts += [str(outcome) for outcome in outcomes if not isinstance(outcome, ToolResult)]
+    if len(calls) < len(orders):
+        parts.append("I left out the rest. Use the Trade panel for those.")
+    turn.say("\n\n".join([*parts, footer(drafted)]).strip())
+
+
+def draft_words(result: ToolResult) -> str:
+    draft = result.data["draft"]
+    ticket = draft["ticket"]
+    price = f" at {rupees(ticket['price'])} or better" if ticket.get("price") else ""
+    return (
+        f"I drafted a paper order to {ticket['side'].lower()} {ticket['quantity']} "
+        f"{ticket['symbol']}{price}, about {rupees(draft['estimated_value'])} plus "
+        f"{rupees(draft['estimated_charges'])} in charges. It is not placed. Check the card and "
+        "confirm it there to place it. It then waits for the next session's close."
+    )
+
+
+def _name(result: ToolResult) -> str:
+    return str(result.data["analysis"]["instrument"]).removeprefix("NSE:")
+
+
+def _now(found: dict[str, Any], symbol: str) -> str:
+    move = found.get("change_pct")
+    way = ""
+    if move is not None:
+        size = percent(move, signed=False)
+        way = f", {'up' if move > 0 else 'down'} {size}" if round(move, 2) else ", unchanged"
+        way += " from the last close"
+    return f"**{symbol}** is at {rupees(found['price'])}{way}."
+
+
+def _signal(technicals: dict[str, Any] | None) -> str:
+    if technicals is None:
+        return "too little history to score"
+    return READING[technicals["signal"]]
+
+
+def _stock(request: Request, results: Results) -> str:
+    """The points for and against, in the order a careful reader wants them."""
+    symbol = request.stocks[0]
+    parts: list[str] = []
+    up: list[str] = []
+    against: list[str] = []
+    unknown: list[str] = []
+    if live := results.get("get_live_analysis"):
+        found = live[0].data["analysis"]
+        technicals = found["technicals"]
+        parts.append(_now(found, symbol))
+        if technicals is None:
+            unknown.append("There is too little price history to judge the trend.")
+        else:
+            parts[0] += (
+                f" The technical score is {technicals['score']} of 100, "
+                f"{_signal(technicals)}, with the trend {technicals['trend'].replace('_', ' ')}."
+            )
+            up += technicals["reasons"]
+            against += technicals["risks"]
+            for item in technicals["checklist"]:
+                if item["passed"] is None:
+                    unknown.append(f"{item['check']}: can't be judged from this data.")
+                else:
+                    (up if item["passed"] else against).append(
+                        f"{item['check']}: {'yes' if item['passed'] else 'no'}."
+                    )
+    if history := results.get("get_price_history"):
+        bars = history[0].data["bars"]
+        change = (bars[-1]["close"] / bars[0]["close"] - 1) * 100 if bars[0]["close"] else 0.0
+        words = f"The price moved {percent(change)} since {day(bars[0]['date'])}."
+        (up if change > 0 else against).append(words)
+    if forecast := results.get("get_stock_forecast"):
+        if forecast[0].data["forecasts"]:
+            parts.append(tidy(forecast[0].summary))
+        else:
+            unknown.append("What it may do next: no tested model has saved a forecast for it.")
+    if news := results.get("get_stock_news"):
+        count = len(news[0].data["news"])
+        close = sum(item["level"] == "company" for item in news[0].data["news"])
+        if count:
+            unknown.append(
+                f"What the news means: {count} headlines may matter, {close} of them about the "
+                "company itself. Read them on the card."
+            )
+    for heading, lines in (
+        ("For it", up),
+        ("Against it", against),
+        ("Not known", unknown),
+    ):
+        if lines:
+            parts.append("\n".join([f"**{heading}**", "", *(f"- {line}" for line in lines)]))
+    return "\n\n".join([*parts, NOT_ADVICE])
+
+
+def _compare(request: Request, results: Results) -> str:
+    scored = [r for r in results.get("get_live_analysis", []) if r.data["analysis"]["technicals"]]
+    scored.sort(key=lambda r: r.data["analysis"]["technicals"]["score"], reverse=True)
+    if not scored:
+        return "There is too little price history to compare them."
+    lines = [
+        f"- {_now(r.data['analysis'], _name(r))} "
+        f"Technical score {r.data['analysis']['technicals']['score']} of 100, "
+        f"{_signal(r.data['analysis']['technicals'])}."
+        for r in scored
+    ]
+    scores = {r.data["analysis"]["technicals"]["score"] for r in scored}
+    first = (
+        "They have the same technical score."
+        if len(scores) == 1 and len(scored) > 1
+        else f"**{_name(scored[0])}** has the higher technical score now."
+    )
+    return "\n\n".join([first, "\n".join(lines), NOT_ADVICE])
+
+
+def _price(request: Request, results: Results) -> str:
+    parts = []
+    if quote := results.get("get_quote"):
+        parts.append(_now(quote[0].data, request.stocks[0]))
+    if history := results.get("get_price_history"):
+        parts.append(tidy(history[0].summary))
+    return " ".join(parts)
+
+
+def _forecast(request: Request, results: Results) -> str:
+    symbol = request.stocks[0]
+    parts = []
+    if found := results.get("get_stock_forecast"):
+        parts.append(
+            tidy(found[0].summary)
+            if found[0].data["forecasts"]
+            else f"No forecast is saved for {symbol}. This app shows a chance only when a tested "
+            "model gave one, so I won't guess."
+        )
+    if live := results.get("get_live_analysis"):
+        analysis = live[0].data["analysis"]
+        parts.append(
+            f"{_now(analysis, symbol)} Its prices give "
+            f"{_signal(analysis['technicals'])}. {NOT_ADVICE}"
+        )
+    return "\n\n".join(parts)
+
+
+def _stock_news(request: Request, results: Results) -> str:
+    symbol = request.stocks[0]
+    counts = [
+        (len(found[0].data[key]), what)
+        for name, key, what in (
+            ("get_stock_news", "news", "headlines that may matter"),
+            ("get_company_announcements", "announcements", "company announcements"),
+            ("get_event_impacts", "events", "headlines that a rule links to it"),
+        )
+        if (found := results.get(name))
+    ]
+    listed = ", ".join(f"{count} {what}" for count, what in counts)
+    return (
+        f"I found this for {symbol}: {listed}. Other people wrote these texts, so I list them as "
+        "they are and don't judge them."
+    )
+
+
+def _news(request: Request, results: Results) -> str:
+    return (
+        f"{tidy(results['get_event_impacts'][0].summary)} The card lists each headline, the "
+        "stocks it could touch, and why."
+    )
+
+
+def _market(request: Request, results: Results) -> str:
+    parts = []
+    if overview := results.get("get_market_overview"):
+        breadth = overview[0].data["breadth"]
+        rose, fell = breadth["advances"], breadth["declines"]
+        mood = "More stocks rose than fell" if rose > fell else "More stocks fell than rose"
+        if rose == fell:
+            mood = "As many stocks rose as fell"
+        sectors = overview[0].data["sectors"]
+        text = f"{mood}: **{rose} up, {fell} down**."
+        if len(sectors) > 1:
+            best, worst = sectors[0], sectors[-1]
+            text += (
+                f" {best['sector']} did best ({percent(best['change_pct'])}) and "
+                f"{worst['sector']} worst ({percent(worst['change_pct'])})."
+            )
+        parts.append(text)
+    if regime := results.get("get_market_regime"):
+        parts.append(tidy(regime[0].summary))
+    return "\n\n".join(parts)
+
+
+def _scan(request: Request, results: Results) -> str:
+    result = results["scan_live_analysis"][0]
+    rows = result.data["rows"]
+    if not rows:
+        return (
+            "No stock is being followed live now, so I can rank nothing. Ask about one stock, "
+            "or open the Screener."
+        )
+    weak = request.calls[0][1]["order"] == "lowest"
+    top = ", ".join(f"{r['instrument'].removeprefix('NSE:')} ({r['score']})" for r in rows[:3])
+    kind = "weakest" if weak else "strongest"
+    return f"The {kind} technical scores now: **{top}**. The card has the rest. {NOT_ADVICE}"
+
+
+def _portfolio(request: Request, results: Results) -> str:
+    if not (found := results.get("get_paper_account")):
+        return _summaries(request, results)
+    account = found[0].data
+    profit = float(account["equity"]) - float(account["starting_cash"])
+    change = (
+        "unchanged since the start"
+        if round(profit, 2) == 0
+        else f"{rupees(profit, signed=True)} since the start"
+    )
+    held, waiting = len(account["positions"]), _open_orders(account)
+    text = (
+        f"Your paper account is worth **{rupees(account['equity'])}**, {change}, with "
+        f"{rupees(account['cash'])} in cash. You hold {_count(held, 'stock')} and have "
+        f"{_count(len(waiting), 'order')} waiting."
+    )
+    if account["trading_state"] != "ACTIVE":
+        stopped = account["trading_state"] == "HALTED"
+        text += " Trading is stopped now." if stopped else " Only sells are allowed now."
+    return text
+
+
+def _open_orders(account: dict[str, Any]) -> list[dict[str, Any]]:
+    return [order for order in account["orders"] if order["status"] in ("OPEN", "PARTIAL")]
+
+
+def _count(count: int, thing: str) -> str:
+    return f"{count or 'no'} {thing}{'' if count == 1 else 's'}"
+
+
+def _cancel(request: Request, results: Results) -> str:
+    waiting = _open_orders(results["get_paper_account"][0].data)
+    if not waiting:
+        return "You have no order waiting, so there is nothing to cancel."
+    lines = [
+        f"- {order['side'].capitalize()} {order['quantity']} {order['symbol']}: "
+        f"type `/cancel {order['id']}`"
+        for order in waiting[:10]
+    ]
+    return "\n".join(["I cancel an order only when you name it:", "", *lines])
+
+
+def _backtest(request: Request, results: Results) -> str:
+    runs = results["run_backtest"]
+    lines = [f"- {tidy(run.summary)}" for run in runs]
+    spec = runs[0].data["spec"]
+    setup = (
+        f"Settings: the top {spec['top_n']} stocks by the last {spec['lookback']} sessions, "
+        f"changed every {spec['rebalance_days']} sessions, after Indian charges. Change them in "
+        "the Backtests panel. Past results say nothing sure about the future."
+    )
+    return "\n\n".join(["\n".join(lines) if len(lines) > 1 else lines[0][2:], setup])
+
+
+def _research(request: Request, results: Results) -> str:
+    started = [str(arguments["symbol"]) for _, arguments in request.calls][
+        : len(results["start_research"])
+    ]
+    return (
+        f"Research on {' and '.join(started)} has started. The card shows its progress, and the "
+        "report when it is done. You can go on asking in the meantime."
+    )
+
+
+def _research_runs(request: Request, results: Results) -> str:
+    count = len(results["list_research_runs"][0].data["runs"])
+    return f"You have {_count(count, 'research run')}." + (" Open one to read it." if count else "")
+
+
+def _alerts(request: Request, results: Results) -> str:
+    count = len(results["list_alerts"][0].data["alerts"])
+    hint = ' To add one, write for example "alert me when SYMBOL goes above 120".'
+    return f"There {'is' if count == 1 else 'are'} {_count(count, 'alert')}.{'' if count else hint}"
+
+
+def _proposal(request: Request, results: Results) -> str:
+    kind = next(iter(results.values()))[0].data["proposal"]["kind"]
+    if kind == "alert":
+        return "Nothing is set yet. Check the alert on the card and press Set alert."
+    return "Nothing is changed yet. Check the card and press the button to change your watchlist."
+
+
+def _services(request: Request, results: Results) -> str:
+    services = results["get_service_status"][0].data["services"]
+    lines = [f"- **{s['title']}**: {tidy(s['detail'])}" for s in services]
+    return "\n".join(["This is connected:", "", *lines])
+
+
+def _summaries(request: Request, results: Results) -> str:
+    return " ".join(tidy(result.summary) for found in results.values() for result in found)
+
+
+def _unclear_order(request: Request) -> str:
+    symbol = request.stocks[0] if request.stocks else "SYMBOL"
+    return (
+        "I drafted nothing, because I couldn't read the order for sure. Name the stock and the "
+        f'number of shares, for example "buy 10 {symbol}" or "buy 10 {symbol} at 120".'
+    )
+
+
+def _unclear_alert(request: Request) -> str:
+    symbol = request.stocks[0] if request.stocks else "SYMBOL"
+    return (
+        "Name one stock and a price or a move, for example "
+        f'"alert me when {symbol} goes above 120" or "alert me when {symbol} falls 3%".'
+    )
+
+
+_WORDS_ONLY: dict[str, Callable[[Request], str]] = {
+    "help": lambda _: f"{NO_MODEL}\n\n{CAN_ASK}",
+    "model": lambda _: f"I am the assistant of this app, not a person. {NO_MODEL}",
+    "unknown": lambda _: f"I can't answer that. {NO_MODEL}\n\n{CAN_ASK}",
+    "unknown_stock": lambda request: (
+        f"I have no prices for {request.stocks[0]}, so I can't say anything about it. "
+        "Search for a stock with Ctrl K to see which ones are here."
+    ),
+    "order_unclear": _unclear_order,
+    "alert_unclear": _unclear_alert,
+    "watchlist_unclear": lambda _: (
+        'Name the stock, for example "add SYMBOL to my watchlist" or '
+        '"remove SYMBOL from my watchlist".'
+    ),
+}
+
+_TOPICS: dict[str, Callable[[Request, Results], str]] = {
+    "stock": _stock,
+    "compare": _compare,
+    "price": _price,
+    "forecast": _forecast,
+    "stock_news": _stock_news,
+    "news": _news,
+    "market": _market,
+    "scan": _scan,
+    "portfolio": _portfolio,
+    "cancel": _cancel,
+    "backtest": _backtest,
+    "research": _research,
+    "research_runs": _research_runs,
+    "alert": _proposal,
+    "watchlist": _proposal,
+    "alerts": _alerts,
+    "services": _services,
+}
