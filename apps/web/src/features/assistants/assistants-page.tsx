@@ -5,7 +5,7 @@ import { useApi } from "@/api/context";
 import { keys, useMcpKeys } from "@/api/queries";
 import { useRefusal } from "@/api/roles";
 import type { McpKey, NewMcpKey } from "@/api/types";
-import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
+import { ErrorState, LoadingState } from "@/components/panel-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -18,12 +18,8 @@ import { NewKeyBox } from "./new-key-box";
 const MOST_LETTERS = 60;
 
 export function AssistantsPage() {
+  // Whoever can't make a key can still see and remove the ones they made before.
   const refusal = useRefusal("trader", "Making a key for an assistant");
-  if (refusal) return <EmptyState title="For traders and admins only">{refusal}</EmptyState>;
-  return <Assistants />;
-}
-
-function Assistants() {
   const api = useApi();
   const id = useId();
   const queries = useQueryClient();
@@ -70,35 +66,39 @@ function Assistants() {
           nothing.
         </p>
       )}
-      <section aria-label="A new key" className="grid gap-3 rounded-lg border bg-card p-4 sm:p-5">
-        <div className="grid gap-1">
-          <h2 className="font-medium">A new key</h2>
-          <p className="max-w-prose text-muted-foreground">
-            Make one for each assistant, so that you can remove one and keep the rest. Whoever has a
-            key can read as you.
-          </p>
-        </div>
-        <form onSubmit={(event) => void create(event)} className="flex flex-wrap items-end gap-3">
-          <div className="grid gap-1.5">
-            <Label htmlFor={id}>Which assistant is it for?</Label>
-            <Input
-              id={id}
-              name="name"
-              required
-              pattern=".*\S.*"
-              title="A name of your own, such as Laptop"
-              maxLength={MOST_LETTERS}
-              autoComplete="off"
-              className="h-8 w-72 max-w-full"
-            />
+      {refusal ? (
+        <p className="max-w-prose">{refusal}</p>
+      ) : (
+        <section aria-label="A new key" className="grid gap-3 rounded-lg border bg-card p-4 sm:p-5">
+          <div className="grid gap-1">
+            <h2 className="font-medium">A new key</h2>
+            <p className="max-w-prose text-muted-foreground">
+              Make one for each assistant, so that you can remove one and keep the rest. Whoever has
+              a key can read as you. Changing your password removes your keys.
+            </p>
           </div>
-          <Button ref={button} type="submit" size="sm" disabled={action.busy}>
-            Make a key
-          </Button>
-        </form>
-        <ActionResult action={action} button={button} />
-        {made && <NewKeyBox key={made.id} made={made} onClose={() => setMade(null)} />}
-      </section>
+          <form onSubmit={(event) => void create(event)} className="flex flex-wrap items-end gap-3">
+            <div className="grid gap-1.5">
+              <Label htmlFor={id}>Which assistant is it for?</Label>
+              <Input
+                id={id}
+                name="name"
+                required
+                pattern=".*\S.*"
+                title="A name of your own, such as Laptop"
+                maxLength={MOST_LETTERS}
+                autoComplete="off"
+                className="h-8 w-72 max-w-full"
+              />
+            </div>
+            <Button ref={button} type="submit" size="sm" disabled={action.busy}>
+              Make a key
+            </Button>
+          </form>
+          <ActionResult action={action} button={button} />
+          {made && <NewKeyBox key={made.id} made={made} onClose={() => setMade(null)} />}
+        </section>
+      )}
       <p
         ref={status}
         tabIndex={-1}

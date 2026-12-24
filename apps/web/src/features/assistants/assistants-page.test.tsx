@@ -81,7 +81,12 @@ it("asks to sign in again, and keeps the name that was typed", async () => {
   expect(screen.getByLabelText("Which assistant is it for?")).toHaveValue("Laptop");
 });
 
-it("asks for no keys for a viewer", async () => {
-  renderPanel(<AssistantsPage />, signedInAs("viewer"));
-  expect(await screen.findByText("For traders and admins only")).toBeVisible();
+it("lets a viewer see their keys and make none", async () => {
+  renderPanel(<AssistantsPage />, {
+    ...signedInAs("viewer"),
+    listMcpKeys: async () => ({ path: "/api/v1/mcp", keys: [] }),
+  });
+  expect(await screen.findByText(/Making a key for an assistant needs/)).toBeVisible();
+  expect(await screen.findByText("You have no key yet.")).toBeVisible();
+  expect(screen.queryByLabelText("Which assistant is it for?")).toBeNull();
 });

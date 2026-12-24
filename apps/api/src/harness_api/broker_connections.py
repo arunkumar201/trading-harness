@@ -107,12 +107,8 @@ class BrokerConnections:
         login = await broker.exchange(code)
         sealed = vault.close({"token": login.token.get_secret_value()}, _bound(broker_id))
         async with self._sessions.begin() as session:
-            await self._audit.add(
-                session,
-                "broker.connect",
-                target=broker_id,
-                after={"account": login.account_label},
-            )
+            # Not which account: admins read the log, and a connection is its owner's alone.
+            await self._audit.add(session, "broker.connect", target=broker_id)
             await session.execute(
                 update(BrokerConnectionRow)
                 .where(*_mine(broker_id))

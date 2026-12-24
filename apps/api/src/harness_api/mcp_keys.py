@@ -124,7 +124,10 @@ class McpKeys:
                     user = await session.get(UserRow, row.user_id)
         if row is None or row.expires_at <= now:
             raise _refused()
-        if row.user_id is not None and not self._still_allowed(user):
+        if row.user_id is None:
+            if not await self._logins.owner_still_signs_in():
+                raise _refused()
+        elif not self._still_allowed(user):
             raise _refused()
         organisation = await self._logins.organisations.by_id(row.organisation_id)
         if organisation is None or organisation.suspended_at is not None:

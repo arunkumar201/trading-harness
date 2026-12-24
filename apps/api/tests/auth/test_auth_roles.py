@@ -79,7 +79,13 @@ OWN_ACCOUNT = {
     "POST /api/v1/account/close",
 }
 # What a viewer writes that isn't about their login: the stocks they watch, and closing the guide.
-VIEWER_WRITES = {"POST /api/v1/preferences/watchlist", "POST /api/v1/guide"}
+VIEWER_WRITES = {
+    "POST /api/v1/preferences/watchlist",
+    "POST /api/v1/guide",
+    # Ending what is their own: whoever is made a viewer must still be able to.
+    "DELETE /api/v1/brokers/{broker}",
+    "DELETE /api/v1/mcp-keys/{key_id}",
+}
 # Opens with a person's own key and no session, and only reads: tested in test_mcp.py.
 MCP = "POST /api/v1/mcp"
 RUN_TOOL = "POST /api/v1/tools/{name}"

@@ -658,7 +658,7 @@ an order. The only brokers are practice ones inside the app (`practice` for Indi
 | `DELETE /api/v1/brokers/{broker}` | | `Brokers`; 404 when it isn't connected |
 | `GET /api/v1/brokers/{broker}/portfolio` | | `{"holdings":[{"symbol","market","asset_type":"equity\|etf\|currency_future","currency","quantity","multiplier","average_price","last_price","value","profit"}],"cash":[{"currency","amount"}],"as_of"}`. Amounts are text and stay in their own currency. 409 when a login is needed: each day's ends at 06:00 India time |
 | `GET /api/v1/mcp-keys` | | `Keys = {"path":"/api/v1/mcp","keys":[{"id","name","created_at","expires_at","last_used_at"}]}` |
-| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days |
+| `POST /api/v1/mcp-keys` | `{"name"}` | 201, one key with `"key"` and `"path"`; the key is shown this once. Fresh login. At most 10, each for 90 days. A password change, a forced sign-out or turning the account off removes them |
 | `DELETE /api/v1/mcp-keys/{id}` | | `Keys` |
 | `POST /api/v1/mcp` | MCP (JSON-RPC, streamable HTTP, stateless) | Opens with `Authorization: Bearer <key>` and nothing else. Offers the tools that only read, `get_broker_holdings` among them, as its maker. At most 60 tool calls a minute |
 

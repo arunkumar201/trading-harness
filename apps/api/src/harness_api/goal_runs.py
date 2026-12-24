@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Any
 
@@ -91,6 +91,7 @@ class GoalRuns:
         *,
         seconds: float,
         needs_two_step: Callable[[Role], bool],
+        owner_allowed: Callable[[], Awaitable[bool]],
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         """``make_agent`` is None without an AI model. ``seconds`` is the most one run takes."""
@@ -101,6 +102,7 @@ class GoalRuns:
         self._make_agent = make_agent
         self._seconds = seconds
         self._needs_two_step = needs_two_step
+        self._owner_allowed = owner_allowed
         self._clock = clock
 
     async def job(self, run: Run) -> None:
@@ -141,6 +143,8 @@ class GoalRuns:
             if scheduled and goal.paused_at is not None:
                 return None
             name = ""
+            if goal.user_id is None and not await self._owner_allowed():
+                return None
             if goal.user_id is not None:
                 # Only these columns: the worker's own database login may read no others.
                 user = (

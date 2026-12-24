@@ -82,9 +82,9 @@ export function BrokerCard({ broker, mayChange }: { broker: Broker; mayChange: b
             {broker.markets.join(", ")}. In {broker.currencies.join(" and ")}.
           </p>
         </div>
-        {mayChange && (
+        {(mayChange || state === "connected" || state === "login_needed") && (
           <div className="flex flex-wrap gap-2">
-            {state !== "connected" && (
+            {mayChange && state !== "connected" && (
               <Button ref={button} size="sm" disabled={action.busy} onClick={() => void connect()}>
                 {state === "login_needed" ? "Log in for today" : "Connect"}
               </Button>

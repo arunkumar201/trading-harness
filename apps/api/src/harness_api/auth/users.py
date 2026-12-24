@@ -290,11 +290,10 @@ class Users:
             await session.execute(delete(WatchlistRow).where(WatchlistRow.owner == user.id))
             await session.execute(delete(GuideRow).where(GuideRow.owner == user.id))
             await session.execute(delete(GoalRow).where(GoalRow.owner_id == user.id))
-            # Their brokers and the keys of their assistants end with the login.
+            # Their brokers end with the login. The keys of their assistants went with the sessions.
             await session.execute(
                 delete(BrokerConnectionRow).where(BrokerConnectionRow.owner_id == user.id)
             )
-            await session.execute(delete(McpKeyRow).where(McpKeyRow.owner_id == user.id))
             await session.execute(
                 delete(CompanyIdentityRow).where(CompanyIdentityRow.user_id == user.id)
             )
@@ -354,7 +353,9 @@ class Users:
         return user
 
     async def end_sessions(self, session: AsyncSession, user_id: str) -> None:
-        """Also a sign-in that waits for its second step."""
+        """Also a sign-in that waits for its second step, and the keys of their assistants: whoever
+        had a session could have made one."""
+        await session.execute(delete(McpKeyRow).where(McpKeyRow.user_id == user_id))
         await session.execute(delete(LoginSessionRow).where(LoginSessionRow.user_id == user_id))
         await session.execute(delete(LoginStepRow).where(LoginStepRow.user_id == user_id))
 

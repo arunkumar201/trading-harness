@@ -59,7 +59,7 @@ async def finish_broker_login(
 @api.delete(
     "/brokers/{broker}",
     response_model=schemas.BrokerList,
-    dependencies=[TRADER],
+    dependencies=[VIEWER],
     tags=[BROKERS],
 )
 async def disconnect_broker(app: App, broker: Id) -> Response:
@@ -80,7 +80,8 @@ async def broker_portfolio(app: App, broker: Id) -> Response:
     return json_response(await app.brokers.portfolio(broker))
 
 
-@api.get("/mcp-keys", response_model=schemas.McpKeyList, dependencies=[TRADER], tags=[KEYS])
+# Seeing and removing your own is for every role: whoever is made a viewer must be able to.
+@api.get("/mcp-keys", response_model=schemas.McpKeyList, dependencies=[VIEWER], tags=[KEYS])
 async def mcp_keys(app: App) -> Response:
     return json_response(await app.mcp_keys.view())
 
@@ -99,7 +100,7 @@ async def create_mcp_key(app: App, body: schemas.McpKeyRequest) -> Response:
 
 
 @api.delete(
-    "/mcp-keys/{key_id}", response_model=schemas.McpKeyList, dependencies=[TRADER], tags=[KEYS]
+    "/mcp-keys/{key_id}", response_model=schemas.McpKeyList, dependencies=[VIEWER], tags=[KEYS]
 )
 async def revoke_mcp_key(app: App, key_id: Id) -> Response:
     await app.mcp_keys.revoke(key_id)

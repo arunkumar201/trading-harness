@@ -122,9 +122,16 @@ PERMISSIONS: tuple[Permission, ...] = (
     Permission(
         "broker.read",
         "Your brokers and assistants",
-        "See your own connected brokers, and let your own assistant read",
+        "See and disconnect your own brokers, and let or stop your assistant reading",
         _V,
-        ("GET /brokers", "GET /brokers/{broker}/portfolio", "POST /mcp"),
+        (
+            "GET /brokers",
+            "GET /brokers/{broker}/portfolio",
+            "DELETE /brokers/{broker}",
+            "GET /mcp-keys",
+            "DELETE /mcp-keys/{key_id}",
+            "POST /mcp",
+        ),
     ),
     Permission(
         "broker.connect",
@@ -135,16 +142,11 @@ PERMISSIONS: tuple[Permission, ...] = (
         recent_login=True,
     ),
     Permission(
-        "broker.disconnect",
+        "broker.finish",
         "Your brokers and assistants",
-        "Finish a broker login, disconnect, and see or remove your keys",
+        "Finish a broker login",
         _T,
-        (
-            "POST /brokers/{broker}/callback",
-            "DELETE /brokers/{broker}",
-            "GET /mcp-keys",
-            "DELETE /mcp-keys/{key_id}",
-        ),
+        ("POST /brokers/{broker}/callback",),
     ),
     Permission(
         "layout.save",

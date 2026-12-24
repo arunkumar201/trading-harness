@@ -117,3 +117,34 @@ async def test_a_key_runs_out(connect: Connect) -> None:
         assert (await rpc(client, key, "tools/list")).status_code == 200
         await age(client, McpKeyRow, "expires_at", timedelta(days=91))
         assert code(await rpc(client, key, "tools/list")) == (401, "unauthorized")
+
+
+async def test_a_new_password_removes_the_keys(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        three = await people(client)
+        key = await make_key(three["trader"])
+        new = {"current": PASSWORD, "new": "quite another long password"}
+        changed = await three["trader"].post("/api/v1/account/password", json=new)
+        assert changed.status_code in (200, 204), changed.text
+        assert code(await rpc(client, key, "tools/list")) == (401, "unauthorized")
+
+
+async def test_a_viewer_can_still_remove_a_key_made_before(connect: Connect) -> None:
+    async with connect(harness_password=PASSWORD) as client:
+        three = await people(client)
+        await make_key(three["trader"])
+        await link(three["trader"])
+        demoted = await client.patch("/api/v1/users/a-trader", json={"role": "viewer"})
+        assert demoted.status_code == 200, demoted.text
+        [mine] = (await three["trader"].get(KEYS)).json()["keys"]
+        assert (await three["trader"].delete(f"{KEYS}/{mine['id']}")).status_code == 200
+        assert (await three["trader"].delete("/api/v1/brokers/practice")).status_code == 200
+
+
+async def test_a_key_from_before_the_first_account_stops_with_it(connect: Connect) -> None:
+    async with connect() as client:
+        key = await make_key(client)
+        assert (await rpc(client, key, "tools/list")).status_code == 200
+        first = {"name": "asha", "role": "admin", "password": PASSWORD, "temporary": False}
+        assert (await client.post("/api/v1/users", json=first)).status_code == 201
+        assert code(await rpc(client, key, "tools/list")) == (401, "unauthorized")

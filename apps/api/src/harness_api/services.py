@@ -472,6 +472,7 @@ async def build_services(
             else None,
             seconds=settings.chat_total_timeout_seconds,
             needs_two_step=logins.needs_two_step,
+            owner_allowed=logins.owner_still_signs_in,
             clock=overrides.clock,
         ),
         mcp_keys=McpKeys(sessions, audit, logins, clock=overrides.clock),
