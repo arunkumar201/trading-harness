@@ -4102,6 +4102,11 @@ export interface components {
             health: components["schemas"]["Health"];
             /** Detail */
             detail: string;
+            /**
+             * Synthetic
+             * @description The events are made up. Only while no news service is connected.
+             */
+            synthetic: boolean;
         };
         /** ExperimentDetail */
         ExperimentDetail: {

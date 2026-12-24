@@ -163,7 +163,13 @@ export const eventsData = object<EventsData>({
       ),
     }),
   ),
-  meta: object({ source: text, as_of: nullable(text), health, detail: withDefault(text, "") }),
+  meta: object({
+    source: text,
+    as_of: nullable(text),
+    health,
+    detail: withDefault(text, ""),
+    synthetic: flag,
+  }),
 });
 
 const announcement = { date: text, category: text, subject: text, attachment: nullable(text) };

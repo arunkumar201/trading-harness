@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -297,16 +297,19 @@ def test_one_job_for_each_five_minutes() -> None:
 
 
 async def test_nothing_is_collected_without_worldmonitor(connect: Connect) -> None:
-    def planned(client: Client) -> set[str]:
+    async def planned(client: Client) -> set[str]:
         functions, plans = all_jobs(client.services, JobQueue(client.services.sessions))
         assert events.KIND in functions
-        return {job.kind for plan in plans for job in plan(START)}
+        jobs = [plan(START) for plan in plans]
+        # As the scheduler does: a plan that reads the database has to be waited for.
+        ready = [await some if isinstance(some, Awaitable) else some for some in jobs]
+        return {job.kind for some in ready for job in some}
 
     async with connect() as client:
-        assert events.KIND not in planned(client)
+        assert events.KIND not in await planned(client)
         assert not client.services.integrations.job_is_on(events.KIND)
     async with connect(worldmonitor=FakeWorldMonitor()) as client:
-        assert events.KIND in planned(client)
+        assert events.KIND in await planned(client)
         assert client.services.integrations.job_is_on(events.KIND)
 
 

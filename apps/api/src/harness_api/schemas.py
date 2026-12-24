@@ -352,6 +352,9 @@ class EventsMeta(BaseModel):
     as_of: str | None
     health: Health
     detail: str
+    synthetic: bool = Field(
+        description="The events are made up. Only while no news service is connected."
+    )
 
 
 class EventImpactView(BaseModel):
