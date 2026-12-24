@@ -23,6 +23,9 @@ import type {
   BacktestSpec,
   BacktestStarted,
   BarSeries,
+  Broker,
+  BrokerLogin,
+  BrokerPortfolio,
   ChatEvent,
   Conversation,
   DownloadedFile,
@@ -39,6 +42,8 @@ import type {
   LimitSet,
   MarketOverview,
   MarketRegime,
+  McpKeys,
+  NewMcpKey,
   NewUser,
   OrderPage,
   OrderTicket,
@@ -281,6 +286,22 @@ export interface HarnessApi {
   removeAlertTarget(channel: AlertTarget["channel"]): Promise<AlertTarget[]>;
   /** Rejects with the reason when the message did not arrive. */
   testAlertTarget(channel: AlertTarget["channel"]): Promise<void>;
+
+  // The person's own brokers, to read only. Nothing here places an order.
+  listBrokers(options?: CallOptions): Promise<Broker[]>;
+  /** Begins a login. Rejects with code "fresh_login_required" when the sign-in is too old. */
+  connectBroker(broker: string): Promise<BrokerLogin>;
+  /** What the login sent back. Status 409 means it ran out or was used. */
+  finishBrokerLogin(broker: string, login: { state: string; code: string }): Promise<Broker[]>;
+  disconnectBroker(broker: string): Promise<Broker[]>;
+  /** Status 409 means today's login has ended. */
+  getBrokerPortfolio(broker: string, options?: CallOptions): Promise<BrokerPortfolio>;
+
+  // Keys for the person's own assistant, which can only read with one.
+  listMcpKeys(options?: CallOptions): Promise<McpKeys>;
+  /** Rejects with code "fresh_login_required" when the sign-in is too old. */
+  createMcpKey(name: string): Promise<NewMcpKey>;
+  removeMcpKey(id: string): Promise<McpKeys>;
 
   getBilling(options?: CallOptions): Promise<Billing>;
   /** The answer still has the old plan while the billing provider has to confirm the change. */

@@ -152,6 +152,50 @@ export type AlertTarget = From<
   "channel" | "available" | "set" | "enabled" | "confirmed" | "shown"
 >;
 
+/** A broker that a person can connect, to see what they hold there. */
+export type Broker = From<
+  "BrokerView",
+  | "id"
+  | "title"
+  | "sample"
+  | "markets"
+  | "currencies"
+  | "notice"
+  | "state"
+  | "account_label"
+  | "connected_at"
+  | "expires_at"
+>;
+export type BrokerLogin = From<"BrokerLogin", "state" | "login_url">;
+/** Decimal text in the currency named beside it, unlike `Money`, which is rupees. */
+export type BrokerHolding = From<
+  "Holding",
+  | "symbol"
+  | "market"
+  | "asset_type"
+  | "currency"
+  | "quantity"
+  | "multiplier"
+  | "average_price"
+  | "last_price"
+  | "value"
+  | "profit"
+>;
+export type BrokerPortfolio = From<
+  "Portfolio",
+  "as_of",
+  { holdings: BrokerHolding[]; cash: From<"Cash", "currency" | "amount">[] }
+>;
+
+/** A key for the person's own assistant. It only reads. */
+export type McpKey = From<
+  "McpKeyView",
+  "id" | "name" | "created_at" | "expires_at" | "last_used_at"
+>;
+export type McpKeys = From<"McpKeyList", "path", { keys: McpKey[] }>;
+/** The only answer with the key itself. */
+export type NewMcpKey = McpKey & From<"NewMcpKey", "path" | "key">;
+
 // Market -----------------------------------------------------------------------------------------
 
 export type Instrument = From<"Instrument", "symbol" | "name" | "sector" | "exchange" | "isin">;

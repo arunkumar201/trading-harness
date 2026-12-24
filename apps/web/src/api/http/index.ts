@@ -13,6 +13,7 @@ import {
 } from "./admin-shapes";
 import { fetchBars } from "./bars";
 import { alertTargets, newSigningKey } from "./alert-target-shapes";
+import { brokerList, brokerLogin, brokerPortfolio, mcpKeys, newMcpKey } from "./broker-shapes";
 import { billing } from "./billing-shapes";
 import { streamChat } from "./chat";
 import { conversation, conversationList, conversationSummary, toolResult } from "./chat-shapes";
@@ -101,6 +102,8 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
   const daily = new DailyQuotes(http);
   const id = encodeURIComponent;
   const TARGETS = "/api/v1/alert-targets";
+  const BROKERS = "/api/v1/brokers";
+  const MCP_KEYS = "/api/v1/mcp-keys";
 
   const download = async (path: string, name: string): Promise<DownloadedFile> => {
     const file = await http.file(path, {
@@ -417,6 +420,28 @@ export function createHttpApi(options: HttpApiOptions = {}): HarnessApi {
     removeAlertTarget: async (channel) =>
       (await http.json(`${TARGETS}/${channel}`, alertTargets, { method: "DELETE" })).targets,
     testAlertTarget: (channel) => http.send(`${TARGETS}/${channel}/test`, { method: "POST" }),
+    listBrokers: async ({ signal } = {}) =>
+      (await http.json(BROKERS, brokerList, { signal })).brokers,
+    connectBroker: (broker) =>
+      http.json(`${BROKERS}/${id(broker)}/connect`, brokerLogin, { method: "POST" }),
+    finishBrokerLogin: async (broker, { state, code }) =>
+      (
+        await http.json(`${BROKERS}/${id(broker)}/callback`, brokerList, {
+          method: "POST",
+          body: { state, code } satisfies RequestBody<"BrokerCallbackRequest">,
+        })
+      ).brokers,
+    disconnectBroker: async (broker) =>
+      (await http.json(`${BROKERS}/${id(broker)}`, brokerList, { method: "DELETE" })).brokers,
+    getBrokerPortfolio: (broker, { signal } = {}) =>
+      http.json(`${BROKERS}/${id(broker)}/portfolio`, brokerPortfolio, { signal }),
+    listMcpKeys: ({ signal } = {}) => http.json(MCP_KEYS, mcpKeys, { signal }),
+    createMcpKey: (name) =>
+      http.json(MCP_KEYS, newMcpKey, {
+        method: "POST",
+        body: { name } satisfies RequestBody<"McpKeyRequest">,
+      }),
+    removeMcpKey: (key) => http.json(`${MCP_KEYS}/${id(key)}`, mcpKeys, { method: "DELETE" }),
     getBilling: ({ signal } = {}) => http.json("/api/v1/billing", billing, { signal }),
     changePlan: (plan) =>
       http.json("/api/v1/billing/plan", billing, {

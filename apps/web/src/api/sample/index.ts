@@ -5,6 +5,8 @@ import { openAccount } from "./account/opening";
 import { PaperAccount } from "./account/paper-account";
 import { isAccountState, type AccountState } from "./account/state";
 import { wait } from "./async";
+import { SampleBrokers } from "./brokers";
+import { SampleMcpKeys } from "./mcp-keys";
 import { runBacktest } from "./backtest/run";
 import { BacktestRuns } from "./backtest/runs";
 import { SAMPLE_RULES } from "./backtest/spec";
@@ -253,6 +255,15 @@ export function createSampleApi(options: SampleApiOptions = {}): HarnessApi {
     switchAlertTarget: noAdmin,
     removeAlertTarget: noAdmin,
     testAlertTarget: noAdmin,
+    listBrokers: read(({ brokers }) => brokers.list()),
+    connectBroker: (id) => respond(({ brokers }) => brokers.connect(id)),
+    finishBrokerLogin: (id, login) => respond(({ brokers }) => brokers.finish(id, login)),
+    disconnectBroker: (id) => respond(({ brokers }) => brokers.disconnect(id)),
+    getBrokerPortfolio: (id, { signal } = {}) =>
+      respond(({ brokers }) => brokers.portfolio(id), signal),
+    listMcpKeys: read(({ mcpKeys }) => mcpKeys.list()),
+    createMcpKey: (name) => respond(({ mcpKeys }) => mcpKeys.create(name)),
+    removeMcpKey: (id) => respond(({ mcpKeys }) => mcpKeys.remove(id)),
     getBilling: noPlans,
     changePlan: noPlans,
     getLimits: noAdmin,
@@ -295,5 +306,7 @@ function createWorld(seed: number, now: () => number, tickMs: number, storage: S
     runs: new BacktestRuns(storage),
     conversations: new Conversations(storage, now),
     layouts: new SampleLayouts(storage),
+    brokers: new SampleBrokers(market, storage, now),
+    mcpKeys: new SampleMcpKeys(storage, now),
   };
 }

@@ -598,6 +598,77 @@ it("reads the saved watchlist, and sends the version that was changed", async ()
   });
 });
 
+it("keeps every field of the brokers and of what is held there", async () => {
+  const brokers = [
+    {
+      id: "practice",
+      title: "Practice broker (India)",
+      sample: true,
+      markets: ["NSE"],
+      currencies: ["INR"],
+      notice: "A pretend broker.",
+      state: "login_needed",
+      account_label: "PRACTICE",
+      connected_at: "2026-12-23T05:00:00Z",
+      expires_at: "2026-12-24T00:30:00Z",
+    },
+  ];
+  const listed = apiFor({ brokers });
+  expect(await listed.api.listBrokers()).toEqual(brokers);
+  await listed.api.finishBrokerLogin("practice", { state: "s1", code: "practice" });
+  await listed.api.disconnectBroker("practice");
+  expect(listed.calls.slice(1)).toMatchObject([
+    {
+      method: "POST",
+      path: "/api/v1/brokers/practice/callback",
+      body: { state: "s1", code: "practice" },
+    },
+    { method: "DELETE", path: "/api/v1/brokers/practice" },
+  ]);
+  const login = { state: "s1", login_url: null };
+  expect(await apiFor(login).api.connectBroker("practice")).toEqual(login);
+  const portfolio = {
+    holdings: [
+      {
+        symbol: "EURINR",
+        market: "NSE",
+        asset_type: "currency_future",
+        currency: "INR",
+        quantity: "-1",
+        multiplier: 1000,
+        average_price: "92.1000",
+        last_price: "91.6500",
+        value: "-91650.00",
+        profit: "450.00",
+      },
+    ],
+    cash: [{ currency: "USD", amount: "0.00" }],
+    as_of: "2026-12-21",
+  };
+  expect(await apiFor(portfolio).api.getBrokerPortfolio("practice")).toEqual(portfolio);
+  const unknown = { ...portfolio, cash: [{ currency: "dollars", amount: "1" }] };
+  await expect(apiFor(unknown).api.getBrokerPortfolio("practice")).rejects.toThrow();
+});
+
+it("keeps every field of the keys for an assistant", async () => {
+  const key = {
+    id: "k1",
+    name: "Laptop",
+    created_at: "2026-12-23T05:00:00Z",
+    expires_at: "2027-03-23T05:00:00Z",
+    last_used_at: null,
+  };
+  const keys = { path: "/api/v1/mcp", keys: [key] };
+  const { api, calls } = apiFor(keys);
+  expect(await api.listMcpKeys()).toEqual(keys);
+  expect(await api.removeMcpKey("k1")).toEqual(keys);
+  expect(calls[1]).toMatchObject({ method: "DELETE", path: "/api/v1/mcp-keys/k1" });
+  const made = { ...key, path: "/api/v1/mcp", key: "example" };
+  const creating = apiFor(made);
+  expect(await creating.api.createMcpKey("Laptop")).toEqual(made);
+  expect(creating.calls[0]).toMatchObject({ method: "POST", body: { name: "Laptop" } });
+});
+
 describe("saved layouts", () => {
   const layout: Layout = {
     version: 1,
