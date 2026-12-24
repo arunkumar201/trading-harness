@@ -80,6 +80,7 @@ from harness_api.guide import Guide
 from harness_api.http import dumps
 from harness_api.integrations.parts import Connectors
 from harness_api.integrations.switches import Switches
+from harness_api.intraday import fill_orders, sample_trades
 from harness_api.lead_messages import LeadMessages
 from harness_api.lead_tests import LeadTests
 from harness_api.leads import LeadStore
@@ -301,7 +302,14 @@ async def build_services(
         if settings.redis_url
         else None
     )
+    prices = await live_prices(
+        provider,
+        settings.live_sample_ticks_per_second,
+        settings.redis_url.get_secret_value() if settings.redis_url else None,
+    )
+    trades = sample_trades(provider, settings, prices, overrides.clock)
     paper_options: dict[str, Any] = {
+        "trades": trades,
         "clock": overrides.clock,
         "draft_minutes": settings.draft_minutes,
         "on_commit": relay.wake if relay is not None else lambda: None,
@@ -359,11 +367,6 @@ async def build_services(
     registry.switch_off(worldmonitor.name)
     announcements = AnnouncementStore(clock=overrides.clock)
     registry.register(AnnouncementsConnector(announcements))
-    prices = await live_prices(
-        provider,
-        settings.live_sample_ticks_per_second,
-        settings.redis_url.get_secret_value() if settings.redis_url else None,
-    )
     analysis, live, feeding = await build_analysis(provider, prices)
     registry.register(QuoteConnector(analysis))
     # Off until its switch says otherwise. ``get_quote`` above stays.
@@ -493,6 +496,19 @@ async def build_services(
             more_rules=rules,
         )
 
+    async def goal_agent(off: frozenset[str]) -> Agent:
+        """With the goal owner's instructions and facts. The rules of a goal come last and win."""
+        assert model is not None  # noqa: S101 - only offered with a model, below
+        user = caller().user
+        own = await assistant_settings.tailored(user)
+        words = (own[2] if own else "") + await assistant_memory.rules(user)
+        return Agent(
+            model,
+            lambda: [tool for tool in goal_tools.tools() if tool.name not in off],
+            **agent_options,
+            more_rules=words + RULES,
+        )
+
     attachments = AttachmentStore(
         sessions,
         FileLimits(
@@ -576,16 +592,7 @@ async def build_services(
             audit,
             billing,
             goal_tools,
-            (
-                lambda off: Agent(
-                    model,
-                    lambda: [tool for tool in goal_tools.tools() if tool.name not in off],
-                    **agent_options,
-                    more_rules=RULES,
-                )
-            )
-            if model is not None
-            else None,
+            goal_agent if model is not None else None,
             tools_off=tools_off,
             seconds=settings.chat_total_timeout_seconds,
             needs_two_step=logins.needs_two_step,
@@ -621,6 +628,8 @@ async def build_services(
         _warm_up(services)
     if feeding is not None:
         _in_background(services, feeding)
+    if trading and core is None and trades is not None:
+        _in_background(services, fill_orders(papers.opened))
     if alerts is not None:
         await alerts.start()
         watch = ForecastWatch(sessions, alerts, synthetic=provider.synthetic)

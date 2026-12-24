@@ -19,7 +19,7 @@ from harness.performance import PaperPerformance
 from harness.regime import FIRST_DAY, MarketRegime, market_regime
 from harness.research import BacktestSpec
 from harness.screener import ScreenerData, screener
-from harness.tools import ToolError, ToolResult, ToolUnavailable
+from harness.tools import Health, ToolError, ToolResult, ToolUnavailable
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.responses import Response
 
@@ -498,17 +498,33 @@ async def events(
         severity=severity,
         country=country,
     )
-    return json_response(
-        {
-            "events": await app.world_events.find(asked, limit),
-            "meta": {
-                "source": app.worldmonitor.title,
-                "as_of": reading.value.as_of if reading.value else None,
-                "health": reading.health,
-                "detail": reading.detail,
-            },
-        }
-    )
+    meta = {
+        "source": app.worldmonitor.title,
+        "as_of": reading.value.as_of if reading.value else None,
+        "health": reading.health,
+        "detail": reading.detail,
+        "synthetic": False,
+    }
+    found = await app.world_events.find(asked, limit)
+    # Made-up events never stand beside real ones, nor beside real prices.
+    if (
+        reading.health is Health.NOT_CONFIGURED
+        and not found
+        and not await app.world_events.has_any()
+    ):
+        if app.provider.synthetic:
+            feed, found = await app.world_events.sample(asked, limit)
+            meta |= {
+                "source": feed.provider,
+                "as_of": feed.as_of,
+                "detail": f"{reading.detail} These headlines are made up.",
+                "synthetic": True,
+            }
+        else:
+            meta["detail"] = (
+                f"{reading.detail} Made-up headlines are never shown beside real prices."
+            )
+    return json_response({"events": found, "meta": meta})
 
 
 @api.get(
@@ -724,7 +740,13 @@ async def list_orders(
     return json_response(schemas.OrderList(orders=found, next_cursor=following))
 
 
-@api.post("/paper/orders", response_model=OrderView, tags=["paper"], dependencies=[TRADER])
+@api.post(
+    "/paper/orders",
+    response_model=OrderView,
+    responses=CONFLICT,
+    tags=["paper"],
+    dependencies=[TRADER],
+)
 async def place_order(app: App, ticket: schemas.PlaceOrderRequest) -> Response:
     try:
         return json_response(await app.paper.place(ticket))

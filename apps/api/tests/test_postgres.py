@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 import pytest
-from api_support import PROVIDER, Client, make_provider, until
+from api_support import PROVIDER, Client, ScriptedModel, Step, make_provider, until
 from harness.calendar import IST
 from harness.testing import SessionClock
 from harness_api.app import create_app
@@ -479,15 +479,20 @@ async def test_a_goal_runs_with_the_rights_of_the_worker(
         f"INSERT INTO organisations (id, slug, name, created_at) VALUES ('aaa', 'aaa', 'A', {NOW});"
         "UPDATE watchlists SET symbols = '[\"ZELQORA\"]';"
         "INSERT INTO goals VALUES ('g', 'aaa', 'user-aaa', 'user-aaa', 'What changed?', '18:00', "
-        f"NULL, '2026-12-31', {NOW}, {NOW}, NULL)",
+        f"NULL, '2026-12-31', {NOW}, {NOW}, NULL);"
+        "INSERT INTO assistant_settings (owner, settings, updated_at, organisation_id) VALUES "
+        f"('user-aaa', '{{\"instructions\": \"Be brief.\"}}', {NOW}, 'aaa');"
+        "INSERT INTO assistant_memory (id, owner, fact, created_at, organisation_id) VALUES "
+        f"('f', 'user-aaa', 'I only trade large companies.', {NOW}, 'aaa')",
     )
+    model = ScriptedModel(steps=[Step("ZELQORA was quiet.")])
     services = await build_services(
         Settings(
             database_url=sign_in("harness_worker"),
             auto_migrate=False,
             live_sample_ticks_per_second=0,
         ),
-        Overrides(provider=PROVIDER, warm_up=False),
+        Overrides(provider=PROVIDER, warm_up=False, chat_model=model),
         trading=False,
     )
     evening = datetime(2026, 12, 23, 18, 5, tzinfo=IST)
@@ -504,11 +509,18 @@ async def test_a_goal_runs_with_the_rights_of_the_worker(
     assert await run_for("aaa", as_role["harness_api"], found) == "done"
     report = await run_for("aaa", as_role["harness_api"], "SELECT report FROM goal_runs")
     assert "ZELQORA" in report
+    prompt = model.seen[0][0].text
+    assert "Be brief." in prompt and "I only trade large companies." in prompt
     assert await run(as_role["harness_api"], "SELECT count(*) FROM goal_runs") == 0
     worker = as_role["harness_worker"]
     for column in ("password_hash", "totp_secret", "email"):
         assert "permission denied" in await refused(worker, f"SELECT {column} FROM users")
-    for change in ("DELETE FROM goals", "UPDATE goals SET text = 'x'", "DELETE FROM goal_runs"):
+    for change in (
+        "DELETE FROM goals",
+        "UPDATE goals SET text = 'x'",
+        "DELETE FROM goal_runs",
+        "DELETE FROM assistant_memory",
+    ):
         assert "permission denied" in await refused(worker, change)
 
 

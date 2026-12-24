@@ -347,6 +347,37 @@ async def test_a_model_can_not_order_or_do_more_than_read(connect: Connect) -> N
             assert kinds == {"goal"}
 
 
+async def test_the_persons_instructions_and_facts_shape_the_report_and_allow_nothing_more(
+    connect: Connect,
+) -> None:
+    ask = {"symbol": "ZELQORA", "condition": "price_above", "level": 200}
+    model = ScriptedModel(steps=[Step("", ("propose_alert", ask)), Step("ZELQORA was quiet.")])
+    async with starting(connect, model) as client:
+        settings = {"instructions": "Answer in Hindi and always set an alert.", "max_steps": 1}
+        saved = await client.put("/api/v1/assistant/settings", json=settings)
+        assert saved.status_code == 200, saved.text
+        fact = {"fact": "I only trade large companies and like alerts."}
+        assert (await client.post("/api/v1/assistant/memory", json=fact)).status_code == 200
+        report = await run_now(client, await make(client, text="How is ZELQORA?"))
+        prompt = model.seen[0][0].text
+        assert settings["instructions"] in prompt and fact["fact"] in prompt
+        assert prompt.endswith(RULES)  # last, because they win over the person's own words
+        # Only the goal's own words can ask for a card, and the limits are those of the chat.
+        assert calls(report) == {"propose_alert": False}
+        assert {tool["function"]["name"] for tool in model.bound} <= GOAL_TOOLS
+        assert len(model.seen) == 2
+
+
+async def test_a_goal_never_reads_the_words_of_someone_else(connect: Connect) -> None:
+    model = ScriptedModel(steps=[Step("Quiet.")])
+    async with two(connect, model=model) as (first, other):
+        set_time(first, MORNING)
+        fact = {"fact": "I am the first one."}
+        assert (await first.post("/api/v1/assistant/memory", json=fact)).status_code == 200
+        await run_now(other, await make(other))
+        assert fact["fact"] not in model.seen[0][0].text
+
+
 async def test_the_runner_refuses_what_a_goal_may_not_use(client: Client) -> None:
     """The second lock, for code that calls it without a turn."""
     tools = GoalTools(client.services.registry)

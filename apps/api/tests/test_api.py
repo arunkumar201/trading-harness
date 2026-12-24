@@ -225,8 +225,8 @@ async def test_errors_have_one_shape(client: Client, path: str, status: int, cod
 
 async def test_events_without_worldmonitor(client: Client) -> None:
     body = (await client.get("/api/v1/intelligence/events")).json()
-    assert body["events"] == []
-    assert body["meta"]["health"] == "not_configured" and body["meta"]["as_of"] is None
+    assert body["events"] and body["meta"]["synthetic"] is True
+    assert body["meta"]["health"] == "not_configured" and "made up" in body["meta"]["source"]
 
 
 async def test_events(connect: Connect) -> None:
@@ -238,6 +238,7 @@ async def test_events(connect: Connect) -> None:
             "as_of": "2026-12-22T09:01:00+00:00",
             "health": "ok",
             "detail": "Connected.",
+            "synthetic": False,
         }
 
 

@@ -30,7 +30,7 @@ class SyntheticProvider    # seeded, repeatable, labelled synthetic
 class BhavcopyProvider     # reads the old oq_data store. The app reads harness_market.StoredHistory (harness_api/prices.py)
 class UnknownSymbol(ToolError)
 
-# harness/calendar.py    SessionCalendar: like oq_core's, but raises CalendarGap for a year with no holiday list
+# harness/calendar.py    SessionCalendar: NSE's trading days with special sessions; raises CalendarGap for a year with no holiday list
 # harness/quality.py     check_bars(...) -> list[QualityIssue]   (missing session, bad OHLC, zero volume, stale, jump)
 # harness/regime.py      market_regime(provider, as_of=None) -> MarketRegime
 # harness/screener.py    screener(provider, limit=..., offset=0) -> ScreenerData, screen(rows, ScreenFilters) -> (rows, ScreenSort)
@@ -87,7 +87,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/data/backfills` | `{"backfills":[Backfill]}`: past days being loaded, the newest 20 requests first |
 | `POST /api/v1/data/backfills` body `{"source":"sample\|nse\|bse","start":"2026-01-01","end":"2026-12-18"}` | `Backfill`, for an operator. Complete days are left alone, so asking again is safe, and one day as both dates retries it. 409 `integration_off` while the source is off, 422 for days without a holiday list or file |
 | `POST /api/v1/data/backfills/{id}/cancel` | `Backfill`, for an operator. A running one stops within seconds and keeps the days it has |
-| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&country=IN&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"` |
+| `GET /api/v1/intelligence/events?symbols=TCS,INFY&sector=IT&category=economic&severity=high&country=IN&limit=30` | `{"events":[Event],"meta":{"source","as_of","health","detail","synthetic"}}`, newest first from the stored events. Every filter may be left out, and an event must fit all that are given. `limit` is at most 100. With WorldMonitor off or down it is still 200 with what is stored, and `health` is `"not_configured"` or `"down"`. Off with nothing stored -> made-up headlines with `synthetic:true`, never stored, and none beside real prices (`MARKET_PROVIDER=bhavcopy`): then the list is empty and `detail` says so |
 | `GET /api/v1/intelligence/impacts?symbol=&limit=10` | `{"events":[LinkedEvent],"note","meta":{"source","as_of","synthetic","stocks_synthetic","detail"}}`, newest first: which stocks the headlines could touch and why. WorldMonitor off -> made-up sample headlines with `synthetic:true`; set up but down -> 400 `tool_error`, never sample news; unknown symbol 404 |
 | `GET /api/v1/macro/series` | `{"series":[MacroSeries],"meta":{"source","notice","terms_url","synthetic":bool}}`: the macro series that an operator chose. Show the notice and the link with them. `meta.synthetic` says that all of them are made up, see [Integrations](#integrations). 409 `integration_off` while OpenBB is off |
 | `GET /api/v1/macro/series/{id}?days=365` | `{"series":MacroSeries,"points":[{"date","value"}],"corrected":0,"links":[{"symbol"\|"sector","when_up":"up\|down\|unclear","strength","reason","source_url"}],"meta"}`. `links` are hand-written rules about a rise of the series, not forecasts. `days` is 30 to 3650 |
@@ -109,7 +109,7 @@ Errors: `{"error": {"code": "...", "message": "plain sentence"}}`.
 | `GET /api/v1/paper/performance` | `PaperPerformance`: the daily equity curve, return, risk and a benchmark |
 | `GET /api/v1/audit?before=120&limit=100&person=&since=&until=&kind=orders` | `{"entries":[AuditEntry],"next":int\|null}`, newest first. `next` is the `before` of the following page; `limit` is at most 200. `person` is the start of a name and finds what they did and what is about them; `owner` finds the nameless login. `since` and `until` are days in India (`2026-12-22`), both included. `kind` is `orders`, `safety` (stops and limits), `people` (sign-ins and users) or `system` (the app itself) |
 | `GET /api/v1/paper/orders?limit=50&cursor=` | `{"orders":[OrderView],"next_cursor":str\|null}`, newest first. Send `next_cursor` as `cursor` for older ones; null means there are none. `limit` is at most 200 |
-| `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
+| `POST /api/v1/paper/orders` body `OrderTicket` with a `client_order_id` | `OrderView`. The same id again returns the first order, and with a different order it gives 409 `conflict`. A refused order is 200 with `status:"REJECTED"`, `reason_code` and `reason` |
 | `DELETE /api/v1/paper/orders/{id}` | `OrderView` |
 | `POST /api/v1/paper/kill-switch` body `{"engaged":bool,"reason":str}` | `AccountSnapshot` |
 | `POST /api/v1/paper/trading-state` body `{"state":"ACTIVE"\|"REDUCING"\|"HALTED","reason":str}` | `AccountSnapshot`; 409 while the books or a loss limit block it |
@@ -340,7 +340,8 @@ stream and in a saved chat has plain dates and rupees and no ids. The model gets
 
 With no Gemini key the chat runs in `commands` mode. Plain questions work there: fixed rules
 (`harness_api/chat/understand.py`) pick the tools, and the answer is worded from their data (`chat/script.py`). What the
-rules can't place gets an answer that says so. It names no setting, since customers read it too. Text from outside is never repeated in such an
+rules can't place gets an answer that says so, naming no setting, since customers read it too. A message may hold up to 4 asks: each gets its tools and its answer in
+order, and what was left out is named. An order is still read from the whole message, never from a part of it. Text from outside is never repeated in such an
 answer, only shown in the tool's `data`. These commands work in both modes: `/help`, `/market`, `/quote RELIANCE` (or `quote RELIANCE`),
 `/price RELIANCE`, `/forecast RELIANCE`, `/backtest momentum`, `/replay momentum`,
 `/portfolio`, `/buy INFY 10`, `/sell INFY 10`, `/news`, `/impacts [SYMBOL]`, `/services`. Same registry, same stream.
@@ -381,7 +382,9 @@ sends a `: still working` comment line every 15 seconds.
   the charges of each day. It sends the orders of the strategy through a paper account of its own, with the default
   risk limits, and never touches yours. It runs in the same worker processes, time limit and rate limit, and nothing is
   saved. Its data is `{"spec","metrics","warnings",...,"orders_filled","orders_refused","stopped_on","equity":[{"date","value"}]}`.
-- A `client_order_id` works once. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
+- Shares can't be sold on the day they were bought. From the next day on they can (T+1), also before that day's close.
+  `sellable_quantity` is what an order placed now can sell.
+- A `client_order_id` works once. Used again with a different order it gives 409 `conflict` and places nothing. When its order is too old to be kept (newest 1000), a repeat gives 400 `tool_error`
   and places nothing.
 - A backtest that is posted runs in a worker, with whole-share orders through the paper account (`engine` is `paper`).
   Read `/{id}` or the list once a second while it is `queued` or `running`; `progress` counts sessions. A `running`
@@ -392,7 +395,14 @@ sends a `: still working` comment line every 15 seconds.
   don't compare the two. `start_backtest` and `get_backtest` are the background run.
 - `figures` and `run_card` come from `packages/backtest`; its README says what is in them. `dp` is the depository charge.
   The web app reads `orders_filled`, `orders_refused` and `orders_cancelled` (a count for each reason) and `stopped_on`
-  of `figures`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
+  of `figures`, its `whole_period`, and `versions`, `commit`, `uncommitted`, `result_hash` and `spec.limits` of `run_card`.
+- If a risk limit stops a run before its last session, `metrics` and `folds` (and `from`, `to`, `sessions` and the other
+  figures of `figures`) end on `stopped_on`. `figures.whole_period` then has every session, held stocks included:
+  `{"from","to","sessions","metrics","not_defined","before_costs","benchmark","sharpe_interval"}`. It is null for any
+  other run, and missing from runs saved before this. `equity` always has every session. `replay_backtest` has
+  the same `whole_period`, and `get_backtest` gives `stopped_on` and `whole_period` beside its metrics.
+- `figures.lookahead` says whether the strategy version reads future prices: `[]` when nothing was found, null when there
+  were too few prices to check, else `[{"day","scrambled_after","symbols","error"}]` and the first of `warnings` says so.
 - Backtest metrics are fractions (0.12 is 12%) and can be null. `change_pct` and `max_position_pct` are percentages.
 - Status codes: unknown symbol 404 (400 inside a tool or backtest), finished order cancelled again 409 (so is one whose
   outcome isn't confirmed),
@@ -477,10 +487,17 @@ with the routes below. Alerts are tools, run with
 
 ## When paper orders fill
 
-- An order never fills when it is placed. It comes back `OPEN` (or `REJECTED`) and is tried at the next
-  close. If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour
-  of a session (from 15:00 IST on a normal day) or later, it is for the next session. Screens should
-  say "waits for the next session's close".
+- With sample prices and `PRACTICE_FILLS` (on by default), a waiting order fills at the first sample price that is newer
+  than it and that it takes, within seconds for a market order. While the market is shut, that is a practice session on
+  the last trading day. Every fill passes the risk limits and the kill switch again. When no sample price comes, the
+  order is tried at the next close, as below. Real prices never fill an order this way.
+- `fills_in` and `fills_on` of an `OrderView` say where the order is tried next, or where it filled: `CLOSE`, `DAY` (a
+  trade while the market is open) or `PRACTICE`, and the day. `fills_in` of `AccountSnapshot` is where an order placed now
+  is tried first. Shares can't be sold in the session they were bought in, so such a sale waits for the next one.
+- In a practice session an order can be placed on a day without a session. It is then for the next one.
+- Otherwise an order is tried at the next close. It never fills when it is placed: it comes back `OPEN` (or `REJECTED`).
+  If it doesn't fill there it ends: `CANCELLED`, with the reason. Placed in the last half hour of a session (from 15:00
+  IST on a normal day) or later, it is for the next session. Screens should then say "waits for the next session's close".
 - On a day without a session an order is `REJECTED` with `reason_code` `NO_SESSION`. The reason names
   the holiday and the next session. Weekends count too, and so does a year with no holiday list,
   unless the prices are sample prices.
@@ -858,8 +875,9 @@ Off until a person turns it on for themselves. It goes to the e-mail address of 
 
 ## Assistant settings
 
-What a person wants of the assistant. Theirs alone, also inside an organisation. Scheduled goal runs leave the
-instructions and limits aside, and do not use a tool that is switched off.
+What a person wants of the assistant. Theirs alone, also inside an organisation. Scheduled goal runs follow
+the instructions and the saved facts too, before the rules of a goal, which win. They leave the limits aside, and do not
+use a tool that is switched off.
 
 | Method and path | Body | Answer |
 |---|---|---|
@@ -889,7 +907,7 @@ instructions and limits aside, and do not use a tool that is switched off.
   scheduled run can't use it.
 - The chat tool `propose_memory` only suggests a fact: its result data is `{"proposal":{"kind":"memory","fact"}}`, the
   web app shows a card, and only the person's press saves it. It needs the person's own message to ask, or to say
-  something about themselves ("remember", "I prefer"). Saved facts go to the model in chats, not in scheduled runs, and
+  something about themselves ("remember", "I prefer"). Saved facts go to the model in chats and in scheduled goal runs, and
   never count as asking for an order, an alert or a change. The log has `assistant.memory` with `save` or `delete`,
   never the fact. A data export has `memory.json`, and removing a person removes their facts.
 - The model itself can't be chosen: the server has one, and AI cost is counted at its prices.
@@ -1000,11 +1018,12 @@ the claims against the stock beside those for it, and end with `points_to_weigh`
 report holds no advice, price target or odds. `as_of` is the publisher's own time and `available_at` is when
 this app first had the source. `title` and `quote` are untrusted web text. `quote` is `""` and
 `content_sha256` is null in reports stored before they were kept. A `filing-N` source is a company announcement:
-it shows what the company told the exchange, not that it is true. A claim whose sources are all `news-N` is a
-related headline that nobody checked: it is always `neutral`, never one of `points_to_weigh`, and the app lists it
-apart from the findings. Only news of the company, its sector or a rule about the stock is used, not news about the
-whole market. A run is `queued`, `running`, `done`, `failed`
-or `cancelled`.
+it shows what the company told the exchange, not that it is true. `strategy-1` is a quick backtest, which counts
+against the plan's backtests, and `forecast-N` a saved forecast for N sessions. In `forecast-unproven-N` the model
+is not proven or the forecast was made late, and each claim that cites it is a `neutral` opinion with low confidence.
+A claim whose sources are all `news-N` is a related headline that nobody checked: it is always `neutral`, never one of
+`points_to_weigh`, and the app lists it apart from the findings. Only news of the company, its sector or a rule about
+the stock is used, not news about the whole market. A run is `queued`, `running`, `done`, `failed` or `cancelled`.
 
 `plan_research` starts nothing and needs no key. It gives `{"plan":{"symbol","question","steps":[{"name",
 "title","does","sources":[str],"optional"}],"reviewer","gaps":[str],"cost"}}`, shown as a card. The person ticks

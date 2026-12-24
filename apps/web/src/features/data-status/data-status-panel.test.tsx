@@ -214,6 +214,6 @@ it("lists every service in its own words, with the chat and real orders", async 
   expect(row("WorldMonitor")).toHaveTextContent(
     /Not connected.*An admin can turn it on\..*Setup: WORLDMONITOR_URL connects it\./,
   );
-  expect(row("Chat")).toHaveTextContent("Commands only");
+  expect(row("Chat")).toHaveTextContent(/No AI model.*simple questions and commands/);
   expect(row("Real orders")).toHaveTextContent(/Off.*Paper money only/);
 });

@@ -26,7 +26,7 @@ provider -> TickGate -> BarBuilder -> BarStore (Parquet) -> StoredHistory -> API
 |---|---|
 | `ids.py` | `NSE:RELIANCE` everywhere |
 | `session.py` | Trading days and hours, closing auction, muhurat, settlement days |
-| `data/calendar/` | One file per exchange and year, naming the circulars it came from |
+| `harness/data/calendar/` in `packages/harness` | One file per exchange and year, naming the circulars it came from |
 | `quality.py` | Rejects or flags each tick; lists missing bars |
 | `bars.py` | Bars that close by exchange time; late ticks make corrections |
 | `live.py` | Snapshot and deltas with bounded queues. `harness_api.market` passes it on to other processes |
@@ -148,8 +148,8 @@ provider = StoredHistory(BarStore(data_dir, synthetic=False))
 - Stores of adjusted prices are not point in time, so don't backtest on them.
 - The 29 October 2027 muhurat hours are not announced, so that day reads as shut. Add them to
   both 2027 calendar files when the exchanges publish them.
-- `harness.calendar`, which paper trading and monitoring use, lists trading holidays up to 2027 and
-  no settlement days.
+- `harness.calendar`, which paper trading and monitoring use, reads the same files and knows no
+  settlement days.
 
 ## GitHub issues reserved for this branch
 

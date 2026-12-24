@@ -5,7 +5,7 @@ import type { DataMeta, FeedState, Quote } from "@/api/types";
 
 import { QuoteStore } from "./quote-store";
 
-/** `stopped`: the connection is open, but no price has changed for a while. */
+/** `stopped`: the connection is open, but the stream is quiet or the source has lost its prices. */
 export type LiveState = FeedState | "stopped";
 
 export interface FeedStatus {
@@ -20,12 +20,14 @@ export interface FeedStatus {
 
 const RESUBSCRIBE_DELAY_MS = 50;
 const CLOCK_MS = 1000;
-/** With a clock that moves once a second, the top bar tells of a stopped feed within 5 seconds. */
-const SILENT_MS = 4000;
+/** The backend writes at least every 15 seconds, also while no price changes. */
+const SILENT_MS = 20_000;
+/** Once prices stop, even a young one gets its age. */
+const YOUNG_MS = 4000;
 /** While other prices move, a thin stock may be quiet for a minute. The market service agrees. */
 const QUIET_MS = 60_000;
 
-const STOPPED = "No price has changed for some seconds. The prices on screen may be old.";
+const STOPPED = "New prices have stopped coming. The prices on screen may be old.";
 
 /**
  * One price stream for the whole workspace. Panels say which symbols they show with `watch`, and
@@ -47,6 +49,8 @@ export class LiveFeed {
   private stop: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
   private clock: ReturnType<typeof setInterval> | null = null;
+  /** When the stream last sent anything. One quiet stock says nothing of the stream. */
+  private aliveAt = 0;
   /** When a price last changed, or the first ones came. */
   private movedAt = 0;
   /** What the backend adapter says, which knows of the connection and not of silence. */
@@ -92,7 +96,7 @@ export class LiveFeed {
     // A made-up market may run on a clock of its own, so only a real price is held to its own time.
     const age = Math.max(0, sinceSeen, meta?.synthetic === false ? now - quote.time : 0);
     const running = state === "live" || state === "delayed";
-    return quote.quality === "stale" || age >= (running ? QUIET_MS : SILENT_MS) ? age : null;
+    return quote.quality === "stale" || age >= (running ? QUIET_MS : YOUNG_MS) ? age : null;
   }
 
   /** Panels mount and scroll in bursts, so changes are gathered into one new subscription. */
@@ -129,6 +133,10 @@ export class LiveFeed {
         }
         this.receive(quotes);
       },
+      onAlive: () => {
+        this.aliveAt = Date.now();
+        this.showState();
+      },
       onState: (state, detail) => {
         // A new subscription starts with "connecting" too, but that is not a break.
         if (delivered && (state === "connecting" || state === "offline")) this.broken = true;
@@ -143,6 +151,7 @@ export class LiveFeed {
     const now = Date.now();
     if (moved && this.movedAt && now - this.movedAt >= QUIET_MS) this.broken = true;
     if (moved || !this.movedAt) this.movedAt = now;
+    this.aliveAt = now;
     this.showState();
     if (!this.broken) return;
     this.broken = false;
@@ -155,18 +164,25 @@ export class LiveFeed {
   };
 
   private showState(): void {
-    const silent = this.movedAt > 0 && Date.now() - this.movedAt >= SILENT_MS;
+    const silent = this.aliveAt > 0 && Date.now() - this.aliveAt >= SILENT_MS;
     const { state, detail } =
-      this.reported.state === "live" && silent
+      this.reported.state === "live" && (silent || this.isAllStale())
         ? { state: "stopped" as const, detail: STOPPED }
         : this.reported;
     const shown = this.status.getState();
     if (shown.state !== state || shown.detail !== detail) this.status.setState({ state, detail });
   }
 
+  /** The source marks each price that is too old for its stock. One may just be a quiet stock. */
+  private isAllStale(): boolean {
+    const quotes = [...this.wanted.keys()].flatMap((symbol) => this.quotes.get(symbol) ?? []);
+    return quotes.length > 1 && quotes.every(({ quality }) => quality === "stale");
+  }
+
   private stopClock(): void {
     if (this.clock) clearInterval(this.clock);
     this.clock = null;
     this.movedAt = 0;
+    this.aliveAt = 0;
   }
 }

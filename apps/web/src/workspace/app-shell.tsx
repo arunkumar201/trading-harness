@@ -24,7 +24,7 @@ function readSidebarOpen(): boolean {
 }
 
 export interface AppShellProps {
-  /** Whether this is the workspace. The top bar is the same on every page. */
+  /** Whether this is the workspace, which has the account strip. The top bar looks the same everywhere. */
   inWorkspace?: boolean;
   /** Heading tag for the TopBar brand; SideScreen provides its own page h1. */
   brandAs?: "h1" | "span";
@@ -44,6 +44,7 @@ export interface AppShellProps {
 
 /** Unified authenticated shell: collapsible sidebar + top bar + banners + main + global drawer. */
 export function AppShell({
+  inWorkspace = false,
   brandAs = "h1",
   banners,
   mainClassName,
@@ -74,7 +75,7 @@ export function AppShell({
     >
       <AppSidebar />
       <SidebarInset className="min-h-0 flex-1 overflow-clip">
-        <TopBar brandAs={brandAs} />
+        <TopBar brandAs={brandAs} accountBelow={inWorkspace} />
         {banners}
         <main
           key={mainKey}

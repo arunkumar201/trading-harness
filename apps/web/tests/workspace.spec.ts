@@ -177,6 +177,8 @@ test("fits a phone without scrolling sideways", async ({ page }) => {
 });
 
 test("says that prices stopped, and how old each one is", async ({ page }) => {
+  // A stream may say nothing for 20 seconds before it counts as stopped.
+  test.setTimeout(60_000);
   // The sample market moves on its own timer and whenever something is read from it. So every
   // timer is held here but the feed's own clock, which moves once a second.
   await page.addInitScript(() => {
@@ -196,7 +198,7 @@ test("says that prices stopped, and how old each one is", async ({ page }) => {
       else delete document.documentElement.dataset.stopped;
     }, stopped);
   await market(true);
-  await expect(banner).toContainText("Prices stopped", { timeout: 10_000 });
+  await expect(banner).toContainText("Prices stopped", { timeout: 30_000 });
   await expect(row).toContainText(/Stale \d+ s/);
   await market(false);
   await expect(banner).toContainText("Prices live");

@@ -361,7 +361,11 @@ export interface EventFilter {
 export type EventsData = From<
   "EventList",
   never,
-  { events: WorldEvent[]; meta: From<"EventsMeta", "source" | "as_of" | "health" | "detail"> }
+  {
+    events: WorldEvent[];
+    // Every answer of the backend must have `synthetic`: http/market-shapes.ts refuses one without.
+    meta: From<"EventsMeta", "source" | "as_of" | "health" | "detail"> & { synthetic?: boolean };
+  }
 >;
 
 /** `category`, `subject` and `attachment` are outside text: show them as plain text only. */
@@ -890,6 +894,23 @@ export interface BacktestFigures {
   orders_cancelled: Record<string, number>;
   /** The day a risk limit stopped trading. */
   stopped_on: string | null;
+  /**
+   * Every session, if a risk limit stopped the run before its end. The report's `metrics` are then
+   * about the days up to `stopped_on` only. Runs from before this was told apart have none.
+   */
+  whole_period?: BacktestPeriod | null;
+}
+
+export interface BacktestPeriod {
+  from: string;
+  to: string;
+  sessions: number;
+  metrics: {
+    annual_return: number | null;
+    sharpe: number | null;
+    max_drawdown: number | null;
+    final_value: number | null;
+  };
 }
 
 /** What a run was made of. Two runs with the same version of something used the same content. */
@@ -1008,7 +1029,15 @@ export interface OrderView extends From<
 > {
   /** The exact state behind `status`, from a backend that sends it. */
   state?: Api["OrderState"] | null;
+  /** Where it is tried next, or where it filled, and on which day. Null when that isn't known. */
+  fills_in?: FillsIn | null;
+  fills_on?: string | null;
+  /** True when its prices are made up. */
+  synthetic?: boolean | null;
 }
+
+/** At a session's close, at a trade during the day, or in a practice session of sample prices. */
+export type FillsIn = NonNullable<Api["OrderView"]["fills_in"]>;
 
 /** Newest first. `next_cursor` asks for the page after this one, and is null on the last. */
 export type OrderPage = From<"OrderList", "next_cursor", { orders: OrderView[] }>;
@@ -1065,6 +1094,8 @@ export type AccountSnapshot = From<
   | "synthetic"
   | "as_of",
   {
+    /** Where an order placed now is tried first. */
+    fills_in?: FillsIn;
     positions: Position[];
     orders: OrderView[];
     limits: RiskLimits;

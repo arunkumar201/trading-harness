@@ -14,15 +14,15 @@ from typing import Any
 
 import harness_research
 import pytest
-from harness.connectors import MarketConnector
 from harness.market import DataMeta, Instrument, SyntheticProvider
-from harness.tools import ToolRegistry, ToolResult
+from harness.tools import ToolResult
 from harness_research import Reply, ResearchService, SampleNews, SqlRunStore, metadata
 from harness_research.agents import SPECIALISTS
 from harness_research.agents.base import READ_TOOLS, Desk
 from harness_research.checkpoint import Findings
 from harness_research.guard import gives_advice
 from harness_research.types import Report, RunStatus
+from research_tools import app_tools
 from sqlalchemy.ext.asyncio import create_async_engine
 
 SYMBOL = "ZELQORA"
@@ -70,9 +70,7 @@ async def report_on(
     run_tool: Any = None,
     **options: Any,
 ) -> Report:
-    registry = ToolRegistry(
-        [MarketConnector(provider or SyntheticProvider(end=date(2026, 12, 18)))]
-    )
+    registry = app_tools(provider)
     news = SampleNews(today=date(2026, 12, 22))
     research = ResearchService(store, run_tool or registry.run, news, model, **options)
     run, _ = await research.start(SYMBOL)
@@ -181,8 +179,9 @@ async def test_confidence_can_only_be_lowered(
         lambda _: {"verdict": verdict, "confidence": confidence},
     )
     report = await report_on(store, model)
-    assert {c.confidence for c in report.claims if c.agent != "news"} == {end}
-    assert {c.confidence for c in report.claims if c.agent == "news"} == {"low"}
+    weak = {"news", "forecast"}  # headlines, and a model that is not proven
+    assert {c.confidence for c in report.claims if c.agent not in weak} == {end}
+    assert {c.confidence for c in report.claims if c.agent in weak} == {"low"}
 
 
 # --- one researcher fails ---------------------------------------------------------------------
@@ -197,13 +196,13 @@ async def test_a_slow_researcher_is_stopped_alone(store: SqlRunStore) -> None:
         replace(s, gather=slow, max_seconds=0.1) if s.name == "company" else s for s in SPECIALISTS
     ]
     report = await report_on(store, Scripted(), specialists=team)
-    assert {c.agent for c in report.claims} == {"price", "market", "news", "risk"}
+    assert {c.agent for c in report.claims} == {s.name for s in SPECIALISTS} - {"company"}
     assert "Missing from this report: company." in report.points_to_weigh
     assert any("company researcher did not finish. It took longer" in w for w in report.warnings)
 
 
 async def test_a_tool_that_breaks_costs_one_part_of_the_report(store: SqlRunStore) -> None:
-    registry = ToolRegistry([MarketConnector(SyntheticProvider(end=date(2026, 12, 18)))])
+    registry = app_tools()
 
     async def broken(name: str, arguments: dict[str, Any]) -> ToolResult:
         if name == "get_market_overview":
@@ -260,6 +259,7 @@ PINNED = {
     "debate.v1": "b666db0bda114592",  # pragma: allowlist secret
     "risk_review.v1": "7727cf5584ce109e",  # pragma: allowlist secret
     "company.v1": "9aa14544e6858024",  # pragma: allowlist secret
+    "forecast.v1": "af3c3cf65c2bfea6",  # pragma: allowlist secret
     "market.v1": "80e4f073603c3a70",  # pragma: allowlist secret
     "news.v1": "d20321919965ddb5",  # pragma: allowlist secret
     "news.v2": "2edae051b0ea8ea0",  # pragma: allowlist secret
@@ -268,6 +268,7 @@ PINNED = {
     "reviewer.v1": "f6b7e865144a0428",  # pragma: allowlist secret
     "risk.v1": "791c0dca15123799",  # pragma: allowlist secret
     "rules.v1": "ae5c5d804521f5db",  # pragma: allowlist secret
+    "strategy.v1": "8f3499c0a6671cd7",  # pragma: allowlist secret
 }
 COMMITTEE = {"bull.v1", "bear.v1", "debate.v1", "risk_review.v1"}
 

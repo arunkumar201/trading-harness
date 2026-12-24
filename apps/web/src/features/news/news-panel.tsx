@@ -176,6 +176,7 @@ function Body({ news, view, stocks, onShow, onShowAllStocks, onShowAllKinds }: B
       {isNotConnected && (
         <Notice>
           <strong className="font-medium text-foreground">World news is not connected.</strong>{" "}
+          {news.hasSampleHeadlines && "None of these headlines happened. They are samples. "}
           Whoever runs this server can turn it on.
         </Notice>
       )}

@@ -24,7 +24,7 @@ NO_PRICES = {
     "DELETE /api/v1/session",
     "GET /api/v1/services",
     "GET /api/v1/tools",
-    "GET /api/v1/intelligence/events",
+    "GET /api/v1/intelligence/events",  # marks its own headlines: test_sample_events.py
     "GET /api/v1/intelligence/impacts",  # marks its own headlines and stocks: test_api.py
     "DELETE /api/v1/paper/drafts/{draft_id}",
     "GET /api/v1/chat/conversations",
@@ -49,9 +49,9 @@ NO_PRICES = {
     "DELETE /api/v1/account/two-step",
     "POST /api/v1/account/recovery-codes",
     "GET /api/v1/permissions",
-    "GET /api/v1/assistant/settings",
+    "GET /api/v1/assistant/settings",  # the person's own words and limits
     "PUT /api/v1/assistant/settings",
-    "GET /api/v1/assistant/tools",
+    "GET /api/v1/assistant/tools",  # names of tools
     "PUT /api/v1/assistant/tools/{name}",
     "GET /api/v1/assistant/skills",
     "POST /api/v1/assistant/skills",

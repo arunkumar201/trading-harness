@@ -9,8 +9,7 @@ from harness_api.worldmonitor.normalise import Quote
 
 SOURCE = "Sample world markets"
 DETAIL = (
-    "Made-up sample prices, and no world news. "
-    "For real ones run scripts/worldmonitor.sh and restart."
+    "Made-up sample prices and headlines. For real ones run scripts/worldmonitor.sh and restart."
 )
 NO_NEWS = "World news needs a WorldMonitor server. Whoever runs this server can connect one."
 

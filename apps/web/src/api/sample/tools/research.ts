@@ -38,7 +38,7 @@ const QUEUED_MS = 1000;
 const DONE_MS = 5000;
 const MAX_RUNS = 20;
 const SOURCE = "Research agents";
-const STEPS = ["price", "market", "company", "news", "risk", "review"];
+const STEPS = ["price", "market", "company", "news", "risk", "strategy", "forecast", "review"];
 
 const areRuns = (value: unknown): value is SavedRun[] =>
   Array.isArray(value) && value.every((run) => isRecord(run) && typeof run["run_id"] === "string");

@@ -59,6 +59,7 @@ import {
 import { useAlerts } from "@/features/alerts/alert-store";
 import { ruleText } from "@/features/alerts/conditions";
 import { TOPICS } from "@/features/help/topics";
+import { StageBadge } from "@/features/predictions/experimental-switch";
 import {
   formatDate,
   formatDateTime,
@@ -73,7 +74,14 @@ import {
 } from "@/lib/format";
 import { exchangeOf, labelOf } from "@/lib/instrument";
 import { toNumber } from "@/lib/money";
-import { canCancel, orderName, outcomeText, SIDE_WORD, statusWord } from "@/lib/order-words";
+import {
+  canCancel,
+  orderName,
+  outcomeText,
+  sessionText,
+  SIDE_WORD,
+  statusWord,
+} from "@/lib/order-words";
 import { navigate, usePath } from "@/lib/route";
 import { cn } from "@/lib/utils";
 import { useWatchSymbols } from "@/live/hooks";
@@ -198,6 +206,9 @@ function SymbolDetail({
   const position = account?.positions.find((pos) => pos.symbol === symbol);
   const recentOrders = (account?.orders ?? []).filter((o) => o.symbol === symbol).slice(0, 4);
   const topForecast = forecasts?.forecasts[0];
+  // A model that nobody knows must not pass for one in use.
+  const stage =
+    forecasts?.models.find(({ id }) => id === topForecast?.model_id)?.stage ?? "candidate";
 
   const triggerOrder = (side: "BUY" | "SELL") => {
     useIntents.getState().openTicket({ symbol, side });
@@ -288,7 +299,12 @@ function SymbolDetail({
             <>
               <StatRow
                 label="Gain probability"
-                value={formatPercent(topForecast.probability * 100, { signed: false })}
+                value={
+                  <span className="inline-flex items-center gap-1.5">
+                    <StageBadge stage={stage} />
+                    {formatPercent(topForecast.probability * 100, { signed: false })}
+                  </span>
+                }
               />
               <StatRow
                 label="Net expected return"
@@ -445,6 +461,7 @@ function OrderDetail({
         <StatRow label="Charges" value={formatInr(order.charges)} />
         <StatRow label="Placed (IST)" value={formatDateTime(order.placed_at)} />
         <StatRow label="Filled (IST)" value={formatDateTime(order.filled_at)} />
+        <StatRow label="Session" value={sessionText(order) ?? "–"} />
       </dl>
 
       {order.reason && (
@@ -486,6 +503,8 @@ function OrderDetail({
   );
 }
 
+const WARNINGS_SHOWN = 4;
+
 function BacktestDetail({
   runId,
   onOpenPanel,
@@ -525,7 +544,9 @@ function BacktestDetail({
   }
 
   const { report } = run;
-  const { spec, metrics, warnings, meta } = report;
+  const { spec, metrics, warnings, meta, equity } = report;
+  // The request may name no days. The curve has those that the run covered.
+  const [start, end] = [equity[0]?.date ?? spec.start, equity.at(-1)?.date ?? spec.end];
 
   return (
     <div className="grid gap-5">
@@ -533,8 +554,8 @@ function BacktestDetail({
         <div>
           <p className="text-sm font-semibold capitalize">{spec.strategy.replace("_", " ")}</p>
           <p className="text-xs text-muted-foreground">
-            {formatDate(spec.start)} – {formatDate(spec.end)} · {spec.symbols?.length ?? "All"}{" "}
-            symbols
+            {start && end ? `${formatDate(start)} – ${formatDate(end)}` : "All days"} ·{" "}
+            {spec.symbols?.length ?? "All"} symbols
           </p>
         </div>
         {meta.synthetic && <SampleBadge label="Sample" />}
@@ -568,10 +589,15 @@ function BacktestDetail({
           <AlertTitle>Warnings ({warnings.length})</AlertTitle>
           <AlertDescription>
             <ul className="list-disc pl-4 text-xs">
-              {warnings.slice(0, 4).map((warning) => (
+              {warnings.slice(0, WARNINGS_SHOWN).map((warning) => (
                 <li key={warning}>{warning}</li>
               ))}
             </ul>
+            {warnings.length > WARNINGS_SHOWN && (
+              <p className="text-xs">
+                {warnings.length - WARNINGS_SHOWN} more in the full backtest.
+              </p>
+            )}
           </AlertDescription>
         </Alert>
       )}

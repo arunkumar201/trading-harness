@@ -35,7 +35,7 @@ export const LEGAL: readonly Notice[] = [
         title: "Paper trading is not real trading",
         items: [
           "All money here is practice money. No order reaches a broker or an exchange.",
-          "Orders fill at the close of a session, at one price and in full or in part by fixed rules. A real order can fill at a worse price, or not at all.",
+          "Orders fill at the close of a session, or at a made-up sample price, at one price and in full or in part by fixed rules. A real order can fill at a worse price, or not at all.",
           "Costs are worked out from published charges and may differ from what a broker takes.",
           "A good paper result or backtest doesn’t mean that the same trades would have made money.",
         ],

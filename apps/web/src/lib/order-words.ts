@@ -1,5 +1,5 @@
 import type { OrderStatus, OrderView, Side, TradingState } from "@/api/types";
-import { formatInr, formatQuantity } from "@/lib/format";
+import { formatDate, formatInr, formatQuantity } from "@/lib/format";
 import { labelOf } from "@/lib/instrument";
 
 export const SIDE_WORD: Record<Side, string> = { BUY: "Buy", SELL: "Sell" };
@@ -44,6 +44,17 @@ export function orderName(order: { side: Side; quantity: number; symbol: string 
   return `${SIDE_WORD[order.side]} ${formatQuantity(order.quantity)} ${labelOf(order.symbol)}`;
 }
 
+type Tried = Pick<OrderView, "fills_in" | "fills_on" | "synthetic">;
+
+/** The session an order is tried in next, or filled in. Null when the backend didn't say. */
+export function sessionText({ fills_in, fills_on, synthetic }: Tried): string | null {
+  if (!fills_in || !fills_on) return null;
+  const day = formatDate(fills_on);
+  if (fills_in === "PRACTICE") return `Sample practice session of ${day}`;
+  const sample = synthetic ? ", sample prices" : "";
+  return fills_in === "DAY" ? `During the day, ${day}${sample}` : `Close of ${day}${sample}`;
+}
+
 export function outcomeText(order: OrderView): string {
   if (order.state === "UNKNOWN") {
     return "It is not known yet whether this order went through. Do not send it again. Check Orders.";
@@ -58,8 +69,11 @@ export function outcomeText(order: OrderView): string {
     case "CANCELLED":
       return order.reason ?? "The order was cancelled.";
     default:
-      // On the sample market it fills at once, so a waiting one is waiting for a session to end.
+      // On the sample market it fills at once, so a waiting one is waiting for a price.
       if (order.order_type === "MARKET") {
+        if (order.fills_in === "PRACTICE" || order.fills_in === "DAY") {
+          return "It fills at the next sample price, in some seconds. You can cancel it under Orders.";
+        }
         return "It fills at the next session's close or later. You can cancel it under Orders.";
       }
       return "It fills when its price comes. You can cancel it under Orders.";
