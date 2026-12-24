@@ -84,6 +84,10 @@ NO_PRICES = {
     "PATCH /api/v1/alert-targets/{channel}",
     "DELETE /api/v1/alert-targets/{channel}",
     "POST /api/v1/alert-targets/{channel}/test",
+    "GET /api/v1/account/alerts",
+    "PUT /api/v1/account/alerts",
+    "POST /api/v1/account/alerts/email",
+    "POST /api/v1/account/alerts/email/confirm",
     "GET /api/v1/status",  # says of each kind of data whether it is a sample: test_trust.py
     "GET /api/v1/guide",
     "POST /api/v1/guide",

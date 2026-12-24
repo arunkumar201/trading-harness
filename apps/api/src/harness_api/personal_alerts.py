@@ -351,8 +351,8 @@ def _wanted(row: AlertChoiceRow, user: UserRow) -> frozenset[str]:
 
 
 def _hash(code: str, address: str) -> str:
-    """Bound to the address, so a code never confirms another one. 40 random bits for an hour,
-    behind a limit on tries, so a plain hash is enough."""
+    """Bound to the address, so a code never confirms another one. 40 random bits for an
+    hour are too many to guess, so a plain hash is enough."""
     return hashlib.sha256(f"{code}:{address}".encode()).hexdigest()
 
 

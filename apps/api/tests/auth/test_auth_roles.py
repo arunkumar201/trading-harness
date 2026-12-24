@@ -84,6 +84,10 @@ VIEWER_WRITES = {
     "POST /api/v1/preferences/watchlist",
     "POST /api/v1/preferences/workspace",
     "POST /api/v1/guide",
+    # Only ever about whoever calls, like the ones above.
+    "PUT /api/v1/account/alerts",
+    "POST /api/v1/account/alerts/email",
+    "POST /api/v1/account/alerts/email/confirm",
 }
 RUN_TOOL = "POST /api/v1/tools/{name}"
 ANY_LOGIN = {"GET /api/openapi.json", "HEAD /api/openapi.json"}

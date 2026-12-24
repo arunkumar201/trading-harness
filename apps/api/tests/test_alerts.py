@@ -232,12 +232,16 @@ async def test_alerts_that_do_not_open_hold_up_no_other_organisation(tmp_path: P
     async def nothing() -> Any:
         return {}
 
+    async def waits(*_: Any) -> None:
+        await asyncio.Event().wait()
+
     every = alerts.AlertsByOrganisation(
         home,
         make(FIRST_ORGANISATION),
         make,
         active,
         SimpleNamespace(version=nothing, channels=nothing),  # type: ignore[arg-type]
+        SimpleNamespace(run=waits),  # type: ignore[arg-type]
         look_every=0.01,
     )
     await every.start()

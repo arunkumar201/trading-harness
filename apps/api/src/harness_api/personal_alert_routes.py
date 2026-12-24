@@ -47,7 +47,7 @@ async def send_alert_code(app: App) -> Response:
     return json_response(await app.personal_alerts.view())
 
 
-@api.post("/email/confirm", response_model=schemas.AlertChoicesView, dependencies=SENDS)
+@api.post("/email/confirm", response_model=schemas.AlertChoicesView)
 async def confirm_alert_address(app: App, body: schemas.EmailCodeRequest) -> Response:
     await app.personal_alerts.confirm(body.code)
     return json_response(await app.personal_alerts.view())
