@@ -956,6 +956,28 @@ export interface AuditFilter {
 /** Newest first. `next` asks for the page after this one, and is null on the last. */
 export type AuditPage = From<"AuditPage", "next", { entries: AuditEntry[] }>;
 
+/** What was done to the organisations on the server, for an operator. Newest first. */
+export type PlatformPage = From<
+  "PlatformActivity",
+  "next",
+  { entries: From<"PlatformEntry", "seq" | "at" | "actor" | "action" | "organisation">[] }
+>;
+
+/** What the worker collected from one source of daily prices, and the days that it misses. */
+export type DailySource = From<
+  "DailySourceStatus",
+  | "source"
+  | "synthetic"
+  | "last_complete_session"
+  | "expected_session"
+  | "late"
+  | "gap_count"
+  | "gaps"
+  | "rows"
+  | "rejected_rows"
+  | "problem"
+>;
+
 /** `symbols` is null, and `version` 0, until this person saved a list. */
 export type SavedWatchlist = From<"WatchlistView", "symbols" | "version">;
 

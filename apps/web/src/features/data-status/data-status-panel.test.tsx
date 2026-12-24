@@ -1,8 +1,9 @@
+import { focusManager } from "@tanstack/react-query";
 import { act, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it } from "vitest";
 
 import { ApiError, type HarnessApi } from "@/api/client";
-import type { DataMeta, EventsData, MarketOverview, ServicesData } from "@/api/types";
+import type { DailySource, DataMeta, EventsData, MarketOverview, ServicesData } from "@/api/types";
 import { renderPanel, SAMPLE_META } from "@/test/render";
 import { usePreferences } from "@/workspace/preferences";
 
@@ -27,6 +28,21 @@ const news = (meta: Partial<EventsData["meta"]> = {}): EventsData => ({
   },
 });
 const BAR = { time: 1, open: 1, high: 1, low: 1, close: 1, volume: 1 };
+const NSE: DailySource = {
+  source: "nse",
+  synthetic: false,
+  last_complete_session: "2026-12-21",
+  expected_session: "2026-12-22",
+  late: true,
+  gap_count: 2,
+  gaps: [
+    { day: "2026-12-22", status: "missing", detail: "The file is not there." },
+    { day: "2026-12-18", status: "waiting", detail: null },
+  ],
+  rows: 2000,
+  rejected_rows: 1,
+  problem: null,
+};
 const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
   kind: "api",
   getOverview: async () => overview(REAL),
@@ -37,6 +53,7 @@ const backend = (extra: Partial<HarnessApi> = {}): Partial<HarnessApi> => ({
     meta: { ...REAL, adjusted: false, issues: ["2 x missing session"] },
   }),
   getServices: async () => services,
+  getDailySources: async () => [NSE],
   getEvents: async () => news({ health: "down", detail: "It stopped answering at 10:00." }),
   ...extra,
 });
@@ -76,6 +93,52 @@ it("says where each kind of data comes from, how old it is and what is wrong", a
     /Not answering.*WorldMonitor.*Updated 22 Dec, 10:30.*It stopped answering/,
   );
   expect(screen.queryByText("Sample data")).toBeNull();
+});
+
+it("says which days the collected prices miss", async () => {
+  renderPanel(<DataStatusPanel />, backend());
+  expect(await screen.findByText("2 days have no prices.")).toBeVisible();
+  expect(part("Collected prices, NSE")).toHaveTextContent(
+    /Late, up to 21 Dec 2026.*2,000 stocks.*1 row was refused.*22 Dec 2026: The file is not there\..*18 Dec 2026: Not collected yet/,
+  );
+  expect(part("Collected prices, NSE")).not.toHaveTextContent("Sample data");
+});
+
+it("says when nothing is collected yet, and when a year has no holiday list", async () => {
+  const none = {
+    ...NSE,
+    last_complete_session: null,
+    late: false,
+    gap_count: 0,
+    gaps: [],
+    rows: 0,
+  };
+  renderPanel(
+    <DataStatusPanel />,
+    backend({ getDailySources: async () => [{ ...none, problem: "No holiday list for 2027." }] }),
+  );
+  expect(await screen.findByText("No holiday list for 2027.")).toBeVisible();
+  expect(part("Collected prices, NSE")).toHaveTextContent("None yet");
+});
+
+it("keeps the collected prices on screen when asking again fails", async () => {
+  let fails = false;
+  renderPanel(
+    <DataStatusPanel />,
+    backend({
+      getDailySources: async () => {
+        if (fails) throw new ApiError("internal", "It broke.", 500);
+        return [NSE];
+      },
+    }),
+  );
+  expect(await screen.findByText("2 days have no prices.")).toBeVisible();
+  fails = true;
+  act(() => focusManager.setFocused(false));
+  act(() => focusManager.setFocused(true));
+  expect(await screen.findByText(/Last refresh failed\. It broke\./)).toBeVisible();
+  expect(screen.getByText("2 days have no prices.")).toBeVisible();
+  act(() => focusManager.setFocused(undefined));
 });
 
 it("connects to live prices also when no other panel is open", async () => {

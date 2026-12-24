@@ -3,7 +3,7 @@ import { useQueryState } from "nuqs";
 import { type SubmitEvent, useId, useRef, useState } from "react";
 
 import { useApi } from "@/api/context";
-import { useOrganisations, useSession } from "@/api/queries";
+import { useOrganisations, usePlatformActivity, useSession } from "@/api/queries";
 import type { Customer, NewLink } from "@/api/types";
 import { EmptyState, ErrorState, LoadingState } from "@/components/panel-states";
 import {
@@ -20,10 +20,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { actionWords, actorWords } from "@/features/audit/action-words";
 import { NewLinkBox } from "@/features/invitations";
 import { ActionResult } from "@/features/session/action-result";
 import { useAdminAction } from "@/features/session/use-admin-action";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 
 import { CustomerPlanDialog } from "./customer-plan-dialog";
 
@@ -45,6 +46,7 @@ export function OrganisationsPage() {
 function Organisations() {
   const api = useApi();
   const { data, error, refetch } = useOrganisations();
+  const activity = usePlatformActivity();
   const action = useAdminAction();
   const button = useRef<HTMLButtonElement>(null);
   const [made, setMade] = useState<{ link: NewLink; title: string } | null>(null);
@@ -62,6 +64,7 @@ function Organisations() {
     setAdded(null);
     const done = await action.run(work);
     void refetch();
+    void activity.refetch();
     return done;
   };
   const invite = ({ slug, name }: Pick<Customer, "slug" | "name">) =>
@@ -163,6 +166,7 @@ function Organisations() {
           }}
         />
       )}
+      <Activity activity={activity} />
       <AlertDialog open={suspending !== null} onOpenChange={(open) => !open && setSuspending(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -221,6 +225,55 @@ const slugOf = (name: string): string =>
     .replace(/[^a-z0-9]+/g, "-")
     .slice(0, 32)
     .replace(/^-|-$/g, "");
+
+/** What operators did to the organisations. What happens inside one is in its own log. */
+function Activity({ activity }: { activity: ReturnType<typeof usePlatformActivity> }) {
+  const entries = activity.data?.pages.flatMap((page) => page.entries);
+  if (!entries) {
+    if (!activity.error) return <LoadingState label="Loading what was done" />;
+    return <ErrorState error={activity.error} onRetry={() => void activity.refetch()} />;
+  }
+  return (
+    <section aria-labelledby="platform-activity" className="rounded-lg border bg-card">
+      <h2 id="platform-activity" className="px-4 pt-3 font-medium">
+        What was done to organisations
+      </h2>
+      {entries.length === 0 ? (
+        <p className="px-4 pb-3 text-muted-foreground">
+          Nothing yet. Adding, suspending or closing one, and a new plan, show here.
+        </p>
+      ) : (
+        <ul aria-labelledby="platform-activity" className="divide-y">
+          {entries.map(({ seq, at, actor, action, organisation }) => (
+            <li key={seq} className="px-4 py-2">
+              {actionWords(action)}
+              {organisation && `: ${organisation}`}
+              <span className="block text-muted-foreground">
+                {actorWords(actor)}, {formatDateTime(at)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {activity.hasNextPage && (
+        <Button
+          size="sm"
+          variant="outline"
+          className="mx-4 mb-3"
+          disabled={activity.isFetchingNextPage}
+          onClick={() => void activity.fetchNextPage()}
+        >
+          Show older
+        </Button>
+      )}
+      {activity.isFetchNextPageError && (
+        <p role="alert" className="px-4 pb-3 text-destructive">
+          Older entries did not load.
+        </p>
+      )}
+    </section>
+  );
+}
 
 const signInAt = (slug: string): string =>
   slug === "default" ? `${location.origin}/sign-in` : `${location.origin}/o/${slug}`;

@@ -13,7 +13,7 @@ scripts/dev.sh     # API and web app, reloads when you save
 
 Open http://localhost:3100 and sign in with `HARNESS_PASSWORD`, which `setup.sh` wrote into `.env`. No keys are needed: the app runs on sample prices and says so. Add keys later in `.env`.
 
-The scripts work on macOS and Linux. On Windows, use WSL.
+The scripts work on macOS and Linux. On Windows, use WSL. A [codespace](docs/codespaces.md) starts the app in Docker by itself: run `scripts/setup.sh` there before you write code.
 
 ## Every day
 

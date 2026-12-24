@@ -6,6 +6,7 @@ You need Docker. To edit code you also need [uv](https://docs.astral.sh/uv/), No
 |---|---|
 | `scripts/setup.sh` | Makes `.env` with local passwords and installs the packages |
 | `scripts/start.sh` | Builds and starts everything in Docker. Add `--https`, `--metrics` or `--worldmonitor` |
+| `scripts/codespaces.sh` | Does the same in a GitHub Codespace, by itself on each start. See [docs/codespaces.md](../docs/codespaces.md) |
 | `scripts/seed.sh` | Loads sample data into the running app, and the recorded sample day into `data/sample-day` |
 | `scripts/check.sh` | Checks that the running app works |
 | `scripts/trace.sh` | Prints the log of one trace, from every process |

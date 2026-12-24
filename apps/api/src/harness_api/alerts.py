@@ -50,6 +50,11 @@ _LOOK_SECONDS = 5.0
 _STOP_SECONDS = 10.0
 
 _NOT_FED = {"event": "news", "daily_loss": "results of the paper account"}
+_NO_FORECASTS = frozenset(
+    ("list_forecasts", "get_forecast", "get_forecast_scorecard", "list_model_states")
+)
+"""Left out: the app keeps its forecasts in the database (``get_stock_forecast``), not in this file,
+so these would tell the chat that there are none."""
 _FROM_PRICES = ("price_level", "percent_move", "volume_jump", "indicator", "stale_feed")
 
 
@@ -104,7 +109,9 @@ class Alerts:
         # An alert that can never fire is refused, so that nobody relies on it.
         kind = MonitoringConnector if prices is not None else _NoPrices
         self.connector = kind(service, actor=lambda: caller().actor, not_fed=not_fed)
-        self.tools = {tool.name: tool for tool in self.connector.tools()}
+        self.tools = {
+            tool.name: tool for tool in self.connector.tools() if tool.name not in _NO_FORECASTS
+        }
         self._prices = prices
         self._lock_path = path.with_name(path.name + ".lock")
         self._stop = asyncio.Event()

@@ -81,6 +81,7 @@ async def test_services_and_tools(client: Client) -> None:
         "get_company_announcements",
         "get_quote",
         "get_stock_forecast",
+        "get_forecast_rankings",
         "get_service_status",
         "get_live_analysis",
         "scan_live_analysis",
@@ -93,10 +94,6 @@ async def test_services_and_tools(client: Client) -> None:
         "delete_alert",
         "list_notifications",
         "mark_notifications_read",
-        "list_forecasts",
-        "get_forecast",
-        "get_forecast_scorecard",
-        "list_model_states",
         "list_audit_log",
     }
     assert tools["draft_paper_order"]["effect"] == "simulate"
@@ -493,6 +490,8 @@ def test_openapi_covers_the_contract() -> None:
         "DELETE /api/v1/preferences/layouts",
         "GET /api/v1/preferences/watchlist",
         "POST /api/v1/preferences/watchlist",
+        "GET /api/v1/preferences/workspace",
+        "POST /api/v1/preferences/workspace",
         "GET /api/v1/services",
         "GET /api/v1/tools",
         "POST /api/v1/tools/{name}",
